@@ -188,7 +188,7 @@ export class AcidifyClient extends ChatClient {
     if (!connection) return;
     const { bot, uin } = connection;
     clearTimeout(this.retryTimer);
-    this.setState({ kind: 'logging-in' });
+    this.setState({ kind: 'logging-in', withSession: this.hasSession });
     try {
       if (this.hasSession) await bot.login();
       else await bot.qrCodeLogin();

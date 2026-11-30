@@ -49,7 +49,7 @@ export default function LoginView({ state }: { state: LoginState }) {
         body = (
           <div className="flex flex-col items-center gap-3 text-muted text-sm">
             <Spinner />
-            正在登录…
+            {state.withSession ? '正在登录…' : '正在获取二维码…'}
           </div>
         );
         break;

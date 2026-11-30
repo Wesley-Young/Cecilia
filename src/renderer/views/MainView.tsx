@@ -11,6 +11,7 @@ import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerHandle } from '@/components/Composer';
 import ConversationList from '@/components/ConversationList';
+import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
 import MessageList from '@/components/MessageList';
 import PeerAvatar from '@/components/PeerAvatar';
@@ -132,9 +133,9 @@ function ChatPane({ conversation, online, onOpenChat }: ChatPaneProps) {
 
 export default function MainView({ state, conversations }: { state: LoginState; conversations: Conversation[] }) {
   const [selected, setSelected] = useState<Peer>();
-  const logout = useMutation(core.login.logout.mutationOptions());
   const info = useQuery(shell.system.info.queryOptions());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const listed = selected && conversations.find((conversation) => samePeer(conversation.peer, selected));
   // A friend opened from a card or a menu may have no conversation yet; sending the first message starts one.
   const unlisted = selected?.scene === 'friend' && !listed ? selected.uin : undefined;
@@ -177,7 +178,7 @@ export default function MainView({ state, conversations }: { state: LoginState; 
             isIconOnly
             aria-label="退出登录"
             isDisabled={state.kind !== 'online'}
-            onPress={() => logout.mutate()}
+            onPress={() => setLogoutOpen(true)}
           >
             <LogOut className="size-4" />
           </Button>
@@ -202,6 +203,7 @@ export default function MainView({ state, conversations }: { state: LoginState; 
         </section>
       )}
       <SettingsDialog isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
     </div>
   );
 }

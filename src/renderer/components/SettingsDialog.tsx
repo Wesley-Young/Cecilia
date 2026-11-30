@@ -7,7 +7,7 @@ import { core } from '@/lib/rpc';
 export default function SettingsDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const settings = useQuery({ ...core.settings.get.queryOptions(), enabled: isOpen });
   return (
-    <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable>
+    <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
       <Modal.Container>
         <Modal.Dialog className="w-96">
           <Modal.Header>

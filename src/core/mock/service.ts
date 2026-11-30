@@ -213,7 +213,7 @@ export class MockClient extends ChatClient {
   async login() {
     if (this.state.kind === 'online' || this.state.kind === 'logging-in' || this.state.kind === 'qrcode') return;
     if (this.loggedInBefore) {
-      this.setState({ kind: 'logging-in' });
+      this.setState({ kind: 'logging-in', withSession: true });
       await delay(400);
     } else {
       this.setState({ kind: 'qrcode', image: placeholderQrCode(), state: 'waiting' });

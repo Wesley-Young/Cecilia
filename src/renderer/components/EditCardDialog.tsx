@@ -22,7 +22,7 @@ export default function EditCardDialog({ group, member, onClose }: Props) {
   };
 
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => !open && onClose()} isDismissable>
+    <Modal.Backdrop isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
       <Modal.Container>
         <Modal.Dialog className="w-80">
           <form onSubmit={submit} noValidate>

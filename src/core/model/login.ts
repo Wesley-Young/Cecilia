@@ -8,7 +8,8 @@ export type LoginState =
   | { kind: 'idle' }
   /** The client cannot log in until it is configured, for example without a sign service. */
   | { kind: 'unconfigured'; message: string }
-  | { kind: 'logging-in' }
+  /** `withSession` is whether the attempt uses a saved session; without one, a QR code is on the way. */
+  | { kind: 'logging-in'; withSession: boolean }
   /** `image` is a data URL. */
   | { kind: 'qrcode'; image: string; state: QrCodeState }
   | { kind: 'online'; self: SelfInfo }

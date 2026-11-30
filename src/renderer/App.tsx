@@ -25,7 +25,7 @@ export default function App() {
   const showMain =
     state.kind === 'online' ||
     state.kind === 'offline' ||
-    (state.kind === 'logging-in' && conversations.data.length > 0);
+    (state.kind === 'logging-in' && state.withSession && conversations.data.length > 0);
   return (
     <>
       {showMain ? <MainView state={state} conversations={conversations.data} /> : <LoginView state={state} />}
