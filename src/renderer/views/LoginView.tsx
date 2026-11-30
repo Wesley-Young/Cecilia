@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 
 import type { LoginState, QrCodeState } from '#core/model/login.ts';
+import AppLogo from '@/components/AppLogo';
 import SettingsForm from '@/components/SettingsForm';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
@@ -99,10 +100,8 @@ export default function LoginView({ state }: { state: LoginState }) {
   return (
     <div className="app-drag flex h-full flex-col items-center justify-center bg-sidebar px-6">
       <div className="app-no-drag flex w-80 flex-col items-center gap-8">
-        <div className="flex flex-col items-center gap-2">
-          <div className="flex size-14 items-center justify-center rounded-2xl bg-accent font-semibold text-2xl text-accent-foreground">
-            C
-          </div>
+        <div className="flex flex-col items-center gap-3">
+          <AppLogo size="lg" className="shadow-sm" />
           <h1 className="font-semibold text-xl">{showSettings ? '账号设置' : 'Cecilia'}</h1>
         </div>
         {body}

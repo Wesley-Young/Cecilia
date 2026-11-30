@@ -9,6 +9,7 @@ files:
   - package.json
 asar: true
 mac:
+  icon: build/icon.icns
   electronLanguages: [en, zh_CN]
   category: public.app-category.social-networking
   target:
@@ -17,9 +18,11 @@ mac:
   identity: "-"
   hardenedRuntime: false
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]
 linux:
+  icon: build/icon.png
   category: Network
   target: [AppImage]

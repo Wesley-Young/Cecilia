@@ -4,6 +4,7 @@ import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
 import { AppProtocol } from '#main/plugins/protocol/service.ts';
+import windowIcon from '../../../../build/icon.png?asset';
 
 import { join } from 'node:path';
 
@@ -46,7 +47,9 @@ export class WindowService {
       show: false,
       title: app.name,
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#18181b' : '#f5f5f5',
-      ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : {}),
+      ...(mac
+        ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
+        : { icon: windowIcon }),
       webPreferences: {
         preload: join(import.meta.dirname, '../preload/index.cjs'),
         sandbox: true,

@@ -8,6 +8,8 @@ export interface ShellInfo {
   name: string;
   version: string;
   platform: NodeJS.Platform;
+  arch: NodeJS.Architecture;
+  electron: string;
   /** Running against the mock client instead of a real account. */
   mock: boolean;
 }

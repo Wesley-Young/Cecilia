@@ -1,14 +1,38 @@
-import { Button, Spinner, toast } from '@heroui/react';
+import { Button, Chip, Spinner, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { LogOut } from 'lucide-react';
+import { ArrowUpRight, Bug, FolderGit2, LogOut, Tag } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
+import AppLogo from '@/components/AppLogo';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
 import { core, errorMessage, shell } from '@/lib/rpc';
+
+const projectUrl = 'https://github.com/Wesley-Young/Cecilia';
+
+const projectLinks = [
+  {
+    label: '项目主页',
+    detail: 'github.com/Wesley-Young/Cecilia',
+    href: projectUrl,
+    icon: FolderGit2,
+  },
+  {
+    label: '问题反馈',
+    detail: 'GitHub Issues',
+    href: `${projectUrl}/issues`,
+    icon: Bug,
+  },
+  {
+    label: '更新日志',
+    detail: 'Releases',
+    href: `${projectUrl}/releases`,
+    icon: Tag,
+  },
+] as const;
 
 function platformLabel(platform: string): string {
   switch (platform) {
@@ -53,12 +77,15 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
             </div>
           </>
         ) : (
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="font-semibold text-base">Cecilia</span>
-            <span className="text-muted text-xs">
-              {state.kind === 'offline' ? '连接已断开' : state.kind === 'logging-in' ? '正在登录…' : '未登录'}
-            </span>
-          </div>
+          <>
+            <AppLogo size="md" />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="font-semibold text-base">Cecilia</span>
+              <span className="text-muted text-xs">
+                {state.kind === 'offline' ? '连接已断开' : state.kind === 'logging-in' ? '正在登录…' : '未登录'}
+              </span>
+            </div>
+          </>
         )}
         <Button
           variant="danger-soft"
@@ -119,23 +146,56 @@ function AboutSection() {
   if (info.isError) {
     return <p className="text-danger text-sm">{errorMessage(info.error)}</p>;
   }
+  const { name, version, platform, arch, electron, mock } = info.data;
+
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-center gap-4 rounded-2xl border border-separator bg-surface p-5">
-        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-accent font-semibold text-accent-foreground text-xl">
-          C
-        </div>
-        <div className="flex min-w-0 flex-col">
-          <span className="font-semibold text-lg">{info.data.name}</span>
-          <span className="selectable font-mono text-muted text-xs">v{info.data.version}</span>
+      <div className="flex flex-col items-center gap-3 rounded-2xl border border-separator bg-surface px-6 py-7 text-center">
+        <AppLogo size="xl" className="shadow-md" />
+        <div className="flex flex-col items-center gap-1">
+          <div className="flex items-center gap-2">
+            <h3 className="font-semibold text-xl">{name}</h3>
+            {mock && (
+              <Chip size="sm" variant="soft" color="warning">
+                模拟账号
+              </Chip>
+            )}
+          </div>
+          <span className="selectable font-mono text-muted text-xs">v{version}</span>
+          <p className="mt-1 text-muted text-sm">基于 @acidify/core 的桌面 IM 客户端</p>
         </div>
       </div>
+
+      <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface text-sm">
+        {projectLinks.map(({ label, detail, href, icon: Icon }) => (
+          <a
+            key={href}
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center justify-between gap-4 px-4 py-3 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+          >
+            <span className="flex shrink-0 items-center gap-2.5">
+              <Icon className="size-4 text-muted" aria-hidden="true" />
+              <span>{label}</span>
+            </span>
+            <span className="flex min-w-0 items-center gap-1 text-muted text-xs">
+              <span className="truncate">{detail}</span>
+              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+            </span>
+          </a>
+        ))}
+      </div>
+
       <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm">
-        <InfoRow label="版本">
-          <span className="font-mono">{info.data.version}</span>
+        <InfoRow label="Electron 版本">
+          <span className="font-mono">{electron}</span>
         </InfoRow>
-        {info.data.mock && <InfoRow label="运行模式">模拟账号</InfoRow>}
-        <InfoRow label="系统平台">{platformLabel(info.data.platform)}</InfoRow>
+        <InfoRow label="系统平台">
+          <span>
+            {platformLabel(platform)} ({arch})
+          </span>
+        </InfoRow>
       </dl>
     </div>
   );

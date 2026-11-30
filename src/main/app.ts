@@ -20,7 +20,14 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(ProtocolPlugin, {
     rendererDir: config.rendererDir,
     rendererDevUrl: config.rendererDevUrl,
-    info: { name: 'Cecilia', version: config.version, platform: process.platform, mock: config.account.mock },
+    info: {
+      name: 'Cecilia',
+      version: config.version,
+      platform: process.platform,
+      arch: process.arch,
+      electron: process.versions.electron,
+      mock: config.account.mock,
+    },
   });
   ctx.install(WindowPlugin);
   return ctx;

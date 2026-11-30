@@ -1,12 +1,13 @@
 import { Chip, Spinner } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { MessagesSquare, Users, WifiOff } from 'lucide-react';
+import { Users, WifiOff } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
+import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerHandle } from '@/components/Composer';
@@ -192,7 +193,10 @@ export default function MainView({ state, conversations }: { state: LoginState; 
               </div>
             </>
           ) : (
-            <span className="flex-1 font-semibold">Cecilia</span>
+            <>
+              <AppLogo size="sm" />
+              <span className="flex-1 font-semibold">Cecilia</span>
+            </>
           )}
         </div>
         <StatusLine state={state} />
@@ -224,8 +228,8 @@ export default function MainView({ state, conversations }: { state: LoginState; 
           onSendMessage={promotePeer}
         />
       ) : (
-        <section className="app-drag flex flex-1 flex-col items-center justify-center gap-3 text-muted">
-          <MessagesSquare className="size-10 opacity-40" />
+        <section className="app-drag flex flex-1 flex-col items-center justify-center gap-4 text-muted">
+          <AppLogo size="lg" className="shadow-sm" />
           <p className="text-sm">选择一个会话开始聊天</p>
         </section>
       )}

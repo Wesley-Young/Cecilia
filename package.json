@@ -19,12 +19,13 @@
     "pnpm": ">=12 <13"
   },
   "scripts": {
-    "dev": "electron-vite dev",
-    "dev:mock": "CECILIA_MOCK=1 electron-vite dev",
+    "dev": "node --import ./scripts/dev-runtime.mjs ./node_modules/electron-vite/bin/electron-vite.js dev",
+    "dev:mock": "CECILIA_MOCK=1 pnpm run dev",
     "build": "electron-vite build",
-    "preview": "electron-vite preview",
+    "preview": "node --import ./scripts/dev-runtime.mjs ./node_modules/electron-vite/bin/electron-vite.js preview",
     "package": "electron-vite build && electron-builder --dir",
     "dist": "electron-vite build && electron-builder",
+    "icons": "node scripts/generate-icons.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "biome check .",
     "format": "biome check --write ."
