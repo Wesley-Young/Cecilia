@@ -84,3 +84,20 @@ export function friendName(friend: Friend): string {
 export function memberName(member: GroupMember): string {
   return member.card || member.nickname || String(member.uin);
 }
+
+/** Synthetic category id outside 32-bit integer range so it never collides with server category ids. */
+export const robotCategoryId = 0x1_0000_0000;
+export const robotCategoryName = '机器人';
+
+/** Official QQ robot UIN ranges (`minUin`..`maxUin`, inclusive). */
+const robotUinRanges: readonly (readonly [number, number])[] = [
+  [66_600_000, 66_600_000],
+  [2_854_196_301, 2_854_216_399],
+  [3_328_144_510, 3_328_144_510],
+  [3_889_000_000, 3_889_999_999],
+  [4_010_000_000, 4_019_999_999],
+];
+
+export function isRobotUin(uin: number): boolean {
+  return robotUinRanges.some(([min, max]) => uin >= min && uin <= max);
+}

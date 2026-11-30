@@ -8,7 +8,10 @@ import {
   friendName,
   type Group,
   type GroupMember,
+  isRobotUin,
   memberName,
+  robotCategoryId,
+  robotCategoryName,
   type UserProfile,
 } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -43,10 +46,13 @@ export class ContactService {
 
   async refresh(forceUpdate = false) {
     const task = (async () => {
-      const [friends, groups] = await Promise.all([
+      const [rawFriends, groups] = await Promise.all([
         this.client.getFriends(forceUpdate),
         this.client.getGroups(forceUpdate),
       ]);
+      const friends = rawFriends.map((friend) =>
+        isRobotUin(friend.uin) ? { ...friend, categoryId: robotCategoryId, category: robotCategoryName } : friend,
+      );
       this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
       this.groups = new Map(groups.map((group) => [group.uin, group]));
       this.members = new Map();
