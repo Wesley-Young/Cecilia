@@ -29,6 +29,7 @@ export class AccountHost {
   private readonly secrets: SecretStore;
   private readonly logger: Logger;
   private child: UtilityProcess | undefined;
+  private readonly stoppedChildren = new WeakSet<UtilityProcess>();
   private readonly windows = new Set<WebContents>();
   private restarts = 0;
   private restartTimer: NodeJS.Timeout | undefined;
@@ -46,7 +47,7 @@ export class AccountHost {
     child.on('message', (message: AccountMessage) => this.handle(child, message));
     child.once('exit', (code) => {
       if (this.child === child) this.child = undefined;
-      if (this.stopping) return;
+      if (this.stopping || this.stoppedChildren.has(child)) return;
       const delay = restartDelays[Math.min(this.restarts, restartDelays.length - 1)] ?? 30_000;
       this.restarts += 1;
       this.logger.warn(`Account process exited with code ${code}; restarting in ${delay / 1000}s`);
@@ -86,6 +87,7 @@ export class AccountHost {
         break;
       }
       case 'stopped':
+        this.stoppedChildren.add(child);
         break;
     }
   }

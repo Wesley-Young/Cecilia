@@ -43,6 +43,11 @@ export function writeForwardedLog(prefix: string, message: ForwardedLog) {
 }
 
 /** For the process itself, before or outside the plugin tree. */
+export function logInfo(message: string) {
+  log.info(line('info', 'cecilia', message));
+}
+
+/** For the process itself, before or outside the plugin tree. */
 export function logError(message: string, error?: unknown) {
   log.error(line('error', 'cecilia', error === undefined ? message : `${message}: ${describe(error)}`));
 }

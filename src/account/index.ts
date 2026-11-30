@@ -22,6 +22,7 @@ let rpc: RpcServer | undefined;
 /** Windows that connect before the context has started wait here. */
 const waitingPorts: MessagePortMain[] = [];
 let stopping = false;
+let starting: Promise<void> | undefined;
 let stop: (() => Promise<void>) | undefined;
 
 function forwardLog(message: LogMessage) {
@@ -43,6 +44,7 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   ctx.logBus.on('log', forwardLog);
   stop = () => ctx.stop();
   await ctx.start();
+  if (stopping) return;
   rpc = ctx.resolve(RpcServer);
   for (const port of waitingPorts.splice(0)) rpc.connect(port);
   post({ type: 'ready' });
@@ -51,7 +53,9 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
 function shutdown() {
   if (stopping) return;
   stopping = true;
-  (stop?.() ?? Promise.resolve())
+  (starting ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => stop?.())
     .catch((error: unknown) => post({ type: 'failed', error: describe(error) }))
     .finally(() => {
       post({ type: 'stopped' });
@@ -59,11 +63,16 @@ function shutdown() {
     });
 }
 
+// Ctrl+C delivers SIGINT to the whole process group; let the main process drive shutdown with `stop` so logs keep
+// forwarding until the account exits. SIGTERM sent directly still shuts down cleanly.
+process.on('SIGINT', () => {});
+process.on('SIGTERM', shutdown);
+
 parent.on('message', (event: { data: HostMessage; ports: MessagePortMain[] }) => {
   const message = event.data;
   switch (message.type) {
     case 'init':
-      start(message).catch((error: unknown) => {
+      starting = start(message).catch((error: unknown) => {
         post({ type: 'failed', error: describe(error) });
         process.exit(1);
       });
