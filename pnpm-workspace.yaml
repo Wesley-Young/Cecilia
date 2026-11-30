@@ -3,7 +3,7 @@ allowBuilds:
   electron-winstaller: false
   esbuild: true
 minimumReleaseAgeExclude:
-  - "@acidify/core@1.7.0"
+  - "@acidify/core"
   - "@tanstack/query-core@5.105.2"
   - "@tanstack/react-query@5.105.2"
   - "@vitejs/plugin-react@6.2.1"

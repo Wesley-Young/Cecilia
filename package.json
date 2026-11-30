@@ -13,7 +13,7 @@
     "#main/*": "./src/main/*",
     "#account/*": "./src/account/*"
   },
-  "packageManager": "pnpm@12.4.2",
+  "packageManager": "pnpm@12.23.0",
   "engines": {
     "node": ">=24.13.0",
     "pnpm": ">=12 <13"
@@ -30,7 +30,7 @@
     "format": "biome check --write ."
   },
   "dependencies": {
-    "@acidify/core": "1.7.0"
+    "@acidify/core": "1.7.2"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
