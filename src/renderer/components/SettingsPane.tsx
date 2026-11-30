@@ -12,6 +12,7 @@ import { type SettingsSection, settingsSectionLabels } from '@/components/Settin
 import { core, errorMessage, shell } from '@/lib/rpc';
 
 const projectUrl = 'https://github.com/Wesley-Young/Cecilia';
+const acidifyUrl = 'https://github.com/LagrangeDev/acidify';
 
 const projectLinks = [
   {
@@ -162,7 +163,18 @@ function AboutSection() {
             )}
           </div>
           <span className="selectable font-mono text-muted text-xs">v{version}</span>
-          <p className="mt-1 text-muted text-sm">基于 @acidify/core 的桌面 IM 客户端</p>
+          <p className="mt-1 text-muted text-sm">
+            基于{' '}
+            <a
+              href={acidifyUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-sm text-accent underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              @acidify/core
+            </a>{' '}
+            的桌面 IM 客户端
+          </p>
         </div>
       </div>
 
