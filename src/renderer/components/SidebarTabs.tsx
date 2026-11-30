@@ -1,17 +1,23 @@
-import { MessagesSquare, Users } from 'lucide-react';
+import { MessagesSquare, Settings, Users } from 'lucide-react';
 import { type KeyboardEvent, useRef } from 'react';
 
-export type SidebarTab = 'chats' | 'contacts';
+export type SidebarTab = 'chats' | 'contacts' | 'settings';
 
-const tabs: readonly SidebarTab[] = ['chats', 'contacts'];
-const tabLabels = { chats: '会话', contacts: '联系人' } satisfies Record<SidebarTab, string>;
+const tabs: readonly SidebarTab[] = ['chats', 'contacts', 'settings'];
+const tabLabels = { chats: '会话', contacts: '联系人', settings: '设置' } satisfies Record<SidebarTab, string>;
+
+const tabIcons = {
+  chats: MessagesSquare,
+  contacts: Users,
+  settings: Settings,
+} satisfies Record<SidebarTab, typeof MessagesSquare>;
 
 interface Props {
   active: SidebarTab;
   onChange: (tab: SidebarTab) => void;
 }
 
-/** Telegram-style bottom tab bar at the foot of the sidebar to switch between conversations and contacts. */
+/** Telegram-style bottom tab bar at the foot of the sidebar to switch between main views. */
 export default function SidebarTabs({ active, onChange }: Props) {
   const refs = useRef<Partial<Record<SidebarTab, HTMLButtonElement | null>>>({});
 
@@ -32,7 +38,7 @@ export default function SidebarTabs({ active, onChange }: Props) {
       move('chats');
     } else if (event.key === 'End') {
       event.preventDefault();
-      move('contacts');
+      move('settings');
     }
   };
 
@@ -41,11 +47,11 @@ export default function SidebarTabs({ active, onChange }: Props) {
       role="tablist"
       aria-label="主视图"
       onKeyDown={onKeyDown}
-      className="grid shrink-0 grid-cols-2 gap-1 border-separator border-t px-2 py-1.5"
+      className="grid shrink-0 grid-cols-3 gap-1 border-separator border-t px-2 py-1.5"
     >
       {tabs.map((id) => {
         const selected = id === active;
-        const Icon = id === 'chats' ? MessagesSquare : Users;
+        const Icon = tabIcons[id];
         return (
           <button
             key={id}

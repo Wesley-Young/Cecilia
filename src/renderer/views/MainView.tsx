@@ -1,6 +1,6 @@
-import { Button, Chip, Spinner } from '@heroui/react';
+import { Chip, Spinner } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { LogOut, MessagesSquare, Settings, Users, WifiOff } from 'lucide-react';
+import { MessagesSquare, Users, WifiOff } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName } from '#core/model/contact.ts';
@@ -17,10 +17,11 @@ import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
 import MessageList from '@/components/MessageList';
 import PeerAvatar from '@/components/PeerAvatar';
-import SettingsDialog from '@/components/SettingsDialog';
+import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
+import SettingsPane from '@/components/SettingsPane';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
-import { core, shell } from '@/lib/rpc';
+import { core } from '@/lib/rpc';
 
 function StatusLine({ state }: { state: LoginState }) {
   if (state.kind === 'online') return null;
@@ -146,6 +147,7 @@ export default function MainView({ state, conversations }: { state: LoginState; 
   const [tab, setTab] = useState<SidebarTab>('chats');
   const [selectedChat, setSelectedChat] = useState<Peer>();
   const [selectedContact, setSelectedContact] = useState<Peer>();
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('account');
   const [promoted, setPromoted] = useState<PromotedPeer>();
   const promotePeer = useCallback((peer: Peer) => {
     setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));
@@ -154,8 +156,6 @@ export default function MainView({ state, conversations }: { state: LoginState; 
     setSelectedChat(peer);
     setTab('chats');
   }, []);
-  const info = useQuery(shell.system.info.queryOptions());
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const listed = selectedChat && conversations.find((conversation) => samePeer(conversation.peer, selectedChat));
   // A friend or group opened from Contacts or a card may have no conversation yet; sending the first message starts one.
@@ -194,21 +194,6 @@ export default function MainView({ state, conversations }: { state: LoginState; 
           ) : (
             <span className="flex-1 font-semibold">Cecilia</span>
           )}
-          {info.data && !info.data.mock && (
-            <Button variant="ghost" size="sm" isIconOnly aria-label="账号设置" onPress={() => setSettingsOpen(true)}>
-              <Settings className="size-4" />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            isIconOnly
-            aria-label="退出登录"
-            isDisabled={state.kind !== 'online'}
-            onPress={() => setLogoutOpen(true)}
-          >
-            <LogOut className="size-4" />
-          </Button>
         </div>
         <StatusLine state={state} />
         {tab === 'chats' ? (
@@ -218,12 +203,16 @@ export default function MainView({ state, conversations }: { state: LoginState; 
             promoted={promoted}
             onSelect={setSelectedChat}
           />
-        ) : (
+        ) : tab === 'contacts' ? (
           <ContactList selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />
+        ) : (
+          <SettingsNav active={settingsSection} onChange={setSettingsSection} />
         )}
         <SidebarTabs active={tab} onChange={setTab} />
       </aside>
-      {tab === 'contacts' ? (
+      {tab === 'settings' ? (
+        <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />
+      ) : tab === 'contacts' ? (
         <ContactDetail selected={selectedContact} onOpenChat={openChat} />
       ) : current ? (
         // Everything in it, from the draft to the message being replied to, belongs to one conversation.
@@ -240,7 +229,6 @@ export default function MainView({ state, conversations }: { state: LoginState; 
           <p className="text-sm">选择一个会话开始聊天</p>
         </section>
       )}
-      <SettingsDialog isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
     </div>
   );

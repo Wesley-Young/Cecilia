@@ -7,13 +7,15 @@ import { core, errorMessage, fieldErrors, queryClient } from '@/lib/rpc';
 
 interface Props {
   settings: SettingsView;
+  /** Focuses the first input on mount; leave on for dialogs and login, turn off inside a tabbed page. */
+  autoFocus?: boolean;
   /** Called after the settings are saved and the account has reconnected with them. */
   onSaved?: () => void;
   onCancel?: () => void;
 }
 
 /** The QQ number, sign service and protocol version the account logs in with. */
-export default function SettingsForm({ settings, onSaved, onCancel }: Props) {
+export default function SettingsForm({ settings, autoFocus = true, onSaved, onCancel }: Props) {
   const [uin, setUin] = useState(settings.uin === null ? '' : String(settings.uin));
   const [signUrl, setSignUrl] = useState(settings.signUrl);
   const [signToken, setSignToken] = useState('');
@@ -21,6 +23,7 @@ export default function SettingsForm({ settings, onSaved, onCancel }: Props) {
   const update = useMutation(
     core.settings.update.mutationOptions({
       onSuccess: async () => {
+        setSignToken('');
         // Another QQ number clears the conversations and history; everything is read again.
         await queryClient.invalidateQueries();
         onSaved?.();
@@ -42,7 +45,7 @@ export default function SettingsForm({ settings, onSaved, onCancel }: Props) {
         value={uin}
         onChange={(value) => setUin(value.replace(/\D/g, ''))}
         isInvalid={errors.uin !== undefined}
-        autoFocus
+        autoFocus={autoFocus}
       >
         <Label>QQ 号</Label>
         <Input inputMode="numeric" />
