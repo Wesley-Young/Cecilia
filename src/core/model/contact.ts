@@ -14,6 +14,7 @@ export interface Friend {
   age: number;
   gender: Gender;
   /** The friend group (分组) this friend is filed under. */
+  categoryId: number;
   category: string;
 }
 

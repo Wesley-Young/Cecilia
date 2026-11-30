@@ -25,6 +25,7 @@ const friends: Friend[] = [
     qid: 'hoshino',
     age: 22,
     gender: 'female',
+    categoryId: 1,
     category: '同学',
   },
   {
@@ -35,6 +36,7 @@ const friends: Friend[] = [
     qid: '',
     age: 0,
     gender: 'unknown',
+    categoryId: 0,
     category: '我的好友',
   },
   {
@@ -45,6 +47,7 @@ const friends: Friend[] = [
     qid: 'aria_dev',
     age: 25,
     gender: 'male',
+    categoryId: 2,
     category: '同事',
   },
 ];

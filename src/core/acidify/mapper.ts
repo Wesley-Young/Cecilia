@@ -150,6 +150,7 @@ export function toFriend(friend: BotFriend): Friend {
     qid: friend.qid,
     age: friend.age,
     gender: toGender(friend.gender),
+    categoryId: friend.categoryId,
     category: friend.categoryName,
   };
 }

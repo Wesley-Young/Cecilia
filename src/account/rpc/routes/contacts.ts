@@ -7,6 +7,8 @@ const uin = z.number().int().positive();
 
 export function contactRoutes(contacts: ContactService) {
   return {
+    friends: publicProcedure.query(() => contacts.listFriends()),
+    groups: publicProcedure.query(() => contacts.listGroups()),
     /** Null until the friend list has loaded, or for someone who is no longer a friend. */
     friend: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.friend(input.uin) ?? null),
     profile: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.profile(input.uin)),

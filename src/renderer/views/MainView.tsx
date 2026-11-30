@@ -10,12 +10,15 @@ import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerHandle } from '@/components/Composer';
+import ContactDetail from '@/components/ContactDetail';
+import ContactList from '@/components/ContactList';
 import ConversationList, { type PromotedPeer } from '@/components/ConversationList';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
 import MessageList from '@/components/MessageList';
 import PeerAvatar from '@/components/PeerAvatar';
 import SettingsDialog from '@/components/SettingsDialog';
+import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
 import { core, shell } from '@/lib/rpc';
 
@@ -140,25 +143,37 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
 }
 
 export default function MainView({ state, conversations }: { state: LoginState; conversations: Conversation[] }) {
-  const [selected, setSelected] = useState<Peer>();
+  const [tab, setTab] = useState<SidebarTab>('chats');
+  const [selectedChat, setSelectedChat] = useState<Peer>();
+  const [selectedContact, setSelectedContact] = useState<Peer>();
   const [promoted, setPromoted] = useState<PromotedPeer>();
   const promotePeer = useCallback((peer: Peer) => {
     setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));
   }, []);
+  const openChat = useCallback((peer: Peer) => {
+    setSelectedChat(peer);
+    setTab('chats');
+  }, []);
   const info = useQuery(shell.system.info.queryOptions());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const listed = selected && conversations.find((conversation) => samePeer(conversation.peer, selected));
-  // A friend opened from a card or a menu may have no conversation yet; sending the first message starts one.
-  const unlisted = selected?.scene === 'friend' && !listed ? selected.uin : undefined;
+  const listed = selectedChat && conversations.find((conversation) => samePeer(conversation.peer, selectedChat));
+  // A friend or group opened from Contacts or a card may have no conversation yet; sending the first message starts one.
+  const unlistedFriend = selectedChat?.scene === 'friend' && !listed ? selectedChat.uin : undefined;
+  const unlistedGroup = selectedChat?.scene === 'group' && !listed ? selectedChat.uin : undefined;
   const friend = useQuery({
-    ...core.contacts.friend.queryOptions({ uin: unlisted ?? 0 }),
-    enabled: unlisted !== undefined,
+    ...core.contacts.friend.queryOptions({ uin: unlistedFriend ?? 0 }),
+    enabled: unlistedFriend !== undefined,
   }).data;
+  const group = useQuery({
+    ...core.contacts.group.queryOptions({ uin: unlistedGroup ?? 0 }),
+    enabled: unlistedGroup !== undefined,
+  }).data;
+  const unlistedName = friend ? friendName(friend) : group?.name;
   const current: Conversation | undefined =
     listed ??
-    (selected && friend
-      ? { peer: selected, name: friendName(friend), summary: '', time: 0, unread: 0, pinned: false }
+    (selectedChat && unlistedName !== undefined
+      ? { peer: selectedChat, name: unlistedName, summary: '', time: 0, unread: 0, pinned: false }
       : undefined);
   const self = state.kind === 'online' ? state.self : undefined;
 
@@ -196,20 +211,27 @@ export default function MainView({ state, conversations }: { state: LoginState; 
           </Button>
         </div>
         <StatusLine state={state} />
-        <ConversationList
-          conversations={conversations}
-          selected={selected}
-          promoted={promoted}
-          onSelect={setSelected}
-        />
+        {tab === 'chats' ? (
+          <ConversationList
+            conversations={conversations}
+            selected={selectedChat}
+            promoted={promoted}
+            onSelect={setSelectedChat}
+          />
+        ) : (
+          <ContactList selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />
+        )}
+        <SidebarTabs active={tab} onChange={setTab} />
       </aside>
-      {current ? (
+      {tab === 'contacts' ? (
+        <ContactDetail selected={selectedContact} onOpenChat={openChat} />
+      ) : current ? (
         // Everything in it, from the draft to the message being replied to, belongs to one conversation.
         <ChatPane
           key={peerKey(current.peer)}
           conversation={current}
           online={state.kind === 'online'}
-          onOpenChat={setSelected}
+          onOpenChat={openChat}
           onSendMessage={promotePeer}
         />
       ) : (

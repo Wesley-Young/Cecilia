@@ -11,6 +11,7 @@ export const ContactsPlugin = definePlugin({
     ctx.provide(ContactService, contacts);
     ctx.on('client/login', async (state) => {
       if (state.kind === 'online') await contacts.refresh();
+      else if (state.kind === 'idle') contacts.clear();
     });
   },
 });

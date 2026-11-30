@@ -31,6 +31,8 @@ export class ContactService {
   private groups = new Map<number, Group>();
   private members = new Map<number, Map<number, GroupMember>>();
   private memberFetches = new Map<number, MemberFetch>();
+  private loaded = false;
+  private refreshing: Promise<void> | undefined;
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
 
@@ -40,15 +42,54 @@ export class ContactService {
   }
 
   async refresh(forceUpdate = false) {
-    const [friends, groups] = await Promise.all([
-      this.client.getFriends(forceUpdate),
-      this.client.getGroups(forceUpdate),
-    ]);
-    this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
-    this.groups = new Map(groups.map((group) => [group.uin, group]));
+    const task = (async () => {
+      const [friends, groups] = await Promise.all([
+        this.client.getFriends(forceUpdate),
+        this.client.getGroups(forceUpdate),
+      ]);
+      this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
+      this.groups = new Map(groups.map((group) => [group.uin, group]));
+      this.members = new Map();
+      this.memberFetches = new Map();
+      this.loaded = true;
+      this.ctx.emit('contacts/updated', { friends, groups });
+    })();
+    this.refreshing = task;
+    try {
+      await task;
+    } finally {
+      if (this.refreshing === task) this.refreshing = undefined;
+    }
+  }
+
+  /** Drops cached contacts when the account logs out, so another account never sees them. */
+  clear() {
+    this.friends = new Map();
+    this.groups = new Map();
     this.members = new Map();
     this.memberFetches = new Map();
-    this.ctx.emit('contacts/updated', { friends, groups });
+    this.loaded = false;
+    this.refreshing = undefined;
+  }
+
+  private async ensureLoaded() {
+    if (this.refreshing) {
+      await this.refreshing;
+      return;
+    }
+    if (!this.loaded && this.client.loginState.kind === 'online') {
+      await this.refresh();
+    }
+  }
+
+  async listFriends(): Promise<Friend[]> {
+    await this.ensureLoaded();
+    return [...this.friends.values()];
+  }
+
+  async listGroups(): Promise<Group[]> {
+    await this.ensureLoaded();
+    return [...this.groups.values()];
   }
 
   friend(uin: number): Friend | undefined {

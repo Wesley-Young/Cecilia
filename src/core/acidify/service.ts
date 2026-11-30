@@ -236,7 +236,16 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getFriends(forceUpdate = false): Promise<Friend[]> {
-    return (await this.online().getFriends(forceUpdate)).map(toFriend);
+    const friends = (await this.online().getFriends(forceUpdate)).map(toFriend);
+    // acidify maps categoryName per 300-friend IncPull page; later pages can omit category metadata even though
+    // categoryId is present, so backfill missing names from any friend sharing the same categoryId.
+    const categoryNames = new Map<number, string>();
+    for (const friend of friends) {
+      if (friend.category) categoryNames.set(friend.categoryId, friend.category);
+    }
+    return friends.map((friend) =>
+      friend.category ? friend : { ...friend, category: categoryNames.get(friend.categoryId) ?? '' },
+    );
   }
 
   async getGroups(forceUpdate = false): Promise<Group[]> {

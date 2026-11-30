@@ -20,7 +20,7 @@ export function useProfile(uin: number) {
   return useQuery(core.contacts.profile.queryOptions({ uin }, { staleTime: profileLifetime }));
 }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -88,7 +88,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 /** Stands in for a value that is still loading, at about the height of a line. */
 const Pending = () => <Skeleton className="h-4 w-16 rounded-md" />;
 
-const locationOf = (profile: UserProfile | undefined) =>
+export const locationOf = (profile: UserProfile | undefined) =>
   profile && [profile.country, profile.city].filter(Boolean).join(' ');
 
 /** A row of chips under the header; hidden when it holds none. */
@@ -100,7 +100,7 @@ function Badges({ children }: { children: ReactNode }) {
  * Gender as an icon next to the age: "♂ 20 岁". Without an age, the gender is spelled out; without a gender, a cake
  * stands in for the icon; with neither, there is no chip.
  */
-function GenderAgeChip({ gender, age }: { gender: Gender; age: number }) {
+export function GenderAgeChip({ gender, age }: { gender: Gender; age: number }) {
   const Icon = gender === 'male' ? Mars : gender === 'female' ? Venus : Cake;
   if (gender === 'unknown' && age <= 0) return null;
   return (
