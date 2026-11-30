@@ -1,23 +1,63 @@
 import type { Conversation } from '#core/model/contact.ts';
 import type { ChatMessage } from '#core/model/message.ts';
-import { type Peer, samePeer } from '#core/model/peer.ts';
+import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { type ChatUpdate, core, queryClient } from './rpc.ts';
 
 // Every change pushed by the account process lands in the query cache here, so screens only read queries.
 
 export const historyInput = (peer: Peer) => ({ peer: { scene: peer.scene, uin: peer.uin } });
 
+/** Coalesces bursts of conversation updates (active groups, login sync) into one cache write. */
+const conversationBatchMs = 150;
+
+const pendingConversations = new Map<string, Conversation>();
+/** Peers this window just started sending to, so their conversation row updates without waiting for the batch. */
+const urgentPeers = new Set<string>();
+let conversationTimer: ReturnType<typeof setTimeout> | undefined;
+let lastConversationFlush = 0;
+
 /** Pinned first, then newest first; the same order the account process lists them in. */
 function byListOrder(a: Conversation, b: Conversation) {
   return Number(b.pinned) - Number(a.pinned) || b.time - a.time;
 }
 
-function applyConversation(conversation: Conversation) {
+function clearPendingConversations() {
+  clearTimeout(conversationTimer);
+  conversationTimer = undefined;
+  pendingConversations.clear();
+  urgentPeers.clear();
+}
+
+function flushConversations() {
+  clearTimeout(conversationTimer);
+  conversationTimer = undefined;
+  if (pendingConversations.size === 0) return;
+  const updates = new Map(pendingConversations);
+  pendingConversations.clear();
+  lastConversationFlush = Date.now();
   queryClient.setQueryData(core.conversations.list.queryKey(), (list) => {
     if (!list) return list;
-    const rest = list.filter((item) => !samePeer(item.peer, conversation.peer));
-    return [...rest, conversation].sort(byListOrder);
+    const rest = list.filter((item) => !updates.has(peerKey(item.peer)));
+    return [...rest, ...updates.values()].sort(byListOrder);
   });
+}
+
+function applyConversation(conversation: Conversation) {
+  const key = peerKey(conversation.peer);
+  pendingConversations.set(key, conversation);
+  const wasUrgent = urgentPeers.delete(key);
+  const cached = queryClient.getQueryData(core.conversations.list.queryKey());
+  const existing = cached?.find((item) => samePeer(item.peer, conversation.peer));
+  // Marking a conversation read and sending a message bypass the batch window so user actions feel immediate.
+  const markedRead = existing !== undefined && existing.unread > 0 && conversation.unread === 0;
+  const remaining = conversationBatchMs - (Date.now() - lastConversationFlush);
+  if (wasUrgent || markedRead || (conversationTimer === undefined && remaining <= 0)) {
+    flushConversations();
+    return;
+  }
+  if (conversationTimer === undefined) {
+    conversationTimer = setTimeout(flushConversations, remaining);
+  }
 }
 
 /** Sent messages without a seq sort after every other, as the store orders them. */
@@ -27,6 +67,7 @@ function byConversationOrder(a: ChatMessage, b: ChatMessage) {
 }
 
 function applyMessage(message: ChatMessage) {
+  if (message.outgoing && message.status === 'sending') urgentPeers.add(peerKey(message.peer));
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(message.peer)), (data) => {
     // Nothing to update until the conversation is opened; it loads from the store then.
     if (!data) return data;
@@ -49,6 +90,7 @@ export function applyUpdate(update: ChatUpdate) {
   switch (update.type) {
     case 'login':
       queryClient.setQueryData(core.login.state.queryKey(), update.state);
+      if (update.state.kind !== 'offline') clearPendingConversations();
       // Coming online may bring conversations and history the store did not have.
       if (update.state.kind === 'online')
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });

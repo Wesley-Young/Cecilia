@@ -10,7 +10,7 @@ import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerHandle } from '@/components/Composer';
-import ConversationList from '@/components/ConversationList';
+import ConversationList, { type PromotedPeer } from '@/components/ConversationList';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
 import MessageList from '@/components/MessageList';
@@ -85,9 +85,10 @@ interface ChatPaneProps {
   conversation: Conversation;
   online: boolean;
   onOpenChat: (peer: Peer) => void;
+  onSendMessage: (peer: Peer) => void;
 }
 
-function ChatPane({ conversation, online, onOpenChat }: ChatPaneProps) {
+function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneProps) {
   const markRead = useMutation(core.conversations.markRead.mutationOptions());
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -122,7 +123,14 @@ function ChatPane({ conversation, online, onOpenChat }: ChatPaneProps) {
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col">
             <MessageList peer={peer} onReachEnd={onReachEnd} onReply={setReplyTo} />
-            <Composer ref={composer} peer={peer} disabled={!online} replyTo={replyTo} onCancelReply={cancelReply} />
+            <Composer
+              ref={composer}
+              peer={peer}
+              disabled={!online}
+              replyTo={replyTo}
+              onCancelReply={cancelReply}
+              onSend={() => onSendMessage(peer)}
+            />
           </div>
           {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
         </div>
@@ -133,6 +141,10 @@ function ChatPane({ conversation, online, onOpenChat }: ChatPaneProps) {
 
 export default function MainView({ state, conversations }: { state: LoginState; conversations: Conversation[] }) {
   const [selected, setSelected] = useState<Peer>();
+  const [promoted, setPromoted] = useState<PromotedPeer>();
+  const promotePeer = useCallback((peer: Peer) => {
+    setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));
+  }, []);
   const info = useQuery(shell.system.info.queryOptions());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
@@ -184,9 +196,12 @@ export default function MainView({ state, conversations }: { state: LoginState; 
           </Button>
         </div>
         <StatusLine state={state} />
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <ConversationList conversations={conversations} selected={selected} onSelect={setSelected} />
-        </div>
+        <ConversationList
+          conversations={conversations}
+          selected={selected}
+          promoted={promoted}
+          onSelect={setSelected}
+        />
       </aside>
       {current ? (
         // Everything in it, from the draft to the message being replied to, belongs to one conversation.
@@ -195,6 +210,7 @@ export default function MainView({ state, conversations }: { state: LoginState; 
           conversation={current}
           online={state.kind === 'online'}
           onOpenChat={setSelected}
+          onSendMessage={promotePeer}
         />
       ) : (
         <section className="app-drag flex flex-1 flex-col items-center justify-center gap-3 text-muted">

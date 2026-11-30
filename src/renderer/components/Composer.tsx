@@ -149,10 +149,11 @@ interface Props {
   disabled: boolean;
   replyTo: ChatMessage | undefined;
   onCancelReply: () => void;
+  onSend?: () => void;
   ref?: Ref<ComposerHandle>;
 }
 
-function Editor({ peer, disabled, replyTo, onCancelReply, ref }: Props) {
+function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) {
   const [editor] = useLexicalComposerContext();
   useImperativeHandle(
     ref,
@@ -217,6 +218,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, ref }: Props) {
       }),
     );
     send.mutate({ peer, content, reply });
+    onSend?.();
   };
 
   /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
