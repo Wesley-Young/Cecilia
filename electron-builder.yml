@@ -15,13 +15,17 @@ mac:
   target:
     - target: dmg
       arch: [arm64]
-  identity: "-"
-  hardenedRuntime: false
+  hardenedRuntime: true
+dmg:
+  # Auto-update is not enabled.
+  writeUpdateInfo: false
 win:
   icon: build/icon.ico
   target:
     - target: nsis
       arch: [x64]
+nsis:
+  differentialPackage: false
 linux:
   icon: build/icon.png
   category: Network

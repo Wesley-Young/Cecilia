@@ -1,0 +1,174 @@
+# Manual runs build artifacts only. Version tags also create a GitHub Release.
+name: Build and release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-app-${{ github.ref }}
+  # Never interrupt a release after publishing has started.
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # The pnpm version comes from `packageManager` in package.json.
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # pnpm/action-setup caches the store.
+          package-manager-cache: false
+      - name: Read the version
+        id: version
+        run: |
+          node <<'NODE'
+          const { appendFileSync } = require('node:fs');
+          const { version } = require('./package.json');
+          const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
+          const match = semver.exec(version);
+          if (!match) throw new Error(`Invalid release version: ${version}`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nprerelease=${Boolean(match[4])}\n`);
+          NODE
+      - name: Check the release tag
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$RELEASE_TAG" != "v$RELEASE_VERSION" ]; then
+            echo "Tag $RELEASE_TAG does not match package version $RELEASE_VERSION" >&2
+            exit 1
+          fi
+          # Releases must come from main.
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+
+  build:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An Apple Silicon runner; the targets in electron-builder.yml decide the architectures.
+          - os: macos-latest
+            platform: mac
+            installer: dist/*.dmg
+          - os: windows-latest
+            platform: win
+            installer: dist/*.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # The pnpm version comes from `packageManager` in package.json.
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # pnpm/action-setup caches the store.
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec electron-vite build
+      - name: Prepare macOS signing and notarization
+        if: matrix.platform == 'mac'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for var in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            if [ -z "${!var}" ]; then
+              echo "Missing required secret: $var" >&2
+              exit 1
+            fi
+          done
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" | tr -d '\r' > "$key_path"
+          chmod 600 "$key_path"
+          echo "APPLE_API_KEY=$key_path" >> "$GITHUB_ENV"
+          # Ensure the Apple Developer ID G2 intermediate CA is present so codesign can build the chain.
+          devid_g2_sha256="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
+          if ! security find-certificate -a -c "Developer ID Certification Authority" -Z 2>/dev/null | grep -qi "$devid_g2_sha256"; then
+            ca_path="$RUNNER_TEMP/devidg2.der"
+            curl -fsSL http://certs.apple.com/devidg2.der -o "$ca_path"
+            echo "$devid_g2_sha256  $ca_path" | shasum -a 256 -c -
+            security verify-cert -c "$ca_path"
+            sudo security add-certificates -k /Library/Keychains/System.keychain "$ca_path"
+            rm -f "$ca_path"
+          fi
+      # Release upload is handled after all builds succeed.
+      - name: Package, sign, and notarize macOS app
+        if: matrix.platform == 'mac'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: pnpm exec electron-builder --mac --publish never -c.mac.forceCodeSigning=true
+      - name: Package Windows app
+        if: matrix.platform == 'win'
+        run: pnpm exec electron-builder --win --publish never
+      - name: Clean up notarization key
+        if: always() && matrix.platform == 'mac'
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+      - name: Check signature and notarization
+        if: matrix.platform == 'mac'
+        run: |
+          app=dist/mac-arm64/Cecilia.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          info="$(codesign -dvv "$app" 2>&1)"
+          printf '%s\n' "$info" | grep -q '^Authority=Developer ID Application:'
+          printf '%s\n' "$info" | grep -Eq '^CodeDirectory .*flags=.*runtime'
+          spctl -a -vvv -t exec "$app"
+          xcrun stapler validate "$app"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Cecilia-${{ needs.verify.outputs.version }}-${{ matrix.platform }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error
+          # The installers are already compressed.
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push'
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: Cecilia-${{ needs.verify.outputs.version }}-*
+          path: release
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*.dmg
+            release/*.exe
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          prerelease: ${{ needs.verify.outputs.prerelease }}
+          # A rerun after a partial upload should be able to replace an existing asset.
+          overwrite_files: true
