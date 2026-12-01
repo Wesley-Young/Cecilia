@@ -1,7 +1,19 @@
-import { Button, Chip, Description, Label, Radio, RadioGroup, Spinner, toast } from '@heroui/react';
+import {
+  Button,
+  Chip,
+  Description,
+  FieldError,
+  Input,
+  Label,
+  Radio,
+  RadioGroup,
+  Spinner,
+  TextField,
+  toast,
+} from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Bug, FolderGit2, LogOut, Tag } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
 import AppLogo from '@/components/AppLogo';
@@ -18,6 +30,16 @@ import {
   useSendShortcut,
 } from '@/lib/preferences';
 import { core, errorMessage, shell } from '@/lib/rpc';
+import {
+  type AccentColor,
+  accentColorLabels,
+  accentColors,
+  isValidCssFontFamily,
+  setAccentColor,
+  setUiFont,
+  useAccentColor,
+  useUiFont,
+} from '@/lib/theme';
 
 const projectUrl = 'https://github.com/Wesley-Young/Cecilia';
 const acidifyUrl = 'https://github.com/LagrangeDev/acidify';
@@ -91,6 +113,141 @@ function GeneralSection() {
           ))}
         </RadioGroup>
       </div>
+    </div>
+  );
+}
+
+function AppearanceSection() {
+  const accent = useAccentColor();
+  const uiFont = useUiFont();
+  const [hoveredAccent, setHoveredAccent] = useState<AccentColor>();
+  const [fontDraft, setFontDraft] = useState(uiFont);
+  const [fontError, setFontError] = useState<string>();
+  const swatchRefs = useRef<Partial<Record<AccentColor, HTMLButtonElement | null>>>({});
+
+  const moveAccent = (next: AccentColor) => {
+    setAccentColor(next);
+    swatchRefs.current[next]?.focus();
+  };
+
+  const onAccentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = accentColors.indexOf(accent);
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = accentColors[(index + 1) % accentColors.length];
+      if (next) moveAccent(next);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = accentColors[(index - 1 + accentColors.length) % accentColors.length];
+      if (next) moveAccent(next);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      const first = accentColors[0];
+      if (first) moveAccent(first);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      const last = accentColors[accentColors.length - 1];
+      if (last) moveAccent(last);
+    }
+  };
+
+  const trimmedDraft = fontDraft.trim();
+  const fontDirty = trimmedDraft !== uiFont;
+
+  const submitFont = (event: FormEvent) => {
+    event.preventDefault();
+    if (!fontDirty) return;
+    if (!isValidCssFontFamily(trimmedDraft)) {
+      setFontError('CSS font-family 语法无效');
+      return;
+    }
+    setFontError(undefined);
+    setUiFont(trimmedDraft);
+    setFontDraft(trimmedDraft);
+    toast(trimmedDraft ? '界面字体已更新' : '已恢复默认字体');
+  };
+
+  const resetFont = () => {
+    setFontError(undefined);
+    setUiFont('');
+    setFontDraft('');
+    toast('已恢复默认字体');
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <div className="flex items-baseline justify-between gap-4">
+          <span id="accent-color-label" className="font-semibold text-sm">
+            主题色
+          </span>
+          <span className="text-muted text-xs">{accentColorLabels[hoveredAccent ?? accent]}</span>
+        </div>
+        <div
+          role="radiogroup"
+          aria-labelledby="accent-color-label"
+          onKeyDown={onAccentKeyDown}
+          className="mt-4 flex flex-wrap items-center gap-3.5"
+        >
+          {accentColors.map((id) => {
+            const selected = id === accent;
+            return (
+              <button
+                key={id}
+                ref={(element) => {
+                  swatchRefs.current[id] = element;
+                }}
+                type="button"
+                role="radio"
+                data-accent={id}
+                aria-checked={selected}
+                aria-label={accentColorLabels[id]}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setAccentColor(id)}
+                onMouseEnter={() => setHoveredAccent(id)}
+                onMouseLeave={() => setHoveredAccent(undefined)}
+                onFocus={() => setHoveredAccent(id)}
+                onBlur={() => setHoveredAccent(undefined)}
+                className={`size-7 shrink-0 cursor-pointer rounded-full bg-accent inset-ring inset-ring-foreground/10 outline-none transition-transform ${
+                  selected
+                    ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
+                    : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
+                }`}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      <form
+        onSubmit={submitFont}
+        className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-5"
+        noValidate
+      >
+        <TextField
+          value={fontDraft}
+          onChange={(value) => {
+            setFontDraft(value);
+            if (fontError) setFontError(undefined);
+          }}
+          isInvalid={fontError !== undefined}
+        >
+          <Label className="font-semibold text-sm">界面字体</Label>
+          <Input className="font-mono" placeholder='"PingFang SC", sans-serif' spellCheck={false} />
+          <Description>使用 CSS font-family 语法，留空恢复系统默认</Description>
+          <FieldError>{fontError}</FieldError>
+        </TextField>
+        <div className="flex justify-end gap-2 pt-1">
+          {uiFont !== '' && (
+            <Button variant="ghost" size="sm" onPress={resetFont}>
+              恢复默认
+            </Button>
+          )}
+          <Button type="submit" variant="primary" size="sm" isDisabled={!fontDirty}>
+            应用
+          </Button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -267,6 +424,8 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
         <div className="mx-auto w-full max-w-lg px-6 py-6">
           {section === 'general' ? (
             <GeneralSection />
+          ) : section === 'appearance' ? (
+            <AppearanceSection />
           ) : section === 'account' ? (
             <AccountSection state={state} onLogout={onLogout} />
           ) : (

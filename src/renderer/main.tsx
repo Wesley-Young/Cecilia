@@ -6,9 +6,9 @@ import { createRoot } from 'react-dom/client';
 
 import App from '@/App';
 import { queryClient } from '@/lib/rpc';
-import { syncColorScheme } from '@/lib/theme';
+import { syncTheme } from '@/lib/theme';
 
-syncColorScheme();
+syncTheme();
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing root element');

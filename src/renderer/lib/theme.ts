@@ -1,7 +1,148 @@
-/** Follows the system's light or dark appearance; HeroUI switches on the `dark` class. */
-export function syncColorScheme() {
+import { useSyncExternalStore } from 'react';
+
+/** Accent color presets matching the default blue plus Apple's recommended macOS accents. */
+export type AccentColor = 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'yellow' | 'green';
+
+export const accentColors: readonly AccentColor[] = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
+
+export const accentColorLabels = {
+  blue: '蓝色',
+  purple: '紫色',
+  pink: '粉色',
+  red: '红色',
+  orange: '橙色',
+  yellow: '黄色',
+  green: '绿色',
+} satisfies Record<AccentColor, string>;
+
+const accentStorageKey = 'cecilia:accent-color';
+const uiFontStorageKey = 'cecilia:ui-font';
+const defaultAccentColor: AccentColor = 'blue';
+
+const accentListeners = new Set<() => void>();
+const uiFontListeners = new Set<() => void>();
+
+export function isAccentColor(value: string): value is AccentColor {
+  return (accentColors as readonly string[]).includes(value);
+}
+
+/** Validates a CSS `font-family` value; empty means use the system default. */
+export function isValidCssFontFamily(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return true;
+  // CSS.supports auto-closes trailing strings at EOF, so also require balanced quotes.
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    }
+  }
+  if (quote !== null) return false;
+  return CSS.supports('font-family', trimmed);
+}
+
+function readAccentColor(): AccentColor {
+  try {
+    const raw = localStorage.getItem(accentStorageKey);
+    return raw !== null && isAccentColor(raw) ? raw : defaultAccentColor;
+  } catch {
+    return defaultAccentColor;
+  }
+}
+
+function readUiFont(): string {
+  try {
+    const raw = localStorage.getItem(uiFontStorageKey)?.trim() ?? '';
+    return raw !== '' && isValidCssFontFamily(raw) ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
+let currentAccentColor: AccentColor = readAccentColor();
+let currentUiFont: string = readUiFont();
+
+function applyAccentColor(accent: AccentColor): void {
+  document.documentElement.dataset.accent = accent;
+}
+
+function applyUiFont(font: string): void {
+  if (font) {
+    document.documentElement.style.setProperty('--font-ui', font);
+  } else {
+    document.documentElement.style.removeProperty('--font-ui');
+  }
+}
+
+function subscribeAccent(listener: () => void): () => void {
+  accentListeners.add(listener);
+  return () => {
+    accentListeners.delete(listener);
+  };
+}
+
+function subscribeUiFont(listener: () => void): () => void {
+  uiFontListeners.add(listener);
+  return () => {
+    uiFontListeners.delete(listener);
+  };
+}
+
+/** Updates the accent color, applies it to the document, and persists it in localStorage. */
+export function setAccentColor(next: AccentColor): void {
+  if (next === currentAccentColor) return;
+  currentAccentColor = next;
+  applyAccentColor(next);
+  try {
+    localStorage.setItem(accentStorageKey, next);
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of accentListeners) listener();
+}
+
+/** Current accent color preference, following changes across components. */
+export function useAccentColor(): AccentColor {
+  return useSyncExternalStore(subscribeAccent, () => currentAccentColor);
+}
+
+/** Updates the UI CSS font-family (empty restores the system default) and persists it in localStorage. */
+export function setUiFont(next: string): void {
+  const trimmed = next.trim();
+  if (!isValidCssFontFamily(trimmed) || trimmed === currentUiFont) return;
+  currentUiFont = trimmed;
+  applyUiFont(trimmed);
+  try {
+    if (trimmed) {
+      localStorage.setItem(uiFontStorageKey, trimmed);
+    } else {
+      localStorage.removeItem(uiFontStorageKey);
+    }
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of uiFontListeners) listener();
+}
+
+/** Current UI CSS font-family preference (empty means system default). */
+export function useUiFont(): string {
+  return useSyncExternalStore(subscribeUiFont, () => currentUiFont);
+}
+
+/** Follows the system's light or dark appearance and applies saved accent and font preferences. */
+export function syncTheme(): void {
   const query = window.matchMedia('(prefers-color-scheme: dark)');
-  const apply = () => document.documentElement.classList.toggle('dark', query.matches);
-  apply();
-  query.addEventListener('change', apply);
+  const applyScheme = () => document.documentElement.classList.toggle('dark', query.matches);
+  applyScheme();
+  query.addEventListener('change', applyScheme);
+  applyAccentColor(currentAccentColor);
+  applyUiFont(currentUiFont);
 }

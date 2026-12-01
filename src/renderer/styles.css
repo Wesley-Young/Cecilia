@@ -4,11 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  /* System fonts only: Apple > Windows > other sans-serif > emoji. */
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
-    "Microsoft YaHei", system-ui, "Noto Sans", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif,
-    "Apple Color Emoji", "Segoe UI Emoji";
+  --font-sans: var(--font-ui);
   --color-bubble-out: var(--bubble-out);
   --color-bubble-out-foreground: var(--bubble-out-foreground);
   --color-bubble-in: var(--bubble-in);
@@ -53,6 +49,11 @@
  * unread counts); everything else stays quiet so it stands out.
  */
 :root {
+  /* System fonts by default: Apple > Windows > other sans-serif > emoji. */
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
+    "Microsoft YaHei", system-ui, "Noto Sans", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji";
   --accent: oklch(0.62 0.2 262);
   --accent-foreground: oklch(0.99 0 0);
   --bubble-out: var(--accent);
@@ -85,6 +86,80 @@
   --badge-titled: oklch(0.68 0.17 298 / 0.2);
   --badge-titled-foreground: oklch(0.8 0.14 298);
   --badge-member: oklch(0.7 0.01 286 / 0.15);
+}
+
+/*
+ * Accent palettes: default blue plus Apple's recommended accents. Applied to `<html>` for the app and to individual
+ * swatch buttons so previews stay in sync with light and dark modes.
+ */
+[data-accent="blue"] {
+  --accent: oklch(0.62 0.2 262);
+  --accent-foreground: oklch(0.99 0 0);
+}
+
+[data-accent="purple"] {
+  --accent: oklch(0.54 0.17 327);
+  --accent-foreground: oklch(0.99 0 0);
+}
+
+[data-accent="pink"] {
+  --accent: oklch(0.62 0.21 355);
+  --accent-foreground: oklch(0.99 0 0);
+}
+
+[data-accent="red"] {
+  --accent: oklch(0.58 0.21 25);
+  --accent-foreground: oklch(0.99 0 0);
+}
+
+[data-accent="orange"] {
+  --accent: oklch(0.67 0.18 52);
+  --accent-foreground: oklch(0.99 0 0);
+}
+
+[data-accent="yellow"] {
+  --accent: oklch(0.79 0.16 84);
+  --accent-foreground: var(--eclipse);
+}
+
+[data-accent="green"] {
+  --accent: oklch(0.63 0.17 140);
+  --accent-foreground: oklch(0.99 0 0);
+}
+
+.dark[data-accent="blue"],
+.dark [data-accent="blue"] {
+  --accent: oklch(0.66 0.19 262);
+}
+
+.dark[data-accent="purple"],
+.dark [data-accent="purple"] {
+  --accent: oklch(0.63 0.17 327);
+}
+
+.dark[data-accent="pink"],
+.dark [data-accent="pink"] {
+  --accent: oklch(0.67 0.2 355);
+}
+
+.dark[data-accent="red"],
+.dark [data-accent="red"] {
+  --accent: oklch(0.64 0.2 25);
+}
+
+.dark[data-accent="orange"],
+.dark [data-accent="orange"] {
+  --accent: oklch(0.69 0.17 53);
+}
+
+.dark[data-accent="yellow"],
+.dark [data-accent="yellow"] {
+  --accent: oklch(0.82 0.16 86);
+}
+
+.dark[data-accent="green"],
+.dark [data-accent="green"] {
+  --accent: oklch(0.66 0.16 140);
 }
 
 html,
