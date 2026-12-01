@@ -31,7 +31,7 @@
     "format": "biome check --write ."
   },
   "dependencies": {
-    "@acidify/core": "1.7.2"
+    "@acidify/core": "1.7.3"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

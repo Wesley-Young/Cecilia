@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@acidify/core':
-        specifier: 1.7.2
-        version: 1.7.2
+        specifier: 1.7.3
+        version: 1.7.3
     devDependencies:
       '@biomejs/biome':
         specifier: 2.6.4
@@ -306,8 +306,8 @@ importers:
 
 packages:
 
-  '@acidify/core@1.7.2':
-    resolution: {integrity: sha512-/+adxtZk+Us1V8moEAqg0dRL4uib5qrlfCQarDUr19v5rly4RK4NR5gz7X1w1Koc2kGBVpczmtS7nm73yAdiHA==}
+  '@acidify/core@1.7.3':
+    resolution: {integrity: sha512-8eCMU63tFDXwvp/4E83+x+xDKZ1I2SiKookw9gTm1azXv1zaSj9xooMjXy2uEvrk7raAT/cILMT0vkpUeq3Law==}
 
   '@adobe/react-spectrum-ui@1.2.1':
     resolution: {integrity: sha512-wcrbEE2O/9WnEn6avBnaVRRx88S5PLFsPLr4wffzlbMfXeQsy+RMQwaJd3cbzrn18/j04Isit7f7Emfn0dhrJA==}
@@ -2779,7 +2779,7 @@ packages:
 
 snapshots:
 
-  '@acidify/core@1.7.2':
+  '@acidify/core@1.7.3':
     dependencies:
       fflate: 0.8.3
       ws: 8.22.1
