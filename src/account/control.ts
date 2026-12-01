@@ -5,6 +5,8 @@
 export interface AccountConfig {
   /** Holds the database and media cache of this account. */
   profileDir: string;
+  /** Default destination for downloaded chat files (the OS Downloads folder). */
+  downloadsDir: string;
   /** Use the mock client instead of logging in. */
   mock: boolean;
 }

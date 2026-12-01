@@ -26,9 +26,20 @@ export interface MessageTable {
   recall_by_self: number | null;
 }
 
+export interface DownloadedFileTable {
+  scene: Scene;
+  peer_uin: number;
+  file_id: string;
+  path: string;
+  file_name: string;
+  size: number;
+  downloaded_at: number;
+}
+
 declare module '@fraqjs/plugin-kysely' {
   interface FraqDatabase {
     cecilia_messages: MessageTable;
+    cecilia_downloaded_files: DownloadedFileTable;
   }
 }
 
@@ -94,6 +105,21 @@ export const messageSchema: SchemaDefinition = {
         await db.schema.alterTable('cecilia_messages').addColumn('recall_operator_uin', 'integer').execute();
         await db.schema.alterTable('cecilia_messages').addColumn('recall_operator_name', 'text').execute();
         await db.schema.alterTable('cecilia_messages').addColumn('recall_by_self', 'integer').execute();
+      },
+    },
+    '003_downloaded_files': {
+      async up(db) {
+        await db.schema
+          .createTable('cecilia_downloaded_files')
+          .addColumn('scene', 'text', (column) => column.notNull())
+          .addColumn('peer_uin', 'integer', (column) => column.notNull())
+          .addColumn('file_id', 'text', (column) => column.notNull())
+          .addColumn('path', 'text', (column) => column.notNull())
+          .addColumn('file_name', 'text', (column) => column.notNull())
+          .addColumn('size', 'integer', (column) => column.notNull())
+          .addColumn('downloaded_at', 'integer', (column) => column.notNull())
+          .addPrimaryKeyConstraint('cecilia_downloaded_files_pk', ['scene', 'peer_uin', 'file_id'])
+          .execute();
       },
     },
   },

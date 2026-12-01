@@ -20,6 +20,28 @@
   --color-badge-titled-foreground: var(--badge-titled-foreground);
   --color-badge-member: var(--badge-member);
   --color-badge-member-foreground: var(--badge-member-foreground);
+  --color-file-pdf: var(--file-pdf);
+  --color-file-pdf-foreground: var(--file-pdf-foreground);
+  --color-file-doc: var(--file-doc);
+  --color-file-doc-foreground: var(--file-doc-foreground);
+  --color-file-sheet: var(--file-sheet);
+  --color-file-sheet-foreground: var(--file-sheet-foreground);
+  --color-file-slide: var(--file-slide);
+  --color-file-slide-foreground: var(--file-slide-foreground);
+  --color-file-archive: var(--file-archive);
+  --color-file-archive-foreground: var(--file-archive-foreground);
+  --color-file-image: var(--file-image);
+  --color-file-image-foreground: var(--file-image-foreground);
+  --color-file-video: var(--file-video);
+  --color-file-video-foreground: var(--file-video-foreground);
+  --color-file-audio: var(--file-audio);
+  --color-file-audio-foreground: var(--file-audio-foreground);
+  --color-file-code: var(--file-code);
+  --color-file-code-foreground: var(--file-code-foreground);
+  --color-file-package: var(--file-package);
+  --color-file-package-foreground: var(--file-package-foreground);
+  --color-file-other: var(--file-other);
+  --color-file-other-foreground: var(--file-other-foreground);
   /* A message that just arrived rises into place. The length is `enterDuration` in MessageList. */
   --animate-message-enter: message-enter 180ms ease-out;
 
@@ -73,6 +95,29 @@
   --badge-titled-foreground: oklch(0.47 0.17 298);
   --badge-member: oklch(0.55 0.01 286 / 0.13);
   --badge-member-foreground: var(--muted);
+  /* File format icon tiles: distinct category tints that stay legible in light and dark modes. */
+  --file-pdf: oklch(0.62 0.21 25 / 0.14);
+  --file-pdf-foreground: oklch(0.52 0.21 25);
+  --file-doc: oklch(0.62 0.2 258 / 0.14);
+  --file-doc-foreground: oklch(0.5 0.2 258);
+  --file-sheet: oklch(0.64 0.17 148 / 0.15);
+  --file-sheet-foreground: oklch(0.47 0.15 148);
+  --file-slide: oklch(0.68 0.18 48 / 0.15);
+  --file-slide-foreground: oklch(0.53 0.17 44);
+  --file-archive: oklch(0.78 0.16 82 / 0.18);
+  --file-archive-foreground: oklch(0.5 0.14 75);
+  --file-image: oklch(0.66 0.15 195 / 0.15);
+  --file-image-foreground: oklch(0.47 0.13 198);
+  --file-video: oklch(0.62 0.19 296 / 0.14);
+  --file-video-foreground: oklch(0.48 0.18 296);
+  --file-audio: oklch(0.63 0.2 350 / 0.14);
+  --file-audio-foreground: oklch(0.52 0.19 350);
+  --file-code: oklch(0.6 0.18 275 / 0.14);
+  --file-code-foreground: oklch(0.48 0.17 275);
+  --file-package: oklch(0.65 0.14 172 / 0.15);
+  --file-package-foreground: oklch(0.46 0.12 174);
+  --file-other: oklch(0.55 0.01 286 / 0.12);
+  --file-other-foreground: var(--muted);
 }
 
 .dark {
@@ -86,6 +131,27 @@
   --badge-titled: oklch(0.68 0.17 298 / 0.2);
   --badge-titled-foreground: oklch(0.8 0.14 298);
   --badge-member: oklch(0.7 0.01 286 / 0.15);
+  --file-pdf: oklch(0.65 0.2 25 / 0.2);
+  --file-pdf-foreground: oklch(0.75 0.17 25);
+  --file-doc: oklch(0.66 0.19 258 / 0.2);
+  --file-doc-foreground: oklch(0.76 0.15 258);
+  --file-sheet: oklch(0.66 0.16 148 / 0.2);
+  --file-sheet-foreground: oklch(0.77 0.14 148);
+  --file-slide: oklch(0.7 0.17 50 / 0.2);
+  --file-slide-foreground: oklch(0.8 0.15 54);
+  --file-archive: oklch(0.78 0.15 84 / 0.2);
+  --file-archive-foreground: oklch(0.84 0.14 85);
+  --file-image: oklch(0.7 0.14 195 / 0.2);
+  --file-image-foreground: oklch(0.79 0.12 195);
+  --file-video: oklch(0.66 0.18 296 / 0.2);
+  --file-video-foreground: oklch(0.79 0.15 296);
+  --file-audio: oklch(0.67 0.19 350 / 0.2);
+  --file-audio-foreground: oklch(0.78 0.16 350);
+  --file-code: oklch(0.65 0.17 275 / 0.2);
+  --file-code-foreground: oklch(0.78 0.14 275);
+  --file-package: oklch(0.68 0.14 172 / 0.2);
+  --file-package-foreground: oklch(0.78 0.12 172);
+  --file-other: oklch(0.7 0.01 286 / 0.16);
 }
 
 /*

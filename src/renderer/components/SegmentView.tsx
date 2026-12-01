@@ -1,10 +1,11 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, File, ImageOff, Mic, Undo2, Video } from 'lucide-react';
+import { Copy, ImageOff, Mic, Undo2, Video } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { FileCard, type FileContext } from '@/components/FileCard';
 import { ForwardCard } from '@/components/ForwardCard';
 import { useImageViewer } from '@/components/ImageViewer';
 import { core, errorMessage, shell } from '@/lib/rpc';
@@ -262,7 +263,15 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
   );
 }
 
-export function SegmentView({ segment, onRecall }: { segment: Segment; onRecall?: () => void }) {
+export function SegmentView({
+  segment,
+  fileContext,
+  onRecall,
+}: {
+  segment: Segment;
+  fileContext?: FileContext;
+  onRecall?: () => void;
+}) {
   switch (segment.type) {
     case 'text':
       return <>{segment.text}</>;
@@ -278,7 +287,7 @@ export function SegmentView({ segment, onRecall }: { segment: Segment; onRecall?
     case 'video':
       return <Placeholder icon={<Video className="size-3.5" />}>视频</Placeholder>;
     case 'file':
-      return <Placeholder icon={<File className="size-3.5" />}>{segment.name}</Placeholder>;
+      return <FileCard segment={segment} context={fileContext} className="my-1 rounded-xl border border-separator" />;
     case 'forward':
       return <ForwardCard segment={segment} className="my-1 rounded-xl border border-separator" />;
     case 'reply':
@@ -317,11 +326,13 @@ export function ReplyQuote({ segment, onJump }: { segment: Extract<Segment, { ty
  */
 export function ContentBubble({
   segments,
+  fileContext,
   onJumpToReply,
   onRecall,
   className,
 }: {
   segments: readonly Segment[];
+  fileContext?: FileContext;
   onJumpToReply?: () => void;
   onRecall?: () => void;
   className: string;
@@ -361,7 +372,7 @@ export function ContentBubble({
         {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) => (
           // Segments never reorder within a message.
           // biome-ignore lint/suspicious/noArrayIndexKey: see above
-          <SegmentView key={index} segment={segment} onRecall={onRecall} />
+          <SegmentView key={index} segment={segment} fileContext={fileContext} onRecall={onRecall} />
         ))}
       </div>
       <ContextMenu at={menu?.at} onClose={() => setMenu(undefined)}>

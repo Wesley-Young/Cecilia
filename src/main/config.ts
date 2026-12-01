@@ -7,14 +7,14 @@ import { join } from 'node:path';
 export interface AppConfig {
   version: string;
   /** Where Cecilia keeps its files. */
-  dirs: { data: string; logs: string };
+  dirs: { data: string; logs: string; downloads: string };
   /** Built renderer files, served in production. */
   rendererDir: string;
   /** Vite dev server URL; set by electron-vite in development only. */
   rendererDevUrl: string | undefined;
   /** The built account process entry. */
   accountEntry: string;
-  account: Omit<AccountConfig, 'profileDir'>;
+  account: Omit<AccountConfig, 'profileDir' | 'downloadsDir'>;
 }
 
 const env = process.env;
@@ -35,7 +35,7 @@ export function loadConfig(): AppConfig {
   const base = env.CECILIA_HOME ?? app.getPath('userData');
   return {
     version: app.getVersion(),
-    dirs: { data: join(base, 'data'), logs: join(base, 'logs') },
+    dirs: { data: join(base, 'data'), logs: join(base, 'logs'), downloads: app.getPath('downloads') },
     rendererDir: join(import.meta.dirname, '../renderer'),
     rendererDevUrl: app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL,
     accountEntry: join(import.meta.dirname, 'account.js'),

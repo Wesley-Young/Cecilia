@@ -10,9 +10,9 @@ export const ChatStorePlugin = definePlugin({
   name: 'chat-store',
   inject: { kysely: KyselyService, client: ChatClient, contacts: ContactService },
   provides: [ChatStore],
-  apply(ctx, options: { mediaDir: string }) {
+  apply(ctx, options: { mediaDir: string; downloadsDir: string }) {
     ctx.kysely.schemas.register(messageSchema);
-    const store = new ChatStore(ctx, ctx.kysely, ctx.client, ctx.contacts, options.mediaDir);
+    const store = new ChatStore(ctx, ctx.kysely, ctx.client, ctx.contacts, options.mediaDir, options.downloadsDir);
     ctx.provide(ChatStore, store);
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));
     ctx.on('client/recall', ({ peer, seq, operatorUin }) => store.recall(peer, seq, operatorUin));

@@ -4,6 +4,7 @@ import { ChevronLeft, X } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import type { ForwardedMessage } from '#core/model/message.ts';
+import { FileCard } from '@/components/FileCard';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 import { initial, messageTime } from '@/lib/format';
@@ -28,10 +29,11 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 }
 
 function ForwardedRow({ message }: { message: ForwardedMessage }) {
-  // A lone picture or nested forward card stands without a bubble.
+  // A lone picture, nested forward card, or file card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
+  const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
   return (
     <div className="flex gap-2.5 pt-3">
       <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
@@ -44,6 +46,8 @@ function ForwardedRow({ message }: { message: ForwardedMessage }) {
           <PictureView segment={picture} className="rounded-2xl" />
         ) : forward ? (
           <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
+        ) : file ? (
+          <FileCard segment={file} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : (
           <ContentBubble segments={message.segments} className="rounded-tl-md bg-bubble-in text-bubble-in-foreground" />
         )}

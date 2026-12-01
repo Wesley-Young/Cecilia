@@ -1,4 +1,4 @@
-import { ChatClient, type PinnedPeers, type SendResult } from '#core/client/service.ts';
+import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
@@ -186,6 +186,32 @@ function mockMarketFace(at: number): Segment {
   };
 }
 
+const mockFiles: readonly { name: string; size: number }[] = [
+  { name: 'Cecilia 架构设计与协议说明_v2.4.pdf', size: 4_620_288 },
+  { name: '2026年第四季度产品研发规划与版本排期详细清单（最终修订版）.docx', size: 1_342_510 },
+  { name: '性能基准测试数据.xlsx', size: 518_400 },
+  { name: '桌面端设计评审汇报.pptx', size: 9_845_120 },
+  { name: 'cecilia-logs-20261201.zip', size: 44_302_336 },
+  { name: '交互动效录屏_高帧率.mp4', size: 134_217_728 },
+  { name: '提示音采样_母带.flac', size: 31_457_280 },
+  { name: 'SegmentView.tsx', size: 14_820 },
+  { name: 'Cecilia-0.4.0-arm64.dmg', size: 162_529_280 },
+  { name: '启动页设计稿.psd', size: 19_482_100 },
+  { name: '更新日志.txt', size: 4_920 },
+  { name: 'backup.dat', size: 782_336 },
+];
+
+function mockFile(at: number): Segment {
+  const sample = mockFiles[Math.abs(at) % mockFiles.length] ?? { name: 'backup.dat', size: 782_336 };
+  return {
+    type: 'file',
+    fileId: `mock-file-${at}`,
+    name: sample.name,
+    size: sample.size,
+    hash: `mock-hash-${at}`,
+  };
+}
+
 function mockForward(at: number): Segment {
   if (at % 20 === 4) {
     return {
@@ -354,11 +380,12 @@ export class MockClient extends ChatClient {
     const sender = this.senderOf(peer, seq);
     const time = (at: number) => Math.floor(Date.now() / 1000) - (this.latestSeq(peer) - at + 1) * 300;
     const text = (at: number): Segment => ({ type: 'text', text: lines[at % lines.length] ?? '' });
-    // A few messages are a picture, a forward card, a market face, or a picture between two lines of text.
+    // A few messages are a picture, a forward card, a market face, a file, or a picture between two lines of text.
     const content = (at: number): Segment[] => {
       if (at % 10 === 1) return [mockImage(at)];
       if (at % 10 === 4) return [mockForward(at)];
       if (at % 10 === 5) return [mockMarketFace(at)];
+      if (at % 10 === 7) return [mockFile(at)];
       if (at % 10 === 8) return [text(at), mockImage(at), text(at + 1)];
       return [text(at)];
     };
@@ -408,6 +435,14 @@ export class MockClient extends ChatClient {
     await delay(300);
     if (fileId.startsWith('data:')) return fileId;
     return placeholderImage(JSON.parse(fileId) as Picture);
+  }
+
+  async getFileUrl(target: FileDownloadTarget): Promise<string> {
+    this.ensureOnline();
+    await delay(400);
+    if (target.fileId.includes('fail')) throw new AppError('bad_gateway', '模拟的文件下载失败');
+    const body = `Cecilia mock file\nfileId: ${target.fileId}\npeer: ${peerKey(target.peer)}\n`;
+    return `data:application/octet-stream;base64,${Buffer.from(body, 'utf-8').toString('base64')}`;
   }
 
   async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {

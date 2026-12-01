@@ -10,7 +10,7 @@ import {
 } from '@acidify/core';
 import type { Logger } from '@fraqjs/kernel';
 
-import { ChatClient, type PinnedPeers, type SendResult } from '#core/client/service.ts';
+import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Friend, Group, GroupMember, UserProfile } from '#core/model/contact.ts';
@@ -338,6 +338,36 @@ export class AcidifyClient extends ChatClient {
 
   async getImageUrl(fileId: string): Promise<string> {
     return this.online().getDownloadUrl(fileId);
+  }
+
+  async getFileUrl(target: FileDownloadTarget): Promise<string> {
+    const bot = this.online();
+    if (target.peer.scene === 'friend' && !target.hash) {
+      throw new AppError('bad_request', '文件缺少校验信息，无法下载');
+    }
+    let url: string;
+    try {
+      url =
+        target.peer.scene === 'group'
+          ? await bot.getGroupFileDownloadUrl(BigInt(target.peer.uin), target.fileId)
+          : await bot.getPrivateFileDownloadUrl(
+              BigInt(target.peer.uin),
+              target.fileId,
+              target.hash ?? '',
+              target.outgoing,
+            );
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot resolve file download URL for ${target.peer.scene} ${target.peer.uin}`, error);
+      throw new AppError('bad_gateway', '无法获取文件下载地址，文件可能已过期');
+    }
+    try {
+      const parsed = new URL(url);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) return parsed.href;
+    } catch {
+      // Fall through to the user-facing error below.
+    }
+    throw new AppError('bad_gateway', '无法获取文件下载地址，文件可能已过期');
   }
 
   async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {

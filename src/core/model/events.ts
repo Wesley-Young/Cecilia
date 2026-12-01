@@ -2,6 +2,7 @@ import type { Conversation, Friend, Group } from './contact.ts';
 import type { LoginState } from './login.ts';
 import type { ChatMessage, RemoteMessage } from './message.ts';
 import type { Peer } from './peer.ts';
+import type { FileDownloadState } from './segment.ts';
 
 /**
  * Every event on a ChatContext. `client/*` come from the ChatClient, as the server reports them; `contacts/*` and
@@ -16,4 +17,6 @@ export type ChatEvents = {
   'contacts/members': { group: number };
   'store/message': ChatMessage;
   'store/conversation': Conversation;
+  /** File download progress, completion, or removal (null when rolled back). */
+  'store/download': { key: string; state: FileDownloadState | null };
 };

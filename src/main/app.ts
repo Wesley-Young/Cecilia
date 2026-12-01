@@ -16,7 +16,10 @@ export function createShell(config: AppConfig): ShellContext {
   const profileDir = join(config.dirs.data, 'profiles', config.account.mock ? 'mock' : 'default');
   const ctx = ShellContext.create(undefined);
   ctx.install(SecretsPlugin, { dir: join(profileDir, 'secrets') });
-  ctx.install(AccountsPlugin, { entry: config.accountEntry, config: { ...config.account, profileDir } });
+  ctx.install(AccountsPlugin, {
+    entry: config.accountEntry,
+    config: { ...config.account, profileDir, downloadsDir: config.dirs.downloads },
+  });
   ctx.install(ProtocolPlugin, {
     rendererDir: config.rendererDir,
     rendererDevUrl: config.rendererDevUrl,

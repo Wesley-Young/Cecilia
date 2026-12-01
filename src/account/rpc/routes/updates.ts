@@ -2,6 +2,7 @@ import type { ChatContext } from '#core/context.ts';
 import type { Conversation } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
+import type { FileDownloadState } from '#core/model/segment.ts';
 import { publicProcedure } from '../procedures.ts';
 
 /** What the interface follows to stay current without polling. */
@@ -9,6 +10,7 @@ export type ChatUpdate =
   | { type: 'login'; state: LoginState }
   | { type: 'message'; message: ChatMessage }
   | { type: 'conversation'; conversation: Conversation }
+  | { type: 'download'; key: string; state: FileDownloadState | null }
   /** The friend and group lists were fetched again; contact queries are out of date. */
   | { type: 'contacts' }
   /** A group's member list was fetched again. */
@@ -26,6 +28,7 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('client/login', (state) => push({ type: 'login', state })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),
+    ctx.on('store/download', ({ key, state }) => push({ type: 'download', key, state })),
     ctx.on('contacts/updated', () => push({ type: 'contacts' })),
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),
   ];

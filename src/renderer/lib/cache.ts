@@ -96,14 +96,27 @@ export function applyUpdate(update: ChatUpdate) {
       queryClient.setQueryData(core.login.state.queryKey(), update.state);
       if (update.state.kind !== 'offline') clearPendingConversations();
       // Coming online may bring conversations and history the store did not have.
-      if (update.state.kind === 'online')
+      if (update.state.kind === 'online') {
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
+        void queryClient.invalidateQueries({ queryKey: core.media.downloads.queryKey() });
+      }
       break;
     case 'conversation':
       applyConversation(update.conversation);
       break;
     case 'message':
       applyMessage(update.message);
+      break;
+    case 'download':
+      queryClient.setQueryData(core.media.downloads.queryKey(), (current) => {
+        if (!current) return current;
+        if (update.state === null) {
+          if (!(update.key in current)) return current;
+          const { [update.key]: _, ...rest } = current;
+          return rest;
+        }
+        return { ...current, [update.key]: update.state };
+      });
       break;
     case 'contacts':
       void queryClient.invalidateQueries({ queryKey: core.contacts.pathKey() });

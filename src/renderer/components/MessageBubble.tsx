@@ -4,6 +4,7 @@ import type { MouseEvent } from 'react';
 
 import type { GroupMember } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
+import { FileCard } from '@/components/FileCard';
 import Flash from '@/components/Flash';
 import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
@@ -55,10 +56,12 @@ export default function MessageBubble(props: Props) {
   }
 
   const { outgoing } = message;
-  // A lone picture or forward card stands without a bubble.
+  // A lone picture, forward card, or file card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
+  const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
+  const fileContext = { peer: message.peer, outgoing };
   const sending = message.status === 'sending' ? 'opacity-70' : '';
   const showName = !continued && message.peer.scene === 'group';
   // A double click anywhere on the row replies, except on the quote and other controls, which act on single clicks.
@@ -112,9 +115,17 @@ export default function MessageBubble(props: Props) {
               onRecall={onRecall}
               className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
             />
+          ) : file ? (
+            <FileCard
+              segment={file}
+              context={fileContext}
+              onRecall={onRecall}
+              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+            />
           ) : (
             <ContentBubble
               segments={message.segments}
+              fileContext={fileContext}
               onJumpToReply={onJumpToReply}
               onRecall={onRecall}
               className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${

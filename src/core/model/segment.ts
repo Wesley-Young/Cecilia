@@ -1,3 +1,5 @@
+import { type Peer, peerKey } from './peer.ts';
+
 /** A received message segment. Plain data only, so it survives structured clone and JSON. */
 export type Segment =
   | { type: 'text'; text: string }
@@ -24,6 +26,14 @@ export type Segment =
   | { type: 'unknown'; summary: string };
 
 export type SegmentType = Segment['type'];
+
+/** Live or persisted download state of a file segment. */
+export type FileDownloadState =
+  | { status: 'downloading'; received: number; total: number }
+  | { status: 'downloaded'; path: string; fileName: string };
+
+/** Stable key identifying a downloadable file segment within an account. */
+export const fileDownloadKey = (peer: Peer, fileId: string) => `${peerKey(peer)}:${fileId}`;
 
 /** The image formats the server takes. */
 export const imageFormats = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'tiff'] as const;

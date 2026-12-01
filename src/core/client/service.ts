@@ -17,6 +17,15 @@ export interface PinnedPeers {
   groups: number[];
 }
 
+export interface FileDownloadTarget {
+  peer: Peer;
+  fileId: string;
+  /** Required for friend files; omitted for group files. */
+  hash: string | null;
+  /** Whether this account sent the file; friend files need it to pick the right recipient UID. */
+  outgoing: boolean;
+}
+
 /**
  * The connection to the IM service, in domain terms. The acidify plugin provides it for real accounts and the mock
  * plugin for development; exactly one of them is installed. Login state changes and incoming messages are reported
@@ -62,6 +71,9 @@ export abstract class ChatClient {
 
   /** A temporary URL for an image segment's `fileId`; it expires after a while. */
   abstract getImageUrl(fileId: string): Promise<string>;
+
+  /** A temporary download URL for a file segment; it expires after a while. */
+  abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
 
   /** The messages inside a forwarded bundle identified by its `resId`. */
   abstract getForwardedMessages(resId: string): Promise<ForwardedMessage[]>;
