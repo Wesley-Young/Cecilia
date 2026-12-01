@@ -8,14 +8,7 @@ import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
-import {
-  isPicture,
-  PictureView,
-  ReplyQuote,
-  SegmentView,
-  spaceAfterMentions,
-  trimAroundPictures,
-} from '@/components/SegmentView';
+import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 
 interface Props {
   message: ChatMessage;
@@ -56,7 +49,6 @@ export default function MessageBubble(props: Props) {
   }
 
   const { outgoing } = message;
-  const reply = message.segments.find((segment) => segment.type === 'reply');
   // A lone picture or forward card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
@@ -109,19 +101,13 @@ export default function MessageBubble(props: Props) {
               className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
             />
           ) : (
-            <div
-              // Long links and other unbroken runs wrap anywhere instead of widening the bubble.
-              className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl px-3.5 py-2 text-[14px] leading-relaxed shadow-xs ${
-                corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']
-              } ${outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'} ${sending}`}
-            >
-              {reply && <ReplyQuote segment={reply} onJump={onJumpToReply} />}
-              {spaceAfterMentions(trimAroundPictures(message.segments)).map((segment, index) => (
-                // Segments never reorder within a message.
-                // biome-ignore lint/suspicious/noArrayIndexKey: see above
-                <SegmentView key={index} segment={segment} />
-              ))}
-            </div>
+            <ContentBubble
+              segments={message.segments}
+              onJumpToReply={onJumpToReply}
+              className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
+              } ${sending}`}
+            />
           )}
         </div>
       </div>

@@ -1,8 +1,10 @@
+import { Dropdown, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { File, ImageOff, Mic, Video } from 'lucide-react';
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Copy, File, ImageOff, Mic, Video } from 'lucide-react';
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
-import { type Segment, summarize } from '#core/model/segment.ts';
+import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { ForwardCard } from '@/components/ForwardCard';
 import { useImageViewer } from '@/components/ImageViewer';
 import { core, errorMessage, shell } from '@/lib/rpc';
@@ -17,8 +19,22 @@ const marketFaceSize = 120;
 const imageUrlLifetime = 30 * 60 * 1000;
 /** Carries the address of a picture dragged out of a message, so the composer can insert the picture itself. */
 export const imageDragType = 'application/x-cecilia-image';
-/** How long a picture says it was copied, or why it was not. */
-const copyNoteDuration = 1500;
+
+const isCopyShortcut = (event: KeyboardEvent) =>
+  event.key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
+
+function copyText(text: string) {
+  if (!text) return;
+  navigator.clipboard.writeText(text).catch(() => toast.danger('复制失败'));
+}
+
+/** Selected text when the browser selection lies entirely inside `container`; empty otherwise. */
+function selectedTextIn(container: HTMLElement): string {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return '';
+  if (!container.contains(selection.anchorNode) || !container.contains(selection.focusNode)) return '';
+  return selection.toString();
+}
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
 
@@ -62,7 +78,8 @@ function fit(width: number, height: number) {
 
 /**
  * Keeps its size while loading, so the message list does not jump when the picture arrives. Once loaded, a click
- * selects it, Ctrl+C (Cmd+C on macOS) copies it, and a double click (or Enter) opens it in the viewer.
+ * selects it, Ctrl+C (Cmd+C on macOS) or the right-click menu copies it, and a double click (or Enter) opens it in
+ * the viewer.
  */
 function Picture(props: {
   src: string | undefined;
@@ -75,9 +92,7 @@ function Picture(props: {
   const { src, width, height, alt, className } = props;
   const openViewer = useImageViewer();
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
-  const [note, setNote] = useState<string>();
-  const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(noteTimer.current), []);
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
   const failed = props.failed || (src !== undefined && src === broken);
@@ -113,37 +128,52 @@ function Picture(props: {
   }
 
   const open = () => openViewer?.({ src, alt });
-  const showNote = (text: string) => {
-    setNote(text);
-    clearTimeout(noteTimer.current);
-    noteTimer.current = setTimeout(() => setNote(undefined), copyNoteDuration);
-  };
+  const copyPicture = () => copy.mutate({ src }, { onError: (error) => toast.danger(errorMessage(error)) });
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key.toLowerCase() !== 'c' || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey) return;
+    if (!isCopyShortcut(event)) return;
     event.preventDefault();
-    copy.mutate({ src }, { onSuccess: () => showNote('已复制'), onError: (error) => showNote(errorMessage(error)) });
+    event.stopPropagation();
+    copyPicture();
+  };
+  const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus();
+    setMenuAt({ x: event.clientX, y: event.clientY });
   };
   return (
-    <button
-      type="button"
-      // Focus is the selection: a click selects, a click anywhere else clears it.
-      onClick={(event) => {
-        event.currentTarget.focus();
-        // Enter and Space, which report no clicks, stand in for the double click.
-        if (event.detail === 0) open();
-      }}
-      onDoubleClick={open}
-      onKeyDown={onKeyDown}
-      className={`${box} relative cursor-default outline-none focus:ring-2 focus:ring-focus`}
-      style={style}
-    >
-      {image}
-      {note && (
-        <span className="absolute bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-viewer px-2 py-0.5 text-[11px] text-viewer-foreground">
-          {note}
-        </span>
-      )}
-    </button>
+    <>
+      <button
+        type="button"
+        // Focus is the selection: a click selects, a click anywhere else clears it.
+        onClick={(event) => {
+          event.stopPropagation();
+          event.currentTarget.focus();
+          // Enter and Space, which report no clicks, stand in for the double click.
+          if (event.detail === 0) open();
+        }}
+        onDoubleClick={open}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+        className={`${box} relative cursor-default outline-none focus:ring-2 focus:ring-focus ${menuAt ? 'ring-2 ring-focus' : ''}`}
+        style={style}
+      >
+        {image}
+      </button>
+      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+        <Dropdown.Menu
+          aria-label="图片操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(key) => {
+            setMenuAt(undefined);
+            if (key === 'copy') copyPicture();
+          }}
+        >
+          <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+        </Dropdown.Menu>
+      </ContextMenu>
+    </>
   );
 }
 
@@ -231,5 +261,75 @@ export function ReplyQuote({ segment, onJump }: { segment: Extract<Segment, { ty
     >
       {content}
     </button>
+  );
+}
+
+/**
+ * A selectable message bubble: clicking focuses it so Ctrl+C (Cmd+C on macOS) copies its full text (or the selected
+ * text when a range is highlighted inside it), and right-clicking opens a context menu.
+ */
+export function ContentBubble({
+  segments,
+  onJumpToReply,
+  className,
+}: {
+  segments: readonly Segment[];
+  onJumpToReply?: () => void;
+  className: string;
+}) {
+  const [menu, setMenu] = useState<{ at: MenuPosition; text: string }>();
+  const reply = segments.find((segment) => segment.type === 'reply');
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || !isCopyShortcut(event)) return;
+    const text = selectedTextIn(event.currentTarget) || copyableText(segments);
+    if (!text) return;
+    event.preventDefault();
+    copyText(text);
+  };
+
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const selected = selectedTextIn(event.currentTarget);
+    // Keep a partial text selection intact; otherwise select the bubble itself.
+    if (!selected) event.currentTarget.focus();
+    setMenu({ at: { x: event.clientX, y: event.clientY }, text: selected || copyableText(segments) });
+  };
+
+  return (
+    <>
+      <div
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+        // Long links and other unbroken runs wrap anywhere instead of widening the bubble.
+        className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl px-3.5 py-2 text-[14px] leading-relaxed shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
+          menu ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''
+        } ${className}`}
+      >
+        {reply && <ReplyQuote segment={reply} onJump={onJumpToReply} />}
+        {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) => (
+          // Segments never reorder within a message.
+          // biome-ignore lint/suspicious/noArrayIndexKey: see above
+          <SegmentView key={index} segment={segment} />
+        ))}
+      </div>
+      <ContextMenu at={menu?.at} onClose={() => setMenu(undefined)}>
+        <Dropdown.Menu
+          aria-label="消息操作"
+          autoFocus="first"
+          className="gap-0.5"
+          disabledKeys={menu?.text ? undefined : ['copy']}
+          onAction={(key) => {
+            const text = menu?.text ?? '';
+            setMenu(undefined);
+            if (key === 'copy') copyText(text);
+          }}
+        >
+          <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+        </Dropdown.Menu>
+      </ContextMenu>
+    </>
   );
 }

@@ -66,41 +66,51 @@ const unreachable = (value: never): never => {
   throw new Error(`Unhandled segment ${JSON.stringify(value)}`);
 };
 
+function segmentText(segment: Segment): string {
+  switch (segment.type) {
+    case 'text':
+      return segment.text;
+    case 'mention':
+      return segment.name;
+    case 'face':
+    case 'image':
+    case 'market-face':
+    case 'unknown':
+      return segment.summary;
+    case 'forward':
+      return segment.summary || '[聊天记录]';
+    case 'reply':
+      return '';
+    case 'record':
+      return '[语音]';
+    case 'video':
+      return '[视频]';
+    case 'file':
+      return `[文件] ${segment.name}`;
+    case 'light-app':
+      return `[${segment.appName || '小程序'}]`;
+    case 'markdown':
+      return segment.content;
+    default:
+      return unreachable(segment);
+  }
+}
+
 /** One-line text for conversation previews and notifications. */
 export function summarize(segments: readonly Segment[]): string {
+  return segments.map(segmentText).join('').replace(/\s+/g, ' ').trim();
+}
+
+/** Full text of a message for copying, keeping its line breaks and mention spacing. */
+export function copyableText(segments: readonly Segment[]): string {
   return segments
-    .map((segment) => {
-      switch (segment.type) {
-        case 'text':
-          return segment.text;
-        case 'mention':
-          return segment.name;
-        case 'face':
-        case 'image':
-        case 'market-face':
-        case 'unknown':
-          return segment.summary;
-        case 'forward':
-          return segment.summary || '[聊天记录]';
-        case 'reply':
-          return '';
-        case 'record':
-          return '[语音]';
-        case 'video':
-          return '[视频]';
-        case 'file':
-          return `[文件] ${segment.name}`;
-        case 'light-app':
-          return `[${segment.appName || '小程序'}]`;
-        case 'markdown':
-          return segment.content;
-        default:
-          return unreachable(segment);
+    .map((segment, index) => {
+      if (segment.type === 'text' && segments[index - 1]?.type === 'mention' && !/^\s/.test(segment.text)) {
+        return ` ${segment.text}`;
       }
+      return segmentText(segment);
     })
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .join('');
 }
 
 /** What an outgoing message looks like locally before the server echoes it back. */

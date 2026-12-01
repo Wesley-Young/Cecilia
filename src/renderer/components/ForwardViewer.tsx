@@ -5,14 +5,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import type { ForwardedMessage } from '#core/model/message.ts';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
-import {
-  isPicture,
-  PictureView,
-  ReplyQuote,
-  SegmentView,
-  spaceAfterMentions,
-  trimAroundPictures,
-} from '@/components/SegmentView';
+import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 import { initial, messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
 
@@ -35,7 +28,6 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 }
 
 function ForwardedRow({ message }: { message: ForwardedMessage }) {
-  const reply = message.segments.find((segment) => segment.type === 'reply');
   // A lone picture or nested forward card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
@@ -53,14 +45,7 @@ function ForwardedRow({ message }: { message: ForwardedMessage }) {
         ) : forward ? (
           <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : (
-          <div className="selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-tl-md bg-bubble-in px-3.5 py-2 text-[14px] text-bubble-in-foreground leading-relaxed shadow-xs">
-            {reply && <ReplyQuote segment={reply} />}
-            {spaceAfterMentions(trimAroundPictures(message.segments)).map((segment, index) => (
-              // Segments never reorder within a message.
-              // biome-ignore lint/suspicious/noArrayIndexKey: see above
-              <SegmentView key={index} segment={segment} />
-            ))}
-          </div>
+          <ContentBubble segments={message.segments} className="rounded-tl-md bg-bubble-in text-bubble-in-foreground" />
         )}
       </div>
     </div>
