@@ -119,6 +119,9 @@ export class ChatStore {
         outgoing: outgoing ? 1 : 0,
         client_seq: message.clientSeq,
         random: message.random,
+        recall_operator_uin: null,
+        recall_operator_name: null,
+        recall_by_self: null,
       })
       .onConflict((conflict) => conflict.columns(['scene', 'peer_uin', 'seq']).doNothing())
       .returningAll()
@@ -162,10 +165,14 @@ export class ChatStore {
     const self = this.client.self;
     const named: ChatMessage[] = [];
     for (const message of messages) {
-      let { sender, segments } = message;
+      let { sender, segments, recalledBy } = message;
       if (peer.scene === 'group') {
         const name = await nameOf(sender.uin);
         if (name) sender = { ...sender, name };
+        if (recalledBy) {
+          const operatorName = await nameOf(recalledBy.uin);
+          if (operatorName) recalledBy = { ...recalledBy, name: operatorName };
+        }
       }
       if (segments.some((segment) => segment.type === 'reply')) {
         segments = [];
@@ -183,7 +190,7 @@ export class ChatStore {
           segments.push({ ...segment, senderName });
         }
       }
-      named.push({ ...message, sender, segments });
+      named.push({ ...message, sender, segments, recalledBy });
     }
     return named;
   }
@@ -230,6 +237,9 @@ export class ChatStore {
         outgoing: 1,
         client_seq: clientSeq,
         random,
+        recall_operator_uin: null,
+        recall_operator_name: null,
+        recall_by_self: null,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -351,16 +361,37 @@ export class ChatStore {
     if (row) this.ctx.emit('store/message', toChatMessage(row));
   }
 
-  async recall(peer: Peer, seq: number) {
+  async recall(peer: Peer, seq: number, operatorUin?: number) {
+    const self = this.client.self;
+    const bySelf = operatorUin !== undefined && operatorUin === self?.uin;
+    const operatorName =
+      operatorUin === undefined
+        ? null
+        : (await this.senderName(peer, operatorUin)) || (bySelf ? self?.nickname : undefined) || String(operatorUin);
     const row = await this.db
       .updateTable('cecilia_messages')
-      .set({ status: 'recalled' })
+      .set({
+        status: 'recalled',
+        recall_operator_uin: operatorUin ?? null,
+        recall_operator_name: operatorName,
+        recall_by_self: operatorUin === undefined ? null : bySelf ? 1 : 0,
+      })
       .where('scene', '=', peer.scene)
       .where('peer_uin', '=', peer.uin)
       .where('seq', '=', seq)
+      .where('status', '!=', 'recalled')
       .returningAll()
       .executeTakeFirst();
-    if (row) this.ctx.emit('store/message', toChatMessage(row));
+    if (!row) return;
+    const saved = toChatMessage(row);
+    const [named] = await this.withSenderNames(peer, [saved]);
+    this.ctx.emit('store/message', named ?? saved);
+  }
+
+  /** Asks the server to recall a sent message, then marks the local copy recalled. */
+  async recallMessage(peer: Peer, seq: number) {
+    await this.client.recallMessage(peer, seq);
+    await this.recall(peer, seq, this.client.self?.uin);
   }
 
   /** Forgets every message, for when the account changes. */

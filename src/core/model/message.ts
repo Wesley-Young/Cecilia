@@ -22,6 +22,14 @@ export interface RemoteMessage {
 
 export type MessageStatus = 'sending' | 'sent' | 'failed' | 'recalled';
 
+/** Who recalled a message, when known. */
+export interface RecallOperator {
+  uin: number;
+  name: string;
+  /** Recalled by this account. */
+  self: boolean;
+}
+
 /** A message as the local store keeps it. */
 export interface ChatMessage {
   /** Local row id; stable from the moment a message is sent, before the server assigns `seq`. */
@@ -35,6 +43,8 @@ export interface ChatMessage {
   status: MessageStatus;
   /** Sent by this account, from this device or another. */
   outgoing: boolean;
+  /** Who recalled the message; null when not recalled or unknown (e.g. recalled before this field existed). */
+  recalledBy: RecallOperator | null;
 }
 
 /** One message inside a forwarded bundle, as returned by the server. */
@@ -52,7 +62,16 @@ const deletedText = '[已删除]';
 
 /** The notice shown in place of a recalled message; undefined for any other message. */
 export function recallNotice(message: ChatMessage): string | undefined {
-  if (message.status === 'recalled') return `${message.outgoing ? '你' : message.sender.name}撤回了一条消息`;
+  if (message.status === 'recalled') {
+    const operator = message.recalledBy;
+    if (operator && operator.uin !== message.sender.uin) {
+      const actor = operator.self ? '你' : operator.name;
+      const target = message.outgoing ? '你' : message.sender.name;
+      return `${actor}撤回了${target}的消息`;
+    }
+    const actor = message.outgoing || operator?.self ? '你' : operator?.name || message.sender.name;
+    return `${actor}撤回了一条消息`;
+  }
   // The server no longer knows who sent it: it comes from uin 0 and reads `deletedText`.
   const [only] = message.segments;
   if (message.sender.uin === 0 && message.segments.length === 1 && only?.type === 'text' && only.text === deletedText) {

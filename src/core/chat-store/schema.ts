@@ -20,6 +20,10 @@ export interface MessageTable {
   /** Set on messages sent from this device, to match the server's echo. */
   client_seq: number | null;
   random: number | null;
+  /** Who recalled the message; null when not recalled or unknown. */
+  recall_operator_uin: number | null;
+  recall_operator_name: string | null;
+  recall_by_self: number | null;
 }
 
 declare module '@fraqjs/plugin-kysely' {
@@ -40,6 +44,14 @@ export function toChatMessage(row: MessageRow): ChatMessage {
     segments: JSON.parse(row.segments),
     status: row.status,
     outgoing: row.outgoing === 1,
+    recalledBy:
+      row.recall_operator_uin === null
+        ? null
+        : {
+            uin: row.recall_operator_uin,
+            name: row.recall_operator_name || String(row.recall_operator_uin),
+            self: row.recall_by_self === 1,
+          },
   };
 }
 
@@ -75,6 +87,13 @@ export const messageSchema: SchemaDefinition = {
           .on('cecilia_messages')
           .columns(['scene', 'peer_uin', 'client_seq', 'random'])
           .execute();
+      },
+    },
+    '002_recall_operator': {
+      async up(db) {
+        await db.schema.alterTable('cecilia_messages').addColumn('recall_operator_uin', 'integer').execute();
+        await db.schema.alterTable('cecilia_messages').addColumn('recall_operator_name', 'text').execute();
+        await db.schema.alterTable('cecilia_messages').addColumn('recall_by_self', 'integer').execute();
       },
     },
   },

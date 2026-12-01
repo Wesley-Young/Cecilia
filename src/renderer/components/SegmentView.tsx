@@ -1,6 +1,6 @@
-import { Dropdown, toast } from '@heroui/react';
+import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, File, ImageOff, Mic, Video } from 'lucide-react';
+import { Copy, File, ImageOff, Mic, Undo2, Video } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
@@ -88,21 +88,62 @@ function Picture(props: {
   height: number;
   alt: string;
   className: string;
+  onRecall?: () => void;
 }) {
-  const { src, width, height, alt, className } = props;
+  const { src, width, height, alt, className, onRecall } = props;
   const openViewer = useImageViewer();
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
   const failed = props.failed || (src !== undefined && src === broken);
-  const box = `block max-w-full overflow-hidden ${src === loaded ? '' : 'bg-current/10'} ${className}`;
+  const ready = src !== undefined && src === loaded && !failed;
+  const box = `block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
   const style = { width, aspectRatio: `${width} / ${height}` };
+
+  const copyPicture = () => {
+    if (!src) return;
+    copy.mutate({ src }, { onError: (error) => toast.danger(errorMessage(error)) });
+  };
+  const openMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
+  const menu = (ready || onRecall) && (
+    <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+      <Dropdown.Menu
+        aria-label="图片操作"
+        autoFocus="first"
+        className="gap-0.5"
+        onAction={(key) => {
+          setMenuAt(undefined);
+          if (key === 'copy') copyPicture();
+          if (key === 'recall') onRecall?.();
+        }}
+      >
+        {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
+        {ready && onRecall && <Separator />}
+        {onRecall && (
+          <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+        )}
+      </Dropdown.Menu>
+    </ContextMenu>
+  );
+
   if (failed) {
     return (
-      <span className={`${box} flex items-center justify-center`} style={style}>
-        <ImageOff className="size-5 opacity-60" aria-label="图片加载失败" />
-      </span>
+      <>
+        <span
+          onContextMenu={onRecall ? openMenu : undefined}
+          className={`${box} flex items-center justify-center ${menuAt ? 'ring-2 ring-focus' : ''}`}
+          style={style}
+        >
+          <ImageOff className="size-5 opacity-60" aria-label="图片加载失败" />
+        </span>
+        {menu}
+      </>
     );
   }
   const image = src && (
@@ -119,27 +160,27 @@ function Picture(props: {
       className="size-full object-cover"
     />
   );
-  if (!src || src !== loaded) {
+  if (!ready) {
     return (
-      <span className={box} style={style}>
-        {image}
-      </span>
+      <>
+        <span
+          onContextMenu={onRecall ? openMenu : undefined}
+          className={`${box} ${menuAt ? 'ring-2 ring-focus' : ''}`}
+          style={style}
+        >
+          {image}
+        </span>
+        {menu}
+      </>
     );
   }
 
   const open = () => openViewer?.({ src, alt });
-  const copyPicture = () => copy.mutate({ src }, { onError: (error) => toast.danger(errorMessage(error)) });
   const onKeyDown = (event: KeyboardEvent) => {
     if (!isCopyShortcut(event)) return;
     event.preventDefault();
     event.stopPropagation();
     copyPicture();
-  };
-  const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    event.currentTarget.focus();
-    setMenuAt({ x: event.clientX, y: event.clientY });
   };
   return (
     <>
@@ -154,30 +195,26 @@ function Picture(props: {
         }}
         onDoubleClick={open}
         onKeyDown={onKeyDown}
-        onContextMenu={onContextMenu}
+        onContextMenu={openMenu}
         className={`${box} relative cursor-default outline-none focus:ring-2 focus:ring-focus ${menuAt ? 'ring-2 ring-focus' : ''}`}
         style={style}
       >
         {image}
       </button>
-      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-        <Dropdown.Menu
-          aria-label="图片操作"
-          autoFocus="first"
-          className="gap-0.5"
-          onAction={(key) => {
-            setMenuAt(undefined);
-            if (key === 'copy') copyPicture();
-          }}
-        >
-          <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
-        </Dropdown.Menu>
-      </ContextMenu>
+      {menu}
     </>
   );
 }
 
-function ImageView({ segment, className }: { segment: Extract<Segment, { type: 'image' }>; className: string }) {
+function ImageView({
+  segment,
+  className,
+  onRecall,
+}: {
+  segment: Extract<Segment, { type: 'image' }>;
+  className: string;
+  onRecall?: () => void;
+}) {
   const url = useQuery(core.media.imageUrl.queryOptions({ fileId: segment.fileId }, { staleTime: imageUrlLifetime }));
   return (
     <Picture
@@ -186,13 +223,22 @@ function ImageView({ segment, className }: { segment: Extract<Segment, { type: '
       {...fit(segment.width, segment.height)}
       alt={segment.summary}
       className={className}
+      onRecall={onRecall}
     />
   );
 }
 
 /** An image or a market face, on a line of its own. */
-export function PictureView({ segment, className }: { segment: PictureSegment; className: string }) {
-  if (segment.type === 'image') return <ImageView segment={segment} className={className} />;
+export function PictureView({
+  segment,
+  className,
+  onRecall,
+}: {
+  segment: PictureSegment;
+  className: string;
+  onRecall?: () => void;
+}) {
+  if (segment.type === 'image') return <ImageView segment={segment} className={className} onRecall={onRecall} />;
   return (
     <Picture
       src={segment.url}
@@ -201,6 +247,7 @@ export function PictureView({ segment, className }: { segment: PictureSegment; c
       height={marketFaceSize}
       alt={segment.summary}
       className={className}
+      onRecall={onRecall}
     />
   );
 }
@@ -215,7 +262,7 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
   );
 }
 
-export function SegmentView({ segment }: { segment: Segment }) {
+export function SegmentView({ segment, onRecall }: { segment: Segment; onRecall?: () => void }) {
   switch (segment.type) {
     case 'text':
       return <>{segment.text}</>;
@@ -225,7 +272,7 @@ export function SegmentView({ segment }: { segment: Segment }) {
       return <span>{segment.summary}</span>;
     case 'image':
     case 'market-face':
-      return <PictureView segment={segment} className="my-1 rounded-lg" />;
+      return <PictureView segment={segment} className="my-1 rounded-lg" onRecall={onRecall} />;
     case 'record':
       return <Placeholder icon={<Mic className="size-3.5" />}>语音 {segment.duration}″</Placeholder>;
     case 'video':
@@ -271,10 +318,12 @@ export function ReplyQuote({ segment, onJump }: { segment: Extract<Segment, { ty
 export function ContentBubble({
   segments,
   onJumpToReply,
+  onRecall,
   className,
 }: {
   segments: readonly Segment[];
   onJumpToReply?: () => void;
+  onRecall?: () => void;
   className: string;
 }) {
   const [menu, setMenu] = useState<{ at: MenuPosition; text: string }>();
@@ -312,7 +361,7 @@ export function ContentBubble({
         {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) => (
           // Segments never reorder within a message.
           // biome-ignore lint/suspicious/noArrayIndexKey: see above
-          <SegmentView key={index} segment={segment} />
+          <SegmentView key={index} segment={segment} onRecall={onRecall} />
         ))}
       </div>
       <ContextMenu at={menu?.at} onClose={() => setMenu(undefined)}>
@@ -325,9 +374,14 @@ export function ContentBubble({
             const text = menu?.text ?? '';
             setMenu(undefined);
             if (key === 'copy') copyText(text);
+            if (key === 'recall') onRecall?.();
           }}
         >
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+          {onRecall && <Separator />}
+          {onRecall && (
+            <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+          )}
         </Dropdown.Menu>
       </ContextMenu>
     </>

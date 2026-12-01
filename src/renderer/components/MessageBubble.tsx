@@ -24,6 +24,8 @@ interface Props {
   onJumpToReply: (() => void) | undefined;
   /** Replies to this message; absent when it cannot be replied to. */
   onReply: (() => void) | undefined;
+  /** Recalls this message; absent when the current user is not allowed to recall it. */
+  onRecall: (() => void) | undefined;
 }
 
 // A run from one sender reads as one column: the corner toward the avatar is the tail, and the corners between
@@ -37,7 +39,7 @@ const corners = {
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
 export default function MessageBubble(props: Props) {
-  const { message, continued, followed, highlighted, entering, onJumpToReply, onReply } = props;
+  const { message, continued, followed, highlighted, entering, onJumpToReply, onReply, onRecall } = props;
   const enter = entering ? enterClass : '';
   const notice = recallNotice(message);
   if (notice !== undefined) {
@@ -94,16 +96,18 @@ export default function MessageBubble(props: Props) {
             <CircleAlert className="absolute right-full bottom-2 mr-1.5 size-4 text-danger" aria-label="发送失败" />
           )}
           {picture ? (
-            <PictureView segment={picture} className={`rounded-2xl ${sending}`} />
+            <PictureView segment={picture} className={`rounded-2xl ${sending}`} onRecall={onRecall} />
           ) : forward ? (
             <ForwardCard
               segment={forward}
+              onRecall={onRecall}
               className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
             />
           ) : (
             <ContentBubble
               segments={message.segments}
               onJumpToReply={onJumpToReply}
+              onRecall={onRecall}
               className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
                 outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
               } ${sending}`}

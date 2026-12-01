@@ -1,8 +1,9 @@
-import { Spinner } from '@heroui/react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { Spinner, toast } from '@heroui/react';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
+import type { MemberRole } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
@@ -28,6 +29,8 @@ const enterDuration = 180;
 /** Only a message the server has and that still says something can be replied to. */
 const canReply = (message: ChatMessage) =>
   message.seq !== null && message.status === 'sent' && recallNotice(message) === undefined;
+
+const roleRank = { member: 0, admin: 1, owner: 2 } satisfies Record<MemberRole, number>;
 
 interface MessageRow {
   kind: 'message';
@@ -74,6 +77,29 @@ interface Props {
 }
 
 export default function MessageList({ peer, onReachEnd, onReply }: Props) {
+  const login = useQuery(core.login.state.queryOptions());
+  const members = useQuery({
+    ...core.contacts.members.queryOptions({ group: peer.uin }),
+    enabled: peer.scene === 'group',
+  });
+  const recall = useMutation(core.messages.recall.mutationOptions());
+  const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
+  const memberRoles = useMemo(
+    () => new Map((members.data ?? []).map((member) => [member.uin, member.role] as const)),
+    [members.data],
+  );
+  const selfRole = selfUin === undefined ? undefined : memberRoles.get(selfUin);
+  const canRecall = (message: ChatMessage) => {
+    if (!canReply(message)) return false;
+    if (message.outgoing) return true;
+    if (peer.scene !== 'group' || selfRole === undefined) return false;
+    const senderRole = memberRoles.get(message.sender.uin);
+    return senderRole !== undefined && roleRank[selfRole] > roleRank[senderRole];
+  };
+  const recallMessage = (message: ChatMessage) => {
+    if (message.seq === null) return;
+    recall.mutate({ peer: message.peer, seq: message.seq }, { onError: (error) => toast.danger(errorMessage(error)) });
+  };
   const history = useInfiniteQuery(
     core.messages.history.infiniteQueryOptions(historyInput(peer), {
       getNextPageParam: (page) => page.nextCursor,
@@ -190,6 +216,7 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
                 entering={entering.has(row.key)}
                 onJumpToReply={row.replyTarget === undefined ? undefined : () => jumpToReply(row)}
                 onReply={canReply(row.message) ? () => onReply(row.message) : undefined}
+                onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
               />
             )
           }

@@ -397,6 +397,12 @@ export class MockClient extends ChatClient {
 
   async markRead() {}
 
+  async recallMessage(peer: Peer, seq: number) {
+    this.ensureOnline();
+    await delay(200);
+    this.ctx.emit('client/recall', { peer, seq, operatorUin: self.uin });
+  }
+
   async getImageUrl(fileId: string): Promise<string> {
     this.ensureOnline();
     await delay(300);

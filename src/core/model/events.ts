@@ -10,7 +10,7 @@ import type { Peer } from './peer.ts';
 export type ChatEvents = {
   'client/login': LoginState;
   'client/message': RemoteMessage;
-  'client/recall': { peer: Peer; seq: number };
+  'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
   'contacts/updated': { friends: Friend[]; groups: Group[] };
   /** A group's member list was fetched. */
   'contacts/members': { group: number };

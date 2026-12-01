@@ -53,6 +53,8 @@ export abstract class ChatClient {
   /** `clientSeq` and `random` come back on the echoed message, so the caller can match it to its pending copy. */
   abstract sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult>;
 
+  abstract recallMessage(peer: Peer, seq: number): Promise<void>;
+
   /** Messages up to and including `startSeq` (the latest when omitted), oldest first. At most 30. */
   abstract getHistory(peer: Peer, limit: number, startSeq?: number): Promise<RemoteMessage[]>;
 

@@ -1,6 +1,9 @@
-import { createContext, useContext } from 'react';
+import { Dropdown } from '@heroui/react';
+import { Undo2 } from 'lucide-react';
+import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 
 export type ForwardSegment = Extract<Segment, { type: 'forward' }>;
 
@@ -21,11 +24,27 @@ const maxPreviewLines = 4;
  * Preview card for a forwarded chat bundle. Always renders on the neutral card surface, even for outgoing messages;
  * clicking it opens the bundle in the viewer.
  */
-export function ForwardCard({ segment, className = '' }: { segment: ForwardSegment; className?: string }) {
+export function ForwardCard({
+  segment,
+  onRecall,
+  className = '',
+}: {
+  segment: ForwardSegment;
+  onRecall?: () => void;
+  className?: string;
+}) {
   const openForward = useForwardViewer();
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
   const footer = segment.summary || '查看转发消息';
+  const onContextMenu = onRecall
+    ? (event: MouseEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenuAt({ x: event.clientX, y: event.clientY });
+      }
+    : undefined;
   const content = (
     <>
       <span className="block px-3.5 pt-3 pb-2.5">
@@ -46,15 +65,40 @@ export function ForwardCard({ segment, className = '' }: { segment: ForwardSegme
       <span className="block truncate px-3.5 py-2 text-muted text-xs">{footer}</span>
     </>
   );
-  const base = `block w-64 max-w-full overflow-hidden bg-bubble-in text-left text-bubble-in-foreground ${className}`;
-  if (!openForward) return <div className={base}>{content}</div>;
-  return (
+  const ring = menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
+  const base = `block w-64 max-w-full overflow-hidden bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
+  const card = !openForward ? (
+    <div onContextMenu={onContextMenu} className={base}>
+      {content}
+    </div>
+  ) : (
     <button
       type="button"
       onClick={() => openForward({ resId: segment.resId, title })}
+      onContextMenu={onContextMenu}
       className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
     >
       {content}
     </button>
+  );
+  return (
+    <>
+      {card}
+      {onRecall && (
+        <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+          <Dropdown.Menu
+            aria-label="消息操作"
+            autoFocus="first"
+            className="gap-0.5"
+            onAction={(key) => {
+              setMenuAt(undefined);
+              if (key === 'recall') onRecall();
+            }}
+          >
+            <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+          </Dropdown.Menu>
+        </ContextMenu>
+      )}
+    </>
   );
 }

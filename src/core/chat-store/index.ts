@@ -15,7 +15,7 @@ export const ChatStorePlugin = definePlugin({
     const store = new ChatStore(ctx, ctx.kysely, ctx.client, ctx.contacts, options.mediaDir);
     ctx.provide(ChatStore, store);
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));
-    ctx.on('client/recall', ({ peer, seq }) => store.recall(peer, seq));
+    ctx.on('client/recall', ({ peer, seq, operatorUin }) => store.recall(peer, seq, operatorUin));
   },
   // The table is there once plugin-kysely has migrated, which its own `start` does before this one runs.
   start(ctx) {

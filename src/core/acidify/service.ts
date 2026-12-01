@@ -154,7 +154,13 @@ export class AcidifyClient extends ChatClient {
     });
     bot.onMessageRecall((event) => {
       const peer = current() ? toPeer(event.scene, event.peerUin) : undefined;
-      if (peer) this.ctx.emit('client/recall', { peer, seq: Number(event.messageSeq) });
+      if (peer) {
+        this.ctx.emit('client/recall', {
+          peer,
+          seq: Number(event.messageSeq),
+          operatorUin: Number(event.operatorUin) || undefined,
+        });
+      }
     });
 
     this.setState({ kind: 'idle' });
@@ -322,6 +328,12 @@ export class AcidifyClient extends ChatClient {
     const bot = this.online();
     if (peer.scene === 'friend') await bot.markFriendMessagesAsRead(BigInt(peer.uin), BigInt(seq), BigInt(time));
     else await bot.markGroupMessagesAsRead(BigInt(peer.uin), BigInt(seq));
+  }
+
+  async recallMessage(peer: Peer, seq: number) {
+    const bot = this.online();
+    if (peer.scene === 'friend') await bot.recallFriendMessage(BigInt(peer.uin), BigInt(seq));
+    else await bot.recallGroupMessage(BigInt(peer.uin), BigInt(seq));
   }
 
   async getImageUrl(fileId: string): Promise<string> {

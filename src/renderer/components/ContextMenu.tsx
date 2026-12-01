@@ -43,9 +43,24 @@ export function ContextMenu({
 }
 
 /** One row in a context menu, tighter than HeroUI's default dropdown items. */
-export function ContextMenuItem({ id, icon, label }: { id: string; icon: ReactNode; label: string }) {
+export function ContextMenuItem({
+  id,
+  icon,
+  label,
+  variant = 'default',
+}: {
+  id: string;
+  icon: ReactNode;
+  label: string;
+  variant?: 'default' | 'danger';
+}) {
   return (
-    <Dropdown.Item id={id} textValue={label} className="min-h-7 gap-2 rounded-lg px-2 py-1 text-[13px]">
+    <Dropdown.Item
+      id={id}
+      variant={variant}
+      textValue={label}
+      className={`min-h-7 gap-2 rounded-lg px-2 py-1 text-[13px] ${variant === 'danger' ? 'text-danger' : ''}`}
+    >
       {icon}
       {label}
     </Dropdown.Item>
