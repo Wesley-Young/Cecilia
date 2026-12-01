@@ -113,7 +113,8 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
 
   const list = useRef<VListHandle>(null);
   const atBottom = useRef(true);
-  const edges = useRef<{ first?: string; last?: string }>({});
+  const lastOffset = useRef(0);
+  const previous = useRef<{ pages: number; first?: string; last?: string }>({ pages: 0 });
   // An empty conversation counts as loaded too, so its first message rises in.
   const loaded = history.data !== undefined;
   /** The rows of the last render; undefined until the first page has loaded. */
@@ -122,43 +123,48 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
   const enterTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(enterTimer.current), []);
   // Older pages are prepended: virtua keeps the visible rows in place when `shift` is set for that render.
+  const pageCount = history.data?.pages.length ?? 0;
   const first = rows[0]?.key;
-  const lastRow = rows.at(-1);
-  const last = lastRow?.key;
-  const shift = edges.current.first !== undefined && first !== edges.current.first && last === edges.current.last;
-  // A message this window just started sending takes the view to the end wherever the reader was. One that failed at
-  // once counts too: it may arrive already failed.
-  const sending =
-    lastRow?.kind === 'message' &&
-    lastRow.message.outgoing &&
-    (lastRow.message.status === 'sending' || lastRow.message.status === 'failed');
+  const last = rows.at(-1)?.key;
+  const shift = previous.current.pages > 0 && pageCount > previous.current.pages && first !== previous.current.first;
 
-  // Rows that arrive after the first page rise into place; the first page and older pages just appear. Set before
-  // paint, so a new row never shows without its animation.
+  // Rows that arrive after the first page rise into place and, unless the reader scrolled up, keep the view at the end.
+  // An incoming message can sort before an unsent outgoing one (whose seq is still null), leaving `last` unchanged
+  // while new rows appear above it — so arrival is checked against all known keys rather than `last` alone.
   useLayoutEffect(() => {
+    const prev = previous.current;
+    previous.current = { pages: pageCount, first, last };
     if (!loaded) return;
     const before = known.current;
     known.current = new Set(rows.map((row) => row.key));
-    if (!before || shift) return;
-    const arrived = rows.filter((row) => !before.has(row.key)).map((row) => row.key);
-    if (arrived.length === 0) return;
-    setEntering(new Set(arrived));
-    clearTimeout(enterTimer.current);
-    enterTimer.current = setTimeout(() => setEntering(new Set()), enterDuration);
-  }, [loaded, rows, shift]);
+    if (shift) return;
 
-  useLayoutEffect(() => {
-    const appended = last !== edges.current.last;
-    edges.current = { first, last };
-    if (!appended || rows.length === 0 || !(atBottom.current || sending)) return;
-    atBottom.current = true;
-    list.current?.scrollToIndex(rows.length - 1, { align: 'end' });
-  }, [first, last, rows.length, sending]);
+    const arrived = before ? rows.filter((row) => !before.has(row.key)) : [];
+    if (arrived.length > 0) {
+      setEntering(new Set(arrived.map((row) => row.key)));
+      clearTimeout(enterTimer.current);
+      enterTimer.current = setTimeout(() => setEntering(new Set()), enterDuration);
+    }
+
+    // A message this window just started sending takes the view to the end wherever the reader was. One that failed at
+    // once counts too: it may arrive already failed.
+    const justSent = arrived.some(
+      (row) =>
+        row.kind === 'message' &&
+        row.message.outgoing &&
+        (row.message.status === 'sending' || row.message.status === 'failed'),
+    );
+    const tailChanged = last !== prev.last;
+    if (rows.length > 0 && (!before || arrived.length > 0 || tailChanged) && (atBottom.current || justSent)) {
+      atBottom.current = true;
+      list.current?.scrollToIndex(rows.length - 1, { align: 'end' });
+    }
+  }, [loaded, pageCount, first, last, rows, shift]);
 
   // Reading the newest message clears the unread count.
   useEffect(() => {
-    if (last && atBottom.current) onReachEnd();
-  }, [last, onReachEnd]);
+    if (rows.length > 0 && atBottom.current) onReachEnd();
+  }, [rows.length, onReachEnd]);
 
   const [highlighted, setHighlighted] = useState<number>();
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -177,9 +183,17 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
   const onScroll = (offset: number) => {
     const handle = list.current;
     if (!handle) return;
+    const scrollingUp = offset < lastOffset.current;
+    lastOffset.current = offset;
     const bottom = offset + handle.viewportSize >= handle.scrollSize - bottomThreshold;
-    if (bottom && !atBottom.current) onReachEnd();
-    atBottom.current = bottom;
+    if (bottom) {
+      if (!atBottom.current) onReachEnd();
+      atBottom.current = true;
+    } else if (scrollingUp) {
+      // Only leave "at bottom" when the viewport actually moved up; otherwise a lagging scroll event after new items
+      // grow `scrollSize` would falsely unpin the list.
+      atBottom.current = false;
+    }
     if (offset < loadThreshold && history.hasNextPage && !history.isFetchingNextPage) void history.fetchNextPage();
   };
 

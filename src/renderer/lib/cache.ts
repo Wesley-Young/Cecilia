@@ -75,7 +75,11 @@ function applyMessage(message: ChatMessage) {
     const pages = data.pages.map((page) => {
       if (!page.messages.some((item) => item.id === message.id)) return page;
       found = true;
-      return { ...page, messages: page.messages.map((item) => (item.id === message.id ? message : item)) };
+      return {
+        ...page,
+        // A sent message moves out of the unsent tail once the server assigns its seq.
+        messages: page.messages.map((item) => (item.id === message.id ? message : item)).sort(byConversationOrder),
+      };
     });
     const [newest, ...older] = pages;
     if (found || !newest) return { ...data, pages };
