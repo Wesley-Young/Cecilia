@@ -84,7 +84,24 @@ export class ChatStore {
       .selectAll()
       .where('scene', '=', peer.scene)
       .where('peer_uin', '=', peer.uin);
-    if (await where.where('seq', '=', message.seq).executeTakeFirst()) return undefined;
+    const existing = await where.where('seq', '=', message.seq).executeTakeFirst();
+    if (existing) {
+      // `deliver` may have filled `seq` before the server's copy arrived, leaving local image fileIds behind.
+      if (existing.segments.includes(`"${localImage}`)) {
+        const updated = await this.db
+          .updateTable('cecilia_messages')
+          .set({ segments: JSON.stringify(message.segments) })
+          .where('id', '=', existing.id)
+          .returningAll()
+          .executeTakeFirst();
+        if (updated && live) {
+          const saved = toChatMessage(updated);
+          const [named] = await this.withSenderNames(peer, [saved]);
+          this.ctx.emit('store/message', named ?? saved);
+        }
+      }
+      return undefined;
+    }
 
     const self = this.client.self;
     const outgoing = message.sender.uin === self?.uin;
@@ -96,8 +113,15 @@ export class ChatStore {
       if (match) {
         row = await this.db
           .updateTable('cecilia_messages')
-          .set({ seq: message.seq, time: message.time, segments: JSON.stringify(message.segments), status: 'sent' })
+          .set({
+            seq: message.seq,
+            time: message.time,
+            segments: JSON.stringify(message.segments),
+            status: 'sent',
+            client_seq: message.clientSeq,
+          })
           .where('id', '=', match.id)
+          .where('seq', 'is', null)
           .returningAll()
           .executeTakeFirst();
       }
@@ -212,7 +236,8 @@ export class ChatStore {
   async send(peer: Peer, segments: OutgoingSegment[]): Promise<ChatMessage> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
-    const clientSeq = randomInt(1, 2 ** 31 - 1);
+    // Friend MsgPush truncates `clientSeq` to 16 bits, so stay within uint16 (1..65535).
+    const clientSeq = randomInt(1, 0x10000);
     const random = randomInt(1, 2 ** 31 - 1);
     // In a group, the message goes out under the account's group card when the member list has it.
     const name = (peer.scene === 'group' && (await this.senderName(peer, self.uin))) || self.nickname;
@@ -349,6 +374,22 @@ export class ChatStore {
     } catch (error) {
       this.ctx.logger.warn(`Cannot send to ${peer.scene} ${peer.uin}`, error);
       outcome = { status: 'failed' };
+    }
+    // If the server's push arrived first and saved a separate row for this seq, drop the pending copy instead of
+    // colliding on the unique `(scene, peer_uin, seq)` index.
+    if (outcome.seq != null) {
+      const existing = await this.db
+        .selectFrom('cecilia_messages')
+        .select('id')
+        .where('scene', '=', peer.scene)
+        .where('peer_uin', '=', peer.uin)
+        .where('seq', '=', outcome.seq)
+        .where('id', '!=', id)
+        .executeTakeFirst();
+      if (existing) {
+        await this.db.deleteFrom('cecilia_messages').where('id', '=', id).where('seq', 'is', null).execute();
+        return;
+      }
     }
     // Nothing to do when the echo has already filled the row in.
     const row = await this.db
