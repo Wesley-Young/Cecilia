@@ -119,16 +119,32 @@ export function toSegment(segment: BotIncomingSegment): Segment {
   return { type: 'unknown', summary: '[不支持的消息]' };
 }
 
+const roles = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } satisfies Record<
+  GroupMemberRole['name'],
+  MemberRole
+>;
+
 export function toRemoteMessage(message: BotIncomingMessage): RemoteMessage | undefined {
   const peer = toPeer(message.scene, message.peerUin);
   if (!peer) return undefined;
   const extra = message.extraInfo;
+  const senderMember =
+    peer.scene === 'group' && extra
+      ? {
+          nickname: extra.nick,
+          card: extra.groupCard,
+          title: extra.specialTitle,
+          level: extra.level,
+          role: roles[extra.role.name],
+        }
+      : undefined;
   return {
     peer,
     seq: Number(message.sequence),
     time: Number(message.timestamp),
     // Friend messages carry no name; the store fills it in from the contact list.
     sender: { uin: Number(message.senderUin), name: extra ? extra.groupCard || extra.nick : '' },
+    ...(senderMember ? { senderMember } : {}),
     segments: list(message.segments).map(toSegment),
     clientSeq: Number(message.clientSequence),
     random: message.random,
@@ -182,11 +198,6 @@ export function toGroup(group: BotGroup): Group {
     announcement: group.announcementPreview,
   };
 }
-
-const roles = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } satisfies Record<
-  GroupMemberRole['name'],
-  MemberRole
->;
 
 export function toGroupMember(member: BotGroupMember): GroupMember {
   return {

@@ -1,5 +1,5 @@
 import type { ChatContext } from '#core/context.ts';
-import type { Conversation } from '#core/model/contact.ts';
+import type { Conversation, Group, GroupMember } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import type { FileDownloadState } from '#core/model/segment.ts';
@@ -13,8 +13,14 @@ export type ChatUpdate =
   | { type: 'download'; key: string; state: FileDownloadState | null }
   /** The friend and group lists were fetched again; contact queries are out of date. */
   | { type: 'contacts' }
+  /** One group's metadata changed (name or member count). */
+  | { type: 'group'; group: Group }
   /** A group's member list was fetched again. */
-  | { type: 'members'; group: number };
+  | { type: 'members'; group: number }
+  /** One member's metadata in a group changed. */
+  | { type: 'member'; group: number; member: GroupMember }
+  /** One member left or was removed from a group. */
+  | { type: 'member-removed'; group: number; uin: number };
 
 /** Buffers context events into an async iterable until `signal` aborts. */
 async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): AsyncGenerator<ChatUpdate> {
@@ -30,7 +36,10 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),
     ctx.on('store/download', ({ key, state }) => push({ type: 'download', key, state })),
     ctx.on('contacts/updated', () => push({ type: 'contacts' })),
+    ctx.on('contacts/group', (group) => push({ type: 'group', group })),
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),
+    ctx.on('contacts/member', ({ group, member }) => push({ type: 'member', group, member })),
+    ctx.on('contacts/member-removed', ({ group, uin }) => push({ type: 'member-removed', group, uin })),
   ];
   const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
   try {

@@ -10,7 +10,7 @@ import {
   type UserProfile,
 } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage, Sender } from '#core/model/message.ts';
+import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { type OutgoingSegment, type Segment, toLocalSegments } from '#core/model/segment.ts';
 
@@ -359,11 +359,13 @@ export class MockClient extends ChatClient {
       ];
     });
     // The server echoes messages sent from this account back to every device, this one included.
+    const selfMember = peer.scene === 'group' ? members.find((candidate) => candidate.uin === self.uin) : undefined;
     this.emitMessage({
       peer,
       seq,
       time,
-      sender: { uin: self.uin, name: self.nickname },
+      sender: { uin: self.uin, name: selfMember ? memberName(selfMember) : self.nickname },
+      ...(selfMember ? { senderMember: this.toSenderMember(selfMember) } : {}),
       segments: echoed,
       clientSeq,
       random,
@@ -614,15 +616,29 @@ export class MockClient extends ChatClient {
   private receive(peer: Peer, segments: Segment[]) {
     if (this.state.kind !== 'online') return;
     const seq = this.nextSeq(peer);
+    const sender = this.senderOf(peer, seq);
+    const member =
+      peer.scene === 'group' && seq % 3 !== 0 ? members.find((item) => item.uin === sender.uin) : undefined;
     this.emitMessage({
       peer,
       seq,
       time: Math.floor(Date.now() / 1000),
-      sender: this.senderOf(peer, seq),
+      sender,
+      ...(member ? { senderMember: this.toSenderMember(member) } : {}),
       segments,
       clientSeq: 0,
       random: 0,
     });
+  }
+
+  private toSenderMember(member: GroupMember): SenderMemberInfo {
+    return {
+      nickname: member.nickname,
+      card: member.card,
+      title: member.title,
+      level: member.level,
+      role: member.role,
+    };
   }
 
   private emitMessage(message: RemoteMessage) {

@@ -324,12 +324,22 @@ export function SegmentView({
 }
 
 /** The quoted message above a reply; with `onJump`, it scrolls to that message. */
-export function ReplyQuote({ segment, onJump }: { segment: Extract<Segment, { type: 'reply' }>; onJump?: () => void }) {
+export function ReplyQuote({
+  segment,
+  senderName,
+  onJump,
+}: {
+  segment: Extract<Segment, { type: 'reply' }>;
+  /** Live sender name when known; overrides the name saved with the reply. */
+  senderName?: string | null;
+  onJump?: () => void;
+}) {
   const quote = 'mb-1.5 block border-current/40 border-l-2 pl-2 text-xs opacity-75';
+  const displayName = senderName || segment.senderName;
   // Spans, since a button only holds phrasing content.
   const content = (
     <>
-      {segment.senderName && <span className="block truncate font-medium">{segment.senderName}</span>}
+      {displayName && <span className="block truncate font-medium">{displayName}</span>}
       <span className="line-clamp-2">{summarize(segment.segments) || '[消息]'}</span>
     </>
   );
@@ -353,6 +363,7 @@ export function ContentBubble({
   segments,
   messageKey,
   fileContext,
+  resolveSenderName,
   onJumpToReply,
   onRecall,
   className,
@@ -361,6 +372,8 @@ export function ContentBubble({
   /** Stable key of the enclosing message, used to identify pictures in the image viewer gallery. */
   messageKey?: string | number;
   fileContext?: FileContext;
+  /** Resolves a quoted sender's current display name in group chats. */
+  resolveSenderName?: (uin: number) => string | undefined;
   onJumpToReply?: () => void;
   onRecall?: () => void;
   className: string;
@@ -396,7 +409,9 @@ export function ContentBubble({
           menu ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''
         } ${className}`}
       >
-        {reply && <ReplyQuote segment={reply} onJump={onJumpToReply} />}
+        {reply && (
+          <ReplyQuote segment={reply} senderName={resolveSenderName?.(reply.senderUin)} onJump={onJumpToReply} />
+        )}
         {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) => (
           // Segments never reorder within a message.
           <SegmentView

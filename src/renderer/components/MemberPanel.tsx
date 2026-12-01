@@ -21,8 +21,8 @@ const memberRow = (member: GroupMember): Row => ({ kind: 'member', key: `member:
  * Every member under a heading per role, from members already in listing order; while searching, the members found,
  * best match first.
  */
-function toRows(members: GroupMember[], index: SearchIndex<GroupMember>, query: string): Row[] {
-  if (query.trim()) return index.search(query).map(memberRow);
+function toRows(members: GroupMember[], index: SearchIndex<GroupMember> | undefined, query: string): Row[] {
+  if (index) return index.search(query).map(memberRow);
   const rows: Row[] = [];
   for (const role of memberRoles) {
     const inRole = members.filter((member) => member.role === role);
@@ -80,12 +80,16 @@ export default function MemberPanel({ group, docked, isOpen, onClose }: Props) {
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [docked, isOpen, onClose]);
-  // Spelling out every name is the costly part of searching, so it is done once per member list. Search results that
-  // match equally well keep the listing order.
+  // Spelling out every name is the costly part of searching, so build the index only while searching. Search results
+  // that match equally well keep the listing order.
+  const searching = query.trim() !== '';
   const sorted = useMemo(() => members.data && sortMembers(members.data), [members.data]);
   const index = useMemo(
-    () => new SearchIndex(sorted ?? [], (member) => ({ names: [member.card, member.nickname], number: member.uin })),
-    [sorted],
+    () =>
+      searching && sorted
+        ? new SearchIndex(sorted, (member) => ({ names: [member.card, member.nickname], number: member.uin }))
+        : undefined,
+    [searching, sorted],
   );
   const rows = useMemo(() => (sorted ? toRows(sorted, index, query) : []), [sorted, index, query]);
 

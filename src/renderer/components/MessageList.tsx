@@ -1,9 +1,9 @@
 import { Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
-import type { MemberRole } from '#core/model/contact.ts';
+import { type MemberRole, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
@@ -88,6 +88,14 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
     () => new Map((members.data ?? []).map((member) => [member.uin, member] as const)),
     [members.data],
   );
+  const resolveMemberName = useCallback(
+    (uin: number) => {
+      const member = membersByUin.get(uin);
+      return member && memberName(member);
+    },
+    [membersByUin],
+  );
+  const resolveSenderName = peer.scene === 'group' ? resolveMemberName : undefined;
   const selfRole = selfUin === undefined ? undefined : membersByUin.get(selfUin)?.role;
   const canRecall = (message: ChatMessage) => {
     if (!canReply(message)) return false;
@@ -234,12 +242,24 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
                 key={row.key}
                 message={row.message}
                 senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
+                resolveSenderName={resolveSenderName}
                 continued={row.continued}
                 followed={row.followed}
                 highlighted={row.message.id === highlighted}
                 entering={entering.has(row.key)}
                 onJumpToReply={row.replyTarget === undefined ? undefined : () => jumpToReply(row)}
-                onReply={canReply(row.message) ? () => onReply(row.message) : undefined}
+                onReply={
+                  canReply(row.message)
+                    ? () => {
+                        const liveName = resolveSenderName?.(row.message.sender.uin);
+                        onReply(
+                          liveName && liveName !== row.message.sender.name
+                            ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
+                            : row.message,
+                        );
+                      }
+                    : undefined
+                }
                 onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
               />
             )

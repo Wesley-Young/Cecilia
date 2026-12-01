@@ -1,4 +1,4 @@
-import type { Conversation, Friend, Group } from './contact.ts';
+import type { Conversation, Friend, Group, GroupMember, MemberRole } from './contact.ts';
 import type { LoginState } from './login.ts';
 import type { ChatMessage, RemoteMessage } from './message.ts';
 import type { Peer } from './peer.ts';
@@ -12,9 +12,20 @@ export type ChatEvents = {
   'client/login': LoginState;
   'client/message': RemoteMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
+  'client/pin': { peer: Peer; pinned: boolean };
+  'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
+  'client/group-member-increase': { group: number; uin: number };
+  'client/group-member-decrease': { group: number; uin: number };
+  'client/group-name': { group: number; name: string };
   'contacts/updated': { friends: Friend[]; groups: Group[] };
-  /** A group's member list was fetched. */
+  /** One group's metadata changed (name or member count). */
+  'contacts/group': Group;
+  /** A group's member list was fetched again. */
   'contacts/members': { group: number };
+  /** One member's metadata in a loaded group changed. */
+  'contacts/member': { group: number; member: GroupMember };
+  /** One member left or was removed from a loaded group. */
+  'contacts/member-removed': { group: number; uin: number };
   'store/message': ChatMessage;
   'store/conversation': Conversation;
   /** File download progress, completion, or removal (null when rolled back). */

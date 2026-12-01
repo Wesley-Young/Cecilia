@@ -106,6 +106,36 @@ export class ConversationService {
     }
   }
 
+  /** Updates one conversation's name after its contact changed. */
+  async renamePeer(peer: Peer) {
+    const existing = await this.find(peer);
+    if (!existing) return;
+    const name = this.contacts.nameOf(peer);
+    if (name && name !== existing.name) await this.save({ ...existing, name });
+  }
+
+  /** Updates a conversation's pinned state from a server push. */
+  async setPinned(peer: Peer, pinned: boolean) {
+    const existing = await this.find(peer);
+    const flag = pinned ? 1 : 0;
+    if (existing) {
+      if (existing.pinned !== flag) await this.save({ ...existing, pinned: flag });
+      return;
+    }
+    if (!pinned) return;
+    await this.save({
+      scene: peer.scene,
+      peer_uin: peer.uin,
+      name: this.contacts.nameOf(peer) ?? String(peer.uin),
+      summary: '',
+      time: 0,
+      unread: 0,
+      pinned: 1,
+      last_seq: 0,
+      last_seq_time: 0,
+    });
+  }
+
   /** Takes in which conversations are pinned on the server. */
   async syncPinned() {
     const pinned = await this.client.getPinned();

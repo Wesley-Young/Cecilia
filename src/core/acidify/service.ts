@@ -162,6 +162,39 @@ export class AcidifyClient extends ChatClient {
         });
       }
     });
+    bot.onPinChanged((event) => {
+      const peer = current() ? toPeer(event.scene, event.peerUin) : undefined;
+      if (peer) this.ctx.emit('client/pin', { peer, pinned: event.isPinned });
+    });
+    bot.onGroupAdminChange((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-admin', {
+        group: Number(event.groupUin),
+        uin: Number(event.userUin),
+        role: event.isSet ? 'admin' : 'member',
+      });
+    });
+    bot.onGroupMemberIncrease((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-member-increase', {
+        group: Number(event.groupUin),
+        uin: Number(event.userUin),
+      });
+    });
+    bot.onGroupMemberDecrease((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-member-decrease', {
+        group: Number(event.groupUin),
+        uin: Number(event.userUin),
+      });
+    });
+    bot.onGroupNameChange((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-name', {
+        group: Number(event.groupUin),
+        name: event.newGroupName,
+      });
+    });
 
     this.setState({ kind: 'idle' });
     // A saved session logs in by itself, so the user does not have to.

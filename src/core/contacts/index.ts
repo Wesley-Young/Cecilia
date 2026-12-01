@@ -13,5 +13,10 @@ export const ContactsPlugin = definePlugin({
       if (state.kind === 'online') await contacts.refresh();
       else if (state.kind === 'idle') contacts.clear();
     });
+    ctx.on('client/message', (message) => contacts.applyMessageSender(message));
+    ctx.on('client/group-admin', ({ group, uin, role }) => contacts.applyGroupAdmin(group, uin, role));
+    ctx.on('client/group-member-increase', ({ group }) => contacts.applyGroupMemberIncrease(group));
+    ctx.on('client/group-member-decrease', ({ group, uin }) => contacts.applyGroupMemberDecrease(group, uin));
+    ctx.on('client/group-name', ({ group, name }) => contacts.applyGroupName(group, name));
   },
 });

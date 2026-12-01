@@ -48,10 +48,12 @@ function applyConversation(conversation: Conversation) {
   const wasUrgent = urgentPeers.delete(key);
   const cached = queryClient.getQueryData(core.conversations.list.queryKey());
   const existing = cached?.find((item) => samePeer(item.peer, conversation.peer));
-  // Marking a conversation read and sending a message bypass the batch window so user actions feel immediate.
+  // Marking a conversation read, pin or rename changes, and sending a message bypass the batch window so changes feel immediate.
   const markedRead = existing !== undefined && existing.unread > 0 && conversation.unread === 0;
+  const metaChanged =
+    existing !== undefined && (existing.pinned !== conversation.pinned || existing.name !== conversation.name);
   const remaining = conversationBatchMs - (Date.now() - lastConversationFlush);
-  if (wasUrgent || markedRead || (conversationTimer === undefined && remaining <= 0)) {
+  if (wasUrgent || markedRead || metaChanged || (conversationTimer === undefined && remaining <= 0)) {
     flushConversations();
     return;
   }
@@ -121,8 +123,35 @@ export function applyUpdate(update: ChatUpdate) {
     case 'contacts':
       void queryClient.invalidateQueries({ queryKey: core.contacts.pathKey() });
       break;
+    case 'group':
+      queryClient.setQueryData(core.contacts.group.queryKey({ uin: update.group.uin }), (current) =>
+        current === undefined ? current : update.group,
+      );
+      queryClient.setQueryData(core.contacts.groups.queryKey(), (list) => {
+        if (!list) return list;
+        const exists = list.some((group) => group.uin === update.group.uin);
+        return exists
+          ? list.map((group) => (group.uin === update.group.uin ? update.group : group))
+          : [...list, update.group];
+      });
+      break;
     case 'members':
       void queryClient.invalidateQueries({ queryKey: core.contacts.members.queryKey({ group: update.group }) });
+      break;
+    case 'member':
+      queryClient.setQueryData(core.contacts.members.queryKey({ group: update.group }), (list) => {
+        if (!list) return list;
+        const index = list.findIndex((member) => member.uin === update.member.uin);
+        if (index === -1) return [...list, update.member];
+        return list.with(index, update.member);
+      });
+      break;
+    case 'member-removed':
+      queryClient.setQueryData(core.contacts.members.queryKey({ group: update.group }), (list) => {
+        if (!list) return list;
+        const next = list.filter((member) => member.uin !== update.uin);
+        return next.length === list.length ? list : next;
+      });
       break;
   }
 }

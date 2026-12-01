@@ -117,7 +117,9 @@ export default function MentionMenu({ group, active }: Props) {
   // Closing the menu (e.g. with Esc) does not invoke onQueryChange, so clear the query to drop `active`.
   const clearQuery = useCallback(() => setQuery(null), []);
 
+  const open = query !== null;
   const index = useMemo(() => {
+    if (!open) return undefined;
     const list = members.data ?? [];
     const me = list.find((member) => member.uin === self);
     const targets: Target[] = [
@@ -133,10 +135,10 @@ export default function MentionMenu({ group, active }: Props) {
         ? { names: ['全体成员'] }
         : { names: [target.member.card, target.member.nickname], number: target.member.uin },
     );
-  }, [members.data, self]);
+  }, [open, members.data, self]);
   const options = useMemo(
     () =>
-      query === null
+      query === null || !index
         ? []
         : index
             .search(query)

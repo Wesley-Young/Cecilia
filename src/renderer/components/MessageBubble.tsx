@@ -2,7 +2,7 @@ import { Spinner } from '@heroui/react';
 import { CircleAlert } from 'lucide-react';
 import type { MouseEvent } from 'react';
 
-import type { GroupMember } from '#core/model/contact.ts';
+import { type GroupMember, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import { FileCard } from '@/components/FileCard';
 import Flash from '@/components/Flash';
@@ -18,6 +18,8 @@ interface Props {
   message: ChatMessage;
   /** Group member record of the sender, when known; absent in friend chats or before the member list loads. */
   senderMember: GroupMember | undefined;
+  /** Resolves a member's current display name in group chats, for reply quotes and recall tips. */
+  resolveSenderName: ((uin: number) => string | undefined) | undefined;
   /** The previous message is from the same sender, so the name and avatar are not repeated. */
   continued: boolean;
   /** The next message is from the same sender, so this bubble joins it. */
@@ -45,9 +47,20 @@ const corners = {
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
 export default function MessageBubble(props: Props) {
-  const { message, senderMember, continued, followed, highlighted, entering, onJumpToReply, onReply, onRecall } = props;
+  const {
+    message,
+    senderMember,
+    resolveSenderName,
+    continued,
+    followed,
+    highlighted,
+    entering,
+    onJumpToReply,
+    onReply,
+    onRecall,
+  } = props;
   const enter = entering ? enterClass : '';
-  const notice = recallNotice(message);
+  const notice = recallNotice(message, resolveSenderName);
   if (notice !== undefined) {
     return (
       <GreyTip highlighted={highlighted} className={enter}>
@@ -57,6 +70,7 @@ export default function MessageBubble(props: Props) {
   }
 
   const { outgoing } = message;
+  const senderName = senderMember ? memberName(senderMember) : message.sender.name;
   // A lone picture, forward card, or file card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
@@ -84,11 +98,11 @@ export default function MessageBubble(props: Props) {
           <PersonButton
             chat={message.peer}
             uin={message.sender.uin}
-            name={message.sender.name}
+            name={senderName}
             placement={outgoing ? 'left top' : 'right top'}
             className="flex rounded-full"
           >
-            <PeerAvatar peer={{ scene: 'friend', uin: message.sender.uin }} name={message.sender.name} size="sm" />
+            <PeerAvatar peer={{ scene: 'friend', uin: message.sender.uin }} name={senderName} size="sm" />
           </PersonButton>
         )}
       </div>
@@ -97,7 +111,7 @@ export default function MessageBubble(props: Props) {
         {showName && (
           <div className="mb-1 flex max-w-full items-center gap-1">
             {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
-            <span className="min-w-0 truncate text-muted text-xs">{message.sender.name}</span>
+            <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
           </div>
         )}
         <div className="relative flex max-w-full">
@@ -133,6 +147,7 @@ export default function MessageBubble(props: Props) {
               segments={message.segments}
               messageKey={message.id}
               fileContext={fileContext}
+              resolveSenderName={resolveSenderName}
               onJumpToReply={onJumpToReply}
               onRecall={onRecall}
               className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${

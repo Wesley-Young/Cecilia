@@ -1,3 +1,4 @@
+import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';
 import type { Segment } from './segment.ts';
 
@@ -7,6 +8,19 @@ export interface Sender {
   name: string;
 }
 
+/** Group member metadata carried on a live group message, mirroring acidify's ExtraInfo. */
+export interface SenderMemberInfo {
+  /** Nickname; empty when omitted. */
+  nickname: string;
+  /** Group card; empty when not set. */
+  card: string;
+  /** Custom group title; empty when not set. */
+  title: string;
+  /** Group level; 0 when omitted. */
+  level: number;
+  role: MemberRole;
+}
+
 /** A message as the server describes it. */
 export interface RemoteMessage {
   peer: Peer;
@@ -14,6 +28,8 @@ export interface RemoteMessage {
   /** Unix time in seconds. */
   time: number;
   sender: Sender;
+  /** Present on group messages that carry sender member metadata. */
+  senderMember?: SenderMemberInfo;
   segments: Segment[];
   /** Echoed back for messages this account sent, so a pending local copy can be matched. */
   clientSeq: number;
@@ -61,15 +77,22 @@ export interface ForwardedMessage {
 const deletedText = '[已删除]';
 
 /** The notice shown in place of a recalled message; undefined for any other message. */
-export function recallNotice(message: ChatMessage): string | undefined {
+export function recallNotice(
+  message: ChatMessage,
+  resolveName?: (uin: number) => string | undefined,
+): string | undefined {
   if (message.status === 'recalled') {
+    const senderName = resolveName?.(message.sender.uin) || message.sender.name;
     const operator = message.recalledBy;
     if (operator && operator.uin !== message.sender.uin) {
-      const actor = operator.self ? '你' : operator.name;
-      const target = message.outgoing ? '你' : message.sender.name;
+      const actor = operator.self ? '你' : resolveName?.(operator.uin) || operator.name;
+      const target = message.outgoing ? '你' : senderName;
       return `${actor}撤回了${target}的消息`;
     }
-    const actor = message.outgoing || operator?.self ? '你' : operator?.name || message.sender.name;
+    const actor =
+      message.outgoing || operator?.self
+        ? '你'
+        : (operator && resolveName?.(operator.uin)) || operator?.name || senderName;
     return `${actor}撤回了一条消息`;
   }
   // The server no longer knows who sent it: it comes from uin 0 and reads `deletedText`.

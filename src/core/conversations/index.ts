@@ -16,6 +16,8 @@ export const ConversationsPlugin = definePlugin({
     ctx.provide(ConversationService, conversations);
     ctx.on('store/message', (message) => conversations.update(message));
     ctx.on('contacts/updated', () => conversations.rename());
+    ctx.on('contacts/group', (group) => conversations.renamePeer({ scene: 'group', uin: group.uin }));
+    ctx.on('client/pin', ({ peer, pinned }) => conversations.setPinned(peer, pinned));
     ctx.on('client/login', async (state) => {
       if (state.kind === 'online') await conversations.syncPinned();
     });

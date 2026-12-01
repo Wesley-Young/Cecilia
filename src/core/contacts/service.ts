@@ -9,11 +9,13 @@ import {
   type Group,
   type GroupMember,
   isRobotUin,
+  type MemberRole,
   memberName,
   robotCategoryId,
   robotCategoryName,
   type UserProfile,
 } from '#core/model/contact.ts';
+import type { RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 
 /** A member list is fetched again for an unknown member at most this often. */
@@ -128,15 +130,132 @@ export class ContactService {
       if (loaded && (uin === undefined || loaded.has(uin))) return;
       if (loaded && Date.now() - previous.at < memberRefreshInterval) return;
     }
-    const done = this.client.getGroupMembers(group, previous !== undefined).then(
+    await this.fetchMembers(group, previous !== undefined);
+  }
+
+  private fetchMembers(group: number, forceUpdate: boolean): Promise<void> {
+    const entry: MemberFetch = { at: Date.now(), done: Promise.resolve() };
+    const done = this.client.getGroupMembers(group, forceUpdate).then(
       (members) => {
+        // Ignore a stale fetch if clear(), refresh(), or a newer fetch superseded it.
+        if (this.memberFetches.get(group) !== entry) return;
         this.members.set(group, new Map(members.map((member) => [member.uin, member])));
+        const currentGroup = this.groups.get(group);
+        if (currentGroup && currentGroup.memberCount !== members.length) {
+          const nextGroup: Group = { ...currentGroup, memberCount: members.length };
+          this.groups.set(group, nextGroup);
+          this.ctx.emit('contacts/group', nextGroup);
+        }
         this.ctx.emit('contacts/members', { group });
       },
       (error) => this.ctx.logger.warn(`Cannot fetch members of group ${group}`, error),
     );
-    this.memberFetches.set(group, { at: Date.now(), done });
-    await done;
+    entry.done = done;
+    this.memberFetches.set(group, entry);
+    return done;
+  }
+
+  private async refreshGroups() {
+    try {
+      const groups = await this.client.getGroups(true);
+      if (!this.loaded) return;
+      this.groups = new Map(groups.map((group) => [group.uin, group]));
+      this.ctx.emit('contacts/updated', { friends: [...this.friends.values()], groups });
+    } catch (error) {
+      this.ctx.logger.warn('Cannot refresh groups', error);
+    }
+  }
+
+  /**
+   * Updates a loaded group member from the metadata carried on a live group message, mirroring acidify's cache
+   * refresh. Must stay synchronous so ChatStore reads the updated card before saving the message.
+   */
+  applyMessageSender(message: RemoteMessage) {
+    if (message.peer.scene !== 'group') return;
+    const group = message.peer.uin;
+    const members = this.members.get(group);
+    const current = members?.get(message.sender.uin);
+    if (!members || !current) return;
+    const info = message.senderMember;
+    const lastSpokeAt = Math.max(current.lastSpokeAt, message.time);
+    const next: GroupMember = info
+      ? {
+          ...current,
+          nickname: info.nickname || current.nickname,
+          card: info.card,
+          title: info.title,
+          level: info.level > 0 ? info.level : current.level,
+          role: info.role,
+          lastSpokeAt,
+        }
+      : { ...current, lastSpokeAt };
+    const profileChanged =
+      next.nickname !== current.nickname ||
+      next.card !== current.card ||
+      next.title !== current.title ||
+      next.level !== current.level ||
+      next.role !== current.role;
+    const spokeMinuteChanged = Math.floor(next.lastSpokeAt / 60) !== Math.floor(current.lastSpokeAt / 60);
+    if (!profileChanged && next.lastSpokeAt === current.lastSpokeAt) return;
+    members.set(message.sender.uin, next);
+    if (profileChanged || spokeMinuteChanged) {
+      this.ctx.emit('contacts/member', { group, member: next });
+    }
+  }
+
+  /** Updates a loaded group member's role after an admin change push. */
+  applyGroupAdmin(group: number, uin: number, role: Extract<MemberRole, 'admin' | 'member'>) {
+    const members = this.members.get(group);
+    const current = members?.get(uin);
+    if (!members || !current || current.role === role) return;
+    const next: GroupMember = { ...current, role };
+    members.set(uin, next);
+    this.ctx.emit('contacts/member', { group, member: next });
+  }
+
+  /** Updates a group's cached name after a group name change push. */
+  applyGroupName(group: number, name: string) {
+    const current = this.groups.get(group);
+    if (!current || current.name === name) return;
+    const next: Group = { ...current, name };
+    this.groups.set(group, next);
+    this.ctx.emit('contacts/group', next);
+  }
+
+  /** Updates a group's member count and reloads its loaded member list after a member joins. */
+  async applyGroupMemberIncrease(group: number) {
+    const current = this.groups.get(group);
+    if (!current) {
+      if (this.loaded) await this.refreshGroups();
+      return;
+    }
+    const nextGroup: Group = { ...current, memberCount: current.memberCount + 1 };
+    this.groups.set(group, nextGroup);
+    this.ctx.emit('contacts/group', nextGroup);
+    // acidify has already updated its internal memberCache before emitting GroupMemberIncreaseEvent.
+    if (this.memberFetches.has(group)) await this.fetchMembers(group, false);
+  }
+
+  /** Removes a leaving member (or the group itself if this account left) and updates the member count. */
+  applyGroupMemberDecrease(group: number, uin: number) {
+    if (uin === this.client.self?.uin) {
+      if (!this.groups.delete(group)) return;
+      this.members.delete(group);
+      this.memberFetches.delete(group);
+      this.ctx.emit('contacts/updated', { friends: [...this.friends.values()], groups: [...this.groups.values()] });
+      return;
+    }
+    const members = this.members.get(group);
+    const removed = members?.delete(uin) ?? false;
+    if (removed) this.ctx.emit('contacts/member-removed', { group, uin });
+    const current = this.groups.get(group);
+    if (!current) return;
+    const memberCount = members ? members.size : Math.max(0, current.memberCount - 1);
+    if (memberCount !== current.memberCount) {
+      const nextGroup: Group = { ...current, memberCount };
+      this.groups.set(group, nextGroup);
+      this.ctx.emit('contacts/group', nextGroup);
+    }
   }
 
   /** A group's members, fetched if they have not been yet. */
@@ -152,12 +271,17 @@ export class ContactService {
     return this.client.getUserProfile(uin);
   }
 
-  /** Changes a member's group card, here as well as on the server, and announces the member list as changed. */
+  /** Changes a member's group card, here as well as on the server, and announces the change. */
   async setMemberCard(group: number, uin: number, card: string) {
     await this.client.setMemberCard(group, uin, card);
     const members = this.members.get(group);
     const member = members?.get(uin);
-    if (members && member) members.set(uin, { ...member, card });
+    if (members && member) {
+      const next: GroupMember = { ...member, card };
+      members.set(uin, next);
+      this.ctx.emit('contacts/member', { group, member: next });
+      return;
+    }
     this.ctx.emit('contacts/members', { group });
   }
 

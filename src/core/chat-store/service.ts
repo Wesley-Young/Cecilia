@@ -234,8 +234,9 @@ export class ChatStore {
         time: message.time,
         sender_uin: message.sender.uin,
         sender_name:
-          (outgoing ? message.sender.name || self?.nickname : await this.senderName(peer, message.sender.uin)) ||
+          (await this.senderName(peer, message.sender.uin)) ||
           message.sender.name ||
+          (outgoing ? self?.nickname : undefined) ||
           String(message.sender.uin),
         segments: JSON.stringify(message.segments),
         status: 'sent',
