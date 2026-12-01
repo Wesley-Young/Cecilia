@@ -175,7 +175,14 @@ function mockImage(at: number): Segment {
     [240, 240, true],
   ][at % 3] as [number, number, boolean];
   const picture: Picture = { width, height, sticker, hue };
-  return { type: 'image', fileId: JSON.stringify(picture), width, height, summary: sticker ? '[动画表情]' : '[图片]' };
+  return {
+    type: 'image',
+    fileId: JSON.stringify(picture),
+    width,
+    height,
+    summary: sticker ? '[动画表情]' : '[图片]',
+    subType: sticker ? 'sticker' : 'normal',
+  };
 }
 
 function mockMarketFace(at: number): Segment {
@@ -347,7 +354,9 @@ export class MockClient extends ChatClient {
       if (segment.type !== 'image') return toLocalSegments([segment]);
       // Where the server would store the image, the mock keeps it in the file id.
       const fileId = `data:image/${segment.format};base64,${Buffer.from(segment.data).toString('base64')}`;
-      return [{ type: 'image', fileId, width: segment.width, height: segment.height, summary: '[图片]' }];
+      return [
+        { type: 'image', fileId, width: segment.width, height: segment.height, summary: '[图片]', subType: 'normal' },
+      ];
     });
     // The server echoes messages sent from this account back to every device, this one included.
     this.emitMessage({

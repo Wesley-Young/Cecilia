@@ -14,7 +14,7 @@ export type Segment =
       time: number;
       segments: Segment[];
     }
-  | { type: 'image'; fileId: string; width: number; height: number; summary: string }
+  | { type: 'image'; fileId: string; width: number; height: number; summary: string; subType?: ImageSubType }
   | { type: 'record'; fileId: string; duration: number }
   | { type: 'video'; fileId: string; duration: number; width: number; height: number }
   | { type: 'file'; fileId: string; name: string; size: number; hash: string | null }
@@ -34,6 +34,9 @@ export type FileDownloadState =
 
 /** Stable key identifying a downloadable file segment within an account. */
 export const fileDownloadKey = (peer: Peer, fileId: string) => `${peerKey(peer)}:${fileId}`;
+
+/** Whether an image is a normal picture or an animated sticker (`subType = 1` in the protocol). */
+export type ImageSubType = 'normal' | 'sticker';
 
 /** The image formats the server takes. */
 export const imageFormats = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'tiff'] as const;

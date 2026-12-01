@@ -12,6 +12,8 @@ import { core, errorMessage, shell } from '@/lib/rpc';
 
 /** Images are scaled down to fit this box, keeping their shape. */
 const imageBox = 240;
+/** Animated stickers (`subType = 1`) are shown 1/4 smaller than regular images. */
+const stickerScale = 3 / 4;
 /** Very long or wide images are cropped to at most this ratio between their long and short sides. */
 const maxAspect = 3;
 /** Market faces are square. */
@@ -66,7 +68,7 @@ export function spaceAfterMentions(segments: readonly Segment[]): Segment[] {
   });
 }
 
-function fit(width: number, height: number) {
+function fitImage(width: number, height: number) {
   // Some images come without a size.
   if (width <= 0 || height <= 0) return { width: imageBox / 2, height: imageBox / 2 };
   // The long side shrinks to the box; the short side follows the clamped ratio, and the picture is cropped to it.
@@ -75,6 +77,15 @@ function fit(width: number, height: number) {
   return ratio >= 1
     ? { width: long, height: Math.round(long / ratio) }
     : { width: Math.round(long * ratio), height: long };
+}
+
+function fit(width: number, height: number, sticker: boolean) {
+  const size = fitImage(width, height);
+  if (!sticker) return size;
+  return {
+    width: Math.max(1, Math.round(size.width * stickerScale)),
+    height: Math.max(1, Math.round(size.height * stickerScale)),
+  };
 }
 
 /**
@@ -221,7 +232,7 @@ function ImageView({
     <Picture
       src={url.data}
       failed={url.isError}
-      {...fit(segment.width, segment.height)}
+      {...fit(segment.width, segment.height, segment.subType === 'sticker')}
       alt={segment.summary}
       className={className}
       onRecall={onRecall}

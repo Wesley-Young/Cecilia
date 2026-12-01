@@ -8,6 +8,7 @@ import {
   type BotUserInfo,
   type GroupMemberRole,
   ImageFormat,
+  type ImageSubType,
   type KtList,
   MessageScene,
   type QRCodeState,
@@ -18,7 +19,7 @@ import type { Friend, Gender, Group, GroupMember, MemberRole, UserProfile } from
 import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
-import type { ImageFormat as Format, Segment } from '#core/model/segment.ts';
+import type { ImageFormat as Format, Segment, ImageSubType as SubType } from '#core/model/segment.ts';
 
 // The only module that reads acidify's Kotlin objects; everything past it sees plain data.
 
@@ -35,6 +36,8 @@ export function fromImageFormat(format: Format): ImageFormat {
   } satisfies Record<Format, ImageFormat>;
   return formats[format];
 }
+
+const imageSubTypes = { NORMAL: 'normal', STICKER: 'sticker' } satisfies Record<ImageSubType['name'], SubType>;
 
 /** Temporary sessions are not shown. */
 function toScene(scene: MessageScene): Scene | undefined {
@@ -73,6 +76,7 @@ export function toSegment(segment: BotIncomingSegment): Segment {
       width: segment.width,
       height: segment.height,
       summary: segment.summary,
+      subType: imageSubTypes[segment.subType.name],
     };
   }
   if (segment instanceof BotIncomingSegment.Record) {
