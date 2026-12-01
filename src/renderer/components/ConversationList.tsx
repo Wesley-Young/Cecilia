@@ -58,7 +58,7 @@ export default function ConversationList({ conversations, selected, promoted, on
     [friends.data],
   );
   const listRef = useRef<HTMLDivElement>(null);
-  const pendingScroll = useRef<string>(undefined);
+  const pendingScroll = useRef<string | undefined>(selectedKey);
 
   const [order, setOrder] = useState<string[]>(() => latestKeys);
   const latestRef = useRef(latestKeys);

@@ -2,10 +2,17 @@ import { type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
 import { app, ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
 import { z } from 'zod';
 
+import type { Peer } from '#core/model/peer.ts';
+
 import { access } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 
 const t = initTRPC.create({ isServer: true });
+
+const peerInput = z.object({
+  scene: z.enum(['friend', 'group']),
+  uin: z.number().int().positive(),
+});
 
 export interface ShellInfo {
   name: string;
@@ -51,11 +58,22 @@ async function copyImage(src: string) {
   ]);
 }
 
+export interface WindowSession {
+  getRestoredChat(): Peer | null;
+  setActiveChat(peer: Peer | null): void;
+}
+
 /** The main process's own RPC surface, served over app://. Account features live in the core router instead. */
-export function createShellRouter(info: ShellInfo) {
+export function createShellRouter(info: ShellInfo, window: WindowSession) {
   return t.router({
     system: {
       info: t.procedure.query(() => info),
+    },
+    window: {
+      restoredChat: t.procedure.query(() => window.getRestoredChat()),
+      setActiveChat: t.procedure
+        .input(z.object({ peer: peerInput.nullable() }))
+        .mutation(({ input }) => window.setActiveChat(input.peer)),
     },
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.

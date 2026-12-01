@@ -1,7 +1,7 @@
 import { Chip, Spinner } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Users, WifiOff } from 'lucide-react';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -22,7 +22,8 @@ import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
-import { core } from '@/lib/rpc';
+import { isMac } from '@/lib/preferences';
+import { core, shell } from '@/lib/rpc';
 
 function StatusLine({ state }: { state: LoginState }) {
   if (state.kind === 'online') return null;
@@ -144,12 +145,26 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
   );
 }
 
-export default function MainView({ state, conversations }: { state: LoginState; conversations: Conversation[] }) {
+export default function MainView({
+  state,
+  conversations,
+  initialChat,
+}: {
+  state: LoginState;
+  conversations: Conversation[];
+  initialChat?: Peer;
+}) {
   const [tab, setTab] = useState<SidebarTab>('chats');
-  const [selectedChat, setSelectedChat] = useState<Peer>();
+  const [selectedChat, setSelectedChat] = useState<Peer | undefined>(initialChat);
   const [selectedContact, setSelectedContact] = useState<Peer>();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [promoted, setPromoted] = useState<PromotedPeer>();
+  const setActiveChat = useMutation(shell.window.setActiveChat.mutationOptions());
+  const { mutate: syncActiveChat } = setActiveChat;
+  useEffect(() => {
+    if (!isMac) return;
+    syncActiveChat({ peer: selectedChat ?? null });
+  }, [selectedChat, syncActiveChat]);
   const promotePeer = useCallback((peer: Peer) => {
     setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));
   }, []);

@@ -1,9 +1,11 @@
 import { Spinner, Toast } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { useEffect } from 'react';
 
 import { applyUpdate } from '@/lib/cache';
-import { core } from '@/lib/rpc';
+import { isMac } from '@/lib/preferences';
+import { core, queryClient, shell } from '@/lib/rpc';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
 
@@ -11,8 +13,31 @@ export default function App() {
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
   const login = useQuery(core.login.state.queryOptions());
   const conversations = useQuery(core.conversations.list.queryOptions());
+  const restored = useQuery({ ...shell.window.restoredChat.queryOptions(), enabled: isMac });
+  const setActiveChat = useMutation(shell.window.setActiveChat.mutationOptions());
+  const { mutate: syncActiveChat } = setActiveChat;
 
-  if (!login.data || !conversations.data) {
+  const state = login.data;
+  const list = conversations.data;
+  const restoredReady = !isMac || restored.data !== undefined;
+  // While a saved session logs in, what the store already has is worth showing.
+  const showMain =
+    state !== undefined &&
+    list !== undefined &&
+    restoredReady &&
+    (state.kind === 'online' ||
+      state.kind === 'offline' ||
+      (state.kind === 'logging-in' && state.withSession && list.length > 0));
+  const showLogin = state !== undefined && list !== undefined && restoredReady && !showMain;
+
+  // Reaching the login screen invalidates any remembered conversation from before logout or session loss.
+  useEffect(() => {
+    if (!isMac || !showLogin) return;
+    queryClient.setQueryData(shell.window.restoredChat.queryKey(), null);
+    syncActiveChat({ peer: null });
+  }, [showLogin, syncActiveChat]);
+
+  if (!state || !list || !restoredReady) {
     return (
       <div className="app-drag flex h-full items-center justify-center">
         <Spinner />
@@ -20,15 +45,13 @@ export default function App() {
     );
   }
 
-  const state = login.data;
-  // While a saved session logs in, what the store already has is worth showing.
-  const showMain =
-    state.kind === 'online' ||
-    state.kind === 'offline' ||
-    (state.kind === 'logging-in' && state.withSession && conversations.data.length > 0);
   return (
     <>
-      {showMain ? <MainView state={state} conversations={conversations.data} /> : <LoginView state={state} />}
+      {showMain ? (
+        <MainView state={state} conversations={list} initialChat={restored.data ?? undefined} />
+      ) : (
+        <LoginView state={state} />
+      )}
       {/* Says what an action with no other visible result did, such as copying. */}
       <Toast.Provider placement="bottom" />
     </>

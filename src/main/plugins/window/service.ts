@@ -1,9 +1,10 @@
 import { serviceToken } from '@fraqjs/kernel';
 import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 
+import type { Peer } from '#core/model/peer.ts';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
-import { AppProtocol } from '#main/plugins/protocol/service.ts';
+import { appOrigin } from '#main/plugins/protocol/scheme.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
 import { join } from 'node:path';
@@ -18,10 +19,26 @@ export class WindowService {
   private readonly origin: string;
   private readonly accounts: AccountHost;
   private window: BrowserWindow | undefined;
+  /** The conversation currently open in the window, kept so closing on macOS can remember it. */
+  private activeChat: Peer | null = null;
+  /** The conversation open when the previous window closed on macOS; cleared once the new window takes over. */
+  private restoredChat: Peer | null = null;
 
   constructor(origin: string, accounts: AccountHost) {
     this.origin = origin;
     this.accounts = accounts;
+  }
+
+  /** The conversation to reopen on macOS after the window was closed; null on cold start or other platforms. */
+  getRestoredChat(): Peer | null {
+    return process.platform === 'darwin' ? this.restoredChat : null;
+  }
+
+  /** Tracks the conversation open in the current window so closing it on macOS can remember it. */
+  setActiveChat(peer: Peer | null) {
+    if (process.platform !== 'darwin') return;
+    this.activeChat = peer;
+    this.restoredChat = null;
   }
 
   /** Bring the main window forward, creating it when there is none. */
@@ -30,6 +47,10 @@ export class WindowService {
       this.window = this.create();
       this.window.once('closed', () => {
         this.window = undefined;
+        if (process.platform === 'darwin') {
+          if (this.restoredChat === null) this.restoredChat = this.activeChat;
+          this.activeChat = null;
+        }
       });
       return;
     }
@@ -85,10 +106,10 @@ export class WindowService {
 
 export const WindowPlugin = definePlugin({
   name: 'window',
-  inject: { protocol: AppProtocol, accounts: AccountHost },
+  inject: { accounts: AccountHost },
   provides: [WindowService],
   apply(ctx) {
-    ctx.provide(WindowService, new WindowService(ctx.protocol.origin, ctx.accounts));
+    ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts));
   },
   start(ctx) {
     ctx.resolve(WindowService).show();

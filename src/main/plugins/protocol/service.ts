@@ -3,6 +3,7 @@ import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { protocol } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
+import { WindowService } from '#main/plugins/window/service.ts';
 import { createShellRouter, type ShellInfo } from '#main/shell-rpc.ts';
 import { type AssetOptions, createAssetHandler } from './assets.ts';
 import { appHost, appOrigin, appScheme, rpcEndpoint } from './scheme.ts';
@@ -24,9 +25,10 @@ export class AppProtocol {
 
 export const ProtocolPlugin = definePlugin({
   name: 'protocol',
+  inject: { window: WindowService },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
-    const router = createShellRouter(options.info);
+    const router = createShellRouter(options.info, ctx.window);
     const serveAsset = createAssetHandler(options);
     protocol.handle(appScheme, async (request) => {
       const url = new URL(request.url);
