@@ -13,19 +13,23 @@ import { SearchIndex } from '@/lib/search';
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true });
 const kindLabels = { friend: '好友', group: '群聊' } satisfies Record<Scene, string>;
 const emptyLabels = { friend: '还没有好友', group: '还没有群聊' } satisfies Record<Scene, string>;
-const noMatchLabels = { friend: '没有找到好友', group: '没有找到群聊' } satisfies Record<Scene, string>;
 
-type Row =
-  | { kind: 'category'; key: string; id: number; name: string; count: number; open: boolean }
-  | { kind: 'item'; key: string; peer: Peer; name: string; subtitle: string | undefined };
+type ItemRow = { kind: 'item'; key: string; peer: Peer; name: string; subtitle: string | undefined };
+type Row = { kind: 'category'; key: string; id: number; name: string; count: number; open: boolean } | ItemRow;
 
-function friendRow(friend: Friend): Row {
+interface SearchEntry {
+  row: ItemRow;
+  names: readonly string[];
+  number: number;
+}
+
+function friendRow(friend: Friend): ItemRow {
   const name = friendName(friend);
   const subtitle = friend.remark && friend.nickname !== friend.remark ? friend.nickname : friend.bio || undefined;
   return { kind: 'item', key: `friend:${friend.uin}`, peer: { scene: 'friend', uin: friend.uin }, name, subtitle };
 }
 
-function groupRow(group: Group): Row {
+function groupRow(group: Group): ItemRow {
   return {
     kind: 'item',
     key: `group:${group.uin}`,
@@ -35,17 +39,8 @@ function groupRow(group: Group): Row {
   };
 }
 
-/**
- * Friends grouped and ordered by `categoryId`, and sorted by display name within each category.
- * While searching, returns a flat list in match order instead.
- */
-function buildFriendRows(
-  friends: readonly Friend[],
-  matched: readonly Friend[],
-  searching: boolean,
-  expanded: ReadonlySet<number>,
-): Row[] {
-  if (searching) return matched.map(friendRow);
+/** Friends grouped and ordered by `categoryId`, and sorted by display name within each category. */
+function buildFriendRows(friends: readonly Friend[], expanded: ReadonlySet<number>): Row[] {
   const byCategory = new Map<number, { name: string; members: Friend[] }>();
   for (const friend of friends) {
     const entry = byCategory.get(friend.categoryId);
@@ -82,39 +77,30 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
   const friends = useQuery(core.contacts.friends.queryOptions());
   const groups = useQuery(core.contacts.groups.queryOptions());
 
-  const sortedFriends = useMemo(
-    () => friends.data?.toSorted((a, b) => collator.compare(friendName(a), friendName(b))),
-    [friends.data],
-  );
   const sortedGroups = useMemo(() => groups.data?.toSorted((a, b) => collator.compare(a.name, b.name)), [groups.data]);
 
-  const friendIndex = useMemo(
-    () =>
-      new SearchIndex(sortedFriends ?? [], (friend) => ({
+  const searchIndex = useMemo(() => {
+    const entries: SearchEntry[] = [
+      ...(friends.data ?? []).map((friend) => ({
+        row: friendRow(friend),
         names: [friend.remark, friend.nickname, friend.qid],
         number: friend.uin,
       })),
-    [sortedFriends],
-  );
-  const groupIndex = useMemo(
-    () => new SearchIndex(sortedGroups ?? [], (group) => ({ names: [group.name], number: group.uin })),
-    [sortedGroups],
-  );
+      ...(groups.data ?? []).map((group) => ({
+        row: groupRow(group),
+        names: [group.name],
+        number: group.uin,
+      })),
+    ].sort((a, b) => collator.compare(a.row.name, b.row.name));
+    return new SearchIndex(entries, ({ names, number }) => ({ names, number }));
+  }, [friends.data, groups.data]);
 
   const searching = query.trim() !== '';
-  const matchedFriends = useMemo(
-    () => (searching ? friendIndex.search(query) : (sortedFriends ?? [])),
-    [searching, friendIndex, query, sortedFriends],
-  );
-  const matchedGroups = useMemo(
-    () => (searching ? groupIndex.search(query) : (sortedGroups ?? [])),
-    [searching, groupIndex, query, sortedGroups],
-  );
-
   const rows = useMemo<Row[]>(() => {
-    if (kind === 'group') return matchedGroups.map(groupRow);
-    return buildFriendRows(friends.data ?? [], matchedFriends, searching, expanded);
-  }, [kind, friends.data, matchedFriends, matchedGroups, searching, expanded]);
+    if (searching) return searchIndex.search(query).map((entry) => entry.row);
+    if (kind === 'group') return (sortedGroups ?? []).map(groupRow);
+    return buildFriendRows(friends.data ?? [], expanded);
+  }, [searching, searchIndex, query, kind, sortedGroups, friends.data, expanded]);
 
   const toggleCategory = (id: number) => {
     setExpanded((previous) => {
@@ -126,22 +112,29 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
   };
 
   const activeQuery = kind === 'friend' ? friends : groups;
+  const searchPending = rows.length === 0 && (friends.isPending || groups.isPending);
+  const searchError = rows.length === 0 ? (friends.error ?? groups.error) : null;
+  const retrySearch = () => {
+    if (friends.isError) void friends.refetch();
+    if (groups.isError) void groups.refetch();
+  };
+
   let body: ReactNode;
-  if (activeQuery.isPending) {
+  if (searching ? searchPending : activeQuery.isPending) {
     body = (
       <div className="flex flex-1 items-center justify-center">
         <Spinner />
       </div>
     );
-  } else if (activeQuery.isError) {
+  } else if (searching ? searchError !== null : activeQuery.isError) {
     body = (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
-        <p className="text-danger text-sm">{errorMessage(activeQuery.error)}</p>
+        <p className="text-danger text-sm">{errorMessage(searching ? searchError : activeQuery.error)}</p>
         <Button
           size="sm"
           variant="secondary"
-          onPress={() => void activeQuery.refetch()}
-          isPending={activeQuery.isFetching}
+          onPress={() => (searching ? retrySearch() : void activeQuery.refetch())}
+          isPending={searching ? friends.isFetching || groups.isFetching : activeQuery.isFetching}
         >
           重试
         </Button>
@@ -149,7 +142,7 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
     );
   } else if (rows.length === 0) {
     body = (
-      <p className="px-6 py-10 text-center text-muted text-sm">{searching ? noMatchLabels[kind] : emptyLabels[kind]}</p>
+      <p className="px-6 py-10 text-center text-muted text-sm">{searching ? '没有找到联系人' : emptyLabels[kind]}</p>
     );
   } else {
     body = (
@@ -207,34 +200,38 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
           <SearchField.ClearButton />
         </SearchField.Group>
       </SearchField>
-      <Tabs
-        selectedKey={kind}
-        onSelectionChange={(key) => setKind(key as Scene)}
-        className="flex min-h-0 flex-1 flex-col gap-0"
-      >
-        <div className="shrink-0 px-2 pb-1.5">
-          <Tabs.ListContainer>
-            <Tabs.List aria-label="联系人分类" className="w-full">
-              <Tabs.Tab id="friend" className="h-7 gap-1.5 px-2 text-xs">
-                {kindLabels.friend}
-                {friends.data && <span className="text-[11px] opacity-70">{matchedFriends.length}</span>}
-                <Tabs.Indicator />
-              </Tabs.Tab>
-              <Tabs.Tab id="group" className="h-7 gap-1.5 px-2 text-xs">
-                {kindLabels.group}
-                {groups.data && <span className="text-[11px] opacity-70">{matchedGroups.length}</span>}
-                <Tabs.Indicator />
-              </Tabs.Tab>
-            </Tabs.List>
-          </Tabs.ListContainer>
-        </div>
-        <Tabs.Panel id="friend" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
-          {body}
-        </Tabs.Panel>
-        <Tabs.Panel id="group" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
-          {body}
-        </Tabs.Panel>
-      </Tabs>
+      {searching ? (
+        body
+      ) : (
+        <Tabs
+          selectedKey={kind}
+          onSelectionChange={(key) => setKind(key as Scene)}
+          className="flex min-h-0 flex-1 flex-col gap-0"
+        >
+          <div className="shrink-0 px-2 pb-1.5">
+            <Tabs.ListContainer>
+              <Tabs.List aria-label="联系人分类" className="w-full">
+                <Tabs.Tab id="friend" className="h-7 gap-1.5 px-2 text-xs">
+                  {kindLabels.friend}
+                  {friends.data && <span className="text-[11px] opacity-70">{friends.data.length}</span>}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="group" className="h-7 gap-1.5 px-2 text-xs">
+                  {kindLabels.group}
+                  {groups.data && <span className="text-[11px] opacity-70">{groups.data.length}</span>}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </div>
+          <Tabs.Panel id="friend" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
+            {body}
+          </Tabs.Panel>
+          <Tabs.Panel id="group" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
+            {body}
+          </Tabs.Panel>
+        </Tabs>
+      )}
     </div>
   );
 }
