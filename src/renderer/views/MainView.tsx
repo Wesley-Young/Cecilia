@@ -148,7 +148,7 @@ export default function MainView({ state, conversations }: { state: LoginState; 
   const [tab, setTab] = useState<SidebarTab>('chats');
   const [selectedChat, setSelectedChat] = useState<Peer>();
   const [selectedContact, setSelectedContact] = useState<Peer>();
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>('account');
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [promoted, setPromoted] = useState<PromotedPeer>();
   const promotePeer = useCallback((peer: Peer) => {
     setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));

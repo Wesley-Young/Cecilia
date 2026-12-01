@@ -1,10 +1,20 @@
-import { Info, UserRound } from 'lucide-react';
+import { Info, SlidersHorizontal, UserRound } from 'lucide-react';
 import { type KeyboardEvent, useRef } from 'react';
 
-export type SettingsSection = 'account' | 'about';
+export type SettingsSection = 'general' | 'account' | 'about';
 
-const sections: readonly SettingsSection[] = ['account', 'about'];
-export const settingsSectionLabels = { account: '账号', about: '关于' } satisfies Record<SettingsSection, string>;
+const sections: readonly SettingsSection[] = ['general', 'account', 'about'];
+export const settingsSectionLabels = {
+  general: '通用',
+  account: '账号',
+  about: '关于',
+} satisfies Record<SettingsSection, string>;
+
+const sectionIcons = {
+  general: SlidersHorizontal,
+  account: UserRound,
+  about: Info,
+} satisfies Record<SettingsSection, typeof Info>;
 
 interface Props {
   active: SettingsSection;
@@ -29,7 +39,7 @@ export default function SettingsNav({ active, onChange }: Props) {
       if (next) move(next);
     } else if (event.key === 'Home') {
       event.preventDefault();
-      move('account');
+      move('general');
     } else if (event.key === 'End') {
       event.preventDefault();
       move('about');
@@ -46,7 +56,7 @@ export default function SettingsNav({ active, onChange }: Props) {
     >
       {sections.map((id) => {
         const selected = id === active;
-        const Icon = id === 'account' ? UserRound : Info;
+        const Icon = sectionIcons[id];
         return (
           <button
             key={id}

@@ -17,6 +17,7 @@ import {
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
   defineExtension,
+  INSERT_LINE_BREAK_COMMAND,
   KEY_BACKSPACE_COMMAND,
   KEY_ENTER_COMMAND,
   type LexicalEditor,
@@ -32,6 +33,7 @@ import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/c
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionNode } from '@/components/MentionNode';
 import { imageDragType } from '@/components/SegmentView';
+import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient } from '@/lib/rpc';
 
 type Content = CoreInputs['messages']['send']['content'];
@@ -171,6 +173,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     [editor],
   );
   const send = useMutation(core.messages.send.mutationOptions());
+  const sendShortcut = useSendShortcut();
   const [hasContent, setHasContent] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
@@ -250,13 +253,21 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   };
 
   const onEnter = useEffectEvent((event: KeyboardEvent | null) => {
-    // Shift+Enter starts a new line; Enter while an IME is composing picks a candidate instead.
-    if (!event || event.shiftKey || event.isComposing) return false;
+    // Enter while an IME is composing picks a candidate instead.
+    if (!event || event.isComposing) return false;
     // With the member list open, Enter picks a member.
     if (mentioning.current) return false;
-    event.preventDefault();
-    void submit();
-    return true;
+    if (isSendKeyEvent(event, sendShortcut)) {
+      event.preventDefault();
+      void submit();
+      return true;
+    }
+    // Cmd/Ctrl+Enter does not trigger a native beforeinput newline, so insert the line break explicitly.
+    if (isMac ? event.metaKey : event.ctrlKey) {
+      event.preventDefault();
+      return editor.dispatchCommand(INSERT_LINE_BREAK_COMMAND, false);
+    }
+    return false;
   });
   const onBackspace = useEffectEvent((event: KeyboardEvent) => {
     // The reply sits before the text, so Backspace at the very start deletes it like a character.
@@ -287,7 +298,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   }, [editor]);
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
-  const placeholder = disabled ? '离线中，暂时无法发送' : '输入消息，Enter 发送，Shift + Enter 换行';
+  const placeholder = disabled ? '离线中，暂时无法发送' : `输入消息，${sendShortcutHints[sendShortcut]}`;
   // The whole block is the field: no border or send button, Enter is the way to send.
   // It takes a share of the window's height, within bounds for very short and very tall windows.
   return (
@@ -356,7 +367,7 @@ const composerExtension = defineExtension({
   },
 });
 
-/** Text with mentions and images among it: Enter sends, Shift+Enter starts a new line, Backspace at the start drops the reply. */
+/** Text with mentions and images among it: sends per the send shortcut preference, Backspace at the start drops the reply. */
 export default function Composer(props: Props) {
   // The editor is placed by `Editor`, below the reply, rather than first in the composer.
   return (

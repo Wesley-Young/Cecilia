@@ -1,4 +1,4 @@
-import { Button, Chip, Spinner, toast } from '@heroui/react';
+import { Button, Chip, Description, Label, Radio, RadioGroup, Spinner, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Bug, FolderGit2, LogOut, Tag } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -9,6 +9,14 @@ import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
+import {
+  isSendShortcut,
+  sendShortcutActionLabels,
+  sendShortcutNewlineLabels,
+  sendShortcuts,
+  setSendShortcut,
+  useSendShortcut,
+} from '@/lib/preferences';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
 const projectUrl = 'https://github.com/Wesley-Young/Cecilia';
@@ -53,6 +61,36 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex items-center justify-between gap-4 py-2.5">
       <dt className="shrink-0 text-muted">{label}</dt>
       <dd className="selectable min-w-0 truncate text-right">{children}</dd>
+    </div>
+  );
+}
+
+function GeneralSection() {
+  const sendShortcut = useSendShortcut();
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <RadioGroup
+          value={sendShortcut}
+          onChange={(value) => {
+            if (isSendShortcut(value)) setSendShortcut(value);
+          }}
+        >
+          <Label className="font-semibold text-sm">发送消息</Label>
+          {sendShortcuts.map((id) => (
+            <Radio key={id} value={id}>
+              <Radio.Content>
+                <Radio.Control>
+                  <Radio.Indicator />
+                </Radio.Control>
+                <Label>{sendShortcutActionLabels[id]}</Label>
+              </Radio.Content>
+              <Description>{sendShortcutNewlineLabels[id]}</Description>
+            </Radio>
+          ))}
+        </RadioGroup>
+      </div>
     </div>
   );
 }
@@ -227,7 +265,13 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-lg px-6 py-6">
-          {section === 'account' ? <AccountSection state={state} onLogout={onLogout} /> : <AboutSection />}
+          {section === 'general' ? (
+            <GeneralSection />
+          ) : section === 'account' ? (
+            <AccountSection state={state} onLogout={onLogout} />
+          ) : (
+            <AboutSection />
+          )}
         </div>
       </div>
     </section>
