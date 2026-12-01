@@ -8,6 +8,7 @@ import { FileCard } from '@/components/FileCard';
 import Flash from '@/components/Flash';
 import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
+import { pictureItemId } from '@/components/ImageViewer';
 import MemberBadge from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
@@ -108,7 +109,12 @@ export default function MessageBubble(props: Props) {
             <CircleAlert className="absolute right-full bottom-2 mr-1.5 size-4 text-danger" aria-label="发送失败" />
           )}
           {picture ? (
-            <PictureView segment={picture} className={`rounded-2xl ${sending}`} onRecall={onRecall} />
+            <PictureView
+              segment={picture}
+              id={pictureItemId(message.id, 0)}
+              className={`rounded-2xl ${sending}`}
+              onRecall={onRecall}
+            />
           ) : forward ? (
             <ForwardCard
               segment={forward}
@@ -125,6 +131,7 @@ export default function MessageBubble(props: Props) {
           ) : (
             <ContentBubble
               segments={message.segments}
+              messageKey={message.id}
               fileContext={fileContext}
               onJumpToReply={onJumpToReply}
               onRecall={onRecall}

@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import type { ForwardedMessage } from '#core/model/message.ts';
 import { FileCard } from '@/components/FileCard';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
+import { collectPictures, ImageViewerProvider, pictureItemId } from '@/components/ImageViewer';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 import { initial, messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
@@ -15,6 +16,8 @@ const separatorGap = 5 * 60;
 
 type Row = { kind: 'time'; key: string; time: number } | { kind: 'message'; key: string; message: ForwardedMessage };
 
+const forwardedMessageKey = (message: ForwardedMessage, index: number) => `message:${index}:${message.seq}`;
+
 function toRows(messages: readonly ForwardedMessage[]): Row[] {
   const rows: Row[] = [];
   let previousTime: number | undefined;
@@ -23,12 +26,12 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
       rows.push({ kind: 'time', key: `time:${index}:${message.time}`, time: message.time });
     }
     if (message.time > 0) previousTime = message.time;
-    rows.push({ kind: 'message', key: `message:${index}:${message.seq}`, message });
+    rows.push({ kind: 'message', key: forwardedMessageKey(message, index), message });
   }
   return rows;
 }
 
-function ForwardedRow({ message }: { message: ForwardedMessage }) {
+function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; messageKey: string }) {
   // A lone picture, nested forward card, or file card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
@@ -43,13 +46,17 @@ function ForwardedRow({ message }: { message: ForwardedMessage }) {
       <div className="flex min-w-0 max-w-[min(80%,32rem)] flex-col items-start">
         <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>
         {picture ? (
-          <PictureView segment={picture} className="rounded-2xl" />
+          <PictureView segment={picture} id={pictureItemId(messageKey, 0)} className="rounded-2xl" />
         ) : forward ? (
           <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : file ? (
           <FileCard segment={file} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : (
-          <ContentBubble segments={message.segments} className="rounded-tl-md bg-bubble-in text-bubble-in-foreground" />
+          <ContentBubble
+            segments={message.segments}
+            messageKey={messageKey}
+            className="rounded-tl-md bg-bubble-in text-bubble-in-foreground"
+          />
         )}
       </div>
     </div>
@@ -59,6 +66,10 @@ function ForwardedRow({ message }: { message: ForwardedMessage }) {
 function ForwardBody({ resId }: { resId: string }) {
   const query = useQuery(core.messages.forwarded.queryOptions({ resId }, { staleTime: Number.POSITIVE_INFINITY }));
   const rows = useMemo(() => (query.data ? toRows(query.data) : []), [query.data]);
+  const pictures = useMemo(
+    () => (query.data ? collectPictures(query.data, forwardedMessageKey, (message) => message.segments) : []),
+    [query.data],
+  );
 
   if (query.isPending) {
     return (
@@ -81,17 +92,19 @@ function ForwardBody({ resId }: { resId: string }) {
     return <p className="flex min-h-0 flex-1 items-center justify-center text-muted text-sm">暂无转发消息</p>;
   }
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-      {rows.map((row) =>
-        row.kind === 'time' ? (
-          <p key={row.key} className="pt-4 pb-1 text-center text-[11px] text-muted">
-            {messageTime(row.time)}
-          </p>
-        ) : (
-          <ForwardedRow key={row.key} message={row.message} />
-        ),
-      )}
-    </div>
+    <ImageViewerProvider items={pictures}>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+        {rows.map((row) =>
+          row.kind === 'time' ? (
+            <p key={row.key} className="pt-4 pb-1 text-center text-[11px] text-muted">
+              {messageTime(row.time)}
+            </p>
+          ) : (
+            <ForwardedRow key={row.key} messageKey={row.key} message={row.message} />
+          ),
+        )}
+      </div>
+    </ImageViewerProvider>
   );
 }
 

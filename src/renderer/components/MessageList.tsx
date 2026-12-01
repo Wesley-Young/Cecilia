@@ -7,7 +7,7 @@ import type { MemberRole } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
-import { ImageViewerProvider } from '@/components/ImageViewer';
+import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import MessageBubble, { enterClass } from '@/components/MessageBubble';
 import { historyInput } from '@/lib/cache';
 import { messageTime } from '@/lib/format';
@@ -110,6 +110,15 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
     [history.data],
   );
   const rows = useMemo(() => toRows(messages), [messages]);
+  const pictures = useMemo(
+    () =>
+      collectPictures(
+        messages.filter((message) => recallNotice(message) === undefined),
+        (message) => message.id,
+        (message) => message.segments,
+      ),
+    [messages],
+  );
 
   const list = useRef<VListHandle>(null);
   const atBottom = useRef(true);
@@ -209,8 +218,8 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
   }
 
   return (
-    <ImageViewerProvider>
-      <ForwardViewerProvider>
+    <ForwardViewerProvider>
+      <ImageViewerProvider items={pictures}>
         <VList ref={list} data={rows} shift={shift} onScroll={onScroll} className="flex-1 pb-3">
           {(row) =>
             row.kind === 'time' ? (
@@ -236,7 +245,7 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
             )
           }
         </VList>
-      </ForwardViewerProvider>
-    </ImageViewerProvider>
+      </ImageViewerProvider>
+    </ForwardViewerProvider>
   );
 }

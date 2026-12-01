@@ -7,8 +7,16 @@ import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileCard, type FileContext } from '@/components/FileCard';
 import { ForwardCard } from '@/components/ForwardCard';
-import { useImageViewer } from '@/components/ImageViewer';
+import {
+  imageUrlLifetime,
+  isPicture,
+  type PictureSegment,
+  pictureItemId,
+  useImageViewer,
+} from '@/components/ImageViewer';
 import { core, errorMessage, shell } from '@/lib/rpc';
+
+export { isPicture, type PictureSegment };
 
 /** Images are scaled down to fit this box, keeping their shape. */
 const imageBox = 240;
@@ -18,8 +26,6 @@ const stickerScale = 3 / 4;
 const maxAspect = 3;
 /** Market faces are square. */
 const marketFaceSize = 120;
-/** Image URLs expire; one this old is fetched again the next time it is shown. */
-const imageUrlLifetime = 30 * 60 * 1000;
 /** Carries the address of a picture dragged out of a message, so the composer can insert the picture itself. */
 export const imageDragType = 'application/x-cecilia-image';
 
@@ -38,11 +44,6 @@ function selectedTextIn(container: HTMLElement): string {
   if (!container.contains(selection.anchorNode) || !container.contains(selection.focusNode)) return '';
   return selection.toString();
 }
-
-export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
-
-export const isPicture = (segment: Segment): segment is PictureSegment =>
-  segment.type === 'image' || segment.type === 'market-face';
 
 /** Pictures take lines of their own, so the line breaks next to them would only leave blank lines. */
 export function trimAroundPictures(segments: readonly Segment[]): Segment[] {
@@ -100,10 +101,10 @@ function Picture(props: {
   height: number;
   alt: string;
   className: string;
+  onOpen?: () => void;
   onRecall?: () => void;
 }) {
-  const { src, width, height, alt, className, onRecall } = props;
-  const openViewer = useImageViewer();
+  const { src, width, height, alt, className, onOpen, onRecall } = props;
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
@@ -187,7 +188,7 @@ function Picture(props: {
     );
   }
 
-  const open = () => openViewer?.({ src, alt });
+  const open = () => onOpen?.();
   const onKeyDown = (event: KeyboardEvent) => {
     if (!isCopyShortcut(event)) return;
     event.preventDefault();
@@ -221,10 +222,12 @@ function Picture(props: {
 function ImageView({
   segment,
   className,
+  onOpen,
   onRecall,
 }: {
   segment: Extract<Segment, { type: 'image' }>;
   className: string;
+  onOpen?: () => void;
   onRecall?: () => void;
 }) {
   const url = useQuery(core.media.imageUrl.queryOptions({ fileId: segment.fileId }, { staleTime: imageUrlLifetime }));
@@ -235,6 +238,7 @@ function ImageView({
       {...fit(segment.width, segment.height, segment.subType === 'sticker')}
       alt={segment.summary}
       className={className}
+      onOpen={onOpen}
       onRecall={onRecall}
     />
   );
@@ -243,14 +247,21 @@ function ImageView({
 /** An image or a market face, on a line of its own. */
 export function PictureView({
   segment,
+  id,
   className,
   onRecall,
 }: {
   segment: PictureSegment;
+  /** Stable id in the surrounding gallery, so the viewer can step to adjacent pictures. */
+  id?: string;
   className: string;
   onRecall?: () => void;
 }) {
-  if (segment.type === 'image') return <ImageView segment={segment} className={className} onRecall={onRecall} />;
+  const openViewer = useImageViewer();
+  const onOpen = openViewer ? () => openViewer({ id: id ?? '', segment }) : undefined;
+  if (segment.type === 'image') {
+    return <ImageView segment={segment} className={className} onOpen={onOpen} onRecall={onRecall} />;
+  }
   return (
     <Picture
       src={segment.url}
@@ -259,6 +270,7 @@ export function PictureView({
       height={marketFaceSize}
       alt={segment.summary}
       className={className}
+      onOpen={onOpen}
       onRecall={onRecall}
     />
   );
@@ -276,10 +288,12 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
 
 export function SegmentView({
   segment,
+  pictureId,
   fileContext,
   onRecall,
 }: {
   segment: Segment;
+  pictureId?: string;
   fileContext?: FileContext;
   onRecall?: () => void;
 }) {
@@ -292,7 +306,7 @@ export function SegmentView({
       return <span>{segment.summary}</span>;
     case 'image':
     case 'market-face':
-      return <PictureView segment={segment} className="my-1 rounded-lg" onRecall={onRecall} />;
+      return <PictureView segment={segment} id={pictureId} className="my-1 rounded-lg" onRecall={onRecall} />;
     case 'record':
       return <Placeholder icon={<Mic className="size-3.5" />}>语音 {segment.duration}″</Placeholder>;
     case 'video':
@@ -337,12 +351,15 @@ export function ReplyQuote({ segment, onJump }: { segment: Extract<Segment, { ty
  */
 export function ContentBubble({
   segments,
+  messageKey,
   fileContext,
   onJumpToReply,
   onRecall,
   className,
 }: {
   segments: readonly Segment[];
+  /** Stable key of the enclosing message, used to identify pictures in the image viewer gallery. */
+  messageKey?: string | number;
   fileContext?: FileContext;
   onJumpToReply?: () => void;
   onRecall?: () => void;
@@ -382,8 +399,14 @@ export function ContentBubble({
         {reply && <ReplyQuote segment={reply} onJump={onJumpToReply} />}
         {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) => (
           // Segments never reorder within a message.
-          // biome-ignore lint/suspicious/noArrayIndexKey: see above
-          <SegmentView key={index} segment={segment} fileContext={fileContext} onRecall={onRecall} />
+          <SegmentView
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            key={index}
+            segment={segment}
+            pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
+            fileContext={fileContext}
+            onRecall={onRecall}
+          />
         ))}
       </div>
       <ContextMenu at={menu?.at} onClose={() => setMenu(undefined)}>
