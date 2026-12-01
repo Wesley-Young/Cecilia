@@ -20,6 +20,7 @@ import {
   INSERT_LINE_BREAK_COMMAND,
   KEY_BACKSPACE_COMMAND,
   KEY_ENTER_COMMAND,
+  KEY_ESCAPE_COMMAND,
   type LexicalEditor,
   PASTE_COMMAND,
 } from 'lexical';
@@ -276,6 +277,14 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     onCancelReply();
     return true;
   });
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    // With the member list open or an IME composing, Esc dismisses that first.
+    if (!replyTo || event.isComposing || mentioning.current) return false;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+    event.preventDefault();
+    onCancelReply();
+    return true;
+  });
   const onPaste = useEffectEvent((event: ClipboardEvent | InputEvent | KeyboardEvent) => {
     if (!(event instanceof ClipboardEvent) || !event.clipboardData) return false;
     // Office apps put a picture of what was copied next to the text; the text is what was meant.
@@ -290,6 +299,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     const unregister = [
       editor.registerCommand(KEY_ENTER_COMMAND, (event) => onEnter(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, (event) => onBackspace(event), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => onEscape(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, (event) => onPaste(event), COMMAND_PRIORITY_HIGH),
     ];
     return () => {
@@ -367,7 +377,7 @@ const composerExtension = defineExtension({
   },
 });
 
-/** Text with mentions and images among it: sends per the send shortcut preference, Backspace at the start drops the reply. */
+/** Text with mentions and images among it: sends per the send shortcut preference, Backspace at the start or Esc drops the reply. */
 export default function Composer(props: Props) {
   // The editor is placed by `Editor`, below the reply, rather than first in the composer.
   return (

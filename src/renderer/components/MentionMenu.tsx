@@ -3,7 +3,7 @@ import { LexicalTypeaheadMenuPlugin, MenuOption, type TriggerFn } from '@lexical
 import { useQuery } from '@tanstack/react-query';
 import { $createTextNode, $insertNodes, type TextNode } from 'lexical';
 import { Users } from 'lucide-react';
-import { type RefObject, useEffect, useMemo, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { type GroupMember, memberName } from '#core/model/contact.ts';
 import { $createMentionNode } from '@/components/MentionNode';
@@ -100,7 +100,7 @@ function MentionList({ options, selectedIndex, onSelect, onHighlight }: ListProp
 
 interface Props {
   group: number;
-  /** Set while the menu shows members, when Enter picks one instead of sending. */
+  /** Set while the menu shows members, when Enter picks one instead of sending and Esc closes it. */
   active: RefObject<boolean>;
 }
 
@@ -114,6 +114,8 @@ export default function MentionMenu({ group, active }: Props) {
   const login = useQuery(core.login.state.queryOptions());
   const self = login.data?.kind === 'online' ? login.data.self.uin : undefined;
   const [query, setQuery] = useState<string | null>(null);
+  // Closing the menu (e.g. with Esc) does not invoke onQueryChange, so clear the query to drop `active`.
+  const clearQuery = useCallback(() => setQuery(null), []);
 
   const index = useMemo(() => {
     const list = members.data ?? [];
@@ -171,6 +173,7 @@ export default function MentionMenu({ group, active }: Props) {
     <LexicalTypeaheadMenuPlugin<MentionOption>
       triggerFn={mentionTrigger}
       onQueryChange={setQuery}
+      onClose={clearQuery}
       onSelectOption={select}
       options={options}
       // Shown above the composer, which sits at the bottom of the window, rather than at the caret.
