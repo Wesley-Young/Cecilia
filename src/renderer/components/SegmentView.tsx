@@ -3,6 +3,7 @@ import { File, ImageOff, Mic, Video } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { type Segment, summarize } from '#core/model/segment.ts';
+import { ForwardCard } from '@/components/ForwardCard';
 import { useImageViewer } from '@/components/ImageViewer';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
@@ -201,6 +202,8 @@ export function SegmentView({ segment }: { segment: Segment }) {
       return <Placeholder icon={<Video className="size-3.5" />}>视频</Placeholder>;
     case 'file':
       return <Placeholder icon={<File className="size-3.5" />}>{segment.name}</Placeholder>;
+    case 'forward':
+      return <ForwardCard segment={segment} className="my-1 rounded-xl border border-separator" />;
     case 'reply':
       // Rendered by the bubble as a quote above the text.
       return null;

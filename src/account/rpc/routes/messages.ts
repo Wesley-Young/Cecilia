@@ -54,5 +54,8 @@ export function messageRoutes(store: ChatStore) {
           input.reply == null ? content : [{ type: 'reply', seq: input.reply }, ...content],
         );
       }),
+    forwarded: publicProcedure
+      .input(z.object({ resId: z.string().min(1) }))
+      .query(({ input }) => store.forwarded(input.resId)),
   };
 }

@@ -1,4 +1,5 @@
 import {
+  type BotForwardedMessage,
   type BotFriend,
   type BotGroup,
   type BotGroupMember,
@@ -15,7 +16,7 @@ import {
 
 import type { Friend, Gender, Group, GroupMember, MemberRole, UserProfile } from '#core/model/contact.ts';
 import type { QrCodeState } from '#core/model/login.ts';
-import type { RemoteMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
 import type { ImageFormat as Format, Segment } from '#core/model/segment.ts';
 
@@ -127,6 +128,16 @@ export function toRemoteMessage(message: BotIncomingMessage): RemoteMessage | un
     segments: list(message.segments).map(toSegment),
     clientSeq: Number(message.clientSequence),
     random: message.random,
+  };
+}
+
+export function toForwardedMessage(message: BotForwardedMessage): ForwardedMessage {
+  return {
+    seq: Number(message.sequence),
+    senderName: message.senderName,
+    avatarUrl: message.avatarUrl,
+    time: Number(message.timestamp),
+    segments: list(message.segments).map(toSegment),
   };
 }
 

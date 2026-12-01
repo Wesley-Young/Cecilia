@@ -4,6 +4,7 @@ import type { MouseEvent } from 'react';
 
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import Flash from '@/components/Flash';
+import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
@@ -56,9 +57,10 @@ export default function MessageBubble(props: Props) {
 
   const { outgoing } = message;
   const reply = message.segments.find((segment) => segment.type === 'reply');
-  // A lone picture stands without a bubble.
+  // A lone picture or forward card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
+  const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const sending = message.status === 'sending' ? 'opacity-70' : '';
   const showName = !continued && message.peer.scene === 'group';
   // A double click anywhere on the row replies, except on the quote and other controls, which act on single clicks.
@@ -101,6 +103,11 @@ export default function MessageBubble(props: Props) {
           )}
           {picture ? (
             <PictureView segment={picture} className={`rounded-2xl ${sending}`} />
+          ) : forward ? (
+            <ForwardCard
+              segment={forward}
+              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+            />
           ) : (
             <div
               // Long links and other unbroken runs wrap anywhere instead of widening the bubble.

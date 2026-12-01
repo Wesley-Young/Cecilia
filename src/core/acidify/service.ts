@@ -15,7 +15,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Friend, Group, GroupMember, UserProfile } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
-import type { RemoteMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
@@ -24,6 +24,7 @@ import { bundledAppInfo } from './app-info.ts';
 import {
   fromImageFormat,
   toDataUrl,
+  toForwardedMessage,
   toFriend,
   toGroup,
   toGroupMember,
@@ -325,6 +326,10 @@ export class AcidifyClient extends ChatClient {
 
   async getImageUrl(fileId: string): Promise<string> {
     return this.online().getDownloadUrl(fileId);
+  }
+
+  async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {
+    return (await this.online().getForwardedMessages(resId)).map(toForwardedMessage);
   }
 
   private setState(state: LoginState) {

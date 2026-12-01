@@ -10,7 +10,7 @@ import {
   type UserProfile,
 } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
-import type { RemoteMessage, Sender } from '#core/model/message.ts';
+import type { ForwardedMessage, RemoteMessage, Sender } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { type OutgoingSegment, type Segment, toLocalSegments } from '#core/model/segment.ts';
 
@@ -186,6 +186,35 @@ function mockMarketFace(at: number): Segment {
   };
 }
 
+function mockForward(at: number): Segment {
+  if (at % 20 === 4) {
+    return {
+      type: 'forward',
+      resId: 'mock-forward-main',
+      title: '群聊的聊天记录',
+      preview: [
+        '星野: 构建总算过了',
+        '星野: 刚刚还顺手把图片预览的缩放修了一下',
+        'Aria: 效率这么高？截图发来看看',
+        '桃桃: [图片]',
+      ],
+      summary: '查看5条转发消息',
+    };
+  }
+  return {
+    type: 'forward',
+    resId: 'mock-forward-long',
+    title: 'Cecilia 开发组的聊天记录',
+    preview: [
+      'kobayashi: 有人知道签名服务怎么配置吗？',
+      '星野: 在设置里的账号页填地址就行',
+      '一个名字特别特别特别长的群成员，长到要截断: 顺便记得把 Token 也填上，不然接口会返回 401',
+      'Aria: [动画表情]',
+    ],
+    summary: '查看8条转发消息',
+  };
+}
+
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** ChatClient with made-up contacts and replies, for developing the interface without an account. */
@@ -325,9 +354,10 @@ export class MockClient extends ChatClient {
     const sender = this.senderOf(peer, seq);
     const time = (at: number) => Math.floor(Date.now() / 1000) - (this.latestSeq(peer) - at + 1) * 300;
     const text = (at: number): Segment => ({ type: 'text', text: lines[at % lines.length] ?? '' });
-    // A few messages are a picture, a market face, or a picture between two lines of text.
+    // A few messages are a picture, a forward card, a market face, or a picture between two lines of text.
     const content = (at: number): Segment[] => {
       if (at % 10 === 1) return [mockImage(at)];
+      if (at % 10 === 4) return [mockForward(at)];
       if (at % 10 === 5) return [mockMarketFace(at)];
       if (at % 10 === 8) return [text(at), mockImage(at), text(at + 1)];
       return [text(at)];
@@ -372,6 +402,145 @@ export class MockClient extends ChatClient {
     await delay(300);
     if (fileId.startsWith('data:')) return fileId;
     return placeholderImage(JSON.parse(fileId) as Picture);
+  }
+
+  async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {
+    this.ensureOnline();
+    await delay(250);
+    const now = Math.floor(Date.now() / 1000);
+    if (resId === 'mock-forward-nested') {
+      return [
+        {
+          seq: 1,
+          senderName: 'kobayashi',
+          avatarUrl: '',
+          time: now - 7200,
+          segments: [{ type: 'text', text: '这是嵌套在里面的聊天记录' }],
+        },
+        {
+          seq: 2,
+          senderName: '星野',
+          avatarUrl: '',
+          time: now - 7180,
+          segments: [mockMarketFace(2)],
+        },
+      ];
+    }
+    if (resId === 'mock-forward-main') {
+      return [
+        {
+          seq: 1,
+          senderName: '星野',
+          avatarUrl: '',
+          time: now - 3600,
+          segments: [{ type: 'text', text: '构建总算过了' }],
+        },
+        {
+          seq: 2,
+          senderName: '星野',
+          avatarUrl: '',
+          time: now - 3580,
+          segments: [{ type: 'text', text: '刚刚还顺手把图片预览的缩放修了一下' }],
+        },
+        {
+          seq: 3,
+          senderName: 'Aria',
+          avatarUrl: '',
+          time: now - 1800,
+          segments: [{ type: 'text', text: '效率这么高？截图发来看看' }],
+        },
+        {
+          seq: 4,
+          senderName: '桃桃',
+          avatarUrl: '',
+          time: now - 1770,
+          segments: [mockImage(3)],
+        },
+        {
+          seq: 5,
+          senderName: '桃桃',
+          avatarUrl: '',
+          time: now - 1750,
+          segments: [
+            {
+              type: 'forward',
+              resId: 'mock-forward-nested',
+              title: '嵌套的聊天记录',
+              preview: ['kobayashi: 这是嵌套在里面的聊天记录', '星野: [好耶]'],
+              summary: '查看2条转发消息',
+            },
+          ],
+        },
+      ];
+    }
+    return [
+      {
+        seq: 1,
+        senderName: 'kobayashi',
+        avatarUrl: '',
+        time: now - 86_400 - 600,
+        segments: [{ type: 'text', text: '有人知道签名服务怎么配置吗？' }],
+      },
+      {
+        seq: 2,
+        senderName: '星野',
+        avatarUrl: '',
+        time: now - 86_400 - 540,
+        segments: [{ type: 'text', text: '在设置里的账号页填地址就行，记得带上协议头 https://' }],
+      },
+      {
+        seq: 3,
+        senderName: '一个名字特别特别特别长的群成员，长到要截断',
+        avatarUrl: '',
+        time: now - 86_400 - 500,
+        segments: [
+          {
+            type: 'reply',
+            seq: 2,
+            senderUin: 10001,
+            senderName: '星野',
+            time: now - 86_400 - 540,
+            segments: [{ type: 'text', text: '在设置里的账号页填地址就行，记得带上协议头 https://' }],
+          },
+          { type: 'text', text: '顺便记得把 Token 也填上，不然接口会返回 401，填完保存就会自动重连。' },
+        ],
+      },
+      {
+        seq: 4,
+        senderName: 'Aria',
+        avatarUrl: '',
+        time: now - 86_400 - 480,
+        segments: [mockMarketFace(5)],
+      },
+      {
+        seq: 5,
+        senderName: 'kobayashi',
+        avatarUrl: '',
+        time: now - 7200,
+        segments: [{ type: 'text', text: '配好了，已经正常上线！' }],
+      },
+      {
+        seq: 6,
+        senderName: '桃桃',
+        avatarUrl: '',
+        time: now - 7150,
+        segments: [mockImage(4)],
+      },
+      {
+        seq: 7,
+        senderName: '星野',
+        avatarUrl: '',
+        time: now - 7100,
+        segments: [{ type: 'text', text: '太棒了，有什么问题随时在群里说。' }],
+      },
+      {
+        seq: 8,
+        senderName: 'Aria',
+        avatarUrl: '',
+        time: now - 7080,
+        segments: [{ type: 'text', text: '那我先去写合并转发的展示页面了，写完推上来大家 review。' }],
+      },
+    ];
   }
 
   /** Some group chatter now and then, so there is something to receive. */

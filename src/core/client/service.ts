@@ -2,7 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 
 import type { Friend, Group, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
-import type { RemoteMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
@@ -60,4 +60,7 @@ export abstract class ChatClient {
 
   /** A temporary URL for an image segment's `fileId`; it expires after a while. */
   abstract getImageUrl(fileId: string): Promise<string>;
+
+  /** The messages inside a forwarded bundle identified by its `resId`. */
+  abstract getForwardedMessages(resId: string): Promise<ForwardedMessage[]>;
 }

@@ -1,0 +1,161 @@
+import { Avatar, Button, Modal, Spinner } from '@heroui/react';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronLeft, X } from 'lucide-react';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
+
+import type { ForwardedMessage } from '#core/model/message.ts';
+import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
+import {
+  isPicture,
+  PictureView,
+  ReplyQuote,
+  SegmentView,
+  spaceAfterMentions,
+  trimAroundPictures,
+} from '@/components/SegmentView';
+import { initial, messageTime } from '@/lib/format';
+import { core, errorMessage } from '@/lib/rpc';
+
+/** A time separator appears when this much passes between two forwarded messages. */
+const separatorGap = 5 * 60;
+
+type Row = { kind: 'time'; key: string; time: number } | { kind: 'message'; key: string; message: ForwardedMessage };
+
+function toRows(messages: readonly ForwardedMessage[]): Row[] {
+  const rows: Row[] = [];
+  let previousTime: number | undefined;
+  for (const [index, message] of messages.entries()) {
+    if (message.time > 0 && (previousTime === undefined || message.time - previousTime > separatorGap)) {
+      rows.push({ kind: 'time', key: `time:${index}:${message.time}`, time: message.time });
+    }
+    if (message.time > 0) previousTime = message.time;
+    rows.push({ kind: 'message', key: `message:${index}:${message.seq}`, message });
+  }
+  return rows;
+}
+
+function ForwardedRow({ message }: { message: ForwardedMessage }) {
+  const reply = message.segments.find((segment) => segment.type === 'reply');
+  // A lone picture or nested forward card stands without a bubble.
+  const [only] = message.segments;
+  const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
+  const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
+  return (
+    <div className="flex gap-2.5 pt-3">
+      <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
+        {message.avatarUrl && <Avatar.Image src={message.avatarUrl} alt="" loading="lazy" />}
+        <Avatar.Fallback>{initial(message.senderName)}</Avatar.Fallback>
+      </Avatar>
+      <div className="flex min-w-0 max-w-[min(80%,32rem)] flex-col items-start">
+        <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>
+        {picture ? (
+          <PictureView segment={picture} className="rounded-2xl" />
+        ) : forward ? (
+          <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
+        ) : (
+          <div className="selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl rounded-tl-md bg-bubble-in px-3.5 py-2 text-[14px] text-bubble-in-foreground leading-relaxed shadow-xs">
+            {reply && <ReplyQuote segment={reply} />}
+            {spaceAfterMentions(trimAroundPictures(message.segments)).map((segment, index) => (
+              // Segments never reorder within a message.
+              // biome-ignore lint/suspicious/noArrayIndexKey: see above
+              <SegmentView key={index} segment={segment} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ForwardBody({ resId }: { resId: string }) {
+  const query = useQuery(core.messages.forwarded.queryOptions({ resId }, { staleTime: Number.POSITIVE_INFINITY }));
+  const rows = useMemo(() => (query.data ? toRows(query.data) : []), [query.data]);
+
+  if (query.isPending) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  }
+  if (query.isError) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <p className="text-danger text-sm">{errorMessage(query.error)}</p>
+        <Button variant="secondary" size="sm" onPress={() => void query.refetch()}>
+          重试
+        </Button>
+      </div>
+    );
+  }
+  if (rows.length === 0) {
+    return <p className="flex min-h-0 flex-1 items-center justify-center text-muted text-sm">暂无转发消息</p>;
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+      {rows.map((row) =>
+        row.kind === 'time' ? (
+          <p key={row.key} className="pt-4 pb-1 text-center text-[11px] text-muted">
+            {messageTime(row.time)}
+          </p>
+        ) : (
+          <ForwardedRow key={row.key} message={row.message} />
+        ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * Hosts the forwarded-message viewer above a message list so scrolling a card out of view does not close it.
+ * Nested forwards push onto a stack and can step back to the enclosing bundle.
+ */
+export function ForwardViewerProvider({ children }: { children: ReactNode }) {
+  const [stack, setStack] = useState<ForwardTarget[]>([]);
+  const open = useCallback((target: ForwardTarget) => {
+    setStack((previous) => (previous.at(-1)?.resId === target.resId ? previous : [...previous, target]));
+  }, []);
+  const current = stack.at(-1);
+  const canGoBack = stack.length > 1;
+  const close = () => setStack([]);
+  const back = () => setStack((previous) => previous.slice(0, -1));
+
+  return (
+    <ForwardViewerContext value={open}>
+      {children}
+      <Modal.Backdrop
+        isOpen={current !== undefined}
+        onOpenChange={(isOpen) => !isOpen && close()}
+        isDismissable
+        className="app-no-drag"
+      >
+        <Modal.Container size="lg" scroll="inside">
+          <Modal.Dialog className="h-[min(80vh,600px)] overflow-hidden rounded-2xl bg-background p-0">
+            {current && (
+              <>
+                <header className="grid h-12 shrink-0 grid-cols-[2rem_1fr_2rem] items-center gap-2 border-separator border-b bg-surface px-3.5">
+                  <div className="flex items-center">
+                    {canGoBack && (
+                      <Button variant="ghost" size="sm" isIconOnly aria-label="返回" onPress={back}>
+                        <ChevronLeft className="size-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <Modal.Heading className="truncate text-center font-medium text-foreground text-sm">
+                    {current.title}
+                  </Modal.Heading>
+                  <div className="flex items-center justify-end">
+                    <Button variant="ghost" size="sm" isIconOnly aria-label="关闭" onPress={close}>
+                      <X className="size-4" />
+                    </Button>
+                  </div>
+                </header>
+                <ForwardBody key={current.resId} resId={current.resId} />
+              </>
+            )}
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </ForwardViewerContext>
+  );
+}

@@ -77,10 +77,11 @@ export function summarize(segments: readonly Segment[]): string {
           return segment.name;
         case 'face':
         case 'image':
-        case 'forward':
         case 'market-face':
         case 'unknown':
           return segment.summary;
+        case 'forward':
+          return segment.summary || '[聊天记录]';
         case 'reply':
           return '';
         case 'record':

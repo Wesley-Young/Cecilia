@@ -37,6 +37,16 @@ export interface ChatMessage {
   outgoing: boolean;
 }
 
+/** One message inside a forwarded bundle, as returned by the server. */
+export interface ForwardedMessage {
+  seq: number;
+  senderName: string;
+  avatarUrl: string;
+  /** Unix time in seconds. */
+  time: number;
+  segments: Segment[];
+}
+
 /** What the server returns, in history it fetches, in place of a message recalled before this device saw it. */
 const deletedText = '[已删除]';
 

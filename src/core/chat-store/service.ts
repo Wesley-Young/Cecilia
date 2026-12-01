@@ -6,7 +6,7 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import type { ChatMessage, RemoteMessage } from '#core/model/message.ts';
+import type { ChatMessage, ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import {
   type ImageFormat,
@@ -264,6 +264,11 @@ export class ChatStore {
       throw new AppError('not_found', '图片已不存在');
     }
     return `data:${mimeTypes[format as ImageFormat]};base64,${data.toString('base64')}`;
+  }
+
+  /** Loads the messages inside a forwarded bundle from the server. */
+  forwarded(resId: string): Promise<ForwardedMessage[]> {
+    return this.client.getForwardedMessages(resId);
   }
 
   /**
