@@ -249,9 +249,13 @@ export default function MainView({
           onSendMessage={promotePeer}
         />
       ) : (
-        <section className="app-drag flex flex-1 flex-col items-center justify-center gap-4 text-muted">
-          <AppLogo size="lg" className="shadow-sm" />
-          <p className="text-sm">选择一个会话开始聊天</p>
+        <section className="flex flex-1 flex-col">
+          {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
+          <div className="app-drag h-14 shrink-0" />
+          <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
+            <AppLogo size="lg" trackPointer className="shadow-sm" />
+            <p className="text-sm">选择一个会话开始聊天</p>
+          </div>
         </section>
       )}
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
