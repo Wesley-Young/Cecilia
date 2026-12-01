@@ -25,18 +25,42 @@ import { useMediaQuery } from '@/lib/media';
 import { isMac } from '@/lib/preferences';
 import { core, shell } from '@/lib/rpc';
 
-function StatusLine({ state }: { state: LoginState }) {
-  if (state.kind === 'online') return null;
-  const text =
-    state.kind === 'offline'
-      ? `连接已断开${state.retryAt ? '，正在重连' : ''}`
-      : state.kind === 'logging-in'
-        ? '正在登录…'
-        : '未登录';
+/**
+ * Account header at the top of the sidebar. Before login finishes (or while offline), the connection status occupies
+ * the same second line that the account number takes once online, so the search bar and list never shift vertically.
+ */
+function SidebarHeader({ state }: { state: LoginState }) {
+  if (state.kind === 'online') {
+    const { self } = state;
+    return (
+      <div className="flex h-12 shrink-0 items-center gap-3 px-4 pb-3">
+        <PeerAvatar peer={{ scene: 'friend', uin: self.uin }} name={self.nickname} size="sm" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium text-sm leading-5">{self.nickname}</span>
+          <span className="truncate text-[11px] text-muted leading-4">{self.uin}</span>
+        </div>
+      </div>
+    );
+  }
+  const offline = state.kind === 'offline';
+  const loggingIn = state.kind === 'logging-in';
+  const status = offline ? `连接已断开${state.retryAt ? '，正在重连' : ''}` : loggingIn ? '正在登录…' : '未登录';
   return (
-    <div className="mx-3 mb-2 flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2 text-warning-soft-foreground text-xs">
-      {state.kind === 'logging-in' ? <Spinner size="sm" /> : <WifiOff className="size-3.5" />}
-      {text}
+    <div className="flex h-12 shrink-0 items-center gap-3 px-4 pb-3">
+      <AppLogo size="sm" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-medium text-sm leading-5">Cecilia</span>
+        <span
+          className={`flex items-center gap-1.5 text-[11px] leading-4 ${offline ? 'text-warning-soft-foreground' : 'text-muted'}`}
+        >
+          {loggingIn ? (
+            <Spinner size="sm" color="current" className="size-3" />
+          ) : (
+            <WifiOff className="size-3 shrink-0" />
+          )}
+          <span className="truncate">{status}</span>
+        </span>
+      </div>
     </div>
   );
 }
@@ -191,30 +215,12 @@ export default function MainView({
     (selectedChat && unlistedName !== undefined
       ? { peer: selectedChat, name: unlistedName, summary: '', time: 0, unread: 0, pinned: false }
       : undefined);
-  const self = state.kind === 'online' ? state.self : undefined;
-
   return (
     <div className="flex h-full">
       <aside className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         <div className="app-drag h-10 shrink-0" />
-        <div className="flex items-center gap-3 px-4 pb-3">
-          {self ? (
-            <>
-              <PeerAvatar peer={{ scene: 'friend', uin: self.uin }} name={self.nickname} size="sm" />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-medium text-sm">{self.nickname}</span>
-                <span className="text-[11px] text-muted">{self.uin}</span>
-              </div>
-            </>
-          ) : (
-            <>
-              <AppLogo size="sm" />
-              <span className="flex-1 font-semibold">Cecilia</span>
-            </>
-          )}
-        </div>
-        <StatusLine state={state} />
+        <SidebarHeader state={state} />
         {tab === 'chats' ? (
           <ConversationList
             conversations={conversations}
