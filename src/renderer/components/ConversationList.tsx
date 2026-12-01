@@ -1,3 +1,5 @@
+import { SearchField } from '@heroui/react';
+import { useQuery } from '@tanstack/react-query';
 import { Pin } from 'lucide-react';
 import { type PointerEvent, type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -5,6 +7,8 @@ import type { Conversation } from '#core/model/contact.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import PeerAvatar from '@/components/PeerAvatar';
 import { listTime } from '@/lib/format';
+import { core } from '@/lib/rpc';
+import { SearchIndex } from '@/lib/search';
 
 /** Wait briefly for quiet bursts to settle before reordering the sidebar. */
 const reorderDebounce = 400;
@@ -46,6 +50,15 @@ export default function ConversationList({ conversations, selected, promoted, on
     return { byKey: map, latestKeys: keys };
   }, [conversations]);
   const selectedKey = selected ? peerKey(selected) : undefined;
+
+  const [query, setQuery] = useState('');
+  const friends = useQuery(core.contacts.friends.queryOptions());
+  const friendsByUin = useMemo(
+    () => new Map((friends.data ?? []).map((friend) => [friend.uin, friend])),
+    [friends.data],
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+  const pendingScroll = useRef<string>(undefined);
 
   const [order, setOrder] = useState<string[]>(() => latestKeys);
   const latestRef = useRef(latestKeys);
@@ -187,72 +200,130 @@ export default function ConversationList({ conversations, selected, promoted, on
     }
   };
 
-  const keys = order.length === 0 ? latestKeys : order;
-  const displayed: Conversation[] = [];
-  for (const key of keys) {
-    const conversation = byKey.get(key);
-    if (conversation) displayed.push(conversation);
-  }
-  const items = displayed.length === 0 && conversations.length > 0 ? conversations : displayed;
+  const onQueryChange = (next: string) => {
+    setQuery(next);
+    if (listRef.current && listRef.current.scrollTop > 0) {
+      listRef.current.scrollTop = 0;
+    }
+  };
+
+  const items = useMemo(() => {
+    const keys = order.length === 0 ? latestKeys : order;
+    const displayed: Conversation[] = [];
+    for (const key of keys) {
+      const conversation = byKey.get(key);
+      if (conversation) displayed.push(conversation);
+    }
+    return displayed.length === 0 && conversations.length > 0 ? conversations : displayed;
+  }, [order, latestKeys, byKey, conversations]);
+
+  const searching = query.trim() !== '';
+  const index = useMemo(() => {
+    if (!searching) return undefined;
+    return new SearchIndex(items, (conversation) => {
+      const friend = conversation.peer.scene === 'friend' ? friendsByUin.get(conversation.peer.uin) : undefined;
+      return {
+        names: friend
+          ? [...new Set([conversation.name, friend.remark, friend.nickname, friend.qid])]
+          : [conversation.name],
+        number: conversation.peer.uin,
+      };
+    });
+  }, [searching, items, friendsByUin]);
+  const visible = useMemo(() => (index ? index.search(query) : items), [index, query, items]);
+
+  useEffect(() => {
+    if (searching || !pendingScroll.current) return;
+    const target = pendingScroll.current;
+    pendingScroll.current = undefined;
+    listRef.current?.querySelector(`[data-peer="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [searching]);
+
+  const selectConversation = (peer: Peer) => {
+    onSelect(peer);
+    if (searching) pendingScroll.current = peerKey(peer);
+    if (query) setQuery('');
+  };
 
   return (
-    <div
-      onPointerEnter={onPointerActive}
-      onPointerMove={onPointerActive}
-      onPointerLeave={onPointerLeave}
-      onScroll={onScroll}
-      className="min-h-0 flex-1 overflow-y-auto"
-    >
-      {items.length === 0 ? (
-        <p className="px-6 py-10 text-center text-sm text-muted">还没有会话，收到的消息会出现在这里</p>
-      ) : (
-        <ul className="flex flex-col gap-0.5 px-2 pb-2">
-          {items.map((conversation) => {
-            const active = selected !== undefined && samePeer(selected, conversation.peer);
-            return (
-              <li key={peerKey(conversation.peer)}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(conversation.peer)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
-                    active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
-                  }`}
-                >
-                  <PeerAvatar peer={conversation.peer} name={conversation.name} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate font-medium text-sm">{conversation.name}</span>
-                      {conversation.pinned && (
-                        <Pin
-                          className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`}
-                          aria-label="已置顶"
-                        />
-                      )}
-                      <span className={`ml-auto shrink-0 text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
-                        {listTime(conversation.time)}
-                      </span>
-                    </div>
-                    <div className="flex h-5 items-center gap-2">
-                      <span className={`truncate text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
-                        {conversation.summary || ' '}
-                      </span>
-                      {conversation.unread > 0 && (
-                        <span
-                          className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 ${
-                            active ? 'bg-accent-foreground text-accent' : 'bg-accent text-accent-foreground'
-                          }`}
-                        >
-                          {conversation.unread > 99 ? '99+' : conversation.unread}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <SearchField
+        aria-label="搜索会话"
+        value={query}
+        onChange={onQueryChange}
+        onSubmit={() => {
+          if (searching && visible[0]) selectConversation(visible[0].peer);
+        }}
+        className="shrink-0 px-2 pb-1.5"
+      >
+        <SearchField.Group>
+          <SearchField.SearchIcon />
+          <SearchField.Input placeholder="搜索" />
+          <SearchField.ClearButton />
+        </SearchField.Group>
+      </SearchField>
+      <div
+        ref={listRef}
+        onPointerEnter={onPointerActive}
+        onPointerMove={onPointerActive}
+        onPointerLeave={onPointerLeave}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        {visible.length === 0 ? (
+          <p className="px-6 py-10 text-center text-muted text-sm">
+            {searching ? '没有找到会话' : '还没有会话，收到的消息会出现在这里'}
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-0.5 px-2 pb-2">
+            {visible.map((conversation) => {
+              const key = peerKey(conversation.peer);
+              const active = selected !== undefined && samePeer(selected, conversation.peer);
+              return (
+                <li key={key} data-peer={key}>
+                  <button
+                    type="button"
+                    onClick={() => selectConversation(conversation.peer)}
+                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+                      active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
+                    }`}
+                  >
+                    <PeerAvatar peer={conversation.peer} name={conversation.name} />
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium text-sm">{conversation.name}</span>
+                        {conversation.pinned && (
+                          <Pin
+                            className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`}
+                            aria-label="已置顶"
+                          />
+                        )}
+                        <span className={`ml-auto shrink-0 text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
+                          {listTime(conversation.time)}
                         </span>
-                      )}
+                      </div>
+                      <div className="flex h-5 items-center gap-2">
+                        <span className={`truncate text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
+                          {conversation.summary || ' '}
+                        </span>
+                        {conversation.unread > 0 && (
+                          <span
+                            className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 ${
+                              active ? 'bg-accent-foreground text-accent' : 'bg-accent text-accent-foreground'
+                            }`}
+                          >
+                            {conversation.unread > 99 ? '99+' : conversation.unread}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
