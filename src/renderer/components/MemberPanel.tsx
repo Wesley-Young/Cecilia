@@ -1,10 +1,11 @@
-import { Button, Chip, SearchField, Spinner } from '@heroui/react';
+import { Button, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { VList } from 'virtua';
 
 import { type GroupMember, memberName } from '#core/model/contact.ts';
+import MemberBadge from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { roleLabels } from '@/lib/format';
@@ -35,7 +36,7 @@ function toRows(members: GroupMember[], index: SearchIndex<GroupMember>, query: 
 }
 
 /** Opens the member's card on a click, and their menu on a right click. */
-function MemberRow({ group, member }: { group: number; member: GroupMember }) {
+function MemberRow({ group, member, showRole }: { group: number; member: GroupMember; showRole: boolean }) {
   const name = memberName(member);
   return (
     <PersonButton
@@ -47,11 +48,7 @@ function MemberRow({ group, member }: { group: number; member: GroupMember }) {
     >
       <PeerAvatar peer={{ scene: 'friend', uin: member.uin }} name={name} size="xs" />
       <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>
-      {member.title && (
-        <Chip size="sm" variant="soft" className="shrink-0">
-          {member.title}
-        </Chip>
-      )}
+      <MemberBadge member={member} showLevel={false} fallbackRole={showRole} className="max-w-24" />
     </PersonButton>
   );
 }
@@ -119,7 +116,7 @@ export default function MemberPanel({ group, docked, isOpen, onClose }: Props) {
               {row.label}
             </p>
           ) : (
-            <MemberRow key={row.key} group={group} member={row.member} />
+            <MemberRow key={row.key} group={group} member={row.member} showRole={Boolean(query.trim())} />
           )
         }
       </VList>

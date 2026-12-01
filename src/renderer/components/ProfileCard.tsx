@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { friendName, type Gender, memberName, type UserProfile } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
+import { memberBadgeTone, memberToneClasses } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fullDate, messageTime, roleLabels } from '@/lib/format';
 import { core } from '@/lib/rpc';
@@ -208,18 +209,18 @@ export function MemberCard({ group, uin, name, onMention, onOpenChat }: MemberCa
       />
       <Badges>
         {member && member.role !== 'member' && (
-          <Chip size="sm" variant="soft" color="accent">
+          <Chip size="sm" variant="soft" className={memberToneClasses[member.role]}>
             {roleLabels[member.role]}
           </Chip>
         )}
         {member?.title && (
-          <Chip size="sm" variant="soft">
+          <Chip size="sm" variant="soft" className={memberToneClasses[memberBadgeTone(member)]}>
             {member.title}
           </Chip>
         )}
         {member && member.level > 0 && (
-          <Chip size="sm" variant="soft">
-            LV {member.level}
+          <Chip size="sm" variant="soft" className={memberToneClasses.member}>
+            LV{member.level}
           </Chip>
         )}
         {loading && <PendingChip />}

@@ -84,16 +84,16 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
   });
   const recall = useMutation(core.messages.recall.mutationOptions());
   const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
-  const memberRoles = useMemo(
-    () => new Map((members.data ?? []).map((member) => [member.uin, member.role] as const)),
+  const membersByUin = useMemo(
+    () => new Map((members.data ?? []).map((member) => [member.uin, member] as const)),
     [members.data],
   );
-  const selfRole = selfUin === undefined ? undefined : memberRoles.get(selfUin);
+  const selfRole = selfUin === undefined ? undefined : membersByUin.get(selfUin)?.role;
   const canRecall = (message: ChatMessage) => {
     if (!canReply(message)) return false;
     if (message.outgoing) return true;
     if (peer.scene !== 'group' || selfRole === undefined) return false;
-    const senderRole = memberRoles.get(message.sender.uin);
+    const senderRole = membersByUin.get(message.sender.uin)?.role;
     return senderRole !== undefined && roleRank[selfRole] > roleRank[senderRole];
   };
   const recallMessage = (message: ChatMessage) => {
@@ -224,6 +224,7 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
               <MessageBubble
                 key={row.key}
                 message={row.message}
+                senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
                 continued={row.continued}
                 followed={row.followed}
                 highlighted={row.message.id === highlighted}

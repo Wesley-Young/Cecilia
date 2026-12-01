@@ -2,16 +2,20 @@ import { Spinner } from '@heroui/react';
 import { CircleAlert } from 'lucide-react';
 import type { MouseEvent } from 'react';
 
+import type { GroupMember } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import Flash from '@/components/Flash';
 import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
+import MemberBadge from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 
 interface Props {
   message: ChatMessage;
+  /** Group member record of the sender, when known; absent in friend chats or before the member list loads. */
+  senderMember: GroupMember | undefined;
   /** The previous message is from the same sender, so the name and avatar are not repeated. */
   continued: boolean;
   /** The next message is from the same sender, so this bubble joins it. */
@@ -39,7 +43,7 @@ const corners = {
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
 export default function MessageBubble(props: Props) {
-  const { message, continued, followed, highlighted, entering, onJumpToReply, onReply, onRecall } = props;
+  const { message, senderMember, continued, followed, highlighted, entering, onJumpToReply, onReply, onRecall } = props;
   const enter = entering ? enterClass : '';
   const notice = recallNotice(message);
   if (notice !== undefined) {
@@ -86,7 +90,12 @@ export default function MessageBubble(props: Props) {
       </div>
       {/* At most 70% of the row, and no wider than reads comfortably on a wide window. */}
       <div className={`flex min-w-0 max-w-[min(70%,36rem)] flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
-        {showName && <span className="mb-1 px-1 text-xs text-muted">{message.sender.name}</span>}
+        {showName && (
+          <div className="mb-1 flex max-w-full items-center gap-1">
+            {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
+            <span className="min-w-0 truncate text-muted text-xs">{message.sender.name}</span>
+          </div>
+        )}
         <div className="relative flex max-w-full">
           {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends. */}
           {outgoing && message.status === 'sending' && (
