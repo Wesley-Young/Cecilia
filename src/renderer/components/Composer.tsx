@@ -351,13 +351,17 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
             aria-label="消息"
             aria-placeholder={placeholder}
             placeholder={
-              <p className="pointer-events-none absolute top-3 left-5 text-[14px] text-muted leading-relaxed">
+              <p
+                className={`pointer-events-none absolute left-5 text-[14px] text-muted leading-relaxed ${
+                  replyTo ? 'top-1.5' : 'top-3'
+                }`}
+              >
                 {placeholder}
               </p>
             }
-            className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-5 py-3 text-[14px] leading-relaxed outline-none ${
-              disabled ? 'cursor-not-allowed' : ''
-            }`}
+            className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-5 pb-3 text-[14px] leading-relaxed outline-none ${
+              replyTo ? 'pt-1.5' : 'pt-3'
+            } ${disabled ? 'cursor-not-allowed' : ''}`}
           />
         </div>
       </div>
