@@ -51,13 +51,14 @@ function PersonCard({ chat, uin, name, onDone }: Target & { onDone: () => void }
   if (group === undefined) {
     return uin === chat.uin ? <FriendCard uin={uin} name={name} /> : <UserCard uin={uin} name={name} />;
   }
-  const mention = actions && !isSelf ? () => actions.mention(uin, member ? memberName(member) : name) : undefined;
+  const mention = actions ? () => actions.mention(uin, member ? memberName(member) : name) : undefined;
   const openChat = actions && friend && !isSelf ? () => actions.openChat(uin) : undefined;
   return (
     <MemberCard
       group={group}
       uin={uin}
       name={name}
+      isSelf={isSelf}
       onMention={
         mention &&
         (() => {
@@ -103,7 +104,7 @@ function PersonMenu({
       className="gap-0.5"
       onAction={(key: Key) => onAction(key as Action, member)}
     >
-      {inGroup && actions && !isSelf && item('mention', <BellRing className="size-3.5" />, '@TA')}
+      {inGroup && actions && item('mention', <BellRing className="size-3.5" />, isSelf ? '@自己' : '@TA')}
       {item('profile', <UserRound className="size-3.5" />, '查看资料')}
       {inGroup && actions && friend && !isSelf && item('chat', <MessageCircle className="size-3.5" />, '发消息')}
       {item('copy', <Copy className="size-3.5" />, '复制 QQ 号')}

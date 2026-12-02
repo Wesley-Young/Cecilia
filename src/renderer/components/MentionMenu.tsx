@@ -124,11 +124,8 @@ export default function MentionMenu({ group, active }: Props) {
     const me = list.find((member) => member.uin === self);
     const targets: Target[] = [
       ...(me && me.role !== 'member' ? [{ kind: 'everyone' } as const] : []),
-      // Listed like the member panel, without its headings; matches that are equally good keep this order. Mentioning
-      // oneself notifies no one.
-      ...sortMembers(list.filter((member) => member.uin !== self)).map(
-        (member) => ({ kind: 'member', member }) as const,
-      ),
+      // Listed like the member panel, without its headings; matches that are equally good keep this order.
+      ...sortMembers(list).map((member) => ({ kind: 'member', member }) as const),
     ];
     return new SearchIndex(targets, (target) =>
       target.kind === 'everyone'

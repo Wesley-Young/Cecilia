@@ -184,14 +184,16 @@ interface MemberCardProps {
   uin: number;
   /** The name to show until the member list has loaded. */
   name: string;
-  /** Puts a mention of the member in the composer; absent for this account itself. */
+  /** Whether this member is the signed-in account. */
+  isSelf?: boolean;
+  /** Puts a mention of the member in the composer; absent outside a chat pane. */
   onMention: (() => void) | undefined;
   /** Opens the chat with the member; absent when they are not a friend. */
   onOpenChat: (() => void) | undefined;
 }
 
 /** A group member: their place in the group first, then their public profile. */
-export function MemberCard({ group, uin, name, onMention, onOpenChat }: MemberCardProps) {
+export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpenChat }: MemberCardProps) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const member = members.data?.find((candidate) => candidate.uin === uin);
   const profile = useProfile(uin);
@@ -237,7 +239,7 @@ export function MemberCard({ group, uin, name, onMention, onOpenChat }: MemberCa
           {onMention && (
             <Button variant="ghost" size="sm" className="flex-1" onPress={onMention}>
               <BellRing className="size-4" />
-              @TA
+              {isSelf ? '@自己' : '@TA'}
             </Button>
           )}
           {onOpenChat && (
