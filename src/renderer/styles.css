@@ -245,7 +245,7 @@ body {
   user-select: text;
 }
 
-/* The window has no native title bar on macOS; the top strip of each pane drags the window. */
+/* The window has no native title bar; the top strip of each pane drags the window. */
 .app-drag {
   -webkit-app-region: drag;
 }

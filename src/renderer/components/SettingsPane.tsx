@@ -22,6 +22,7 @@ import { CopyButton } from '@/components/ProfileCard';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
 import {
+  hasCustomWindowControls,
   isSendShortcut,
   sendShortcutActionLabels,
   sendShortcutNewlineLabels,
@@ -417,7 +418,11 @@ interface Props {
 export default function SettingsPane({ section, state, onLogout }: Props) {
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
-      <header className="app-drag flex h-14 shrink-0 items-center border-separator border-b px-6">
+      <header
+        className={`app-drag flex h-14 shrink-0 items-center border-separator border-b pl-6 ${
+          hasCustomWindowControls ? 'pr-[152px]' : 'pr-6'
+        }`}
+      >
         <h2 className="font-semibold text-base">{settingsSectionLabels[section]}</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">

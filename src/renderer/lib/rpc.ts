@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
-import { createTRPCClient, httpLink, TRPCClientError } from '@trpc/client';
+import { createTRPCClient, httpLink, httpSubscriptionLink, splitLink, TRPCClientError } from '@trpc/client';
 import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query';
 
 // The only renderer file allowed to reach into other processes, and only for types.
@@ -33,7 +33,15 @@ export const core = createTRPCOptionsProxy<CoreRouter>({ client: coreClient, que
 
 /** The main process, served from app://cecilia like the page itself. */
 export const shell = createTRPCOptionsProxy<ShellRouter>({
-  client: createTRPCClient<ShellRouter>({ links: [httpLink({ url: '/api/trpc' })] }),
+  client: createTRPCClient<ShellRouter>({
+    links: [
+      splitLink({
+        condition: (op) => op.type === 'subscription',
+        true: httpSubscriptionLink({ url: '/api/trpc' }),
+        false: httpLink({ url: '/api/trpc' }),
+      }),
+    ],
+  }),
   queryClient,
 });
 

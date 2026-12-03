@@ -58,9 +58,45 @@ async function copyImage(src: string) {
   ]);
 }
 
+export interface WindowState {
+  maximized: boolean;
+}
+
 export interface WindowSession {
   getRestoredChat(): Peer | null;
   setActiveChat(peer: Peer | null): void;
+  getState(): WindowState;
+  /** Emits the latest state whenever it changes, or `null` when the service disposes. */
+  onStateChange(listener: (state: WindowState | null) => void): () => void;
+  minimize(): void;
+  toggleMaximize(): void;
+  close(): void;
+}
+
+/** Streams window state changes until the subscription aborts or the window service disposes. */
+async function* listenWindowState(window: WindowSession, signal: AbortSignal | undefined): AsyncGenerator<WindowState> {
+  const queue: (WindowState | null)[] = [];
+  let wake: (() => void) | undefined;
+  const off = window.onStateChange((state) => {
+    queue.push(state);
+    wake?.();
+  });
+  const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
+  try {
+    yield window.getState();
+    while (!signal?.aborted) {
+      if (queue.length > 0) {
+        const next = queue.shift();
+        if (next === null) break;
+        if (next) yield next;
+        continue;
+      }
+      await Promise.race([new Promise<void>((resolve) => (wake = resolve)), stopped]);
+      wake = undefined;
+    }
+  } finally {
+    off();
+  }
 }
 
 /** The main process's own RPC surface, served over app://. Account features live in the core router instead. */
@@ -74,6 +110,11 @@ export function createShellRouter(info: ShellInfo, window: WindowSession) {
       setActiveChat: t.procedure
         .input(z.object({ peer: peerInput.nullable() }))
         .mutation(({ input }) => window.setActiveChat(input.peer)),
+      state: t.procedure.query(() => window.getState()),
+      stateUpdates: t.procedure.subscription(({ signal }) => listenWindowState(window, signal)),
+      minimize: t.procedure.mutation(() => window.minimize()),
+      toggleMaximize: t.procedure.mutation(() => window.toggleMaximize()),
+      close: t.procedure.mutation(() => window.close()),
     },
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.

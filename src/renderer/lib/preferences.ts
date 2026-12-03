@@ -8,6 +8,9 @@ export const sendShortcuts: readonly SendShortcut[] = ['enter', 'mod-enter'];
 /** Whether the window is running on macOS, where Command replaces Control in shortcuts. */
 export const isMac = navigator.userAgent.includes('Macintosh');
 
+/** Whether the window renders custom top-right caption buttons instead of native macOS traffic lights. */
+export const hasCustomWindowControls = !isMac;
+
 /** Display name of the platform modifier key. */
 export const modKeyLabel = isMac ? 'Cmd' : 'Ctrl';
 

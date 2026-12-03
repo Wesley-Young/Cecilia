@@ -5,6 +5,7 @@ import type { Peer } from '#core/model/peer.ts';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
 import { appOrigin } from '#main/plugins/protocol/scheme.ts';
+import type { WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
 import { join } from 'node:path';
@@ -23,6 +24,8 @@ export class WindowService {
   private activeChat: Peer | null = null;
   /** The conversation open when the previous window closed on macOS; cleared once the new window takes over. */
   private restoredChat: Peer | null = null;
+  private readonly stateListeners = new Set<(state: WindowState | null) => void>();
+  private lastMaximized = false;
 
   constructor(origin: string, accounts: AccountHost) {
     this.origin = origin;
@@ -41,12 +44,54 @@ export class WindowService {
     this.restoredChat = null;
   }
 
+  getState(): WindowState {
+    return { maximized: this.computeMaximized() };
+  }
+
+  onStateChange(listener: (state: WindowState | null) => void): () => void {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  minimize() {
+    this.window?.minimize();
+  }
+
+  toggleMaximize() {
+    if (!this.window) return;
+    if (this.window.isFullScreen()) {
+      this.window.setFullScreen(false);
+    } else if (this.window.isMaximized()) {
+      this.window.unmaximize();
+    } else {
+      this.window.maximize();
+    }
+  }
+
+  close() {
+    this.window?.close();
+  }
+
+  private computeMaximized(): boolean {
+    return Boolean(this.window && (this.window.isMaximized() || this.window.isFullScreen()));
+  }
+
+  private syncState() {
+    const maximized = this.computeMaximized();
+    if (maximized === this.lastMaximized) return;
+    this.lastMaximized = maximized;
+    for (const listener of this.stateListeners) listener({ maximized });
+  }
+
   /** Bring the main window forward, creating it when there is none. */
   show() {
     if (!this.window) {
       this.window = this.create();
       this.window.once('closed', () => {
         this.window = undefined;
+        this.syncState();
         if (process.platform === 'darwin') {
           if (this.restoredChat === null) this.restoredChat = this.activeChat;
           this.activeChat = null;
@@ -70,7 +115,7 @@ export class WindowService {
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#18181b' : '#f5f5f5',
       ...(mac
         ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
-        : { icon: windowIcon }),
+        : { frame: false, autoHideMenuBar: true, icon: windowIcon }),
       webPreferences: {
         preload: join(import.meta.dirname, '../preload/index.cjs'),
         sandbox: true,
@@ -79,6 +124,15 @@ export class WindowService {
         spellcheck: false,
       },
     });
+    if (!mac) window.setMenuBarVisibility(false);
+
+    this.lastMaximized = false;
+    const onStateChange = () => this.syncState();
+    window.on('maximize', onStateChange);
+    window.on('unmaximize', onStateChange);
+    window.on('enter-full-screen', onStateChange);
+    window.on('leave-full-screen', onStateChange);
+    window.on('resize', onStateChange);
 
     window.on('page-title-updated', (event) => event.preventDefault());
     // Only app:// pages load inside the window; http(s) links open in the system browser.
@@ -100,6 +154,8 @@ export class WindowService {
   }
 
   dispose() {
+    for (const listener of this.stateListeners) listener(null);
+    this.stateListeners.clear();
     this.window?.destroy();
   }
 }

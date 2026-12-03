@@ -22,8 +22,12 @@ import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
-import { isMac } from '@/lib/preferences';
+import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, shell } from '@/lib/rpc';
+
+const sidebarHeaderClass = hasCustomWindowControls
+  ? 'app-drag flex h-14 shrink-0 items-center gap-3 px-4'
+  : 'flex h-12 shrink-0 items-center gap-3 px-4 pb-3';
 
 /**
  * Account header at the top of the sidebar. Before login finishes (or while offline), the connection status occupies
@@ -33,7 +37,7 @@ function SidebarHeader({ state }: { state: LoginState }) {
   if (state.kind === 'online') {
     const { self } = state;
     return (
-      <div className="flex h-12 shrink-0 items-center gap-3 px-4 pb-3">
+      <div className={sidebarHeaderClass}>
         <PeerAvatar peer={{ scene: 'friend', uin: self.uin }} name={self.nickname} size="sm" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium text-sm leading-5">{self.nickname}</span>
@@ -46,7 +50,7 @@ function SidebarHeader({ state }: { state: LoginState }) {
   const loggingIn = state.kind === 'logging-in';
   const status = offline ? `连接已断开${state.retryAt ? '，正在重连' : ''}` : loggingIn ? '正在登录…' : '未登录';
   return (
-    <div className="flex h-12 shrink-0 items-center gap-3 px-4 pb-3">
+    <div className={sidebarHeaderClass}>
       <AppLogo size="sm" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium text-sm leading-5">Cecilia</span>
@@ -143,7 +147,11 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
   return (
     <ChatActionsContext value={actions}>
       <section className="flex min-w-0 flex-1 flex-col bg-background">
-        <header className="app-drag flex h-14 shrink-0 items-center gap-2 border-separator border-b px-5">
+        <header
+          className={`app-drag flex h-14 shrink-0 items-center gap-2 border-separator border-b pl-5 ${
+            hasCustomWindowControls ? 'pr-[152px]' : 'pr-5'
+          }`}
+        >
           <h2 className="-ml-2 flex min-w-0">
             <ChatTitle conversation={conversation} onShowMembers={docked ? undefined : () => setMembersOpen(true)} />
           </h2>
@@ -232,7 +240,7 @@ export default function MainView({
     <div className="flex h-full">
       <aside className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
         {/* Leaves room for the macOS traffic lights and drags the window. */}
-        <div className="app-drag h-10 shrink-0" />
+        {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
         <SidebarHeader state={state} />
         {tab === 'chats' ? (
           <ConversationList

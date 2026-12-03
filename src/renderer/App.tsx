@@ -3,8 +3,9 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useEffect } from 'react';
 
+import WindowControls from '@/components/WindowControls';
 import { applyUpdate } from '@/lib/cache';
-import { isMac } from '@/lib/preferences';
+import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, queryClient, shell } from '@/lib/rpc';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
@@ -37,21 +38,18 @@ export default function App() {
     syncActiveChat({ peer: null });
   }, [showLogin, syncActiveChat]);
 
-  if (!state || !list || !restoredReady) {
-    return (
-      <div className="app-drag flex h-full items-center justify-center">
-        <Spinner />
-      </div>
-    );
-  }
-
   return (
     <>
-      {showMain ? (
+      {!state || !list || !restoredReady ? (
+        <div className="app-drag flex h-full items-center justify-center">
+          <Spinner />
+        </div>
+      ) : showMain ? (
         <MainView state={state} conversations={list} initialChat={restored.data ?? undefined} />
       ) : (
         <LoginView state={state} />
       )}
+      {hasCustomWindowControls && <WindowControls />}
       {/* Says what an action with no other visible result did, such as copying. */}
       <Toast.Provider placement="bottom" />
     </>
