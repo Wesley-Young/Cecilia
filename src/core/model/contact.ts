@@ -16,7 +16,11 @@ export interface Friend {
   /** The friend group (分组) this friend is filed under. */
   categoryId: number;
   category: string;
+  /** Whether message notifications are muted for this friend. */
+  doNotDisturb: boolean;
 }
+
+export type GroupMsgMask = 'notify' | 'assistant' | 'shield' | 'receive';
 
 export interface Group {
   uin: number;
@@ -28,6 +32,7 @@ export interface Group {
   description: string;
   /** The start of the latest announcement; empty when there is none. */
   announcement: string;
+  msgMask: GroupMsgMask;
 }
 
 export type MemberRole = 'owner' | 'admin' | 'member';
@@ -75,6 +80,11 @@ export interface Conversation {
   time: number;
   unread: number;
   pinned: boolean;
+  muted: boolean;
+}
+
+export function isGroupMuted(group: Pick<Group, 'msgMask'>): boolean {
+  return group.msgMask !== 'notify';
 }
 
 export function friendName(friend: Friend): string {

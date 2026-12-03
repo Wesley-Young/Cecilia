@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Users, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { type Conversation, friendName } from '#core/model/contact.ts';
+import { type Conversation, friendName, isGroupMuted } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
@@ -210,10 +210,23 @@ export default function MainView({
     enabled: unlistedGroup !== undefined,
   }).data;
   const unlistedName = friend ? friendName(friend) : group?.name;
+  const unlistedMuted = friend ? friend.doNotDisturb : group ? isGroupMuted(group) : false;
+  const unreadCount = useMemo(
+    () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
+    [conversations],
+  );
   const current: Conversation | undefined =
     listed ??
     (selectedChat && unlistedName !== undefined
-      ? { peer: selectedChat, name: unlistedName, summary: '', time: 0, unread: 0, pinned: false }
+      ? {
+          peer: selectedChat,
+          name: unlistedName,
+          summary: '',
+          time: 0,
+          unread: 0,
+          pinned: false,
+          muted: unlistedMuted,
+        }
       : undefined);
   return (
     <div className="flex h-full">
@@ -233,7 +246,7 @@ export default function MainView({
         ) : (
           <SettingsNav active={settingsSection} onChange={setSettingsSection} />
         )}
-        <SidebarTabs active={tab} onChange={setTab} />
+        <SidebarTabs active={tab} unreadCount={unreadCount} onChange={setTab} />
       </aside>
       {tab === 'settings' ? (
         <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />

@@ -308,8 +308,14 @@ export default function ConversationList({ conversations, selected, promoted, on
                         </span>
                         {conversation.unread > 0 && (
                           <span
-                            className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 ${
-                              active ? 'bg-accent-foreground text-accent' : 'bg-accent text-accent-foreground'
+                            className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
+                              active
+                                ? conversation.muted
+                                  ? 'bg-accent-foreground/20 text-accent-foreground'
+                                  : 'bg-accent-foreground text-accent'
+                                : conversation.muted
+                                  ? 'bg-muted/20 text-muted'
+                                  : 'bg-accent text-accent-foreground'
                             }`}
                           >
                             {conversation.unread > 99 ? '99+' : conversation.unread}

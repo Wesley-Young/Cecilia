@@ -48,10 +48,13 @@ function applyConversation(conversation: Conversation) {
   const wasUrgent = urgentPeers.delete(key);
   const cached = queryClient.getQueryData(core.conversations.list.queryKey());
   const existing = cached?.find((item) => samePeer(item.peer, conversation.peer));
-  // Marking a conversation read, pin or rename changes, and sending a message bypass the batch window so changes feel immediate.
+  // Marking a conversation read, pin/mute/rename changes, and sending a message bypass the batch window so changes feel immediate.
   const markedRead = existing !== undefined && existing.unread > 0 && conversation.unread === 0;
   const metaChanged =
-    existing !== undefined && (existing.pinned !== conversation.pinned || existing.name !== conversation.name);
+    existing !== undefined &&
+    (existing.pinned !== conversation.pinned ||
+      existing.name !== conversation.name ||
+      existing.muted !== conversation.muted);
   const remaining = conversationBatchMs - (Date.now() - lastConversationFlush);
   if (wasUrgent || markedRead || metaChanged || (conversationTimer === undefined && remaining <= 0)) {
     flushConversations();
@@ -122,6 +125,18 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'contacts':
       void queryClient.invalidateQueries({ queryKey: core.contacts.pathKey() });
+      break;
+    case 'friend':
+      queryClient.setQueryData(core.contacts.friend.queryKey({ uin: update.friend.uin }), (current) =>
+        current === undefined ? current : update.friend,
+      );
+      queryClient.setQueryData(core.contacts.friends.queryKey(), (list) => {
+        if (!list) return list;
+        const exists = list.some((friend) => friend.uin === update.friend.uin);
+        return exists
+          ? list.map((friend) => (friend.uin === update.friend.uin ? update.friend : friend))
+          : [...list, update.friend];
+      });
       break;
     case 'group':
       queryClient.setQueryData(core.contacts.group.queryKey({ uin: update.group.uin }), (current) =>

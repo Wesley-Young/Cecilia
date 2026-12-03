@@ -14,11 +14,13 @@ const tabIcons = {
 
 interface Props {
   active: SidebarTab;
+  /** Total unread messages across non-muted conversations, shown on the chats tab icon. */
+  unreadCount?: number;
   onChange: (tab: SidebarTab) => void;
 }
 
 /** Telegram-style bottom tab bar at the foot of the sidebar to switch between main views. */
-export default function SidebarTabs({ active, onChange }: Props) {
+export default function SidebarTabs({ active, unreadCount = 0, onChange }: Props) {
   const refs = useRef<Partial<Record<SidebarTab, HTMLButtonElement | null>>>({});
 
   const move = (next: SidebarTab) => {
@@ -52,6 +54,8 @@ export default function SidebarTabs({ active, onChange }: Props) {
       {tabs.map((id) => {
         const selected = id === active;
         const Icon = tabIcons[id];
+        const badge = id === 'chats' ? unreadCount : 0;
+        const badgeText = badge > 99 ? '99+' : String(badge);
         return (
           <button
             key={id}
@@ -60,7 +64,7 @@ export default function SidebarTabs({ active, onChange }: Props) {
             }}
             type="button"
             role="tab"
-            aria-label={tabLabels[id]}
+            aria-label={badge > 0 ? `${tabLabels[id]}，${badge} 条未读` : tabLabels[id]}
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(id)}
@@ -70,7 +74,17 @@ export default function SidebarTabs({ active, onChange }: Props) {
                 : 'text-muted hover:bg-default-hover hover:text-foreground'
             }`}
           >
-            <Icon className="size-5" aria-hidden="true" />
+            <span className="relative inline-flex">
+              <Icon className="size-5" aria-hidden="true" />
+              {badge > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-1.5 left-3 min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums"
+                >
+                  {badgeText}
+                </span>
+              )}
+            </span>
           </button>
         );
       })}

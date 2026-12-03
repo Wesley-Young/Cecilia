@@ -7,6 +7,7 @@ import {
   BotIncomingSegment,
   type BotUserInfo,
   type GroupMemberRole,
+  type GroupMsgMask,
   ImageFormat,
   type ImageSubType,
   type KtList,
@@ -15,7 +16,15 @@ import {
   type UserInfoGender,
 } from '@acidify/core';
 
-import type { Friend, Gender, Group, GroupMember, MemberRole, UserProfile } from '#core/model/contact.ts';
+import type {
+  Friend,
+  Gender,
+  Group,
+  GroupMember,
+  MemberRole,
+  GroupMsgMask as MsgMask,
+  UserProfile,
+} from '#core/model/contact.ts';
 import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
@@ -172,6 +181,17 @@ function toGender(gender: UserInfoGender): Gender {
   }
 }
 
+const groupMsgMasks = {
+  NOTIFY: 'notify',
+  ASSISTANT: 'assistant',
+  SHIELD: 'shield',
+  RECEIVE: 'receive',
+} satisfies Record<GroupMsgMask['name'], MsgMask>;
+
+export function toGroupMsgMask(mask: GroupMsgMask): MsgMask {
+  return groupMsgMasks[mask.name];
+}
+
 export function toFriend(friend: BotFriend): Friend {
   return {
     uin: Number(friend.uin),
@@ -183,6 +203,7 @@ export function toFriend(friend: BotFriend): Friend {
     gender: toGender(friend.gender),
     categoryId: friend.categoryId,
     category: friend.categoryName,
+    doNotDisturb: friend.isDoNotDisturb,
   };
 }
 
@@ -196,6 +217,7 @@ export function toGroup(group: BotGroup): Group {
     createdAt: Number(group.createdAt),
     description: group.description,
     announcement: group.announcementPreview,
+    msgMask: toGroupMsgMask(group.msgMask),
   };
 }
 

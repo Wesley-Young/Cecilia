@@ -28,6 +28,7 @@ import {
   toFriend,
   toGroup,
   toGroupMember,
+  toGroupMsgMask,
   toPeer,
   toQrCodeState,
   toRemoteMessage,
@@ -166,6 +167,13 @@ export class AcidifyClient extends ChatClient {
       const peer = current() ? toPeer(event.scene, event.peerUin) : undefined;
       if (peer) this.ctx.emit('client/pin', { peer, pinned: event.isPinned });
     });
+    bot.onFriendDoNotDisturbChange((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/friend-dnd', {
+        uin: Number(event.userUin),
+        doNotDisturb: event.isDoNotDisturb,
+      });
+    });
     bot.onGroupAdminChange((event) => {
       if (!current()) return;
       this.ctx.emit('client/group-admin', {
@@ -201,6 +209,13 @@ export class AcidifyClient extends ChatClient {
       this.ctx.emit('client/group-name', {
         group: Number(event.groupUin),
         name: event.newGroupName,
+      });
+    });
+    bot.onGroupMsgMaskChange((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-msg-mask', {
+        group: Number(event.groupUin),
+        msgMask: toGroupMsgMask(event.msgMask),
       });
     });
 

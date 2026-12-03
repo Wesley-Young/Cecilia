@@ -1,4 +1,4 @@
-import type { Conversation, Friend, Group, GroupMember, MemberRole } from './contact.ts';
+import type { Conversation, Friend, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
 import type { LoginState } from './login.ts';
 import type { ChatMessage, RemoteMessage } from './message.ts';
 import type { Peer } from './peer.ts';
@@ -13,13 +13,17 @@ export type ChatEvents = {
   'client/message': RemoteMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
   'client/pin': { peer: Peer; pinned: boolean };
+  'client/friend-dnd': { uin: number; doNotDisturb: boolean };
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
   'client/group-title': { group: number; uin: number; title: string };
   'client/group-member-increase': { group: number; uin: number };
   'client/group-member-decrease': { group: number; uin: number };
   'client/group-name': { group: number; name: string };
+  'client/group-msg-mask': { group: number; msgMask: GroupMsgMask };
   'contacts/updated': { friends: Friend[]; groups: Group[] };
-  /** One group's metadata changed (name or member count). */
+  /** One friend's metadata changed (e.g. do-not-disturb). */
+  'contacts/friend': Friend;
+  /** One group's metadata changed (name, member count, or message mask). */
   'contacts/group': Group;
   /** A group's member list was fetched again. */
   'contacts/members': { group: number };

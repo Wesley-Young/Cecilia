@@ -56,6 +56,11 @@ export class ConversationService {
       .executeTakeFirst();
   }
 
+  private mutedFlag(peer: Peer, fallback = 0): number {
+    const muted = this.contacts.isMuted(peer);
+    return muted === undefined ? fallback : muted ? 1 : 0;
+  }
+
   /** Takes in a message the store saved live: a new one, or one whose status changed. */
   async update(message: ChatMessage) {
     const { peer } = message;
@@ -73,6 +78,7 @@ export class ConversationService {
       time: Math.max(message.time, existing?.time ?? 0),
       unread: (existing?.unread ?? 0) + (counts ? 1 : 0),
       pinned: existing?.pinned ?? 0,
+      muted: this.mutedFlag(peer, existing?.muted ?? 0),
       last_seq: isNew ? (message.seq ?? 0) : (existing?.last_seq ?? 0),
       last_seq_time: isNew ? message.time : (existing?.last_seq_time ?? 0),
     };
@@ -97,21 +103,28 @@ export class ConversationService {
     await this.db.deleteFrom('cecilia_conversations').execute();
   }
 
-  /** Renames conversations after the contact list changed. */
-  async rename() {
+  /** Updates conversation names and mute states after the contact list changed. */
+  async syncContacts() {
     const rows = await this.db.selectFrom('cecilia_conversations').selectAll().execute();
     for (const row of rows) {
-      const name = this.contacts.nameOf({ scene: row.scene, uin: row.peer_uin });
-      if (name && name !== row.name) await this.save({ ...row, name });
+      await this.syncRow(row);
     }
   }
 
-  /** Updates one conversation's name after its contact changed. */
-  async renamePeer(peer: Peer) {
+  /** Updates one conversation's name and mute state after its contact changed. */
+  async syncContact(peer: Peer) {
     const existing = await this.find(peer);
     if (!existing) return;
-    const name = this.contacts.nameOf(peer);
-    if (name && name !== existing.name) await this.save({ ...existing, name });
+    await this.syncRow(existing);
+  }
+
+  private async syncRow(row: ConversationRow) {
+    const peer: Peer = { scene: row.scene, uin: row.peer_uin };
+    const name = this.contacts.nameOf(peer) || row.name;
+    const muted = this.mutedFlag(peer, row.muted);
+    if (name !== row.name || muted !== row.muted) {
+      await this.save({ ...row, name, muted });
+    }
   }
 
   /** Updates a conversation's pinned state from a server push. */
@@ -131,6 +144,7 @@ export class ConversationService {
       time: 0,
       unread: 0,
       pinned: 1,
+      muted: this.mutedFlag(peer),
       last_seq: 0,
       last_seq_time: 0,
     });
@@ -160,6 +174,7 @@ export class ConversationService {
         time: 0,
         unread: 0,
         pinned: 1,
+        muted: this.mutedFlag(peer),
         last_seq: 0,
         last_seq_time: 0,
       });
@@ -177,6 +192,7 @@ export class ConversationService {
           time: row.time,
           unread: row.unread,
           pinned: row.pinned,
+          muted: row.muted,
           last_seq: row.last_seq,
           last_seq_time: row.last_seq_time,
         }),

@@ -12,6 +12,7 @@ export interface ConversationTable {
   time: number;
   unread: number;
   pinned: number;
+  muted: number;
   /** The newest seq seen; unread counts only messages past it, so a message is never counted twice. */
   last_seq: number;
   /** Time of the message at `last_seq`, needed to mark friend messages as read. */
@@ -34,6 +35,7 @@ export function toConversation(row: ConversationRow): Conversation {
     time: row.time,
     unread: row.unread,
     pinned: row.pinned === 1,
+    muted: row.muted === 1,
   };
 }
 
@@ -54,6 +56,14 @@ export const conversationSchema: SchemaDefinition = {
           .addColumn('last_seq', 'integer', (column) => column.notNull())
           .addColumn('last_seq_time', 'integer', (column) => column.notNull())
           .addPrimaryKeyConstraint('cecilia_conversations_pk', ['scene', 'peer_uin'])
+          .execute();
+      },
+    },
+    '002_muted': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('muted', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
       },
     },

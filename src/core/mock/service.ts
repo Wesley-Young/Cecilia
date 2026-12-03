@@ -27,6 +27,7 @@ const friends: Friend[] = [
     gender: 'female',
     categoryId: 1,
     category: '同学',
+    doNotDisturb: false,
   },
   {
     uin: 10002,
@@ -38,6 +39,7 @@ const friends: Friend[] = [
     gender: 'unknown',
     categoryId: 0,
     category: '我的好友',
+    doNotDisturb: true,
   },
   {
     uin: 10003,
@@ -49,6 +51,7 @@ const friends: Friend[] = [
     gender: 'male',
     categoryId: 2,
     category: '同事',
+    doNotDisturb: false,
   },
 ];
 
@@ -106,6 +109,7 @@ const groups: Group[] = [
     createdAt: 1_616_000_000,
     description: '桌面 IM 客户端开发讨论，提 bug 请带上日志。',
     announcement: '本周五晚上八点发版，请大家提前合并分支，有问题在群里说。',
+    msgMask: 'notify',
   },
   {
     uin: 20002,
@@ -115,6 +119,7 @@ const groups: Group[] = [
     createdAt: 1_680_000_000,
     description: '',
     announcement: '',
+    msgMask: 'receive',
   },
 ];
 

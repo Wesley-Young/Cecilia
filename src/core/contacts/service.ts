@@ -8,6 +8,8 @@ import {
   friendName,
   type Group,
   type GroupMember,
+  type GroupMsgMask,
+  isGroupMuted,
   isRobotUin,
   type MemberRole,
   memberName,
@@ -113,6 +115,15 @@ export class ContactService {
     if (peer.scene === 'group') return this.groups.get(peer.uin)?.name;
     const friend = this.friends.get(peer.uin);
     return friend ? friendName(friend) : undefined;
+  }
+
+  /** Whether notifications are muted for a conversation, when the contact is known. */
+  isMuted(peer: Peer): boolean | undefined {
+    if (peer.scene === 'group') {
+      const group = this.groups.get(peer.uin);
+      return group ? isGroupMuted(group) : undefined;
+    }
+    return this.friends.get(peer.uin)?.doNotDisturb;
   }
 
   /**
@@ -223,11 +234,29 @@ export class ContactService {
     this.ctx.emit('contacts/member', { group, member: next });
   }
 
+  /** Updates a friend's do-not-disturb flag after a server push. */
+  applyFriendDoNotDisturb(uin: number, doNotDisturb: boolean) {
+    const current = this.friends.get(uin);
+    if (!current || current.doNotDisturb === doNotDisturb) return;
+    const next: Friend = { ...current, doNotDisturb };
+    this.friends.set(uin, next);
+    this.ctx.emit('contacts/friend', next);
+  }
+
   /** Updates a group's cached name after a group name change push. */
   applyGroupName(group: number, name: string) {
     const current = this.groups.get(group);
     if (!current || current.name === name) return;
     const next: Group = { ...current, name };
+    this.groups.set(group, next);
+    this.ctx.emit('contacts/group', next);
+  }
+
+  /** Updates a group's message mask after a server push. */
+  applyGroupMsgMask(group: number, msgMask: GroupMsgMask) {
+    const current = this.groups.get(group);
+    if (!current || current.msgMask === msgMask) return;
+    const next: Group = { ...current, msgMask };
     this.groups.set(group, next);
     this.ctx.emit('contacts/group', next);
   }
