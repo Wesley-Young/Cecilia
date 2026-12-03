@@ -3,6 +3,9 @@ import {
   type BotForwardedMessage,
   type BotFriend,
   type BotGroup,
+  type BotGroupFileEntry,
+  type BotGroupFileSystemList,
+  type BotGroupFolderEntry,
   type BotGroupMember,
   type BotIncomingMessage,
   BotIncomingSegment,
@@ -27,6 +30,7 @@ import type {
   UserProfile,
 } from '#core/model/contact.ts';
 import type { FaceDetail } from '#core/model/face.ts';
+import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
@@ -233,6 +237,40 @@ export function toGroupMember(member: BotGroupMember): GroupMember {
     role: roles[member.role.name],
     joinedAt: Number(member.joinedAt),
     lastSpokeAt: Number(member.lastSpokeAt),
+  };
+}
+
+function toGroupFile(file: BotGroupFileEntry): GroupFile {
+  return {
+    fileId: file.fileId,
+    name: file.fileName,
+    parentFolderId: file.parentFolderId,
+    size: Number(file.fileSize),
+    expireTime: Number(file.expireTime),
+    modifiedTime: Number(file.modifiedTime),
+    uploaderUin: Number(file.uploaderUin),
+    uploadedTime: Number(file.uploadedTime),
+    downloadCount: file.downloadedTimes,
+  };
+}
+
+function toGroupFolder(folder: BotGroupFolderEntry): GroupFolder {
+  return {
+    folderId: folder.folderId,
+    parentFolderId: folder.parentFolderId,
+    name: folder.folderName,
+    createdAt: Number(folder.createTime),
+    modifiedAt: Number(folder.modifiedTime),
+    creatorUin: Number(folder.creatorUin),
+    fileCount: folder.totalFileCount,
+  };
+}
+
+export function toGroupFileList(folderId: string, result: BotGroupFileSystemList): GroupFileList {
+  return {
+    folderId,
+    folders: list(result.folders).map(toGroupFolder),
+    files: list(result.files).map(toGroupFile),
   };
 }
 

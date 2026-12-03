@@ -6,6 +6,7 @@ import type { ChatClient, FileDownloadTarget } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
+import type { GroupFileList } from '#core/model/group-file.ts';
 import type { ChatMessage, ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import {
@@ -404,6 +405,11 @@ export class ChatStore {
   /** Loads the messages inside a forwarded bundle from the server. */
   forwarded(resId: string): Promise<ForwardedMessage[]> {
     return this.client.getForwardedMessages(resId);
+  }
+
+  /** Lists folders and files in one directory of a group's shared file system. */
+  groupFiles(group: number, folderId = '/'): Promise<GroupFileList> {
+    return this.client.getGroupFiles(group, folderId);
   }
 
   /**

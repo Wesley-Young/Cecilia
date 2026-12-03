@@ -1,0 +1,461 @@
+import { Button, Dropdown, Modal, SearchField, Spinner, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { TRPCClientError } from '@trpc/client';
+import { ChevronLeft, ChevronRight, Download, FolderOpen, RefreshCw, X } from 'lucide-react';
+import { type MouseEvent, type ReactNode, useMemo, useState } from 'react';
+import { VList } from 'virtua';
+
+import { memberName } from '#core/model/contact.ts';
+import type { GroupFile, GroupFolder } from '#core/model/group-file.ts';
+import type { Peer } from '#core/model/peer.ts';
+import { type FileDownloadState, fileDownloadKey } from '#core/model/segment.ts';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { FileIcon, FolderIcon } from '@/components/FileIcon';
+import { fileSize, listTime } from '@/lib/format';
+import { core, errorMessage, shell } from '@/lib/rpc';
+import { SearchIndex } from '@/lib/search';
+
+interface Crumb {
+  folderId: string;
+  name: string;
+}
+
+const rootCrumb: Crumb = { folderId: '/', name: '群文件' };
+
+/** Directory contents stay fresh for a short while so stepping back does not flash a spinner. */
+const listStaleTime = 30_000;
+
+type Row = { kind: 'folder'; key: string; folder: GroupFolder } | { kind: 'file'; key: string; file: GroupFile };
+
+interface ExpiryBadge {
+  label: string;
+  expired: boolean;
+}
+
+function expiryOf(expireTime: number): ExpiryBadge | undefined {
+  if (expireTime <= 0) return undefined;
+  const remaining = expireTime - Math.floor(Date.now() / 1000);
+  if (remaining <= 0) return { label: '已过期', expired: true };
+  const days = Math.ceil(remaining / 86_400);
+  return { label: days <= 1 ? '即将过期' : `${days} 天后过期`, expired: false };
+}
+
+function FolderRow({
+  folder,
+  creator,
+  onOpen,
+}: {
+  folder: GroupFolder;
+  creator: string;
+  onOpen: (folder: GroupFolder) => void;
+}) {
+  const time = folder.modifiedAt || folder.createdAt;
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(folder)}
+      className="group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-default focus-visible:bg-default focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+    >
+      <FolderIcon size="md" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate font-medium text-sm leading-snug" title={folder.name}>
+          {folder.name}
+        </span>
+        {creator && <span className="truncate text-muted text-xs leading-4">{creator}</span>}
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
+        <span className="text-muted text-xs leading-4">{folder.fileCount} 个文件</span>
+        {time > 0 && <span className="text-[11px] text-muted/80 leading-4">{listTime(time)}</span>}
+      </span>
+      <span
+        aria-hidden="true"
+        className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
+      >
+        <ChevronRight className="size-4" />
+      </span>
+    </button>
+  );
+}
+
+function FileRow({
+  file,
+  uploader,
+  state,
+  revealLabel,
+  onDownload,
+  onReveal,
+}: {
+  file: GroupFile;
+  uploader: string;
+  state: FileDownloadState | undefined;
+  revealLabel: string;
+  onDownload: (file: GroupFile) => void;
+  onReveal: (file: GroupFile, path: string) => void;
+}) {
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const downloading = state?.status === 'downloading';
+  const saved = state?.status === 'downloaded' ? state : undefined;
+  const percent =
+    downloading && state.total > 0 ? Math.min(100, Math.round((state.received / state.total) * 100)) : undefined;
+
+  const size = file.size > 0 ? fileSize(file.size) : '';
+  const time = file.uploadedTime > 0 ? listTime(file.uploadedTime) : '';
+  const expiry = saved ? undefined : expiryOf(file.expireTime);
+
+  let transferDetail: string | undefined;
+  if (downloading) {
+    if (percent !== undefined) {
+      transferDetail = `${fileSize(state.received)} / ${fileSize(state.total)}`;
+    } else if (state.received > 0) {
+      transferDetail = `已接收 ${fileSize(state.received)}`;
+    } else {
+      transferDetail = '准备下载…';
+    }
+  }
+
+  const onPress = () => {
+    if (downloading) return;
+    if (saved) onReveal(file, saved.path);
+    else onDownload(file);
+  };
+
+  const onContextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
+
+  const actionLabel = downloading
+    ? `正在下载：${file.name}${percent === undefined ? '' : `（${percent}%）`}`
+    : saved
+      ? `${revealLabel}：${file.name}`
+      : `下载文件：${file.name}`;
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={actionLabel}
+        aria-busy={downloading}
+        onClick={onPress}
+        onContextMenu={onContextMenu}
+        className={`group relative flex w-full cursor-pointer items-center gap-3 overflow-hidden px-4 py-2.5 text-left outline-none transition-colors hover:bg-default focus-visible:bg-default focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
+          menuAt ? 'bg-default' : ''
+        }`}
+      >
+        <FileIcon name={file.name} size="md" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate font-medium text-sm leading-snug" title={file.name}>
+            {file.name}
+          </span>
+          {downloading ? (
+            <span className="truncate text-muted text-xs leading-4 tabular-nums">{transferDetail}</span>
+          ) : (
+            (uploader || expiry) && (
+              <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4">
+                {uploader && <span className="truncate text-muted">{uploader}</span>}
+                {expiry && (
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-medium text-[10px] leading-none ${
+                      expiry.expired
+                        ? 'bg-danger-soft text-danger-soft-foreground'
+                        : 'bg-warning-soft text-warning-soft-foreground'
+                    }`}
+                  >
+                    {expiry.label}
+                  </span>
+                )}
+              </span>
+            )
+          )}
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
+          {downloading ? (
+            <span className="font-medium text-accent text-xs leading-4">
+              {percent === undefined ? '下载中' : `${percent}%`}
+            </span>
+          ) : (
+            <>
+              {size && <span className="text-muted text-xs leading-4">{size}</span>}
+              {time && <span className="text-[11px] text-muted/80 leading-4">{time}</span>}
+            </>
+          )}
+        </span>
+        <span
+          aria-hidden="true"
+          className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
+        >
+          {downloading ? (
+            <Spinner size="sm" />
+          ) : saved ? (
+            <FolderOpen className="size-4" />
+          ) : (
+            <Download className="size-4" />
+          )}
+        </span>
+        {downloading && (
+          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-separator/60">
+            <span
+              className={`block h-full bg-accent transition-[width] duration-150 ease-out ${
+                percent === undefined ? 'w-1/3 animate-pulse' : ''
+              }`}
+              style={percent === undefined ? undefined : { width: `${percent}%` }}
+            />
+          </span>
+        )}
+      </button>
+      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+        <Dropdown.Menu
+          aria-label="文件操作"
+          autoFocus="first"
+          className="gap-0.5"
+          disabledKeys={downloading ? ['download', 'redownload'] : undefined}
+          onAction={(key) => {
+            setMenuAt(undefined);
+            if (key === 'download' || key === 'redownload') onDownload(file);
+            if (key === 'reveal' && saved) onReveal(file, saved.path);
+          }}
+        >
+          {saved && <ContextMenuItem id="reveal" icon={<FolderOpen className="size-3.5" />} label={revealLabel} />}
+          <ContextMenuItem
+            id={saved ? 'redownload' : 'download'}
+            icon={<Download className="size-3.5" />}
+            label={saved ? '重新下载' : '下载'}
+          />
+        </Dropdown.Menu>
+      </ContextMenu>
+    </>
+  );
+}
+
+function GroupFilesContent({ group, onClose }: { group: number; onClose: () => void }) {
+  const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
+  const [path, setPath] = useState<Crumb[]>([rootCrumb]);
+  const [query, setQuery] = useState('');
+  const current = path.at(-1) ?? rootCrumb;
+  const canGoBack = path.length > 1;
+
+  const listing = useQuery(
+    core.media.groupFiles.queryOptions({ group, folderId: current.folderId }, { staleTime: listStaleTime }),
+  );
+  const members = useQuery(core.contacts.members.queryOptions({ group }));
+  const downloads = useQuery(core.media.downloads.queryOptions());
+  const info = useQuery(shell.system.info.queryOptions());
+
+  const download = useMutation(
+    core.media.downloadFile.mutationOptions({
+      onSuccess: (result) => toast(`已下载 ${result.fileName}`),
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const forget = useMutation(core.media.forgetDownload.mutationOptions());
+  const reveal = useMutation(shell.files.reveal.mutationOptions());
+
+  const revealLabel = info.data?.platform === 'darwin' ? '在访达中显示' : '打开所在文件夹';
+
+  const memberNames = useMemo(
+    () => new Map((members.data ?? []).map((member) => [member.uin, memberName(member)])),
+    [members.data],
+  );
+  const nameOf = (uin: number) => (uin > 0 ? (memberNames.get(uin) ?? String(uin)) : '');
+
+  const rows = useMemo<Row[]>(() => {
+    if (!listing.data) return [];
+    const folders = [...listing.data.folders].sort(
+      (a, b) => b.modifiedAt - a.modifiedAt || a.name.localeCompare(b.name, 'zh-CN'),
+    );
+    const files = [...listing.data.files].sort(
+      (a, b) => b.uploadedTime - a.uploadedTime || a.name.localeCompare(b.name, 'zh-CN'),
+    );
+    return [
+      ...folders.map((folder): Row => ({ kind: 'folder', key: `folder:${folder.folderId}`, folder })),
+      ...files.map((file): Row => ({ kind: 'file', key: `file:${file.fileId}`, file })),
+    ];
+  }, [listing.data]);
+
+  const searching = query.trim() !== '';
+  const searchIndex = useMemo(() => {
+    if (!searching) return undefined;
+    return new SearchIndex(rows, (row) => {
+      if (row.kind === 'folder') {
+        const creator = row.folder.creatorUin > 0 ? (memberNames.get(row.folder.creatorUin) ?? '') : '';
+        return { names: [row.folder.name, creator] };
+      }
+      const uploader = row.file.uploaderUin > 0 ? (memberNames.get(row.file.uploaderUin) ?? '') : '';
+      return { names: [row.file.name, uploader] };
+    });
+  }, [searching, rows, memberNames]);
+
+  const visible = useMemo(() => (searchIndex ? searchIndex.search(query) : rows), [searchIndex, query, rows]);
+
+  const openFolder = (folder: GroupFolder) => {
+    setPath((previous) => [...previous, { folderId: folder.folderId, name: folder.name }]);
+    setQuery('');
+  };
+
+  const goBack = () => {
+    setPath((previous) => (previous.length > 1 ? previous.slice(0, -1) : previous));
+    setQuery('');
+  };
+
+  const jumpTo = (index: number) => {
+    setPath((previous) => previous.slice(0, index + 1));
+    setQuery('');
+  };
+
+  const startDownload = (file: GroupFile) => {
+    download.mutate({
+      peer,
+      fileId: file.fileId,
+      hash: null,
+      outgoing: false,
+      name: file.name,
+      size: file.size,
+    });
+  };
+
+  const revealSaved = (file: GroupFile, savedPath: string) => {
+    reveal.mutate(
+      { path: savedPath },
+      {
+        onError: (error) => {
+          if (error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
+            forget.mutate({ peer, fileId: file.fileId });
+          }
+          toast.danger(errorMessage(error));
+        },
+      },
+    );
+  };
+
+  let body: ReactNode;
+  if (listing.isPending) {
+    body = (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  } else if (listing.isError) {
+    body = (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <p className="text-danger text-sm">{errorMessage(listing.error)}</p>
+        <Button variant="secondary" size="sm" onPress={() => void listing.refetch()} isPending={listing.isFetching}>
+          重试
+        </Button>
+      </div>
+    );
+  } else if (rows.length === 0) {
+    body = (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-muted">
+        <FolderOpen className="size-8 opacity-40" />
+        <p className="text-sm">{current.folderId === '/' ? '暂无群文件' : '此文件夹为空'}</p>
+      </div>
+    );
+  } else if (visible.length === 0) {
+    body = <p className="flex min-h-0 flex-1 items-center justify-center text-muted text-sm">没有找到匹配的文件</p>;
+  } else {
+    body = (
+      <VList key={current.folderId} data={visible} className="min-h-0 flex-1 py-1">
+        {(row) =>
+          row.kind === 'folder' ? (
+            <FolderRow key={row.key} folder={row.folder} creator={nameOf(row.folder.creatorUin)} onOpen={openFolder} />
+          ) : (
+            <FileRow
+              key={row.key}
+              file={row.file}
+              uploader={nameOf(row.file.uploaderUin)}
+              state={downloads.data?.[fileDownloadKey(peer, row.file.fileId)]}
+              revealLabel={revealLabel}
+              onDownload={startDownload}
+              onReveal={revealSaved}
+            />
+          )
+        }
+      </VList>
+    );
+  }
+
+  return (
+    <>
+      <header className="grid h-12 shrink-0 grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 border-separator border-b bg-surface px-3.5">
+        <div className="flex items-center">
+          {canGoBack && (
+            <Button variant="ghost" size="sm" isIconOnly aria-label="返回上一级" onPress={goBack}>
+              <ChevronLeft className="size-4" />
+            </Button>
+          )}
+        </div>
+        <Modal.Heading className="truncate text-center font-medium text-foreground text-sm">
+          {current.name}
+        </Modal.Heading>
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            aria-label="刷新"
+            isDisabled={listing.isFetching}
+            onPress={() => void listing.refetch()}
+          >
+            <RefreshCw className={`size-4 ${listing.isFetching && !listing.isPending ? 'animate-spin' : ''}`} />
+          </Button>
+          <Button variant="ghost" size="sm" isIconOnly aria-label="关闭" onPress={onClose}>
+            <X className="size-4" />
+          </Button>
+        </div>
+      </header>
+      <div className="shrink-0 border-separator border-b bg-surface/50 px-3.5 py-2">
+        {canGoBack && (
+          <nav aria-label="文件夹路径" className="mb-2 flex items-center gap-1 overflow-x-auto text-muted text-xs">
+            {path.map((crumb, index) => {
+              const isCurrent = index === path.length - 1;
+              return (
+                <span key={crumb.folderId} className="flex min-w-0 shrink-0 items-center gap-1">
+                  {index > 0 && <ChevronRight aria-hidden="true" className="size-3 shrink-0" />}
+                  {isCurrent ? (
+                    <span className="max-w-44 truncate font-medium text-foreground">{crumb.name}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => jumpTo(index)}
+                      className="max-w-36 cursor-pointer truncate rounded px-1 py-0.5 outline-none transition-colors hover:bg-default hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+                    >
+                      {crumb.name}
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </nav>
+        )}
+        <SearchField aria-label="搜索文件" value={query} onChange={setQuery}>
+          <SearchField.Group>
+            <SearchField.SearchIcon />
+            <SearchField.Input placeholder="搜索当前目录" autoFocus />
+            <SearchField.ClearButton />
+          </SearchField.Group>
+        </SearchField>
+      </div>
+      {body}
+    </>
+  );
+}
+
+interface Props {
+  group: number;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+/** Modal browser for a group's shared folders and files, supporting directory navigation and file downloads. */
+export default function GroupFilesDialog({ group, isOpen, onClose }: Props) {
+  return (
+    <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
+      <Modal.Container size="lg" scroll="inside">
+        <Modal.Dialog className="h-[min(80vh,600px)] overflow-hidden rounded-2xl bg-background p-0">
+          {isOpen && <GroupFilesContent group={group} onClose={onClose} />}
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  );
+}

@@ -13,6 +13,9 @@ export function mediaRoutes(store: ChatStore, voice: VoiceService) {
       .input(z.object({ fileId: z.string().min(1) }))
       .query(({ input }) => voice.load(input.fileId)),
     downloads: publicProcedure.query(() => store.downloadedFiles()),
+    groupFiles: publicProcedure
+      .input(z.object({ group: z.number().int().positive(), folderId: z.string().min(1).default('/') }))
+      .query(({ input }) => store.groupFiles(input.group, input.folderId)),
     downloadFile: publicProcedure
       .input(
         z.object({

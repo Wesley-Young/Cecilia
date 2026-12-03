@@ -1,28 +1,13 @@
 import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
-import {
-  Download,
-  File,
-  FileArchive,
-  FileBox,
-  FileBraces,
-  FileCode,
-  FileImage,
-  FileMusic,
-  FilePlay,
-  FileSpreadsheet,
-  FileText,
-  FolderOpen,
-  type LucideIcon,
-  Presentation,
-  Undo2,
-} from 'lucide-react';
+import { Download, FolderOpen, Undo2 } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 
 import type { Peer } from '#core/model/peer.ts';
 import { fileDownloadKey, type Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { FileIcon } from '@/components/FileIcon';
 import { fileSize } from '@/lib/format';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
@@ -32,178 +17,6 @@ export type FileSegment = Extract<Segment, { type: 'file' }>;
 export interface FileContext {
   peer: Peer;
   outgoing: boolean;
-}
-
-type FileCategory =
-  | 'pdf'
-  | 'doc'
-  | 'sheet'
-  | 'slide'
-  | 'archive'
-  | 'image'
-  | 'video'
-  | 'audio'
-  | 'json'
-  | 'code'
-  | 'package'
-  | 'text'
-  | 'other';
-
-const extensionCategory: Record<string, FileCategory> = {
-  pdf: 'pdf',
-  doc: 'doc',
-  docx: 'doc',
-  odt: 'doc',
-  pages: 'doc',
-  rtf: 'doc',
-  xls: 'sheet',
-  xlsx: 'sheet',
-  csv: 'sheet',
-  tsv: 'sheet',
-  numbers: 'sheet',
-  ods: 'sheet',
-  ppt: 'slide',
-  pptx: 'slide',
-  key: 'slide',
-  odp: 'slide',
-  zip: 'archive',
-  rar: 'archive',
-  '7z': 'archive',
-  tar: 'archive',
-  gz: 'archive',
-  tgz: 'archive',
-  bz2: 'archive',
-  xz: 'archive',
-  zst: 'archive',
-  cab: 'archive',
-  png: 'image',
-  jpg: 'image',
-  jpeg: 'image',
-  gif: 'image',
-  webp: 'image',
-  svg: 'image',
-  bmp: 'image',
-  ico: 'image',
-  heic: 'image',
-  heif: 'image',
-  avif: 'image',
-  tif: 'image',
-  tiff: 'image',
-  psd: 'image',
-  mp4: 'video',
-  mov: 'video',
-  mkv: 'video',
-  avi: 'video',
-  webm: 'video',
-  flv: 'video',
-  wmv: 'video',
-  m4v: 'video',
-  '3gp': 'video',
-  mp3: 'audio',
-  flac: 'audio',
-  wav: 'audio',
-  aac: 'audio',
-  m4a: 'audio',
-  ogg: 'audio',
-  opus: 'audio',
-  wma: 'audio',
-  mid: 'audio',
-  midi: 'audio',
-  json: 'json',
-  jsonc: 'json',
-  json5: 'json',
-  ts: 'code',
-  tsx: 'code',
-  js: 'code',
-  jsx: 'code',
-  mjs: 'code',
-  cjs: 'code',
-  py: 'code',
-  rs: 'code',
-  go: 'code',
-  java: 'code',
-  kt: 'code',
-  kts: 'code',
-  c: 'code',
-  cpp: 'code',
-  cc: 'code',
-  h: 'code',
-  hpp: 'code',
-  cs: 'code',
-  swift: 'code',
-  rb: 'code',
-  php: 'code',
-  sh: 'code',
-  bash: 'code',
-  zsh: 'code',
-  ps1: 'code',
-  bat: 'code',
-  html: 'code',
-  htm: 'code',
-  css: 'code',
-  scss: 'code',
-  less: 'code',
-  sql: 'code',
-  xml: 'code',
-  yml: 'code',
-  yaml: 'code',
-  toml: 'code',
-  ini: 'code',
-  vue: 'code',
-  svelte: 'code',
-  dmg: 'package',
-  pkg: 'package',
-  exe: 'package',
-  msi: 'package',
-  apk: 'package',
-  ipa: 'package',
-  deb: 'package',
-  rpm: 'package',
-  appimage: 'package',
-  iso: 'package',
-  txt: 'text',
-  md: 'text',
-  markdown: 'text',
-  log: 'text',
-  epub: 'text',
-};
-
-const categoryIcons = {
-  pdf: FileText,
-  doc: FileText,
-  sheet: FileSpreadsheet,
-  slide: Presentation,
-  archive: FileArchive,
-  image: FileImage,
-  video: FilePlay,
-  audio: FileMusic,
-  json: FileBraces,
-  code: FileCode,
-  package: FileBox,
-  text: FileText,
-  other: File,
-} satisfies Record<FileCategory, LucideIcon>;
-
-const categoryTones = {
-  pdf: 'bg-file-pdf text-file-pdf-foreground',
-  doc: 'bg-file-doc text-file-doc-foreground',
-  sheet: 'bg-file-sheet text-file-sheet-foreground',
-  slide: 'bg-file-slide text-file-slide-foreground',
-  archive: 'bg-file-archive text-file-archive-foreground',
-  image: 'bg-file-image text-file-image-foreground',
-  video: 'bg-file-video text-file-video-foreground',
-  audio: 'bg-file-audio text-file-audio-foreground',
-  json: 'bg-file-code text-file-code-foreground',
-  code: 'bg-file-code text-file-code-foreground',
-  package: 'bg-file-package text-file-package-foreground',
-  text: 'bg-file-other text-file-other-foreground',
-  other: 'bg-file-other text-file-other-foreground',
-} satisfies Record<FileCategory, string>;
-
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.');
-  if (dot <= 0 || dot === name.length - 1) return '';
-  return name.slice(dot + 1).toLowerCase();
 }
 
 /**
@@ -254,25 +67,20 @@ export function FileCard({
     }),
   );
 
-  const ext = extensionOf(segment.name);
-  const category: FileCategory = extensionCategory[ext] ?? 'other';
-  const Icon = categoryIcons[category];
   const sizeLabel = segment.size > 0 ? fileSize(segment.size) : '';
   const revealLabel = info.data?.platform === 'darwin' ? '在访达中显示' : '打开所在文件夹';
   const percent =
     downloading && state.total > 0 ? Math.min(100, Math.round((state.received / state.total) * 100)) : undefined;
 
-  let meta: string;
+  let transferDetail: string | undefined;
   if (downloading) {
     if (percent !== undefined) {
-      meta = `${percent}% · ${fileSize(state.received)} / ${fileSize(state.total)}`;
+      transferDetail = `${fileSize(state.received)} / ${fileSize(state.total)}`;
     } else if (state.received > 0) {
-      meta = `下载中 · ${fileSize(state.received)}`;
+      transferDetail = `已接收 ${fileSize(state.received)}`;
     } else {
-      meta = '准备下载…';
+      transferDetail = '准备下载…';
     }
-  } else {
-    meta = [sizeLabel, saved ? '已下载' : ''].filter(Boolean).join(' · ');
   }
 
   const startDownload = () => {
@@ -310,15 +118,17 @@ export function FileCard({
   const content = (
     <>
       <span className="flex items-center gap-3 px-3 py-2.5">
-        <span
-          aria-hidden="true"
-          className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${categoryTones[category]}`}
-        >
-          <Icon className="size-6" strokeWidth={1.75} />
-        </span>
+        <FileIcon name={segment.name} size="lg" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="line-clamp-2 wrap-anywhere font-medium text-[14px] leading-snug">{segment.name}</span>
-          {meta && <span className="truncate text-muted text-xs tabular-nums">{meta}</span>}
+          {downloading ? (
+            <span className="flex min-w-0 items-center gap-2 text-xs leading-4 tabular-nums">
+              {percent !== undefined && <span className="shrink-0 font-medium text-accent">{percent}%</span>}
+              <span className="truncate text-muted">{transferDetail}</span>
+            </span>
+          ) : (
+            sizeLabel && <span className="truncate text-muted text-xs leading-4 tabular-nums">{sizeLabel}</span>
+          )}
         </span>
         {context && (
           <span

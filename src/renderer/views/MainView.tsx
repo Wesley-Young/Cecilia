@@ -14,6 +14,7 @@ import Composer, { type ComposerHandle } from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
 import ContactList from '@/components/ContactList';
 import ConversationList, { type PromotedPeer } from '@/components/ConversationList';
+import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
 import MessageList from '@/components/MessageList';
@@ -137,6 +138,8 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const closeFiles = useCallback(() => setFilesOpen(false), []);
   const [replyTo, setReplyTo] = useState<ChatMessage>();
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
   const { peer, unread } = conversation;
@@ -164,7 +167,11 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
           }`}
         >
           <h2 className="-ml-2 flex min-w-0">
-            <ChatTitle conversation={conversation} onShowMembers={docked ? undefined : () => setMembersOpen(true)} />
+            <ChatTitle
+              conversation={conversation}
+              onShowMembers={docked ? undefined : () => setMembersOpen(true)}
+              onShowFiles={group ? () => setFilesOpen(true) : undefined}
+            />
           </h2>
           {group && <MemberCount group={peer.uin} docked={docked} isSelected={membersOpen} onChange={setMembersOpen} />}
         </header>
@@ -183,6 +190,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
           </div>
           {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
         </div>
+        {group && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
       </section>
     </ChatActionsContext>
   );

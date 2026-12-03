@@ -12,6 +12,7 @@ import {
   type UserProfile,
 } from '#core/model/contact.ts';
 import type { FaceDetail } from '#core/model/face.ts';
+import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
@@ -693,6 +694,105 @@ export class MockClient extends ChatClient {
     if (target.fileId.includes('fail')) throw new AppError('bad_gateway', '模拟的文件下载失败');
     const body = `Cecilia mock file\nfileId: ${target.fileId}\npeer: ${peerKey(target.peer)}\n`;
     return `data:application/octet-stream;base64,${Buffer.from(body, 'utf-8').toString('base64')}`;
+  }
+
+  async getGroupFiles(group: number, folderId = '/'): Promise<GroupFileList> {
+    this.ensureOnline();
+    await delay(250);
+    if (group !== 20001) return { folderId, folders: [], files: [] };
+    const now = Math.floor(Date.now() / 1000);
+    const day = 86_400;
+    const makeFile = (
+      id: string,
+      name: string,
+      size: number,
+      uploaderUin: number,
+      ageSeconds: number,
+      expireDays = 0,
+      downloadCount = 0,
+    ): GroupFile => ({
+      fileId: id,
+      name,
+      parentFolderId: folderId,
+      size,
+      expireTime: expireDays > 0 ? now + expireDays * day : 0,
+      modifiedTime: now - ageSeconds,
+      uploaderUin,
+      uploadedTime: now - ageSeconds,
+      downloadCount,
+    });
+
+    if (folderId === '/') {
+      const folders: GroupFolder[] = [
+        {
+          folderId: '/design-specs',
+          parentFolderId: '/',
+          name: '设计稿与规范',
+          createdAt: now - 30 * day,
+          modifiedAt: now - 2 * day,
+          creatorUin: 10001,
+          fileCount: 4,
+        },
+        {
+          folderId: '/releases',
+          parentFolderId: '/',
+          name: '版本归档',
+          createdAt: now - 60 * day,
+          modifiedAt: now - 5 * day,
+          creatorUin: 10004,
+          fileCount: 3,
+        },
+        {
+          folderId: '/temp-empty',
+          parentFolderId: '/',
+          name: '临时共享',
+          createdAt: now - 10 * day,
+          modifiedAt: now - 10 * day,
+          creatorUin: 10003,
+          fileCount: 0,
+        },
+      ];
+      const files: GroupFile[] = [
+        makeFile('/gf-arch-pdf', 'Cecilia 架构设计与协议说明_v2.4.pdf', 4_620_288, 10001, 1800, 0, 18),
+        makeFile(
+          '/gf-roadmap-docx',
+          '2026年第四季度产品研发规划与版本排期详细清单（最终修订版）.docx',
+          1_342_510,
+          10004,
+          7200,
+          7,
+          6,
+        ),
+        makeFile('/gf-bench-xlsx', '性能基准测试数据.xlsx', 518_400, 10002, day + 3600, 0, 11),
+        makeFile('/gf-logs-zip', 'cecilia-logs-20261201.zip', 44_302_336, 10003, 2 * day, 3, 4),
+        makeFile('/gf-demo-mp4', '交互动效录屏_高帧率.mp4', 134_217_728, 10001, 4 * day, 0, 9),
+        makeFile('/gf-sound-flac', '提示音采样_母带.flac', 31_457_280, 10004, 6 * day, 0, 3),
+        makeFile('/gf-code-tsx', 'SegmentView.tsx', 14_820, self.uin, 9 * day, 0, 2),
+        makeFile('/gf-notes-txt', '更新日志.txt', 4_920, 10002, 14 * day, 0, 25),
+      ];
+      return { folderId, folders, files };
+    }
+
+    if (folderId === '/design-specs') {
+      const files: GroupFile[] = [
+        makeFile('/gf-review-pptx', '桌面端设计评审汇报.pptx', 9_845_120, 10001, 2 * day, 0, 14),
+        makeFile('/gf-splash-psd', '启动页设计稿.psd', 19_482_100, 10004, 5 * day, 0, 7),
+        makeFile('/gf-tokens-json', 'theme-tokens.json', 8_640, 10001, 8 * day, 0, 12),
+        makeFile('/gf-icon-png', 'app-icon-1024.png', 412_800, 10003, 12 * day, 0, 19),
+      ];
+      return { folderId, folders: [], files };
+    }
+
+    if (folderId === '/releases') {
+      const files: GroupFile[] = [
+        makeFile('/gf-dmg-040', 'Cecilia-0.4.0-arm64.dmg', 162_529_280, 10001, 5 * day, 0, 31),
+        makeFile('/gf-dmg-030', 'Cecilia-0.3.0-arm64.dmg', 158_120_960, 10001, 35 * day, 0, 48),
+        makeFile('/gf-checksum-txt', 'SHA256SUMS.txt', 1_240, 10004, 5 * day, 0, 10),
+      ];
+      return { folderId, folders: [], files };
+    }
+
+    return { folderId, folders: [], files: [] };
   }
 
   async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {

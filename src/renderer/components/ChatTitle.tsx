@@ -1,6 +1,6 @@
 import { Button, Popover } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Megaphone } from 'lucide-react';
+import { ChevronDown, ChevronRight, FolderOpen, Megaphone } from 'lucide-react';
 import { useState } from 'react';
 
 import type { Conversation } from '#core/model/contact.ts';
@@ -8,8 +8,13 @@ import { About, CardHeader, Field, Fields, FriendCard } from '@/components/Profi
 import { fullDate } from '@/lib/format';
 import { core } from '@/lib/rpc';
 
-function GroupCard(props: { uin: number; name: string; onShowMembers: (() => void) | undefined }) {
-  const { uin, name, onShowMembers } = props;
+function GroupCard(props: {
+  uin: number;
+  name: string;
+  onShowMembers: (() => void) | undefined;
+  onShowFiles: (() => void) | undefined;
+}) {
+  const { uin, name, onShowMembers, onShowFiles } = props;
   const group = useQuery(core.contacts.group.queryOptions({ uin })).data ?? undefined;
   return (
     <>
@@ -44,6 +49,14 @@ function GroupCard(props: { uin: number; name: string; onShowMembers: (() => voi
         )}
         {group && group.createdAt > 0 && <Field label="创建于">{fullDate(group.createdAt)}</Field>}
       </Fields>
+      {onShowFiles && (
+        <div className="flex gap-1 border-separator border-t p-1.5">
+          <Button variant="ghost" size="sm" className="flex-1" onPress={onShowFiles}>
+            <FolderOpen className="size-4" />
+            群文件
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -52,13 +65,15 @@ interface Props {
   conversation: Conversation;
   /** Shows the member column; absent while the column is always on screen. */
   onShowMembers: (() => void) | undefined;
+  /** Opens the group's shared files dialog; absent for friend conversations. */
+  onShowFiles: (() => void) | undefined;
 }
 
 /**
  * The conversation's name; opens a card about the friend or group. Its padding hangs into the header's gutter, so
  * the parent offsets it (a negative margin here would shrink the width it asks for and cut the name short).
  */
-export default function ChatTitle({ conversation, onShowMembers }: Props) {
+export default function ChatTitle({ conversation, onShowMembers, onShowFiles }: Props) {
   const { peer, name } = conversation;
   const [open, setOpen] = useState(false);
   return (
@@ -78,6 +93,13 @@ export default function ChatTitle({ conversation, onShowMembers }: Props) {
                 (() => {
                   setOpen(false);
                   onShowMembers();
+                })
+              }
+              onShowFiles={
+                onShowFiles &&
+                (() => {
+                  setOpen(false);
+                  onShowFiles();
                 })
               }
             />

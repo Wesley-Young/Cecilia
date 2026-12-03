@@ -16,6 +16,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Friend, Group, GroupMember, UserProfile } from '#core/model/contact.ts';
 import type { FaceDetail } from '#core/model/face.ts';
+import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -30,6 +31,7 @@ import {
   toForwardedMessage,
   toFriend,
   toGroup,
+  toGroupFileList,
   toGroupMember,
   toGroupMsgMask,
   toPeer,
@@ -443,6 +445,18 @@ export class AcidifyClient extends ChatClient {
       // Fall through to the user-facing error below.
     }
     throw new AppError('bad_gateway', '无法获取文件下载地址，文件可能已过期');
+  }
+
+  async getGroupFiles(group: number, folderId = '/'): Promise<GroupFileList> {
+    const bot = this.online();
+    try {
+      const result = await bot.getGroupFileList(BigInt(group), folderId);
+      return toGroupFileList(folderId, result);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch files of group ${group} in ${folderId}`, error);
+      throw new AppError('bad_gateway', '无法获取群文件列表');
+    }
   }
 
   async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {

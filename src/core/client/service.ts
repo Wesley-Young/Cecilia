@@ -2,6 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 
 import type { Friend, Group, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
 import type { FaceDetail } from '#core/model/face.ts';
+import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -78,6 +79,9 @@ export abstract class ChatClient {
 
   /** A temporary download URL for a file segment; it expires after a while. */
   abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
+
+  /** Folders and files directly inside `folderId` (defaults to the root directory `'/'`). */
+  abstract getGroupFiles(group: number, folderId?: string): Promise<GroupFileList>;
 
   /** The messages inside a forwarded bundle identified by its `resId`. */
   abstract getForwardedMessages(resId: string): Promise<ForwardedMessage[]>;
