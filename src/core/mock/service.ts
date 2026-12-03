@@ -6,6 +6,7 @@ import { AppError } from '#core/errors.ts';
 import {
   type Friend,
   type Group,
+  type GroupAnnouncement,
   type GroupMember,
   memberName,
   type SelfInfo,
@@ -628,6 +629,58 @@ export class MockClient extends ChatClient {
   async getGroupMembers(): Promise<GroupMember[]> {
     await delay(300);
     return members;
+  }
+
+  async getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]> {
+    this.ensureOnline();
+    await delay(250);
+    if (group !== 20001) return [];
+    const now = Math.floor(Date.now() / 1000);
+    const day = 86_400;
+    return [
+      {
+        id: 'mock-announce-1',
+        senderUin: 10001,
+        time: now - 3 * 3600,
+        content:
+          '本周五晚上八点发版，请大家提前合并分支，有问题在群里说。\n\n发版前请完成以下检查：\n1. 跑一遍 pnpm typecheck && pnpm lint && pnpm build\n2. 确认深色模式与最小窗口下无布局错位\n3. 更新日志已补充完毕',
+        imageUrl: placeholderImage({ width: 1200, height: 675, sticker: false, hue: 215 }),
+        isPinned: true,
+        confirmRequired: true,
+        showToNewMember: true,
+      },
+      {
+        id: 'mock-announce-2',
+        senderUin: 10004,
+        time: now - 2 * day,
+        content:
+          '开发文档和接口约定已整理到仓库根目录的 AGENTS.md，新加入的同学可以先浏览一遍。遇到协议层问题请先对照 @acidify/core 对应版本源码确认行为。',
+        imageUrl: null,
+        isPinned: false,
+        confirmRequired: false,
+        showToNewMember: true,
+      },
+      {
+        id: 'mock-announce-3',
+        senderUin: 10005,
+        time: now - 12 * day,
+        content: '设计评审的配色方案和组件间距已经定稿，附图为最新视觉参考。',
+        imageUrl: placeholderImage({ width: 800, height: 1100, sticker: false, hue: 310 }),
+        isPinned: false,
+        confirmRequired: false,
+        showToNewMember: false,
+      },
+      {
+        id: 'mock-announce-4',
+        senderUin: 99999,
+        time: 1_709_092_800,
+        content: '欢迎来到 Cecilia 开发组！提问请尽量附上系统版本、复现步骤与相关日志。',
+        imageUrl: null,
+        isPinned: false,
+        confirmRequired: false,
+        showToNewMember: true,
+      },
+    ];
   }
 
   async getUserProfile(uin: number): Promise<UserProfile> {

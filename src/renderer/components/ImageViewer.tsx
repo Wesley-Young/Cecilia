@@ -20,6 +20,9 @@ import { core, errorMessage, shell } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
 
+/** Any picture the viewer can display: a message segment or a direct image URL (e.g. an announcement attachment). */
+export type ViewerImage = PictureSegment | { type: 'url'; url: string; summary: string };
+
 export const isPicture = (segment: Segment): segment is PictureSegment =>
   segment.type === 'image' || segment.type === 'market-face';
 
@@ -29,7 +32,7 @@ export const imageUrlLifetime = 30 * 60 * 1000;
 export interface GalleryItem {
   /** Stable identifier within the current chat or forwarded-message context. */
   id: string;
-  segment: PictureSegment;
+  segment: ViewerImage;
 }
 
 /** Builds the stable gallery id for a picture at `segmentIndex` inside a message identified by `messageKey`. */

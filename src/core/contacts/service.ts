@@ -7,6 +7,7 @@ import {
   type Friend,
   friendName,
   type Group,
+  type GroupAnnouncement,
   type GroupMember,
   type GroupMsgMask,
   isGroupMuted,
@@ -303,6 +304,34 @@ export class ContactService {
     const members = this.members.get(group);
     if (!members) throw new AppError('bad_gateway', '无法获取群成员');
     return [...members.values()];
+  }
+
+  /** A group's published announcements, deduplicated with pinned announcements first and newest first. */
+  async announcementsOf(group: number): Promise<GroupAnnouncement[]> {
+    const raw = await this.client.getGroupAnnouncements(group);
+    // QQ returns pinned items (`inst`) separately from regular feeds (`feeds`), and the two lists can overlap.
+    const byId = new Map<string, GroupAnnouncement>();
+    const unnamed: GroupAnnouncement[] = [];
+    for (const item of raw) {
+      if (!item.id) {
+        unnamed.push(item);
+        continue;
+      }
+      const existing = byId.get(item.id);
+      if (existing) {
+        byId.set(item.id, {
+          ...existing,
+          content: existing.content || item.content,
+          imageUrl: existing.imageUrl ?? item.imageUrl,
+          isPinned: existing.isPinned || item.isPinned,
+          confirmRequired: existing.confirmRequired || item.confirmRequired,
+          showToNewMember: existing.showToNewMember || item.showToNewMember,
+        });
+      } else {
+        byId.set(item.id, item);
+      }
+    }
+    return [...byId.values(), ...unnamed].sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || b.time - a.time);
   }
 
   /** Fetched from the server each time; the friend list does not carry it. */

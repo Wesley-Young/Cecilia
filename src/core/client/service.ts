@@ -1,6 +1,6 @@
 import { serviceToken } from '@fraqjs/kernel';
 
-import type { Friend, Group, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
+import type { Friend, Group, GroupAnnouncement, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
 import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -56,6 +56,7 @@ export abstract class ChatClient {
   abstract getFriends(forceUpdate?: boolean): Promise<Friend[]>;
   abstract getGroups(forceUpdate?: boolean): Promise<Group[]>;
   abstract getGroupMembers(group: number, forceUpdate?: boolean): Promise<GroupMember[]>;
+  abstract getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]>;
   abstract getUserProfile(uin: number): Promise<UserProfile>;
   /** An empty `card` clears it, so the member shows under their nickname. */
   abstract setMemberCard(group: number, uin: number, card: string): Promise<void>;

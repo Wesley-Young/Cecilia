@@ -52,6 +52,19 @@ export interface GroupMember {
   lastSpokeAt: number;
 }
 
+/** One published announcement in a group. */
+export interface GroupAnnouncement {
+  id: string;
+  senderUin: number;
+  /** Unix time in seconds; 0 when unknown. */
+  time: number;
+  content: string;
+  imageUrl: string | null;
+  isPinned: boolean;
+  confirmRequired: boolean;
+  showToNewMember: boolean;
+}
+
 /** What a user's profile adds to the friend list; fetched each time it is shown. */
 /** What anyone's public profile says, friend or not. Empty strings and 0 stand for what is not filled in. */
 export interface UserProfile {

@@ -1,10 +1,11 @@
 import { Button, Skeleton, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Megaphone, MessageCircle, Users } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ChevronRight, Megaphone, MessageCircle, Users } from 'lucide-react';
+import { type ReactNode, useCallback, useState } from 'react';
 
 import { type Friend, friendName, type Group } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
+import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
 import { fullDate } from '@/lib/format';
@@ -96,6 +97,8 @@ function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (pee
 }
 
 function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: Peer) => void }) {
+  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <div className="app-drag h-10 shrink-0" />
@@ -120,13 +123,23 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
           </div>
 
           {group.announcement && (
-            <div className="rounded-2xl bg-default px-4 py-3 text-sm">
-              <p className="mb-1 flex items-center gap-1 text-muted text-xs">
-                <Megaphone className="size-3.5" />
-                公告
-              </p>
-              <p className="selectable whitespace-pre-wrap break-words leading-relaxed">{group.announcement}</p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setAnnouncementsOpen(true)}
+              className="group block w-full cursor-pointer rounded-2xl bg-default px-4 py-3 text-left text-sm outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <span className="mb-1 flex items-center justify-between gap-1 text-muted text-xs">
+                <span className="flex items-center gap-1">
+                  <Megaphone className="size-3.5" />
+                  公告
+                </span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+                />
+              </span>
+              <span className="block whitespace-pre-wrap break-words leading-relaxed">{group.announcement}</span>
+            </button>
           )}
 
           {group.description && (
@@ -144,6 +157,7 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
           </dl>
         </div>
       </div>
+      <GroupAnnouncementsDialog group={group.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
     </section>
   );
 }

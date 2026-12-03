@@ -3,6 +3,7 @@ import {
   type BotForwardedMessage,
   type BotFriend,
   type BotGroup,
+  type BotGroupAnnouncement,
   type BotGroupFileEntry,
   type BotGroupFileSystemList,
   type BotGroupFolderEntry,
@@ -24,6 +25,7 @@ import type {
   Friend,
   Gender,
   Group,
+  GroupAnnouncement,
   GroupMember,
   MemberRole,
   GroupMsgMask as MsgMask,
@@ -245,6 +247,19 @@ export function toGroupMember(member: BotGroupMember): GroupMember {
     role: roles[member.role.name],
     joinedAt: Number(member.joinedAt),
     lastSpokeAt: Number(member.lastSpokeAt),
+  };
+}
+
+export function toGroupAnnouncement(announcement: BotGroupAnnouncement): GroupAnnouncement {
+  return {
+    id: announcement.announcementId,
+    senderUin: Number(announcement.senderId),
+    time: Number(announcement.time),
+    content: announcement.content,
+    imageUrl: announcement.imageUrl ?? null,
+    isPinned: announcement.isPinned,
+    confirmRequired: announcement.confirmRequired,
+    showToNewMember: announcement.showToNewMember,
   };
 }
 

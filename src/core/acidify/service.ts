@@ -14,7 +14,7 @@ import type { Logger } from '@fraqjs/kernel';
 import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import type { Friend, Group, GroupMember, UserProfile } from '#core/model/contact.ts';
+import type { Friend, Group, GroupAnnouncement, GroupMember, UserProfile } from '#core/model/contact.ts';
 import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -32,6 +32,7 @@ import {
   toForwardedMessage,
   toFriend,
   toGroup,
+  toGroupAnnouncement,
   toGroupFileList,
   toGroupMember,
   toGroupMsgMask,
@@ -323,6 +324,17 @@ export class AcidifyClient extends ChatClient {
 
   async getGroupMembers(group: number, forceUpdate = false): Promise<GroupMember[]> {
     return ((await this.online().getGroupMembers(BigInt(group), forceUpdate)) ?? []).map(toGroupMember);
+  }
+
+  async getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]> {
+    const bot = this.online();
+    try {
+      return (await bot.getGroupAnnouncements(BigInt(group))).map(toGroupAnnouncement);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch announcements of group ${group}`, error);
+      throw new AppError('bad_gateway', '无法获取群公告');
+    }
   }
 
   async getUserProfile(uin: number): Promise<UserProfile> {

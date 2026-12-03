@@ -14,6 +14,7 @@ import Composer, { type ComposerHandle } from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
 import ContactList from '@/components/ContactList';
 import ConversationList, { type PromotedPeer } from '@/components/ConversationList';
+import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
@@ -125,6 +126,8 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
+  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
   const [filesOpen, setFilesOpen] = useState(false);
   const closeFiles = useCallback(() => setFilesOpen(false), []);
   const [replyTo, setReplyTo] = useState<ChatMessage>();
@@ -157,6 +160,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
             <ChatTitle
               conversation={conversation}
               onShowMembers={docked ? undefined : () => setMembersOpen(true)}
+              onShowAnnouncements={group ? () => setAnnouncementsOpen(true) : undefined}
               onShowFiles={group ? () => setFilesOpen(true) : undefined}
             />
           </h2>
@@ -177,6 +181,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
           </div>
           {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
         </div>
+        {group && <GroupAnnouncementsDialog group={peer.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />}
         {group && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
       </section>
     </ChatActionsContext>

@@ -12,21 +12,44 @@ function GroupCard(props: {
   uin: number;
   name: string;
   onShowMembers: (() => void) | undefined;
+  onShowAnnouncements: (() => void) | undefined;
   onShowFiles: (() => void) | undefined;
 }) {
-  const { uin, name, onShowMembers, onShowFiles } = props;
+  const { uin, name, onShowMembers, onShowAnnouncements, onShowFiles } = props;
   const group = useQuery(core.contacts.group.queryOptions({ uin })).data ?? undefined;
   return (
     <>
       <CardHeader peer={{ scene: 'group', uin }} name={group?.name ?? name} subtitle={undefined} copyLabel="复制群号" />
       {group?.description && <About text={group.description} />}
       {group?.announcement && (
-        <div className="mx-4 mb-3 rounded-xl bg-default px-3 py-2">
-          <p className="mb-0.5 flex items-center gap-1 text-muted text-xs">
-            <Megaphone className="size-3" />
-            公告
-          </p>
-          <p className="selectable line-clamp-2 whitespace-pre-wrap break-words">{group.announcement}</p>
+        <div className="mx-4 mb-3">
+          {onShowAnnouncements ? (
+            <button
+              type="button"
+              onClick={onShowAnnouncements}
+              className="group block w-full cursor-pointer rounded-xl bg-default px-3 py-2 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <span className="mb-0.5 flex items-center justify-between gap-1 text-muted text-xs">
+                <span className="flex items-center gap-1">
+                  <Megaphone className="size-3" />
+                  公告
+                </span>
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+                />
+              </span>
+              <span className="line-clamp-2 whitespace-pre-wrap break-words">{group.announcement}</span>
+            </button>
+          ) : (
+            <div className="rounded-xl bg-default px-3 py-2">
+              <p className="mb-0.5 flex items-center gap-1 text-muted text-xs">
+                <Megaphone className="size-3" />
+                公告
+              </p>
+              <p className="selectable line-clamp-2 whitespace-pre-wrap break-words">{group.announcement}</p>
+            </div>
+          )}
         </div>
       )}
       <Fields>
@@ -65,6 +88,8 @@ interface Props {
   conversation: Conversation;
   /** Shows the member column; absent while the column is always on screen. */
   onShowMembers: (() => void) | undefined;
+  /** Opens the group's announcements dialog; absent for friend conversations. */
+  onShowAnnouncements: (() => void) | undefined;
   /** Opens the group's shared files dialog; absent for friend conversations. */
   onShowFiles: (() => void) | undefined;
 }
@@ -73,7 +98,7 @@ interface Props {
  * The conversation's name; opens a card about the friend or group. Its padding hangs into the header's gutter, so
  * the parent offsets it (a negative margin here would shrink the width it asks for and cut the name short).
  */
-export default function ChatTitle({ conversation, onShowMembers, onShowFiles }: Props) {
+export default function ChatTitle({ conversation, onShowMembers, onShowAnnouncements, onShowFiles }: Props) {
   const { peer, name } = conversation;
   const [open, setOpen] = useState(false);
   return (
@@ -93,6 +118,13 @@ export default function ChatTitle({ conversation, onShowMembers, onShowFiles }: 
                 (() => {
                   setOpen(false);
                   onShowMembers();
+                })
+              }
+              onShowAnnouncements={
+                onShowAnnouncements &&
+                (() => {
+                  setOpen(false);
+                  onShowAnnouncements();
                 })
               }
               onShowFiles={
