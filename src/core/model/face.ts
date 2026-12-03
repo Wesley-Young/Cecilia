@@ -20,6 +20,10 @@ export interface FaceBaseAsset {
   png: string | null;
   /** Larger static PNG preview for super faces (`<id>_0.png`), when present. */
   largePng: string | null;
+  /** Explicit logical width for wide super faces (`aniStickerWidth`), or 0 for the default square box. */
+  width: number;
+  /** Explicit logical height for wide super faces (`aniStickerHeight`), or 0 for the default square box. */
+  height: number;
 }
 
 /** Animated files extracted from a face's `advUrl` package. */

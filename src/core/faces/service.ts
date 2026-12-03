@@ -234,7 +234,14 @@ export class FaceService {
 
     let pending = this.inFlightBase.get(cacheKey);
     if (!pending) {
-      pending = this.loadOrFetchBase(detail.qSid, safeId, dirName, detail.baseUrl).finally(() => {
+      pending = this.loadOrFetchBase(
+        detail.qSid,
+        safeId,
+        dirName,
+        detail.baseUrl,
+        detail.aniStickerWidth,
+        detail.aniStickerHeight,
+      ).finally(() => {
         this.inFlightBase.delete(cacheKey);
       });
       this.inFlightBase.set(cacheKey, pending);
@@ -279,6 +286,8 @@ export class FaceService {
     safeId: string,
     dirName: string,
     remoteUrl: string,
+    width: number,
+    height: number,
   ): Promise<FaceBaseAsset | null> {
     const packageDir = join(this.facesDir, safeId, dirName);
     const diskManifest = await this.readDiskManifest<BaseManifest>(packageDir, (manifest) =>
@@ -289,6 +298,8 @@ export class FaceService {
     const asset: FaceBaseAsset = {
       png: manifest.png ? toPublicUrl(safeId, dirName, manifest.png) : null,
       largePng: manifest.largePng ? toPublicUrl(safeId, dirName, manifest.largePng) : null,
+      width,
+      height,
     };
     this.baseCache.set(`${safeId}/${dirName}`, asset);
     return asset;

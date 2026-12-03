@@ -4,6 +4,7 @@ import type { MouseEvent } from 'react';
 
 import { type GroupMember, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
+import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
 import Flash from '@/components/Flash';
 import { ForwardCard } from '@/components/ForwardCard';
@@ -71,9 +72,10 @@ export default function MessageBubble(props: Props) {
 
   const { outgoing } = message;
   const senderName = senderMember ? memberName(senderMember) : message.sender.name;
-  // A lone picture, forward card, or file card stands without a bubble.
+  // A lone picture, super face, forward card, or file card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
+  const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
   const fileContext = { peer: message.peer, outgoing };
@@ -129,6 +131,8 @@ export default function MessageBubble(props: Props) {
               className={`rounded-2xl ${sending}`}
               onRecall={onRecall}
             />
+          ) : superFace ? (
+            <SuperFaceView segment={superFace} standalone className={sending} onRecall={onRecall} />
           ) : forward ? (
             <ForwardCard
               segment={forward}

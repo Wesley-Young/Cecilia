@@ -4,6 +4,7 @@ import { ChevronLeft, X } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import type { ForwardedMessage } from '#core/model/message.ts';
+import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
 import { collectPictures, ImageViewerProvider, pictureItemId } from '@/components/ImageViewer';
@@ -32,9 +33,10 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 }
 
 function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; messageKey: string }) {
-  // A lone picture, nested forward card, or file card stands without a bubble.
+  // A lone picture, super face, nested forward card, or file card stands without a bubble.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
+  const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
   return (
@@ -47,6 +49,8 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
         <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>
         {picture ? (
           <PictureView segment={picture} id={pictureItemId(messageKey, 0)} className="rounded-2xl" />
+        ) : superFace ? (
+          <SuperFaceView segment={superFace} standalone />
         ) : forward ? (
           <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : file ? (

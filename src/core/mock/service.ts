@@ -353,6 +353,12 @@ const mockNormalFaces = [
   { faceId: 1, summary: '[撇嘴]' },
 ] as const;
 
+const mockSuperFaces = [
+  { faceId: 5, summary: '[流泪]' },
+  { faceId: 358, summary: '[骰子]' },
+  { faceId: 392, summary: '[龙年快乐]' },
+] as const;
+
 function mockFaceMessage(at: number): Segment[] {
   const first = mockNormalFaces[Math.abs(at) % mockNormalFaces.length] ?? mockNormalFaces[0];
   const second = mockNormalFaces[(Math.abs(at) + 2) % mockNormalFaces.length] ?? mockNormalFaces[1];
@@ -370,7 +376,8 @@ function mockFaceMessage(at: number): Segment[] {
       { type: 'face', faceId: second.faceId, summary: second.summary, isLarge: false },
     ];
   }
-  return [{ type: 'face', faceId: 5, summary: '[流泪]', isLarge: true }];
+  const large = mockSuperFaces[Math.floor(Math.abs(at) / 30) % mockSuperFaces.length] ?? mockSuperFaces[0];
+  return [{ type: 'face', faceId: large.faceId, summary: large.summary, isLarge: true }];
 }
 
 const mockFiles: readonly { name: string; size: number }[] = [
@@ -657,6 +664,13 @@ export class MockClient extends ChatClient {
           avatarUrl: '',
           time: now - 7180,
           segments: [mockMarketFace(2)],
+        },
+        {
+          seq: 3,
+          senderName: 'Aria',
+          avatarUrl: '',
+          time: now - 7160,
+          segments: [{ type: 'face', faceId: 5, summary: '[流泪]', isLarge: true }],
         },
       ];
     }

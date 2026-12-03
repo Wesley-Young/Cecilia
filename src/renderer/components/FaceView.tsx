@@ -1,7 +1,11 @@
+import { Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Fragment, useState } from 'react';
+import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light';
+import { Copy, Undo2 } from 'lucide-react';
+import { Fragment, type KeyboardEvent, type MouseEvent, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { type Segment, summarize } from '#core/model/segment.ts';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useMediaQuery } from '@/lib/media';
 import { core } from '@/lib/rpc';
 
@@ -10,12 +14,263 @@ const inlineSizeClass = {
   md: 'mx-0.5 inline-block size-[22px] align-[-5px]',
 } satisfies Record<'sm' | 'md', string>;
 
+/** Default square size for super faces without explicit `aniStickerWidth` / `aniStickerHeight`. */
+const superFaceSize = 120;
+
+const isCopyShortcut = (event: KeyboardEvent) =>
+  event.key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
+
+export type SuperFaceSegment = Extract<Segment, { type: 'face' }> & { isLarge: true };
+
+export const isSuperFace = (segment: Segment): segment is SuperFaceSegment =>
+  segment.type === 'face' && segment.isLarge;
+
+function superFaceBox(width: number, height: number) {
+  if (width > 0 && height > 0) return { width, height };
+  return { width: superFaceSize, height: superFaceSize };
+}
+
+function LottieAnimation({
+  data,
+  label,
+  replay,
+  onError,
+}: {
+  data: Record<string, unknown>;
+  label: string;
+  replay: number;
+  onError: () => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const animRef = useRef<AnimationItem | null>(null);
+  const reportError = useEffectEvent(onError);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let animation: AnimationItem;
+    try {
+      animation = lottie.loadAnimation({
+        container,
+        renderer: 'svg',
+        loop: true,
+        autoplay: true,
+        // lottie-web mutates animationData in place; clone so multiple instances of the same face stay isolated.
+        animationData: structuredClone(data),
+        rendererSettings: {
+          preserveAspectRatio: 'xMidYMid meet',
+          progressiveLoad: false,
+        },
+      });
+    } catch {
+      reportError();
+      return;
+    }
+    animRef.current = animation;
+    return () => {
+      animation.destroy();
+      animRef.current = null;
+    };
+  }, [data]);
+
+  useEffect(() => {
+    if (replay > 0) animRef.current?.goToAndPlay(0, true);
+  }, [replay]);
+
+  return <div ref={containerRef} role="img" aria-label={label} title={label} className="size-full [&>svg]:size-full" />;
+}
+
+export interface SuperFaceViewProps {
+  segment: Extract<Segment, { type: 'face' }>;
+  /** True when the super face is the sole element of a message and renders without a bubble background. */
+  standalone?: boolean;
+  className?: string;
+  onRecall?: () => void;
+}
+
+/**
+ * Renders a super face (`isLarge = true`) with Lottie vector animation, falling back to its static `_0.png` preview
+ * while loading, under reduced motion, or when Lottie JSON is unavailable. Standalone super faces render directly
+ * without bubble chrome and provide their own copy/recall context menu.
+ */
+export function SuperFaceView({ segment, standalone = false, className = '', onRecall }: SuperFaceViewProps) {
+  const { faceId, summary } = segment;
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const animate = !reducedMotion;
+
+  const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }));
+  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: animate }));
+  const lottieUrl = animate ? (advQuery.data?.lottie ?? null) : null;
+  const lottieQuery = useQuery({
+    queryKey: ['face-lottie', lottieUrl],
+    queryFn: async ({ signal }) => {
+      if (!lottieUrl) return null;
+      const response = await fetch(lottieUrl, { signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return (await response.json()) as Record<string, unknown>;
+    },
+    enabled: lottieUrl !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+  const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
+  const [brokenLottieUrl, setBrokenLottieUrl] = useState<string | null>(null);
+  const [replay, setReplay] = useState(0);
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
+
+  const isBroken = (src: string | null | undefined): src is string =>
+    typeof src === 'string' && brokenSrcs.includes(src);
+  const markBroken = (src: string) => {
+    setBrokenSrcs((previous) => (previous.includes(src) ? previous : [...previous, src]));
+  };
+
+  const lottieData =
+    animate && lottieUrl && brokenLottieUrl !== lottieUrl && lottieQuery.data ? lottieQuery.data : null;
+
+  const fallbackCandidates = [
+    baseQuery.data?.largePng ?? null,
+    animate ? (advQuery.data?.apng ?? null) : null,
+    baseQuery.data?.png ?? null,
+  ];
+  const fallbackSrc =
+    fallbackCandidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
+
+  const loading =
+    !lottieData &&
+    !fallbackSrc &&
+    (baseQuery.isPending || (animate && (advQuery.isPending || (lottieUrl !== null && lottieQuery.isPending))));
+
+  const box = superFaceBox(baseQuery.data?.width ?? 0, baseQuery.data?.height ?? 0);
+  const boxStyle = { width: box.width, aspectRatio: `${box.width} / ${box.height}` };
+
+  const copySummary = () => {
+    if (!summary) return;
+    navigator.clipboard.writeText(summary).catch(() => toast.danger('复制失败'));
+  };
+
+  let body: React.ReactNode;
+  if (lottieData) {
+    body = (
+      <LottieAnimation
+        data={lottieData}
+        label={summary}
+        replay={replay}
+        onError={() => setBrokenLottieUrl(lottieUrl)}
+      />
+    );
+  } else if (fallbackSrc) {
+    body = (
+      <img
+        src={fallbackSrc}
+        alt={summary}
+        title={summary}
+        draggable={false}
+        decoding="async"
+        onError={() => markBroken(fallbackSrc)}
+        className="size-full object-contain"
+      />
+    );
+  } else if (loading) {
+    body = <span className="block size-full rounded-2xl bg-current/10" role="img" aria-label={summary} />;
+  } else {
+    body = null;
+  }
+
+  if (!standalone) {
+    if (!body) return <span>{summary}</span>;
+    return (
+      <div
+        onClick={() => lottieData && setReplay((count) => count + 1)}
+        className={`my-1 max-w-full select-none ${className}`}
+        style={boxStyle}
+      >
+        {body}
+      </div>
+    );
+  }
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || !isCopyShortcut(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    copySummary();
+  };
+
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
+
+  const menu = (
+    <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+      <Dropdown.Menu
+        aria-label="表情操作"
+        autoFocus="first"
+        className="gap-0.5"
+        disabledKeys={summary ? undefined : ['copy']}
+        onAction={(key) => {
+          setMenuAt(undefined);
+          if (key === 'copy') copySummary();
+          if (key === 'recall') onRecall?.();
+        }}
+      >
+        <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+        {onRecall && <Separator />}
+        {onRecall && (
+          <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+        )}
+      </Dropdown.Menu>
+    </ContextMenu>
+  );
+
+  if (!body) {
+    return (
+      <>
+        <div
+          tabIndex={0}
+          onKeyDown={onKeyDown}
+          onContextMenu={onContextMenu}
+          className={`selectable rounded-2xl bg-bubble-in px-3.5 py-2 text-[14px] text-bubble-in-foreground leading-relaxed shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+            menuAt ? 'ring-2 ring-focus' : ''
+          } ${className}`}
+        >
+          {summary}
+        </div>
+        {menu}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div
+        tabIndex={0}
+        onClick={(event) => {
+          event.currentTarget.focus();
+          if (lottieData) setReplay((count) => count + 1);
+        }}
+        onKeyDown={onKeyDown}
+        onContextMenu={onContextMenu}
+        className={`max-w-full select-none rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+          menuAt ? 'ring-2 ring-focus' : ''
+        } ${className}`}
+        style={boxStyle}
+      >
+        {body}
+      </div>
+      {menu}
+    </>
+  );
+}
+
 export interface FaceViewProps {
   faceId: number;
   summary: string;
   /** Super face flag from the protocol (`serviceType = 37`). */
   isLarge?: boolean;
-  /** `animated` renders APNG with PNG preview while loading; `preview` only loads the static PNG. */
+  /** `animated` renders APNG (or Lottie for super faces) with PNG preview while loading; `preview` only loads the static PNG. */
   mode?: 'animated' | 'preview';
   size?: 'sm' | 'md';
 }
@@ -25,14 +280,28 @@ export interface FaceViewProps {
  * upgrade to APNG once cached; compact previews and reduced-motion mode stay on the static PNG.
  */
 export function FaceView({ faceId, summary, isLarge = false, mode = 'animated', size = 'md' }: FaceViewProps) {
+  if (isLarge && mode === 'animated') {
+    return <SuperFaceView segment={{ type: 'face', faceId, summary, isLarge: true }} />;
+  }
+  return <NormalFaceView faceId={faceId} summary={summary} mode={mode} size={size} />;
+}
+
+function NormalFaceView({
+  faceId,
+  summary,
+  mode,
+  size,
+}: {
+  faceId: number;
+  summary: string;
+  mode: 'animated' | 'preview';
+  size: 'sm' | 'md';
+}) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const animate = mode === 'animated' && !reducedMotion;
-  const largePreview = isLarge && mode === 'animated';
 
   const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }));
-  // Level 1 uses the dedicated `_0.png` preview for super faces; only fall back to `adv` if it is absent.
-  const needAdv = animate && (!largePreview || (baseQuery.isSuccess && !baseQuery.data?.largePng));
-  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: needAdv }));
+  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: animate }));
 
   const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
   const isBroken = (src: string | null | undefined): src is string =>
@@ -43,34 +312,11 @@ export function FaceView({ faceId, summary, isLarge = false, mode = 'animated', 
 
   const basePng = baseQuery.data?.png ?? null;
   const baseLargePng = baseQuery.data?.largePng ?? null;
-  const advApng = needAdv ? (advQuery.data?.apng ?? null) : null;
+  const advApng = animate ? (advQuery.data?.apng ?? null) : null;
 
-  const candidates = largePreview
-    ? [baseLargePng, advApng, basePng]
-    : animate
-      ? [advApng, basePng, baseLargePng]
-      : [basePng, baseLargePng];
-
+  const candidates = animate ? [advApng, basePng, baseLargePng] : [basePng, baseLargePng];
   const src = candidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
-  const loading = !src && (baseQuery.isPending || (needAdv && advQuery.isPending));
-
-  if (largePreview) {
-    if (loading) {
-      return <span className="my-0.5 block size-20 rounded-xl bg-current/10" role="img" aria-label={summary} />;
-    }
-    if (!src) return <span>{summary}</span>;
-    return (
-      <img
-        src={src}
-        alt={summary}
-        title={summary}
-        draggable={false}
-        decoding="async"
-        onError={() => markBroken(src)}
-        className="my-0.5 block h-20 w-auto max-w-44 object-contain"
-      />
-    );
-  }
+  const loading = !src && (baseQuery.isPending || (animate && advQuery.isPending));
 
   const boxClass = inlineSizeClass[size];
   if (loading) {

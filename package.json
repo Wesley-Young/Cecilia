@@ -60,6 +60,7 @@
     "electron-vite": "6.0.0",
     "kysely": "0.29.8",
     "lexical": "0.53.0",
+    "lottie-web": "^5.13.0",
     "lucide-react": "^1.66.0",
     "mitt": "3.0.1",
     "pinyin-pro": "3.29.5",
