@@ -31,7 +31,7 @@ import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segment.ts';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
-import FacePicker, { type PickedFace } from '@/components/FacePicker';
+import FacePicker, { type PickedFace, SuperFacePicker } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
 import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/components/ImageNode';
 import MentionMenu from '@/components/MentionMenu';
@@ -246,6 +246,19 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     }
   };
 
+  /** Sends a Lottie super face right away without touching any draft text in the editor. */
+  const sendSuperFace = (faceId: number) => {
+    if (disabled) return;
+    const reply = replyTo?.seq;
+    onCancelReply();
+    setPasteError(undefined);
+    send.mutate({ peer, content: [{ type: 'face', faceId, isLarge: true }], reply });
+    onSend?.();
+    requestAnimationFrame(() => {
+      if (editor.getRootElement()?.isConnected) editor.focus();
+    });
+  };
+
   /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
   const insertImages = async (files: File[]) => {
     const results = await Promise.all(files.map(toPastedImage));
@@ -364,6 +377,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     >
       <div className="flex shrink-0 items-center gap-1 px-3.5 pt-1.5 pb-0.5">
         <FacePicker disabled={disabled} onSelect={insertFace} />
+        <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />
       </div>
       <div className="flex h-[clamp(8rem,25vh,16rem)] flex-col">
         {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}

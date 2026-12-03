@@ -34,17 +34,32 @@ function superFaceBox(width: number, height: number) {
   return { width: superFaceSize, height: superFaceSize };
 }
 
-function LottieAnimation({
+export function faceLottieQueryOptions(lottieUrl: string | null, enabled: boolean) {
+  return {
+    queryKey: ['face-lottie', lottieUrl] as const,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      if (!lottieUrl) return null;
+      const response = await fetch(lottieUrl, { signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return (await response.json()) as Record<string, unknown>;
+    },
+    enabled: enabled && lottieUrl !== null,
+    staleTime: Number.POSITIVE_INFINITY,
+  };
+}
+
+export function LottieAnimation({
   data,
   label,
   playing,
-  replay,
+  replay = 0,
   onError,
 }: {
   data: Record<string, unknown>;
-  label: string;
+  /** Accessible label; omit when an outer control already labels the preview. */
+  label?: string;
   playing: boolean;
-  replay: number;
+  replay?: number;
   onError: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -92,7 +107,16 @@ function LottieAnimation({
     if (replay > 0 && playingRef.current) animRef.current?.goToAndPlay(0, true);
   }, [replay]);
 
-  return <div ref={containerRef} role="img" aria-label={label} title={label} className="size-full [&>svg]:size-full" />;
+  return (
+    <div
+      ref={containerRef}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      title={label}
+      className="size-full [&>svg]:size-full"
+    />
+  );
 }
 
 export interface SuperFaceViewProps {
@@ -121,17 +145,7 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
   // Defer fetching the heavier adv package and Lottie JSON until the face is actually visible in an active window.
   const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: shouldPlay }));
   const lottieUrl = animate ? (advQuery.data?.lottie ?? null) : null;
-  const lottieQuery = useQuery({
-    queryKey: ['face-lottie', lottieUrl],
-    queryFn: async ({ signal }) => {
-      if (!lottieUrl) return null;
-      const response = await fetch(lottieUrl, { signal });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return (await response.json()) as Record<string, unknown>;
-    },
-    enabled: shouldPlay && lottieUrl !== null,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
+  const lottieQuery = useQuery(faceLottieQueryOptions(lottieUrl, shouldPlay));
 
   const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
   const [brokenLottieUrl, setBrokenLottieUrl] = useState<string | null>(null);

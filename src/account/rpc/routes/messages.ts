@@ -11,7 +11,7 @@ const contentInput = z
       z.object({ type: z.literal('text'), text: z.string().min(1) }),
       // `uin` is null for @全体成员; `name` is without the '@', which the server adds.
       z.object({ type: z.literal('mention'), uin: z.number().int().positive().nullable(), name: z.string().min(1) }),
-      z.object({ type: z.literal('face'), faceId: z.number().int().nonnegative() }),
+      z.object({ type: z.literal('face'), faceId: z.number().int().nonnegative(), isLarge: z.boolean().optional() }),
       z.object({
         type: z.literal('image'),
         data: z.instanceof(Uint8Array).refine((data) => data.byteLength <= maxImageSize, '图片不能超过 30 MB'),

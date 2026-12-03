@@ -1,61 +1,82 @@
 import { Button, Popover, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Smile } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Smile, WandSparkles } from 'lucide-react';
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { type FaceDetail, faceLabel, faceSummary } from '#core/model/face.ts';
+import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
+import { useMediaQuery } from '@/lib/media';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
-const columns = 8;
-const recentFaceLimit = 16;
-const recentFacesStorageKey = 'cecilia:recent-faces';
 const numericId = /^\d+$/;
+/** Brief delay before fetching uncached animated assets on pointer sweep. */
+const hoverFetchDelayMs = 80;
 
-const recentListeners = new Set<() => void>();
-
-function readRecentFaces(): readonly number[] {
-  try {
-    const raw = localStorage.getItem(recentFacesStorageKey);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    const ids: number[] = [];
-    for (const item of parsed) {
-      if (typeof item === 'number' && Number.isInteger(item) && item >= 0 && !ids.includes(item)) {
-        ids.push(item);
-        if (ids.length >= recentFaceLimit) break;
-      }
-    }
-    return ids;
-  } catch {
-    return [];
-  }
+interface RecentStore {
+  record: (faceId: number) => void;
+  useRecent: () => readonly number[];
 }
 
-let currentRecentFaces: readonly number[] = readRecentFaces();
+function createRecentStore(storageKey: string, limit: number): RecentStore {
+  const listeners = new Set<() => void>();
 
-function subscribeRecentFaces(listener: () => void): () => void {
-  recentListeners.add(listener);
-  return () => {
-    recentListeners.delete(listener);
+  const read = (): readonly number[] => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      const ids: number[] = [];
+      for (const item of parsed) {
+        if (typeof item === 'number' && Number.isInteger(item) && item >= 0 && !ids.includes(item)) {
+          ids.push(item);
+          if (ids.length >= limit) break;
+        }
+      }
+      return ids;
+    } catch {
+      return [];
+    }
+  };
+
+  let current: readonly number[] = read();
+
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+
+  return {
+    record(faceId: number) {
+      const next = [faceId, ...current.filter((id) => id !== faceId)].slice(0, limit);
+      current = next;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // Keep the in-memory list when storage is unavailable.
+      }
+      for (const listener of listeners) listener();
+    },
+    useRecent() {
+      return useSyncExternalStore(subscribe, () => current);
+    },
   };
 }
 
-function recordRecentFace(faceId: number): void {
-  const next = [faceId, ...currentRecentFaces.filter((id) => id !== faceId)].slice(0, recentFaceLimit);
-  currentRecentFaces = next;
-  try {
-    localStorage.setItem(recentFacesStorageKey, JSON.stringify(next));
-  } catch {
-    // Keep the in-memory list when storage is unavailable.
-  }
-  for (const listener of recentListeners) listener();
-}
-
-function useRecentFaces(): readonly number[] {
-  return useSyncExternalStore(subscribeRecentFaces, () => currentRecentFaces);
-}
+const recentNormalFaces = createRecentStore('cecilia:recent-faces', 16);
+const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 4);
 
 interface FaceItem {
   faceId: number;
@@ -64,14 +85,11 @@ interface FaceItem {
   searchNames: readonly string[];
 }
 
-/** Keeps small-sendable faces with static previews in the server's catalog order. */
-function toFaceItems(catalog: readonly FaceDetail[]): FaceItem[] {
+function collectFaceItems(catalog: readonly FaceDetail[], accept: (detail: FaceDetail) => boolean): FaceItem[] {
   const items: FaceItem[] = [];
   const seen = new Set<number>();
   for (const detail of catalog) {
-    if (!numericId.test(detail.qSid) || !detail.baseUrl) continue;
-    // Interactive/chain super-only stickers (aniStickerType >= 2) are not regular small faces.
-    if (detail.aniStickerType > 1) continue;
+    if (!numericId.test(detail.qSid) || !accept(detail)) continue;
     const faceId = Number(detail.qSid);
     if (!Number.isSafeInteger(faceId) || seen.has(faceId)) continue;
     seen.add(faceId);
@@ -86,9 +104,88 @@ function toFaceItems(catalog: readonly FaceDetail[]): FaceItem[] {
   return items;
 }
 
+/** Keeps small-sendable faces with static previews in the server's catalog order. */
+const toNormalFaceItems = (catalog: readonly FaceDetail[]) =>
+  collectFaceItems(catalog, (detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1);
+
+/** Keeps super faces that carry Lottie animated sticker assets (`aniStickerType > 0`), in the server's catalog order. */
+const toSuperFaceItems = (catalog: readonly FaceDetail[]) =>
+  collectFaceItems(catalog, (detail) => Boolean(detail.advUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0);
+
 type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
 
-function FaceCell({
+function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null): ObserveVisibility {
+  const callbacksRef = useRef(new Map<Element, () => void>());
+  const observerRef = useRef<IntersectionObserver | null>(null);
+
+  useEffect(() => {
+    if (!open || !scrollRoot) return;
+    const callbacks = callbacksRef.current;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const notify = callbacks.get(entry.target);
+          if (notify) {
+            callbacks.delete(entry.target);
+            observer.unobserve(entry.target);
+            notify();
+          }
+        }
+      },
+      { root: scrollRoot, rootMargin: '96px' },
+    );
+    observerRef.current = observer;
+    for (const element of callbacks.keys()) observer.observe(element);
+    return () => {
+      observer.disconnect();
+      observerRef.current = null;
+    };
+  }, [open, scrollRoot]);
+
+  return useCallback<ObserveVisibility>((element, onVisible) => {
+    callbacksRef.current.set(element, onVisible);
+    observerRef.current?.observe(element);
+    return () => {
+      callbacksRef.current.delete(element);
+      observerRef.current?.unobserve(element);
+    };
+  }, []);
+}
+
+function useLazyFacePreview(faceId: number, preferLarge: boolean, observe: ObserveVisibility) {
+  const elementRef = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(
+    () => queryClient.getQueryData(core.faces.base.queryKey({ faceId })) !== undefined,
+  );
+  const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
+
+  useEffect(() => {
+    if (visible) return;
+    const element = elementRef.current;
+    if (!element) return;
+    return observe(element, () => setVisible(true));
+  }, [visible, observe]);
+
+  const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }, { enabled: visible }));
+  const candidates = preferLarge
+    ? [baseQuery.data?.largePng, baseQuery.data?.png]
+    : [baseQuery.data?.png, baseQuery.data?.largePng];
+  const src =
+    candidates.find(
+      (candidate): candidate is string =>
+        typeof candidate === 'string' && candidate.length > 0 && !brokenSrcs.includes(candidate),
+    ) ?? null;
+  const loading = !src && (!visible || baseQuery.isPending);
+  const isBroken = (candidate: string | null | undefined): candidate is string =>
+    typeof candidate === 'string' && brokenSrcs.includes(candidate);
+  const markBroken = (broken: string) =>
+    setBrokenSrcs((previous) => (previous.includes(broken) ? previous : [...previous, broken]));
+
+  return { elementRef, src, loading, isBroken, markBroken };
+}
+
+function NormalFaceCell({
   item,
   observe,
   onPick,
@@ -97,36 +194,14 @@ function FaceCell({
   observe: ObserveVisibility;
   onPick: (item: FaceItem, keepOpen: boolean) => void;
 }) {
-  const { faceId, label } = item;
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const [visible, setVisible] = useState(
-    () => queryClient.getQueryData(core.faces.base.queryKey({ faceId })) !== undefined,
-  );
-  const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
-
-  useEffect(() => {
-    if (visible) return;
-    const element = buttonRef.current;
-    if (!element) return;
-    return observe(element, () => setVisible(true));
-  }, [visible, observe]);
-
-  const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }, { enabled: visible }));
-  const candidates = [baseQuery.data?.png, baseQuery.data?.largePng];
-  const src =
-    candidates.find(
-      (candidate): candidate is string =>
-        typeof candidate === 'string' && candidate.length > 0 && !brokenSrcs.includes(candidate),
-    ) ?? null;
-  const loading = !src && (!visible || baseQuery.isPending);
-
+  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe);
   return (
     <button
-      ref={buttonRef}
+      ref={elementRef}
       type="button"
       data-face-cell
-      title={label}
-      aria-label={label}
+      title={item.label}
+      aria-label={item.label}
       onClick={(event) => onPick(item, event.shiftKey)}
       className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
     >
@@ -136,33 +211,92 @@ function FaceCell({
           alt=""
           draggable={false}
           decoding="async"
-          onError={() => setBrokenSrcs((previous) => (previous.includes(src) ? previous : [...previous, src]))}
+          onError={() => markBroken(src)}
           className="size-6 object-contain"
         />
       ) : loading ? (
         <span aria-hidden="true" className="size-6 rounded-full bg-default" />
       ) : (
-        <span className="max-w-full truncate px-0.5 text-[10px] text-muted">{label}</span>
+        <span className="max-w-full truncate px-0.5 text-[10px] text-muted">{item.label}</span>
       )}
     </button>
   );
 }
 
-function FaceGrid({
-  items,
+function SuperFaceCell({
+  item,
   observe,
   onPick,
 }: {
-  items: readonly FaceItem[];
+  item: FaceItem;
   observe: ObserveVisibility;
   onPick: (item: FaceItem, keepOpen: boolean) => void;
 }) {
+  const { faceId } = item;
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const { elementRef, src, loading, isBroken, markBroken } = useLazyFacePreview(faceId, true, observe);
+  const [hovered, setHovered] = useState(false);
+  const [brokenLottieUrl, setBrokenLottieUrl] = useState<string | null>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
+
+  const animate = hovered && !reducedMotion;
+  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: animate }));
+  const lottieUrl = animate ? (advQuery.data?.lottie ?? null) : null;
+  const lottieQuery = useQuery(faceLottieQueryOptions(lottieUrl, animate));
+  const lottieData =
+    animate && lottieUrl && brokenLottieUrl !== lottieUrl && lottieQuery.data ? lottieQuery.data : null;
+  const advApng = animate ? (advQuery.data?.apng ?? null) : null;
+  const previewSrc = advApng && !isBroken(advApng) ? advApng : src;
+
+  const onMouseEnter = () => {
+    clearTimeout(hoverTimer.current);
+    if (queryClient.getQueryData(core.faces.adv.queryKey({ faceId })) !== undefined) {
+      setHovered(true);
+      return;
+    }
+    hoverTimer.current = setTimeout(() => setHovered(true), hoverFetchDelayMs);
+  };
+
+  const onMouseLeave = () => {
+    clearTimeout(hoverTimer.current);
+    hoverTimer.current = undefined;
+    setHovered(false);
+  };
+
   return (
-    <div data-face-grid className="grid grid-cols-8 gap-0.5">
-      {items.map((item) => (
-        <FaceCell key={item.faceId} item={item} observe={observe} onPick={onPick} />
-      ))}
-    </div>
+    <button
+      ref={elementRef}
+      type="button"
+      data-face-cell
+      title={item.label}
+      aria-label={item.label}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onClick={() => onPick(item, false)}
+      className="flex w-full cursor-pointer flex-col items-center gap-1 rounded-xl px-1 py-1.5 outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      <span className="flex h-11 w-full items-center justify-center">
+        {lottieData ? (
+          <LottieAnimation data={lottieData} playing onError={() => setBrokenLottieUrl(lottieUrl)} />
+        ) : previewSrc ? (
+          <img
+            src={previewSrc}
+            alt=""
+            draggable={false}
+            decoding="async"
+            onError={() => markBroken(previewSrc)}
+            className="h-11 max-w-full object-contain"
+          />
+        ) : loading ? (
+          <span aria-hidden="true" className="size-10 rounded-xl bg-default" />
+        ) : (
+          <WandSparkles aria-hidden="true" className="size-6 text-muted" />
+        )}
+      </span>
+      <span className="max-w-full truncate text-[11px] text-muted leading-4">{item.label}</span>
+    </button>
   );
 }
 
@@ -171,6 +305,7 @@ function moveGridFocus(
   event: KeyboardEvent<HTMLDivElement>,
   container: HTMLDivElement,
   searchInput: HTMLInputElement | null,
+  columns: number,
 ) {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
     return;
@@ -232,70 +367,57 @@ function moveGridFocus(
   }
 }
 
-export interface PickedFace {
-  faceId: number;
-  summary: string;
-}
-
-interface Props {
+interface PickerShellProps {
   disabled: boolean;
-  onSelect: (face: PickedFace, options: { keepOpen: boolean }) => void;
+  icon: ReactNode;
+  triggerLabel: string;
+  dialogLabel: string;
+  searchPlaceholder: string;
+  allSectionLabel: string;
+  emptyCatalogText: string;
+  emptySearchText: string;
+  columns: number;
+  gridClass: string;
+  recentStore: RecentStore;
+  selectItems: (catalog: readonly FaceDetail[]) => FaceItem[];
+  renderCell: (props: {
+    item: FaceItem;
+    observe: ObserveVisibility;
+    onPick: (item: FaceItem, keepOpen: boolean) => void;
+  }) => ReactNode;
+  onPickItem: (item: FaceItem, keepOpen: boolean) => void;
 }
 
-/**
- * Toolbar trigger and popover for inserting QQ system faces into the composer. Supports pinyin search, recently used
- * faces, and lazy preview loading so opening the catalog only fetches visible faces.
- */
-export default function FacePicker({ disabled, onSelect }: Props) {
+function FacePickerShell({
+  disabled,
+  icon,
+  triggerLabel,
+  dialogLabel,
+  searchPlaceholder,
+  allSectionLabel,
+  emptyCatalogText,
+  emptySearchText,
+  columns,
+  gridClass,
+  recentStore,
+  selectItems,
+  renderCell,
+  onPickItem,
+}: PickerShellProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const callbacksRef = useRef(new Map<Element, () => void>());
-  const observerRef = useRef<IntersectionObserver | null>(null);
 
   useEffect(() => {
     if (disabled && open) setOpen(false);
   }, [disabled, open]);
 
-  useEffect(() => {
-    if (!open || !scrollRoot) return;
-    const callbacks = callbacksRef.current;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          const notify = callbacks.get(entry.target);
-          if (notify) {
-            callbacks.delete(entry.target);
-            observer.unobserve(entry.target);
-            notify();
-          }
-        }
-      },
-      { root: scrollRoot, rootMargin: '96px' },
-    );
-    observerRef.current = observer;
-    for (const element of callbacks.keys()) observer.observe(element);
-    return () => {
-      observer.disconnect();
-      observerRef.current = null;
-    };
-  }, [open, scrollRoot]);
-
-  const observe = useCallback<ObserveVisibility>((element, onVisible) => {
-    callbacksRef.current.set(element, onVisible);
-    observerRef.current?.observe(element);
-    return () => {
-      callbacksRef.current.delete(element);
-      observerRef.current?.unobserve(element);
-    };
-  }, []);
-
+  const observe = useVisibilityObserver(open, scrollRoot);
   const catalogQuery = useQuery(core.faces.catalog.queryOptions(undefined, { enabled: open }));
-  const items = useMemo(() => toFaceItems(catalogQuery.data ?? []), [catalogQuery.data]);
+  const items = useMemo(() => selectItems(catalogQuery.data ?? []), [catalogQuery.data, selectItems]);
   const byId = useMemo(() => new Map(items.map((item) => [item.faceId, item])), [items]);
-  const recentIds = useRecentFaces();
+  const recentIds = recentStore.useRecent();
   const recentItems = useMemo(
     () =>
       recentIds.flatMap((id) => {
@@ -323,9 +445,9 @@ export default function FacePicker({ disabled, onSelect }: Props) {
   };
 
   const pick = (item: FaceItem, keepOpen: boolean) => {
-    recordRecentFace(item.faceId);
+    recentStore.record(item.faceId);
     if (!keepOpen) setOpen(false);
-    onSelect({ faceId: item.faceId, summary: item.summary }, { keepOpen });
+    onPickItem(item, keepOpen);
   };
 
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -336,6 +458,12 @@ export default function FacePicker({ disabled, onSelect }: Props) {
     firstCell.focus();
   };
 
+  const renderGrid = (list: readonly FaceItem[]) => (
+    <div data-face-grid className={gridClass}>
+      {list.map((item) => renderCell({ item, observe, onPick: pick }))}
+    </div>
+  );
+
   return (
     <Popover isOpen={open} onOpenChange={handleOpenChange}>
       <Button
@@ -343,15 +471,15 @@ export default function FacePicker({ disabled, onSelect }: Props) {
         size="sm"
         isIconOnly
         isDisabled={disabled}
-        aria-label="表情"
+        aria-label={triggerLabel}
         className={`size-7 rounded-lg ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
       >
-        <Smile className="size-4" />
+        {icon}
       </Button>
       <Popover.Content placement="top start" offset={8} className="app-no-drag w-80">
-        <Popover.Dialog aria-label="选择表情" className="flex h-[min(18rem,calc(100vh-15rem))] flex-col p-0 text-sm">
+        <Popover.Dialog aria-label={dialogLabel} className="flex h-[min(18rem,calc(100vh-15rem))] flex-col p-0 text-sm">
           <SearchField
-            aria-label="搜索表情"
+            aria-label={searchPlaceholder}
             value={query}
             onChange={handleQueryChange}
             onSubmit={() => {
@@ -362,14 +490,19 @@ export default function FacePicker({ disabled, onSelect }: Props) {
           >
             <SearchField.Group>
               <SearchField.SearchIcon />
-              <SearchField.Input ref={searchRef} autoFocus placeholder="搜索表情" onKeyDown={onSearchKeyDown} />
+              <SearchField.Input
+                ref={searchRef}
+                autoFocus
+                placeholder={searchPlaceholder}
+                onKeyDown={onSearchKeyDown}
+              />
               <SearchField.ClearButton />
             </SearchField.Group>
           </SearchField>
           <div
             ref={setScrollRoot}
             onKeyDown={(event) => {
-              if (scrollRoot) moveGridFocus(event, scrollRoot, searchRef.current);
+              if (scrollRoot) moveGridFocus(event, scrollRoot, searchRef.current, columns);
             }}
             className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
           >
@@ -386,27 +519,95 @@ export default function FacePicker({ disabled, onSelect }: Props) {
               </div>
             ) : items.length === 0 ? (
               <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
-                暂无可用表情
+                {emptyCatalogText}
               </div>
             ) : filtered.length === 0 ? (
               <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
-                没有找到表情
+                {emptySearchText}
               </div>
             ) : (
               <>
                 {!searching && recentItems.length > 0 && (
                   <>
                     <p className="px-1 pt-0.5 pb-1 font-medium text-[11px] text-muted">最近使用</p>
-                    <FaceGrid items={recentItems} observe={observe} onPick={pick} />
-                    <p className="px-1 pt-2 pb-1 font-medium text-[11px] text-muted">全部表情</p>
+                    {renderGrid(recentItems)}
+                    <p className="px-1 pt-2 pb-1 font-medium text-[11px] text-muted">{allSectionLabel}</p>
                   </>
                 )}
-                <FaceGrid items={filtered} observe={observe} onPick={pick} />
+                {renderGrid(filtered)}
               </>
             )}
           </div>
         </Popover.Dialog>
       </Popover.Content>
     </Popover>
+  );
+}
+
+export interface PickedFace {
+  faceId: number;
+  summary: string;
+}
+
+interface NormalProps {
+  disabled: boolean;
+  onSelect: (face: PickedFace, options: { keepOpen: boolean }) => void;
+}
+
+/**
+ * Toolbar trigger and popover for inserting small QQ system faces into the composer. Supports pinyin search, recently
+ * used faces, and lazy preview loading so opening the catalog only fetches visible faces.
+ */
+export default function FacePicker({ disabled, onSelect }: NormalProps) {
+  return (
+    <FacePickerShell
+      disabled={disabled}
+      icon={<Smile className="size-4" />}
+      triggerLabel="表情"
+      dialogLabel="选择表情"
+      searchPlaceholder="搜索表情"
+      allSectionLabel="全部表情"
+      emptyCatalogText="暂无可用表情"
+      emptySearchText="没有找到表情"
+      columns={8}
+      gridClass="grid grid-cols-8 gap-0.5"
+      recentStore={recentNormalFaces}
+      selectItems={toNormalFaceItems}
+      renderCell={({ item, observe, onPick }) => (
+        <NormalFaceCell key={item.faceId} item={item} observe={observe} onPick={onPick} />
+      )}
+      onPickItem={(item, keepOpen) => onSelect({ faceId: item.faceId, summary: item.summary }, { keepOpen })}
+    />
+  );
+}
+
+interface SuperProps {
+  disabled: boolean;
+  onSelect: (faceId: number) => void;
+}
+
+/**
+ * Toolbar trigger and popover for sending Lottie super faces (`isLarge = true`) immediately on click.
+ */
+export function SuperFacePicker({ disabled, onSelect }: SuperProps) {
+  return (
+    <FacePickerShell
+      disabled={disabled}
+      icon={<WandSparkles className="size-4" />}
+      triggerLabel="超级表情"
+      dialogLabel="发送超级表情"
+      searchPlaceholder="搜索超级表情"
+      allSectionLabel="全部超级表情"
+      emptyCatalogText="暂无可用超级表情"
+      emptySearchText="没有找到超级表情"
+      columns={4}
+      gridClass="grid grid-cols-4 gap-1"
+      recentStore={recentSuperFaces}
+      selectItems={toSuperFaceItems}
+      renderCell={({ item, observe, onPick }) => (
+        <SuperFaceCell key={item.faceId} item={item} observe={observe} onPick={onPick} />
+      )}
+      onPickItem={(item) => onSelect(item.faceId)}
+    />
   );
 }
