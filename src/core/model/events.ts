@@ -35,4 +35,6 @@ export type ChatEvents = {
   'store/conversation': Conversation;
   /** File download progress, completion, or removal (null when rolled back). */
   'store/download': { key: string; state: FileDownloadState | null };
+  /** The system face catalog was refreshed from the server. */
+  'faces/updated': undefined;
 };

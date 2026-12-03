@@ -29,7 +29,8 @@ import { type DragEvent, type Ref, useEffect, useEffectEvent, useImperativeHandl
 
 import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
-import { type ImageFormat, imageFormats, maxImageSize, summarize } from '#core/model/segment.ts';
+import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segment.ts';
+import { InlineSummary } from '@/components/FaceView';
 import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/components/ImageNode';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionNode } from '@/components/MentionNode';
@@ -46,7 +47,9 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
       <Reply className="size-3.5 shrink-0 text-muted" aria-label="回复" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
-        <span className="text-muted">：{summarize(message.segments) || '[消息]'}</span>
+        <span className="text-muted">
+          ：<InlineSummary segments={message.segments} />
+        </span>
       </p>
       <Button variant="ghost" size="sm" isIconOnly aria-label="取消回复" onPress={onCancel} className="size-6 shrink-0">
         <X className="size-3.5" />

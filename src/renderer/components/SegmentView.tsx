@@ -5,6 +5,7 @@ import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'r
 
 import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { FaceView, InlineSummary } from '@/components/FaceView';
 import { FileCard, type FileContext } from '@/components/FileCard';
 import { ForwardCard } from '@/components/ForwardCard';
 import {
@@ -303,7 +304,7 @@ export function SegmentView({
     case 'mention':
       return <span className="font-medium">{segment.name}</span>;
     case 'face':
-      return <span>{segment.summary}</span>;
+      return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} />;
     case 'image':
     case 'market-face':
       return <PictureView segment={segment} id={pictureId} className="my-1 rounded-lg" onRecall={onRecall} />;
@@ -340,7 +341,9 @@ export function ReplyQuote({
   const content = (
     <>
       {displayName && <span className="block truncate font-medium">{displayName}</span>}
-      <span className="line-clamp-2">{summarize(segment.segments) || '[消息]'}</span>
+      <span className="line-clamp-2">
+        <InlineSummary segments={segment.segments} />
+      </span>
     </>
   );
   if (!onJump) return <div className={quote}>{content}</div>;

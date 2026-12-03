@@ -5,6 +5,7 @@ export const appScheme = 'app';
 export const appHost = 'cecilia';
 export const appOrigin = `${appScheme}://${appHost}`;
 export const rpcEndpoint = '/api/trpc';
+export const facesPrefix = '/faces/';
 
 /** Must run before the app is ready. */
 export function registerAppScheme() {

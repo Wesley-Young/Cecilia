@@ -1,6 +1,7 @@
 import {
   type AppInfo,
   Bot,
+  type BotFaceDetail,
   type BotOutgoingMessageBuilder,
   CoroutineScope,
   LagrangeUrlSignProvider,
@@ -14,6 +15,7 @@ import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult 
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Friend, Group, GroupMember, UserProfile } from '#core/model/contact.ts';
+import type { FaceDetail } from '#core/model/face.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -24,6 +26,7 @@ import { bundledAppInfo } from './app-info.ts';
 import {
   fromImageFormat,
   toDataUrl,
+  toFaceDetail,
   toForwardedMessage,
   toFriend,
   toGroup,
@@ -428,6 +431,25 @@ export class AcidifyClient extends ChatClient {
 
   async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {
     return (await this.online().getForwardedMessages(resId)).map(toForwardedMessage);
+  }
+
+  async getFaceDetails(): Promise<FaceDetail[]> {
+    const bot = this.online();
+    let entries: BotFaceDetail[] = [];
+    try {
+      entries = [...bot.faceDetailMap.asJsReadonlyMapView().values()];
+    } catch {
+      // `faceDetailMap` stays uninitialized when the login-time refresh failed; retry below.
+    }
+    if (entries.length === 0) {
+      await bot.refreshFaceDetailsMap();
+      try {
+        entries = [...bot.faceDetailMap.asJsReadonlyMapView().values()];
+      } catch {
+        return [];
+      }
+    }
+    return entries.map(toFaceDetail);
   }
 
   private setState(state: LoginState) {

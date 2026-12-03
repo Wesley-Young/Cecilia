@@ -7,6 +7,7 @@ import { ChatClient } from '#core/client/service.ts';
 import { ContactService } from '#core/contacts/service.ts';
 import { definePlugin } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
+import { FaceService } from '#core/faces/service.ts';
 import { servePort } from './port-server.ts';
 import { type CoreRouter, createCoreRouter } from './router.ts';
 
@@ -45,6 +46,7 @@ export const RpcPlugin = definePlugin({
     store: ChatStore,
     contacts: ContactService,
     conversations: ConversationService,
+    faces: FaceService,
     account: AccountService,
   },
   provides: [RpcServer],
@@ -55,6 +57,7 @@ export const RpcPlugin = definePlugin({
       store: ctx.store,
       contacts: ctx.contacts,
       conversations: ctx.conversations,
+      faces: ctx.faces,
       account: ctx.account,
     });
     ctx.provide(RpcServer, new RpcServer(router, ctx.logger));

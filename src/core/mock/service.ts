@@ -9,6 +9,7 @@ import {
   type SelfInfo,
   type UserProfile,
 } from '#core/model/contact.ts';
+import type { FaceDetail } from '#core/model/face.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
@@ -196,6 +197,180 @@ function mockMarketFace(at: number): Segment {
     url: placeholderImage({ width: 300, height: 300, sticker: true, hue: (at * 83) % 360 }),
     summary: '[好耶]',
   };
+}
+
+const mockFaceDetails: FaceDetail[] = [
+  {
+    qSid: '0',
+    qDes: '/惊讶',
+    emCode: '114',
+    qCid: 0,
+    aniStickerType: 0,
+    aniStickerPackId: 0,
+    aniStickerId: 0,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/0_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/0_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '1',
+    qDes: '/撇嘴',
+    emCode: '101',
+    qCid: 0,
+    aniStickerType: 0,
+    aniStickerPackId: 0,
+    aniStickerId: 0,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/1_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/1_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '5',
+    qDes: '/流泪',
+    emCode: '105',
+    qCid: 0,
+    aniStickerType: 1,
+    aniStickerPackId: 1,
+    aniStickerId: 16,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/5_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/5_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '14',
+    qDes: '/微笑',
+    emCode: '100',
+    qCid: 0,
+    aniStickerType: 0,
+    aniStickerPackId: 0,
+    aniStickerId: 0,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/14_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/14_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '21',
+    qDes: '/可爱',
+    emCode: '121',
+    qCid: 0,
+    aniStickerType: 0,
+    aniStickerPackId: 0,
+    aniStickerId: 0,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/21_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/21_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '66',
+    qDes: '/爱心',
+    emCode: '166',
+    qCid: 0,
+    aniStickerType: 0,
+    aniStickerPackId: 0,
+    aniStickerId: 0,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/66_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/66_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '178',
+    qDes: '/斜眼笑',
+    emCode: '248',
+    qCid: 0,
+    aniStickerType: 0,
+    aniStickerPackId: 0,
+    aniStickerId: 0,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/178_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/178_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '277',
+    qDes: '/汪汪',
+    emCode: '10277',
+    qCid: 0,
+    aniStickerType: 0,
+    aniStickerPackId: 0,
+    aniStickerId: 0,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/277_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/277_adv_1712825561.zip',
+    emojiNameAlias: [],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '358',
+    qDes: '/骰子',
+    emCode: '10358',
+    qCid: 0,
+    aniStickerType: 2,
+    aniStickerPackId: 1,
+    aniStickerId: 33,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/358_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/358_adv_1712825561.zip',
+    emojiNameAlias: ['骰子'],
+    aniStickerWidth: 0,
+    aniStickerHeight: 0,
+  },
+  {
+    qSid: '392',
+    qDes: '/龙年快乐',
+    emCode: '10392',
+    qCid: 0,
+    aniStickerType: 3,
+    aniStickerPackId: 1,
+    aniStickerId: 38,
+    baseUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/392_base_1712825561.zip',
+    advUrl: 'https://wa.qq.com/qgif-web-permanent/sysemoji/v1/singleres/392_adv_1712825561.zip',
+    emojiNameAlias: ['龙年', '龙年平安', '龙年大吉', '龙年快乐', '龙年好运', '龙年吉祥', '龙年行大运', '龙华富贵'],
+    aniStickerWidth: 129,
+    aniStickerHeight: 57,
+  },
+];
+
+const mockNormalFaces = [
+  { faceId: 14, summary: '[微笑]' },
+  { faceId: 178, summary: '[斜眼笑]' },
+  { faceId: 277, summary: '[汪汪]' },
+  { faceId: 0, summary: '[惊讶]' },
+  { faceId: 21, summary: '[可爱]' },
+  { faceId: 66, summary: '[爱心]' },
+  { faceId: 5, summary: '[流泪]' },
+  { faceId: 1, summary: '[撇嘴]' },
+] as const;
+
+function mockFaceMessage(at: number): Segment[] {
+  const first = mockNormalFaces[Math.abs(at) % mockNormalFaces.length] ?? mockNormalFaces[0];
+  const second = mockNormalFaces[(Math.abs(at) + 2) % mockNormalFaces.length] ?? mockNormalFaces[1];
+  if (at % 30 === 2) {
+    return [
+      { type: 'text', text: lines[at % lines.length] ?? '哈哈哈哈' },
+      { type: 'face', faceId: first.faceId, summary: first.summary, isLarge: false },
+      { type: 'face', faceId: second.faceId, summary: second.summary, isLarge: false },
+    ];
+  }
+  if (at % 30 === 12) {
+    return [
+      { type: 'face', faceId: first.faceId, summary: first.summary, isLarge: false },
+      { type: 'text', text: ' 等等，这个表情太真实了 ' },
+      { type: 'face', faceId: second.faceId, summary: second.summary, isLarge: false },
+    ];
+  }
+  return [{ type: 'face', faceId: 5, summary: '[流泪]', isLarge: true }];
 }
 
 const mockFiles: readonly { name: string; size: number }[] = [
@@ -396,13 +571,15 @@ export class MockClient extends ChatClient {
     const sender = this.senderOf(peer, seq);
     const time = (at: number) => Math.floor(Date.now() / 1000) - (this.latestSeq(peer) - at + 1) * 300;
     const text = (at: number): Segment => ({ type: 'text', text: lines[at % lines.length] ?? '' });
-    // A few messages are a picture, a forward card, a market face, a file, or a picture between two lines of text.
+    // A few messages are a picture, face, forward card, market face, file, or a picture between two lines of text.
     const content = (at: number): Segment[] => {
       if (at % 10 === 1) return [mockImage(at)];
+      if (at % 10 === 2) return mockFaceMessage(at);
       if (at % 10 === 4) return [mockForward(at)];
       if (at % 10 === 5) return [mockMarketFace(at)];
       if (at % 10 === 7) return [mockFile(at)];
       if (at % 10 === 8) return [text(at), mockImage(at), text(at + 1)];
+      if (at % 10 === 9) return [text(at), { type: 'face', faceId: 178, summary: '[斜眼笑]', isLarge: false }];
       return [text(at)];
     };
     // Now and then, a message recalled before this run, as the server returns it.
@@ -490,7 +667,10 @@ export class MockClient extends ChatClient {
           senderName: '星野',
           avatarUrl: '',
           time: now - 3600,
-          segments: [{ type: 'text', text: '构建总算过了' }],
+          segments: [
+            { type: 'text', text: '构建总算过了' },
+            { type: 'face', faceId: 277, summary: '[汪汪]', isLarge: false },
+          ],
         },
         {
           seq: 2,
@@ -598,6 +778,11 @@ export class MockClient extends ChatClient {
         segments: [{ type: 'text', text: '那我先去写合并转发的展示页面了，写完推上来大家 review。' }],
       },
     ];
+  }
+
+  async getFaceDetails(): Promise<FaceDetail[]> {
+    this.ensureOnline();
+    return mockFaceDetails;
   }
 
   /** Some group chatter now and then, so there is something to receive. */

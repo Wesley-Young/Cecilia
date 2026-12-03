@@ -14,15 +14,18 @@ import { join } from 'node:path';
 export function createShell(config: AppConfig): ShellContext {
   // The mock keeps its made-up data apart from the real account's.
   const profileDir = join(config.dirs.data, 'profiles', config.account.mock ? 'mock' : 'default');
+  // System face assets are global across accounts and modes.
+  const facesDir = join(config.dirs.data, 'faces');
   const ctx = ShellContext.create(undefined);
   ctx.install(SecretsPlugin, { dir: join(profileDir, 'secrets') });
   ctx.install(AccountsPlugin, {
     entry: config.accountEntry,
-    config: { ...config.account, profileDir, downloadsDir: config.dirs.downloads },
+    config: { ...config.account, profileDir, facesDir, downloadsDir: config.dirs.downloads },
   });
   ctx.install(ProtocolPlugin, {
     rendererDir: config.rendererDir,
     rendererDevUrl: config.rendererDevUrl,
+    facesDir,
     info: {
       name: 'Cecilia',
       version: config.version,

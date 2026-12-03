@@ -7,6 +7,7 @@ import { ContactsPlugin } from '#core/contacts/index.ts';
 import { ChatContext } from '#core/context.ts';
 import { ConversationsPlugin } from '#core/conversations/index.ts';
 import { DatabasePlugin } from '#core/database/index.ts';
+import { FacesPlugin } from '#core/faces/index.ts';
 import { MockPlugin } from '#core/mock/index.ts';
 import { SettingsPlugin } from '#core/settings/index.ts';
 import type { AccountConfig } from './control.ts';
@@ -29,6 +30,7 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   ctx.install(DatabasePlugin);
   ctx.install(SettingsPlugin);
   ctx.install(config.mock ? MockPlugin : AcidifyPlugin);
+  ctx.install(FacesPlugin, { facesDir: config.facesDir });
   ctx.install(ContactsPlugin);
   ctx.install(ChatStorePlugin, {
     mediaDir: join(config.profileDir, 'outgoing'),

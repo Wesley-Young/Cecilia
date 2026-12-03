@@ -14,7 +14,7 @@ export interface AppConfig {
   rendererDevUrl: string | undefined;
   /** The built account process entry. */
   accountEntry: string;
-  account: Omit<AccountConfig, 'profileDir' | 'downloadsDir'>;
+  account: Omit<AccountConfig, 'profileDir' | 'facesDir' | 'downloadsDir'>;
 }
 
 const env = process.env;

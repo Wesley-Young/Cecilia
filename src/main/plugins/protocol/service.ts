@@ -6,10 +6,13 @@ import { definePlugin } from '#main/context.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
 import { createShellRouter, type ShellInfo } from '#main/shell-rpc.ts';
 import { type AssetOptions, createAssetHandler } from './assets.ts';
-import { appHost, appOrigin, appScheme, rpcEndpoint } from './scheme.ts';
+import { createFaceHandler } from './faces.ts';
+import { appHost, appOrigin, appScheme, facesPrefix, rpcEndpoint } from './scheme.ts';
 
 export interface ProtocolOptions extends AssetOptions {
   info: ShellInfo;
+  /** Shared cache directory for downloaded system face packages. */
+  facesDir: string;
 }
 
 /** Serves app://cecilia: `/api/trpc` goes to the shell router, everything else is the renderer. */
@@ -29,6 +32,7 @@ export const ProtocolPlugin = definePlugin({
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
     const router = createShellRouter(options.info, ctx.window);
+    const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveAsset = createAssetHandler(options);
     protocol.handle(appScheme, async (request) => {
       const url = new URL(request.url);
@@ -43,6 +47,7 @@ export const ProtocolPlugin = definePlugin({
           },
         });
       }
+      if (url.pathname.startsWith(facesPrefix)) return serveFace(request, url);
       return serveAsset(request, url);
     });
     ctx.provide(AppProtocol, new AppProtocol());

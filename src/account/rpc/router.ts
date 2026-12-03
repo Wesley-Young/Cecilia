@@ -6,9 +6,11 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import type { ConversationService } from '#core/conversations/service.ts';
+import type { FaceService } from '#core/faces/service.ts';
 import { router } from './procedures.ts';
 import { contactRoutes } from './routes/contacts.ts';
 import { conversationRoutes } from './routes/conversations.ts';
+import { faceRoutes } from './routes/faces.ts';
 import { loginRoutes } from './routes/login.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { messageRoutes } from './routes/messages.ts';
@@ -24,6 +26,7 @@ export interface RouterServices {
   store: ChatStore;
   contacts: ContactService;
   conversations: ConversationService;
+  faces: FaceService;
   account: AccountService;
 }
 
@@ -35,6 +38,7 @@ export function createCoreRouter(services: RouterServices) {
     contacts: contactRoutes(services.contacts),
     messages: messageRoutes(services.store),
     media: mediaRoutes(services.store),
+    faces: faceRoutes(services.faces),
     settings: settingRoutes(services.account),
     ...updateRoutes(services.ctx),
   });

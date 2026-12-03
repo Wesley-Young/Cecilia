@@ -1,6 +1,7 @@
 import { serviceToken } from '@fraqjs/kernel';
 
 import type { Friend, Group, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
+import type { FaceDetail } from '#core/model/face.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -77,4 +78,7 @@ export abstract class ChatClient {
 
   /** The messages inside a forwarded bundle identified by its `resId`. */
   abstract getForwardedMessages(resId: string): Promise<ForwardedMessage[]>;
+
+  /** All system face metadata from the server (`getFaceDetails`). */
+  abstract getFaceDetails(): Promise<FaceDetail[]>;
 }

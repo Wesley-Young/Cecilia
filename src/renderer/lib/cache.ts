@@ -168,5 +168,8 @@ export function applyUpdate(update: ChatUpdate) {
         return next.length === list.length ? list : next;
       });
       break;
+    case 'faces':
+      void queryClient.invalidateQueries({ queryKey: core.faces.pathKey() });
+      break;
   }
 }

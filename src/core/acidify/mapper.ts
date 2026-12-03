@@ -1,4 +1,5 @@
 import {
+  type BotFaceDetail,
   type BotForwardedMessage,
   type BotFriend,
   type BotGroup,
@@ -25,6 +26,7 @@ import type {
   GroupMsgMask as MsgMask,
   UserProfile,
 } from '#core/model/contact.ts';
+import type { FaceDetail } from '#core/model/face.ts';
 import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
@@ -245,6 +247,23 @@ export function toUserProfile(info: BotUserInfo): UserProfile {
     level: info.level,
     country: info.country,
     city: info.city,
+  };
+}
+
+export function toFaceDetail(detail: BotFaceDetail): FaceDetail {
+  return {
+    qSid: detail.qSid,
+    qDes: detail.qDes,
+    emCode: detail.emCode,
+    qCid: detail.qCid,
+    aniStickerType: detail.aniStickerType,
+    aniStickerPackId: detail.aniStickerPackId,
+    aniStickerId: detail.aniStickerId,
+    baseUrl: detail.baseUrl,
+    advUrl: detail.advUrl,
+    emojiNameAlias: [...list(detail.emojiNameAlias)],
+    aniStickerWidth: detail.aniStickerWidth,
+    aniStickerHeight: detail.aniStickerHeight,
   };
 }
 
