@@ -11,9 +11,12 @@ import { useMediaQuery } from '@/lib/media';
 import { core } from '@/lib/rpc';
 
 const inlineSizeClass = {
-  sm: 'mx-0.5 inline-block size-4 align-[-3px]',
-  md: 'mx-0.5 inline-block size-[22px] align-[-5px]',
-} satisfies Record<'sm' | 'md', string>;
+  sm: 'mx-px inline-block size-4 align-[-3px]',
+  md: 'mx-px inline-block size-[18px] align-[-4px]',
+  lg: 'mx-px inline-block size-[22px] align-[-5px]',
+} satisfies Record<'sm' | 'md' | 'lg', string>;
+
+export type InlineFaceSize = keyof typeof inlineSizeClass;
 
 /** Default square size for super faces without explicit `aniStickerWidth` / `aniStickerHeight`. */
 const superFaceSize = 120;
@@ -293,7 +296,7 @@ export interface FaceViewProps {
   isLarge?: boolean;
   /** `animated` renders APNG (or Lottie for super faces) with PNG preview while loading; `preview` only loads the static PNG. */
   mode?: 'animated' | 'preview';
-  size?: 'sm' | 'md';
+  size?: InlineFaceSize;
 }
 
 /**
@@ -317,7 +320,7 @@ function NormalFaceView({
   faceId: number;
   summary: string;
   mode: 'animated' | 'preview';
-  size: 'sm' | 'md';
+  size: InlineFaceSize;
 }) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const animate = mode === 'animated' && !reducedMotion;

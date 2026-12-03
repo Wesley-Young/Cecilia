@@ -5,7 +5,7 @@ import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'r
 
 import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { FaceView, InlineSummary } from '@/components/FaceView';
+import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import { FileCard, type FileContext } from '@/components/FileCard';
 import { ForwardCard } from '@/components/ForwardCard';
 import {
@@ -293,6 +293,7 @@ export function SegmentView({
   pictureId,
   playbackId,
   outgoing,
+  faceSize = 'md',
   fileContext,
   onRecall,
 }: {
@@ -300,6 +301,7 @@ export function SegmentView({
   pictureId?: string;
   playbackId?: string;
   outgoing?: boolean;
+  faceSize?: InlineFaceSize;
   fileContext?: FileContext;
   onRecall?: () => void;
 }) {
@@ -309,7 +311,7 @@ export function SegmentView({
     case 'mention':
       return <span className="font-medium">{segment.name}</span>;
     case 'face':
-      return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} />;
+      return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} size={faceSize} />;
     case 'image':
     case 'market-face':
       return <PictureView segment={segment} id={pictureId} className="my-1 rounded-lg" onRecall={onRecall} />;
@@ -363,6 +365,21 @@ export function ReplyQuote({
   );
 }
 
+/** Whether the message body (ignoring any reply quote and blank text) consists solely of normal faces. */
+function isFacesOnly(segments: readonly Segment[]): boolean {
+  let hasFace = false;
+  for (const segment of segments) {
+    if (segment.type === 'reply') continue;
+    if (segment.type === 'text' && segment.text.trim() === '') continue;
+    if (segment.type === 'face' && !segment.isLarge) {
+      hasFace = true;
+      continue;
+    }
+    return false;
+  }
+  return hasFace;
+}
+
 /**
  * A selectable message bubble: clicking focuses it so Ctrl+C (Cmd+C on macOS) copies its full text (or the selected
  * text when a range is highlighted inside it), and right-clicking opens a context menu.
@@ -390,6 +407,7 @@ export function ContentBubble({
 }) {
   const [menu, setMenu] = useState<{ at: MenuPosition; text: string }>();
   const reply = segments.find((segment) => segment.type === 'reply');
+  const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || !isCopyShortcut(event)) return;
@@ -431,6 +449,7 @@ export function ContentBubble({
             pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
             playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
             outgoing={outgoing}
+            faceSize={faceSize}
             fileContext={fileContext}
             onRecall={onRecall}
           />
