@@ -213,6 +213,16 @@ export class ContactService {
     this.ctx.emit('contacts/member', { group, member: next });
   }
 
+  /** Updates a loaded group member's title after a special title grant push. */
+  applyGroupTitle(group: number, uin: number, title: string) {
+    const members = this.members.get(group);
+    const current = members?.get(uin);
+    if (!members || !current || current.title === title) return;
+    const next: GroupMember = { ...current, title };
+    members.set(uin, next);
+    this.ctx.emit('contacts/member', { group, member: next });
+  }
+
   /** Updates a group's cached name after a group name change push. */
   applyGroupName(group: number, name: string) {
     const current = this.groups.get(group);

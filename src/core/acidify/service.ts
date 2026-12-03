@@ -174,6 +174,14 @@ export class AcidifyClient extends ChatClient {
         role: event.isSet ? 'admin' : 'member',
       });
     });
+    bot.onGroupSpecialTitleGrant((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-title', {
+        group: Number(event.groupUin),
+        uin: Number(event.userUin),
+        title: event.specialTitle,
+      });
+    });
     bot.onGroupMemberIncrease((event) => {
       if (!current()) return;
       this.ctx.emit('client/group-member-increase', {

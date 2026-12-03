@@ -14,6 +14,7 @@ export type ChatEvents = {
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
   'client/pin': { peer: Peer; pinned: boolean };
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
+  'client/group-title': { group: number; uin: number; title: string };
   'client/group-member-increase': { group: number; uin: number };
   'client/group-member-decrease': { group: number; uin: number };
   'client/group-name': { group: number; name: string };
