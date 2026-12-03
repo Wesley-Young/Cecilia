@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./build/icon.png" alt="Cecilia" width="128" height="128" />
+
 <h1>Cecilia</h1>
 
 Desktop IM client built on [@acidify/core](https://acidify.ntqqrev.org/core/nodejs) and Electron
