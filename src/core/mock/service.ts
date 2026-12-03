@@ -18,6 +18,8 @@ import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { type OutgoingSegment, type Segment, summarize, toLocalSegments } from '#core/model/segment.ts';
 
+import { deflateSync } from 'node:zlib';
+
 const self: SelfInfo = { uin: 10000, nickname: 'Cecilia' };
 
 const friends: Friend[] = [
@@ -200,6 +202,98 @@ function mockMarketFace(at: number): Segment {
     url: placeholderImage({ width: 300, height: 300, sticker: true, hue: (at * 83) % 360 }),
     summary: '[好耶]',
   };
+}
+
+const crcTable = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = (crcTable[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(12 + data.byteLength);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, data.byteLength, false);
+  for (let index = 0; index < 4; index++) chunk[4 + index] = type.charCodeAt(index);
+  chunk.set(data, 8);
+  view.setUint32(8 + data.byteLength, crc32(chunk.subarray(4, 8 + data.byteLength)), false);
+  return chunk;
+}
+
+/** Synthesizes a valid RGBA PNG sticker badge so mock custom faces exercise the real PNG caching and send pipeline. */
+function synthesizeMockStickerPng(bg: readonly [number, number, number], variant: number): string {
+  const size = 96;
+  const raw = new Uint8Array(size * (1 + size * 4));
+  const half = (size - 1) / 2;
+  const radius = size * 0.44;
+  for (let y = 0; y < size; y++) {
+    const row = y * (1 + size * 4);
+    raw[row] = 0;
+    for (let x = 0; x < size; x++) {
+      const dx = x - half;
+      const dy = y - half;
+      const dist = Math.hypot(dx, dy);
+      const pixel = row + 1 + x * 4;
+      if (dist > radius) continue;
+      // Draw a simple cheerful face inside each colored sticker circle.
+      const leftEye = Math.hypot(dx + 14, dy + 8) < 5;
+      const rightEye = Math.hypot(dx - 14, dy + 8) < 5;
+      const mouthDist = Math.hypot(dx, dy - 6);
+      const smile =
+        variant % 3 === 0
+          ? dy > 8 && mouthDist > 12 && mouthDist < 17
+          : variant % 3 === 1
+            ? Math.abs(dy - 14) < 3 && Math.abs(dx) < 14
+            : Math.hypot(dx, dy - 14) < 7;
+      const dark = leftEye || rightEye || smile;
+      raw[pixel] = dark ? 42 : bg[0];
+      raw[pixel + 1] = dark ? 42 : bg[1];
+      raw[pixel + 2] = dark ? 48 : bg[2];
+      raw[pixel + 3] = dist > radius - 1.2 ? Math.round((radius - dist) * 210) : 255;
+    }
+  }
+  const ihdr = new Uint8Array(13);
+  const view = new DataView(ihdr.buffer);
+  view.setUint32(0, size, false);
+  view.setUint32(4, size, false);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const idat = new Uint8Array(deflateSync(raw));
+  const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const parts = [sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', new Uint8Array(0))];
+  const png = Buffer.concat(parts);
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
+
+const mockCustomFacePalette: readonly (readonly [number, number, number])[] = [
+  [255, 214, 102],
+  [255, 168, 168],
+  [163, 218, 255],
+  [178, 242, 187],
+  [218, 190, 255],
+  [255, 200, 148],
+  [150, 242, 215],
+  [255, 184, 217],
+  [186, 200, 255],
+  [233, 242, 150],
+  [255, 192, 178],
+  [165, 232, 243],
+];
+
+let cachedMockCustomFaces: string[] | undefined;
+function getMockCustomFaces(): string[] {
+  cachedMockCustomFaces ??= mockCustomFacePalette.map((color, index) => synthesizeMockStickerPng(color, index));
+  return cachedMockCustomFaces;
 }
 
 const mockFaceDetails: FaceDetail[] = [
@@ -591,8 +685,16 @@ export class MockClient extends ChatClient {
       if (segment.type !== 'image') return toLocalSegments([segment]);
       // Where the server would store the image, the mock keeps it in the file id.
       const fileId = `data:image/${segment.format};base64,${Buffer.from(segment.data).toString('base64')}`;
+      const subType = segment.subType ?? 'normal';
       return [
-        { type: 'image', fileId, width: segment.width, height: segment.height, summary: '[图片]', subType: 'normal' },
+        {
+          type: 'image',
+          fileId,
+          width: segment.width,
+          height: segment.height,
+          summary: subType === 'sticker' ? '[动画表情]' : '[图片]',
+          subType,
+        },
       ];
     });
     // The server echoes messages sent from this account back to every device, this one included.
@@ -966,6 +1068,12 @@ export class MockClient extends ChatClient {
   async getFaceDetails(): Promise<FaceDetail[]> {
     this.ensureOnline();
     return mockFaceDetails;
+  }
+
+  async getCustomFaceUrls(): Promise<string[]> {
+    this.ensureOnline();
+    await delay(200);
+    return getMockCustomFaces();
   }
 
   /** Some group chatter now and then, so there is something to receive. */

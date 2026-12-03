@@ -26,6 +26,7 @@ import type { Secrets } from '#core/secrets/service.ts';
 import { bundledAppInfo } from './app-info.ts';
 import {
   fromImageFormat,
+  fromImageSubType,
   toDataUrl,
   toFaceDetail,
   toForwardedMessage,
@@ -358,7 +359,16 @@ export class AcidifyClient extends ChatClient {
           case 'image': {
             const { data } = segment;
             const raw = new Int8Array(data.buffer, data.byteOffset, data.byteLength);
-            builder.image(raw, fromImageFormat(segment.format), segment.width, segment.height);
+            const subType = segment.subType ?? 'normal';
+            const summary = subType === 'sticker' ? '[动画表情]' : '[图片]';
+            builder.image(
+              raw,
+              fromImageFormat(segment.format),
+              segment.width,
+              segment.height,
+              fromImageSubType(subType),
+              summary,
+            );
             break;
           }
         }
@@ -480,6 +490,10 @@ export class AcidifyClient extends ChatClient {
       }
     }
     return entries.map(toFaceDetail);
+  }
+
+  async getCustomFaceUrls(): Promise<string[]> {
+    return this.online().getCustomFaceUrl();
   }
 
   private setState(state: LoginState) {

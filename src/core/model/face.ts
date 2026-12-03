@@ -1,3 +1,5 @@
+import type { ImageFormat } from './segment.ts';
+
 /** Static metadata for one QQ system face from the server's `getFaceDetails` catalog. */
 export interface FaceDetail {
   qSid: string;
@@ -46,4 +48,11 @@ export interface FaceAdvAsset {
   lottie: string | null;
   /** URL paths for additional Lottie variants keyed by suffix (e.g. dice `"1"`..`"6"`). */
   lottieVariants: Record<string, string>;
+}
+
+/** Locally cached image asset for one favorited custom face (sticker). */
+export interface CustomFaceAsset {
+  /** URL path served by the app protocol (`/custom-faces/<hash>.<ext>`). */
+  src: string;
+  format: ImageFormat;
 }

@@ -30,6 +30,7 @@ import { type DragEvent, type Ref, useEffect, useEffectEvent, useImperativeHandl
 import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segment.ts';
+import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import FacePicker, { type PickedFace, SuperFacePicker } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
@@ -259,6 +260,39 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     });
   };
 
+  /** Sends a favorited custom face right away as a sticker image (`subType = 1`). */
+  const sendCustomFace = async ({ url, asset: preloaded }: PickedCustomFace) => {
+    if (disabled) return;
+    const reply = replyTo?.seq;
+    setPasteError(undefined);
+    requestAnimationFrame(() => {
+      if (editor.getRootElement()?.isConnected) editor.focus();
+    });
+    try {
+      const asset = preloaded ?? (await queryClient.fetchQuery(core.faces.customAsset.queryOptions({ url })));
+      const response = await fetch(asset.src);
+      if (!response.ok) throw new Error('无法读取表情包缓存');
+      const blob = await response.blob();
+      if (blob.size > maxImageSize) {
+        setPasteError('图片不能超过 30 MB');
+        return;
+      }
+      const bitmap = await createImageBitmap(blob);
+      const { width, height } = bitmap;
+      bitmap.close();
+      const data = new Uint8Array(await blob.arrayBuffer());
+      onCancelReply();
+      send.mutate({
+        peer,
+        content: [{ type: 'image', data, format: asset.format, width, height, subType: 'sticker' }],
+        reply,
+      });
+      onSend?.();
+    } catch (error) {
+      setPasteError(errorMessage(error));
+    }
+  };
+
   /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
   const insertImages = async (files: File[]) => {
     const results = await Promise.all(files.map(toPastedImage));
@@ -378,6 +412,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
       <div className="flex shrink-0 items-center gap-1 px-3.5 pt-1.5 pb-0.5">
         <FacePicker disabled={disabled} onSelect={insertFace} />
         <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />
+        <CustomFacePicker disabled={disabled} onSelect={(picked) => void sendCustomFace(picked)} />
       </div>
       <div className="flex h-[clamp(8rem,25vh,16rem)] flex-col">
         {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}

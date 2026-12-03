@@ -169,7 +169,12 @@ export function applyUpdate(update: ChatUpdate) {
       });
       break;
     case 'faces':
-      void queryClient.invalidateQueries({ queryKey: core.faces.pathKey() });
+      void queryClient.invalidateQueries({ queryKey: core.faces.catalog.queryKey() });
+      void queryClient.invalidateQueries({ queryKey: core.faces.base.pathKey() });
+      void queryClient.invalidateQueries({ queryKey: core.faces.adv.pathKey() });
+      break;
+    case 'custom-faces':
+      void queryClient.invalidateQueries({ queryKey: core.faces.customList.queryKey() });
       break;
   }
 }

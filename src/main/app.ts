@@ -29,6 +29,7 @@ export function createShell(config: AppConfig): ShellContext {
     rendererDir: config.rendererDir,
     rendererDevUrl: config.rendererDevUrl,
     facesDir,
+    customFacesDir: join(profileDir, 'custom-faces'),
     info: {
       name: 'Cecilia',
       version: config.version,

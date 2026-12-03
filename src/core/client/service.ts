@@ -88,4 +88,7 @@ export abstract class ChatClient {
 
   /** All system face metadata from the server (`getFaceDetails`). */
   abstract getFaceDetails(): Promise<FaceDetail[]>;
+
+  /** Remote URLs of the account's favorited custom faces (`getCustomFaceUrl`). */
+  abstract getCustomFaceUrls(): Promise<string[]>;
 }

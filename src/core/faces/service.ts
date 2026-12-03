@@ -3,7 +3,14 @@ import { serviceToken } from '@fraqjs/kernel';
 import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import { type FaceAdvAsset, type FaceBaseAsset, type FaceDetail, faceSummary } from '#core/model/face.ts';
+import {
+  type CustomFaceAsset,
+  type FaceAdvAsset,
+  type FaceBaseAsset,
+  type FaceDetail,
+  faceSummary,
+} from '#core/model/face.ts';
+import { CustomFaceCache } from './custom.ts';
 import { extractZip, type ZipEntry } from './zip.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -145,6 +152,7 @@ export class FaceService {
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
   private readonly facesDir: string;
+  private readonly custom: CustomFaceCache;
   private readonly controller = new AbortController();
 
   private readonly details = new Map<string, FaceDetail>();
@@ -157,14 +165,16 @@ export class FaceService {
   private refreshing: Promise<void> | undefined;
   private syncedThisSession = false;
 
-  constructor(ctx: ChatContext, client: ChatClient, facesDir: string) {
+  constructor(ctx: ChatContext, client: ChatClient, facesDir: string, customFacesDir: string) {
     this.ctx = ctx;
     this.client = client;
     this.facesDir = facesDir;
+    this.custom = new CustomFaceCache(ctx, client, customFacesDir);
   }
 
-  /** Loads the last persisted catalog from disk so cached faces resolve immediately before login completes. */
+  /** Loads persisted system face catalog and custom face index from disk before login completes. */
   async loadCachedCatalog() {
+    await this.custom.loadCached();
     const path = join(this.facesDir, catalogFile);
     let raw: string;
     try {
@@ -232,6 +242,26 @@ export class FaceService {
   summaryOf(faceId: number): string {
     const detail = this.details.get(String(faceId));
     return detail ? faceSummary(detail) : '[表情]';
+  }
+
+  /** Known favorited custom face URLs for this account. */
+  customList(): Promise<string[]> {
+    return this.custom.list();
+  }
+
+  /** Refreshes favorited custom face URLs from the server. */
+  refreshCustom(throwOnError = true): Promise<string[]> {
+    return this.custom.refresh(throwOnError);
+  }
+
+  /** Ensures one favorited custom face image is cached locally and returns its `app://` path and format. */
+  getCustomAsset(url: string): Promise<CustomFaceAsset> {
+    return this.custom.getAsset(url);
+  }
+
+  /** Drops per-account custom face cache when switching accounts. */
+  clearCustom(): Promise<void> {
+    return this.custom.clear();
   }
 
   /** Ensures the static PNG preview package (`baseUrl`) for `faceId` is cached on disk and returns its URLs. */
@@ -472,6 +502,7 @@ export class FaceService {
 
   dispose() {
     this.controller.abort();
+    this.custom.dispose();
     this.inFlightBase.clear();
     this.inFlightAdv.clear();
   }

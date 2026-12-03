@@ -5,6 +5,7 @@ import type { ChatStore } from '#core/chat-store/service.ts';
 import type { ChatClient } from '#core/client/service.ts';
 import type { ConversationService } from '#core/conversations/service.ts';
 import { AppError } from '#core/errors.ts';
+import type { FaceService } from '#core/faces/service.ts';
 import type { AccountSettings, SettingsView } from '#core/model/settings.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 import type { VoiceService } from '#core/voice/service.ts';
@@ -25,6 +26,7 @@ export class AccountService {
   private readonly store: ChatStore;
   private readonly conversations: ConversationService;
   private readonly voice: VoiceService;
+  private readonly faces: FaceService;
 
   constructor(
     settings: SettingsStore,
@@ -32,12 +34,14 @@ export class AccountService {
     store: ChatStore,
     conversations: ConversationService,
     voice: VoiceService,
+    faces: FaceService,
   ) {
     this.settings = settings;
     this.client = client;
     this.store = store;
     this.conversations = conversations;
     this.voice = voice;
+    this.faces = faces;
   }
 
   async view(): Promise<SettingsView> {
@@ -64,6 +68,7 @@ export class AccountService {
       await this.store.clear();
       await this.conversations.clear();
       await this.voice.clear();
+      await this.faces.clearCustom();
     }
     await this.settings.save(next);
     await this.client.applySettings(next);

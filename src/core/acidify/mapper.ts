@@ -13,7 +13,7 @@ import {
   type GroupMemberRole,
   type GroupMsgMask,
   ImageFormat,
-  type ImageSubType,
+  ImageSubType,
   type KtList,
   MessageScene,
   type QRCodeState,
@@ -53,6 +53,14 @@ export function fromImageFormat(format: Format): ImageFormat {
 }
 
 const imageSubTypes = { NORMAL: 'normal', STICKER: 'sticker' } satisfies Record<ImageSubType['name'], SubType>;
+
+export function fromImageSubType(subType: SubType): ImageSubType {
+  const subTypes = {
+    normal: ImageSubType.NORMAL,
+    sticker: ImageSubType.STICKER,
+  } satisfies Record<SubType, ImageSubType>;
+  return subTypes[subType];
+}
 
 /** Temporary sessions are not shown. */
 function toScene(scene: MessageScene): Scene | undefined {

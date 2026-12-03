@@ -18,6 +18,7 @@ const contentInput = z
         format: z.enum(imageFormats),
         width: z.number().int().positive(),
         height: z.number().int().positive(),
+        subType: z.enum(['normal', 'sticker']).optional(),
       }),
     ]),
   )

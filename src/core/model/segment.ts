@@ -73,7 +73,14 @@ export type OutgoingSegment =
   | { type: 'mention'; uin: number | null; name: string }
   | { type: 'face'; faceId: number; isLarge?: boolean }
   | { type: 'reply'; seq: number }
-  | { type: 'image'; data: Uint8Array; format: ImageFormat; width: number; height: number };
+  | {
+      type: 'image';
+      data: Uint8Array;
+      format: ImageFormat;
+      width: number;
+      height: number;
+      subType?: ImageSubType;
+    };
 
 const unreachable = (value: never): never => {
   throw new Error(`Unhandled segment ${JSON.stringify(value)}`);

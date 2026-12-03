@@ -24,7 +24,9 @@ export type ChatUpdate =
   /** One member left or was removed from a group. */
   | { type: 'member-removed'; group: number; uin: number }
   /** The system face catalog was refreshed; face asset queries should re-resolve. */
-  | { type: 'faces' };
+  | { type: 'faces' }
+  /** The account's favorited custom face list was refreshed or cleared. */
+  | { type: 'custom-faces' };
 
 /** Buffers context events into an async iterable until `signal` aborts. */
 async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): AsyncGenerator<ChatUpdate> {
@@ -46,6 +48,7 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('contacts/member', ({ group, member }) => push({ type: 'member', group, member })),
     ctx.on('contacts/member-removed', ({ group, uin }) => push({ type: 'member-removed', group, uin })),
     ctx.on('faces/updated', () => push({ type: 'faces' })),
+    ctx.on('faces/custom-updated', () => push({ type: 'custom-faces' })),
   ];
   const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
   try {

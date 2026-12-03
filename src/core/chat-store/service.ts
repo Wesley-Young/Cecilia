@@ -395,7 +395,15 @@ export class ChatStore {
     await mkdir(this.mediaDir, { recursive: true });
     await writeFile(join(this.mediaDir, name), segment.data);
     const { width, height } = segment;
-    return { type: 'image', fileId: `${localImage}${name}`, width, height, summary: '[图片]', subType: 'normal' };
+    const subType = segment.subType ?? 'normal';
+    return {
+      type: 'image',
+      fileId: `${localImage}${name}`,
+      width,
+      height,
+      summary: subType === 'sticker' ? '[动画表情]' : '[图片]',
+      subType,
+    };
   }
 
   /** Where to load an image from: its saved file when it was sent from here, the server otherwise. */

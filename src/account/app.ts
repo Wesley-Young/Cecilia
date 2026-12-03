@@ -31,7 +31,10 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   ctx.install(DatabasePlugin);
   ctx.install(SettingsPlugin);
   ctx.install(config.mock ? MockPlugin : AcidifyPlugin);
-  ctx.install(FacesPlugin, { facesDir: config.facesDir });
+  ctx.install(FacesPlugin, {
+    facesDir: config.facesDir,
+    customFacesDir: join(config.profileDir, 'custom-faces'),
+  });
   ctx.install(VoicePlugin, { cacheDir: join(config.profileDir, 'voice-cache') });
   ctx.install(ContactsPlugin);
   ctx.install(ChatStorePlugin, {

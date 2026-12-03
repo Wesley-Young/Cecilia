@@ -37,4 +37,6 @@ export type ChatEvents = {
   'store/download': { key: string; state: FileDownloadState | null };
   /** The system face catalog was refreshed from the server. */
   'faces/updated': undefined;
+  /** The account's favorited custom face list changed or was refreshed. */
+  'faces/custom-updated': undefined;
 };
