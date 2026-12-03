@@ -33,7 +33,7 @@ import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segmen
 import { InlineSummary } from '@/components/FaceView';
 import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/components/ImageNode';
 import MentionMenu from '@/components/MentionMenu';
-import { $createMentionNode, $isMentionNode, MentionNode } from '@/components/MentionNode';
+import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import { imageDragType } from '@/components/SegmentView';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient } from '@/lib/rpc';
@@ -377,8 +377,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
 const composerExtension = defineExtension({
   name: '@cecilia/composer',
   namespace: 'composer',
-  nodes: [ImageNode, MentionNode],
-  dependencies: [PlainTextExtension, HistoryExtension],
+  nodes: [ImageNode],
+  dependencies: [PlainTextExtension, HistoryExtension, MentionExtension],
   onError: (error) => {
     throw error;
   },

@@ -71,6 +71,8 @@
  * unread counts); everything else stays quiet so it stands out.
  */
 :root {
+  /* Clamp HDR media to SDR brightness by default; opt in via [data-hdr="on"]. */
+  dynamic-range-limit: standard;
   /* System fonts by default: Apple > Windows > other sans-serif > emoji. */
   --font-ui:
     -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
@@ -118,6 +120,10 @@
   --file-package-foreground: oklch(0.46 0.12 174);
   --file-other: oklch(0.55 0.01 286 / 0.12);
   --file-other-foreground: var(--muted);
+}
+
+:root[data-hdr="on"] {
+  dynamic-range-limit: no-limit;
 }
 
 .dark {

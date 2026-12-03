@@ -8,6 +8,7 @@ import {
   Radio,
   RadioGroup,
   Spinner,
+  Switch,
   TextField,
   toast,
 } from '@heroui/react';
@@ -42,8 +43,10 @@ import {
   accentColors,
   isValidCssFontFamily,
   setAccentColor,
+  setHdrEnabled,
   setUiFont,
   useAccentColor,
+  useHdrEnabled,
   useUiFont,
 } from '@/lib/theme';
 
@@ -126,6 +129,7 @@ function GeneralSection() {
 function AppearanceSection() {
   const accent = useAccentColor();
   const uiFont = useUiFont();
+  const hdrEnabled = useHdrEnabled();
   const sidebarHeader = useSidebarHeaderMode();
   const [hoveredAccent, setHoveredAccent] = useState<AccentColor>();
   const [fontDraft, setFontDraft] = useState(uiFont);
@@ -275,6 +279,18 @@ function AppearanceSection() {
             </Radio>
           ))}
         </RadioGroup>
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={hdrEnabled} onChange={setHdrEnabled} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">HDR 显示</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">允许高动态范围图片和视频以更高亮度显示</Description>
+        </Switch>
       </div>
     </div>
   );

@@ -17,10 +17,12 @@ export const accentColorLabels = {
 
 const accentStorageKey = 'cecilia:accent-color';
 const uiFontStorageKey = 'cecilia:ui-font';
+const hdrStorageKey = 'cecilia:hdr';
 const defaultAccentColor: AccentColor = 'blue';
 
 const accentListeners = new Set<() => void>();
 const uiFontListeners = new Set<() => void>();
+const hdrListeners = new Set<() => void>();
 
 export function isAccentColor(value: string): value is AccentColor {
   return (accentColors as readonly string[]).includes(value);
@@ -67,8 +69,17 @@ function readUiFont(): string {
   }
 }
 
+function readHdrEnabled(): boolean {
+  try {
+    return localStorage.getItem(hdrStorageKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 let currentAccentColor: AccentColor = readAccentColor();
 let currentUiFont: string = readUiFont();
+let currentHdrEnabled: boolean = readHdrEnabled();
 
 function applyAccentColor(accent: AccentColor): void {
   document.documentElement.dataset.accent = accent;
@@ -79,6 +90,14 @@ function applyUiFont(font: string): void {
     document.documentElement.style.setProperty('--font-ui', font);
   } else {
     document.documentElement.style.removeProperty('--font-ui');
+  }
+}
+
+function applyHdrEnabled(enabled: boolean): void {
+  if (enabled) {
+    document.documentElement.dataset.hdr = 'on';
+  } else {
+    delete document.documentElement.dataset.hdr;
   }
 }
 
@@ -93,6 +112,13 @@ function subscribeUiFont(listener: () => void): () => void {
   uiFontListeners.add(listener);
   return () => {
     uiFontListeners.delete(listener);
+  };
+}
+
+function subscribeHdr(listener: () => void): () => void {
+  hdrListeners.add(listener);
+  return () => {
+    hdrListeners.delete(listener);
   };
 }
 
@@ -137,7 +163,29 @@ export function useUiFont(): string {
   return useSyncExternalStore(subscribeUiFont, () => currentUiFont);
 }
 
-/** Follows the system's light or dark appearance and applies saved accent and font preferences. */
+/** Updates whether HDR peak luminance is allowed and persists it in localStorage. */
+export function setHdrEnabled(next: boolean): void {
+  if (next === currentHdrEnabled) return;
+  currentHdrEnabled = next;
+  applyHdrEnabled(next);
+  try {
+    if (next) {
+      localStorage.setItem(hdrStorageKey, 'true');
+    } else {
+      localStorage.removeItem(hdrStorageKey);
+    }
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of hdrListeners) listener();
+}
+
+/** Whether HDR media is allowed to exceed standard SDR brightness (off by default). */
+export function useHdrEnabled(): boolean {
+  return useSyncExternalStore(subscribeHdr, () => currentHdrEnabled);
+}
+
+/** Follows the system's light or dark appearance and applies saved accent, font, and HDR preferences. */
 export function syncTheme(): void {
   const query = window.matchMedia('(prefers-color-scheme: dark)');
   const applyScheme = () => document.documentElement.classList.toggle('dark', query.matches);
@@ -145,4 +193,5 @@ export function syncTheme(): void {
   query.addEventListener('change', applyScheme);
   applyAccentColor(currentAccentColor);
   applyUiFont(currentUiFont);
+  applyHdrEnabled(currentHdrEnabled);
 }
