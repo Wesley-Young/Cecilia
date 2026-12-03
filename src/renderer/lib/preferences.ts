@@ -80,3 +80,57 @@ export function isSendKeyEvent(event: KeyboardEvent, shortcut: SendShortcut): bo
   if (event.shiftKey || event.altKey || otherMod) return false;
   return shortcut === 'enter' ? !mod : mod;
 }
+
+/** What the top-left sidebar header displays while online: the signed-in account or the Cecilia logo. */
+export type SidebarHeaderMode = 'account' | 'brand';
+
+export const sidebarHeaderModes: readonly SidebarHeaderMode[] = ['account', 'brand'];
+
+export const sidebarHeaderModeLabels = {
+  account: '账号与 QQ 号',
+  brand: 'Cecilia Logo',
+} satisfies Record<SidebarHeaderMode, string>;
+
+const sidebarHeaderStorageKey = 'cecilia:sidebar-header';
+const defaultSidebarHeaderMode: SidebarHeaderMode = 'account';
+
+const sidebarHeaderListeners = new Set<() => void>();
+
+export function isSidebarHeaderMode(value: string): value is SidebarHeaderMode {
+  return value === 'account' || value === 'brand';
+}
+
+function readSidebarHeaderMode(): SidebarHeaderMode {
+  try {
+    const raw = localStorage.getItem(sidebarHeaderStorageKey);
+    return raw !== null && isSidebarHeaderMode(raw) ? raw : defaultSidebarHeaderMode;
+  } catch {
+    return defaultSidebarHeaderMode;
+  }
+}
+
+let currentSidebarHeaderMode: SidebarHeaderMode = readSidebarHeaderMode();
+
+function subscribeSidebarHeader(listener: () => void): () => void {
+  sidebarHeaderListeners.add(listener);
+  return () => {
+    sidebarHeaderListeners.delete(listener);
+  };
+}
+
+/** Updates the sidebar header display mode and persists it in localStorage. */
+export function setSidebarHeaderMode(next: SidebarHeaderMode): void {
+  if (next === currentSidebarHeaderMode) return;
+  currentSidebarHeaderMode = next;
+  try {
+    localStorage.setItem(sidebarHeaderStorageKey, next);
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of sidebarHeaderListeners) listener();
+}
+
+/** Current sidebar header display mode, following changes across components. */
+export function useSidebarHeaderMode(): SidebarHeaderMode {
+  return useSyncExternalStore(subscribeSidebarHeader, () => currentSidebarHeaderMode);
+}

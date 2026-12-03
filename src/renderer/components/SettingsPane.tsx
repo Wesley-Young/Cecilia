@@ -24,11 +24,16 @@ import { type SettingsSection, settingsSectionLabels } from '@/components/Settin
 import {
   hasCustomWindowControls,
   isSendShortcut,
+  isSidebarHeaderMode,
   sendShortcutActionLabels,
   sendShortcutNewlineLabels,
   sendShortcuts,
   setSendShortcut,
+  setSidebarHeaderMode,
+  sidebarHeaderModeLabels,
+  sidebarHeaderModes,
   useSendShortcut,
+  useSidebarHeaderMode,
 } from '@/lib/preferences';
 import { core, errorMessage, shell } from '@/lib/rpc';
 import {
@@ -121,6 +126,7 @@ function GeneralSection() {
 function AppearanceSection() {
   const accent = useAccentColor();
   const uiFont = useUiFont();
+  const sidebarHeader = useSidebarHeaderMode();
   const [hoveredAccent, setHoveredAccent] = useState<AccentColor>();
   const [fontDraft, setFontDraft] = useState(uiFont);
   const [fontError, setFontError] = useState<string>();
@@ -249,6 +255,27 @@ function AppearanceSection() {
           </Button>
         </div>
       </form>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <RadioGroup
+          value={sidebarHeader}
+          onChange={(value) => {
+            if (isSidebarHeaderMode(value)) setSidebarHeaderMode(value);
+          }}
+        >
+          <Label className="font-semibold text-sm">窗口左上角展示</Label>
+          {sidebarHeaderModes.map((id) => (
+            <Radio key={id} value={id}>
+              <Radio.Content>
+                <Radio.Control>
+                  <Radio.Indicator />
+                </Radio.Control>
+                <Label>{sidebarHeaderModeLabels[id]}</Label>
+              </Radio.Content>
+            </Radio>
+          ))}
+        </RadioGroup>
+      </div>
     </div>
   );
 }

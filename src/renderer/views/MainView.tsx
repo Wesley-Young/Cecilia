@@ -22,7 +22,7 @@ import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
-import { hasCustomWindowControls, isMac } from '@/lib/preferences';
+import { hasCustomWindowControls, isMac, useSidebarHeaderMode } from '@/lib/preferences';
 import { core, shell } from '@/lib/rpc';
 
 const sidebarHeaderClass = hasCustomWindowControls
@@ -30,11 +30,20 @@ const sidebarHeaderClass = hasCustomWindowControls
   : 'flex h-12 shrink-0 items-center gap-3 px-4 pb-3';
 
 /**
- * Account header at the top of the sidebar. Before login finishes (or while offline), the connection status occupies
- * the same second line that the account number takes once online, so the search bar and list never shift vertically.
+ * Top-left header of the sidebar: shows either the signed-in account or the Cecilia logo while online. Before login
+ * finishes (or while offline), the connection status occupies the second line so the list below never shifts.
  */
 function SidebarHeader({ state }: { state: LoginState }) {
+  const mode = useSidebarHeaderMode();
   if (state.kind === 'online') {
+    if (mode === 'brand') {
+      return (
+        <div className={sidebarHeaderClass}>
+          <AppLogo size="sm" />
+          <span className="truncate font-semibold text-base tracking-tight">Cecilia</span>
+        </div>
+      );
+    }
     const { self } = state;
     return (
       <div className={sidebarHeaderClass}>
