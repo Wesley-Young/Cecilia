@@ -89,10 +89,10 @@ export default function MessageBubble(props: Props) {
       // The second press would select a word as well.
       onMouseDown={onReply && ((event) => event.detail > 1 && event.preventDefault())}
       onDoubleClick={onReply && onDoubleClick}
-      className={`relative isolate flex gap-2.5 px-5 ${continued ? 'pt-0.5' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
+      className={`relative isolate flex gap-2.5 px-5 ${continued ? 'pt-1' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
     >
       {/* 2px past the bubble on each side. */}
-      {highlighted && <Flash className={`-bottom-0.5 ${continued ? 'top-0' : 'top-2.5'}`} />}
+      {highlighted && <Flash className={`-bottom-0.5 ${continued ? 'top-0.5' : 'top-2.5'}`} />}
       <div className="w-8 shrink-0">
         {!continued && (
           <PersonButton
