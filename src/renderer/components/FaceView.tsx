@@ -6,6 +6,7 @@ import { Fragment, type KeyboardEvent, type MouseEvent, useEffect, useEffectEven
 
 import { type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useInViewport, useWindowActive } from '@/lib/animation';
 import { useMediaQuery } from '@/lib/media';
 import { core } from '@/lib/rpc';
 
@@ -33,16 +34,20 @@ function superFaceBox(width: number, height: number) {
 function LottieAnimation({
   data,
   label,
+  playing,
   replay,
   onError,
 }: {
   data: Record<string, unknown>;
   label: string;
+  playing: boolean;
   replay: number;
   onError: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const animRef = useRef<AnimationItem | null>(null);
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
   const reportError = useEffectEvent(onError);
 
   useEffect(() => {
@@ -54,7 +59,7 @@ function LottieAnimation({
         container,
         renderer: 'svg',
         loop: true,
-        autoplay: true,
+        autoplay: playingRef.current,
         // lottie-web mutates animationData in place; clone so multiple instances of the same face stay isolated.
         animationData: structuredClone(data),
         rendererSettings: {
@@ -74,7 +79,14 @@ function LottieAnimation({
   }, [data]);
 
   useEffect(() => {
-    if (replay > 0) animRef.current?.goToAndPlay(0, true);
+    const animation = animRef.current;
+    if (!animation) return;
+    if (playing) animation.play();
+    else animation.pause();
+  }, [playing]);
+
+  useEffect(() => {
+    if (replay > 0 && playingRef.current) animRef.current?.goToAndPlay(0, true);
   }, [replay]);
 
   return <div ref={containerRef} role="img" aria-label={label} title={label} className="size-full [&>svg]:size-full" />;
@@ -90,16 +102,21 @@ export interface SuperFaceViewProps {
 
 /**
  * Renders a super face (`isLarge = true`) with Lottie vector animation, falling back to its static `_0.png` preview
- * while loading, under reduced motion, or when Lottie JSON is unavailable. Standalone super faces render directly
- * without bubble chrome and provide their own copy/recall context menu.
+ * while loading, under reduced motion, or when Lottie JSON is unavailable. Pauses automatically when scrolled out
+ * of the viewport or when the window loses focus. Standalone super faces render directly without bubble chrome and
+ * provide their own copy/recall context menu.
  */
 export function SuperFaceView({ segment, standalone = false, className = '', onRecall }: SuperFaceViewProps) {
   const { faceId, summary } = segment;
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const animate = !reducedMotion;
+  const windowActive = useWindowActive(animate);
+  const [inViewport, viewportRef] = useInViewport(animate);
+  const shouldPlay = animate && windowActive && inViewport;
 
   const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }));
-  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: animate }));
+  // Defer fetching the heavier adv package and Lottie JSON until the face is actually visible in an active window.
+  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: shouldPlay }));
   const lottieUrl = animate ? (advQuery.data?.lottie ?? null) : null;
   const lottieQuery = useQuery({
     queryKey: ['face-lottie', lottieUrl],
@@ -109,7 +126,7 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return (await response.json()) as Record<string, unknown>;
     },
-    enabled: lottieUrl !== null,
+    enabled: shouldPlay && lottieUrl !== null,
     staleTime: Number.POSITIVE_INFINITY,
   });
 
@@ -124,21 +141,21 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
     setBrokenSrcs((previous) => (previous.includes(src) ? previous : [...previous, src]));
   };
 
+  // Keep the mounted Lottie SVG intact across pause/resume transitions so pausing freezes cleanly without teardown.
   const lottieData =
     animate && lottieUrl && brokenLottieUrl !== lottieUrl && lottieQuery.data ? lottieQuery.data : null;
 
-  const fallbackCandidates = [
-    baseQuery.data?.largePng ?? null,
-    animate ? (advQuery.data?.apng ?? null) : null,
-    baseQuery.data?.png ?? null,
-  ];
+  const baseLargePng = baseQuery.data?.largePng ?? null;
+  const basePng = baseQuery.data?.png ?? null;
+  const advApng = advQuery.data?.apng ?? null;
+  const fallbackCandidates = shouldPlay ? [baseLargePng, advApng, basePng] : [baseLargePng, basePng, advApng];
   const fallbackSrc =
     fallbackCandidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
 
   const loading =
     !lottieData &&
     !fallbackSrc &&
-    (baseQuery.isPending || (animate && (advQuery.isPending || (lottieUrl !== null && lottieQuery.isPending))));
+    (baseQuery.isPending || (shouldPlay && (advQuery.isPending || (lottieUrl !== null && lottieQuery.isPending))));
 
   const box = superFaceBox(baseQuery.data?.width ?? 0, baseQuery.data?.height ?? 0);
   const boxStyle = { width: box.width, aspectRatio: `${box.width} / ${box.height}` };
@@ -154,6 +171,7 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
       <LottieAnimation
         data={lottieData}
         label={summary}
+        playing={shouldPlay}
         replay={replay}
         onError={() => setBrokenLottieUrl(lottieUrl)}
       />
@@ -177,9 +195,10 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
   }
 
   if (!standalone) {
-    if (!body) return <span>{summary}</span>;
+    if (!body) return <span ref={animate ? viewportRef : undefined}>{summary}</span>;
     return (
       <div
+        ref={animate ? viewportRef : undefined}
         onClick={() => lottieData && setReplay((count) => count + 1)}
         className={`my-1 max-w-full select-none ${className}`}
         style={boxStyle}
@@ -229,6 +248,7 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
     return (
       <>
         <div
+          ref={animate ? viewportRef : undefined}
           tabIndex={0}
           onKeyDown={onKeyDown}
           onContextMenu={onContextMenu}
@@ -246,6 +266,7 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
   return (
     <>
       <div
+        ref={animate ? viewportRef : undefined}
         tabIndex={0}
         onClick={(event) => {
           event.currentTarget.focus();
@@ -277,7 +298,8 @@ export interface FaceViewProps {
 
 /**
  * Renders a QQ system face. Normal faces in message bubbles load the lightweight static PNG preview first and
- * upgrade to APNG once cached; compact previews and reduced-motion mode stay on the static PNG.
+ * upgrade to APNG once cached; when scrolled out of view or when the window loses focus, they fall back to the
+ * static PNG to stop APNG frame decoding. Compact previews and reduced-motion mode stay on the static PNG.
  */
 export function FaceView({ faceId, summary, isLarge = false, mode = 'animated', size = 'md' }: FaceViewProps) {
   if (isLarge && mode === 'animated') {
@@ -299,9 +321,12 @@ function NormalFaceView({
 }) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const animate = mode === 'animated' && !reducedMotion;
+  const windowActive = useWindowActive(animate);
+  const [inViewport, viewportRef] = useInViewport(animate);
+  const shouldPlay = animate && windowActive && inViewport;
 
   const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }));
-  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: animate }));
+  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: shouldPlay }));
 
   const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
   const isBroken = (src: string | null | undefined): src is string =>
@@ -312,19 +337,22 @@ function NormalFaceView({
 
   const basePng = baseQuery.data?.png ?? null;
   const baseLargePng = baseQuery.data?.largePng ?? null;
-  const advApng = animate ? (advQuery.data?.apng ?? null) : null;
+  const advApng = advQuery.data?.apng ?? null;
 
-  const candidates = animate ? [advApng, basePng, baseLargePng] : [basePng, baseLargePng];
+  // Swap APNG back to static PNG whenever offscreen or unfocused to halt Chromium's animated image repainting.
+  const candidates = shouldPlay ? [advApng, basePng, baseLargePng] : [basePng, baseLargePng, advApng];
   const src = candidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
-  const loading = !src && (baseQuery.isPending || (animate && advQuery.isPending));
+  const loading = !src && (baseQuery.isPending || (shouldPlay && advQuery.isPending));
 
   const boxClass = inlineSizeClass[size];
+  const ref = animate ? viewportRef : undefined;
   if (loading) {
-    return <span className={`${boxClass} rounded-full bg-current/10`} role="img" aria-label={summary} />;
+    return <span ref={ref} className={`${boxClass} rounded-full bg-current/10`} role="img" aria-label={summary} />;
   }
-  if (!src) return <span>{summary}</span>;
+  if (!src) return <span ref={ref}>{summary}</span>;
   return (
     <img
+      ref={ref}
       src={src}
       alt={summary}
       title={summary}
