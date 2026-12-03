@@ -4,6 +4,7 @@ import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 import type { Peer } from '#core/model/peer.ts';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { appOrigin } from '#main/plugins/protocol/scheme.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
@@ -14,11 +15,12 @@ function openExternal(url: string) {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
 }
 
-/** The main window. There is at most one; it is created on demand and forgotten once closed. */
+/** The main window. There is at most one; it is created on demand and kept hidden or recreated as needed. */
 export class WindowService {
   static readonly token = serviceToken<WindowService>('cecilia/WindowService');
   private readonly origin: string;
   private readonly accounts: AccountHost;
+  private readonly prefs: ShellPrefsStore;
   private window: BrowserWindow | undefined;
   /** The conversation currently open in the window, kept so closing on macOS can remember it. */
   private activeChat: Peer | null = null;
@@ -26,10 +28,17 @@ export class WindowService {
   private restoredChat: Peer | null = null;
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
   private lastMaximized = false;
+  private quitting = false;
 
-  constructor(origin: string, accounts: AccountHost) {
+  constructor(origin: string, accounts: AccountHost, prefs: ShellPrefsStore) {
     this.origin = origin;
     this.accounts = accounts;
+    this.prefs = prefs;
+  }
+
+  /** Lets the window close cleanly during application shutdown instead of hiding to the tray. */
+  markQuitting() {
+    this.quitting = true;
   }
 
   /** The conversation to reopen on macOS after the window was closed; null on cold start or other platforms. */
@@ -85,7 +94,7 @@ export class WindowService {
     for (const listener of this.stateListeners) listener({ maximized });
   }
 
-  /** Bring the main window forward, creating it when there is none. */
+  /** Bring the main window forward, creating or unhiding it when needed. */
   show() {
     if (!this.window) {
       this.window = this.create();
@@ -100,7 +109,18 @@ export class WindowService {
       return;
     }
     if (this.window.isMinimized()) this.window.restore();
+    if (!this.window.isVisible()) this.window.show();
+    if (process.platform === 'darwin') app.focus({ steal: true });
     this.window.focus();
+  }
+
+  /** Hides the window when it is active on screen; otherwise brings it forward. */
+  toggle() {
+    if (this.window?.isVisible() && !this.window.isMinimized() && this.window.isFocused()) {
+      this.window.hide();
+      return;
+    }
+    this.show();
   }
 
   private create() {
@@ -124,7 +144,19 @@ export class WindowService {
         spellcheck: false,
       },
     });
-    if (!mac) window.setMenuBarVisibility(false);
+    if (!mac) {
+      window.setMenuBarVisibility(false);
+      window.on('close', (event) => {
+        if (this.quitting || !this.prefs.get().closeToTray) return;
+        event.preventDefault();
+        if (window.isFullScreen()) {
+          window.once('leave-full-screen', () => window.hide());
+          window.setFullScreen(false);
+        } else {
+          window.hide();
+        }
+      });
+    }
 
     this.lastMaximized = false;
     const onStateChange = () => this.syncState();
@@ -154,6 +186,7 @@ export class WindowService {
   }
 
   dispose() {
+    this.quitting = true;
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
     this.window?.destroy();
@@ -162,10 +195,10 @@ export class WindowService {
 
 export const WindowPlugin = definePlugin({
   name: 'window',
-  inject: { accounts: AccountHost },
+  inject: { accounts: AccountHost, prefs: ShellPrefsStore },
   provides: [WindowService],
   apply(ctx) {
-    ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts));
+    ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts, ctx.prefs));
   },
   start(ctx) {
     ctx.resolve(WindowService).show();

@@ -1,0 +1,184 @@
+import { serviceToken } from '@fraqjs/kernel';
+import { app, Menu, Tray } from 'electron';
+
+import type { AccountStatus } from '#account/control.ts';
+import { definePlugin } from '#main/context.ts';
+import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { WindowService } from '#main/plugins/window/service.ts';
+import { getTrayIcon, type TrayIconState } from './icons.ts';
+
+function iconStateOf(status: AccountStatus): TrayIconState {
+  if (status.login === 'online') return status.unread > 0 ? 'unread' : 'normal';
+  if (status.login === 'logging-in') return 'normal';
+  return 'offline';
+}
+
+function macTitleOf(status: AccountStatus): string {
+  if (status.login !== 'online' || status.unread <= 0) return '';
+  return status.unread > 99 ? '99+' : String(status.unread);
+}
+
+function tooltipOf(status: AccountStatus): string {
+  switch (status.login) {
+    case 'online':
+      if (status.unread > 0) return `Cecilia · ${status.unread} 条未读消息`;
+      return status.nickname ? `Cecilia · ${status.nickname}` : 'Cecilia';
+    case 'logging-in':
+      return 'Cecilia · 正在登录…';
+    case 'offline':
+      return 'Cecilia · 连接已断开';
+    case 'logged-out':
+      return 'Cecilia · 未登录';
+  }
+}
+
+function statusHeaderOf(status: AccountStatus): string {
+  switch (status.login) {
+    case 'online': {
+      const identity = status.nickname
+        ? status.uin !== undefined
+          ? `${status.nickname} (${status.uin})`
+          : status.nickname
+        : '已在线';
+      return status.unread > 0 ? `${identity} · ${status.unread} 条未读` : identity;
+    }
+    case 'logging-in':
+      return '正在登录…';
+    case 'offline':
+      return '连接已断开';
+    case 'logged-out':
+      return '未登录';
+  }
+}
+
+/** Manages the system tray / menu bar icon and macOS Dock unread badge from live account status. */
+export class TrayService {
+  static readonly token = serviceToken<TrayService>('cecilia/TrayService');
+  private readonly window: WindowService;
+  private readonly accounts: AccountHost;
+  private readonly prefs: ShellPrefsStore;
+  private tray: Tray | undefined;
+  private menu: Menu | undefined;
+  private lastIconState: TrayIconState | undefined;
+  private lastTitle = '';
+  private lastTooltip = '';
+  private lastMenuHeader = '';
+  private offStatus: (() => void) | undefined;
+  private offPrefs: (() => void) | undefined;
+
+  constructor(window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore) {
+    this.window = window;
+    this.accounts = accounts;
+    this.prefs = prefs;
+  }
+
+  start() {
+    this.offStatus = this.accounts.onStatusChange(() => this.sync());
+    this.offPrefs = this.prefs.onChange(() => this.sync());
+    this.sync();
+  }
+
+  private shouldShowTray(): boolean {
+    return process.platform === 'darwin' ? this.prefs.get().showTrayIcon : true;
+  }
+
+  private sync() {
+    const status = this.accounts.getStatus();
+    if (process.platform === 'darwin') {
+      app.setBadgeCount(status.login === 'online' ? status.unread : 0);
+    }
+
+    if (!this.shouldShowTray()) {
+      this.destroyTray();
+      return;
+    }
+
+    const mac = process.platform === 'darwin';
+    const iconState = iconStateOf(status);
+    if (!this.tray) {
+      this.tray = new Tray(getTrayIcon(iconState));
+      this.lastIconState = iconState;
+      this.lastTitle = '';
+      this.lastTooltip = '';
+      this.lastMenuHeader = '';
+      if (mac) {
+        // Skip setContextMenu on macOS so left-click summons the window directly; right-click / Ctrl+click still open it.
+        this.tray.on('click', (event) => {
+          if (event.ctrlKey) {
+            if (this.menu) this.tray?.popUpContextMenu(this.menu);
+            return;
+          }
+          this.window.show();
+        });
+        this.tray.on('right-click', () => {
+          if (this.menu) this.tray?.popUpContextMenu(this.menu);
+        });
+      } else {
+        this.tray.on('click', () => this.window.toggle());
+      }
+    } else if (iconState !== this.lastIconState) {
+      this.tray.setImage(getTrayIcon(iconState));
+      this.lastIconState = iconState;
+    }
+
+    if (mac) {
+      const title = macTitleOf(status);
+      if (title !== this.lastTitle) {
+        if (title) this.tray.setTitle(title, { fontType: 'monospacedDigit' });
+        else this.tray.setTitle('');
+        this.lastTitle = title;
+      }
+    }
+
+    const tooltip = tooltipOf(status);
+    if (tooltip !== this.lastTooltip) {
+      this.tray.setToolTip(tooltip);
+      this.lastTooltip = tooltip;
+    }
+
+    const header = statusHeaderOf(status);
+    if (header !== this.lastMenuHeader) {
+      this.lastMenuHeader = header;
+      this.menu = Menu.buildFromTemplate([
+        { label: header, enabled: false },
+        { type: 'separator' },
+        { label: '打开 Cecilia', click: () => this.window.show() },
+        { type: 'separator' },
+        { label: '退出 Cecilia', click: () => app.quit() },
+      ]);
+      if (!mac) this.tray.setContextMenu(this.menu);
+    }
+  }
+
+  private destroyTray() {
+    if (!this.tray) return;
+    this.tray.destroy();
+    this.tray = undefined;
+    this.menu = undefined;
+    this.lastIconState = undefined;
+    this.lastTitle = '';
+    this.lastTooltip = '';
+    this.lastMenuHeader = '';
+  }
+
+  dispose() {
+    this.offStatus?.();
+    this.offStatus = undefined;
+    this.offPrefs?.();
+    this.offPrefs = undefined;
+    this.destroyTray();
+  }
+}
+
+export const TrayPlugin = definePlugin({
+  name: 'tray',
+  inject: { window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore },
+  provides: [TrayService],
+  apply(ctx) {
+    ctx.provide(TrayService, new TrayService(ctx.window, ctx.accounts, ctx.prefs));
+  },
+  start(ctx) {
+    ctx.resolve(TrayService).start();
+  },
+});

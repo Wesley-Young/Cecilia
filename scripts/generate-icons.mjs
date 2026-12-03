@@ -4,16 +4,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /**
- * Generates platform application icons from the root `logo.svg`:
+ * Generates platform application and tray icons from `logo.svg` and `logo-mono.svg`:
  * - `build/icon.icns` (macOS, Apple HIG 824/1024 squircle with subtle drop shadow)
  * - `build/icon.ico`  (Windows, multi-size PNG-encoded ICO: 16..256)
  * - `build/icon.png`  (Linux & runtime window icon, 512x512 rounded square)
+ * - `build/tray-template*.png` (macOS menu bar template icons, 18px @1x / 36px @2x)
+ * - `build/tray-win*.png`      (Windows / Linux tray icons, 16px @1x / 24px @1.5x / 32px @2x)
  *
  * Uses the installed Electron binary's Chromium engine so SVG filters and gradients match the app 1:1.
  */
 
 const root = resolve(import.meta.dirname, '..');
 const sourceSvgPath = join(root, 'logo.svg');
+const monoSvgPath = join(root, 'logo-mono.svg');
 const buildDir = join(root, 'build');
 const rendererLogoPath = join(root, 'src/renderer/public/logo.svg');
 
@@ -71,6 +74,86 @@ function buildIconSvg(rawSvg, variant) {
     '    </svg>',
     '  </g>',
     '  <rect x="2" y="2" width="1020" height="1020" rx="222" ry="222" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4"/>',
+    '</svg>',
+  ].join('\n');
+}
+
+/** Wraps `logo-mono.svg` into normal, unread, or offline macOS menu bar template variants (pure black + alpha). */
+function buildMonoTraySvg(rawMonoSvg, state) {
+  const inner = rawMonoSvg.replace(/^<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
+  if (state === 'normal') return rawMonoSvg;
+  if (state === 'offline') {
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">',
+      '  <g opacity="0.42">',
+      inner,
+      '  </g>',
+      '</svg>',
+    ].join('\n');
+  }
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">',
+    '  <defs>',
+    '    <mask id="unreadCut">',
+    '      <rect width="24" height="24" fill="#fff"/>',
+    '      <circle cx="19.6" cy="4.4" r="3.9" fill="#000"/>',
+    '    </mask>',
+    '  </defs>',
+    '  <g mask="url(#unreadCut)">',
+    inner,
+    '  </g>',
+    '  <circle cx="19.6" cy="4.4" r="2.7" fill="#000"/>',
+    '</svg>',
+  ].join('\n');
+}
+
+/** Wraps `logo.svg` into normal, unread (red badge), or offline (dimmed grayscale) Windows / Linux tray variants. */
+function buildColorTraySvg(rawSvg, state) {
+  const inner = rawSvg.replace(/^<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
+  const base = [
+    '    <g clip-path="url(#trayClip)">',
+    '      <svg x="0" y="0" width="1024" height="1024" viewBox="0 0 1254 1254">',
+    inner,
+    '      </svg>',
+    '    </g>',
+  ].join('\n');
+
+  if (state === 'normal') {
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">',
+      '  <defs>',
+      '    <clipPath id="trayClip"><rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/></clipPath>',
+      '  </defs>',
+      base,
+      '</svg>',
+    ].join('\n');
+  }
+  if (state === 'offline') {
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">',
+      '  <defs>',
+      '    <clipPath id="trayClip"><rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/></clipPath>',
+      '    <filter id="gray"><feColorMatrix type="saturate" values="0"/></filter>',
+      '  </defs>',
+      '  <g filter="url(#gray)" opacity="0.58">',
+      base,
+      '  </g>',
+      '</svg>',
+    ].join('\n');
+  }
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">',
+    '  <defs>',
+    '    <clipPath id="trayClip"><rect x="0" y="0" width="1024" height="1024" rx="224" ry="224"/></clipPath>',
+    '    <mask id="unreadCut">',
+    '      <rect width="1024" height="1024" fill="#fff"/>',
+    '      <circle cx="828" cy="196" r="204" fill="#000"/>',
+    '    </mask>',
+    '  </defs>',
+    '  <g mask="url(#unreadCut)">',
+    base,
+    '  </g>',
+    '  <circle cx="828" cy="196" r="144" fill="#ef4444"/>',
     '</svg>',
   ].join('\n');
 }
@@ -171,8 +254,23 @@ async function main() {
 
   const { default: electronBin } = await import('electron');
   const rawSvg = readFileSync(sourceSvgPath, 'utf8');
+  const rawMonoSvg = readFileSync(monoSvgPath, 'utf8');
   const macSvg = buildIconSvg(rawSvg, 'mac');
   const roundedSvg = buildIconSvg(rawSvg, 'rounded');
+  const trayStates = [
+    { key: 'normal', suffix: '' },
+    { key: 'unread', suffix: '-unread' },
+    { key: 'offline', suffix: '-offline' },
+  ];
+  const macTraySizes = [
+    { suffix: '', size: 18 },
+    { suffix: '@2x', size: 36 },
+  ];
+  const winTraySizes = [
+    { suffix: '', size: 16 },
+    { suffix: '@1.5x', size: 24 },
+    { suffix: '@2x', size: 32 },
+  ];
 
   const workDir = mkdtempSync(join(tmpdir(), 'cecilia-icons-'));
   try {
@@ -196,10 +294,30 @@ async function main() {
     ];
     const icoSizes = [16, 24, 32, 48, 64, 128, 256];
 
+    const trayJobs = [
+      ...trayStates.flatMap((state) => {
+        const svg = buildMonoTraySvg(rawMonoSvg, state.key);
+        return macTraySizes.map(({ suffix, size }) => ({
+          svg,
+          size,
+          output: join(buildDir, `tray-template${state.suffix}${suffix}.png`),
+        }));
+      }),
+      ...trayStates.flatMap((state) => {
+        const svg = buildColorTraySvg(rawSvg, state.key);
+        return winTraySizes.map(({ suffix, size }) => ({
+          svg,
+          size,
+          output: join(buildDir, `tray-win${state.suffix}${suffix}.png`),
+        }));
+      }),
+    ];
+
     const jobs = [
       ...macSizes.map(({ file, size }) => ({ svg: macSvg, size, output: join(iconsetDir, file) })),
       ...icoSizes.map((size) => ({ svg: roundedSvg, size, output: join(workDir, `ico-${size}.png`) })),
       { svg: roundedSvg, size: 512, output: join(buildDir, 'icon.png') },
+      ...trayJobs,
     ];
 
     const jobFile = join(workDir, 'jobs.json');
@@ -241,7 +359,7 @@ async function main() {
       writeFileSync(icnsPath, encodeIcns(icnsEntries));
     }
 
-    console.log('Generated build/icon.icns, build/icon.ico, and build/icon.png');
+    console.log('Generated app icons and tray icons in build/');
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

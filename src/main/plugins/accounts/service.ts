@@ -1,7 +1,7 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { MessageChannelMain, type UtilityProcess, utilityProcess, type WebContents } from 'electron';
 
-import type { AccountConfig, AccountMessage, HostMessage } from '#account/control.ts';
+import type { AccountConfig, AccountMessage, AccountStatus, HostMessage } from '#account/control.ts';
 import { definePlugin } from '#main/context.ts';
 import { writeForwardedLog } from '#main/logging.ts';
 import { SecretStore } from '#main/plugins/secrets/service.ts';
@@ -31,6 +31,8 @@ export class AccountHost {
   private child: UtilityProcess | undefined;
   private readonly stoppedChildren = new WeakSet<UtilityProcess>();
   private readonly windows = new Set<WebContents>();
+  private readonly statusListeners = new Set<(status: AccountStatus) => void>();
+  private status: AccountStatus = { login: 'logged-out', unread: 0 };
   private restarts = 0;
   private restartTimer: NodeJS.Timeout | undefined;
   private stopping = false;
@@ -41,6 +43,22 @@ export class AccountHost {
     this.logger = logger;
   }
 
+  getStatus(): AccountStatus {
+    return this.status;
+  }
+
+  onStatusChange(listener: (status: AccountStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  private setStatus(status: AccountStatus) {
+    this.status = status;
+    for (const listener of this.statusListeners) listener(status);
+  }
+
   start() {
     const child = utilityProcess.fork(this.options.entry, [], { serviceName: 'Cecilia Account', stdio: 'inherit' });
     this.child = child;
@@ -48,6 +66,7 @@ export class AccountHost {
     child.once('exit', (code) => {
       if (this.child === child) this.child = undefined;
       if (this.stopping || this.stoppedChildren.has(child)) return;
+      this.setStatus({ login: 'offline', unread: 0 });
       const delay = restartDelays[Math.min(this.restarts, restartDelays.length - 1)] ?? 30_000;
       this.restarts += 1;
       this.logger.warn(`Account process exited with code ${code}; restarting in ${delay / 1000}s`);
@@ -68,6 +87,9 @@ export class AccountHost {
         break;
       case 'log':
         writeForwardedLog('account', message.log);
+        break;
+      case 'status':
+        this.setStatus(message.status);
         break;
       case 'secret': {
         const reply = (result: { value?: string | undefined; error?: string }) =>
@@ -110,6 +132,7 @@ export class AccountHost {
 
   async dispose() {
     this.stopping = true;
+    this.statusListeners.clear();
     clearTimeout(this.restartTimer);
     const child = this.child;
     if (!child) return;

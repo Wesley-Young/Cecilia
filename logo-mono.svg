@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-labelledby="title">
+<title id="title">Cecilia 单色图标</title>
+<defs>
+  <clipPath id="badge-clip">
+    <rect x="2" y="2" width="20" height="20" rx="4.8"/>
+  </clipPath>
+</defs>
+<g clip-path="url(#badge-clip)">
+  <path fill="#000" d="M 8.6 2 H 22 V 16.6 C 20.5 16.1 19.6 14.6 19.1 13.0 C 18.1 9.6 16.1 6.8 13.2 4.5 C 11.7 3.3 10.1 2.5 8.6 2 Z"/>
+  <path fill="#000" d="M 18.8 15.4 C 19.8 16.7 20.8 18.4 22 20.5 V 22 H 15.0 C 17.1 20.2 18.4 18.0 18.8 15.4 Z"/>
+  <path fill="#000" d="M 2 9.0 Q 4.5 8.1 6.2 6.6 Q 8.8 7.4 11.1 6.1 Q 13.6 7.7 15.7 7.9 Q 17.0 10.3 18.6 12.1 C 19.5 14.3 19.4 17.0 18.0 19.4 L 16.4 20.4 C 17.5 18.3 17.7 15.8 16.9 13.6 C 16.2 14.5 15.5 15.1 14.7 15.4 C 14.5 13.8 13.9 12.3 13.0 11.1 C 12.5 13.1 11.8 14.6 10.9 15.5 C 10.3 14.3 9.7 12.8 9.3 11.4 C 8.4 12.9 7.5 13.9 6.4 14.5 C 6.0 13.4 5.6 12.4 5.2 11.7 C 4.5 12.9 3.6 13.9 2.5 14.7 C 2.9 17.3 3.8 19.8 4.5 22 H 2 Z"/>
+  <rect x="6.5" y="13.7" width="1.95" height="4.25" rx="0.975" fill="#000" transform="rotate(17 7.475 15.825)"/>
+  <rect x="13.0" y="15.3" width="1.8" height="3.85" rx="0.9" fill="#000" transform="rotate(17 13.9 17.225)"/>
+</g>
+<rect x="2.7" y="2.7" width="18.6" height="18.6" rx="4.2" fill="none" stroke="#000" stroke-width="1.45"/>
+</svg>

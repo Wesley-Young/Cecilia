@@ -3,6 +3,7 @@ import { app, ClipboardItem, clipboard, nativeImage, net, shell } from 'electron
 import { z } from 'zod';
 
 import type { Peer } from '#core/model/peer.ts';
+import type { ShellPrefs } from '#main/plugins/prefs/service.ts';
 
 import { access } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
@@ -73,6 +74,11 @@ export interface WindowSession {
   close(): void;
 }
 
+export interface ShellPrefsSession {
+  get(): ShellPrefs;
+  update(patch: Partial<ShellPrefs>): Promise<ShellPrefs>;
+}
+
 /** Streams window state changes until the subscription aborts or the window service disposes. */
 async function* listenWindowState(window: WindowSession, signal: AbortSignal | undefined): AsyncGenerator<WindowState> {
   const queue: (WindowState | null)[] = [];
@@ -100,10 +106,21 @@ async function* listenWindowState(window: WindowSession, signal: AbortSignal | u
 }
 
 /** The main process's own RPC surface, served over app://. Account features live in the core router instead. */
-export function createShellRouter(info: ShellInfo, window: WindowSession) {
+export function createShellRouter(info: ShellInfo, window: WindowSession, prefs: ShellPrefsSession) {
   return t.router({
     system: {
       info: t.procedure.query(() => info),
+    },
+    prefs: {
+      get: t.procedure.query(() => prefs.get()),
+      update: t.procedure
+        .input(
+          z.object({
+            showTrayIcon: z.boolean().optional(),
+            closeToTray: z.boolean().optional(),
+          }),
+        )
+        .mutation(({ input }) => prefs.update(input)),
     },
     window: {
       restoredChat: t.procedure.query(() => window.getRestoredChat()),

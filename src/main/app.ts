@@ -1,8 +1,10 @@
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
 import { AccountsPlugin } from './plugins/accounts/service.ts';
+import { ShellPrefsPlugin } from './plugins/prefs/service.ts';
 import { ProtocolPlugin } from './plugins/protocol/service.ts';
 import { SecretsPlugin } from './plugins/secrets/service.ts';
+import { TrayPlugin } from './plugins/tray/service.ts';
 import { WindowPlugin } from './plugins/window/service.ts';
 
 import { join } from 'node:path';
@@ -17,6 +19,7 @@ export function createShell(config: AppConfig): ShellContext {
   // System face assets are global across accounts and modes.
   const facesDir = join(config.dirs.data, 'faces');
   const ctx = ShellContext.create(undefined);
+  ctx.install(ShellPrefsPlugin, { file: join(config.dirs.data, 'shell-prefs.json') });
   ctx.install(SecretsPlugin, { dir: join(profileDir, 'secrets') });
   ctx.install(AccountsPlugin, {
     entry: config.accountEntry,
@@ -36,5 +39,6 @@ export function createShell(config: AppConfig): ShellContext {
     },
   });
   ctx.install(WindowPlugin);
+  ctx.install(TrayPlugin);
   return ctx;
 }

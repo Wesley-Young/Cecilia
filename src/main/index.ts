@@ -81,6 +81,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (event) => {
     quitting = true;
     if (!quitSignalAt) quitSignalAt = Date.now();
+    shell?.tryResolve(WindowService)?.markQuitting();
     if (stopping) {
       event.preventDefault();
       return;

@@ -12,7 +12,7 @@ import {
   TextField,
   toast,
 } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Bug, FolderGit2, LogOut, Tag } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 
@@ -24,6 +24,7 @@ import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
 import {
   hasCustomWindowControls,
+  isMac,
   isSendShortcut,
   isSidebarHeaderMode,
   sendShortcutActionLabels,
@@ -36,7 +37,7 @@ import {
   useSendShortcut,
   useSidebarHeaderMode,
 } from '@/lib/preferences';
-import { core, errorMessage, shell } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import {
   type AccentColor,
   accentColorLabels,
@@ -98,6 +99,13 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
 
 function GeneralSection() {
   const sendShortcut = useSendShortcut();
+  const prefs = useQuery(shell.prefs.get.queryOptions());
+  const updatePrefs = useMutation({
+    ...shell.prefs.update.mutationOptions(),
+    onSuccess: (next) => queryClient.setQueryData(shell.prefs.get.queryKey(), next),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const traySelected = isMac ? (prefs.data?.showTrayIcon ?? true) : (prefs.data?.closeToTray ?? true);
 
   return (
     <div className="flex flex-col gap-6">
@@ -121,6 +129,25 @@ function GeneralSection() {
             </Radio>
           ))}
         </RadioGroup>
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Switch
+          isSelected={traySelected}
+          isDisabled={prefs.data === undefined || updatePrefs.isPending}
+          onChange={(checked) => updatePrefs.mutate(isMac ? { showTrayIcon: checked } : { closeToTray: checked })}
+          className="w-full"
+        >
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">{isMac ? '菜单栏图标' : '关闭窗口时驻留托盘'}</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">
+            {isMac ? '在顶部菜单栏显示 Cecilia 图标' : '点击关闭按钮时隐藏到系统托盘，保持后台在线'}
+          </Description>
+        </Switch>
       </div>
     </div>
   );

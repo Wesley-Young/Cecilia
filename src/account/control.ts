@@ -27,6 +27,15 @@ export interface ForwardedLog {
   time: number;
 }
 
+/** High-level account status forwarded to the main process for the tray and Dock badge. */
+export interface AccountStatus {
+  login: 'online' | 'offline' | 'logging-in' | 'logged-out';
+  nickname?: string | undefined;
+  uin?: number | undefined;
+  /** Total unread messages across unmuted conversations. */
+  unread: number;
+}
+
 /** Main process → account process. */
 export type HostMessage =
   | { type: 'init'; config: AccountConfig }
@@ -40,5 +49,6 @@ export type AccountMessage =
   | { type: 'ready' }
   | { type: 'failed'; error: string }
   | { type: 'log'; log: ForwardedLog }
+  | { type: 'status'; status: AccountStatus }
   | ({ type: 'secret'; id: number } & SecretOperation)
   | { type: 'stopped' };
