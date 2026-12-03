@@ -482,6 +482,7 @@ function FacePickerShell({
       <Popover.Content placement="top start" offset={8} className="app-no-drag w-80">
         <Popover.Dialog aria-label={dialogLabel} className="flex h-[min(18rem,calc(100vh-15rem))] flex-col p-0 text-sm">
           <SearchField
+            variant="secondary"
             aria-label={searchPlaceholder}
             value={query}
             onChange={handleQueryChange}

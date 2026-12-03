@@ -428,7 +428,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
             })}
           </nav>
         )}
-        <SearchField aria-label="搜索文件" value={query} onChange={setQuery}>
+        <SearchField variant="secondary" aria-label="搜索文件" value={query} onChange={setQuery}>
           <SearchField.Group>
             <SearchField.SearchIcon />
             <SearchField.Input placeholder="搜索当前目录" autoFocus />

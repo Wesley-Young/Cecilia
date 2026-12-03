@@ -4,7 +4,7 @@ import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 import type { Peer } from '#core/model/peer.ts';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
-import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { type ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { appOrigin } from '#main/plugins/protocol/scheme.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
@@ -13,6 +13,10 @@ import { join } from 'node:path';
 
 function openExternal(url: string) {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+}
+
+function windowBackgroundColor(): string {
+  return nativeTheme.shouldUseDarkColors ? '#18181b' : '#f5f5f5';
 }
 
 /** The main window. There is at most one; it is created on demand and kept hidden or recreated as needed. */
@@ -29,11 +33,30 @@ export class WindowService {
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
   private lastMaximized = false;
   private quitting = false;
+  private offPrefs: (() => void) | undefined;
+  private readonly onNativeThemeUpdated = () => this.syncBackgroundColor();
 
   constructor(origin: string, accounts: AccountHost, prefs: ShellPrefsStore) {
     this.origin = origin;
     this.accounts = accounts;
     this.prefs = prefs;
+  }
+
+  /** Applies the saved color scheme, tracks future changes, and opens the main window. */
+  start() {
+    this.applyColorMode(this.prefs.get().colorMode);
+    this.offPrefs = this.prefs.onChange((prefs) => this.applyColorMode(prefs.colorMode));
+    nativeTheme.on('updated', this.onNativeThemeUpdated);
+    this.show();
+  }
+
+  private applyColorMode(mode: ColorMode) {
+    if (nativeTheme.themeSource !== mode) nativeTheme.themeSource = mode;
+    this.syncBackgroundColor();
+  }
+
+  private syncBackgroundColor() {
+    this.window?.setBackgroundColor(windowBackgroundColor());
   }
 
   /** Lets the window close cleanly during application shutdown instead of hiding to the tray. */
@@ -132,7 +155,7 @@ export class WindowService {
       minHeight: 520,
       show: false,
       title: app.name,
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#18181b' : '#f5f5f5',
+      backgroundColor: windowBackgroundColor(),
       ...(mac
         ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
         : { frame: false, autoHideMenuBar: true, icon: windowIcon }),
@@ -187,6 +210,9 @@ export class WindowService {
 
   dispose() {
     this.quitting = true;
+    this.offPrefs?.();
+    this.offPrefs = undefined;
+    nativeTheme.off('updated', this.onNativeThemeUpdated);
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
     this.window?.destroy();
@@ -201,6 +227,6 @@ export const WindowPlugin = definePlugin({
     ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts, ctx.prefs));
   },
   start(ctx) {
-    ctx.resolve(WindowService).show();
+    ctx.resolve(WindowService).start();
   },
 });

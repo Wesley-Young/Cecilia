@@ -10,10 +10,12 @@ import {
   Spinner,
   Switch,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   toast,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Bug, FolderGit2, LogOut, Tag } from 'lucide-react';
+import { ArrowUpRight, Bug, FolderGit2, LogOut, Monitor, Moon, Sun, Tag } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
@@ -44,6 +46,10 @@ import {
   type AccentColor,
   accentColorLabels,
   accentColors,
+  type ColorMode,
+  colorModeLabels,
+  colorModes,
+  isColorMode,
   isValidCssFontFamily,
   setAccentColor,
   setHdrEnabled,
@@ -52,6 +58,12 @@ import {
   useHdrEnabled,
   useUiFont,
 } from '@/lib/theme';
+
+const colorModeIcons = {
+  system: Monitor,
+  light: Sun,
+  dark: Moon,
+} satisfies Record<ColorMode, typeof Monitor>;
 
 const projectUrl = 'https://github.com/Wesley-Young/Cecilia';
 const acidifyUrl = 'https://github.com/LagrangeDev/acidify';
@@ -114,6 +126,7 @@ function GeneralSection() {
     <div className="flex flex-col gap-6">
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <RadioGroup
+          variant="secondary"
           value={sendShortcut}
           onChange={(value) => {
             if (isSendShortcut(value)) setSendShortcut(value);
@@ -169,6 +182,16 @@ function GeneralSection() {
 }
 
 function AppearanceSection() {
+  const prefs = useQuery(shell.prefs.get.queryOptions());
+  const updatePrefs = useMutation({
+    ...shell.prefs.update.mutationOptions(),
+    onSuccess: (next) => queryClient.setQueryData(shell.prefs.get.queryKey(), next),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const colorMode: ColorMode =
+    updatePrefs.isPending && updatePrefs.variables?.colorMode
+      ? updatePrefs.variables.colorMode
+      : (prefs.data?.colorMode ?? 'system');
   const accent = useAccentColor();
   const uiFont = useUiFont();
   const hdrEnabled = useHdrEnabled();
@@ -230,6 +253,42 @@ function AppearanceSection() {
   return (
     <div className="flex flex-col gap-6">
       <div className="rounded-2xl border border-separator bg-surface p-5">
+        <span id="color-mode-label" className="font-semibold text-sm">
+          颜色模式
+        </span>
+        <ToggleButtonGroup
+          aria-labelledby="color-mode-label"
+          selectionMode="single"
+          disallowEmptySelection
+          fullWidth
+          isDisabled={prefs.data === undefined}
+          selectedKeys={[colorMode]}
+          onSelectionChange={(keys) => {
+            const [next] = keys;
+            if (typeof next === 'string' && isColorMode(next) && next !== colorMode) {
+              updatePrefs.mutate({ colorMode: next });
+            }
+          }}
+          className="mt-4"
+        >
+          {colorModes.map((id, index) => {
+            const Icon = colorModeIcons[id];
+            return (
+              <ToggleButton key={id} id={id}>
+                {index > 0 && (
+                  <ToggleButtonGroup.Separator
+                    className={id === colorMode || colorModes[index - 1] === colorMode ? 'opacity-0' : undefined}
+                  />
+                )}
+                <Icon aria-hidden="true" />
+                {colorModeLabels[id]}
+              </ToggleButton>
+            );
+          })}
+        </ToggleButtonGroup>
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
         <div className="flex items-baseline justify-between gap-4">
           <span id="accent-color-label" className="font-semibold text-sm">
             主题色
@@ -278,6 +337,7 @@ function AppearanceSection() {
         noValidate
       >
         <TextField
+          variant="secondary"
           value={fontDraft}
           onChange={(value) => {
             setFontDraft(value);
@@ -304,6 +364,7 @@ function AppearanceSection() {
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <RadioGroup
+          variant="secondary"
           value={sidebarHeader}
           onChange={(value) => {
             if (isSidebarHeaderMode(value)) setSidebarHeaderMode(value);
@@ -406,6 +467,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
             <SettingsForm
               key={`${settings.data.uin ?? ''}:${settings.data.signUrl}:${settings.data.hasSignToken}:${settings.data.appInfo}`}
               settings={settings.data}
+              variant="secondary"
               autoFocus={false}
               onSaved={() => toast('账号设置已保存')}
             />

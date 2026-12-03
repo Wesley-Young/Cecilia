@@ -116,6 +116,7 @@ export function createShellRouter(info: ShellInfo, window: WindowSession, prefs:
       update: t.procedure
         .input(
           z.object({
+            colorMode: z.enum(['system', 'light', 'dark']).optional(),
             showTrayIcon: z.boolean().optional(),
             closeToTray: z.boolean().optional(),
           }),

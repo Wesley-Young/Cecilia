@@ -1,5 +1,22 @@
 import { useSyncExternalStore } from 'react';
 
+import type { ShellOutputs } from '@/lib/rpc';
+
+/** Window and page color scheme: follow OS, force light, or force dark. */
+export type ColorMode = ShellOutputs['prefs']['get']['colorMode'];
+
+export const colorModes: readonly ColorMode[] = ['system', 'light', 'dark'];
+
+export const colorModeLabels = {
+  system: '跟随系统',
+  light: '浅色',
+  dark: '深色',
+} satisfies Record<ColorMode, string>;
+
+export function isColorMode(value: string): value is ColorMode {
+  return (colorModes as readonly string[]).includes(value);
+}
+
 /** Accent color presets matching the default blue plus Apple's recommended macOS accents. */
 export type AccentColor = 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'yellow' | 'green';
 
@@ -185,7 +202,7 @@ export function useHdrEnabled(): boolean {
   return useSyncExternalStore(subscribeHdr, () => currentHdrEnabled);
 }
 
-/** Follows the system's light or dark appearance and applies saved accent, font, and HDR preferences. */
+/** Tracks Electron's effective light or dark scheme (`nativeTheme.themeSource`) and applies saved accent, font, and HDR preferences. */
 export function syncTheme(): void {
   const query = window.matchMedia('(prefers-color-scheme: dark)');
   const applyScheme = () => document.documentElement.classList.toggle('dark', query.matches);

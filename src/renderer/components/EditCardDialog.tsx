@@ -30,7 +30,13 @@ export default function EditCardDialog({ group, member, onClose }: Props) {
               <Modal.Heading>修改群名片</Modal.Heading>
             </Modal.Header>
             <Modal.Body>
-              <TextField aria-label="群名片" value={card} onChange={setCard} isInvalid={save.isError}>
+              <TextField
+                variant="secondary"
+                aria-label="群名片"
+                value={card}
+                onChange={setCard}
+                isInvalid={save.isError}
+              >
                 <Input placeholder={member.nickname} autoFocus />
                 <FieldError>{save.error ? errorMessage(save.error) : undefined}</FieldError>
               </TextField>

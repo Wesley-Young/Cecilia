@@ -7,6 +7,8 @@ import { core, errorMessage, fieldErrors, queryClient } from '@/lib/rpc';
 
 interface Props {
   settings: SettingsView;
+  /** Use `secondary` when the form sits inside a `bg-surface` card so fields stay distinct from the card. */
+  variant?: 'primary' | 'secondary';
   /** Focuses the first input on mount; leave on for dialogs and login, turn off inside a tabbed page. */
   autoFocus?: boolean;
   /** Called after the settings are saved and the account has reconnected with them. */
@@ -15,7 +17,7 @@ interface Props {
 }
 
 /** The QQ number, sign service and protocol version the account logs in with. */
-export default function SettingsForm({ settings, autoFocus = true, onSaved, onCancel }: Props) {
+export default function SettingsForm({ settings, variant = 'primary', autoFocus = true, onSaved, onCancel }: Props) {
   const [uin, setUin] = useState(settings.uin === null ? '' : String(settings.uin));
   const [signUrl, setSignUrl] = useState(settings.signUrl);
   const [signToken, setSignToken] = useState('');
@@ -42,6 +44,7 @@ export default function SettingsForm({ settings, autoFocus = true, onSaved, onCa
   return (
     <form onSubmit={submit} className="flex w-full flex-col gap-4" noValidate>
       <TextField
+        variant={variant}
         value={uin}
         onChange={(value) => setUin(value.replace(/\D/g, ''))}
         isInvalid={errors.uin !== undefined}
@@ -52,16 +55,17 @@ export default function SettingsForm({ settings, autoFocus = true, onSaved, onCa
         {switching && <Description className="text-danger">更换 QQ 号会清空本机的聊天记录和登录状态</Description>}
         <FieldError>{errors.uin}</FieldError>
       </TextField>
-      <TextField value={signUrl} onChange={setSignUrl} isInvalid={errors.signUrl !== undefined}>
+      <TextField variant={variant} value={signUrl} onChange={setSignUrl} isInvalid={errors.signUrl !== undefined}>
         <Label>签名服务地址</Label>
         <Input placeholder="https://" spellCheck={false} />
         <FieldError>{errors.signUrl}</FieldError>
       </TextField>
-      <TextField type="password" value={signToken} onChange={setSignToken}>
+      <TextField variant={variant} type="password" value={signToken} onChange={setSignToken}>
         <Label>签名服务 Token</Label>
         <Input placeholder={settings.hasSignToken ? '已设置，留空则不修改' : ''} />
       </TextField>
       <Select
+        variant={variant}
         selectedKey={appInfo}
         onSelectionChange={(key) => key !== null && setAppInfo(String(key))}
         isInvalid={errors.appInfo !== undefined}
