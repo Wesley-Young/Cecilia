@@ -11,12 +11,12 @@ import {
   type SelfInfo,
   type UserProfile,
 } from '#core/model/contact.ts';
-import type { FaceDetail } from '#core/model/face.ts';
+import { type FaceDetail, faceSummary } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import { type OutgoingSegment, type Segment, toLocalSegments } from '#core/model/segment.ts';
+import { type OutgoingSegment, type Segment, summarize, toLocalSegments } from '#core/model/segment.ts';
 
 const self: SelfInfo = { uin: 10000, nickname: 'Cecilia' };
 
@@ -577,6 +577,17 @@ export class MockClient extends ChatClient {
     // Like the server, it sends the quoted message along with a reply.
     const echoed = segments.flatMap((segment): Segment[] => {
       if (segment.type === 'reply') return [this.quote(peer, segment.seq)];
+      if (segment.type === 'face') {
+        const detail = mockFaceDetails.find((candidate) => candidate.qSid === String(segment.faceId));
+        return [
+          {
+            type: 'face',
+            faceId: segment.faceId,
+            summary: detail ? faceSummary(detail) : '[表情]',
+            isLarge: segment.isLarge ?? false,
+          },
+        ];
+      }
       if (segment.type !== 'image') return toLocalSegments([segment]);
       // Where the server would store the image, the mock keeps it in the file id.
       const fileId = `data:image/${segment.format};base64,${Buffer.from(segment.data).toString('base64')}`;
@@ -596,7 +607,8 @@ export class MockClient extends ChatClient {
       clientSeq,
       random,
     });
-    this.later(1200, () => this.receive(peer, [{ type: 'text', text: `收到：${text}` }]));
+    const replyPreview = text || summarize(echoed);
+    this.later(1200, () => this.receive(peer, [{ type: 'text', text: `收到：${replyPreview}` }]));
     return { seq, time };
   }
 

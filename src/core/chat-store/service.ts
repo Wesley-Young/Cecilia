@@ -6,6 +6,7 @@ import type { ChatClient, FileDownloadTarget } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
+import type { FaceService } from '#core/faces/service.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { ChatMessage, ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -146,6 +147,7 @@ export class ChatStore {
   private readonly kysely: KyselyService;
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
+  private readonly faces: FaceService;
 
   /** Holds the images of messages sent from here until the server has them. */
   private readonly mediaDir: string;
@@ -158,6 +160,7 @@ export class ChatStore {
     kysely: KyselyService,
     client: ChatClient,
     contacts: ContactService,
+    faces: FaceService,
     mediaDir: string,
     downloadsDir: string,
   ) {
@@ -165,6 +168,7 @@ export class ChatStore {
     this.kysely = kysely;
     this.client = client;
     this.contacts = contacts;
+    this.faces = faces;
     this.mediaDir = mediaDir;
     this.downloadsDir = downloadsDir;
   }
@@ -347,7 +351,14 @@ export class ChatStore {
     const local: Segment[] = [];
     for (const segment of segments) {
       if (segment.type === 'image') local.push(await this.saveImage(segment));
-      else local.push(...toLocalSegments([segment]));
+      else if (segment.type === 'face') {
+        local.push({
+          type: 'face',
+          faceId: segment.faceId,
+          summary: this.faces.summaryOf(segment.faceId),
+          isLarge: segment.isLarge ?? false,
+        });
+      } else local.push(...toLocalSegments([segment]));
     }
     const row = await this.db
       .insertInto('cecilia_messages')

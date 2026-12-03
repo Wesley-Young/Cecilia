@@ -3,7 +3,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import type { FaceAdvAsset, FaceBaseAsset, FaceDetail } from '#core/model/face.ts';
+import { type FaceAdvAsset, type FaceBaseAsset, type FaceDetail, faceSummary } from '#core/model/face.ts';
 import { extractZip, type ZipEntry } from './zip.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -15,6 +15,8 @@ const manifestFile = 'manifest.json';
 const facesUrlPrefix = '/faces';
 const fetchTimeoutMs = 20_000;
 const maxZipBytes = 16 * 1024 * 1024;
+/** Limits simultaneous CDN zip fetches when the face picker loads many uncached previews at once. */
+const maxConcurrentDownloads = 6;
 
 interface BaseManifest {
   png: string | null;
@@ -150,6 +152,8 @@ export class FaceService {
   private readonly advCache = new Map<string, FaceAdvAsset>();
   private readonly inFlightBase = new Map<string, Promise<FaceBaseAsset | null>>();
   private readonly inFlightAdv = new Map<string, Promise<FaceAdvAsset | null>>();
+  private activeDownloads = 0;
+  private readonly downloadWaiters: Array<() => void> = [];
   private refreshing: Promise<void> | undefined;
   private syncedThisSession = false;
 
@@ -217,8 +221,17 @@ export class FaceService {
   }
 
   /** All known system face entries from cache or the server. */
-  catalog(): FaceDetail[] {
+  async catalog(): Promise<FaceDetail[]> {
+    if (this.details.size === 0 && !this.syncedThisSession && this.client.loginState.kind === 'online') {
+      await this.refreshCatalog();
+    }
     return [...this.details.values()];
+  }
+
+  /** Bracketed summary for a face id, falling back to `[表情]` when the catalog does not know it. */
+  summaryOf(faceId: number): string {
+    const detail = this.details.get(String(faceId));
+    return detail ? faceSummary(detail) : '[表情]';
   }
 
   /** Ensures the static PNG preview package (`baseUrl`) for `faceId` is cached on disk and returns its URLs. */
@@ -350,6 +363,33 @@ export class FaceService {
     return parsed;
   }
 
+  private async withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+    if (this.controller.signal.aborted) throw new AppError('bad_gateway', '表情资源下载失败');
+    if (this.activeDownloads >= maxConcurrentDownloads) {
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          const index = this.downloadWaiters.indexOf(wake);
+          if (index !== -1) this.downloadWaiters.splice(index, 1);
+          reject(new AppError('bad_gateway', '表情资源下载失败'));
+        };
+        const wake = () => {
+          this.controller.signal.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        this.controller.signal.addEventListener('abort', onAbort, { once: true });
+        this.downloadWaiters.push(wake);
+      });
+    }
+    this.activeDownloads += 1;
+    try {
+      return await task();
+    } finally {
+      this.activeDownloads -= 1;
+      const next = this.downloadWaiters.shift();
+      next?.();
+    }
+  }
+
   private async downloadAndExtract<T>(
     qSid: string,
     safeId: string,
@@ -358,59 +398,61 @@ export class FaceService {
     remoteUrl: string,
     buildManifest: (entries: readonly ZipEntry[], qSid: string) => T,
   ): Promise<T> {
-    const href = validateRemoteUrl(remoteUrl);
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(fetchTimeoutMs)]);
+    return this.withDownloadSlot(async () => {
+      const href = validateRemoteUrl(remoteUrl);
+      const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(fetchTimeoutMs)]);
 
-    let response: Response;
-    try {
-      response = await fetch(href, { signal });
-    } catch (error) {
-      this.ctx.logger.warn(`Cannot download face ${qSid} (${tier})`, error);
-      throw new AppError('bad_gateway', '表情资源下载失败');
-    }
-    if (!response.ok) {
-      this.ctx.logger.warn(`Face ${qSid} (${tier}) returned HTTP ${response.status}`);
-      throw new AppError('bad_gateway', '表情资源下载失败');
-    }
-
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength === 0 || bytes.byteLength > maxZipBytes) {
-      throw new AppError('bad_gateway', '表情资源大小异常');
-    }
-
-    let entries: ZipEntry[];
-    try {
-      entries = filterPackageEntries(await extractZip(bytes), qSid);
-    } catch (error) {
-      this.ctx.logger.warn(`Cannot extract face ${qSid} (${tier})`, error);
-      throw new AppError('bad_gateway', '表情资源解压失败');
-    }
-
-    const manifest = buildManifest(entries, qSid);
-    const faceRoot = join(this.facesDir, safeId);
-    const finalDir = join(faceRoot, dirName);
-    const tmpDir = join(faceRoot, `.tmp-${dirName}-${randomBytes(6).toString('hex')}`);
-
-    try {
-      await mkdir(tmpDir, { recursive: true });
-      for (const entry of entries) {
-        const destination = join(tmpDir, entry.path);
-        await mkdir(dirname(destination), { recursive: true });
-        await writeFile(destination, entry.data);
+      let response: Response;
+      try {
+        response = await fetch(href, { signal });
+      } catch (error) {
+        this.ctx.logger.warn(`Cannot download face ${qSid} (${tier})`, error);
+        throw new AppError('bad_gateway', '表情资源下载失败');
       }
-      await writeFile(join(tmpDir, manifestFile), JSON.stringify(manifest));
-      // Replace any partially-deleted directory with the same hash before committing the new one.
-      await rm(finalDir, { recursive: true, force: true });
-      await rename(tmpDir, finalDir);
-    } catch (error) {
-      await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
-      this.ctx.logger.warn(`Cannot cache face ${qSid} (${tier}) to disk`, error);
-      throw new AppError('bad_gateway', '无法保存表情缓存');
-    }
+      if (!response.ok) {
+        this.ctx.logger.warn(`Face ${qSid} (${tier}) returned HTTP ${response.status}`);
+        throw new AppError('bad_gateway', '表情资源下载失败');
+      }
 
-    // Remove older URL-hashed revisions for this face tier so CDN updates do not accumulate on disk.
-    void this.pruneOldVersions(faceRoot, tier, dirName);
-    return manifest;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > maxZipBytes) {
+        throw new AppError('bad_gateway', '表情资源大小异常');
+      }
+
+      let entries: ZipEntry[];
+      try {
+        entries = filterPackageEntries(await extractZip(bytes), qSid);
+      } catch (error) {
+        this.ctx.logger.warn(`Cannot extract face ${qSid} (${tier})`, error);
+        throw new AppError('bad_gateway', '表情资源解压失败');
+      }
+
+      const manifest = buildManifest(entries, qSid);
+      const faceRoot = join(this.facesDir, safeId);
+      const finalDir = join(faceRoot, dirName);
+      const tmpDir = join(faceRoot, `.tmp-${dirName}-${randomBytes(6).toString('hex')}`);
+
+      try {
+        await mkdir(tmpDir, { recursive: true });
+        for (const entry of entries) {
+          const destination = join(tmpDir, entry.path);
+          await mkdir(dirname(destination), { recursive: true });
+          await writeFile(destination, entry.data);
+        }
+        await writeFile(join(tmpDir, manifestFile), JSON.stringify(manifest));
+        // Replace any partially-deleted directory with the same hash before committing the new one.
+        await rm(finalDir, { recursive: true, force: true });
+        await rename(tmpDir, finalDir);
+      } catch (error) {
+        await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+        this.ctx.logger.warn(`Cannot cache face ${qSid} (${tier}) to disk`, error);
+        throw new AppError('bad_gateway', '无法保存表情缓存');
+      }
+
+      // Remove older URL-hashed revisions for this face tier so CDN updates do not accumulate on disk.
+      void this.pruneOldVersions(faceRoot, tier, dirName);
+      return manifest;
+    });
   }
 
   private async pruneOldVersions(faceRoot: string, tier: AssetTier, keepDirName: string) {

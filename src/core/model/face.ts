@@ -14,6 +14,18 @@ export interface FaceDetail {
   aniStickerHeight: number;
 }
 
+/** Display name of a system face without QQ's leading `/` prefix. */
+export function faceLabel(detail: Pick<FaceDetail, 'qSid' | 'qDes'>): string {
+  const name = detail.qDes.replace(/^\/+/, '').trim();
+  return name || `表情 ${detail.qSid}`;
+}
+
+/** Bracketed summary for a system face, matching the format the server sends. */
+export function faceSummary(detail: Pick<FaceDetail, 'qDes'>): string {
+  const name = detail.qDes.replace(/^\/+/, '').trim();
+  return name ? `[${name}]` : '[表情]';
+}
+
 /** Static PNG files extracted from a face's `baseUrl` package. */
 export interface FaceBaseAsset {
   /** URL path served by the app protocol for normal face PNG preview. */

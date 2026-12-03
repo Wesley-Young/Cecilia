@@ -30,6 +30,8 @@ import { type DragEvent, type Ref, useEffect, useEffectEvent, useImperativeHandl
 import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segment.ts';
+import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
+import FacePicker, { type PickedFace } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
 import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/components/ImageNode';
 import MentionMenu from '@/components/MentionMenu';
@@ -43,7 +45,7 @@ type Content = CoreInputs['messages']['send']['content'];
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
   return (
-    <div className="mx-3 mt-2 flex shrink-0 items-center gap-2 rounded-lg bg-default py-1 pr-1 pl-3 text-xs">
+    <div className="mx-3 mt-1.5 flex shrink-0 items-center gap-2 rounded-lg bg-default py-1 pr-1 pl-3 text-xs">
       <Reply className="size-3.5 shrink-0 text-muted" aria-label="回复" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
@@ -80,11 +82,12 @@ async function toPastedImage(file: File): Promise<PastedImage | string> {
 type Part =
   | { type: 'text'; text: string }
   | { type: 'mention'; uin: number | null; name: string }
+  | { type: 'face'; faceId: number }
   | { type: 'image'; image: PastedImage };
 
 /**
- * The editor's text, mentions and images in order, with the outer whitespace trimmed. The images are read later: reading a
- * file is asynchronous, and the editor is cleared as soon as the message is on its way.
+ * The editor's text, mentions, faces, and images in order, with the outer whitespace trimmed. The images are read
+ * later: reading a file is asynchronous, and the editor is cleared as soon as the message is on its way.
  */
 function readContent(editor: LexicalEditor) {
   const parts: Part[] = [];
@@ -100,6 +103,7 @@ function readContent(editor: LexicalEditor) {
       for (const node of block.getChildren()) {
         if ($isImageNode(node)) parts.push({ type: 'image', image: node.getImage() });
         else if ($isMentionNode(node)) parts.push({ type: 'mention', uin: node.getUin(), name: node.getName() });
+        else if ($isFaceNode(node)) parts.push({ type: 'face', faceId: node.getFaceId() });
         else append(node.getTextContent());
       }
     }
@@ -228,6 +232,20 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     onSend?.();
   };
 
+  /** Inserts a picked system face at the caret, returning focus to the editor unless kept open for multi-pick. */
+  const insertFace = ({ faceId, summary }: PickedFace, { keepOpen }: { keepOpen: boolean }) => {
+    editor.update(() => {
+      const selection = $getSelection() ?? $getRoot().selectEnd();
+      selection.insertNodes([$createFaceNode(faceId, summary)]);
+    });
+    // Wait for the popover's focus restoration to settle before moving focus back to the editor.
+    if (!keepOpen) {
+      requestAnimationFrame(() => {
+        if (editor.getRootElement()?.isConnected) editor.focus();
+      });
+    }
+  };
+
   /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
   const insertImages = async (files: File[]) => {
     const results = await Promise.all(files.map(toPastedImage));
@@ -312,8 +330,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
   const placeholder = disabled ? '离线中，暂时无法发送' : `输入消息，${sendShortcutHints[sendShortcut]}`;
-  // The whole block is the field: no border or send button, Enter is the way to send.
-  // It takes a share of the window's height, within bounds for very short and very tall windows.
+  // The toolbar sits above the input area without shrinking its height; no send button, Enter is the way to send.
+  // The input area takes a share of the window's height, within bounds for very short and very tall windows.
   return (
     // Files can be dropped anywhere on it, not only on the text, so it is the drop target as a whole. Left to the
     // browser, a dropped file goes in as its path.
@@ -340,32 +358,37 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
         editor.focus();
         void (shown ? insertShownImage(shown) : insertImages(files));
       }}
-      className={`relative flex h-[clamp(8rem,25vh,16rem)] shrink-0 flex-col border-separator border-t bg-surface text-surface-foreground ${
+      className={`relative flex shrink-0 flex-col border-separator border-t bg-surface text-surface-foreground ${
         dropping ? 'ring-2 ring-accent ring-inset' : ''
       }`}
     >
-      {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}
-      {/* The reply comes first in the message, so it scrolls with the text instead of staying on top. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {replyTo && <ReplyBar message={replyTo} onCancel={onCancelReply} />}
-        {/* The text fills the rest, so a click anywhere below the reply lands in it. */}
-        <div className="relative flex flex-1 flex-col">
-          <ContentEditable
-            aria-label="消息"
-            aria-placeholder={placeholder}
-            placeholder={
-              <p
-                className={`pointer-events-none absolute left-5 text-[14px] text-muted leading-relaxed ${
-                  replyTo ? 'top-1.5' : 'top-3'
-                }`}
-              >
-                {placeholder}
-              </p>
-            }
-            className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-5 pb-3 text-[14px] leading-relaxed outline-none ${
-              replyTo ? 'pt-1.5' : 'pt-3'
-            } ${disabled ? 'cursor-not-allowed' : ''}`}
-          />
+      <div className="flex shrink-0 items-center gap-1 px-3.5 pt-1.5 pb-0.5">
+        <FacePicker disabled={disabled} onSelect={insertFace} />
+      </div>
+      <div className="flex h-[clamp(8rem,25vh,16rem)] flex-col">
+        {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}
+        {/* The reply comes first in the message, so it scrolls with the text instead of staying on top. */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {replyTo && <ReplyBar message={replyTo} onCancel={onCancelReply} />}
+          {/* The text fills the rest, so a click anywhere below the reply lands in it. */}
+          <div className="relative flex flex-1 flex-col">
+            <ContentEditable
+              aria-label="消息"
+              aria-placeholder={placeholder}
+              placeholder={
+                <p
+                  className={`pointer-events-none absolute left-5 text-[14px] text-muted leading-relaxed ${
+                    replyTo ? 'top-1.5' : 'top-2'
+                  }`}
+                >
+                  {placeholder}
+                </p>
+              }
+              className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-5 pb-3 text-[14px] leading-relaxed outline-none ${
+                replyTo ? 'pt-1.5' : 'pt-2'
+              } ${disabled ? 'cursor-not-allowed' : ''}`}
+            />
+          </div>
         </div>
       </div>
       {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
@@ -373,18 +396,18 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   );
 }
 
-/** Plain text, which takes mentions and images among it, and undo. */
+/** Plain text, which takes mentions, faces, and images among it, and undo. */
 const composerExtension = defineExtension({
   name: '@cecilia/composer',
   namespace: 'composer',
   nodes: [ImageNode],
-  dependencies: [PlainTextExtension, HistoryExtension, MentionExtension],
+  dependencies: [PlainTextExtension, HistoryExtension, MentionExtension, FaceExtension],
   onError: (error) => {
     throw error;
   },
 });
 
-/** Text with mentions and images among it: sends per the send shortcut preference, Backspace at the start or Esc drops the reply. */
+/** Text with mentions, faces, and images among it: sends per the send shortcut preference, Backspace at the start or Esc drops the reply. */
 export default function Composer(props: Props) {
   // The editor is placed by `Editor`, below the reply, rather than first in the composer.
   return (
