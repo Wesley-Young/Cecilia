@@ -14,6 +14,7 @@ import MemberBadge from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
+import { VoiceMessage } from '@/components/VoiceMessage';
 
 interface Props {
   message: ChatMessage;
@@ -72,18 +73,19 @@ export default function MessageBubble(props: Props) {
 
   const { outgoing } = message;
   const senderName = senderMember ? memberName(senderMember) : message.sender.name;
-  // A lone picture, super face, forward card, or file card stands without a bubble.
+  // A lone picture, super face, forward card, file card, or voice stands with its own layout.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
   const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
+  const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
   const fileContext = { peer: message.peer, outgoing };
   const sending = message.status === 'sending' ? 'opacity-70' : '';
   const showName = !continued && message.peer.scene === 'group';
   // A double click anywhere on the row replies, except on the quote and other controls, which act on single clicks.
   const onDoubleClick = (event: MouseEvent) => {
-    if (event.target instanceof Element && event.target.closest('button, a, [role="button"]')) return;
+    if (event.target instanceof Element && event.target.closest('button, a, [role="button"], [role="slider"]')) return;
     onReply?.();
   };
   return (
@@ -146,10 +148,21 @@ export default function MessageBubble(props: Props) {
               onRecall={onRecall}
               className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
             />
+          ) : record ? (
+            <VoiceMessage
+              segment={record}
+              playbackId={`voice:${message.id}:0`}
+              outgoing={outgoing}
+              onRecall={onRecall}
+              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
+              } ${sending}`}
+            />
           ) : (
             <ContentBubble
               segments={message.segments}
               messageKey={message.id}
+              outgoing={outgoing}
               fileContext={fileContext}
               resolveSenderName={resolveSenderName}
               onJumpToReply={onJumpToReply}

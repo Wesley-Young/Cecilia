@@ -399,6 +399,22 @@ export class AcidifyClient extends ChatClient {
     return this.online().getDownloadUrl(fileId);
   }
 
+  async getRecordUrl(fileId: string): Promise<string> {
+    const url = await this.online().getDownloadUrl(fileId);
+    try {
+      const parsed = new URL(url);
+      // NTQQ RichMedia download URLs carry `format=amr`, which makes the CDN transcode to 8 kHz AMR-NB;
+      // dropping it returns the original 24 kHz Tencent SILK V3 stream.
+      if (parsed.searchParams.get('format') === 'amr') {
+        parsed.searchParams.delete('format');
+        return parsed.href;
+      }
+    } catch {
+      // Let VoiceService handle invalid URLs uniformly.
+    }
+    return url;
+  }
+
   async getFileUrl(target: FileDownloadTarget): Promise<string> {
     const bot = this.online();
     if (target.peer.scene === 'friend' && !target.hash) {

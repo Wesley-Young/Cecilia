@@ -73,6 +73,9 @@ export abstract class ChatClient {
   /** A temporary URL for an image segment's `fileId`; it expires after a while. */
   abstract getImageUrl(fileId: string): Promise<string>;
 
+  /** A temporary download URL for a voice (`record`) segment's `fileId`; it expires after a while. */
+  abstract getRecordUrl(fileId: string): Promise<string>;
+
   /** A temporary download URL for a file segment; it expires after a while. */
   abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
 

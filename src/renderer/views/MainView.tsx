@@ -24,6 +24,7 @@ import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
 import { hasCustomWindowControls, isMac, useSidebarHeaderMode } from '@/lib/preferences';
 import { core, shell } from '@/lib/rpc';
+import { stopVoicePlayback } from '@/lib/voice-player';
 
 const sidebarHeaderClass = hasCustomWindowControls
   ? 'app-drag flex h-14 shrink-0 items-center gap-3 px-4'
@@ -152,6 +153,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
     }),
     [onOpenChat],
   );
+  useEffect(() => () => stopVoicePlayback(), []);
 
   return (
     <ChatActionsContext value={actions}>

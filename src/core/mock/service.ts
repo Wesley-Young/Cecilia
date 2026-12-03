@@ -1,3 +1,5 @@
+import { encode as encodeSilk } from 'silk-wasm';
+
 import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
@@ -406,6 +408,42 @@ function mockFile(at: number): Segment {
   };
 }
 
+const mockRecordDurations = [3, 8, 18, 42] as const;
+
+function mockRecord(at: number): Segment {
+  const index = Math.floor(Math.abs(at) / 10) % mockRecordDurations.length;
+  const duration = mockRecordDurations[index] ?? 8;
+  return {
+    type: 'record',
+    fileId: `mock-record:${duration}:${index}`,
+    duration,
+  };
+}
+
+/** Synthesizes a soft pentatonic chime in 24 kHz mono s16le PCM and encodes it as Tencent SILK V3. */
+async function synthesizeMockSilk(durationSec: number, variant: number): Promise<Uint8Array> {
+  const sampleRate = 24_000;
+  const seconds = Math.max(1, Math.min(60, Math.round(durationSec)));
+  const totalSamples = seconds * sampleRate;
+  const pcm = new Int16Array(totalSamples);
+  // C major pentatonic notes so seeking across the progress bar produces an audible progression.
+  const notes = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];
+  const noteDuration = 0.5;
+  for (let index = 0; index < totalSamples; index++) {
+    const t = index / sampleRate;
+    const step = Math.floor(t / noteDuration);
+    const localT = t - step * noteDuration;
+    const freq = notes[(step + variant) % notes.length] ?? 329.63;
+    const attack = Math.min(1, localT / 0.02);
+    const decay = Math.exp(-localT * 4.5);
+    const sample =
+      (Math.sin(2 * Math.PI * freq * t) * 0.7 + Math.sin(2 * Math.PI * freq * 2 * t) * 0.2) * attack * decay;
+    pcm[index] = Math.round(sample * 11_000);
+  }
+  const encoded = await encodeSilk(pcm, sampleRate);
+  return encoded.data;
+}
+
 function mockForward(at: number): Segment {
   if (at % 20 === 4) {
     return {
@@ -584,6 +622,7 @@ export class MockClient extends ChatClient {
       if (at % 10 === 2) return mockFaceMessage(at);
       if (at % 10 === 4) return [mockForward(at)];
       if (at % 10 === 5) return [mockMarketFace(at)];
+      if (at % 10 === 6) return [mockRecord(at)];
       if (at % 10 === 7) return [mockFile(at)];
       if (at % 10 === 8) return [text(at), mockImage(at), text(at + 1)];
       if (at % 10 === 9) return [text(at), { type: 'face', faceId: 178, summary: '[斜眼笑]', isLarge: false }];
@@ -635,6 +674,17 @@ export class MockClient extends ChatClient {
     await delay(300);
     if (fileId.startsWith('data:')) return fileId;
     return placeholderImage(JSON.parse(fileId) as Picture);
+  }
+
+  async getRecordUrl(fileId: string): Promise<string> {
+    this.ensureOnline();
+    await delay(250);
+    if (fileId.includes('fail')) throw new AppError('bad_gateway', '模拟的语音下载失败');
+    const [, rawDuration, rawVariant] = fileId.split(':');
+    const duration = Number(rawDuration) || 4;
+    const variant = Number(rawVariant) || 0;
+    const silk = await synthesizeMockSilk(duration, variant);
+    return `data:audio/silk;base64,${Buffer.from(silk.buffer, silk.byteOffset, silk.byteLength).toString('base64')}`;
   }
 
   async getFileUrl(target: FileDownloadTarget): Promise<string> {
@@ -709,6 +759,13 @@ export class MockClient extends ChatClient {
         },
         {
           seq: 5,
+          senderName: '桃桃',
+          avatarUrl: '',
+          time: now - 1760,
+          segments: [{ type: 'record', fileId: 'mock-record:5:2', duration: 5 }],
+        },
+        {
+          seq: 6,
           senderName: '桃桃',
           avatarUrl: '',
           time: now - 1750,

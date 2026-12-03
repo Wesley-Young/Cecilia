@@ -10,8 +10,9 @@ const src = (path: string) => fileURLToPath(new URL(`src/${path}`, import.meta.u
 export default defineConfig({
   main: {
     build: {
-      // Everything is bundled into out/main except `dependencies` (only @acidify/core), which ships in app.asar:
-      // its fflate declares a top-level `require` that collides with the bundle's own.
+      // Everything is bundled into out/main except `dependencies` (@acidify/core and silk-wasm), which ship in
+      // app.asar: acidify's fflate declares a top-level `require` that collides with the bundle's own, and
+      // silk-wasm loads its sibling `silk.wasm` binary relative to `import.meta.url`.
       rollupOptions: {
         // The account process is a utilityProcess entry next to the main process.
         input: { index: src('main/index.ts'), account: src('account/index.ts') },

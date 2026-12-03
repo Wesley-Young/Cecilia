@@ -7,6 +7,7 @@ import WindowControls from '@/components/WindowControls';
 import { applyUpdate } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, queryClient, shell } from '@/lib/rpc';
+import { clearVoiceCache } from '@/lib/voice-player';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
 
@@ -31,9 +32,11 @@ export default function App() {
       (state.kind === 'logging-in' && state.withSession && list.length > 0));
   const showLogin = state !== undefined && list !== undefined && restoredReady && !showMain;
 
-  // Reaching the login screen invalidates any remembered conversation from before logout or session loss.
+  // Reaching the login screen invalidates any remembered conversation and releases cached voice audio.
   useEffect(() => {
-    if (!isMac || !showLogin) return;
+    if (!showLogin) return;
+    clearVoiceCache();
+    if (!isMac) return;
     queryClient.setQueryData(shell.window.restoredChat.queryKey(), null);
     syncActiveChat({ peer: null });
   }, [showLogin, syncActiveChat]);

@@ -9,6 +9,7 @@ import { FileCard } from '@/components/FileCard';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
 import { collectPictures, ImageViewerProvider, pictureItemId } from '@/components/ImageViewer';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
+import { VoiceMessage } from '@/components/VoiceMessage';
 import { initial, messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
 
@@ -33,12 +34,13 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 }
 
 function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; messageKey: string }) {
-  // A lone picture, super face, nested forward card, or file card stands without a bubble.
+  // A lone picture, super face, nested forward card, file card, or voice stands with its own layout.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
   const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
+  const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
   return (
     <div className="flex gap-2.5 pt-3">
       <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
@@ -55,6 +57,12 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
           <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : file ? (
           <FileCard segment={file} className="rounded-2xl rounded-tl-md shadow-xs" />
+        ) : record ? (
+          <VoiceMessage
+            segment={record}
+            playbackId={`voice:forward:${messageKey}:0`}
+            className="rounded-2xl rounded-tl-md bg-bubble-in text-bubble-in-foreground shadow-xs"
+          />
         ) : (
           <ContentBubble
             segments={message.segments}

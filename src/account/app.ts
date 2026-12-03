@@ -10,6 +10,7 @@ import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
 import { MockPlugin } from '#core/mock/index.ts';
 import { SettingsPlugin } from '#core/settings/index.ts';
+import { VoicePlugin } from '#core/voice/index.ts';
 import type { AccountConfig } from './control.ts';
 import { RpcPlugin } from './rpc/index.ts';
 import { type HostSecrets, HostSecretsPlugin } from './secrets.ts';
@@ -31,6 +32,7 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   ctx.install(SettingsPlugin);
   ctx.install(config.mock ? MockPlugin : AcidifyPlugin);
   ctx.install(FacesPlugin, { facesDir: config.facesDir });
+  ctx.install(VoicePlugin, { cacheDir: join(config.profileDir, 'voice-cache') });
   ctx.install(ContactsPlugin);
   ctx.install(ChatStorePlugin, {
     mediaDir: join(config.profileDir, 'outgoing'),

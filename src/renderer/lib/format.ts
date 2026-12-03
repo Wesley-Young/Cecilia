@@ -58,4 +58,13 @@ export function fileSize(bytes: number): string {
   return `${formatted.replace(/\.?0+$/, '')} ${units[index]}`;
 }
 
+/** Compact `M:SS` clock for voice durations and playback positions (e.g. `0:08`, `1:05`). */
+export function voiceDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '--:--';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${pad(secs)}`;
+}
+
 export const roleLabels = { owner: '群主', admin: '管理员', member: '成员' } satisfies Record<MemberRole, string>;

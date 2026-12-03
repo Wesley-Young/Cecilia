@@ -1,6 +1,6 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, ImageOff, Mic, Undo2, Video } from 'lucide-react';
+import { Copy, ImageOff, Undo2, Video } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
@@ -15,6 +15,7 @@ import {
   pictureItemId,
   useImageViewer,
 } from '@/components/ImageViewer';
+import { VoiceMessage } from '@/components/VoiceMessage';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
 export { isPicture, type PictureSegment };
@@ -290,11 +291,15 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
 export function SegmentView({
   segment,
   pictureId,
+  playbackId,
+  outgoing,
   fileContext,
   onRecall,
 }: {
   segment: Segment;
   pictureId?: string;
+  playbackId?: string;
+  outgoing?: boolean;
   fileContext?: FileContext;
   onRecall?: () => void;
 }) {
@@ -309,7 +314,7 @@ export function SegmentView({
     case 'market-face':
       return <PictureView segment={segment} id={pictureId} className="my-1 rounded-lg" onRecall={onRecall} />;
     case 'record':
-      return <Placeholder icon={<Mic className="size-3.5" />}>语音 {segment.duration}″</Placeholder>;
+      return <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />;
     case 'video':
       return <Placeholder icon={<Video className="size-3.5" />}>视频</Placeholder>;
     case 'file':
@@ -365,6 +370,7 @@ export function ReplyQuote({
 export function ContentBubble({
   segments,
   messageKey,
+  outgoing,
   fileContext,
   resolveSenderName,
   onJumpToReply,
@@ -372,8 +378,9 @@ export function ContentBubble({
   className,
 }: {
   segments: readonly Segment[];
-  /** Stable key of the enclosing message, used to identify pictures in the image viewer gallery. */
+  /** Stable key of the enclosing message, used to identify pictures and voice segments. */
   messageKey?: string | number;
+  outgoing?: boolean;
   fileContext?: FileContext;
   /** Resolves a quoted sender's current display name in group chats. */
   resolveSenderName?: (uin: number) => string | undefined;
@@ -422,6 +429,8 @@ export function ContentBubble({
             key={index}
             segment={segment}
             pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
+            playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
+            outgoing={outgoing}
             fileContext={fileContext}
             onRecall={onRecall}
           />

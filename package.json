@@ -31,7 +31,8 @@
     "format": "biome check --write ."
   },
   "dependencies": {
-    "@acidify/core": "1.8.0"
+    "@acidify/core": "1.8.0",
+    "silk-wasm": "^3.7.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

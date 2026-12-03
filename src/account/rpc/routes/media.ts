@@ -1,13 +1,17 @@
 import { z } from 'zod';
 
 import type { ChatStore } from '#core/chat-store/service.ts';
+import type { VoiceService } from '#core/voice/service.ts';
 import { peerInput, publicProcedure } from '../procedures.ts';
 
-export function mediaRoutes(store: ChatStore) {
+export function mediaRoutes(store: ChatStore, voice: VoiceService) {
   return {
     imageUrl: publicProcedure
       .input(z.object({ fileId: z.string().min(1) }))
       .query(({ input }) => store.imageUrl(input.fileId)),
+    recordAudio: publicProcedure
+      .input(z.object({ fileId: z.string().min(1) }))
+      .query(({ input }) => voice.load(input.fileId)),
     downloads: publicProcedure.query(() => store.downloadedFiles()),
     downloadFile: publicProcedure
       .input(

@@ -1,0 +1,278 @@
+import { useSyncExternalStore } from 'react';
+
+import { coreClient } from '@/lib/rpc';
+
+export type VoiceStatus = 'idle' | 'loading' | 'playing' | 'paused';
+
+export interface VoicePlaybackState {
+  /** Stable id of the currently active voice bubble, or null when idle. */
+  activeId: string | null;
+  status: VoiceStatus;
+  /** Current playback position in seconds. */
+  currentTime: number;
+  /** Audio duration in seconds; 0 when unknown. */
+  duration: number;
+}
+
+const idleState: VoicePlaybackState = {
+  activeId: null,
+  status: 'idle',
+  currentTime: 0,
+  duration: 0,
+};
+
+const maxCachedUrls = 24;
+
+interface CachedAudio {
+  url: string;
+}
+
+const listeners = new Set<() => void>();
+const urlCache = new Map<string, CachedAudio>();
+let state: VoicePlaybackState = idleState;
+let audio: HTMLAudioElement | undefined;
+let rafId: number | undefined;
+/** Incremented on every track switch or stop so stale async loads bail out cleanly. */
+let generation = 0;
+
+function emit(next: VoicePlaybackState) {
+  if (
+    state.activeId === next.activeId &&
+    state.status === next.status &&
+    state.currentTime === next.currentTime &&
+    state.duration === next.duration
+  ) {
+    return;
+  }
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+function stopTicker() {
+  if (rafId !== undefined) {
+    cancelAnimationFrame(rafId);
+    rafId = undefined;
+  }
+}
+
+function startTicker() {
+  stopTicker();
+  const tick = () => {
+    if (!audio || state.status !== 'playing') {
+      rafId = undefined;
+      return;
+    }
+    const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : state.duration;
+    emit({
+      ...state,
+      currentTime: Math.min(audio.currentTime, duration || audio.currentTime),
+      duration,
+    });
+    rafId = requestAnimationFrame(tick);
+  };
+  rafId = requestAnimationFrame(tick);
+}
+
+function getAudio(): HTMLAudioElement {
+  if (audio) return audio;
+  const element = new Audio();
+  element.preload = 'auto';
+  element.addEventListener('loadedmetadata', () => {
+    if (state.activeId === null) return;
+    if (Number.isFinite(element.duration) && element.duration > 0) {
+      emit({ ...state, duration: element.duration });
+    }
+  });
+  element.addEventListener('ended', () => {
+    stopTicker();
+    emit(idleState);
+  });
+  element.addEventListener('error', () => {
+    stopTicker();
+    if (state.status === 'playing' || state.status === 'paused') {
+      emit(idleState);
+    }
+  });
+  element.addEventListener('pause', () => {
+    stopTicker();
+    if (state.status === 'playing' && !element.ended) {
+      emit({ ...state, status: 'paused', currentTime: element.currentTime });
+    }
+  });
+  element.addEventListener('play', () => {
+    if (state.activeId === null) return;
+    const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : state.duration;
+    emit({ ...state, status: 'playing', currentTime: element.currentTime, duration });
+    startTicker();
+  });
+  audio = element;
+  return element;
+}
+
+function getCachedUrl(fileId: string): string | undefined {
+  const entry = urlCache.get(fileId);
+  if (!entry) return undefined;
+  // Refresh LRU order.
+  urlCache.delete(fileId);
+  urlCache.set(fileId, entry);
+  return entry.url;
+}
+
+function rememberUrl(fileId: string, url: string) {
+  const existing = urlCache.get(fileId);
+  if (existing) {
+    if (existing.url !== url) URL.revokeObjectURL(existing.url);
+    urlCache.delete(fileId);
+  }
+  urlCache.set(fileId, { url });
+  while (urlCache.size > maxCachedUrls) {
+    const oldestKey = urlCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = urlCache.get(oldestKey);
+    urlCache.delete(oldestKey);
+    if (oldest && oldest.url !== audio?.src) {
+      URL.revokeObjectURL(oldest.url);
+    }
+  }
+}
+
+async function resolveBlobUrl(fileId: string): Promise<string> {
+  const cached = getCachedUrl(fileId);
+  if (cached) return cached;
+  const wav = await coreClient.media.recordAudio.query({ fileId });
+  const blob = new Blob([new Uint8Array(wav)], { type: 'audio/wav' });
+  const url = URL.createObjectURL(blob);
+  rememberUrl(fileId, url);
+  return url;
+}
+
+function waitForMetadata(element: HTMLAudioElement): Promise<void> {
+  if (element.readyState >= HTMLMediaElement.HAVE_METADATA && Number.isFinite(element.duration)) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      element.removeEventListener('loadedmetadata', onReady);
+      element.removeEventListener('error', onError);
+    };
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error('语音音频加载失败'));
+    };
+    element.addEventListener('loadedmetadata', onReady, { once: true });
+    element.addEventListener('error', onError, { once: true });
+  });
+}
+
+async function startTrack(id: string, fileId: string, hintDuration: number): Promise<void> {
+  const token = ++generation;
+  stopTicker();
+  if (audio) {
+    audio.pause();
+  }
+  const safeHint = Number.isFinite(hintDuration) && hintDuration > 0 ? hintDuration : 0;
+  emit({ activeId: id, status: 'loading', currentTime: 0, duration: safeHint });
+
+  let url: string;
+  try {
+    url = await resolveBlobUrl(fileId);
+  } catch (error) {
+    if (token === generation) emit(idleState);
+    throw error;
+  }
+  if (token !== generation) return;
+
+  const element = getAudio();
+  if (element.src !== url) {
+    element.src = url;
+    element.load();
+  }
+
+  try {
+    await waitForMetadata(element);
+    if (token !== generation) return;
+    const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : safeHint;
+    element.currentTime = 0;
+    emit({ activeId: id, status: 'loading', currentTime: 0, duration });
+    await element.play();
+  } catch (error) {
+    if (token === generation) {
+      stopTicker();
+      emit(idleState);
+    }
+    throw error;
+  }
+}
+
+/** Stops any active playback and resets state to idle. */
+export function stopVoicePlayback() {
+  generation += 1;
+  stopTicker();
+  if (audio) {
+    audio.pause();
+    audio.currentTime = 0;
+  }
+  emit(idleState);
+}
+
+/** Stops playback and releases all cached Blob URLs (for logout or account switches). */
+export function clearVoiceCache() {
+  stopVoicePlayback();
+  if (audio) {
+    audio.removeAttribute('src');
+    audio.load();
+  }
+  for (const entry of urlCache.values()) URL.revokeObjectURL(entry.url);
+  urlCache.clear();
+}
+
+/** Plays, pauses, or resumes a voice bubble; starting a new one stops any previously playing voice. */
+export async function toggleVoicePlayback(id: string, fileId: string, hintDuration: number): Promise<void> {
+  if (state.activeId === id) {
+    if (state.status === 'loading') {
+      stopVoicePlayback();
+      return;
+    }
+    const element = getAudio();
+    if (state.status === 'playing') {
+      element.pause();
+      return;
+    }
+    if (state.status === 'paused') {
+      await element.play();
+      return;
+    }
+  }
+  await startTrack(id, fileId, hintDuration);
+}
+
+/** Seeks the currently playing voice bubble to `ratio` (0..1). */
+export function seekVoicePlayback(id: string, ratio: number) {
+  if (state.activeId !== id || state.status !== 'playing') return;
+  const element = getAudio();
+  const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : state.duration;
+  if (duration <= 0) return;
+  const nextTime = Math.min(1, Math.max(0, ratio)) * duration;
+  element.currentTime = nextTime;
+  emit({ ...state, currentTime: nextTime, duration });
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot(): VoicePlaybackState {
+  return state;
+}
+
+/** Subscribes a component to the global single-instance voice player state. */
+export function useVoicePlayback(): VoicePlaybackState {
+  return useSyncExternalStore(subscribe, getSnapshot);
+}

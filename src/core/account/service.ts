@@ -7,6 +7,7 @@ import type { ConversationService } from '#core/conversations/service.ts';
 import { AppError } from '#core/errors.ts';
 import type { AccountSettings, SettingsView } from '#core/model/settings.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
+import type { VoiceService } from '#core/voice/service.ts';
 
 export interface SettingsInput {
   uin: number;
@@ -23,12 +24,20 @@ export class AccountService {
   private readonly client: ChatClient;
   private readonly store: ChatStore;
   private readonly conversations: ConversationService;
+  private readonly voice: VoiceService;
 
-  constructor(settings: SettingsStore, client: ChatClient, store: ChatStore, conversations: ConversationService) {
+  constructor(
+    settings: SettingsStore,
+    client: ChatClient,
+    store: ChatStore,
+    conversations: ConversationService,
+    voice: VoiceService,
+  ) {
     this.settings = settings;
     this.client = client;
     this.store = store;
     this.conversations = conversations;
+    this.voice = voice;
   }
 
   async view(): Promise<SettingsView> {
@@ -54,6 +63,7 @@ export class AccountService {
       await this.client.logout();
       await this.store.clear();
       await this.conversations.clear();
+      await this.voice.clear();
     }
     await this.settings.save(next);
     await this.client.applySettings(next);
