@@ -84,34 +84,12 @@ function SidebarHeader({ state }: { state: LoginState }) {
 const dockedQuery = '(min-width: 1008px)';
 
 /**
- * A group's size, once the group list has loaded. Where the member column does not stay on screen, it also shows and
- * hides the column.
+ * Toggle for the floating member column on narrow windows, showing the group's size once the group list has loaded.
  */
-function MemberCount(props: {
-  group: number;
-  docked: boolean;
-  isSelected: boolean;
-  onChange: (selected: boolean) => void;
-}) {
-  const { group, docked, isSelected, onChange } = props;
+function MemberToggle(props: { group: number; isSelected: boolean; onChange: (selected: boolean) => void }) {
+  const { group, isSelected, onChange } = props;
   const info = useQuery(core.contacts.group.queryOptions({ uin: group }));
   if (!info.data) return null;
-  const { memberCount } = info.data;
-  // The same badge either way; on narrow windows it is wrapped in a button and turns accent while the column is open.
-  const badge = (
-    <Chip
-      variant="soft"
-      color={!docked && isSelected ? 'accent' : 'default'}
-      // The height of a small button, so the header lines up whichever way it is shown. Plain where it only counts;
-      // filled, a shade darker than a chip, where it is pressed to show the column.
-      className={`h-9 shrink-0 gap-1 px-3 text-sm ${docked ? 'bg-transparent' : isSelected ? '' : 'bg-default-hover'}`}
-    >
-      <Users className="size-3.5" />
-      {memberCount}
-      <span className="sr-only"> 位成员</span>
-    </Chip>
-  );
-  if (docked) return badge;
   return (
     <button
       type="button"
@@ -121,7 +99,16 @@ function MemberCount(props: {
       onClick={() => onChange(!isSelected)}
       className="app-no-drag flex shrink-0 cursor-pointer rounded-full outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-focus"
     >
-      {badge}
+      <Chip
+        variant="soft"
+        color={isSelected ? 'accent' : 'default'}
+        // The height of a small button, so the header lines up; filled a shade darker than a chip when idle.
+        className={`h-9 shrink-0 gap-1 px-3 text-sm ${isSelected ? '' : 'bg-default-hover'}`}
+      >
+        <Users className="size-3.5" />
+        {info.data.memberCount}
+        <span className="sr-only"> 位成员</span>
+      </Chip>
     </button>
   );
 }
@@ -173,7 +160,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
               onShowFiles={group ? () => setFilesOpen(true) : undefined}
             />
           </h2>
-          {group && <MemberCount group={peer.uin} docked={docked} isSelected={membersOpen} onChange={setMembersOpen} />}
+          {group && !docked && <MemberToggle group={peer.uin} isSelected={membersOpen} onChange={setMembersOpen} />}
         </header>
         {/* Clips the member column while it slides in and out. */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
