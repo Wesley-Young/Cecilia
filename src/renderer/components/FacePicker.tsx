@@ -8,7 +8,7 @@ import { core, errorMessage, queryClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
 const columns = 8;
-const recentFaceLimit = 8;
+const recentFaceLimit = 16;
 const recentFacesStorageKey = 'cecilia:recent-faces';
 const numericId = /^\d+$/;
 
