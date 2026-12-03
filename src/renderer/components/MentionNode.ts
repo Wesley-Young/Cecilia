@@ -5,12 +5,16 @@ import {
   $getSelection,
   $isRangeSelection,
   DecoratorNode,
+  type DOMExportOutput,
   defineExtension,
+  type LexicalEditor,
   type LexicalNode,
   type NodeKey,
   type SerializedLexicalNode,
   type Spread,
 } from 'lexical';
+
+import { clipboardPeerAttr, mentionNameAttr, mentionUinAttr } from '@/lib/clipboard';
 
 type SerializedMentionNode = Spread<{ text: string }, SerializedLexicalNode>;
 
@@ -57,6 +61,18 @@ export class MentionNode extends DecoratorNode<null> {
 
   exportJSON(): SerializedMentionNode {
     return { ...super.exportJSON(), text: this.getTextContent() };
+  }
+
+  exportDOM(editor: LexicalEditor): DOMExportOutput {
+    const element = document.createElement('span');
+    const uin = this.getUin();
+    const text = this.getTextContent();
+    element.setAttribute(mentionUinAttr, uin === null ? 'all' : String(uin));
+    element.setAttribute(mentionNameAttr, text);
+    const peer = editor.getRootElement()?.getAttribute(clipboardPeerAttr);
+    if (peer) element.setAttribute(clipboardPeerAttr, peer);
+    element.textContent = text;
+    return { element };
   }
 
   createDOM(): HTMLElement {

@@ -6,6 +6,7 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable';
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer';
 import { useMutation } from '@tanstack/react-query';
 import {
+  $createLineBreakNode,
   $createParagraphNode,
   $createRangeSelectionFromDom,
   $createTextNode,
@@ -22,13 +23,15 @@ import {
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
   type LexicalEditor,
+  type LexicalNode,
   PASTE_COMMAND,
+  PASTE_TAG,
 } from 'lexical';
 import { Reply, X } from 'lucide-react';
 import { type DragEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react';
 
 import type { ChatMessage } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { type Peer, peerKey } from '#core/model/peer.ts';
 import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import FaceMenu from '@/components/FaceMenu';
@@ -36,9 +39,11 @@ import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNo
 import FacePicker, { type PickedFace, SuperFacePicker } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
 import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/components/ImageNode';
+import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import { imageDragType } from '@/components/SegmentView';
+import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient } from '@/lib/rpc';
 
@@ -310,18 +315,126 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     });
   };
 
+  /** Downloads one image URL (blob, data, or remote) into a File ready for `toPastedImage`. */
+  const fetchImageFile = async (src: string): Promise<File> => {
+    if (src.startsWith('blob:')) {
+      const response = await fetch(src);
+      if (!response.ok) throw new Error('图片已失效');
+      const blob = await response.blob();
+      return new File([blob], 'image', { type: blob.type });
+    }
+    const { data, type } = await queryClient.fetchQuery({ ...core.media.download.queryOptions({ src }), gcTime: 0 });
+    // tRPC types its output as JSON would come back, but the port uses structured clone, which keeps the bytes.
+    return new File([data as unknown as Uint8Array<ArrayBuffer>], 'image', { type });
+  };
+
   /** Inserts a picture shown in a message, by downloading it to send it again. */
   const insertShownImage = async (src: string) => {
     let file: File;
     try {
-      const { data, type } = await queryClient.fetchQuery({ ...core.media.download.queryOptions({ src }), gcTime: 0 });
-      // tRPC types its output as JSON would come back, but the port uses structured clone, which keeps the bytes.
-      file = new File([data as unknown as Uint8Array<ArrayBuffer>], 'image', { type });
+      file = await fetchImageFile(src);
     } catch (error) {
       setPasteError(errorMessage(error));
       return;
     }
     await insertImages([file]);
+  };
+
+  /** Resolves a copied inline image part (by cached src and/or fileId) into a `PastedImage`. */
+  const resolveClipboardImage = async (
+    part: Extract<ClipboardPart, { type: 'image' }>,
+  ): Promise<PastedImage | string> => {
+    const loadFromSrc = async (src: string) => toPastedImage(await fetchImageFile(src));
+    if (part.src) {
+      try {
+        return await loadFromSrc(part.src);
+      } catch (error) {
+        if (!part.fileId) return errorMessage(error);
+        // Temporary CDN URLs can expire; retry once with a fresh URL for the same fileId.
+        try {
+          const fresh = await queryClient.fetchQuery({
+            ...core.media.imageUrl.queryOptions({ fileId: part.fileId }),
+            staleTime: 0,
+          });
+          return await loadFromSrc(fresh);
+        } catch (retryError) {
+          return errorMessage(retryError);
+        }
+      }
+    }
+    if (!part.fileId) return '无法读取这张图片';
+    try {
+      const src = await queryClient.fetchQuery(
+        core.media.imageUrl.queryOptions({ fileId: part.fileId }, { staleTime: imageUrlLifetime }),
+      );
+      return await loadFromSrc(src);
+    } catch (error) {
+      return errorMessage(error);
+    }
+  };
+
+  /** Inserts structured clipboard parts; mentions from another conversation are downgraded to plain text. */
+  const insertClipboardParts = (parts: ClipboardPart[]) => {
+    const currentPeer = peerKey(peer);
+    const commit = (resolvedImages?: Map<number, PastedImage>) => {
+      editor.update(
+        () => {
+          const selection = $getSelection() ?? $getRoot().selectEnd();
+          const nodes: LexicalNode[] = [];
+          const appendText = (text: string) => {
+            const lines = text.split('\n');
+            for (const [index, line] of lines.entries()) {
+              if (index > 0) nodes.push($createLineBreakNode());
+              if (line) nodes.push($createTextNode(line));
+            }
+          };
+          for (const [index, part] of parts.entries()) {
+            if (part.type === 'face') {
+              nodes.push($createFaceNode(part.faceId, part.summary));
+            } else if (part.type === 'mention') {
+              if (part.peer && part.peer === currentPeer) {
+                nodes.push($createMentionNode(part.uin, part.name));
+              } else {
+                appendText(part.name);
+              }
+            } else if (part.type === 'image') {
+              const image = resolvedImages?.get(index);
+              if (image) nodes.push($createImageNode(image));
+              else appendText(part.summary);
+            } else {
+              appendText(part.text);
+            }
+          }
+          if (nodes.length > 0) selection.insertNodes(nodes);
+        },
+        { tag: PASTE_TAG },
+      );
+    };
+
+    const imageEntries = parts.flatMap((part, index) => (part.type === 'image' ? [[index, part] as const] : []));
+    if (imageEntries.length === 0) {
+      commit();
+      return;
+    }
+
+    void (async () => {
+      const results = await Promise.all(
+        imageEntries.map(async ([index, part]) => [index, await resolveClipboardImage(part)] as const),
+      );
+      const resolved = new Map<number, PastedImage>();
+      let firstError: string | undefined;
+      for (const [index, result] of results) {
+        if (typeof result === 'string') firstError ??= result;
+        else resolved.set(index, result);
+      }
+      if (!editor.getRootElement()?.isConnected) {
+        for (const image of resolved.values()) URL.revokeObjectURL(image.url);
+        return;
+      }
+      for (const image of resolved.values()) urls.current.add(image.url);
+      setPasteError(firstError);
+      commit(resolved);
+    })();
   };
 
   const onEnter = useEffectEvent((event: KeyboardEvent | null) => {
@@ -358,6 +471,14 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   });
   const onPaste = useEffectEvent((event: ClipboardEvent | InputEvent | KeyboardEvent) => {
     if (!(event instanceof ClipboardEvent) || !event.clipboardData) return false;
+    // Restore inline faces, mentions, and images when pasting messages copied from bubbles or the composer itself.
+    const html = event.clipboardData.getData('text/html');
+    const pastedParts = html ? parseClipboardHtml(html) : null;
+    if (pastedParts) {
+      event.preventDefault();
+      insertClipboardParts(pastedParts);
+      return true;
+    }
     // Office apps put a picture of what was copied next to the text; the text is what was meant.
     if (event.clipboardData.getData('text/plain')) return false;
     const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
@@ -427,6 +548,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
             <ContentEditable
               aria-label="消息"
               aria-placeholder={placeholder}
+              {...{ [clipboardPeerAttr]: peerKey(peer) }}
               placeholder={
                 <p
                   className={`pointer-events-none absolute left-5 text-[14px] text-muted leading-relaxed ${

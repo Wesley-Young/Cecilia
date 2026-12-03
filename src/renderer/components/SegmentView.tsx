@@ -1,9 +1,10 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Copy, ImageOff, Undo2, Video } from 'lucide-react';
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
+import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
-import { copyableText, type Segment, summarize } from '#core/model/segment.ts';
+import { peerKey } from '#core/model/peer.ts';
+import { type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import { FileCard, type FileContext } from '@/components/FileCard';
@@ -16,6 +17,19 @@ import {
   useImageViewer,
 } from '@/components/ImageViewer';
 import { VoiceMessage } from '@/components/VoiceMessage';
+import {
+  type ClipboardPart,
+  clipboardPeerAttr,
+  copyableParts,
+  copyParts,
+  imageFileIdAttr,
+  imageSrcAttr,
+  imageSummaryAttr,
+  mentionNameAttr,
+  mentionUinAttr,
+  selectedPartsIn,
+  writePartsToDataTransfer,
+} from '@/lib/clipboard';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
 export { isPicture, type PictureSegment };
@@ -34,17 +48,9 @@ export const imageDragType = 'application/x-cecilia-image';
 const isCopyShortcut = (event: KeyboardEvent) =>
   event.key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
 
-function copyText(text: string) {
-  if (!text) return;
-  navigator.clipboard.writeText(text).catch(() => toast.danger('复制失败'));
-}
-
-/** Selected text when the browser selection lies entirely inside `container`; empty otherwise. */
-function selectedTextIn(container: HTMLElement): string {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return '';
-  if (!container.contains(selection.anchorNode) || !container.contains(selection.focusNode)) return '';
-  return selection.toString();
+function copySelection(parts: readonly ClipboardPart[]) {
+  if (parts.length === 0) return;
+  copyParts(parts).catch(() => toast.danger('复制失败'));
 }
 
 /** Pictures take lines of their own, so the line breaks next to them would only leave blank lines. */
@@ -97,6 +103,7 @@ function fit(width: number, height: number, sticker: boolean) {
  * the viewer.
  */
 function Picture(props: {
+  fileId?: string;
   src: string | undefined;
   failed: boolean;
   width: number;
@@ -106,7 +113,7 @@ function Picture(props: {
   onOpen?: () => void;
   onRecall?: () => void;
 }) {
-  const { src, width, height, alt, className, onOpen, onRecall } = props;
+  const { fileId, src, width, height, alt, className, onOpen, onRecall } = props;
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
@@ -115,6 +122,11 @@ function Picture(props: {
   const ready = src !== undefined && src === loaded && !failed;
   const box = `block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
   const style = { width, aspectRatio: `${width} / ${height}` };
+  const imageAttrs = {
+    ...(fileId ? { [imageFileIdAttr]: fileId } : {}),
+    ...(src ? { [imageSrcAttr]: src } : {}),
+    [imageSummaryAttr]: alt,
+  };
 
   const copyPicture = () => {
     if (!src) return;
@@ -151,6 +163,7 @@ function Picture(props: {
     return (
       <>
         <span
+          {...imageAttrs}
           onContextMenu={onRecall ? openMenu : undefined}
           className={`${box} flex items-center justify-center ${menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
@@ -179,6 +192,7 @@ function Picture(props: {
     return (
       <>
         <span
+          {...imageAttrs}
           onContextMenu={onRecall ? openMenu : undefined}
           className={`${box} ${menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
@@ -201,6 +215,7 @@ function Picture(props: {
     <>
       <button
         type="button"
+        {...imageAttrs}
         // Focus is the selection: a click selects, a click anywhere else clears it.
         onClick={(event) => {
           event.stopPropagation();
@@ -235,6 +250,7 @@ function ImageView({
   const url = useQuery(core.media.imageUrl.queryOptions({ fileId: segment.fileId }, { staleTime: imageUrlLifetime }));
   return (
     <Picture
+      fileId={segment.fileId}
       src={url.data}
       failed={url.isError}
       {...fit(segment.width, segment.height, segment.subType === 'sticker')}
@@ -290,6 +306,7 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
 
 export function SegmentView({
   segment,
+  peer,
   pictureId,
   playbackId,
   outgoing,
@@ -298,6 +315,7 @@ export function SegmentView({
   onRecall,
 }: {
   segment: Segment;
+  peer?: string;
   pictureId?: string;
   playbackId?: string;
   outgoing?: boolean;
@@ -309,7 +327,18 @@ export function SegmentView({
     case 'text':
       return <>{segment.text}</>;
     case 'mention':
-      return <span className="font-medium">{segment.name}</span>;
+      return (
+        <span
+          className="font-medium"
+          {...{
+            [mentionUinAttr]: segment.uin === null ? 'all' : String(segment.uin),
+            [mentionNameAttr]: segment.name,
+            ...(peer ? { [clipboardPeerAttr]: peer } : {}),
+          }}
+        >
+          {segment.name}
+        </span>
+      );
     case 'face':
       return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} size={faceSize} />;
     case 'image':
@@ -405,31 +434,48 @@ export function ContentBubble({
   onRecall?: () => void;
   className: string;
 }) {
-  const [menu, setMenu] = useState<{ at: MenuPosition; text: string }>();
+  const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[] }>();
   const reply = segments.find((segment) => segment.type === 'reply');
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
+  const peer = fileContext ? peerKey(fileContext.peer) : undefined;
+
+  const partsForCopy = (container: HTMLElement) => {
+    const selected = selectedPartsIn(container);
+    return selected.length > 0 ? selected : copyableParts(segments, peer);
+  };
+
+  const onCopy = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (!event.clipboardData) return;
+    if (writePartsToDataTransfer(event.clipboardData, partsForCopy(event.currentTarget))) {
+      event.preventDefault();
+    }
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || !isCopyShortcut(event)) return;
-    const text = selectedTextIn(event.currentTarget) || copyableText(segments);
-    if (!text) return;
+    const parts = partsForCopy(event.currentTarget);
+    if (parts.length === 0) return;
     event.preventDefault();
-    copyText(text);
+    copySelection(parts);
   };
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    const selected = selectedTextIn(event.currentTarget);
+    const selected = selectedPartsIn(event.currentTarget);
     // Keep a partial text selection intact; otherwise select the bubble itself.
-    if (!selected) event.currentTarget.focus();
-    setMenu({ at: { x: event.clientX, y: event.clientY }, text: selected || copyableText(segments) });
+    if (selected.length === 0) event.currentTarget.focus();
+    setMenu({
+      at: { x: event.clientX, y: event.clientY },
+      parts: selected.length > 0 ? selected : copyableParts(segments, peer),
+    });
   };
 
   return (
     <>
       <div
         tabIndex={0}
+        onCopy={onCopy}
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
         // Long links and other unbroken runs wrap anywhere instead of widening the bubble.
@@ -446,6 +492,7 @@ export function ContentBubble({
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             key={index}
             segment={segment}
+            peer={peer}
             pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
             playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
             outgoing={outgoing}
@@ -460,11 +507,11 @@ export function ContentBubble({
           aria-label="消息操作"
           autoFocus="first"
           className="gap-0.5"
-          disabledKeys={menu?.text ? undefined : ['copy']}
+          disabledKeys={menu?.parts.length ? undefined : ['copy']}
           onAction={(key) => {
-            const text = menu?.text ?? '';
+            const parts = menu?.parts ?? [];
             setMenu(undefined);
-            if (key === 'copy') copyText(text);
+            if (key === 'copy') copySelection(parts);
             if (key === 'recall') onRecall?.();
           }}
         >

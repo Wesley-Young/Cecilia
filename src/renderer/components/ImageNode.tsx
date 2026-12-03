@@ -8,6 +8,7 @@ import {
   CLICK_COMMAND,
   COMMAND_PRIORITY_LOW,
   DecoratorNode,
+  type DOMExportOutput,
   KEY_BACKSPACE_COMMAND,
   KEY_DELETE_COMMAND,
   type LexicalNode,
@@ -16,6 +17,7 @@ import {
 import { type ReactNode, useEffect, useRef } from 'react';
 
 import type { ImageFormat } from '#core/model/segment.ts';
+import { imageSrcAttr, imageSummaryAttr } from '@/lib/clipboard';
 
 /** What the composer shows in place of an image, and what one reads as when copied out as text. */
 const imageSummary = '[图片]';
@@ -114,6 +116,14 @@ export class ImageNode extends DecoratorNode<ReactNode> {
 
   getTextContent(): string {
     return imageSummary;
+  }
+
+  exportDOM(): DOMExportOutput {
+    const element = document.createElement('span');
+    element.setAttribute(imageSrcAttr, this.getImage().url);
+    element.setAttribute(imageSummaryAttr, imageSummary);
+    element.textContent = imageSummary;
+    return { element };
   }
 
   decorate(): ReactNode {

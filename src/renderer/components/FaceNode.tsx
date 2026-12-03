@@ -15,6 +15,7 @@ import {
 import type { ReactNode } from 'react';
 
 import { FaceView } from '@/components/FaceView';
+import { faceIdAttr, faceSummaryAttr } from '@/lib/clipboard';
 
 type SerializedFaceNode = Spread<{ faceId: number; summary: string }, SerializedLexicalNode>;
 
@@ -67,6 +68,8 @@ export class FaceNode extends DecoratorNode<ReactNode> {
 
   exportDOM(): DOMExportOutput {
     const element = document.createElement('span');
+    element.setAttribute(faceIdAttr, String(this.getFaceId()));
+    element.setAttribute(faceSummaryAttr, this.getSummary());
     element.textContent = this.getSummary();
     return { element };
   }

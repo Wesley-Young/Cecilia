@@ -2,11 +2,21 @@ import { Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light';
 import { Copy, Undo2 } from 'lucide-react';
-import { Fragment, type KeyboardEvent, type MouseEvent, useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  type ClipboardEvent,
+  Fragment,
+  type KeyboardEvent,
+  type MouseEvent,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 
 import { type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
+import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
 import { useMediaQuery } from '@/lib/media';
 import { core } from '@/lib/rpc';
 
@@ -177,9 +187,19 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
   const box = superFaceBox(baseQuery.data?.width ?? 0, baseQuery.data?.height ?? 0);
   const boxStyle = { width: box.width, aspectRatio: `${box.width} / ${box.height}` };
 
+  const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: summary };
+  const faceParts = [{ type: 'face' as const, faceId, summary }];
+
   const copySummary = () => {
     if (!summary) return;
-    navigator.clipboard.writeText(summary).catch(() => toast.danger('复制失败'));
+    copyParts(faceParts).catch(() => toast.danger('复制失败'));
+  };
+
+  const onCopy = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (!summary || !event.clipboardData) return;
+    if (writePartsToDataTransfer(event.clipboardData, faceParts)) {
+      event.preventDefault();
+    }
   };
 
   let body: React.ReactNode;
@@ -212,10 +232,17 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
   }
 
   if (!standalone) {
-    if (!body) return <span ref={animate ? viewportRef : undefined}>{summary}</span>;
+    if (!body) {
+      return (
+        <span ref={animate ? viewportRef : undefined} {...faceAttrs}>
+          {summary}
+        </span>
+      );
+    }
     return (
       <div
         ref={animate ? viewportRef : undefined}
+        {...faceAttrs}
         onClick={() => lottieData && setReplay((count) => count + 1)}
         className={`my-1 max-w-full select-none ${className}`}
         style={boxStyle}
@@ -266,7 +293,9 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
       <>
         <div
           ref={animate ? viewportRef : undefined}
+          {...faceAttrs}
           tabIndex={0}
+          onCopy={onCopy}
           onKeyDown={onKeyDown}
           onContextMenu={onContextMenu}
           className={`selectable rounded-2xl bg-bubble-in px-3.5 py-2 text-[14px] text-bubble-in-foreground leading-relaxed shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-focus ${
@@ -284,11 +313,13 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
     <>
       <div
         ref={animate ? viewportRef : undefined}
+        {...faceAttrs}
         tabIndex={0}
         onClick={(event) => {
           event.currentTarget.focus();
           if (lottieData) setReplay((count) => count + 1);
         }}
+        onCopy={onCopy}
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
         className={`max-w-full select-none rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-focus ${
@@ -363,13 +394,29 @@ function NormalFaceView({
 
   const boxClass = inlineSizeClass[size];
   const ref = animate ? viewportRef : undefined;
+  const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: summary };
   if (loading) {
-    return <span ref={ref} className={`${boxClass} rounded-full bg-current/10`} role="img" aria-label={summary} />;
+    return (
+      <span
+        ref={ref}
+        {...faceAttrs}
+        className={`${boxClass} rounded-full bg-current/10`}
+        role="img"
+        aria-label={summary}
+      />
+    );
   }
-  if (!src) return <span ref={ref}>{summary}</span>;
+  if (!src) {
+    return (
+      <span ref={ref} {...faceAttrs}>
+        {summary}
+      </span>
+    );
+  }
   return (
     <img
       ref={ref}
+      {...faceAttrs}
       src={src}
       alt={summary}
       title={summary}
