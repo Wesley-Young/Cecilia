@@ -78,7 +78,10 @@ function createRecentStore(storageKey: string, limit: number): RecentStore {
 const recentNormalFaces = createRecentStore('cecilia:recent-faces', 16);
 const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 4);
 
-interface FaceItem {
+export const recordRecentNormalFace = recentNormalFaces.record;
+export const useRecentNormalFaces = recentNormalFaces.useRecent;
+
+export interface FaceItem {
   faceId: number;
   label: string;
   summary: string;
@@ -105,7 +108,7 @@ function collectFaceItems(catalog: readonly FaceDetail[], accept: (detail: FaceD
 }
 
 /** Keeps small-sendable faces with static previews in the server's catalog order. */
-const toNormalFaceItems = (catalog: readonly FaceDetail[]) =>
+export const toNormalFaceItems = (catalog: readonly FaceDetail[]) =>
   collectFaceItems(catalog, (detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1);
 
 /** Keeps super faces that carry Lottie animated sticker assets (`aniStickerType > 0`), in the server's catalog order. */

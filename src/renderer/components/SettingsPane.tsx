@@ -32,10 +32,12 @@ import {
   sendShortcuts,
   setSendShortcut,
   setSidebarHeaderMode,
+  setSlashFaceMenuEnabled,
   sidebarHeaderModeLabels,
   sidebarHeaderModes,
   useSendShortcut,
   useSidebarHeaderMode,
+  useSlashFaceMenuEnabled,
 } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import {
@@ -99,6 +101,7 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
 
 function GeneralSection() {
   const sendShortcut = useSendShortcut();
+  const slashFaceMenu = useSlashFaceMenuEnabled();
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -129,6 +132,18 @@ function GeneralSection() {
             </Radio>
           ))}
         </RadioGroup>
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={slashFaceMenu} onChange={setSlashFaceMenuEnabled} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">斜杠快捷输入表情</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">输入 / 唤起表情候选菜单，通过表情名称或拼音简写快速插入</Description>
+        </Switch>
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">

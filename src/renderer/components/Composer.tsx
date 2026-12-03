@@ -31,6 +31,7 @@ import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
+import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import FacePicker, { type PickedFace, SuperFacePicker } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
@@ -38,7 +39,7 @@ import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/c
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import { imageDragType } from '@/components/SegmentView';
-import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut } from '@/lib/preferences';
+import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient } from '@/lib/rpc';
 
 type Content = CoreInputs['messages']['send']['content'];
@@ -183,11 +184,13 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   );
   const send = useMutation(core.messages.send.mutationOptions());
   const sendShortcut = useSendShortcut();
+  const slashFaceMenu = useSlashFaceMenuEnabled();
   const [hasContent, setHasContent] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
   const urls = useRef(new Set<string>());
   const mentioning = useRef(false);
+  const pickingFace = useRef(false);
   const canSend = !disabled && hasContent;
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -324,8 +327,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   const onEnter = useEffectEvent((event: KeyboardEvent | null) => {
     // Enter while an IME is composing picks a candidate instead.
     if (!event || event.isComposing) return false;
-    // With the member list open, Enter picks a member.
-    if (mentioning.current) return false;
+    // With a typeahead list open, Enter picks an option instead of sending.
+    if (mentioning.current || pickingFace.current) return false;
     if (isSendKeyEvent(event, sendShortcut)) {
       event.preventDefault();
       void submit();
@@ -346,8 +349,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     return true;
   });
   const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    // With the member list open or an IME composing, Esc dismisses that first.
-    if (!replyTo || event.isComposing || mentioning.current) return false;
+    // With a typeahead list open or an IME composing, Esc dismisses that first.
+    if (!replyTo || event.isComposing || mentioning.current || pickingFace.current) return false;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
     event.preventDefault();
     onCancelReply();
@@ -441,6 +444,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
         </div>
       </div>
       {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
+      {slashFaceMenu && <FaceMenu active={pickingFace} />}
     </div>
   );
 }

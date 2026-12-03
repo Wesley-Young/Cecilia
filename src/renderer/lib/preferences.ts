@@ -134,3 +134,45 @@ export function setSidebarHeaderMode(next: SidebarHeaderMode): void {
 export function useSidebarHeaderMode(): SidebarHeaderMode {
   return useSyncExternalStore(subscribeSidebarHeader, () => currentSidebarHeaderMode);
 }
+
+const slashFaceMenuStorageKey = 'cecilia:slash-face-menu';
+const defaultSlashFaceMenu = false;
+
+const slashFaceMenuListeners = new Set<() => void>();
+
+function readSlashFaceMenu(): boolean {
+  try {
+    const raw = localStorage.getItem(slashFaceMenuStorageKey);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return defaultSlashFaceMenu;
+  } catch {
+    return defaultSlashFaceMenu;
+  }
+}
+
+let currentSlashFaceMenu: boolean = readSlashFaceMenu();
+
+function subscribeSlashFaceMenu(listener: () => void): () => void {
+  slashFaceMenuListeners.add(listener);
+  return () => {
+    slashFaceMenuListeners.delete(listener);
+  };
+}
+
+/** Toggles typing `/` in the composer to open an inline face typeahead menu, persisted in localStorage. */
+export function setSlashFaceMenuEnabled(next: boolean): void {
+  if (next === currentSlashFaceMenu) return;
+  currentSlashFaceMenu = next;
+  try {
+    localStorage.setItem(slashFaceMenuStorageKey, String(next));
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of slashFaceMenuListeners) listener();
+}
+
+/** Whether typing `/` in the composer opens the inline face menu (disabled by default). */
+export function useSlashFaceMenuEnabled(): boolean {
+  return useSyncExternalStore(subscribeSlashFaceMenu, () => currentSlashFaceMenu);
+}
