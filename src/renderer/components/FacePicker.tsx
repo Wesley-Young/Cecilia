@@ -76,7 +76,7 @@ function createRecentStore(storageKey: string, limit: number): RecentStore {
 }
 
 const recentNormalFaces = createRecentStore('cecilia:recent-faces', 16);
-const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 4);
+const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 5);
 
 export const recordRecentNormalFace = recentNormalFaces.record;
 export const useRecentNormalFaces = recentNormalFaces.useRecent;
@@ -278,9 +278,9 @@ function SuperFaceCell({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onClick={() => onPick(item, false)}
-      className="flex w-full cursor-pointer flex-col items-center gap-1 rounded-xl px-1 py-1.5 outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
+      className="flex w-full min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg px-0.5 py-1 outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
     >
-      <span className="flex h-11 w-full items-center justify-center">
+      <span className="flex h-9 w-full items-center justify-center">
         {lottieData ? (
           <LottieAnimation data={lottieData} playing onError={() => setBrokenLottieUrl(lottieUrl)} />
         ) : previewSrc ? (
@@ -290,15 +290,15 @@ function SuperFaceCell({
             draggable={false}
             decoding="async"
             onError={() => markBroken(previewSrc)}
-            className="h-11 max-w-full object-contain"
+            className="h-9 max-w-full object-contain"
           />
         ) : loading ? (
-          <span aria-hidden="true" className="size-10 rounded-xl bg-default" />
+          <span aria-hidden="true" className="size-8 rounded-lg bg-default" />
         ) : (
-          <WandSparkles aria-hidden="true" className="size-6 text-muted" />
+          <WandSparkles aria-hidden="true" className="size-5 text-muted" />
         )}
       </span>
-      <span className="max-w-full truncate text-[11px] text-muted leading-4">{item.label}</span>
+      <span className="max-w-full truncate text-[10px] text-muted leading-3.5">{item.label}</span>
     </button>
   );
 }
@@ -604,8 +604,8 @@ export function SuperFacePicker({ disabled, onSelect }: SuperProps) {
       allSectionLabel="全部超级表情"
       emptyCatalogText="暂无可用超级表情"
       emptySearchText="没有找到超级表情"
-      columns={4}
-      gridClass="grid grid-cols-4 gap-1"
+      columns={5}
+      gridClass="grid grid-cols-5 gap-0.5"
       recentStore={recentSuperFaces}
       selectItems={toSuperFaceItems}
       renderCell={({ item, observe, onPick }) => (
