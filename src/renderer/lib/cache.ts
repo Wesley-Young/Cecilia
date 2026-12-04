@@ -1,6 +1,7 @@
 import type { Conversation } from '#core/model/contact.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
+import type { MessageReaction } from '#core/model/reaction.ts';
 import { type ChatUpdate, core, queryClient } from './rpc.ts';
 
 // Every change pushed by the account process lands in the query cache here, so screens only read queries.
@@ -95,6 +96,46 @@ function applyMessage(message: ChatMessage) {
   });
 }
 
+function applyReactions(
+  peer: Peer,
+  seq: number,
+  reactions: MessageReaction[],
+  invalidateUsers: 'all' | { code: string; type: number } | undefined,
+) {
+  queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(peer)), (data) => {
+    if (!data) return data;
+    let changed = false;
+    const pages = data.pages.map((page) => {
+      if (!page.messages.some((item) => item.seq === seq)) return page;
+      changed = true;
+      return {
+        ...page,
+        messages: page.messages.map((item) => (item.seq === seq ? { ...item, reactions } : item)),
+      };
+    });
+    return changed ? { ...data, pages } : data;
+  });
+
+  if (invalidateUsers === 'all') {
+    void queryClient.invalidateQueries({
+      queryKey: core.messages.reactionUsers.pathKey(),
+      predicate: (query) => {
+        const meta = query.queryKey[1] as { input?: { peer?: Peer; seq?: number } } | undefined;
+        return meta?.input?.seq === seq && meta.input.peer !== undefined && samePeer(meta.input.peer, peer);
+      },
+    });
+  } else if (invalidateUsers) {
+    void queryClient.invalidateQueries({
+      queryKey: core.messages.reactionUsers.queryKey({
+        peer: { scene: peer.scene, uin: peer.uin },
+        seq,
+        code: invalidateUsers.code,
+        type: invalidateUsers.type,
+      }),
+    });
+  }
+}
+
 export function applyUpdate(update: ChatUpdate) {
   switch (update.type) {
     case 'login':
@@ -104,6 +145,7 @@ export function applyUpdate(update: ChatUpdate) {
       if (update.state.kind === 'online') {
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.media.downloads.queryKey() });
       }
       break;
@@ -112,6 +154,9 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'message':
       applyMessage(update.message);
+      break;
+    case 'reactions':
+      applyReactions(update.peer, update.seq, update.reactions, update.invalidateUsers);
       break;
     case 'download':
       queryClient.setQueryData(core.media.downloads.queryKey(), (current) => {

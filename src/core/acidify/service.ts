@@ -20,6 +20,7 @@ import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
+import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
 import type { Secrets } from '#core/secrets/service.ts';
@@ -38,6 +39,7 @@ import {
   toGroupMsgMask,
   toPeer,
   toQrCodeState,
+  toReactionUser,
   toRemoteMessage,
   toUinList,
   toUserProfile,
@@ -223,6 +225,17 @@ export class AcidifyClient extends ChatClient {
       this.ctx.emit('client/group-msg-mask', {
         group: Number(event.groupUin),
         msgMask: toGroupMsgMask(event.msgMask),
+      });
+    });
+    bot.onGroupMessageReaction((event) => {
+      if (!current() || !event.faceId) return;
+      this.ctx.emit('client/group-reaction', {
+        group: Number(event.groupUin),
+        seq: Number(event.messageSeq),
+        userUin: Number(event.userUin),
+        code: event.faceId,
+        type: event.type,
+        isAdd: event.isAdd,
       });
     });
 
@@ -417,6 +430,28 @@ export class AcidifyClient extends ChatClient {
     const bot = this.online();
     if (peer.scene === 'friend') await bot.recallFriendMessage(BigInt(peer.uin), BigInt(seq));
     else await bot.recallGroupMessage(BigInt(peer.uin), BigInt(seq));
+  }
+
+  async setGroupMessageReaction(group: number, seq: number, code: string, type: number, isAdd: boolean) {
+    const bot = this.online();
+    try {
+      await bot.setGroupMessageReaction(BigInt(group), BigInt(seq), code, type, isAdd);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot ${isAdd ? 'add' : 'remove'} reaction ${type}:${code} on ${group}#${seq}`, error);
+      throw new AppError('bad_gateway', isAdd ? '无法添加表情回应' : '无法取消表情回应');
+    }
+  }
+
+  async getGroupMessageReactionUsers(group: number, seq: number, code: string, type: number): Promise<ReactionUser[]> {
+    const bot = this.online();
+    try {
+      return (await bot.getGroupMessageReactionUsers(BigInt(group), BigInt(seq), code, type)).map(toReactionUser);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch reaction users for ${type}:${code} on ${group}#${seq}`, error);
+      throw new AppError('bad_gateway', '无法获取回应成员列表');
+    }
   }
 
   async getImageUrl(fileId: string): Promise<string> {

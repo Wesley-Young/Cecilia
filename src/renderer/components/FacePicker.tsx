@@ -115,9 +115,9 @@ export const toNormalFaceItems = (catalog: readonly FaceDetail[]) =>
 const toSuperFaceItems = (catalog: readonly FaceDetail[]) =>
   collectFaceItems(catalog, (detail) => Boolean(detail.advUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0);
 
-type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
+export type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
 
-function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null): ObserveVisibility {
+export function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null): ObserveVisibility {
   const callbacksRef = useRef(new Map<Element, () => void>());
   const observerRef = useRef<IntersectionObserver | null>(null);
 
@@ -156,7 +156,7 @@ function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null)
   }, []);
 }
 
-function useLazyFacePreview(faceId: number, preferLarge: boolean, observe: ObserveVisibility) {
+export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe: ObserveVisibility) {
   const elementRef = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(
     () => queryClient.getQueryData(core.faces.base.queryKey({ faceId })) !== undefined,
@@ -304,7 +304,7 @@ function SuperFaceCell({
 }
 
 /** Moves keyboard focus across face cells within and across sections, returning to the search field from the top row. */
-function moveGridFocus(
+export function moveGridFocus(
   event: KeyboardEvent<HTMLDivElement>,
   container: HTMLDivElement,
   searchInput: HTMLInputElement | null,

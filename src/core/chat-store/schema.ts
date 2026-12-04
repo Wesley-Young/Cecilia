@@ -36,14 +36,26 @@ export interface DownloadedFileTable {
   downloaded_at: number;
 }
 
+export interface MessageReactionTable {
+  group_uin: number;
+  seq: number;
+  code: string;
+  type: number;
+  count: number;
+  is_added: number;
+  position: number;
+}
+
 declare module '@fraqjs/plugin-kysely' {
   interface FraqDatabase {
     cecilia_messages: MessageTable;
     cecilia_downloaded_files: DownloadedFileTable;
+    cecilia_message_reactions: MessageReactionTable;
   }
 }
 
 export type MessageRow = Selectable<MessageTable>;
+export type MessageReactionRow = Selectable<MessageReactionTable>;
 
 export function toChatMessage(row: MessageRow): ChatMessage {
   return {
@@ -63,6 +75,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
             name: row.recall_operator_name || String(row.recall_operator_uin),
             self: row.recall_by_self === 1,
           },
+    reactions: [],
   };
 }
 
@@ -119,6 +132,26 @@ export const messageSchema: SchemaDefinition = {
           .addColumn('size', 'integer', (column) => column.notNull())
           .addColumn('downloaded_at', 'integer', (column) => column.notNull())
           .addPrimaryKeyConstraint('cecilia_downloaded_files_pk', ['scene', 'peer_uin', 'file_id'])
+          .execute();
+      },
+    },
+    '004_message_reactions': {
+      async up(db) {
+        await db.schema
+          .createTable('cecilia_message_reactions')
+          .addColumn('group_uin', 'integer', (column) => column.notNull())
+          .addColumn('seq', 'integer', (column) => column.notNull())
+          .addColumn('code', 'text', (column) => column.notNull())
+          .addColumn('type', 'integer', (column) => column.notNull())
+          .addColumn('count', 'integer', (column) => column.notNull())
+          .addColumn('is_added', 'integer', (column) => column.notNull())
+          .addColumn('position', 'integer', (column) => column.notNull())
+          .addPrimaryKeyConstraint('cecilia_message_reactions_pk', ['group_uin', 'seq', 'code', 'type'])
+          .execute();
+        await db.schema
+          .createIndex('cecilia_message_reactions_msg')
+          .on('cecilia_message_reactions')
+          .columns(['group_uin', 'seq', 'position'])
           .execute();
       },
     },

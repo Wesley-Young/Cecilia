@@ -2,6 +2,7 @@ import type { Conversation, Friend, Group, GroupMember, GroupMsgMask, MemberRole
 import type { LoginState } from './login.ts';
 import type { ChatMessage, RemoteMessage } from './message.ts';
 import type { Peer } from './peer.ts';
+import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
 import type { FileDownloadState } from './segment.ts';
 
 /**
@@ -20,6 +21,7 @@ export type ChatEvents = {
   'client/group-member-decrease': { group: number; uin: number };
   'client/group-name': { group: number; name: string };
   'client/group-msg-mask': { group: number; msgMask: GroupMsgMask };
+  'client/group-reaction': GroupReactionEvent;
   'contacts/updated': { friends: Friend[]; groups: Group[] };
   /** One friend's metadata changed (e.g. do-not-disturb). */
   'contacts/friend': Friend;
@@ -32,6 +34,13 @@ export type ChatEvents = {
   /** One member left or was removed from a loaded group. */
   'contacts/member-removed': { group: number; uin: number };
   'store/message': ChatMessage;
+  /** Reconciled reaction summaries for one group message; `invalidateUsers` tells caches which user lists went stale. */
+  'store/reactions': {
+    peer: Peer;
+    seq: number;
+    reactions: MessageReaction[];
+    invalidateUsers?: 'all' | { code: string; type: number };
+  };
   /** The newest server message in a loaded history page, to keep the conversation preview current. */
   'store/history-latest': ChatMessage;
   'store/conversation': Conversation;

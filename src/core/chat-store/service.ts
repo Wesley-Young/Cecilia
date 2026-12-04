@@ -10,6 +10,7 @@ import type { FaceService } from '#core/faces/service.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { ChatMessage, ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
+import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import {
   type FileDownloadState,
   fileDownloadKey,
@@ -21,6 +22,7 @@ import {
   sniffImageFormat,
   toLocalSegments,
 } from '#core/model/segment.ts';
+import { ReactionCoordinator } from './reactions.ts';
 import { type MessageRow, type MessageTable, toChatMessage } from './schema.ts';
 
 import { createHash, randomInt } from 'node:crypto';
@@ -158,6 +160,7 @@ export class ChatStore {
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
   private readonly faces: FaceService;
+  private readonly reactions: ReactionCoordinator;
 
   /** Holds the images of messages sent from here until the server has them. */
   private readonly mediaDir: string;
@@ -179,6 +182,7 @@ export class ChatStore {
     this.client = client;
     this.contacts = contacts;
     this.faces = faces;
+    this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
     this.mediaDir = mediaDir;
     this.downloadsDir = downloadsDir;
   }
@@ -191,7 +195,7 @@ export class ChatStore {
    * Saves a message from the server. Returns the row when it is new or changed; `live` messages are also announced,
    * while history the caller asked for is not.
    */
-  async receive(message: RemoteMessage, live: boolean): Promise<ChatMessage | undefined> {
+  async receive(message: RemoteMessage, live: boolean, snapshotRev?: number): Promise<ChatMessage | undefined> {
     const { peer } = message;
     const where = this.db
       .selectFrom('cecilia_messages')
@@ -209,10 +213,14 @@ export class ChatStore {
           .returningAll()
           .executeTakeFirst();
         if (updated && live) {
-          const saved = toChatMessage(updated);
+          const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(updated)]);
+          const saved = hydrated ?? toChatMessage(updated);
           const [named] = await this.withSenderNames(peer, [saved]);
           this.ctx.emit('store/message', named ?? saved);
         }
+      }
+      if (!live && peer.scene === 'group' && existing.status !== 'recalled' && snapshotRev !== undefined) {
+        await this.reactions.applySnapshot(peer.uin, message.seq, message.reactions, snapshotRev, true);
       }
       return undefined;
     }
@@ -266,7 +274,11 @@ export class ChatStore {
       .returningAll()
       .executeTakeFirst();
     if (!row) return undefined;
-    const saved = toChatMessage(row);
+    if (!live && peer.scene === 'group' && row.status !== 'recalled' && snapshotRev !== undefined) {
+      await this.reactions.applySnapshot(peer.uin, message.seq, message.reactions, snapshotRev, false);
+    }
+    const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
+    const saved = hydrated ?? toChatMessage(row);
     if (live) {
       const [named] = await this.withSenderNames(peer, [saved]);
       this.ctx.emit('store/message', named ?? saved);
@@ -1000,7 +1012,10 @@ export class ChatStore {
       .where('seq', 'is', null)
       .returningAll()
       .executeTakeFirst();
-    if (row) this.ctx.emit('store/message', toChatMessage(row));
+    if (row) {
+      const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
+      this.ctx.emit('store/message', hydrated ?? toChatMessage(row));
+    }
   }
 
   async recall(peer: Peer, seq: number, operatorUin?: number) {
@@ -1025,6 +1040,7 @@ export class ChatStore {
       .returningAll()
       .executeTakeFirst();
     if (!row) return;
+    if (peer.scene === 'group') await this.reactions.clearMessage(peer.uin, seq);
     const saved = toChatMessage(row);
     const [named] = await this.withSenderNames(peer, [saved]);
     this.ctx.emit('store/message', named ?? saved);
@@ -1036,6 +1052,23 @@ export class ChatStore {
     await this.recall(peer, seq, this.client.self?.uin);
   }
 
+  /** Applies a server-pushed group message reaction delta. */
+  applyReactionEvent(event: GroupReactionEvent): Promise<void> {
+    return this.reactions.applyPushEvent(event);
+  }
+
+  /** Adds or removes this account's emoji reaction on a group message. */
+  setReaction(peer: Peer, seq: number, code: string, type: number, isAdd: boolean): Promise<void> {
+    if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息表情回应');
+    return this.reactions.toggleReaction(peer.uin, seq, code, type, isAdd);
+  }
+
+  /** Lists the group members who reacted to a message with `(code, type)`, reconciling local summary counts. */
+  reactionUsers(peer: Peer, seq: number, code: string, type: number): Promise<ReactionUser[]> {
+    if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息表情回应');
+    return this.reactions.getReactionUsers(peer.uin, seq, code, type);
+  }
+
   /** Forgets every message and download record, for when the account changes. */
   async clear() {
     for (const [key, active] of this.activeDownloads) {
@@ -1043,6 +1076,7 @@ export class ChatStore {
       this.ctx.emit('store/download', { key, state: null });
     }
     this.activeDownloads.clear();
+    await this.reactions.clearAll();
     await this.db.deleteFrom('cecilia_messages').execute();
     await this.db.deleteFrom('cecilia_downloaded_files').execute();
     await rm(this.mediaDir, { recursive: true, force: true });
@@ -1065,6 +1099,7 @@ export class ChatStore {
     let local = await this.localPage(peer, before);
     let remoteCount: number | undefined;
     if (online && (before === undefined || this.incomplete(peer, local, before))) {
+      const snapshotRev = this.reactions.beginSnapshot();
       try {
         const remote = await this.client.getHistory(
           peer,
@@ -1072,7 +1107,7 @@ export class ChatStore {
           before === undefined ? undefined : before - 1,
         );
         remoteCount = remote.length;
-        for (const message of remote) await this.receive(message, false);
+        for (const message of remote) await this.receive(message, false, snapshotRev);
         local = await this.localPage(peer, before);
       } catch (error) {
         this.ctx.logger.warn(`Cannot fetch history of ${peer.scene} ${peer.uin}`, error);
@@ -1081,7 +1116,8 @@ export class ChatStore {
     const oldest = local.find((message) => message.seq !== null)?.seq;
     // Without an answer from the server, only a full local page suggests there is more.
     const more = remoteCount === undefined ? local.length === historyPageSize : remoteCount > 0;
-    const messages = await this.withSenderNames(peer, local);
+    const hydrated = await this.reactions.hydrate(peer, local);
+    const messages = await this.withSenderNames(peer, hydrated);
     if (before === undefined) {
       const latest = messages.findLast((message) => message.seq !== null);
       if (latest) this.ctx.emit('store/history-latest', latest);

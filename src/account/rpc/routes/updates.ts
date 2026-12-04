@@ -2,6 +2,8 @@ import type { ChatContext } from '#core/context.ts';
 import type { Conversation, Friend, Group, GroupMember } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
+import type { Peer } from '#core/model/peer.ts';
+import type { MessageReaction } from '#core/model/reaction.ts';
 import type { FileDownloadState } from '#core/model/segment.ts';
 import { publicProcedure } from '../procedures.ts';
 
@@ -9,6 +11,13 @@ import { publicProcedure } from '../procedures.ts';
 export type ChatUpdate =
   | { type: 'login'; state: LoginState }
   | { type: 'message'; message: ChatMessage }
+  | {
+      type: 'reactions';
+      peer: Peer;
+      seq: number;
+      reactions: MessageReaction[];
+      invalidateUsers?: 'all' | { code: string; type: number };
+    }
   | { type: 'conversation'; conversation: Conversation }
   | { type: 'download'; key: string; state: FileDownloadState | null }
   /** The friend and group lists were fetched again; contact queries are out of date. */
@@ -39,6 +48,7 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
   const unsubscribe = [
     ctx.on('client/login', (state) => push({ type: 'login', state })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
+    ctx.on('store/reactions', (payload) => push({ type: 'reactions', ...payload })),
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),
     ctx.on('store/download', ({ key, state }) => push({ type: 'download', key, state })),
     ctx.on('contacts/updated', () => push({ type: 'contacts' })),

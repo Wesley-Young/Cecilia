@@ -17,6 +17,13 @@ import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-fi
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
+import {
+  type MessageReaction,
+  type ReactionUser,
+  reactionKey,
+  reactionTypeEmoji,
+  reactionTypeFace,
+} from '#core/model/reaction.ts';
 import { type OutgoingSegment, type Segment, summarize, toLocalSegments } from '#core/model/segment.ts';
 
 import { deflateSync } from 'node:zlib';
@@ -690,6 +697,8 @@ export class MockClient extends ChatClient {
   private readonly timers = new Set<NodeJS.Timeout>();
   /** Messages sent and received this run, by `peerKey:seq`; the others are made up from their seq. */
   private readonly recent = new Map<string, RemoteMessage>();
+  /** Authoritative mock reaction user lists, keyed by `group:seq` -> `type:code` -> ordered UIN list. */
+  private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;
   private readonly ctx: ChatContext;
 
@@ -865,11 +874,15 @@ export class MockClient extends ChatClient {
       sender: { uin: self.uin, name: selfMember ? memberName(selfMember) : self.nickname },
       ...(selfMember ? { senderMember: this.toSenderMember(selfMember) } : {}),
       segments: echoed,
+      reactions: [],
       clientSeq,
       random,
     });
     const replyPreview = text || summarize(echoed);
     this.later(1200, () => this.receive(peer, [{ type: 'text', text: `收到：${replyPreview}` }]));
+    if (peer.scene === 'group') {
+      this.later(2000, () => this.simulateIncomingReaction(peer.uin, seq));
+    }
     return { seq, time };
   }
 
@@ -880,7 +893,8 @@ export class MockClient extends ChatClient {
     const messages: RemoteMessage[] = [];
     // Only `initialHistory` messages exist before this run's first seq.
     for (let seq = Math.max(this.base - initialHistory + 1, end - limit + 1); seq <= end; seq++) {
-      messages.push(this.recent.get(`${peerKey(peer)}:${seq}`) ?? this.generated(peer, seq));
+      const base = this.recent.get(`${peerKey(peer)}:${seq}`) ?? this.generated(peer, seq);
+      messages.push(peer.scene === 'group' ? { ...base, reactions: this.snapshotReactions(peer.uin, seq) } : base);
     }
     return messages;
   }
@@ -906,7 +920,16 @@ export class MockClient extends ChatClient {
     // Now and then, a message recalled before this run, as the server returns it.
     if (seq % 17 === 0) {
       const deleted: Segment[] = [{ type: 'text', text: '[已删除]' }];
-      return { peer, seq, time: time(seq), sender: { uin: 0, name: '' }, segments: deleted, clientSeq: 0, random: 0 };
+      return {
+        peer,
+        seq,
+        time: time(seq),
+        sender: { uin: 0, name: '' },
+        segments: deleted,
+        reactions: [],
+        clientSeq: 0,
+        random: 0,
+      };
     }
     const segments = content(seq);
     // Every third group message quotes the one before it, without the quoted sender's name.
@@ -920,7 +943,16 @@ export class MockClient extends ChatClient {
         segments: content(seq - 1),
       });
     }
-    return { peer, seq, time: time(seq), sender, segments, clientSeq: 0, random: 0 };
+    return {
+      peer,
+      seq,
+      time: time(seq),
+      sender,
+      segments,
+      reactions: peer.scene === 'group' ? this.snapshotReactions(peer.uin, seq) : [],
+      clientSeq: 0,
+      random: 0,
+    };
   }
 
   /** The reply segment quoting `seq`, as the server sends it: without a reply of its own. */
@@ -941,7 +973,150 @@ export class MockClient extends ChatClient {
   async recallMessage(peer: Peer, seq: number) {
     this.ensureOnline();
     await delay(200);
+    if (peer.scene === 'group') this.reactionUsers.delete(`${peer.uin}:${seq}`);
     this.ctx.emit('client/recall', { peer, seq, operatorUin: self.uin });
+  }
+
+  async setGroupMessageReaction(group: number, seq: number, code: string, type: number, isAdd: boolean) {
+    this.ensureOnline();
+    await delay(180);
+    const bucket = this.ensureMockReactions(group, seq);
+    const key = reactionKey(code, type);
+    const entry = bucket.get(key);
+    if (isAdd) {
+      if (entry) {
+        if (!entry.uins.includes(self.uin)) entry.uins.push(self.uin);
+      } else {
+        bucket.set(key, { code, type, uins: [self.uin] });
+      }
+    } else if (entry) {
+      entry.uins = entry.uins.filter((uin) => uin !== self.uin);
+      if (entry.uins.length === 0) bucket.delete(key);
+    }
+    // Simulate the server's asynchronous echo so S4 + S2 deduplication is exercised in mock mode.
+    this.later(120, () => {
+      if (this.state.kind !== 'online') return;
+      this.ctx.emit('client/group-reaction', { group, seq, userUin: self.uin, code, type, isAdd });
+    });
+  }
+
+  async getGroupMessageReactionUsers(group: number, seq: number, code: string, type: number): Promise<ReactionUser[]> {
+    this.ensureOnline();
+    await delay(220);
+    const bucket = this.ensureMockReactions(group, seq);
+    const entry = bucket.get(reactionKey(code, type));
+    if (!entry) return [];
+    return entry.uins.map((uin) => {
+      const found = members.find((candidate) => candidate.uin === uin);
+      return { uin, nickname: found?.nickname ?? (uin === 99999 ? '已退群的老群友' : `用户 ${uin}`) };
+    });
+  }
+
+  private ensureMockReactions(group: number, seq: number) {
+    const msgKey = `${group}:${seq}`;
+    const existing = this.reactionUsers.get(msgKey);
+    if (existing) return existing;
+    const map = new Map<string, { code: string; type: number; uins: number[] }>();
+    // Pre-populate realistic reactions on several recent messages (skipping deleted messages and messages sent this run).
+    if (seq <= this.base && seq % 17 !== 0) {
+      const offset = this.base - seq;
+      if (offset === 0) {
+        map.set(reactionKey('128077', reactionTypeEmoji), {
+          code: '128077',
+          type: reactionTypeEmoji,
+          uins: [10001, 10002, 10004, self.uin],
+        });
+        map.set(reactionKey('178', reactionTypeFace), {
+          code: '178',
+          type: reactionTypeFace,
+          uins: [10003, 10005, 99999],
+        });
+        map.set(reactionKey('10084', reactionTypeEmoji), {
+          code: '10084',
+          type: reactionTypeEmoji,
+          uins: [10001, 10004],
+        });
+      } else if (offset === 2) {
+        map.set(reactionKey('66', reactionTypeFace), {
+          code: '66',
+          type: reactionTypeFace,
+          uins: [
+            10001,
+            10002,
+            10003,
+            10004,
+            10005,
+            self.uin,
+            10100,
+            10101,
+            10102,
+            10103,
+            10104,
+            10105,
+            10106,
+            10107,
+            10108,
+            99999,
+          ],
+        });
+        map.set(reactionKey('128293', reactionTypeEmoji), {
+          code: '128293',
+          type: reactionTypeEmoji,
+          uins: [10001, 10003],
+        });
+      } else if (offset % 7 === 4) {
+        map.set(reactionKey('277', reactionTypeFace), {
+          code: '277',
+          type: reactionTypeFace,
+          uins: [10002, 10004],
+        });
+      } else if (offset % 9 === 5) {
+        map.set(reactionKey('14', reactionTypeFace), {
+          code: '14',
+          type: reactionTypeFace,
+          uins: [10001],
+        });
+        map.set(reactionKey('128514', reactionTypeEmoji), {
+          code: '128514',
+          type: reactionTypeEmoji,
+          uins: [10003, self.uin],
+        });
+      }
+    }
+    this.reactionUsers.set(msgKey, map);
+    return map;
+  }
+
+  private snapshotReactions(group: number, seq: number): MessageReaction[] {
+    const bucket = this.ensureMockReactions(group, seq);
+    const result: MessageReaction[] = [];
+    for (const entry of bucket.values()) {
+      if (entry.uins.length === 0) continue;
+      result.push({
+        code: entry.code,
+        type: entry.type,
+        count: entry.uins.length,
+        isAdded: entry.uins.includes(self.uin),
+      });
+    }
+    return result;
+  }
+
+  private simulateIncomingReaction(group: number, seq: number) {
+    if (this.state.kind !== 'online') return;
+    const bucket = this.ensureMockReactions(group, seq);
+    const reactorUin = 10001;
+    const code = seq % 2 === 0 ? '128077' : '178';
+    const type = seq % 2 === 0 ? reactionTypeEmoji : reactionTypeFace;
+    const key = reactionKey(code, type);
+    const entry = bucket.get(key);
+    if (entry) {
+      if (entry.uins.includes(reactorUin)) return;
+      entry.uins.push(reactorUin);
+    } else {
+      bucket.set(key, { code, type, uins: [reactorUin] });
+    }
+    this.ctx.emit('client/group-reaction', { group, seq, userUin: reactorUin, code, type, isAdd: true });
   }
 
   async getImageUrl(fileId: string): Promise<string> {
@@ -1267,6 +1442,7 @@ export class MockClient extends ChatClient {
       sender,
       ...(member ? { senderMember: this.toSenderMember(member) } : {}),
       segments,
+      reactions: [],
       clientSeq: 0,
       random: 0,
     });

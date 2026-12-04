@@ -1,0 +1,420 @@
+import { Button, Popover, SearchField, Spinner } from '@heroui/react';
+import { useQuery } from '@tanstack/react-query';
+import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable } from 'react-aria-components';
+
+import {
+  emojiFromReactionCode,
+  isEmojiReactionCode,
+  reactionKey,
+  reactionTypeEmoji,
+  reactionTypeFace,
+  singleEmojiCodeFromInput,
+} from '#core/model/reaction.ts';
+import {
+  type FaceItem,
+  moveGridFocus,
+  type ObserveVisibility,
+  toNormalFaceItems,
+  useLazyFacePreview,
+  useVisibilityObserver,
+} from '@/components/FacePicker';
+import {
+  defaultQuickReactions,
+  type EmojiReactionItem,
+  emojiReactionCatalog,
+  emojiReactionLabel,
+  type RecentReaction,
+  recordRecentReaction,
+  useRecentReactions,
+} from '@/lib/emoji-reactions';
+import { core, errorMessage } from '@/lib/rpc';
+import { SearchIndex } from '@/lib/search';
+
+type PickerTab = 'face' | 'emoji';
+
+const columns = 8;
+const gridClass = 'grid grid-cols-8 gap-0.5';
+
+function FaceReactionCell({
+  item,
+  added,
+  observe,
+  onPick,
+}: {
+  item: FaceItem;
+  added: boolean;
+  observe: ObserveVisibility;
+  onPick: (code: string, type: number) => void;
+}) {
+  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe);
+  return (
+    <button
+      ref={elementRef}
+      type="button"
+      data-face-cell
+      title={item.label}
+      aria-label={item.label}
+      aria-pressed={added}
+      onClick={() => onPick(String(item.faceId), reactionTypeFace)}
+      className={`flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+        added ? 'bg-accent/15 ring-1 ring-inset ring-accent/40 hover:bg-accent/22' : 'hover:bg-default'
+      }`}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          draggable={false}
+          decoding="async"
+          onError={() => markBroken(src)}
+          className="size-6 object-contain"
+        />
+      ) : loading ? (
+        <span aria-hidden="true" className="size-6 rounded-full bg-default" />
+      ) : (
+        <span className="max-w-full truncate px-0.5 text-[10px] text-muted">{item.label}</span>
+      )}
+    </button>
+  );
+}
+
+function EmojiReactionCell({
+  item,
+  added,
+  onPick,
+}: {
+  item: EmojiReactionItem;
+  added: boolean;
+  onPick: (code: string, type: number) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-face-cell
+      title={item.label}
+      aria-label={item.label}
+      aria-pressed={added}
+      onClick={() => onPick(item.code, reactionTypeEmoji)}
+      className={`flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg text-[19px] leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+        added ? 'bg-accent/15 ring-1 ring-inset ring-accent/40 hover:bg-accent/22' : 'hover:bg-default'
+      }`}
+    >
+      <span aria-hidden="true">{item.emoji}</span>
+    </button>
+  );
+}
+
+function QuickReactionCell({
+  reaction,
+  faceById,
+  added,
+  observe,
+  onPick,
+}: {
+  reaction: RecentReaction;
+  faceById: ReadonlyMap<number, FaceItem>;
+  added: boolean;
+  observe: ObserveVisibility;
+  onPick: (code: string, type: number) => void;
+}) {
+  if (reaction.type === reactionTypeFace) {
+    const faceId = Number(reaction.code);
+    const face = Number.isInteger(faceId) ? faceById.get(faceId) : undefined;
+    if (!face) return null;
+    return <FaceReactionCell item={face} added={added} observe={observe} onPick={onPick} />;
+  }
+  if (reaction.type === reactionTypeEmoji) {
+    const emoji = emojiFromReactionCode(reaction.code);
+    if (!emoji) return null;
+    const label = emojiReactionLabel(reaction.code) ?? emoji;
+    return (
+      <EmojiReactionCell
+        item={{ code: reaction.code, emoji, label, searchNames: [label] }}
+        added={added}
+        onPick={onPick}
+      />
+    );
+  }
+  return null;
+}
+
+export interface ReactionPickerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  triggerRef: RefObject<HTMLElement | null>;
+  placement?: 'top' | 'bottom' | 'top start' | 'top end' | 'bottom start' | 'bottom end';
+  /** Keys (`reactionKey(code, type)`) already added by this account on the target message. */
+  addedKeys: ReadonlySet<string>;
+  onSelect: (code: string, type: number) => void;
+}
+
+/**
+ * Popover picker for adding or toggling group message reactions. Supports both QQ system faces (`type = 1`) and
+ * single-codepoint Unicode emojis (`type = 2`), with recent history, pinyin search, and keyboard grid navigation.
+ */
+export default function ReactionPicker({
+  open,
+  onOpenChange,
+  triggerRef,
+  placement = 'top start',
+  addedKeys,
+  onSelect,
+}: ReactionPickerProps) {
+  const [tab, setTab] = useState<PickerTab>('face');
+  const [query, setQuery] = useState('');
+  const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) setQuery('');
+  }, [open]);
+
+  const observe = useVisibilityObserver(open, scrollRoot);
+  const catalogQuery = useQuery(core.faces.catalog.queryOptions(undefined, { enabled: open }));
+  const faceItems = useMemo(() => toNormalFaceItems(catalogQuery.data ?? []), [catalogQuery.data]);
+  const faceById = useMemo(() => new Map(faceItems.map((item) => [item.faceId, item] as const)), [faceItems]);
+  const recent = useRecentReactions();
+
+  // Show up to 16 recent reactions when the user has history, or the 8 default quick picks on first use.
+  const quickItems = useMemo(() => {
+    const source = recent.length > 0 ? recent : defaultQuickReactions;
+    const result: RecentReaction[] = [];
+    const seen = new Set<string>();
+    for (const item of source) {
+      const key = reactionKey(item.code, item.type);
+      if (seen.has(key)) continue;
+      if (item.type === reactionTypeFace) {
+        const id = Number(item.code);
+        if (!Number.isInteger(id) || (faceItems.length > 0 && !faceById.has(id))) continue;
+      } else if (item.type === reactionTypeEmoji) {
+        if (!isEmojiReactionCode(item.code)) continue;
+      } else {
+        continue;
+      }
+      seen.add(key);
+      result.push(item);
+    }
+    return result;
+  }, [recent, faceItems.length, faceById]);
+
+  const searching = query.trim() !== '';
+  const faceSearchIndex = useMemo(
+    () =>
+      searching && tab === 'face' ? new SearchIndex(faceItems, (item) => ({ names: item.searchNames })) : undefined,
+    [searching, tab, faceItems],
+  );
+  const emojiSearchIndex = useMemo(
+    () =>
+      searching && tab === 'emoji'
+        ? new SearchIndex(emojiReactionCatalog, (item) => ({ names: item.searchNames }))
+        : undefined,
+    [searching, tab],
+  );
+  const filteredFaces = useMemo(
+    () => (faceSearchIndex ? faceSearchIndex.search(query) : faceItems),
+    [faceSearchIndex, query, faceItems],
+  );
+  const customEmojiItem = useMemo<EmojiReactionItem | null>(() => {
+    if (!searching) return null;
+    const code = singleEmojiCodeFromInput(query);
+    if (!code) return null;
+    const emoji = emojiFromReactionCode(code);
+    if (!emoji) return null;
+    const label = emojiReactionLabel(code) ?? emoji;
+    return { code, emoji, label, searchNames: [label, emoji] };
+  }, [searching, query]);
+  const filteredEmojis = useMemo(() => {
+    const matched = emojiSearchIndex ? emojiSearchIndex.search(query) : emojiReactionCatalog;
+    if (!customEmojiItem || matched.some((item) => item.code === customEmojiItem.code)) return matched;
+    return [customEmojiItem, ...matched];
+  }, [emojiSearchIndex, query, customEmojiItem]);
+
+  const pick = (code: string, type: number) => {
+    recordRecentReaction(code, type);
+    onOpenChange(false);
+    onSelect(code, type);
+  };
+
+  const handleTabChange = (next: PickerTab) => {
+    setTab(next);
+    if (scrollRoot && scrollRoot.scrollTop > 0) scrollRoot.scrollTop = 0;
+  };
+
+  const handleQueryChange = (next: string) => {
+    setQuery(next);
+    if (scrollRoot && scrollRoot.scrollTop > 0) scrollRoot.scrollTop = 0;
+  };
+
+  const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'ArrowDown') return;
+    const firstCell = scrollRoot?.querySelector<HTMLButtonElement>('[data-face-cell]');
+    if (!firstCell) return;
+    event.preventDefault();
+    firstCell.focus();
+  };
+
+  const onSubmitSearch = () => {
+    if (tab === 'face') {
+      const first = filteredFaces[0];
+      if (first) {
+        pick(String(first.faceId), reactionTypeFace);
+      } else if (customEmojiItem) {
+        pick(customEmojiItem.code, reactionTypeEmoji);
+      }
+    } else {
+      const first = filteredEmojis[0];
+      if (first) pick(first.code, reactionTypeEmoji);
+    }
+  };
+
+  return (
+    <Popover isOpen={open} onOpenChange={onOpenChange}>
+      <Pressable>
+        <span tabIndex={-1} aria-hidden="true" className="hidden" />
+      </Pressable>
+      <Popover.Content triggerRef={triggerRef} placement={placement} offset={6} className="app-no-drag w-80">
+        <Popover.Dialog
+          aria-label="选择表情回应"
+          className="flex h-[min(20rem,calc(100vh-14rem))] flex-col p-0 text-sm"
+        >
+          <div className="shrink-0 space-y-1.5 p-2 pb-1.5">
+            <SearchField
+              variant="secondary"
+              aria-label={tab === 'face' ? '搜索 QQ 表情' : '搜索 Emoji'}
+              value={query}
+              onChange={handleQueryChange}
+              onSubmit={onSubmitSearch}
+            >
+              <SearchField.Group>
+                <SearchField.SearchIcon />
+                <SearchField.Input
+                  ref={searchRef}
+                  autoFocus
+                  placeholder={tab === 'face' ? '搜索 QQ 表情' : '搜索 Emoji'}
+                  onKeyDown={onSearchKeyDown}
+                />
+                <SearchField.ClearButton />
+              </SearchField.Group>
+            </SearchField>
+            <div role="tablist" aria-label="表情分类" className="grid grid-cols-2 gap-1 rounded-lg bg-default/70 p-0.5">
+              {(
+                [
+                  ['face', 'QQ 表情'],
+                  ['emoji', 'Emoji'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => handleTabChange(id)}
+                  className={`cursor-pointer rounded-md py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+                    tab === id ? 'bg-surface text-foreground shadow-2xs' : 'text-muted hover:text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            ref={setScrollRoot}
+            onKeyDown={(event) => {
+              if (scrollRoot) moveGridFocus(event, scrollRoot, searchRef.current, columns);
+            }}
+            className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+          >
+            {!searching && quickItems.length > 0 && (
+              <>
+                <p className="px-1 pt-0.5 pb-1 font-medium text-[11px] text-muted">
+                  {recent.length > 0 ? '最近使用' : '常用回应'}
+                </p>
+                <div data-face-grid className={gridClass}>
+                  {quickItems.map((item) => {
+                    const key = reactionKey(item.code, item.type);
+                    return (
+                      <QuickReactionCell
+                        key={key}
+                        reaction={item}
+                        faceById={faceById}
+                        added={addedKeys.has(key)}
+                        observe={observe}
+                        onPick={pick}
+                      />
+                    );
+                  })}
+                </div>
+                <p className="px-1 pt-2 pb-1 font-medium text-[11px] text-muted">
+                  {tab === 'face' ? '全部 QQ 表情' : '全部 Emoji'}
+                </p>
+              </>
+            )}
+
+            {tab === 'face' ? (
+              catalogQuery.isPending ? (
+                <div className="flex h-32 items-center justify-center">
+                  <Spinner size="sm" aria-label="正在加载表情" />
+                </div>
+              ) : catalogQuery.isError ? (
+                <div className="flex h-32 flex-col items-center justify-center gap-2 px-4 text-center">
+                  <p className="text-muted text-xs">{errorMessage(catalogQuery.error)}</p>
+                  <Button variant="ghost" size="sm" onPress={() => void catalogQuery.refetch()}>
+                    重试
+                  </Button>
+                </div>
+              ) : faceItems.length === 0 ? (
+                <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">
+                  暂无可用表情
+                </div>
+              ) : filteredFaces.length === 0 ? (
+                customEmojiItem ? (
+                  <div data-face-grid className={gridClass}>
+                    <EmojiReactionCell
+                      item={customEmojiItem}
+                      added={addedKeys.has(reactionKey(customEmojiItem.code, reactionTypeEmoji))}
+                      onPick={pick}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">
+                    没有找到表情
+                  </div>
+                )
+              ) : (
+                <div data-face-grid className={gridClass}>
+                  {filteredFaces.map((item) => (
+                    <FaceReactionCell
+                      key={item.faceId}
+                      item={item}
+                      added={addedKeys.has(reactionKey(String(item.faceId), reactionTypeFace))}
+                      observe={observe}
+                      onPick={pick}
+                    />
+                  ))}
+                </div>
+              )
+            ) : filteredEmojis.length === 0 ? (
+              <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">
+                没有找到 Emoji
+              </div>
+            ) : (
+              <div data-face-grid className={gridClass}>
+                {filteredEmojis.map((item) => (
+                  <EmojiReactionCell
+                    key={item.code}
+                    item={item}
+                    added={addedKeys.has(reactionKey(item.code, reactionTypeEmoji))}
+                    onPick={pick}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </Popover.Dialog>
+      </Popover.Content>
+    </Popover>
+  );
+}

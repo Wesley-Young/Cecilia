@@ -8,6 +8,7 @@ import {
   type BotGroupFileSystemList,
   type BotGroupFolderEntry,
   type BotGroupMember,
+  type BotGroupMessageReactionUser,
   type BotIncomingMessage,
   BotIncomingSegment,
   type BotUserInfo,
@@ -36,6 +37,7 @@ import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-fi
 import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
+import { type MessageReaction, type ReactionUser, reactionKey } from '#core/model/reaction.ts';
 import type { ImageFormat as Format, Segment, ImageSubType as SubType } from '#core/model/segment.ts';
 
 // The only module that reads acidify's Kotlin objects; everything past it sees plain data.
@@ -149,6 +151,24 @@ const roles = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } satisfies Rec
   MemberRole
 >;
 
+function toMessageReactions(reactions: KtList<BotIncomingMessage.Reaction>): MessageReaction[] {
+  const result: MessageReaction[] = [];
+  const seen = new Set<string>();
+  for (const item of list(reactions)) {
+    const code = item.faceId;
+    if (!code || item.count <= 0) continue;
+    const key = reactionKey(code, item.type);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ code, type: item.type, count: item.count, isAdded: item.isAdded });
+  }
+  return result;
+}
+
+export function toReactionUser(user: BotGroupMessageReactionUser): ReactionUser {
+  return { uin: Number(user.uin), nickname: user.nickname };
+}
+
 export function toRemoteMessage(message: BotIncomingMessage): RemoteMessage | undefined {
   const peer = toPeer(message.scene, message.peerUin);
   if (!peer) return undefined;
@@ -171,6 +191,7 @@ export function toRemoteMessage(message: BotIncomingMessage): RemoteMessage | un
     sender: { uin: Number(message.senderUin), name: extra ? extra.groupCard || extra.nick : '' },
     ...(senderMember ? { senderMember } : {}),
     segments: list(message.segments).map(toSegment),
+    reactions: peer.scene === 'group' ? toMessageReactions(message.reactions) : [],
     clientSeq: Number(message.clientSequence),
     random: message.random,
   };

@@ -114,6 +114,7 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   });
   const recall = useMutation(core.messages.recall.mutationOptions());
   const repeat = useMutation(core.messages.repeat.mutationOptions());
+  const react = useMutation(core.messages.setReaction.mutationOptions());
   const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
   const online = selfUin !== undefined;
   const membersByUin = useMemo(
@@ -161,6 +162,14 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
       },
     );
   };
+  const canReact = (message: ChatMessage) => online && peer.scene === 'group' && canReply(message);
+  const toggleReaction = (message: ChatMessage, code: string, type: number, isAdd: boolean) => {
+    if (message.seq === null) return;
+    react.mutate(
+      { peer: message.peer, seq: message.seq, code, type, isAdd },
+      { onError: (error) => toast.danger(errorMessage(error)) },
+    );
+  };
   const history = useInfiniteQuery(
     core.messages.history.infiniteQueryOptions(historyInput(peer), {
       getNextPageParam: (page) => page.nextCursor,
@@ -204,9 +213,18 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   const loaded = history.data !== undefined;
   /** The rows of the last render; undefined until the first page has loaded. */
   const known = useRef<Set<string>>(undefined);
+  /** Reaction count of each message on the previous render, to detect 0 -> 1+ transitions that grow a row. */
+  const reactionCounts = useRef<Map<number, number>>(undefined);
+  const revealRaf = useRef<number>(undefined);
   const [entering, setEntering] = useState<ReadonlySet<string>>(new Set());
   const enterTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(enterTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(enterTimer.current);
+      if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
+    },
+    [],
+  );
   // Older pages are prepended: virtua keeps the visible rows in place when `shift` is set for that render.
   const pageCount = history.data?.pages.length ?? 0;
   const first = rows[0]?.key;
@@ -222,6 +240,30 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
     if (!loaded) return;
     const before = known.current;
     known.current = new Set(rows.map((row) => row.key));
+    const prevReactions = reactionCounts.current;
+    const nextReactions = new Map<number, number>();
+    const grewReactions: Array<{ index: number; beforeSize: number }> = [];
+    const handle = list.current;
+    const viewportTop = handle?.scrollOffset ?? 0;
+    const viewportBottom = viewportTop + (handle?.viewportSize ?? 0);
+    for (const [index, row] of rows.entries()) {
+      if (row.kind !== 'message') continue;
+      const count = row.message.reactions.length;
+      nextReactions.set(row.message.id, count);
+      const prevCount = prevReactions?.get(row.message.id);
+      if (prevCount === undefined || !handle) continue;
+      // Reveal newly appeared reaction bars (0 -> 1+) for visible rows, and wrapped reaction rows when pinned at bottom.
+      const firstReaction = prevCount === 0 && count > 0;
+      const moreAtBottom = atBottom.current && count > prevCount;
+      if (!firstReaction && !moreAtBottom) continue;
+      const beforeSize = handle.getItemSize(index);
+      const itemTop = handle.getItemOffset(index);
+      const visible = itemTop + beforeSize > viewportTop && itemTop < viewportBottom;
+      if (visible || atBottom.current) {
+        grewReactions.push({ index, beforeSize });
+      }
+    }
+    reactionCounts.current = nextReactions;
     if (shift) return;
 
     const arrived = before ? rows.filter((row) => !before.has(row.key)) : [];
@@ -243,6 +285,40 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
     if (rows.length > 0 && (!before || arrived.length > 0 || tailChanged) && (atBottom.current || justSent)) {
       atBottom.current = true;
       list.current?.scrollToIndex(rows.length - 1, { align: 'end' });
+      return;
+    }
+
+    // When a message gains its first reaction row, wait for virtua's ResizeObserver to measure the new height and
+    // scroll the list up by that exact height so the reaction pills below reveal smoothly.
+    if (grewReactions.length > 0) {
+      const wasAtBottom = atBottom.current;
+      const tailIndex = rows.length - 1;
+      if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
+      let tries = 0;
+      const reveal = () => {
+        revealRaf.current = undefined;
+        const current = list.current;
+        if (!current) return;
+        let delta = 0;
+        for (const target of grewReactions) {
+          const afterSize = current.getItemSize(target.index);
+          if (afterSize > target.beforeSize) delta += afterSize - target.beforeSize;
+        }
+        if (delta > 0) {
+          if (wasAtBottom) {
+            atBottom.current = true;
+            current.scrollToIndex(tailIndex, { align: 'end' });
+          } else {
+            current.scrollBy(delta);
+          }
+          return;
+        }
+        if (tries < 3) {
+          tries += 1;
+          revealRaf.current = requestAnimationFrame(reveal);
+        }
+      };
+      revealRaf.current = requestAnimationFrame(reveal);
     }
   }, [loaded, pageCount, first, last, rows, shift]);
 
@@ -334,6 +410,11 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
                         : undefined
                     }
                     onPlusOne={canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
+                    onToggleReaction={
+                      canReact(row.message)
+                        ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
+                        : undefined
+                    }
                     onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
                     onReedit={
                       reeditDraft && onReedit

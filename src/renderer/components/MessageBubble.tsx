@@ -1,10 +1,11 @@
 import { Spinner } from '@heroui/react';
-import { CircleAlert } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { CircleAlert, SmilePlus } from 'lucide-react';
+import { type MouseEvent, useMemo, useRef, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { parseLightApp } from '#core/model/light-app.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
+import { reactionKey } from '#core/model/reaction.ts';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
 import Flash from '@/components/Flash';
@@ -15,8 +16,11 @@ import { LightAppCard } from '@/components/LightAppCard';
 import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
+import ReactionBar from '@/components/ReactionBar';
+import ReactionPicker from '@/components/ReactionPicker';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 import { VoiceMessage } from '@/components/VoiceMessage';
+import { recordRecentReaction } from '@/lib/emoji-reactions';
 
 interface Props {
   message: ChatMessage;
@@ -38,6 +42,8 @@ interface Props {
   onReply: (() => void) | undefined;
   /** Sends the same message again in a group chat (+1); absent when not allowed. */
   onPlusOne: (() => void) | undefined;
+  /** Toggles an emoji reaction on a group message; absent when offline, non-group, or not sent. */
+  onToggleReaction: ((code: string, type: number, isAdd: boolean) => void) | undefined;
   /** Recalls this message; absent when the current user is not allowed to recall it. */
   onRecall: (() => void) | undefined;
   /** Restores this recalled outgoing message into the composer; absent when not cached or not self-recalled. */
@@ -66,9 +72,17 @@ export default function MessageBubble(props: Props) {
     onJumpToReply,
     onReply,
     onPlusOne,
+    onToggleReaction,
     onRecall,
     onReedit,
   } = props;
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const hasReactions = message.peer.scene === 'group' && message.reactions.length > 0;
+  const addedReactionKeys = useMemo(
+    () => new Set(message.reactions.filter((item) => item.isAdded).map((item) => reactionKey(item.code, item.type))),
+    [message.reactions],
+  );
   const enter = entering ? enterClass : '';
   const notice = recallNotice(message, resolveSenderName);
   if (notice !== undefined) {
@@ -107,12 +121,18 @@ export default function MessageBubble(props: Props) {
     if (event.target instanceof Element && event.target.closest('button, a, [role="button"], [role="slider"]')) return;
     onReply?.();
   };
+  const openPicker = onToggleReaction ? () => setPickerOpen(true) : undefined;
+  const pickReaction = (code: string, type: number) => {
+    if (!onToggleReaction) return;
+    const isAdded = addedReactionKeys.has(reactionKey(code, type));
+    onToggleReaction(code, type, !isAdded);
+  };
   return (
     <div
       // The second press would select a word as well.
       onMouseDown={onReply && ((event) => event.detail > 1 && event.preventDefault())}
       onDoubleClick={onReply && onDoubleClick}
-      className={`relative isolate flex gap-2.5 px-5 ${continued ? 'pt-1' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
+      className={`group/msg relative isolate flex gap-2.5 px-5 ${continued ? 'pt-1' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
     >
       {/* 2px past the bubble on each side. */}
       {highlighted && <Flash className={`-bottom-0.5 ${continued ? 'top-0.5' : 'top-2.5'}`} />}
@@ -145,6 +165,28 @@ export default function MessageBubble(props: Props) {
           )}
           {outgoing && message.status === 'failed' && (
             <CircleAlert className="absolute right-full bottom-2 mr-1.5 size-4 text-danger" aria-label="发送失败" />
+          )}
+          {/* Only shown beside bubbles without reactions; once reactions exist, the add button moves into ReactionBar. */}
+          {openPicker && !hasReactions && (
+            <button
+              ref={addButtonRef}
+              type="button"
+              aria-label="添加表情回应"
+              title="添加表情回应"
+              onClick={(event) => {
+                event.stopPropagation();
+                openPicker();
+              }}
+              className={`absolute bottom-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-surface/90 text-muted shadow-2xs ring-1 ring-inset ring-separator outline-none transition-opacity hover:bg-default hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-focus ${
+                outgoing ? 'right-full mr-1.5' : 'left-full ml-1.5'
+              } ${
+                pickerOpen
+                  ? 'opacity-100'
+                  : 'pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100'
+              }`}
+            >
+              <SmilePlus className="size-3.5" />
+            </button>
           )}
           {picture ? (
             <PictureView
@@ -201,6 +243,33 @@ export default function MessageBubble(props: Props) {
             />
           )}
         </div>
+        {hasReactions && (
+          <ReactionBar
+            peer={message.peer}
+            seq={message.seq}
+            reactions={message.reactions}
+            outgoing={outgoing}
+            canReact={onToggleReaction !== undefined}
+            pickerOpen={pickerOpen}
+            addButtonRef={addButtonRef}
+            resolveSenderName={resolveSenderName}
+            onToggle={(code, type, isAdd) => {
+              if (isAdd) recordRecentReaction(code, type);
+              onToggleReaction?.(code, type, isAdd);
+            }}
+            onOpenPicker={() => setPickerOpen(true)}
+          />
+        )}
+        {pickerOpen && onToggleReaction && (
+          <ReactionPicker
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            triggerRef={addButtonRef}
+            placement={outgoing ? 'top end' : 'top start'}
+            addedKeys={addedReactionKeys}
+            onSelect={pickReaction}
+          />
+        )}
       </div>
     </div>
   );

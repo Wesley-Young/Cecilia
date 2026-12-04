@@ -1,5 +1,6 @@
 import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';
+import type { MessageReaction } from './reaction.ts';
 import type { Segment } from './segment.ts';
 
 export interface Sender {
@@ -31,6 +32,8 @@ export interface RemoteMessage {
   /** Present on group messages that carry sender member metadata. */
   senderMember?: SenderMemberInfo;
   segments: Segment[];
+  /** Reactions carried by the server snapshot; empty on friend messages and newly pushed messages. */
+  reactions: MessageReaction[];
   /** Echoed back for messages this account sent, so a pending local copy can be matched. */
   clientSeq: number;
   random: number;
@@ -61,6 +64,8 @@ export interface ChatMessage {
   outgoing: boolean;
   /** Who recalled the message; null when not recalled or unknown (e.g. recalled before this field existed). */
   recalledBy: RecallOperator | null;
+  /** Group message emoji reactions in display order; always empty for friend messages. */
+  reactions: MessageReaction[];
 }
 
 /** One message inside a forwarded bundle, as returned by the server. */

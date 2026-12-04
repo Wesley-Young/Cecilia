@@ -6,6 +6,7 @@ import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
+import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
 
@@ -66,6 +67,23 @@ export abstract class ChatClient {
   abstract sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult>;
 
   abstract recallMessage(peer: Peer, seq: number): Promise<void>;
+
+  /** Adds or removes an emoji reaction on a group message. */
+  abstract setGroupMessageReaction(
+    group: number,
+    seq: number,
+    code: string,
+    type: number,
+    isAdd: boolean,
+  ): Promise<void>;
+
+  /** All group members who reacted to a message with `(code, type)`. */
+  abstract getGroupMessageReactionUsers(
+    group: number,
+    seq: number,
+    code: string,
+    type: number,
+  ): Promise<ReactionUser[]>;
 
   /** Messages up to and including `startSeq` (the latest when omitted), oldest first. At most 30. */
   abstract getHistory(peer: Peer, limit: number, startSeq?: number): Promise<RemoteMessage[]>;
