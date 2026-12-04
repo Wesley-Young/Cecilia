@@ -1,11 +1,12 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, ImageOff, Undo2, Video } from 'lucide-react';
-import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
+import { Copy, ExternalLink, ImageOff, Link2, Undo2, Video } from 'lucide-react';
+import { type ClipboardEvent, Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { peerKey } from '#core/model/peer.ts';
 import { type ImageSubType, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import { FileCard, type FileContext } from '@/components/FileCard';
 import { ForwardCard } from '@/components/ForwardCard';
@@ -32,6 +33,7 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
+import { splitTextLinks } from '@/lib/links';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
 export { isPicture, type PictureSegment };
@@ -315,6 +317,51 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
   );
 }
 
+/** Renders a text segment with detected http(s) URLs turned into clickable external links. */
+function LinkedText({ text, outgoing }: { text: string; outgoing?: boolean }) {
+  const openLink = useExternalLink();
+  const parts = splitTextLinks(text);
+  if (parts.length === 0) return null;
+  if (parts.length === 1 && parts[0]?.type === 'text') return <>{text}</>;
+  const linkClass = outgoing
+    ? 'cursor-pointer rounded-xs underline decoration-current/60 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-current/60'
+    : 'cursor-pointer rounded-xs text-accent underline decoration-current/45 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-focus';
+  return (
+    <>
+      {parts.map((part, index) =>
+        part.type === 'text' ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: text parts never reorder within a segment
+          <Fragment key={index}>{part.text}</Fragment>
+        ) : (
+          <a
+            // biome-ignore lint/suspicious/noArrayIndexKey: text parts never reorder within a segment
+            key={index}
+            href={part.href}
+            draggable={false}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              // Dragging across a link to select text still fires click; let the selection win.
+              const selection = window.getSelection();
+              if (selection && !selection.isCollapsed) return;
+              openLink?.(part.href);
+            }}
+            onAuxClick={(event) => {
+              if (event.button !== 1) return;
+              event.preventDefault();
+              event.stopPropagation();
+              openLink?.(part.href);
+            }}
+            className={linkClass}
+          >
+            {part.text}
+          </a>
+        ),
+      )}
+    </>
+  );
+}
+
 export function SegmentView({
   segment,
   peer,
@@ -336,7 +383,7 @@ export function SegmentView({
 }) {
   switch (segment.type) {
     case 'text':
-      return <>{segment.text}</>;
+      return <LinkedText text={segment.text} outgoing={outgoing} />;
     case 'mention':
       return (
         <span
@@ -445,7 +492,8 @@ export function ContentBubble({
   onRecall?: () => void;
   className: string;
 }) {
-  const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[] }>();
+  const openLink = useExternalLink();
+  const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
   const reply = segments.find((segment) => segment.type === 'reply');
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
   const peer = fileContext ? peerKey(fileContext.peer) : undefined;
@@ -474,11 +522,14 @@ export function ContentBubble({
     event.preventDefault();
     event.stopPropagation();
     const selected = selectedPartsIn(event.currentTarget);
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    const linkHref = link?.getAttribute('href') ?? undefined;
     // Keep a partial text selection intact; otherwise select the bubble itself.
     if (selected.length === 0) event.currentTarget.focus();
     setMenu({
       at: { x: event.clientX, y: event.clientY },
       parts: selected.length > 0 ? selected : copyableParts(segments, peer),
+      ...(linkHref ? { linkHref } : {}),
     });
   };
 
@@ -521,11 +572,21 @@ export function ContentBubble({
           disabledKeys={menu?.parts.length ? undefined : ['copy']}
           onAction={(key) => {
             const parts = menu?.parts ?? [];
+            const linkHref = menu?.linkHref;
             setMenu(undefined);
+            if (key === 'open-link' && linkHref) openLink?.(linkHref);
+            if (key === 'copy-link' && linkHref) {
+              navigator.clipboard.writeText(linkHref).catch(() => toast.danger('复制失败'));
+            }
             if (key === 'copy') copySelection(parts);
             if (key === 'recall') onRecall?.();
           }}
         >
+          {menu?.linkHref && (
+            <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
+          )}
+          {menu?.linkHref && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
+          {menu?.linkHref && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
           {onRecall && <Separator />}
           {onRecall && (

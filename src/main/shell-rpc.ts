@@ -25,6 +25,20 @@ export interface ShellInfo {
   mock: boolean;
 }
 
+/** Opens an http(s) URL in the system browser. */
+async function openExternalUrl(raw: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的链接地址' });
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: '仅支持打开 http 或 https 链接' });
+  }
+  await shell.openExternal(parsed.href);
+}
+
 /** Reveals a downloaded file in the system file manager; only direct children of Downloads are accepted. */
 async function revealDownload(targetPath: string) {
   const downloadsDir = resolve(app.getPath('downloads'));
@@ -112,6 +126,9 @@ export function createShellRouter(info: ShellInfo, window: WindowSession, prefs:
   return t.router({
     system: {
       info: t.procedure.query(() => info),
+      openExternal: t.procedure
+        .input(z.object({ url: z.string().min(1) }))
+        .mutation(({ input }) => openExternalUrl(input.url)),
     },
     prefs: {
       get: t.procedure.query(() => prefs.get()),

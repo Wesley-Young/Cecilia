@@ -1,0 +1,112 @@
+import { AlertDialog, Button, Checkbox, Label, toast } from '@heroui/react';
+import { useMutation } from '@tanstack/react-query';
+import { TriangleAlert } from 'lucide-react';
+import { createContext, type ReactNode, useCallback, useContext, useState } from 'react';
+
+import { getConfirmExternalLinks, setConfirmExternalLinks } from '@/lib/preferences';
+import { errorMessage, shell } from '@/lib/rpc';
+
+const ExternalLinkContext = createContext<((url: string) => void) | undefined>(undefined);
+
+/** Opens a detected link from a message bubble, showing the risk confirmation unless the user opted out. */
+export const useExternalLink = () => useContext(ExternalLinkContext);
+
+/** Hosts the external-link risk confirmation dialog above chat panes and modal viewers. */
+export function ExternalLinkProvider({ children }: { children: ReactNode }) {
+  const [pendingUrl, setPendingUrl] = useState<string>();
+  const [dontAskAgain, setDontAskAgain] = useState(false);
+  const openExternal = useMutation(shell.system.openExternal.mutationOptions());
+  const { mutate, reset } = openExternal;
+
+  const dismiss = useCallback(() => {
+    reset();
+    setPendingUrl(undefined);
+    setDontAskAgain(false);
+  }, [reset]);
+
+  const requestClose = () => {
+    if (openExternal.isPending) return;
+    dismiss();
+  };
+
+  const openLink = useCallback(
+    (url: string) => {
+      if (!getConfirmExternalLinks()) {
+        mutate({ url }, { onError: (error) => toast.danger(errorMessage(error)) });
+        return;
+      }
+      reset();
+      setDontAskAgain(false);
+      setPendingUrl(url);
+    },
+    [mutate, reset],
+  );
+
+  const confirm = () => {
+    if (!pendingUrl || openExternal.isPending) return;
+    const remember = dontAskAgain;
+    mutate(
+      { url: pendingUrl },
+      {
+        onSuccess: () => {
+          if (remember) setConfirmExternalLinks(false);
+          dismiss();
+        },
+      },
+    );
+  };
+
+  return (
+    <ExternalLinkContext value={openLink}>
+      {children}
+      <AlertDialog.Backdrop
+        isOpen={pendingUrl !== undefined}
+        onOpenChange={(open) => !open && requestClose()}
+        isDismissable={!openExternal.isPending}
+        isKeyboardDismissDisabled={openExternal.isPending}
+        className="app-no-drag"
+      >
+        <AlertDialog.Container>
+          <AlertDialog.Dialog className="w-96 max-w-[calc(100vw-2rem)]">
+            <AlertDialog.Header>
+              <AlertDialog.Icon status="warning">
+                <TriangleAlert className="size-5" aria-hidden="true" />
+              </AlertDialog.Icon>
+              <AlertDialog.Heading>即将打开外部链接</AlertDialog.Heading>
+            </AlertDialog.Header>
+            <AlertDialog.Body>
+              <p>外部链接可能存在钓鱼或恶意内容，请确认来源可信后再打开。</p>
+              {pendingUrl && (
+                <p className="selectable mt-3 max-h-28 overflow-y-auto break-all rounded-xl border border-separator bg-default/50 px-3 py-2 font-mono text-foreground text-xs leading-relaxed">
+                  {pendingUrl}
+                </p>
+              )}
+              <Checkbox
+                isSelected={dontAskAgain}
+                onChange={setDontAskAgain}
+                isDisabled={openExternal.isPending}
+                className="mt-3"
+              >
+                <Checkbox.Content>
+                  <Checkbox.Control>
+                    <Checkbox.Indicator />
+                  </Checkbox.Control>
+                  <Label className="text-foreground text-sm">我已知晓，不再提示</Label>
+                </Checkbox.Content>
+              </Checkbox>
+              {openExternal.error && <p className="mt-2 text-danger text-xs">{errorMessage(openExternal.error)}</p>}
+            </AlertDialog.Body>
+            <AlertDialog.Footer>
+              <Button variant="secondary" autoFocus onPress={requestClose} isDisabled={openExternal.isPending}>
+                取消
+              </Button>
+              <Button variant="primary" onPress={confirm} isPending={openExternal.isPending}>
+                继续打开
+              </Button>
+            </AlertDialog.Footer>
+          </AlertDialog.Dialog>
+        </AlertDialog.Container>
+      </AlertDialog.Backdrop>
+    </ExternalLinkContext>
+  );
+}

@@ -136,7 +136,7 @@ const lines = [
   '我先看看日志',
   '周末有人一起吃火锅吗',
   '这个 bug 我能复现，稍等',
-  '已经推上去了，帮忙 review 一下',
+  '已经推上去了，帮忙 review 一下 https://github.com/Wesley-Young/Cecilia/pulls',
   '哈哈哈哈',
   '收到',
   '明天再说吧',

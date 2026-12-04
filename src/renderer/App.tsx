@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { useEffect } from 'react';
 
+import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import WindowControls from '@/components/WindowControls';
 import { applyUpdate } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
@@ -42,7 +43,7 @@ export default function App() {
   }, [showLogin, syncActiveChat]);
 
   return (
-    <>
+    <ExternalLinkProvider>
       {!state || !list || !restoredReady ? (
         <div className="app-drag flex h-full items-center justify-center">
           <Spinner />
@@ -55,6 +56,6 @@ export default function App() {
       {hasCustomWindowControls && <WindowControls />}
       {/* Says what an action with no other visible result did, such as copying. */}
       <Toast.Provider placement="bottom" />
-    </>
+    </ExternalLinkProvider>
   );
 }

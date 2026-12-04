@@ -176,3 +176,50 @@ export function setSlashFaceMenuEnabled(next: boolean): void {
 export function useSlashFaceMenuEnabled(): boolean {
   return useSyncExternalStore(subscribeSlashFaceMenu, () => currentSlashFaceMenu);
 }
+
+const confirmExternalLinksStorageKey = 'cecilia:confirm-external-links';
+const defaultConfirmExternalLinks = true;
+
+const confirmExternalLinksListeners = new Set<() => void>();
+
+function readConfirmExternalLinks(): boolean {
+  try {
+    const raw = localStorage.getItem(confirmExternalLinksStorageKey);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return defaultConfirmExternalLinks;
+  } catch {
+    return defaultConfirmExternalLinks;
+  }
+}
+
+let currentConfirmExternalLinks: boolean = readConfirmExternalLinks();
+
+function subscribeConfirmExternalLinks(listener: () => void): () => void {
+  confirmExternalLinksListeners.add(listener);
+  return () => {
+    confirmExternalLinksListeners.delete(listener);
+  };
+}
+
+/** Reads whether clicking an external link in a message bubble asks for confirmation first. */
+export function getConfirmExternalLinks(): boolean {
+  return currentConfirmExternalLinks;
+}
+
+/** Updates whether clicking an external link in a message bubble prompts before opening, persisted in localStorage. */
+export function setConfirmExternalLinks(next: boolean): void {
+  if (next === currentConfirmExternalLinks) return;
+  currentConfirmExternalLinks = next;
+  try {
+    localStorage.setItem(confirmExternalLinksStorageKey, String(next));
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of confirmExternalLinksListeners) listener();
+}
+
+/** Whether clicking an external link in a message bubble shows a risk confirmation dialog (enabled by default). */
+export function useConfirmExternalLinks(): boolean {
+  return useSyncExternalStore(subscribeConfirmExternalLinks, () => currentConfirmExternalLinks);
+}
