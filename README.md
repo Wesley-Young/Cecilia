@@ -4,7 +4,7 @@
 
 <h1>Cecilia</h1>
 
-Desktop IM client built on [@acidify/core](https://acidify.ntqqrev.org/core/nodejs) and Electron
+Desktop IM client built on [@acidify/core](https://acidify.ntqqrev.org/core/nodejs) and :electron:
 
 [QQ 群](https://qm.qq.com/q/C04kPQzayk) | [Telegram](https://t.me/WeavingStar)
 
