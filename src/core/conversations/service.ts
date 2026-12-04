@@ -6,7 +6,7 @@ import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import type { Conversation } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { type Peer, peerKey } from '#core/model/peer.ts';
 import { summarize } from '#core/model/segment.ts';
 import { type ConversationRow, toConversation } from './schema.ts';
 
@@ -24,6 +24,7 @@ export class ConversationService {
   private readonly kysely: KyselyService;
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
+  private readonly queues = new Map<string, Promise<void>>();
 
   constructor(ctx: ChatContext, kysely: KyselyService, client: ChatClient, contacts: ContactService) {
     this.ctx = ctx;
@@ -34,6 +35,22 @@ export class ConversationService {
 
   private get db() {
     return this.kysely.db;
+  }
+
+  /** Serializes row updates per peer so concurrent events do not overwrite each other. */
+  private enqueue<T>(peer: Peer, task: () => Promise<T>): Promise<T> {
+    const key = peerKey(peer);
+    const previous = this.queues.get(key) ?? Promise.resolve();
+    const next = previous.then(task);
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.queues.set(key, tail);
+    void tail.finally(() => {
+      if (this.queues.get(key) === tail) this.queues.delete(key);
+    });
+    return next;
   }
 
   /** Pinned first, then by the time of the last message. */
@@ -62,36 +79,65 @@ export class ConversationService {
   }
 
   /** Takes in a message the store saved live: a new one, or one whose status changed. */
-  async update(message: ChatMessage) {
+  update(message: ChatMessage) {
     const { peer } = message;
-    const existing = await this.find(peer);
-    // Only the last message shows in the list; an older one, recalled or arriving late, changes nothing.
-    if (existing && message.status === 'recalled' && message.seq !== existing.last_seq) return;
-    if (existing && message.status !== 'recalled' && message.time < existing.time) return;
-    const isNew = message.seq !== null && message.seq > (existing?.last_seq ?? 0);
-    const counts = isNew && !message.outgoing && message.status === 'sent';
-    const row: ConversationRow = {
-      scene: peer.scene,
-      peer_uin: peer.uin,
-      name: this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin),
-      summary: preview(message),
-      time: Math.max(message.time, existing?.time ?? 0),
-      unread: (existing?.unread ?? 0) + (counts ? 1 : 0),
-      pinned: existing?.pinned ?? 0,
-      muted: this.mutedFlag(peer, existing?.muted ?? 0),
-      last_seq: isNew ? (message.seq ?? 0) : (existing?.last_seq ?? 0),
-      last_seq_time: isNew ? message.time : (existing?.last_seq_time ?? 0),
-    };
-    await this.save(row);
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      // Only the last message shows in the list; an older one, recalled or arriving late, changes nothing.
+      if (existing && message.status === 'recalled' && message.seq !== existing.last_seq) return;
+      if (existing && message.status !== 'recalled' && message.time < existing.time) return;
+      const isNew = message.seq !== null && message.seq > (existing?.last_seq ?? 0);
+      const counts = isNew && !message.outgoing && message.status === 'sent';
+      const row: ConversationRow = {
+        scene: peer.scene,
+        peer_uin: peer.uin,
+        name: this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin),
+        summary: preview(message),
+        time: Math.max(message.time, existing?.time ?? 0),
+        unread: (existing?.unread ?? 0) + (counts ? 1 : 0),
+        pinned: existing?.pinned ?? 0,
+        muted: this.mutedFlag(peer, existing?.muted ?? 0),
+        last_seq: isNew ? (message.seq ?? 0) : (existing?.last_seq ?? 0),
+        last_seq_time: isNew ? message.time : (existing?.last_seq_time ?? 0),
+      };
+      await this.save(row);
+    });
+  }
+
+  /** Advances the conversation preview from the newest server message in loaded history, without counting unread. */
+  syncHistory(message: ChatMessage) {
+    if (message.seq === null) return Promise.resolve();
+    const { peer } = message;
+    const seq = message.seq;
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (existing && seq <= existing.last_seq) return;
+      const row: ConversationRow = {
+        scene: peer.scene,
+        peer_uin: peer.uin,
+        name: this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin),
+        summary: preview(message),
+        time: Math.max(message.time, existing?.time ?? 0),
+        unread: existing?.unread ?? 0,
+        pinned: existing?.pinned ?? 0,
+        muted: this.mutedFlag(peer, existing?.muted ?? 0),
+        last_seq: seq,
+        last_seq_time: message.time,
+      };
+      await this.save(row);
+    });
   }
 
   async markRead(peer: Peer) {
-    const existing = await this.find(peer);
-    if (!existing || existing.unread === 0) return;
-    await this.save({ ...existing, unread: 0 });
-    if (this.client.loginState.kind === 'online' && existing.last_seq > 0) {
+    const marked = await this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (!existing || existing.unread === 0) return undefined;
+      await this.save({ ...existing, unread: 0 });
+      return existing;
+    });
+    if (marked && this.client.loginState.kind === 'online' && marked.last_seq > 0) {
       try {
-        await this.client.markRead(peer, existing.last_seq, existing.last_seq_time);
+        await this.client.markRead(peer, marked.last_seq, marked.last_seq_time);
       } catch (error) {
         this.ctx.logger.warn(`Cannot mark ${peer.scene} ${peer.uin} as read on the server`, error);
       }
@@ -105,67 +151,35 @@ export class ConversationService {
 
   /** Updates conversation names and mute states after the contact list changed. */
   async syncContacts() {
-    const rows = await this.db.selectFrom('cecilia_conversations').selectAll().execute();
+    const rows = await this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin']).execute();
     for (const row of rows) {
-      await this.syncRow(row);
+      await this.syncContact({ scene: row.scene, uin: row.peer_uin });
     }
   }
 
   /** Updates one conversation's name and mute state after its contact changed. */
-  async syncContact(peer: Peer) {
-    const existing = await this.find(peer);
-    if (!existing) return;
-    await this.syncRow(existing);
-  }
-
-  private async syncRow(row: ConversationRow) {
-    const peer: Peer = { scene: row.scene, uin: row.peer_uin };
-    const name = this.contacts.nameOf(peer) || row.name;
-    const muted = this.mutedFlag(peer, row.muted);
-    if (name !== row.name || muted !== row.muted) {
-      await this.save({ ...row, name, muted });
-    }
-  }
-
-  /** Updates a conversation's pinned state from a server push. */
-  async setPinned(peer: Peer, pinned: boolean) {
-    const existing = await this.find(peer);
-    const flag = pinned ? 1 : 0;
-    if (existing) {
-      if (existing.pinned !== flag) await this.save({ ...existing, pinned: flag });
-      return;
-    }
-    if (!pinned) return;
-    await this.save({
-      scene: peer.scene,
-      peer_uin: peer.uin,
-      name: this.contacts.nameOf(peer) ?? String(peer.uin),
-      summary: '',
-      time: 0,
-      unread: 0,
-      pinned: 1,
-      muted: this.mutedFlag(peer),
-      last_seq: 0,
-      last_seq_time: 0,
+  syncContact(peer: Peer) {
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (!existing) return;
+      const name = this.contacts.nameOf(peer) || existing.name;
+      const muted = this.mutedFlag(peer, existing.muted);
+      if (name !== existing.name || muted !== existing.muted) {
+        await this.save({ ...existing, name, muted });
+      }
     });
   }
 
-  /** Takes in which conversations are pinned on the server. */
-  async syncPinned() {
-    const pinned = await this.client.getPinned();
-    const isPinned = (row: ConversationRow) =>
-      (row.scene === 'friend' ? pinned.friends : pinned.groups).includes(row.peer_uin) ? 1 : 0;
-    const rows = await this.db.selectFrom('cecilia_conversations').selectAll().execute();
-    for (const row of rows) {
-      if (row.pinned !== isPinned(row)) await this.save({ ...row, pinned: isPinned(row) });
-    }
-    // Pinned conversations show up even before they have a message here.
-    const known = new Set(rows.map((row) => `${row.scene}:${row.peer_uin}`));
-    const missing: Peer[] = [
-      ...pinned.friends.map((uin): Peer => ({ scene: 'friend', uin })),
-      ...pinned.groups.map((uin): Peer => ({ scene: 'group', uin })),
-    ].filter((peer) => !known.has(`${peer.scene}:${peer.uin}`));
-    for (const peer of missing) {
+  /** Updates a conversation's pinned state from a server push. */
+  setPinned(peer: Peer, pinned: boolean) {
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      const flag = pinned ? 1 : 0;
+      if (existing) {
+        if (existing.pinned !== flag) await this.save({ ...existing, pinned: flag });
+        return;
+      }
+      if (!pinned) return;
       await this.save({
         scene: peer.scene,
         peer_uin: peer.uin,
@@ -178,6 +192,27 @@ export class ConversationService {
         last_seq: 0,
         last_seq_time: 0,
       });
+    });
+  }
+
+  /** Takes in which conversations are pinned on the server. */
+  async syncPinned() {
+    const pinned = await this.client.getPinned();
+    const isPinned = (peer: Peer) => (peer.scene === 'friend' ? pinned.friends : pinned.groups).includes(peer.uin);
+    const rows = await this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin', 'pinned']).execute();
+    for (const row of rows) {
+      const peer: Peer = { scene: row.scene, uin: row.peer_uin };
+      const shouldPin = isPinned(peer);
+      if ((row.pinned === 1) !== shouldPin) await this.setPinned(peer, shouldPin);
+    }
+    // Pinned conversations show up even before they have a message here.
+    const known = new Set(rows.map((row) => `${row.scene}:${row.peer_uin}`));
+    const missing: Peer[] = [
+      ...pinned.friends.map((uin): Peer => ({ scene: 'friend', uin })),
+      ...pinned.groups.map((uin): Peer => ({ scene: 'group', uin })),
+    ].filter((peer) => !known.has(`${peer.scene}:${peer.uin}`));
+    for (const peer of missing) {
+      await this.setPinned(peer, true);
     }
   }
 

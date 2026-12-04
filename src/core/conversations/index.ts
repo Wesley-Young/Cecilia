@@ -15,6 +15,7 @@ export const ConversationsPlugin = definePlugin({
     const conversations = new ConversationService(ctx, ctx.kysely, ctx.client, ctx.contacts);
     ctx.provide(ConversationService, conversations);
     ctx.on('store/message', (message) => conversations.update(message));
+    ctx.on('store/history-latest', (message) => conversations.syncHistory(message));
     ctx.on('contacts/updated', () => conversations.syncContacts());
     ctx.on('contacts/friend', (friend) => conversations.syncContact({ scene: 'friend', uin: friend.uin }));
     ctx.on('contacts/group', (group) => conversations.syncContact({ scene: 'group', uin: group.uin }));

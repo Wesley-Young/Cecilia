@@ -103,6 +103,7 @@ export function applyUpdate(update: ChatUpdate) {
       // Coming online may bring conversations and history the store did not have.
       if (update.state.kind === 'online') {
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.media.downloads.queryKey() });
       }
       break;

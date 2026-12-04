@@ -32,6 +32,8 @@ export type ChatEvents = {
   /** One member left or was removed from a loaded group. */
   'contacts/member-removed': { group: number; uin: number };
   'store/message': ChatMessage;
+  /** The newest server message in a loaded history page, to keep the conversation preview current. */
+  'store/history-latest': ChatMessage;
   'store/conversation': Conversation;
   /** File download progress, completion, or removal (null when rolled back). */
   'store/download': { key: string; state: FileDownloadState | null };

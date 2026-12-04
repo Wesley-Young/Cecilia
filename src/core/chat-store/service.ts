@@ -1034,7 +1034,12 @@ export class ChatStore {
     const oldest = local.find((message) => message.seq !== null)?.seq;
     // Without an answer from the server, only a full local page suggests there is more.
     const more = remoteCount === undefined ? local.length === historyPageSize : remoteCount > 0;
-    return { messages: await this.withSenderNames(peer, local), hasMore: more && oldest != null && oldest > 1 };
+    const messages = await this.withSenderNames(peer, local);
+    if (before === undefined) {
+      const latest = messages.findLast((message) => message.seq !== null);
+      if (latest) this.ctx.emit('store/history-latest', latest);
+    }
+    return { messages, hasMore: more && oldest != null && oldest > 1 };
   }
 
   private incomplete(peer: Peer, page: ChatMessage[], before: number): boolean {
