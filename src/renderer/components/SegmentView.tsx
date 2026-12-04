@@ -4,7 +4,7 @@ import { Copy, ImageOff, Undo2, Video } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { peerKey } from '#core/model/peer.ts';
-import { type Segment, summarize } from '#core/model/segment.ts';
+import { type ImageSubType, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import { FileCard, type FileContext } from '@/components/FileCard';
@@ -24,9 +24,11 @@ import {
   copyParts,
   imageFileIdAttr,
   imageSrcAttr,
+  imageSubTypeAttr,
   imageSummaryAttr,
   mentionNameAttr,
   mentionUinAttr,
+  partsToHtml,
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
@@ -44,6 +46,8 @@ const maxAspect = 3;
 const marketFaceSize = 120;
 /** Carries the address of a picture dragged out of a message, so the composer can insert the picture itself. */
 export const imageDragType = 'application/x-cecilia-image';
+/** Carries the `ImageSubType` of a picture dragged out of a message so stickers stay stickers when re-sent. */
+export const imageSubTypeDragType = 'application/x-cecilia-image-subtype';
 
 const isCopyShortcut = (event: KeyboardEvent) =>
   event.key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
@@ -105,6 +109,7 @@ function fit(width: number, height: number, sticker: boolean) {
 function Picture(props: {
   fileId?: string;
   src: string | undefined;
+  subType: ImageSubType;
   failed: boolean;
   width: number;
   height: number;
@@ -113,7 +118,7 @@ function Picture(props: {
   onOpen?: () => void;
   onRecall?: () => void;
 }) {
-  const { fileId, src, width, height, alt, className, onOpen, onRecall } = props;
+  const { fileId, src, subType, width, height, alt, className, onOpen, onRecall } = props;
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
@@ -125,12 +130,14 @@ function Picture(props: {
   const imageAttrs = {
     ...(fileId ? { [imageFileIdAttr]: fileId } : {}),
     ...(src ? { [imageSrcAttr]: src } : {}),
+    [imageSubTypeAttr]: subType,
     [imageSummaryAttr]: alt,
   };
 
   const copyPicture = () => {
     if (!src) return;
-    copy.mutate({ src }, { onError: (error) => toast.danger(errorMessage(error)) });
+    const html = partsToHtml([{ type: 'image', ...(fileId ? { fileId } : {}), src, summary: alt, subType }]);
+    copy.mutate({ src, html }, { onError: (error) => toast.danger(errorMessage(error)) });
   };
   const openMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -183,6 +190,7 @@ function Picture(props: {
       // Other apps still get the image as the browser offers it; the composer reads this instead.
       onDragStart={(event) => {
         event.dataTransfer.setData(imageDragType, src);
+        event.dataTransfer.setData(imageSubTypeDragType, subType);
         event.dataTransfer.effectAllowed = 'copy';
       }}
       className="size-full object-cover"
@@ -248,12 +256,14 @@ function ImageView({
   onRecall?: () => void;
 }) {
   const url = useQuery(core.media.imageUrl.queryOptions({ fileId: segment.fileId }, { staleTime: imageUrlLifetime }));
+  const subType = segment.subType ?? 'normal';
   return (
     <Picture
       fileId={segment.fileId}
       src={url.data}
+      subType={subType}
       failed={url.isError}
-      {...fit(segment.width, segment.height, segment.subType === 'sticker')}
+      {...fit(segment.width, segment.height, subType === 'sticker')}
       alt={segment.summary}
       className={className}
       onOpen={onOpen}
@@ -283,6 +293,7 @@ export function PictureView({
   return (
     <Picture
       src={segment.url}
+      subType="sticker"
       failed={false}
       width={marketFaceSize}
       height={marketFaceSize}

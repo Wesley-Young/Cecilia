@@ -42,7 +42,7 @@ async function revealDownload(targetPath: string) {
 }
 
 /** Puts a picture the window shows on the clipboard: a data URL as it is, an https one downloaded first. */
-async function copyImage(src: string) {
+async function copyImage(src: string, html?: string) {
   let image: Electron.NativeImage;
   if (src.startsWith('data:')) {
     image = nativeImage.createFromDataURL(src);
@@ -53,10 +53,12 @@ async function copyImage(src: string) {
   }
   // Electron decodes PNG and JPEG everywhere; other formats depend on the platform.
   if (image.isEmpty()) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
-  // As PNG, which every app reads.
-  await clipboard.write([
-    new ClipboardItem({ 'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }) }),
-  ]);
+  // As PNG for external apps, plus optional Cecilia HTML metadata so pasting back preserves subType and animation.
+  const item: Record<string, Blob> = {
+    'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }),
+  };
+  if (html) item['text/html'] = new Blob([html], { type: 'text/html' });
+  await clipboard.write([new ClipboardItem(item)]);
 }
 
 export interface WindowState {
@@ -137,8 +139,8 @@ export function createShellRouter(info: ShellInfo, window: WindowSession, prefs:
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.
       copyImage: t.procedure
-        .input(z.object({ src: z.string().regex(/^(https:|data:image\/)/) }))
-        .mutation(({ input }) => copyImage(input.src)),
+        .input(z.object({ src: z.string().regex(/^(https:|data:image\/)/), html: z.string().optional() }))
+        .mutation(({ input }) => copyImage(input.src, input.html)),
     },
     files: {
       reveal: t.procedure

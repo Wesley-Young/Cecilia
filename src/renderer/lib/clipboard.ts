@@ -1,4 +1,4 @@
-import { copyableText, type Segment } from '#core/model/segment.ts';
+import { copyableText, type ImageSubType, type Segment } from '#core/model/segment.ts';
 
 export const faceIdAttr = 'data-cecilia-face-id';
 export const faceSummaryAttr = 'data-cecilia-face-summary';
@@ -8,12 +8,13 @@ export const clipboardPeerAttr = 'data-cecilia-peer';
 export const imageFileIdAttr = 'data-cecilia-image-file-id';
 export const imageSrcAttr = 'data-cecilia-image-src';
 export const imageSummaryAttr = 'data-cecilia-image-summary';
+export const imageSubTypeAttr = 'data-cecilia-image-subtype';
 
 export type ClipboardPart =
   | { type: 'text'; text: string }
   | { type: 'face'; faceId: number; summary: string }
   | { type: 'mention'; uin: number | null; name: string; peer?: string }
-  | { type: 'image'; fileId?: string; src?: string; summary: string };
+  | { type: 'image'; fileId?: string; src?: string; summary: string; subType?: ImageSubType };
 
 function pushText(parts: ClipboardPart[], text: string) {
   if (!text) return;
@@ -39,11 +40,16 @@ export function copyableParts(segments: readonly Segment[], peer?: string): Clip
       continue;
     }
     if (segment.type === 'image') {
-      parts.push({ type: 'image', fileId: segment.fileId, summary: segment.summary || '[图片]' });
+      parts.push({
+        type: 'image',
+        fileId: segment.fileId,
+        summary: segment.summary || '[图片]',
+        ...(segment.subType ? { subType: segment.subType } : {}),
+      });
       continue;
     }
     if (segment.type === 'market-face') {
-      parts.push({ type: 'image', src: segment.url, summary: segment.summary || '[动画表情]' });
+      parts.push({ type: 'image', src: segment.url, summary: segment.summary || '[动画表情]', subType: 'sticker' });
       continue;
     }
     if (segment.type === 'text' && segments[index - 1]?.type === 'mention' && !/^\s/.test(segment.text)) {
@@ -93,7 +99,8 @@ export function partsToHtml(parts: readonly ClipboardPart[]): string {
         const summary = escapeHtml(part.summary);
         const fileId = part.fileId ? ` ${imageFileIdAttr}="${escapeHtml(part.fileId)}"` : '';
         const src = part.src ? ` ${imageSrcAttr}="${escapeHtml(part.src)}"` : '';
-        return `<span${fileId}${src} ${imageSummaryAttr}="${summary}">${summary}</span>`;
+        const subType = part.subType ? ` ${imageSubTypeAttr}="${part.subType}"` : '';
+        return `<span${fileId}${src}${subType} ${imageSummaryAttr}="${summary}">${summary}</span>`;
       }
       return part.text.split('\n').map(escapeHtml).join('<br>');
     })
@@ -135,13 +142,24 @@ function isAllowedImageSrc(src: string): boolean {
   return src.startsWith('https:') || src.startsWith('data:image/') || src.startsWith('blob:');
 }
 
+function parseImageSubType(raw: string | null): ImageSubType | undefined {
+  return raw === 'normal' || raw === 'sticker' ? raw : undefined;
+}
+
 function parseImageAttr(element: Element): Extract<ClipboardPart, { type: 'image' }> | undefined {
   const fileId = element.getAttribute(imageFileIdAttr) || undefined;
   const rawSrc = element.getAttribute(imageSrcAttr) || undefined;
   const src = rawSrc && isAllowedImageSrc(rawSrc) ? rawSrc : undefined;
   if (!fileId && !src) return undefined;
   const summary = element.getAttribute(imageSummaryAttr) || element.textContent || '[图片]';
-  return { type: 'image', ...(fileId ? { fileId } : {}), ...(src ? { src } : {}), summary };
+  const subType = parseImageSubType(element.getAttribute(imageSubTypeAttr));
+  return {
+    type: 'image',
+    ...(fileId ? { fileId } : {}),
+    ...(src ? { src } : {}),
+    summary,
+    ...(subType ? { subType } : {}),
+  };
 }
 
 function collectDomParts(root: ParentNode, skipBodyWhitespace: boolean): ClipboardPart[] {

@@ -32,7 +32,7 @@ import { type DragEvent, type Ref, useEffect, useEffectEvent, useImperativeHandl
 
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import { type ImageFormat, imageFormats, maxImageSize } from '#core/model/segment.ts';
+import { type ImageFormat, type ImageSubType, imageFormats, maxImageSize } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
@@ -42,7 +42,7 @@ import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/c
 import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
-import { imageDragType } from '@/components/SegmentView';
+import { imageDragType, imageSubTypeDragType } from '@/components/SegmentView';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient } from '@/lib/rpc';
@@ -70,7 +70,7 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
 const formatOf = (type: string): ImageFormat | undefined => imageFormats.find((format) => type === `image/${format}`);
 
 /** Reads a pasted file as an image, or says why it cannot be sent. */
-async function toPastedImage(file: File): Promise<PastedImage | string> {
+async function toPastedImage(file: File, subType?: ImageSubType): Promise<PastedImage | string> {
   if (!file.type.startsWith('image/')) return '只能插入图片';
   const format = formatOf(file.type);
   if (!format) return '不支持这种图片格式';
@@ -83,7 +83,7 @@ async function toPastedImage(file: File): Promise<PastedImage | string> {
   }
   const { width, height } = bitmap;
   bitmap.close();
-  return { file, url: URL.createObjectURL(file), format, width, height };
+  return { file, url: URL.createObjectURL(file), format, width, height, ...(subType ? { subType } : {}) };
 }
 
 type Part =
@@ -234,7 +234,14 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
         if (part.type !== 'image') return part;
         const { image } = part;
         const data = new Uint8Array(await image.file.arrayBuffer());
-        return { type: 'image' as const, data, format: image.format, width: image.width, height: image.height };
+        return {
+          type: 'image' as const,
+          data,
+          format: image.format,
+          width: image.width,
+          height: image.height,
+          ...(image.subType ? { subType: image.subType } : {}),
+        };
       }),
     );
     send.mutate({ peer, content, reply });
@@ -302,8 +309,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   };
 
   /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
-  const insertImages = async (files: File[]) => {
-    const results = await Promise.all(files.map(toPastedImage));
+  const insertImages = async (files: File[], subType?: ImageSubType) => {
+    const results = await Promise.all(files.map((file) => toPastedImage(file, subType)));
     const images = results.filter((result) => typeof result !== 'string');
     setPasteError(results.find((result) => typeof result === 'string'));
     if (images.length === 0) return;
@@ -329,7 +336,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   };
 
   /** Inserts a picture shown in a message, by downloading it to send it again. */
-  const insertShownImage = async (src: string) => {
+  const insertShownImage = async (src: string, subType?: ImageSubType) => {
     let file: File;
     try {
       file = await fetchImageFile(src);
@@ -337,14 +344,14 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
       setPasteError(errorMessage(error));
       return;
     }
-    await insertImages([file]);
+    await insertImages([file], subType);
   };
 
   /** Resolves a copied inline image part (by cached src and/or fileId) into a `PastedImage`. */
   const resolveClipboardImage = async (
     part: Extract<ClipboardPart, { type: 'image' }>,
   ): Promise<PastedImage | string> => {
-    const loadFromSrc = async (src: string) => toPastedImage(await fetchImageFile(src));
+    const loadFromSrc = async (src: string) => toPastedImage(await fetchImageFile(src), part.subType);
     if (part.src) {
       try {
         return await loadFromSrc(part.src);
@@ -523,11 +530,14 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
         setDropping(false);
         if (disabled) return;
         const shown = event.dataTransfer.getData(imageDragType);
+        const rawSubType = event.dataTransfer.getData(imageSubTypeDragType);
+        const subType: ImageSubType | undefined =
+          rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
         const files = [...event.dataTransfer.files];
         const { clientX, clientY } = event;
         editor.update(() => $selectAtPoint(editor, clientX, clientY));
         editor.focus();
-        void (shown ? insertShownImage(shown) : insertImages(files));
+        void (shown ? insertShownImage(shown, subType) : insertImages(files));
       }}
       className={`relative flex shrink-0 flex-col border-separator border-t bg-surface text-surface-foreground ${
         dropping ? 'ring-2 ring-accent ring-inset' : ''

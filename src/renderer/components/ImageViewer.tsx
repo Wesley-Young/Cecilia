@@ -16,6 +16,7 @@ import {
 
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { partsToHtml } from '@/lib/clipboard';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
@@ -220,8 +221,11 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
 
   const copyPicture = useCallback(() => {
     if (!src) return;
-    copy.mutate({ src }, { onError: (error) => toast.danger(errorMessage(error)) });
-  }, [copy, src]);
+    const subType = item.segment.type === 'image' ? (item.segment.subType ?? 'normal') : 'sticker';
+    const fileId = item.segment.type === 'image' ? item.segment.fileId : undefined;
+    const html = partsToHtml([{ type: 'image', ...(fileId ? { fileId } : {}), src, summary: alt, subType }]);
+    copy.mutate({ src, html }, { onError: (error) => toast.danger(errorMessage(error)) });
+  }, [copy, src, item.segment, alt]);
 
   // Already-cached images are complete before paint; mark them ready synchronously to avoid a spinner flash.
   useLayoutEffect(() => {

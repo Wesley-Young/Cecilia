@@ -16,8 +16,8 @@ import {
 } from 'lexical';
 import { type ReactNode, useEffect, useRef } from 'react';
 
-import type { ImageFormat } from '#core/model/segment.ts';
-import { imageSrcAttr, imageSummaryAttr } from '@/lib/clipboard';
+import type { ImageFormat, ImageSubType } from '#core/model/segment.ts';
+import { imageSrcAttr, imageSubTypeAttr, imageSummaryAttr } from '@/lib/clipboard';
 
 /** What the composer shows in place of an image, and what one reads as when copied out as text. */
 const imageSummary = '[图片]';
@@ -30,6 +30,7 @@ export interface PastedImage {
   format: ImageFormat;
   width: number;
   height: number;
+  subType?: ImageSubType;
 }
 
 function PastedImageView({ nodeKey, image }: { nodeKey: NodeKey; image: PastedImage }) {
@@ -119,9 +120,11 @@ export class ImageNode extends DecoratorNode<ReactNode> {
   }
 
   exportDOM(): DOMExportOutput {
+    const image = this.getImage();
     const element = document.createElement('span');
-    element.setAttribute(imageSrcAttr, this.getImage().url);
+    element.setAttribute(imageSrcAttr, image.url);
     element.setAttribute(imageSummaryAttr, imageSummary);
+    if (image.subType) element.setAttribute(imageSubTypeAttr, image.subType);
     element.textContent = imageSummary;
     return { element };
   }
