@@ -3,6 +3,7 @@ import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { protocol } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
+import { GitHubPreviewService } from '#main/plugins/github/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
 import { createShellRouter, type ShellInfo } from '#main/shell-rpc.ts';
@@ -32,10 +33,10 @@ export class AppProtocol {
 
 export const ProtocolPlugin = definePlugin({
   name: 'protocol',
-  inject: { window: WindowService, prefs: ShellPrefsStore },
+  inject: { window: WindowService, prefs: ShellPrefsStore, github: GitHubPreviewService },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
-    const router = createShellRouter(options.info, ctx.window, ctx.prefs);
+    const router = createShellRouter(options.info, ctx.window, ctx.prefs, ctx.github);
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveCustomFace = createCustomFaceHandler(options.customFacesDir, customFacesPrefix);
     const serveAsset = createAssetHandler(options);

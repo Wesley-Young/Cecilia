@@ -24,6 +24,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
+import ToolboxSection from '@/components/ToolboxSection';
 import {
   hasCustomWindowControls,
   isMac,
@@ -593,6 +594,8 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
             <GeneralSection />
           ) : section === 'appearance' ? (
             <AppearanceSection />
+          ) : section === 'toolbox' ? (
+            <ToolboxSection />
           ) : section === 'account' ? (
             <AccountSection state={state} onLogout={onLogout} />
           ) : (

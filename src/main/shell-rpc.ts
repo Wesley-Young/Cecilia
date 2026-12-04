@@ -1,8 +1,14 @@
-import { type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
+import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
 import { app, ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
 import { z } from 'zod';
 
 import type { Peer } from '#core/model/peer.ts';
+import {
+  type GitHubPreviewResult,
+  type GitHubStatus,
+  type GitHubTarget,
+  githubTargetSchema,
+} from '#main/plugins/github/schema.ts';
 import type { ShellPrefs } from '#main/plugins/prefs/service.ts';
 
 import { access } from 'node:fs/promises';
@@ -95,6 +101,12 @@ export interface ShellPrefsSession {
   update(patch: Partial<ShellPrefs>): Promise<ShellPrefs>;
 }
 
+export interface GitHubPreviewSession {
+  preview(target: GitHubTarget): Promise<GitHubPreviewResult>;
+  getStatus(): GitHubStatus;
+  setToken(token: string): Promise<GitHubStatus>;
+}
+
 /** Streams window state changes until the subscription aborts or the window service disposes. */
 async function* listenWindowState(window: WindowSession, signal: AbortSignal | undefined): AsyncGenerator<WindowState> {
   const queue: (WindowState | null)[] = [];
@@ -122,7 +134,12 @@ async function* listenWindowState(window: WindowSession, signal: AbortSignal | u
 }
 
 /** The main process's own RPC surface, served over app://. Account features live in the core router instead. */
-export function createShellRouter(info: ShellInfo, window: WindowSession, prefs: ShellPrefsSession) {
+export function createShellRouter(
+  info: ShellInfo,
+  window: WindowSession,
+  prefs: ShellPrefsSession,
+  github: GitHubPreviewSession,
+) {
   return t.router({
     system: {
       info: t.procedure.query(() => info),
@@ -164,8 +181,16 @@ export function createShellRouter(info: ShellInfo, window: WindowSession, prefs:
         .input(z.object({ path: z.string().min(1) }))
         .mutation(({ input }) => revealDownload(input.path)),
     },
+    github: {
+      preview: t.procedure.input(githubTargetSchema).query(({ input }) => github.preview(input)),
+      status: t.procedure.query(() => github.getStatus()),
+      setToken: t.procedure
+        .input(z.object({ token: z.string().max(500) }))
+        .mutation(({ input }) => github.setToken(input.token)),
+    },
   });
 }
 
 export type ShellRouter = ReturnType<typeof createShellRouter>;
+export type ShellInputs = inferRouterInputs<ShellRouter>;
 export type ShellOutputs = inferRouterOutputs<ShellRouter>;

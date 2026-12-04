@@ -216,12 +216,14 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   /** Reaction count of each message on the previous render, to detect 0 -> 1+ transitions that grow a row. */
   const reactionCounts = useRef<Map<number, number>>(undefined);
   const revealRaf = useRef<number>(undefined);
+  const pinBottomRaf = useRef<number>(undefined);
   const [entering, setEntering] = useState<ReadonlySet<string>>(new Set());
   const enterTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(
     () => () => {
       clearTimeout(enterTimer.current);
       if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
+      if (pinBottomRaf.current !== undefined) cancelAnimationFrame(pinBottomRaf.current);
     },
     [],
   );
@@ -326,6 +328,17 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   useEffect(() => {
     if (rows.length > 0 && atBottom.current) onReachEnd();
   }, [rows.length, onReachEnd]);
+
+  const rowsCountRef = useRef(rows.length);
+  rowsCountRef.current = rows.length;
+  const onPreviewResize = useCallback(() => {
+    if (!atBottom.current || pinBottomRaf.current !== undefined) return;
+    pinBottomRaf.current = requestAnimationFrame(() => {
+      pinBottomRaf.current = undefined;
+      if (!atBottom.current || rowsCountRef.current === 0) return;
+      list.current?.scrollToIndex(rowsCountRef.current - 1, { align: 'end' });
+    });
+  }, []);
 
   const [highlighted, setHighlighted] = useState<number>();
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -432,6 +445,7 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
                           }
                         : undefined
                     }
+                    onPreviewResize={onPreviewResize}
                   />
                 );
               })()

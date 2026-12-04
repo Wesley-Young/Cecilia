@@ -143,11 +143,12 @@ const lines = [
   '我先看看日志',
   '周末有人一起吃火锅吗',
   '这个 bug 我能复现，稍等',
-  '已经推上去了，帮忙 review 一下 https://github.com/Wesley-Young/Cecilia/pulls',
+  '已经推上去了，看看这个仓库 https://github.com/Wesley-Young/Cecilia',
   '哈哈哈哈',
-  '收到',
-  '明天再说吧',
+  '刚看了下最新版发布说明 https://github.com/electron/electron/releases/latest',
+  '协议栈可以看看这个组织 https://github.com/LagrangeDev',
   '有人知道签名服务怎么配置吗？',
+  '配置参考这里 https://github.com/Wesley-Young/Cecilia/blob/main/package.json#L1-L8',
   '可以，晚上八点见',
 ];
 

@@ -13,6 +13,7 @@ import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
 import { pictureItemId } from '@/components/ImageViewer';
 import { LightAppCard } from '@/components/LightAppCard';
+import { LinkPreviewList } from '@/components/LinkPreviewList';
 import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
@@ -48,6 +49,8 @@ interface Props {
   onRecall: (() => void) | undefined;
   /** Restores this recalled outgoing message into the composer; absent when not cached or not self-recalled. */
   onReedit: (() => void) | undefined;
+  /** Called when an inline link preview card grows so the list can stay pinned to the bottom. */
+  onPreviewResize?: () => void;
 }
 
 // A run from one sender reads as one column: the corner toward the avatar is the tail, and the corners between
@@ -75,6 +78,7 @@ export default function MessageBubble(props: Props) {
     onToggleReaction,
     onRecall,
     onReedit,
+    onPreviewResize,
   } = props;
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -113,6 +117,7 @@ export default function MessageBubble(props: Props) {
   const lightApp =
     message.segments.length === 1 && only?.type === 'light-app' ? parseLightApp(only.appName, only.payload) : null;
   const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
+  const standalone = Boolean(picture || superFace || forward || file || lightApp || record);
   const fileContext = { peer: message.peer, outgoing };
   const sending = message.status === 'sending' ? 'opacity-70' : '';
   const showName = !continued && message.peer.scene === 'group';
@@ -243,6 +248,14 @@ export default function MessageBubble(props: Props) {
             />
           )}
         </div>
+        {!standalone && (
+          <LinkPreviewList
+            segments={message.segments}
+            outgoing={outgoing}
+            hasReactions={hasReactions}
+            onResize={onPreviewResize}
+          />
+        )}
         {hasReactions && (
           <ReactionBar
             peer={message.peer}

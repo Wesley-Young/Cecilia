@@ -1,6 +1,7 @@
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
 import { AccountsPlugin } from './plugins/accounts/service.ts';
+import { GitHubPreviewPlugin } from './plugins/github/service.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/service.ts';
 import { ProtocolPlugin } from './plugins/protocol/service.ts';
 import { SecretsPlugin } from './plugins/secrets/service.ts';
@@ -21,6 +22,10 @@ export function createShell(config: AppConfig): ShellContext {
   const ctx = ShellContext.create(undefined);
   ctx.install(ShellPrefsPlugin, { file: join(config.dirs.data, 'shell-prefs.json') });
   ctx.install(SecretsPlugin, { dir: join(profileDir, 'secrets') });
+  ctx.install(GitHubPreviewPlugin, {
+    cacheFile: join(config.dirs.data, 'cache', 'github-previews.json'),
+    userAgent: `Cecilia/${config.version}`,
+  });
   ctx.install(AccountsPlugin, {
     entry: config.accountEntry,
     config: { ...config.account, profileDir, facesDir, downloadsDir: config.dirs.downloads },

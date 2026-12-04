@@ -10,6 +10,7 @@ import { FileCard } from '@/components/FileCard';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
 import { collectPictures, ImageViewerProvider, pictureItemId } from '@/components/ImageViewer';
 import { LightAppCard } from '@/components/LightAppCard';
+import { LinkPreviewList } from '@/components/LinkPreviewList';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import { initial, messageTime } from '@/lib/format';
@@ -70,11 +71,14 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
             className="rounded-2xl rounded-tl-md bg-bubble-in text-bubble-in-foreground shadow-xs"
           />
         ) : (
-          <ContentBubble
-            segments={message.segments}
-            messageKey={messageKey}
-            className="rounded-tl-md bg-bubble-in text-bubble-in-foreground"
-          />
+          <>
+            <ContentBubble
+              segments={message.segments}
+              messageKey={messageKey}
+              className="rounded-tl-md bg-bubble-in text-bubble-in-foreground"
+            />
+            <LinkPreviewList segments={message.segments} />
+          </>
         )}
       </div>
     </div>

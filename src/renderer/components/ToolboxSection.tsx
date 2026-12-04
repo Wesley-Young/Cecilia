@@ -1,0 +1,121 @@
+import { Button, Description, Input, Label, Switch, TextField, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { FolderGit2 } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+
+import { errorMessage, queryClient, shell } from '@/lib/rpc';
+import {
+  setToolboxFeature,
+  type ToolboxFeatureId,
+  toolboxFeatureMeta,
+  toolboxFeatures,
+  useToolboxFeature,
+} from '@/lib/toolbox';
+
+const featureIcons = {
+  'github-preview': FolderGit2,
+} satisfies Record<ToolboxFeatureId, typeof FolderGit2>;
+
+function formatResetTime(timestampMs: number): string {
+  const date = new Date(timestampMs);
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function GitHubPreviewConfig() {
+  const status = useQuery(shell.github.status.queryOptions());
+  const [draft, setDraft] = useState('');
+  const setToken = useMutation(
+    shell.github.setToken.mutationOptions({
+      onSuccess: async (next, variables) => {
+        setDraft('');
+        queryClient.setQueryData(shell.github.status.queryKey(), next);
+        await queryClient.invalidateQueries({ queryKey: shell.github.preview.queryKey() });
+        toast(variables.token.trim() ? 'GitHub Token 已保存' : 'GitHub Token 已清除');
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+
+  const hasToken = status.data?.hasToken ?? false;
+  const rateLimitedUntil = status.data?.rateLimitedUntil ?? null;
+  const isRateLimited = rateLimitedUntil !== null && rateLimitedUntil > Date.now();
+  const trimmed = draft.trim();
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!trimmed || setToken.isPending) return;
+    setToken.mutate({ token: trimmed });
+  };
+
+  const clear = () => {
+    if (!hasToken || setToken.isPending) return;
+    setToken.mutate({ token: '' });
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-4 flex flex-col gap-3 border-separator border-t pt-4" noValidate>
+      {isRateLimited && (
+        <p className="text-warning-soft-foreground text-xs">
+          当前已达 GitHub API 请求上限，将于 {formatResetTime(rateLimitedUntil)} 恢复。
+        </p>
+      )}
+      <TextField variant="secondary" type="password" value={draft} onChange={setDraft}>
+        <Label className="font-medium text-xs">Personal Access Token（可选）</Label>
+        <Input
+          className="font-mono"
+          placeholder={hasToken ? '已设置，留空则不修改' : 'ghp_… 或 github_pat_…'}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        <Description>用于提高请求配额或预览私有仓库，经系统钥匙串加密保存</Description>
+      </TextField>
+      <div className="flex justify-end gap-2">
+        {hasToken && (
+          <Button variant="ghost" size="sm" onPress={clear} isDisabled={setToken.isPending}>
+            清除
+          </Button>
+        )}
+        <Button type="submit" variant="primary" size="sm" isDisabled={!trimmed} isPending={setToken.isPending}>
+          保存
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ToolboxFeatureCard({ id }: { id: ToolboxFeatureId }) {
+  const enabled = useToolboxFeature(id);
+  const meta = toolboxFeatureMeta[id];
+  const Icon = featureIcons[id];
+
+  return (
+    <div className="rounded-2xl border border-separator bg-surface p-5">
+      <Switch isSelected={enabled} onChange={(checked) => setToolboxFeature(id, checked)} className="w-full">
+        <Switch.Content className="flex w-full items-center justify-between gap-4">
+          <Label className="flex items-center gap-2 font-semibold text-sm">
+            <Icon className="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span>{meta.label}</span>
+          </Label>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+        </Switch.Content>
+        <Description className="ps-0">{meta.description}</Description>
+      </Switch>
+      {id === 'github-preview' && enabled && <GitHubPreviewConfig />}
+    </div>
+  );
+}
+
+/** Settings section for toggling and configuring optional Toolbox extensions. */
+export default function ToolboxSection() {
+  return (
+    <div className="flex flex-col gap-6">
+      {toolboxFeatures.map((id) => (
+        <ToolboxFeatureCard key={id} id={id} />
+      ))}
+    </div>
+  );
+}
