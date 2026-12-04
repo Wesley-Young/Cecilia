@@ -10,7 +10,7 @@ import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
-import Composer, { type ComposerDraft, type ComposerHandle } from '@/components/Composer';
+import Composer, { type ComposerDraft, type ComposerHandle, draftSummary } from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
 import ContactList from '@/components/ContactList';
 import ConversationList, { type PromotedPeer } from '@/components/ConversationList';
@@ -119,11 +119,13 @@ function MemberToggle(props: { group: number; isSelected: boolean; onChange: (se
 interface ChatPaneProps {
   conversation: Conversation;
   online: boolean;
+  initialDraft: ComposerDraft | undefined;
+  onDraftChange: (peer: Peer, draft: ComposerDraft | undefined) => void;
   onOpenChat: (peer: Peer) => void;
   onSendMessage: (peer: Peer) => void;
 }
 
-function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneProps) {
+function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenChat, onSendMessage }: ChatPaneProps) {
   const markRead = useMutation(core.conversations.markRead.mutationOptions());
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -132,7 +134,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
   const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
   const [filesOpen, setFilesOpen] = useState(false);
   const closeFiles = useCallback(() => setFilesOpen(false), []);
-  const [replyTo, setReplyTo] = useState<ChatMessage>();
+  const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(() => initialDraft?.replyTo);
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
   const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
   const recordSent = useCallback((messageId: number, draft: ComposerDraft | null) => {
@@ -149,6 +151,11 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
     });
   }, []);
   const { peer, unread } = conversation;
+  const { scene, uin } = peer;
+  const saveDraft = useCallback(
+    (draft: ComposerDraft | undefined) => onDraftChange({ scene, uin }, draft),
+    [onDraftChange, scene, uin],
+  );
   const group = peer.scene === 'group';
   const { mutate } = markRead;
   const onReachEnd = useCallback(() => {
@@ -203,6 +210,8 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
               peer={peer}
               disabled={!online}
               replyTo={replyTo}
+              initialDraft={initialDraft}
+              onDraftChange={saveDraft}
               onCancelReply={cancelReply}
               onSend={() => onSendMessage(peer)}
               onRecordSent={recordSent}
@@ -231,6 +240,29 @@ export default function MainView({
   const [selectedContact, setSelectedContact] = useState<Peer>();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [promoted, setPromoted] = useState<PromotedPeer>();
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, ComposerDraft>>(() => new Map());
+  const setDraft = useCallback((peer: Peer, draft: ComposerDraft | undefined) => {
+    const key = peerKey(peer);
+    setDrafts((prev) => {
+      if (!draft) {
+        if (!prev.has(key)) return prev;
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      }
+      const next = new Map(prev);
+      next.set(key, draft);
+      return next;
+    });
+  }, []);
+  const draftPreviews = useMemo(() => {
+    const previews = new Map<string, string>();
+    for (const [key, draft] of drafts) {
+      const summary = draftSummary(draft);
+      if (summary) previews.set(key, summary);
+    }
+    return previews;
+  }, [drafts]);
   const setActiveChat = useMutation(shell.window.setActiveChat.mutationOptions());
   const { mutate: syncActiveChat } = setActiveChat;
   useEffect(() => {
@@ -286,6 +318,7 @@ export default function MainView({
           <ConversationList
             conversations={conversations}
             selected={selectedChat}
+            draftPreviews={draftPreviews}
             promoted={promoted}
             onSelect={setSelectedChat}
           />
@@ -306,6 +339,8 @@ export default function MainView({
           key={peerKey(current.peer)}
           conversation={current}
           online={state.kind === 'online'}
+          initialDraft={drafts.get(peerKey(current.peer))}
+          onDraftChange={setDraft}
           onOpenChat={openChat}
           onSendMessage={promotePeer}
         />

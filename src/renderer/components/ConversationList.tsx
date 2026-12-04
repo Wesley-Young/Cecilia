@@ -33,12 +33,14 @@ export interface PromotedPeer {
 interface Props {
   conversations: Conversation[];
   selected: Peer | undefined;
+  /** Unsent draft previews keyed by `peerKey(peer)`. */
+  draftPreviews?: ReadonlyMap<string, string>;
   /** Set when this window sends a message, so that conversation moves to the top right away. */
   promoted?: PromotedPeer;
   onSelect: (peer: Peer) => void;
 }
 
-export default function ConversationList({ conversations, selected, promoted, onSelect }: Props) {
+export default function ConversationList({ conversations, selected, draftPreviews, promoted, onSelect }: Props) {
   const { byKey, latestKeys } = useMemo(() => {
     const map = new Map<string, Conversation>();
     const keys: string[] = [];
@@ -279,6 +281,7 @@ export default function ConversationList({ conversations, selected, promoted, on
             {visible.map((conversation) => {
               const key = peerKey(conversation.peer);
               const active = selected !== undefined && samePeer(selected, conversation.peer);
+              const draft = active ? undefined : draftPreviews?.get(key);
               return (
                 <li key={key} data-peer={key}>
                   <button
@@ -304,7 +307,13 @@ export default function ConversationList({ conversations, selected, promoted, on
                       </div>
                       <div className="flex h-5 items-center gap-2">
                         <span className={`truncate text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
-                          {conversation.summary || ' '}
+                          {draft ? (
+                            <>
+                              <span className="text-danger">[草稿]</span> {draft}
+                            </>
+                          ) : (
+                            conversation.summary || ' '
+                          )}
                         </span>
                         {conversation.unread > 0 && (
                           <span

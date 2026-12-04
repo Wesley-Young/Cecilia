@@ -117,15 +117,38 @@ type LocalPart =
   | { type: 'face'; faceId: number; summary: string }
   | { type: 'image'; image: PastedImage };
 
-/** One editable piece of a cached sent message that can be restored back into the composer. */
+/** One editable piece of a composer draft that can be restored back into the editor. */
 export type ComposerDraftPart =
   | LocalPart
-  | { type: 'remote-image'; fileId: string; summary: string; subType?: ImageSubType };
+  | { type: 'remote-image'; fileId?: string; src?: string; summary: string; subType?: ImageSubType };
 
-/** Snapshot of a recently sent message kept in memory so it can be restored after recall. */
+/** Snapshot of an unsent or recently sent message kept in memory so it can be restored into the composer. */
 export interface ComposerDraft {
   parts: ComposerDraftPart[];
   replyTo?: ChatMessage;
+}
+
+function draftPartText(part: ComposerDraftPart): string {
+  switch (part.type) {
+    case 'text':
+      return part.text;
+    case 'mention':
+      return `@${part.name}`;
+    case 'face':
+      return part.summary || '[表情]';
+    case 'image':
+      return part.image.subType === 'sticker' ? '[动画表情]' : '[图片]';
+    case 'remote-image':
+      return part.summary || (part.subType === 'sticker' ? '[动画表情]' : '[图片]');
+  }
+}
+
+/** One-line preview of an unsent draft for the conversation list, matching how sent messages summarize. */
+export function draftSummary(draft: ComposerDraft): string {
+  const text = draft.parts.map(draftPartText).join('').replace(/\s+/g, ' ').trim();
+  if (text) return text;
+  if (draft.replyTo) return `回复 ${draft.replyTo.sender.name || draft.replyTo.sender.uin}`;
+  return '';
 }
 
 /** Converts repeatable message segments (such as a +1 message) into a restorable composer draft, or null if unsupported. */
@@ -205,6 +228,58 @@ function readContent(editor: LexicalEditor) {
   return parts.filter((part) => part.type !== 'text' || part.text);
 }
 
+/** Reads the editor's unsent draft (preserving whitespace and pending images) plus any active reply; undefined when empty. */
+function readDraft(editor: LexicalEditor, replyTo: ChatMessage | undefined): ComposerDraft | undefined {
+  const parts: ComposerDraftPart[] = [];
+  let hasVisibleContent = false;
+  const append = (text: string) => {
+    if (!text) return;
+    if (text.trim()) hasVisibleContent = true;
+    const last = parts.at(-1);
+    if (last?.type === 'text') last.text += text;
+    else parts.push({ type: 'text', text });
+  };
+  editor.getEditorState().read(() => {
+    for (const [index, block] of $getRoot().getChildren().entries()) {
+      if (index > 0) append('\n');
+      if (!$isElementNode(block)) continue;
+      for (const node of block.getChildren()) {
+        if ($isImageNode(node)) {
+          const image = node.getImage();
+          if (image) {
+            hasVisibleContent = true;
+            parts.push({ type: 'image', image });
+          } else {
+            const pending = node.getPending();
+            const src = pending?.previewUrl && !pending.previewUrl.startsWith('blob:') ? pending.previewUrl : undefined;
+            if (pending && (pending.fileId || src)) {
+              hasVisibleContent = true;
+              parts.push({
+                type: 'remote-image',
+                ...(pending.fileId ? { fileId: pending.fileId } : {}),
+                ...(src ? { src } : {}),
+                summary: pending.summary ?? '[图片]',
+                ...(pending.subType ? { subType: pending.subType } : {}),
+              });
+            }
+          }
+        } else if ($isMentionNode(node)) {
+          hasVisibleContent = true;
+          parts.push({ type: 'mention', uin: node.getUin(), name: node.getName() });
+        } else if ($isFaceNode(node)) {
+          hasVisibleContent = true;
+          parts.push({ type: 'face', faceId: node.getFaceId(), summary: node.getSummary() });
+        } else {
+          append(node.getTextContent());
+        }
+      }
+    }
+  });
+  if (!hasVisibleContent && !replyTo) return undefined;
+  const normalized = hasVisibleContent ? parts : [];
+  return replyTo ? { parts: normalized, replyTo } : { parts: normalized };
+}
+
 /** Puts the caret where something was dropped, or at the end when that is not in the text. */
 function $selectAtPoint(editor: LexicalEditor, x: number, y: number) {
   const root = editor.getRootElement();
@@ -250,6 +325,10 @@ interface Props {
   peer: Peer;
   disabled: boolean;
   replyTo: ChatMessage | undefined;
+  /** Unsent draft restored when returning to this conversation. */
+  initialDraft?: ComposerDraft;
+  /** Persists the current draft in memory when leaving the conversation or clears it on send. */
+  onDraftChange?: (draft: ComposerDraft | undefined) => void;
   onCancelReply: () => void;
   onSend?: () => void;
   /** Records a sent message (or null when non-editable, like a super face) into the conversation's recent-sent cache. */
@@ -378,7 +457,17 @@ async function resolveRemoteImage(
   }
 }
 
-function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, ref }: Props) {
+function Editor({
+  peer,
+  disabled,
+  replyTo,
+  initialDraft,
+  onDraftChange,
+  onCancelReply,
+  onSend,
+  onRecordSent,
+  ref,
+}: Props) {
   const [editor] = useLexicalComposerContext();
   const send = useMutation(core.messages.send.mutationOptions());
   const sendShortcut = useSendShortcut();
@@ -394,6 +483,11 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
   const nextPendingId = useRef(0);
   const mentioning = useRef(false);
   const pickingFace = useRef(false);
+  const draftRef = useRef<ComposerDraft | undefined>(initialDraft);
+  const replyToRef = useRef<ChatMessage | undefined>(replyTo);
+  replyToRef.current = replyTo;
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
 
   /** Streams a pending placeholder node to completion, replacing it in place or cleaning it up on failure. */
   const loadPendingImage = useCallback(
@@ -448,6 +542,70 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
     [editor],
   );
 
+  /** Replaces the editor content with a draft's parts, creating fresh object URLs and restarting remote image loads. */
+  const populateEditor = useCallback(
+    (draft: ComposerDraft, options?: { focus?: boolean; clearHistory?: boolean }) => {
+      const pendingJobs: Array<{ id: string; part: Extract<ComposerDraftPart, { type: 'remote-image' }> }> = [];
+      setPasteError(undefined);
+      editor.update(
+        () => {
+          const root = $getRoot();
+          root.clear();
+          const paragraph = $createParagraphNode();
+          const nodes: LexicalNode[] = [];
+          const appendText = (text: string) => {
+            const lines = text.split('\n');
+            for (const [index, line] of lines.entries()) {
+              if (index > 0) nodes.push($createLineBreakNode());
+              if (line) nodes.push($createTextNode(line));
+            }
+          };
+          for (const part of draft.parts) {
+            if (part.type === 'text') {
+              appendText(part.text);
+            } else if (part.type === 'mention') {
+              nodes.push($createMentionNode(part.uin, `@${part.name}`));
+            } else if (part.type === 'face') {
+              nodes.push($createFaceNode(part.faceId, part.summary));
+            } else if (part.type === 'image') {
+              const url = URL.createObjectURL(part.image.file);
+              urls.current.add(url);
+              nodes.push($createImageNode({ ...part.image, url }));
+            } else {
+              const id = `pending-${++nextPendingId.current}`;
+              const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
+              activeLoads.current.set(id, entry);
+              const node = $createPendingImageNode({
+                id,
+                ...(part.src ? { previewUrl: part.src } : {}),
+                ...(part.fileId ? { fileId: part.fileId } : {}),
+                ...(part.subType ? { subType: part.subType } : {}),
+                summary: part.summary,
+              });
+              entry.nodeKey = node.getKey();
+              nodes.push(node);
+              pendingJobs.push({ id, part });
+            }
+          }
+          paragraph.append(...nodes);
+          root.append(paragraph);
+          paragraph.selectEnd();
+        },
+        {
+          discrete: true,
+          onUpdate: () => {
+            if (options?.clearHistory) editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+            for (const { id, part } of pendingJobs) {
+              void loadPendingImage(id, part, { fallbackText: part.summary });
+            }
+          },
+        },
+      );
+      if (options?.focus && editor.isEditable()) editor.focus();
+    },
+    [editor, loadPendingImage],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -461,61 +619,10 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
         editor.focus();
       },
       restore(draft) {
-        const pendingJobs: Array<{ id: string; part: Extract<ComposerDraftPart, { type: 'remote-image' }> }> = [];
-        setPasteError(undefined);
-        editor.update(
-          () => {
-            const root = $getRoot();
-            root.clear();
-            const paragraph = $createParagraphNode();
-            const nodes: LexicalNode[] = [];
-            const appendText = (text: string) => {
-              const lines = text.split('\n');
-              for (const [index, line] of lines.entries()) {
-                if (index > 0) nodes.push($createLineBreakNode());
-                if (line) nodes.push($createTextNode(line));
-              }
-            };
-            for (const part of draft.parts) {
-              if (part.type === 'text') {
-                appendText(part.text);
-              } else if (part.type === 'mention') {
-                nodes.push($createMentionNode(part.uin, `@${part.name}`));
-              } else if (part.type === 'face') {
-                nodes.push($createFaceNode(part.faceId, part.summary));
-              } else if (part.type === 'image') {
-                nodes.push($createImageNode(part.image));
-              } else {
-                const id = `pending-${++nextPendingId.current}`;
-                const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
-                activeLoads.current.set(id, entry);
-                const node = $createPendingImageNode({
-                  id,
-                  fileId: part.fileId,
-                  ...(part.subType ? { subType: part.subType } : {}),
-                  summary: part.summary,
-                });
-                entry.nodeKey = node.getKey();
-                nodes.push(node);
-                pendingJobs.push({ id, part });
-              }
-            }
-            paragraph.append(...nodes);
-            root.append(paragraph);
-            paragraph.selectEnd();
-          },
-          {
-            onUpdate: () => {
-              for (const { id, part } of pendingJobs) {
-                void loadPendingImage(id, part, { fallbackText: part.summary });
-              }
-            },
-          },
-        );
-        if (editor.isEditable()) editor.focus();
+        populateEditor(draft, { focus: true });
       },
     }),
-    [editor, loadPendingImage],
+    [editor, populateEditor],
   );
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -591,6 +698,18 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
       setPasteError((current) => (current === pendingSendMessage ? undefined : current));
     }
   }, [hasPendingImages]);
+  // Restore any saved draft on mount, and snapshot the latest draft when leaving this conversation.
+  useEffect(() => {
+    const draftToRestore = draftRef.current;
+    if (draftToRestore && draftToRestore.parts.length > 0) {
+      populateEditor(draftToRestore, { clearHistory: true });
+    }
+    return () => {
+      const current = readDraft(editor, replyToRef.current);
+      draftRef.current = current;
+      onDraftChangeRef.current?.(current);
+    };
+  }, [editor, populateEditor]);
   // Sent images stay readable for re-edit as long as this conversation stays open.
   useEffect(() => {
     const created = urls.current;
@@ -604,6 +723,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
       }
       loads.clear();
       for (const url of created) URL.revokeObjectURL(url);
+      created.clear();
     };
   }, []);
   // Choosing a message to reply to goes straight on to typing the reply.
@@ -622,9 +742,12 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
     const reply = quoted?.seq;
     // Undo does not bring a sent message back.
     editor.update(() => $getRoot().clear().append($createParagraphNode()), {
+      discrete: true,
       onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
     });
+    replyToRef.current = undefined;
     onCancelReply();
+    onDraftChangeRef.current?.(undefined);
     setPasteError(undefined);
     const content: Content = await Promise.all(
       parts.map(async (part) => {
