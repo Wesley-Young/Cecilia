@@ -1,3 +1,4 @@
+import { lightAppSummary } from './light-app.ts';
 import { type Peer, peerKey } from './peer.ts';
 
 /** A received message segment. Plain data only, so it survives structured clone and JSON. */
@@ -108,7 +109,7 @@ function segmentText(segment: Segment): string {
     case 'file':
       return `[文件] ${segment.name}`;
     case 'light-app':
-      return `[${segment.appName || '小程序'}]`;
+      return lightAppSummary(segment.appName, segment.payload);
     case 'markdown':
       return segment.content;
     default:

@@ -3,11 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, X } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
+import { parseLightApp } from '#core/model/light-app.ts';
 import type { ForwardedMessage } from '#core/model/message.ts';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
 import { collectPictures, ImageViewerProvider, pictureItemId } from '@/components/ImageViewer';
+import { LightAppCard } from '@/components/LightAppCard';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import { initial, messageTime } from '@/lib/format';
@@ -34,12 +36,14 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 }
 
 function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; messageKey: string }) {
-  // A lone picture, super face, nested forward card, file card, or voice stands with its own layout.
+  // A lone picture, super face, nested forward card, file card, light-app card, or voice stands with its own layout.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
   const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
+  const lightApp =
+    message.segments.length === 1 && only?.type === 'light-app' ? parseLightApp(only.appName, only.payload) : null;
   const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
   return (
     <div className="flex gap-2.5 pt-3">
@@ -57,6 +61,8 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
           <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : file ? (
           <FileCard segment={file} className="rounded-2xl rounded-tl-md shadow-xs" />
+        ) : lightApp ? (
+          <LightAppCard card={lightApp} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : record ? (
           <VoiceMessage
             segment={record}

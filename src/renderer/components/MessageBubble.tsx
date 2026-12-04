@@ -3,6 +3,7 @@ import { CircleAlert } from 'lucide-react';
 import type { MouseEvent } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
+import { parseLightApp } from '#core/model/light-app.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
@@ -10,6 +11,7 @@ import Flash from '@/components/Flash';
 import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
 import { pictureItemId } from '@/components/ImageViewer';
+import { LightAppCard } from '@/components/LightAppCard';
 import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
@@ -73,12 +75,14 @@ export default function MessageBubble(props: Props) {
 
   const { outgoing } = message;
   const senderName = senderMember ? memberName(senderMember) : message.sender.name;
-  // A lone picture, super face, forward card, file card, or voice stands with its own layout.
+  // A lone picture, super face, forward card, file card, light-app card, or voice stands with its own layout.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
   const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
+  const lightApp =
+    message.segments.length === 1 && only?.type === 'light-app' ? parseLightApp(only.appName, only.payload) : null;
   const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
   const fileContext = { peer: message.peer, outgoing };
   const sending = message.status === 'sending' ? 'opacity-70' : '';
@@ -146,6 +150,12 @@ export default function MessageBubble(props: Props) {
             <FileCard
               segment={file}
               context={fileContext}
+              onRecall={onRecall}
+              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+            />
+          ) : lightApp ? (
+            <LightAppCard
+              card={lightApp}
               onRecall={onRecall}
               className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
             />

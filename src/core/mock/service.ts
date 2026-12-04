@@ -570,6 +570,111 @@ function mockForward(at: number): Segment {
   };
 }
 
+function mockLightAppIcon(hue: number, label: string): string {
+  return svgUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" rx="7" fill="hsl(${hue} 70% 52%)"/><text x="16" y="21" text-anchor="middle" fill="#fff" font-size="16" font-family="sans-serif" font-weight="600">${label}</text></svg>`,
+  );
+}
+
+function mockLightApp(at: number): Segment {
+  const variant = Math.floor(Math.abs(at) / 10) % 5;
+  if (variant === 0) {
+    return {
+      type: 'light-app',
+      appName: 'com.tencent.tuwen.lua',
+      payload: JSON.stringify({
+        app: 'com.tencent.tuwen.lua',
+        prompt: '[分享] Electron 45 发布说明',
+        meta: {
+          news: {
+            title: 'Electron 45 发布：更快启动与全新安全沙箱改进',
+            desc: '升级至 Chromium 146 与 Node 24，进一步收紧预加载脚本与跨进程通信边界。',
+            preview: placeholderImage({ width: 640, height: 400, sticker: false, hue: 220 }),
+            tag: 'GitHub',
+            tagIcon: mockLightAppIcon(230, 'G'),
+            jumpUrl: 'https://github.com/electron/electron/releases',
+          },
+        },
+      }),
+    };
+  }
+  if (variant === 1) {
+    return {
+      type: 'light-app',
+      appName: 'com.tencent.miniapp_01',
+      payload: JSON.stringify({
+        app: 'com.tencent.miniapp_01',
+        prompt: '[QQ小程序] 哔哩哔哩',
+        meta: {
+          detail_1: {
+            title: '哔哩哔哩',
+            desc: '【从零造一个桌面 QQ 客户端】Electron + Kysely 架构拆解与踩坑实录',
+            icon: mockLightAppIcon(335, 'B'),
+            preview: placeholderImage({ width: 640, height: 400, sticker: false, hue: 335 }),
+            url: 'www.bilibili.com/video/BV1xx411c7mD',
+          },
+        },
+      }),
+    };
+  }
+  if (variant === 2) {
+    return {
+      type: 'light-app',
+      appName: 'com.tencent.music.lua',
+      payload: JSON.stringify({
+        app: 'com.tencent.music.lua',
+        prompt: '[音乐] 群青 - YOASOBI',
+        meta: {
+          music: {
+            title: '群青',
+            desc: 'YOASOBI',
+            preview: placeholderImage({ width: 480, height: 480, sticker: false, hue: 205 }),
+            tag: '网易云音乐',
+            tagIcon: mockLightAppIcon(355, '♪'),
+            jumpUrl: 'https://music.163.com/#/song?id=1472480890',
+            musicUrl: '',
+          },
+        },
+      }),
+    };
+  }
+  if (variant === 3) {
+    return {
+      type: 'light-app',
+      appName: 'com.tencent.contact.lua',
+      payload: JSON.stringify({
+        app: 'com.tencent.contact.lua',
+        prompt: '[推荐群聊] Cecilia 开发组',
+        meta: {
+          contact: {
+            nickname: 'Cecilia 开发组',
+            contact: '桌面 IM 客户端开发讨论，提 bug 请带上日志',
+            avatar: placeholderImage({ width: 400, height: 400, sticker: false, hue: 175 }),
+            tag: '群名片',
+            jumpUrl: 'mqqapi://card/show_pslcard?src_type=internal&source=sharecard&uin=20001',
+          },
+        },
+      }),
+    };
+  }
+  return {
+    type: 'light-app',
+    appName: 'com.tencent.plaintext.lua',
+    payload: JSON.stringify({
+      app: 'com.tencent.plaintext.lua',
+      prompt: '[QQ空间] 周末一起吃火锅的同学记得勾一下时间',
+      meta: {
+        feed: {
+          content: '周末一起吃火锅的同学记得在文档里勾一下时间，周六晚上六点老地方见。',
+          tagName: 'QQ 空间',
+          tagIcon: mockLightAppIcon(42, '★'),
+          jumpUrl: 'https://user.qzone.qq.com/',
+        },
+      },
+    }),
+  };
+}
+
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** ChatClient with made-up contacts and replies, for developing the interface without an account. */
@@ -785,10 +890,11 @@ export class MockClient extends ChatClient {
     const sender = this.senderOf(peer, seq);
     const time = (at: number) => Math.floor(Date.now() / 1000) - (this.latestSeq(peer) - at + 1) * 300;
     const text = (at: number): Segment => ({ type: 'text', text: lines[at % lines.length] ?? '' });
-    // A few messages are a picture, face, forward card, market face, file, or a picture between two lines of text.
+    // A few messages are a picture, face, light-app card, forward card, market face, file, or mixed text and media.
     const content = (at: number): Segment[] => {
       if (at % 10 === 1) return [mockImage(at)];
       if (at % 10 === 2) return mockFaceMessage(at);
+      if (at % 10 === 3) return [mockLightApp(at)];
       if (at % 10 === 4) return [mockForward(at)];
       if (at % 10 === 5) return [mockMarketFace(at)];
       if (at % 10 === 6) return [mockRecord(at)];

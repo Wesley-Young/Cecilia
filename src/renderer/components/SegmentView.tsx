@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink, ImageOff, Link2, Undo2, Video } from 'lucide-react';
 import { type ClipboardEvent, Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
+import { parseLightApp } from '#core/model/light-app.ts';
 import { peerKey } from '#core/model/peer.ts';
 import { type ImageSubType, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
@@ -17,6 +18,7 @@ import {
   pictureItemId,
   useImageViewer,
 } from '@/components/ImageViewer';
+import { LightAppCard } from '@/components/LightAppCard';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import {
   type ClipboardPart,
@@ -410,6 +412,13 @@ export function SegmentView({
       return <FileCard segment={segment} context={fileContext} className="my-1 rounded-xl border border-separator" />;
     case 'forward':
       return <ForwardCard segment={segment} className="my-1 rounded-xl border border-separator" />;
+    case 'light-app': {
+      const card = parseLightApp(segment.appName, segment.payload);
+      if (card) {
+        return <LightAppCard card={card} onRecall={onRecall} className="my-1 rounded-xl border border-separator" />;
+      }
+      return <span className="opacity-80">{summarize([segment])}</span>;
+    }
     case 'reply':
       // Rendered by the bubble as a quote above the text.
       return null;
