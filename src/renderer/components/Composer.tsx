@@ -5,11 +5,13 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { ContentEditable } from '@lexical/react/LexicalContentEditable';
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer';
 import { useMutation } from '@tanstack/react-query';
+import { TRPCClientError } from '@trpc/client';
 import {
   $createLineBreakNode,
   $createParagraphNode,
   $createRangeSelectionFromDom,
   $createTextNode,
+  $getNodeByKey,
   $getRoot,
   $getSelection,
   $isElementNode,
@@ -18,12 +20,14 @@ import {
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
   defineExtension,
+  HISTORY_MERGE_TAG,
   INSERT_LINE_BREAK_COMMAND,
   KEY_BACKSPACE_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
   type LexicalEditor,
   type LexicalNode,
+  type NodeKey,
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
@@ -38,16 +42,27 @@ import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import FacePicker, { type PickedFace, SuperFacePicker } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
-import { $createImageNode, $isImageNode, ImageNode, type PastedImage } from '@/components/ImageNode';
+import {
+  $createImageNode,
+  $createPendingImageNode,
+  $isImageNode,
+  clearImageLoadProgress,
+  type ImageLoadProgress,
+  ImageNode,
+  type PastedImage,
+  setImageLoadProgress,
+} from '@/components/ImageNode';
 import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
-import { imageDragType, imageSubTypeDragType } from '@/components/SegmentView';
+import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/components/SegmentView';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
-import { type CoreInputs, core, errorMessage, queryClient } from '@/lib/rpc';
+import { type CoreInputs, core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
 
 type Content = CoreInputs['messages']['send']['content'];
+
+const pendingSendMessage = '图片加载中，请稍候';
 
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
@@ -108,8 +123,10 @@ function readContent(editor: LexicalEditor) {
       if (index > 0) append('\n');
       if (!$isElementNode(block)) continue;
       for (const node of block.getChildren()) {
-        if ($isImageNode(node)) parts.push({ type: 'image', image: node.getImage() });
-        else if ($isMentionNode(node)) parts.push({ type: 'mention', uin: node.getUin(), name: node.getName() });
+        if ($isImageNode(node)) {
+          const image = node.getImage();
+          if (image) parts.push({ type: 'image', image });
+        } else if ($isMentionNode(node)) parts.push({ type: 'mention', uin: node.getUin(), name: node.getName() });
         else if ($isFaceNode(node)) parts.push({ type: 'face', faceId: node.getFaceId() });
         else append(node.getTextContent());
       }
@@ -191,26 +208,99 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const [hasContent, setHasContent] = useState(false);
+  const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
   const urls = useRef(new Set<string>());
+  const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
+  const resolvedPending = useRef(new Map<string, PastedImage>());
+  const nextPendingId = useRef(0);
   const mentioning = useRef(false);
   const pickingFace = useRef(false);
-  const canSend = !disabled && hasContent;
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
   // Images count as content: they read as their summary.
   useEffect(
     () =>
-      editor.registerUpdateListener(({ editorState }) =>
-        setHasContent(editorState.read(() => $getRoot().getTextContent().trim().length > 0)),
-      ),
+      editor.registerUpdateListener(({ editorState }) => {
+        editorState.read(() => {
+          setHasContent($getRoot().getTextContent().trim().length > 0);
+          let pending = false;
+          for (const block of $getRoot().getChildren()) {
+            if (!$isElementNode(block)) continue;
+            for (const node of block.getChildren()) {
+              if ($isImageNode(node) && node.isLoading()) {
+                pending = true;
+                break;
+              }
+            }
+            if (pending) break;
+          }
+          setHasPendingImages(pending);
+        });
+      }),
     [editor],
   );
+  // Deleting a loading placeholder cancels its download; Undo/Redo of an old placeholder never leaves a dead spinner.
+  useEffect(
+    () =>
+      editor.registerMutationListener(ImageNode, (mutations) => {
+        const toResolve: Array<[NodeKey, PastedImage]> = [];
+        const toRemove: NodeKey[] = [];
+        for (const [nodeKey, mutation] of mutations) {
+          if (mutation === 'destroyed') {
+            for (const [id, load] of activeLoads.current) {
+              if (load.nodeKey !== nodeKey) continue;
+              activeLoads.current.delete(id);
+              load.controller.abort();
+              clearImageLoadProgress(id);
+              break;
+            }
+          } else if (mutation === 'created') {
+            editor.getEditorState().read(() => {
+              const node = $getNodeByKey(nodeKey);
+              if (!$isImageNode(node)) return;
+              const pending = node.getPending();
+              if (!pending || activeLoads.current.has(pending.id)) return;
+              const resolved = resolvedPending.current.get(pending.id);
+              if (resolved) toResolve.push([nodeKey, resolved]);
+              else toRemove.push(nodeKey);
+            });
+          }
+        }
+        if (toResolve.length > 0 || toRemove.length > 0) {
+          editor.update(
+            () => {
+              for (const [nodeKey, image] of toResolve) {
+                const node = $getNodeByKey(nodeKey);
+                if ($isImageNode(node)) node.setReady(image);
+              }
+              for (const nodeKey of toRemove) {
+                $getNodeByKey(nodeKey)?.remove();
+              }
+            },
+            { tag: HISTORY_MERGE_TAG },
+          );
+        }
+      }),
+    [editor],
+  );
+  // Clear the "still loading" send hint as soon as every pending image finishes or is removed.
+  useEffect(() => {
+    if (!hasPendingImages) {
+      setPasteError((current) => (current === pendingSendMessage ? undefined : current));
+    }
+  }, [hasPendingImages]);
   // Undo can bring a sent image back, so the files stay readable as long as the editor is here.
   useEffect(() => {
     const created = urls.current;
+    const loads = activeLoads.current;
     return () => {
+      for (const [id, load] of loads) {
+        load.controller.abort();
+        clearImageLoadProgress(id);
+      }
+      loads.clear();
       for (const url of created) URL.revokeObjectURL(url);
     };
   }, []);
@@ -220,7 +310,11 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   }, [editor, replyTo]);
 
   const submit = async () => {
-    if (!canSend) return;
+    if (disabled || !hasContent) return;
+    if (hasPendingImages || activeLoads.current.size > 0) {
+      setPasteError(pendingSendMessage);
+      return;
+    }
     const parts = readContent(editor);
     const reply = replyTo?.seq;
     // Undo does not bring a sent message back.
@@ -322,126 +416,232 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     });
   };
 
-  /** Downloads one image URL (blob, data, or remote) into a File ready for `toPastedImage`. */
-  const fetchImageFile = async (src: string): Promise<File> => {
+  /** Downloads one image URL (blob, data, or remote) into a File, streaming byte progress and supporting abort. */
+  const downloadImageFile = (
+    src: string,
+    options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
+  ): Promise<File> => {
+    const { signal, onProgress } = options;
     if (src.startsWith('blob:')) {
-      const response = await fetch(src);
-      if (!response.ok) throw new Error('图片已失效');
-      const blob = await response.blob();
-      return new File([blob], 'image', { type: blob.type });
+      return (async () => {
+        const response = await fetch(src, { signal });
+        if (!response.ok) throw new Error('图片已失效');
+        const blob = await response.blob();
+        return new File([blob], 'image', { type: blob.type });
+      })();
     }
-    const { data, type } = await queryClient.fetchQuery({ ...core.media.download.queryOptions({ src }), gcTime: 0 });
-    // tRPC types its output as JSON would come back, but the port uses structured clone, which keeps the bytes.
-    return new File([data as unknown as Uint8Array<ArrayBuffer>], 'image', { type });
+    return new Promise<File>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      let settled = false;
+      let subscription: { unsubscribe: () => void } | undefined;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        subscription?.unsubscribe();
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      subscription = coreClient.media.download.subscribe(
+        { src },
+        {
+          onData(event) {
+            if (settled) return;
+            if (event.type === 'progress') {
+              onProgress({ received: event.received, total: event.total });
+              return;
+            }
+            settled = true;
+            signal.removeEventListener('abort', onAbort);
+            // tRPC types its output as JSON would come back, but the port uses structured clone, which keeps the bytes.
+            resolve(new File([event.data as unknown as Uint8Array<ArrayBuffer>], 'image', { type: event.mimeType }));
+          },
+          onError(error) {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener('abort', onAbort);
+            reject(error);
+          },
+          onComplete() {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener('abort', onAbort);
+            reject(new Error('图片下载失败'));
+          },
+        },
+      );
+    });
   };
 
-  /** Inserts a picture shown in a message, by downloading it to send it again. */
-  const insertShownImage = async (src: string, subType?: ImageSubType) => {
-    let file: File;
-    try {
-      file = await fetchImageFile(src);
-    } catch (error) {
-      setPasteError(errorMessage(error));
-      return;
-    }
-    await insertImages([file], subType);
-  };
-
-  /** Resolves a copied inline image part (by cached src and/or fileId) into a `PastedImage`. */
-  const resolveClipboardImage = async (
-    part: Extract<ClipboardPart, { type: 'image' }>,
+  /** Resolves a remote or cached image (by src and/or fileId) into a `PastedImage`, refreshing an expired URL once. */
+  const resolveRemoteImage = async (
+    source: { src?: string; fileId?: string; subType?: ImageSubType },
+    options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
   ): Promise<PastedImage | string> => {
-    const loadFromSrc = async (src: string) => toPastedImage(await fetchImageFile(src), part.subType);
-    if (part.src) {
+    const { signal, onProgress } = options;
+    const loadFromSrc = async (src: string) =>
+      toPastedImage(await downloadImageFile(src, { signal, onProgress }), source.subType);
+    if (source.src) {
       try {
-        return await loadFromSrc(part.src);
+        return await loadFromSrc(source.src);
       } catch (error) {
-        if (!part.fileId) return errorMessage(error);
+        if (signal.aborted) return '';
+        if (!source.fileId) return errorMessage(error);
+        if (error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST') return errorMessage(error);
         // Temporary CDN URLs can expire; retry once with a fresh URL for the same fileId.
         try {
+          onProgress({ received: 0, total: 0 });
           const fresh = await queryClient.fetchQuery({
-            ...core.media.imageUrl.queryOptions({ fileId: part.fileId }),
+            ...core.media.imageUrl.queryOptions({ fileId: source.fileId }),
             staleTime: 0,
           });
+          if (signal.aborted) return '';
           return await loadFromSrc(fresh);
         } catch (retryError) {
+          if (signal.aborted) return '';
           return errorMessage(retryError);
         }
       }
     }
-    if (!part.fileId) return '无法读取这张图片';
+    if (!source.fileId) return '无法读取这张图片';
     try {
       const src = await queryClient.fetchQuery(
-        core.media.imageUrl.queryOptions({ fileId: part.fileId }, { staleTime: imageUrlLifetime }),
+        core.media.imageUrl.queryOptions({ fileId: source.fileId }, { staleTime: imageUrlLifetime }),
       );
+      if (signal.aborted) return '';
       return await loadFromSrc(src);
     } catch (error) {
+      if (signal.aborted) return '';
       return errorMessage(error);
     }
   };
 
-  /** Inserts structured clipboard parts; mentions from another conversation are downgraded to plain text. */
-  const insertClipboardParts = (parts: ClipboardPart[]) => {
-    const currentPeer = peerKey(peer);
-    const commit = (resolvedImages?: Map<number, PastedImage>) => {
-      editor.update(
-        () => {
-          const selection = $getSelection() ?? $getRoot().selectEnd();
-          const nodes: LexicalNode[] = [];
-          const appendText = (text: string) => {
-            const lines = text.split('\n');
-            for (const [index, line] of lines.entries()) {
-              if (index > 0) nodes.push($createLineBreakNode());
-              if (line) nodes.push($createTextNode(line));
-            }
-          };
-          for (const [index, part] of parts.entries()) {
-            if (part.type === 'face') {
-              nodes.push($createFaceNode(part.faceId, part.summary));
-            } else if (part.type === 'mention') {
-              if (part.peer && part.peer === currentPeer) {
-                nodes.push($createMentionNode(part.uin, part.name));
-              } else {
-                appendText(part.name);
-              }
-            } else if (part.type === 'image') {
-              const image = resolvedImages?.get(index);
-              if (image) nodes.push($createImageNode(image));
-              else appendText(part.summary);
-            } else {
-              appendText(part.text);
-            }
-          }
-          if (nodes.length > 0) selection.insertNodes(nodes);
-        },
-        { tag: PASTE_TAG },
-      );
-    };
+  /** Streams a pending placeholder node to completion, replacing it in place or cleaning it up on failure. */
+  const loadPendingImage = async (
+    id: string,
+    source: { src?: string; fileId?: string; subType?: ImageSubType },
+    options?: { fallbackText?: string },
+  ) => {
+    const entry = activeLoads.current.get(id);
+    if (!entry) return;
+    const { controller } = entry;
+    const result = await resolveRemoteImage(source, {
+      signal: controller.signal,
+      onProgress: (progress) => {
+        if (!controller.signal.aborted) setImageLoadProgress(id, progress);
+      },
+    });
+    const latest = activeLoads.current.get(id);
+    activeLoads.current.delete(id);
+    clearImageLoadProgress(id);
 
-    const imageEntries = parts.flatMap((part, index) => (part.type === 'image' ? [[index, part] as const] : []));
-    if (imageEntries.length === 0) {
-      commit();
+    if (controller.signal.aborted || !latest?.nodeKey || !editor.getRootElement()?.isConnected) {
+      if (typeof result !== 'string') URL.revokeObjectURL(result.url);
       return;
     }
 
-    void (async () => {
-      const results = await Promise.all(
-        imageEntries.map(async ([index, part]) => [index, await resolveClipboardImage(part)] as const),
+    const { nodeKey } = latest;
+    if (typeof result === 'string') {
+      if (result) setPasteError(result);
+      editor.update(
+        () => {
+          const node = $getNodeByKey(nodeKey);
+          if (!$isImageNode(node)) return;
+          if (options?.fallbackText) node.replace($createTextNode(options.fallbackText));
+          else node.remove();
+        },
+        { tag: HISTORY_MERGE_TAG },
       );
-      const resolved = new Map<number, PastedImage>();
-      let firstError: string | undefined;
-      for (const [index, result] of results) {
-        if (typeof result === 'string') firstError ??= result;
-        else resolved.set(index, result);
-      }
-      if (!editor.getRootElement()?.isConnected) {
-        for (const image of resolved.values()) URL.revokeObjectURL(image.url);
-        return;
-      }
-      for (const image of resolved.values()) urls.current.add(image.url);
-      setPasteError(firstError);
-      commit(resolved);
-    })();
+      return;
+    }
+
+    urls.current.add(result.url);
+    resolvedPending.current.set(id, result);
+    editor.update(
+      () => {
+        const node = $getNodeByKey(nodeKey);
+        if ($isImageNode(node)) node.setReady(result);
+      },
+      { tag: HISTORY_MERGE_TAG },
+    );
+  };
+
+  /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */
+  const insertShownImage = (src: string, fileId?: string, subType?: ImageSubType, at?: { x: number; y: number }) => {
+    const id = `pending-${++nextPendingId.current}`;
+    const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
+    activeLoads.current.set(id, entry);
+    setPasteError(undefined);
+    editor.update(() => {
+      if (at) $selectAtPoint(editor, at.x, at.y);
+      const selection = $getSelection() ?? $getRoot().selectEnd();
+      const node = $createPendingImageNode({
+        id,
+        previewUrl: src,
+        ...(fileId ? { fileId } : {}),
+        ...(subType ? { subType } : {}),
+      });
+      entry.nodeKey = node.getKey();
+      selection.insertNodes([node]);
+    });
+    editor.focus();
+    void loadPendingImage(id, { src, fileId, subType });
+  };
+
+  /** Inserts structured clipboard parts right away; inline images appear as loading placeholders and resolve in place. */
+  const insertClipboardParts = (parts: ClipboardPart[]) => {
+    const currentPeer = peerKey(peer);
+    const pendingJobs: Array<{ id: string; part: Extract<ClipboardPart, { type: 'image' }> }> = [];
+    setPasteError(undefined);
+
+    editor.update(
+      () => {
+        const selection = $getSelection() ?? $getRoot().selectEnd();
+        const nodes: LexicalNode[] = [];
+        const appendText = (text: string) => {
+          const lines = text.split('\n');
+          for (const [index, line] of lines.entries()) {
+            if (index > 0) nodes.push($createLineBreakNode());
+            if (line) nodes.push($createTextNode(line));
+          }
+        };
+        for (const part of parts) {
+          if (part.type === 'face') {
+            nodes.push($createFaceNode(part.faceId, part.summary));
+          } else if (part.type === 'mention') {
+            if (part.peer && part.peer === currentPeer) {
+              nodes.push($createMentionNode(part.uin, part.name));
+            } else {
+              appendText(part.name);
+            }
+          } else if (part.type === 'image') {
+            const id = `pending-${++nextPendingId.current}`;
+            const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
+            activeLoads.current.set(id, entry);
+            const node = $createPendingImageNode({
+              id,
+              ...(part.src ? { previewUrl: part.src } : {}),
+              ...(part.fileId ? { fileId: part.fileId } : {}),
+              ...(part.subType ? { subType: part.subType } : {}),
+              summary: part.summary,
+            });
+            entry.nodeKey = node.getKey();
+            nodes.push(node);
+            pendingJobs.push({ id, part });
+          } else {
+            appendText(part.text);
+          }
+        }
+        if (nodes.length > 0) selection.insertNodes(nodes);
+      },
+      { tag: PASTE_TAG },
+    );
+
+    for (const { id, part } of pendingJobs) {
+      void loadPendingImage(id, part, { fallbackText: part.summary });
+    }
   };
 
   const onEnter = useEffectEvent((event: KeyboardEvent | null) => {
@@ -530,14 +730,19 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
         setDropping(false);
         if (disabled) return;
         const shown = event.dataTransfer.getData(imageDragType);
+        const draggedFileId = event.dataTransfer.getData(imageFileIdDragType) || undefined;
         const rawSubType = event.dataTransfer.getData(imageSubTypeDragType);
         const subType: ImageSubType | undefined =
           rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
         const files = [...event.dataTransfer.files];
         const { clientX, clientY } = event;
-        editor.update(() => $selectAtPoint(editor, clientX, clientY));
-        editor.focus();
-        void (shown ? insertShownImage(shown, subType) : insertImages(files));
+        if (shown) {
+          insertShownImage(shown, draggedFileId, subType, { x: clientX, y: clientY });
+        } else {
+          editor.update(() => $selectAtPoint(editor, clientX, clientY));
+          editor.focus();
+          void insertImages(files);
+        }
       }}
       className={`relative flex shrink-0 flex-col border-separator border-t bg-surface text-surface-foreground ${
         dropping ? 'ring-2 ring-accent ring-inset' : ''

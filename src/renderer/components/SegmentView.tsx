@@ -50,6 +50,8 @@ const maxAspect = 3;
 const marketFaceSize = 120;
 /** Carries the address of a picture dragged out of a message, so the composer can insert the picture itself. */
 export const imageDragType = 'application/x-cecilia-image';
+/** Carries the `fileId` of a picture dragged out of a message so an expired URL can be refreshed on drop. */
+export const imageFileIdDragType = 'application/x-cecilia-image-file-id';
 /** Carries the `ImageSubType` of a picture dragged out of a message so stickers stay stickers when re-sent. */
 export const imageSubTypeDragType = 'application/x-cecilia-image-subtype';
 
@@ -194,6 +196,7 @@ function Picture(props: {
       // Other apps still get the image as the browser offers it; the composer reads this instead.
       onDragStart={(event) => {
         event.dataTransfer.setData(imageDragType, src);
+        if (fileId) event.dataTransfer.setData(imageFileIdDragType, fileId);
         event.dataTransfer.setData(imageSubTypeDragType, subType);
         event.dataTransfer.effectAllowed = 'copy';
       }}

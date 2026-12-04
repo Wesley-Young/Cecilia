@@ -14,6 +14,7 @@ import {
   type FileDownloadState,
   fileDownloadKey,
   type ImageFormat,
+  maxImageSize,
   type OutgoingSegment,
   type Segment,
   sniffImageFormat,
@@ -34,6 +35,11 @@ export interface HistoryPage {
   /** Whether older messages may exist. */
   hasMore: boolean;
 }
+
+/** Live byte progress and final bytes of an image streamed for the composer. */
+export type ImageDownloadEvent =
+  | { type: 'progress'; received: number; total: number }
+  | { type: 'done'; data: Uint8Array; mimeType: string };
 
 /** Starts the file id of an image sent from here, which is a file in the store's media directory. */
 const localImage = 'local:';
@@ -662,20 +668,91 @@ export class ChatStore {
   }
 
   /**
-   * The bytes of an image the window shows, by the address it shows it from (from `imageUrl`, or a market face's),
-   * so it can be sent again. The type is read from the bytes, as the server's label is not always right.
+   * Streams the bytes of an image the window shows, by the address it shows it from (from `imageUrl`, or a market
+   * face's), so it can be sent again. Yields throttled byte progress before the final payload; the type is read from
+   * the bytes, as the server's label is not always right.
    */
-  async downloadImage(src: string): Promise<{ data: Uint8Array; type: string }> {
+  async *downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent> {
     let response: Response;
     try {
-      response = await fetch(src);
+      response = await fetch(src, { signal });
     } catch {
+      if (signal?.aborted) return;
       throw new AppError('bad_gateway', '图片下载失败');
     }
     if (!response.ok) throw new AppError('bad_gateway', '图片下载失败');
-    const data = new Uint8Array(await response.arrayBuffer());
+
+    const compressed = response.headers.has('content-encoding');
+    const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
+    const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
+    if (total > maxImageSize) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new AppError('bad_request', '图片不能超过 30 MB');
+    }
+
+    let data: Uint8Array;
+    if (!response.body || src.startsWith('data:')) {
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await response.arrayBuffer();
+      } catch {
+        if (signal?.aborted) return;
+        throw new AppError('bad_gateway', '图片下载失败');
+      }
+      if (signal?.aborted) return;
+      if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
+      data = new Uint8Array(buffer);
+    } else {
+      let lastEmitted = Date.now();
+      let received = 0;
+      const chunks: Uint8Array[] = [];
+      if (total > 0) yield { type: 'progress', received: 0, total };
+
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          let read: ReadableStreamReadResult<Uint8Array>;
+          try {
+            read = await reader.read();
+          } catch {
+            if (signal?.aborted) return;
+            throw new AppError('bad_gateway', '图片下载失败');
+          }
+          if (read.done) break;
+          const chunk = read.value;
+          if (chunk.byteLength === 0) continue;
+          received += chunk.byteLength;
+          if (received > maxImageSize) {
+            await reader.cancel().catch(() => undefined);
+            throw new AppError('bad_request', '图片不能超过 30 MB');
+          }
+          chunks.push(chunk);
+          const now = Date.now();
+          if (now - lastEmitted >= progressIntervalMs) {
+            lastEmitted = now;
+            yield { type: 'progress', received, total };
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      if (signal?.aborted) return;
+
+      if (chunks.length === 1 && chunks[0]) {
+        data = chunks[0];
+      } else {
+        data = new Uint8Array(received);
+        let offset = 0;
+        for (const chunk of chunks) {
+          data.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+      }
+    }
+
     const format = sniffImageFormat(data);
-    return { data, type: format ? `image/${format}` : (response.headers.get('content-type') ?? '') };
+    const mimeType = format ? mimeTypes[format] : (response.headers.get('content-type') ?? '');
+    yield { type: 'done', data, mimeType };
   }
 
   /** Deletes the saved images that no unsent message shows any more; the server has the rest. */

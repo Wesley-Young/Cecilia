@@ -34,6 +34,6 @@ export function mediaRoutes(store: ChatStore, voice: VoiceService) {
     /** Only addresses `imageUrl` gives or a market face has: the server's, and the images this account holds. */
     download: publicProcedure
       .input(z.object({ src: z.string().regex(/^(https:|data:image\/)/) }))
-      .query(({ input }) => store.downloadImage(input.src)),
+      .subscription(({ input, signal }) => store.downloadImage(input.src, signal)),
   };
 }
