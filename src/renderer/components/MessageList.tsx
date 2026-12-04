@@ -16,6 +16,8 @@ import { core, errorMessage } from '@/lib/rpc';
 
 /** A time separator appears when this much passes between two messages. */
 const separatorGap = 5 * 60;
+/** Own messages in friend chats or as an ordinary group member can only be recalled within this window. */
+const recallWindow = 2 * 60;
 /** Load older messages when the top is this close. */
 const loadThreshold = 400;
 /** Counts as "at the bottom", where new messages keep the view pinned to the end. */
@@ -26,10 +28,23 @@ const jumpLimit = 50;
 const highlightDuration = 1500;
 /** How long a new message takes to rise into place, in ms; the length of `animate-message-enter`. */
 const enterDuration = 180;
+/** Largest delay accepted by `setTimeout` before 32-bit signed overflow. */
+const maxTimeout = 2_147_483_647;
 
 /** Only a message the server has and that still says something can be replied to. */
 const canReply = (message: ChatMessage) =>
   message.seq !== null && message.status === 'sent' && recallNotice(message) === undefined;
+
+/** Earliest time a currently recallable outgoing message leaves the recall window, in ms. */
+function earliestRecallExpiry(messages: ChatMessage[], now: number): number | undefined {
+  let earliest: number | undefined;
+  for (const message of messages) {
+    if (!message.outgoing || !canReply(message)) continue;
+    const expiresAt = (message.time + recallWindow) * 1000;
+    if (expiresAt > now && (earliest === undefined || expiresAt < earliest)) earliest = expiresAt;
+  }
+  return earliest;
+}
 
 const roleRank = { member: 0, admin: 1, owner: 2 } satisfies Record<MemberRole, number>;
 
@@ -100,10 +115,13 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend }: Props
     [membersByUin],
   );
   const resolveSenderName = peer.scene === 'group' ? resolveMemberName : undefined;
+  const [, setRecallTick] = useState(0);
+  const now = Date.now();
   const selfRole = selfUin === undefined ? undefined : membersByUin.get(selfUin)?.role;
+  const unlimitedRecall = peer.scene === 'group' && (selfRole === 'owner' || selfRole === 'admin');
   const canRecall = (message: ChatMessage) => {
     if (!canReply(message)) return false;
-    if (message.outgoing) return true;
+    if (message.outgoing) return unlimitedRecall || now < (message.time + recallWindow) * 1000;
     if (peer.scene !== 'group' || selfRole === undefined) return false;
     const senderRole = membersByUin.get(message.sender.uin)?.role;
     return senderRole !== undefined && roleRank[selfRole] > roleRank[senderRole];
@@ -136,6 +154,21 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend }: Props
     () => (history.data?.pages ?? []).toReversed().flatMap((page) => page.messages),
     [history.data],
   );
+  const nextRecallExpiry = unlimitedRecall ? undefined : earliestRecallExpiry(messages, now);
+  useEffect(() => {
+    if (nextRecallExpiry === undefined) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      const remaining = nextRecallExpiry - Date.now();
+      if (remaining <= 0) {
+        setRecallTick((tick) => tick + 1);
+        return;
+      }
+      timer = setTimeout(schedule, Math.min(remaining, maxTimeout));
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [nextRecallExpiry]);
   const rows = useMemo(() => toRows(messages), [messages]);
   const pictures = useMemo(
     () =>

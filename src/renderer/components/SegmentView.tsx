@@ -182,7 +182,7 @@ function Picture(props: {
         <span
           {...imageAttrs}
           onContextMenu={onRecall ? openMenu : undefined}
-          className={`${box} flex items-center justify-center ${menuAt ? 'ring-2 ring-focus' : ''}`}
+          className={`${box} flex items-center justify-center ${onRecall && menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
           <ImageOff className="size-5 opacity-60" aria-label="图片加载失败" />
@@ -213,7 +213,7 @@ function Picture(props: {
         <span
           {...imageAttrs}
           onContextMenu={showPlusOne || onRecall ? openMenu : undefined}
-          className={`${box} ${menuAt ? 'ring-2 ring-focus' : ''}`}
+          className={`${box} ${(showPlusOne || onRecall) && menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
           {image}

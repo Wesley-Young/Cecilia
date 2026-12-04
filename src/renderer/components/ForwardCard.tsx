@@ -65,7 +65,7 @@ export function ForwardCard({
       <span className="block truncate px-3.5 py-2 text-muted text-xs">{footer}</span>
     </>
   );
-  const ring = menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
+  const ring = onRecall && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `block w-64 max-w-full overflow-hidden bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
   const card = !openForward ? (
     <div onContextMenu={onContextMenu} className={base}>
