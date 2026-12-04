@@ -1,6 +1,6 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, Undo2, Video } from 'lucide-react';
+import { Copy, ExternalLink, ImageOff, Link2, MessageCirclePlus, Undo2, Video } from 'lucide-react';
 import { type ClipboardEvent, Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { parseLightApp } from '#core/model/light-app.ts';
@@ -122,15 +122,17 @@ function Picture(props: {
   alt: string;
   className: string;
   onOpen?: () => void;
+  onPlusOne?: () => void;
   onRecall?: () => void;
 }) {
-  const { fileId, src, subType, width, height, alt, className, onOpen, onRecall } = props;
+  const { fileId, src, subType, width, height, alt, className, onOpen, onPlusOne, onRecall } = props;
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
   const failed = props.failed || (src !== undefined && src === broken);
   const ready = src !== undefined && src === loaded && !failed;
+  const showPlusOne = Boolean(onPlusOne) && !failed;
   const box = `block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
   const style = { width, aspectRatio: `${width} / ${height}` };
   const imageAttrs = {
@@ -151,7 +153,7 @@ function Picture(props: {
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
-  const menu = (ready || onRecall) && (
+  const menu = (ready || showPlusOne || onRecall) && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
       <Dropdown.Menu
         aria-label="图片操作"
@@ -160,11 +162,13 @@ function Picture(props: {
         onAction={(key) => {
           setMenuAt(undefined);
           if (key === 'copy') copyPicture();
+          if (key === 'plus-one') onPlusOne?.();
           if (key === 'recall') onRecall?.();
         }}
       >
         {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
-        {ready && onRecall && <Separator />}
+        {showPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
+        {(ready || showPlusOne) && onRecall && <Separator />}
         {onRecall && (
           <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
         )}
@@ -208,7 +212,7 @@ function Picture(props: {
       <>
         <span
           {...imageAttrs}
-          onContextMenu={onRecall ? openMenu : undefined}
+          onContextMenu={showPlusOne || onRecall ? openMenu : undefined}
           className={`${box} ${menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
@@ -255,11 +259,13 @@ function ImageView({
   segment,
   className,
   onOpen,
+  onPlusOne,
   onRecall,
 }: {
   segment: Extract<Segment, { type: 'image' }>;
   className: string;
   onOpen?: () => void;
+  onPlusOne?: () => void;
   onRecall?: () => void;
 }) {
   const url = useQuery(core.media.imageUrl.queryOptions({ fileId: segment.fileId }, { staleTime: imageUrlLifetime }));
@@ -274,6 +280,7 @@ function ImageView({
       alt={segment.summary}
       className={className}
       onOpen={onOpen}
+      onPlusOne={onPlusOne}
       onRecall={onRecall}
     />
   );
@@ -284,18 +291,22 @@ export function PictureView({
   segment,
   id,
   className,
+  onPlusOne,
   onRecall,
 }: {
   segment: PictureSegment;
   /** Stable id in the surrounding gallery, so the viewer can step to adjacent pictures. */
   id?: string;
   className: string;
+  onPlusOne?: () => void;
   onRecall?: () => void;
 }) {
   const openViewer = useImageViewer();
   const onOpen = openViewer ? () => openViewer({ id: id ?? '', segment }) : undefined;
   if (segment.type === 'image') {
-    return <ImageView segment={segment} className={className} onOpen={onOpen} onRecall={onRecall} />;
+    return (
+      <ImageView segment={segment} className={className} onOpen={onOpen} onPlusOne={onPlusOne} onRecall={onRecall} />
+    );
   }
   return (
     <Picture
@@ -375,6 +386,7 @@ export function SegmentView({
   outgoing,
   faceSize = 'md',
   fileContext,
+  onPlusOne,
   onRecall,
 }: {
   segment: Segment;
@@ -384,6 +396,7 @@ export function SegmentView({
   outgoing?: boolean;
   faceSize?: InlineFaceSize;
   fileContext?: FileContext;
+  onPlusOne?: () => void;
   onRecall?: () => void;
 }) {
   switch (segment.type) {
@@ -405,6 +418,15 @@ export function SegmentView({
     case 'face':
       return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} size={faceSize} />;
     case 'image':
+      return (
+        <PictureView
+          segment={segment}
+          id={pictureId}
+          className="my-1 rounded-lg"
+          onPlusOne={onPlusOne}
+          onRecall={onRecall}
+        />
+      );
     case 'market-face':
       return <PictureView segment={segment} id={pictureId} className="my-1 rounded-lg" onRecall={onRecall} />;
     case 'record':
@@ -490,6 +512,7 @@ export function ContentBubble({
   fileContext,
   resolveSenderName,
   onJumpToReply,
+  onPlusOne,
   onRecall,
   className,
 }: {
@@ -501,6 +524,7 @@ export function ContentBubble({
   /** Resolves a quoted sender's current display name in group chats. */
   resolveSenderName?: (uin: number) => string | undefined;
   onJumpToReply?: () => void;
+  onPlusOne?: () => void;
   onRecall?: () => void;
   className: string;
 }) {
@@ -572,6 +596,7 @@ export function ContentBubble({
             outgoing={outgoing}
             faceSize={faceSize}
             fileContext={fileContext}
+            onPlusOne={onPlusOne}
             onRecall={onRecall}
           />
         ))}
@@ -591,6 +616,7 @@ export function ContentBubble({
               navigator.clipboard.writeText(linkHref).catch(() => toast.danger('复制失败'));
             }
             if (key === 'copy') copySelection(parts);
+            if (key === 'plus-one') onPlusOne?.();
             if (key === 'recall') onRecall?.();
           }}
         >
@@ -600,6 +626,7 @@ export function ContentBubble({
           {menu?.linkHref && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
           {menu?.linkHref && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+          {onPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
           {onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

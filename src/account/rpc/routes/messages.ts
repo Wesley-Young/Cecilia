@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { ChatStore } from '#core/chat-store/service.ts';
-import { imageFormats, maxImageSize, type OutgoingSegment } from '#core/model/segment.ts';
+import { imageFormats, maxImageSize, maxMessageTextLength, type OutgoingSegment } from '#core/model/segment.ts';
 import { peerInput, publicProcedure } from '../procedures.ts';
 
 /** What the composer sends, in order: text, and the mentions, faces, and images among it. */
@@ -25,7 +25,8 @@ const contentInput = z
   .refine((segments) => segments.some((segment) => segment.type !== 'text' || segment.text.trim()), '消息不能为空')
   .refine(
     (segments) =>
-      segments.reduce((length, segment) => length + (segment.type === 'text' ? segment.text.length : 0), 0) <= 5000,
+      segments.reduce((length, segment) => length + (segment.type === 'text' ? segment.text.length : 0), 0) <=
+      maxMessageTextLength,
     '消息太长了',
   );
 
@@ -62,5 +63,8 @@ export function messageRoutes(store: ChatStore) {
     recall: publicProcedure
       .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
       .mutation(({ input }) => store.recallMessage(input.peer, input.seq)),
+    repeat: publicProcedure
+      .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
+      .mutation(({ input }) => store.repeat(input.peer, input.messageId)),
   };
 }

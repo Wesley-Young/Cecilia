@@ -36,6 +36,8 @@ interface Props {
   onJumpToReply: (() => void) | undefined;
   /** Replies to this message; absent when it cannot be replied to. */
   onReply: (() => void) | undefined;
+  /** Sends the same message again in a group chat (+1); absent when not allowed. */
+  onPlusOne: (() => void) | undefined;
   /** Recalls this message; absent when the current user is not allowed to recall it. */
   onRecall: (() => void) | undefined;
 }
@@ -61,6 +63,7 @@ export default function MessageBubble(props: Props) {
     entering,
     onJumpToReply,
     onReply,
+    onPlusOne,
     onRecall,
   } = props;
   const enter = entering ? enterClass : '';
@@ -136,6 +139,7 @@ export default function MessageBubble(props: Props) {
               segment={picture}
               id={pictureItemId(message.id, 0)}
               className={`rounded-2xl ${sending}`}
+              onPlusOne={onPlusOne}
               onRecall={onRecall}
             />
           ) : superFace ? (
@@ -177,6 +181,7 @@ export default function MessageBubble(props: Props) {
               fileContext={fileContext}
               resolveSenderName={resolveSenderName}
               onJumpToReply={onJumpToReply}
+              onPlusOne={onPlusOne}
               onRecall={onRecall}
               className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
                 outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'

@@ -67,6 +67,38 @@ export function sniffImageFormat(data: Uint8Array): ImageFormat | undefined {
 /** The largest image that can be sent, in bytes. */
 export const maxImageSize = 30 * 1024 * 1024;
 
+/** Maximum combined text length allowed in one outgoing message. */
+export const maxMessageTextLength = 5000;
+
+/**
+ * Whether every segment in a message is one the composer can hold (text, mentions, normal faces, and images —
+ * excluding market faces, super faces, replies, and media/card segments) and carries non-empty sendable content.
+ */
+export function isRepeatableSegments(segments: readonly Segment[]): boolean {
+  if (segments.length === 0) return false;
+  let textLength = 0;
+  let hasContent = false;
+  for (const segment of segments) {
+    switch (segment.type) {
+      case 'text':
+        textLength += segment.text.length;
+        if (segment.text.trim()) hasContent = true;
+        break;
+      case 'mention':
+      case 'image':
+        hasContent = true;
+        break;
+      case 'face':
+        if (segment.isLarge) return false;
+        hasContent = true;
+        break;
+      default:
+        return false;
+    }
+  }
+  return hasContent && textLength <= maxMessageTextLength;
+}
+
 /** A segment the client can send. */
 export type OutgoingSegment =
   | { type: 'text'; text: string }

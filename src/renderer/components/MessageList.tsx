@@ -6,6 +6,7 @@ import { VList, type VListHandle } from 'virtua';
 import { type MemberRole, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
+import { isRepeatableSegments } from '#core/model/segment.ts';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import MessageBubble, { enterClass } from '@/components/MessageBubble';
@@ -74,16 +75,19 @@ interface Props {
   onReachEnd: () => void;
   /** Starts a reply to a message, on a double click on its row. */
   onReply: (message: ChatMessage) => void;
+  onSend?: () => void;
 }
 
-export default function MessageList({ peer, onReachEnd, onReply }: Props) {
+export default function MessageList({ peer, onReachEnd, onReply, onSend }: Props) {
   const login = useQuery(core.login.state.queryOptions());
   const members = useQuery({
     ...core.contacts.members.queryOptions({ group: peer.uin }),
     enabled: peer.scene === 'group',
   });
   const recall = useMutation(core.messages.recall.mutationOptions());
+  const repeat = useMutation(core.messages.repeat.mutationOptions());
   const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
+  const online = selfUin !== undefined;
   const membersByUin = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.uin, member] as const)),
     [members.data],
@@ -107,6 +111,21 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
   const recallMessage = (message: ChatMessage) => {
     if (message.seq === null) return;
     recall.mutate({ peer: message.peer, seq: message.seq }, { onError: (error) => toast.danger(errorMessage(error)) });
+  };
+  const canPlusOne = (message: ChatMessage) =>
+    online &&
+    peer.scene === 'group' &&
+    message.status === 'sent' &&
+    recallNotice(message) === undefined &&
+    isRepeatableSegments(message.segments);
+  const repeatMessage = (message: ChatMessage) => {
+    repeat.mutate(
+      { peer: message.peer, messageId: message.id },
+      {
+        onSuccess: () => onSend?.(),
+        onError: (error) => toast.danger(errorMessage(error)),
+      },
+    );
   };
   const history = useInfiniteQuery(
     core.messages.history.infiniteQueryOptions(historyInput(peer), {
@@ -260,6 +279,7 @@ export default function MessageList({ peer, onReachEnd, onReply }: Props) {
                       }
                     : undefined
                 }
+                onPlusOne={canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
                 onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
               />
             )

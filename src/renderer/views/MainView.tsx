@@ -169,7 +169,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
         {/* Clips the member column while it slides in and out. */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col">
-            <MessageList peer={peer} onReachEnd={onReachEnd} onReply={setReplyTo} />
+            <MessageList peer={peer} onReachEnd={onReachEnd} onReply={setReplyTo} onSend={() => onSendMessage(peer)} />
             <Composer
               ref={composer}
               peer={peer}

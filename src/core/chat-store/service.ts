@@ -14,6 +14,7 @@ import {
   type FileDownloadState,
   fileDownloadKey,
   type ImageFormat,
+  isRepeatableSegments,
   maxImageSize,
   type OutgoingSegment,
   type Segment,
@@ -392,6 +393,120 @@ export class ChatStore {
       this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
     );
     return message;
+  }
+
+  /** Repeats a sent group message whose segments can all be composed (text, mentions, normal faces, and images). */
+  async repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
+    if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息 +1');
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    const sourceRow = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .executeTakeFirst();
+    if (!sourceRow) throw new AppError('not_found', '消息不存在');
+    const source = toChatMessage(sourceRow);
+    if (source.status !== 'sent' || !isRepeatableSegments(source.segments)) {
+      throw new AppError('bad_request', '该消息不支持 +1');
+    }
+
+    const clientSeq = randomInt(1, 0x10000);
+    const random = randomInt(1, 2 ** 31 - 1);
+    const name = (await this.senderName(peer, self.uin)) || self.nickname;
+    const row = await this.db
+      .insertInto('cecilia_messages')
+      .values({
+        scene: peer.scene,
+        peer_uin: peer.uin,
+        seq: null,
+        time: Math.floor(Date.now() / 1000),
+        sender_uin: self.uin,
+        sender_name: name,
+        segments: JSON.stringify(source.segments),
+        status: 'sending',
+        outgoing: 1,
+        client_seq: clientSeq,
+        random,
+        recall_operator_uin: null,
+        recall_operator_name: null,
+        recall_by_self: null,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const message = toChatMessage(row);
+    this.ctx.emit('store/message', message);
+    this.deliver(message.id, peer, () => this.resolveRepeatSegments(source.segments), clientSeq, random).catch(
+      (error: unknown) => this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
+    );
+    return message;
+  }
+
+  private async resolveRepeatSegments(segments: readonly Segment[]): Promise<OutgoingSegment[]> {
+    const resolved: OutgoingSegment[] = [];
+    for (const segment of segments) {
+      switch (segment.type) {
+        case 'text':
+          if (segment.text) resolved.push({ type: 'text', text: segment.text });
+          break;
+        case 'mention':
+          resolved.push({
+            type: 'mention',
+            uin: segment.uin,
+            name: segment.name.replace(/^@/, '') || (segment.uin === null ? '全体成员' : String(segment.uin)),
+          });
+          break;
+        case 'face':
+          if (segment.isLarge) throw new AppError('bad_request', '该消息不支持 +1');
+          resolved.push({ type: 'face', faceId: segment.faceId, isLarge: false });
+          break;
+        case 'image':
+          resolved.push(await this.readImageForRepeat(segment));
+          break;
+        default:
+          throw new AppError('bad_request', '该消息不支持 +1');
+      }
+    }
+    return resolved;
+  }
+
+  private async readImageForRepeat(
+    segment: Extract<Segment, { type: 'image' }>,
+  ): Promise<Extract<OutgoingSegment, { type: 'image' }>> {
+    let data: Uint8Array | undefined;
+    let fallbackFormat: ImageFormat | undefined;
+    if (segment.fileId.startsWith(localImage)) {
+      const name = segment.fileId.slice(localImage.length);
+      const ext = extname(name).slice(1);
+      if (basename(name) !== name || !(ext in mimeTypes)) throw new AppError('bad_request', '无效的图片');
+      let buffer: Buffer;
+      try {
+        buffer = await readFile(join(this.mediaDir, name));
+      } catch {
+        throw new AppError('not_found', '图片已不存在');
+      }
+      if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
+      data = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+      fallbackFormat = ext as ImageFormat;
+    } else {
+      const src = await this.client.getImageUrl(segment.fileId);
+      for await (const event of this.downloadImage(src)) {
+        if (event.type === 'done') data = event.data;
+      }
+      if (!data) throw new AppError('bad_gateway', '图片下载失败');
+    }
+    const format = sniffImageFormat(data) ?? fallbackFormat;
+    if (!format) throw new AppError('bad_request', '不支持这种图片格式');
+    return {
+      type: 'image',
+      data,
+      format,
+      width: Math.max(1, Math.round(segment.width)),
+      height: Math.max(1, Math.round(segment.height)),
+      ...(segment.subType ? { subType: segment.subType } : {}),
+    };
   }
 
   /** Keeps an image being sent, so the message can show it before the server has it. */
@@ -798,10 +913,17 @@ export class ChatStore {
     };
   }
 
-  private async deliver(id: number, peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number) {
+  private async deliver(
+    id: number,
+    peer: Peer,
+    segments: OutgoingSegment[] | (() => Promise<OutgoingSegment[]>),
+    clientSeq: number,
+    random: number,
+  ) {
     let outcome: Updateable<MessageTable>;
     try {
-      const result = await this.client.sendMessage(peer, segments, clientSeq, random);
+      const resolved = typeof segments === 'function' ? await segments() : segments;
+      const result = await this.client.sendMessage(peer, resolved, clientSeq, random);
       outcome = { seq: result.seq, time: result.time, status: 'sent' };
     } catch (error) {
       this.ctx.logger.warn(`Cannot send to ${peer.scene} ${peer.uin}`, error);
