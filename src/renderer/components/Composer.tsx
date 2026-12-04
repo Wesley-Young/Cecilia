@@ -32,11 +32,20 @@ import {
   PASTE_TAG,
 } from 'lexical';
 import { Reply, X } from 'lucide-react';
-import { type DragEvent, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from 'react';
+import {
+  type DragEvent,
+  type Ref,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import { type ImageFormat, type ImageSubType, imageFormats, maxImageSize } from '#core/model/segment.ts';
+import { type ImageFormat, type ImageSubType, imageFormats, maxImageSize, type Segment } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
@@ -101,18 +110,73 @@ async function toPastedImage(file: File, subType?: ImageSubType): Promise<Pasted
   return { file, url: URL.createObjectURL(file), format, width, height, ...(subType ? { subType } : {}) };
 }
 
-type Part =
+type LocalPart =
   | { type: 'text'; text: string }
   | { type: 'mention'; uin: number | null; name: string }
-  | { type: 'face'; faceId: number }
+  | { type: 'face'; faceId: number; summary: string }
   | { type: 'image'; image: PastedImage };
+
+/** One editable piece of a cached sent message that can be restored back into the composer. */
+export type ComposerDraftPart =
+  | LocalPart
+  | { type: 'remote-image'; fileId: string; summary: string; subType?: ImageSubType };
+
+/** Snapshot of a recently sent message kept in memory so it can be restored after recall. */
+export interface ComposerDraft {
+  parts: ComposerDraftPart[];
+  replyTo?: ChatMessage;
+}
+
+/** Converts repeatable message segments (such as a +1 message) into a restorable composer draft, or null if unsupported. */
+export function draftFromSegments(segments: readonly Segment[]): ComposerDraft | null {
+  const parts: ComposerDraftPart[] = [];
+  const pushText = (text: string) => {
+    if (!text) return;
+    const last = parts.at(-1);
+    if (last?.type === 'text') last.text += text;
+    else parts.push({ type: 'text', text });
+  };
+  for (const [index, segment] of segments.entries()) {
+    switch (segment.type) {
+      case 'text':
+        if (segments[index - 1]?.type === 'mention' && segment.text && !/^\s/.test(segment.text)) {
+          pushText(` ${segment.text}`);
+        } else {
+          pushText(segment.text);
+        }
+        break;
+      case 'mention':
+        parts.push({
+          type: 'mention',
+          uin: segment.uin,
+          name: segment.name.replace(/^@/, '') || (segment.uin === null ? '全体成员' : String(segment.uin)),
+        });
+        break;
+      case 'face':
+        if (segment.isLarge) return null;
+        parts.push({ type: 'face', faceId: segment.faceId, summary: segment.summary });
+        break;
+      case 'image':
+        parts.push({
+          type: 'remote-image',
+          fileId: segment.fileId,
+          summary: segment.summary || '[图片]',
+          ...(segment.subType ? { subType: segment.subType } : {}),
+        });
+        break;
+      default:
+        return null;
+    }
+  }
+  return parts.length > 0 ? { parts } : null;
+}
 
 /**
  * The editor's text, mentions, faces, and images in order, with the outer whitespace trimmed. The images are read
  * later: reading a file is asynchronous, and the editor is cleared as soon as the message is on its way.
  */
 function readContent(editor: LexicalEditor) {
-  const parts: Part[] = [];
+  const parts: LocalPart[] = [];
   const append = (text: string) => {
     const last = parts.at(-1);
     if (last?.type === 'text') last.text += text;
@@ -127,8 +191,9 @@ function readContent(editor: LexicalEditor) {
           const image = node.getImage();
           if (image) parts.push({ type: 'image', image });
         } else if ($isMentionNode(node)) parts.push({ type: 'mention', uin: node.getUin(), name: node.getName() });
-        else if ($isFaceNode(node)) parts.push({ type: 'face', faceId: node.getFaceId() });
-        else append(node.getTextContent());
+        else if ($isFaceNode(node)) {
+          parts.push({ type: 'face', faceId: node.getFaceId(), summary: node.getSummary() });
+        } else append(node.getTextContent());
       }
     }
   });
@@ -176,6 +241,8 @@ function $caretAtStart(): boolean {
 export interface ComposerHandle {
   /** Puts a mention at the caret and focuses the composer; `name` is without the '@'. */
   mention: (uin: number, name: string) => void;
+  /** Replaces the composer content with a cached sent draft and focuses it for editing. */
+  restore: (draft: ComposerDraft) => void;
 }
 
 interface Props {
@@ -184,11 +251,183 @@ interface Props {
   replyTo: ChatMessage | undefined;
   onCancelReply: () => void;
   onSend?: () => void;
+  /** Records a sent message (or null when non-editable, like a super face) into the conversation's recent-sent cache. */
+  onRecordSent?: (messageId: number, draft: ComposerDraft | null) => void;
   ref?: Ref<ComposerHandle>;
 }
 
-function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) {
+/** Downloads one image URL (blob, data, or remote) into a File, streaming byte progress and supporting abort. */
+function downloadImageFile(
+  src: string,
+  options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
+): Promise<File> {
+  const { signal, onProgress } = options;
+  if (src.startsWith('blob:')) {
+    return (async () => {
+      const response = await fetch(src, { signal });
+      if (!response.ok) throw new Error('图片已失效');
+      const blob = await response.blob();
+      return new File([blob], 'image', { type: blob.type });
+    })();
+  }
+  return new Promise<File>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    let settled = false;
+    let subscription: { unsubscribe: () => void } | undefined;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      subscription?.unsubscribe();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    subscription = coreClient.media.download.subscribe(
+      { src },
+      {
+        onData(event) {
+          if (settled) return;
+          if (event.type === 'progress') {
+            onProgress({ received: event.received, total: event.total });
+            return;
+          }
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          // tRPC types its output as JSON would come back, but the port uses structured clone, which keeps the bytes.
+          resolve(new File([event.data as unknown as Uint8Array<ArrayBuffer>], 'image', { type: event.mimeType }));
+        },
+        onError(error) {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+        onComplete() {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          reject(new Error('图片下载失败'));
+        },
+      },
+    );
+  });
+}
+
+/** Resolves a remote or cached image (by src and/or fileId) into a `PastedImage`, refreshing an expired URL once. */
+async function resolveRemoteImage(
+  source: { src?: string; fileId?: string; subType?: ImageSubType },
+  options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
+): Promise<PastedImage | string> {
+  const { signal, onProgress } = options;
+  const loadFromSrc = async (src: string) =>
+    toPastedImage(await downloadImageFile(src, { signal, onProgress }), source.subType);
+  if (source.src) {
+    try {
+      return await loadFromSrc(source.src);
+    } catch (error) {
+      if (signal.aborted) return '';
+      if (!source.fileId) return errorMessage(error);
+      if (error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST') return errorMessage(error);
+      // Temporary CDN URLs can expire; retry once with a fresh URL for the same fileId.
+      try {
+        onProgress({ received: 0, total: 0 });
+        const fresh = await queryClient.fetchQuery({
+          ...core.media.imageUrl.queryOptions({ fileId: source.fileId }),
+          staleTime: 0,
+        });
+        if (signal.aborted) return '';
+        return await loadFromSrc(fresh);
+      } catch (retryError) {
+        if (signal.aborted) return '';
+        return errorMessage(retryError);
+      }
+    }
+  }
+  if (!source.fileId) return '无法读取这张图片';
+  try {
+    const src = await queryClient.fetchQuery(
+      core.media.imageUrl.queryOptions({ fileId: source.fileId }, { staleTime: imageUrlLifetime }),
+    );
+    if (signal.aborted) return '';
+    return await loadFromSrc(src);
+  } catch (error) {
+    if (signal.aborted) return '';
+    return errorMessage(error);
+  }
+}
+
+function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, ref }: Props) {
   const [editor] = useLexicalComposerContext();
+  const send = useMutation(core.messages.send.mutationOptions());
+  const sendShortcut = useSendShortcut();
+  const slashFaceMenu = useSlashFaceMenuEnabled();
+  const [hasContent, setHasContent] = useState(false);
+  const [hasPendingImages, setHasPendingImages] = useState(false);
+  const [pasteError, setPasteError] = useState<string>();
+  const [dropping, setDropping] = useState(false);
+  const unmounted = useRef(false);
+  const urls = useRef(new Set<string>());
+  const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
+  const resolvedPending = useRef(new Map<string, PastedImage>());
+  const nextPendingId = useRef(0);
+  const mentioning = useRef(false);
+  const pickingFace = useRef(false);
+
+  /** Streams a pending placeholder node to completion, replacing it in place or cleaning it up on failure. */
+  const loadPendingImage = useCallback(
+    async (
+      id: string,
+      source: { src?: string; fileId?: string; subType?: ImageSubType },
+      options?: { fallbackText?: string },
+    ) => {
+      const entry = activeLoads.current.get(id);
+      if (!entry) return;
+      const { controller } = entry;
+      const result = await resolveRemoteImage(source, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (!controller.signal.aborted) setImageLoadProgress(id, progress);
+        },
+      });
+      const latest = activeLoads.current.get(id);
+      activeLoads.current.delete(id);
+      clearImageLoadProgress(id);
+
+      if (controller.signal.aborted || !latest?.nodeKey || !editor.getRootElement()?.isConnected) {
+        if (typeof result !== 'string') URL.revokeObjectURL(result.url);
+        return;
+      }
+
+      const { nodeKey } = latest;
+      if (typeof result === 'string') {
+        if (result) setPasteError(result);
+        editor.update(
+          () => {
+            const node = $getNodeByKey(nodeKey);
+            if (!$isImageNode(node)) return;
+            if (options?.fallbackText) node.replace($createTextNode(options.fallbackText));
+            else node.remove();
+          },
+          { tag: HISTORY_MERGE_TAG },
+        );
+        return;
+      }
+
+      urls.current.add(result.url);
+      resolvedPending.current.set(id, result);
+      editor.update(
+        () => {
+          const node = $getNodeByKey(nodeKey);
+          if ($isImageNode(node)) node.setReady(result);
+        },
+        { tag: HISTORY_MERGE_TAG },
+      );
+    },
+    [editor],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -201,22 +440,57 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
         });
         editor.focus();
       },
+      restore(draft) {
+        const pendingJobs: Array<{ id: string; part: Extract<ComposerDraftPart, { type: 'remote-image' }> }> = [];
+        setPasteError(undefined);
+        editor.update(() => {
+          const root = $getRoot();
+          root.clear();
+          const paragraph = $createParagraphNode();
+          const nodes: LexicalNode[] = [];
+          const appendText = (text: string) => {
+            const lines = text.split('\n');
+            for (const [index, line] of lines.entries()) {
+              if (index > 0) nodes.push($createLineBreakNode());
+              if (line) nodes.push($createTextNode(line));
+            }
+          };
+          for (const part of draft.parts) {
+            if (part.type === 'text') {
+              appendText(part.text);
+            } else if (part.type === 'mention') {
+              nodes.push($createMentionNode(part.uin, `@${part.name}`));
+            } else if (part.type === 'face') {
+              nodes.push($createFaceNode(part.faceId, part.summary));
+            } else if (part.type === 'image') {
+              nodes.push($createImageNode(part.image));
+            } else {
+              const id = `pending-${++nextPendingId.current}`;
+              const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
+              activeLoads.current.set(id, entry);
+              const node = $createPendingImageNode({
+                id,
+                fileId: part.fileId,
+                ...(part.subType ? { subType: part.subType } : {}),
+                summary: part.summary,
+              });
+              entry.nodeKey = node.getKey();
+              nodes.push(node);
+              pendingJobs.push({ id, part });
+            }
+          }
+          paragraph.append(...nodes);
+          root.append(paragraph);
+          paragraph.selectEnd();
+        });
+        for (const { id, part } of pendingJobs) {
+          void loadPendingImage(id, part, { fallbackText: part.summary });
+        }
+        if (editor.isEditable()) editor.focus();
+      },
     }),
-    [editor],
+    [editor, loadPendingImage],
   );
-  const send = useMutation(core.messages.send.mutationOptions());
-  const sendShortcut = useSendShortcut();
-  const slashFaceMenu = useSlashFaceMenuEnabled();
-  const [hasContent, setHasContent] = useState(false);
-  const [hasPendingImages, setHasPendingImages] = useState(false);
-  const [pasteError, setPasteError] = useState<string>();
-  const [dropping, setDropping] = useState(false);
-  const urls = useRef(new Set<string>());
-  const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
-  const resolvedPending = useRef(new Map<string, PastedImage>());
-  const nextPendingId = useRef(0);
-  const mentioning = useRef(false);
-  const pickingFace = useRef(false);
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
   // Images count as content: they read as their summary.
@@ -291,11 +565,13 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
       setPasteError((current) => (current === pendingSendMessage ? undefined : current));
     }
   }, [hasPendingImages]);
-  // Undo can bring a sent image back, so the files stay readable as long as the editor is here.
+  // Sent images stay readable for re-edit as long as this conversation stays open.
   useEffect(() => {
     const created = urls.current;
     const loads = activeLoads.current;
+    unmounted.current = false;
     return () => {
+      unmounted.current = true;
       for (const [id, load] of loads) {
         load.controller.abort();
         clearImageLoadProgress(id);
@@ -316,7 +592,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
       return;
     }
     const parts = readContent(editor);
-    const reply = replyTo?.seq;
+    const quoted = replyTo;
+    const reply = quoted?.seq;
     // Undo does not bring a sent message back.
     editor.update(() => $getRoot().clear().append($createParagraphNode()), {
       onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
@@ -325,6 +602,7 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     setPasteError(undefined);
     const content: Content = await Promise.all(
       parts.map(async (part) => {
+        if (part.type === 'face') return { type: 'face' as const, faceId: part.faceId };
         if (part.type !== 'image') return part;
         const { image } = part;
         const data = new Uint8Array(await image.file.arrayBuffer());
@@ -338,7 +616,13 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
         };
       }),
     );
-    send.mutate({ peer, content, reply });
+    const draft: ComposerDraft = quoted ? { parts, replyTo: quoted } : { parts };
+    send.mutate(
+      { peer, content, reply },
+      {
+        onSuccess: (message) => onRecordSent?.(message.id, draft),
+      },
+    );
     onSend?.();
   };
 
@@ -362,7 +646,13 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
     const reply = replyTo?.seq;
     onCancelReply();
     setPasteError(undefined);
-    send.mutate({ peer, content: [{ type: 'face', faceId, isLarge: true }], reply });
+    send.mutate(
+      { peer, content: [{ type: 'face', faceId, isLarge: true }], reply },
+      {
+        // Super faces cannot be edited in the composer, but still count toward the 10-message window.
+        onSuccess: (message) => onRecordSent?.(message.id, null),
+      },
+    );
     onSend?.();
     requestAnimationFrame(() => {
       if (editor.getRootElement()?.isConnected) editor.focus();
@@ -372,7 +662,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
   /** Sends a favorited custom face right away as a sticker image (`subType = 1`). */
   const sendCustomFace = async ({ url, asset: preloaded }: PickedCustomFace) => {
     if (disabled) return;
-    const reply = replyTo?.seq;
+    const quoted = replyTo;
+    const reply = quoted?.seq;
     setPasteError(undefined);
     requestAnimationFrame(() => {
       if (editor.getRootElement()?.isConnected) editor.focus();
@@ -390,12 +681,31 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
       const { width, height } = bitmap;
       bitmap.close();
       const data = new Uint8Array(await blob.arrayBuffer());
+      const image: PastedImage | undefined = unmounted.current
+        ? undefined
+        : {
+            file: blob,
+            url: URL.createObjectURL(blob),
+            format: asset.format,
+            width,
+            height,
+            subType: 'sticker',
+          };
+      if (image) urls.current.add(image.url);
+      const draft: ComposerDraft | null = image
+        ? { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) }
+        : null;
       onCancelReply();
-      send.mutate({
-        peer,
-        content: [{ type: 'image', data, format: asset.format, width, height, subType: 'sticker' }],
-        reply,
-      });
+      send.mutate(
+        {
+          peer,
+          content: [{ type: 'image', data, format: asset.format, width, height, subType: 'sticker' }],
+          reply,
+        },
+        {
+          onSuccess: (message) => onRecordSent?.(message.id, draft),
+        },
+      );
       onSend?.();
     } catch (error) {
       setPasteError(errorMessage(error));
@@ -414,158 +724,6 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, ref }: Props) 
       const selection = $getSelection() ?? $getRoot().selectEnd();
       selection.insertNodes(images.map($createImageNode));
     });
-  };
-
-  /** Downloads one image URL (blob, data, or remote) into a File, streaming byte progress and supporting abort. */
-  const downloadImageFile = (
-    src: string,
-    options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
-  ): Promise<File> => {
-    const { signal, onProgress } = options;
-    if (src.startsWith('blob:')) {
-      return (async () => {
-        const response = await fetch(src, { signal });
-        if (!response.ok) throw new Error('图片已失效');
-        const blob = await response.blob();
-        return new File([blob], 'image', { type: blob.type });
-      })();
-    }
-    return new Promise<File>((resolve, reject) => {
-      if (signal.aborted) {
-        reject(new DOMException('Aborted', 'AbortError'));
-        return;
-      }
-      let settled = false;
-      let subscription: { unsubscribe: () => void } | undefined;
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        subscription?.unsubscribe();
-        reject(new DOMException('Aborted', 'AbortError'));
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      subscription = coreClient.media.download.subscribe(
-        { src },
-        {
-          onData(event) {
-            if (settled) return;
-            if (event.type === 'progress') {
-              onProgress({ received: event.received, total: event.total });
-              return;
-            }
-            settled = true;
-            signal.removeEventListener('abort', onAbort);
-            // tRPC types its output as JSON would come back, but the port uses structured clone, which keeps the bytes.
-            resolve(new File([event.data as unknown as Uint8Array<ArrayBuffer>], 'image', { type: event.mimeType }));
-          },
-          onError(error) {
-            if (settled) return;
-            settled = true;
-            signal.removeEventListener('abort', onAbort);
-            reject(error);
-          },
-          onComplete() {
-            if (settled) return;
-            settled = true;
-            signal.removeEventListener('abort', onAbort);
-            reject(new Error('图片下载失败'));
-          },
-        },
-      );
-    });
-  };
-
-  /** Resolves a remote or cached image (by src and/or fileId) into a `PastedImage`, refreshing an expired URL once. */
-  const resolveRemoteImage = async (
-    source: { src?: string; fileId?: string; subType?: ImageSubType },
-    options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
-  ): Promise<PastedImage | string> => {
-    const { signal, onProgress } = options;
-    const loadFromSrc = async (src: string) =>
-      toPastedImage(await downloadImageFile(src, { signal, onProgress }), source.subType);
-    if (source.src) {
-      try {
-        return await loadFromSrc(source.src);
-      } catch (error) {
-        if (signal.aborted) return '';
-        if (!source.fileId) return errorMessage(error);
-        if (error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST') return errorMessage(error);
-        // Temporary CDN URLs can expire; retry once with a fresh URL for the same fileId.
-        try {
-          onProgress({ received: 0, total: 0 });
-          const fresh = await queryClient.fetchQuery({
-            ...core.media.imageUrl.queryOptions({ fileId: source.fileId }),
-            staleTime: 0,
-          });
-          if (signal.aborted) return '';
-          return await loadFromSrc(fresh);
-        } catch (retryError) {
-          if (signal.aborted) return '';
-          return errorMessage(retryError);
-        }
-      }
-    }
-    if (!source.fileId) return '无法读取这张图片';
-    try {
-      const src = await queryClient.fetchQuery(
-        core.media.imageUrl.queryOptions({ fileId: source.fileId }, { staleTime: imageUrlLifetime }),
-      );
-      if (signal.aborted) return '';
-      return await loadFromSrc(src);
-    } catch (error) {
-      if (signal.aborted) return '';
-      return errorMessage(error);
-    }
-  };
-
-  /** Streams a pending placeholder node to completion, replacing it in place or cleaning it up on failure. */
-  const loadPendingImage = async (
-    id: string,
-    source: { src?: string; fileId?: string; subType?: ImageSubType },
-    options?: { fallbackText?: string },
-  ) => {
-    const entry = activeLoads.current.get(id);
-    if (!entry) return;
-    const { controller } = entry;
-    const result = await resolveRemoteImage(source, {
-      signal: controller.signal,
-      onProgress: (progress) => {
-        if (!controller.signal.aborted) setImageLoadProgress(id, progress);
-      },
-    });
-    const latest = activeLoads.current.get(id);
-    activeLoads.current.delete(id);
-    clearImageLoadProgress(id);
-
-    if (controller.signal.aborted || !latest?.nodeKey || !editor.getRootElement()?.isConnected) {
-      if (typeof result !== 'string') URL.revokeObjectURL(result.url);
-      return;
-    }
-
-    const { nodeKey } = latest;
-    if (typeof result === 'string') {
-      if (result) setPasteError(result);
-      editor.update(
-        () => {
-          const node = $getNodeByKey(nodeKey);
-          if (!$isImageNode(node)) return;
-          if (options?.fallbackText) node.replace($createTextNode(options.fallbackText));
-          else node.remove();
-        },
-        { tag: HISTORY_MERGE_TAG },
-      );
-      return;
-    }
-
-    urls.current.add(result.url);
-    resolvedPending.current.set(id, result);
-    editor.update(
-      () => {
-        const node = $getNodeByKey(nodeKey);
-        if ($isImageNode(node)) node.setReady(result);
-      },
-      { tag: HISTORY_MERGE_TAG },
-    );
   };
 
   /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */

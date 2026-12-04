@@ -40,6 +40,8 @@ interface Props {
   onPlusOne: (() => void) | undefined;
   /** Recalls this message; absent when the current user is not allowed to recall it. */
   onRecall: (() => void) | undefined;
+  /** Restores this recalled outgoing message into the composer; absent when not cached or not self-recalled. */
+  onReedit: (() => void) | undefined;
 }
 
 // A run from one sender reads as one column: the corner toward the avatar is the tail, and the corners between
@@ -65,6 +67,7 @@ export default function MessageBubble(props: Props) {
     onReply,
     onPlusOne,
     onRecall,
+    onReedit,
   } = props;
   const enter = entering ? enterClass : '';
   const notice = recallNotice(message, resolveSenderName);
@@ -72,6 +75,15 @@ export default function MessageBubble(props: Props) {
     return (
       <GreyTip highlighted={highlighted} className={enter}>
         {notice}
+        {onReedit && (
+          <button
+            type="button"
+            onClick={onReedit}
+            className="ml-1.5 cursor-pointer rounded-sm text-accent underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            重新编辑
+          </button>
+        )}
       </GreyTip>
     );
   }

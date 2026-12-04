@@ -10,7 +10,7 @@ import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
-import Composer, { type ComposerHandle } from '@/components/Composer';
+import Composer, { type ComposerDraft, type ComposerHandle } from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
 import ContactList from '@/components/ContactList';
 import ConversationList, { type PromotedPeer } from '@/components/ConversationList';
@@ -83,6 +83,8 @@ function SidebarHeader({ state }: { state: LoginState }) {
 
 /** The member column stays beside the messages from this window width: the sidebar's 288px and 720px for the chat. */
 const dockedQuery = '(min-width: 1008px)';
+/** Maximum number of recently sent outgoing messages kept in memory for re-editing in one conversation. */
+const recentSentLimit = 10;
 
 /**
  * Toggle for the floating member column on narrow windows, showing the group's size once the group list has loaded.
@@ -132,6 +134,20 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
   const closeFiles = useCallback(() => setFilesOpen(false), []);
   const [replyTo, setReplyTo] = useState<ChatMessage>();
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
+  const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
+  const recordSent = useCallback((messageId: number, draft: ComposerDraft | null) => {
+    setRecentSent((prev) => {
+      const next = new Map(prev);
+      next.delete(messageId);
+      next.set(messageId, draft);
+      while (next.size > recentSentLimit) {
+        const oldest = next.keys().next().value;
+        if (oldest === undefined) break;
+        next.delete(oldest);
+      }
+      return next;
+    });
+  }, []);
   const { peer, unread } = conversation;
   const group = peer.scene === 'group';
   const { mutate } = markRead;
@@ -139,6 +155,10 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
     if (unread > 0) mutate({ peer });
   }, [mutate, peer, unread]);
   const composer = useRef<ComposerHandle>(null);
+  const reedit = useCallback((draft: ComposerDraft) => {
+    setReplyTo(draft.replyTo);
+    composer.current?.restore(draft);
+  }, []);
   const actions = useMemo<ChatActions>(
     () => ({
       mention: (uin, name) => composer.current?.mention(uin, name),
@@ -169,7 +189,15 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
         {/* Clips the member column while it slides in and out. */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col">
-            <MessageList peer={peer} onReachEnd={onReachEnd} onReply={setReplyTo} onSend={() => onSendMessage(peer)} />
+            <MessageList
+              peer={peer}
+              onReachEnd={onReachEnd}
+              onReply={setReplyTo}
+              onSend={() => onSendMessage(peer)}
+              recentSent={recentSent}
+              onRecordSent={recordSent}
+              onReedit={reedit}
+            />
             <Composer
               ref={composer}
               peer={peer}
@@ -177,6 +205,7 @@ function ChatPane({ conversation, online, onOpenChat, onSendMessage }: ChatPaneP
               replyTo={replyTo}
               onCancelReply={cancelReply}
               onSend={() => onSendMessage(peer)}
+              onRecordSent={recordSent}
             />
           </div>
           {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}

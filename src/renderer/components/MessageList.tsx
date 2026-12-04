@@ -7,6 +7,7 @@ import { type MemberRole, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { isRepeatableSegments } from '#core/model/segment.ts';
+import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import MessageBubble, { enterClass } from '@/components/MessageBubble';
@@ -34,6 +35,12 @@ const maxTimeout = 2_147_483_647;
 /** Only a message the server has and that still says something can be replied to. */
 const canReply = (message: ChatMessage) =>
   message.seq !== null && message.status === 'sent' && recallNotice(message) === undefined;
+
+/** Whether the message was sent and recalled by this account (not recalled by another group admin). */
+const isSelfRecall = (message: ChatMessage) =>
+  message.status === 'recalled' &&
+  message.outgoing &&
+  (!message.recalledBy || message.recalledBy.self || message.recalledBy.uin === message.sender.uin);
 
 /** Earliest time a currently recallable outgoing message leaves the recall window, in ms. */
 function earliestRecallExpiry(messages: ChatMessage[], now: number): number | undefined {
@@ -91,9 +98,15 @@ interface Props {
   /** Starts a reply to a message, on a double click on its row. */
   onReply: (message: ChatMessage) => void;
   onSend?: () => void;
+  /** Recently sent outgoing drafts cached in memory for this conversation, keyed by local message id. */
+  recentSent?: ReadonlyMap<number, ComposerDraft | null>;
+  /** Records a message sent from this list (such as +1) into the conversation's recent-sent cache. */
+  onRecordSent?: (messageId: number, draft: ComposerDraft | null) => void;
+  /** Restores a cached recalled message into the composer for re-editing. */
+  onReedit?: (draft: ComposerDraft) => void;
 }
 
-export default function MessageList({ peer, onReachEnd, onReply, onSend }: Props) {
+export default function MessageList({ peer, onReachEnd, onReply, onSend, recentSent, onRecordSent, onReedit }: Props) {
   const login = useQuery(core.login.state.queryOptions());
   const members = useQuery({
     ...core.contacts.members.queryOptions({ group: peer.uin }),
@@ -140,7 +153,10 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend }: Props
     repeat.mutate(
       { peer: message.peer, messageId: message.id },
       {
-        onSuccess: () => onSend?.(),
+        onSuccess: (sent) => {
+          onRecordSent?.(sent.id, draftFromSegments(sent.segments));
+          onSend?.();
+        },
         onError: (error) => toast.danger(errorMessage(error)),
       },
     );
@@ -290,31 +306,54 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend }: Props
                 {messageTime(row.time)}
               </p>
             ) : (
-              <MessageBubble
-                key={row.key}
-                message={row.message}
-                senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
-                resolveSenderName={resolveSenderName}
-                continued={row.continued}
-                followed={row.followed}
-                highlighted={row.message.id === highlighted}
-                entering={entering.has(row.key)}
-                onJumpToReply={row.replyTarget === undefined ? undefined : () => jumpToReply(row)}
-                onReply={
-                  canReply(row.message)
-                    ? () => {
-                        const liveName = resolveSenderName?.(row.message.sender.uin);
-                        onReply(
-                          liveName && liveName !== row.message.sender.name
-                            ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
-                            : row.message,
-                        );
-                      }
-                    : undefined
-                }
-                onPlusOne={canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
-                onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
-              />
+              (() => {
+                const reeditDraft = isSelfRecall(row.message)
+                  ? (recentSent?.get(row.message.id) ?? undefined)
+                  : undefined;
+                return (
+                  <MessageBubble
+                    key={row.key}
+                    message={row.message}
+                    senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
+                    resolveSenderName={resolveSenderName}
+                    continued={row.continued}
+                    followed={row.followed}
+                    highlighted={row.message.id === highlighted}
+                    entering={entering.has(row.key)}
+                    onJumpToReply={row.replyTarget === undefined ? undefined : () => jumpToReply(row)}
+                    onReply={
+                      canReply(row.message)
+                        ? () => {
+                            const liveName = resolveSenderName?.(row.message.sender.uin);
+                            onReply(
+                              liveName && liveName !== row.message.sender.name
+                                ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
+                                : row.message,
+                            );
+                          }
+                        : undefined
+                    }
+                    onPlusOne={canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
+                    onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
+                    onReedit={
+                      reeditDraft && onReedit
+                        ? () => {
+                            const quoted = reeditDraft.replyTo;
+                            const liveQuoted =
+                              quoted &&
+                              messages.find(
+                                (candidate) =>
+                                  candidate.id === quoted.id || (quoted.seq !== null && candidate.seq === quoted.seq),
+                              );
+                            const replyTo =
+                              quoted && !(liveQuoted && recallNotice(liveQuoted) !== undefined) ? quoted : undefined;
+                            onReedit(replyTo ? { ...reeditDraft, replyTo } : { parts: reeditDraft.parts });
+                          }
+                        : undefined
+                    }
+                  />
+                );
+              })()
             )
           }
         </VList>
