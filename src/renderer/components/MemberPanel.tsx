@@ -4,8 +4,8 @@ import { X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { VList } from 'virtua';
 
-import { type GroupMember, memberName } from '#core/model/contact.ts';
-import MemberBadge from '@/components/MemberBadge';
+import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
+import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { roleLabels } from '@/lib/format';
@@ -47,7 +47,10 @@ function MemberRow({ group, member, showRole }: { group: number; member: GroupMe
       className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-default"
     >
       <PeerAvatar peer={{ scene: 'friend', uin: member.uin }} name={name} size="xs" />
-      <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-1">
+        {isRobotUin(member.uin) && <RobotIcon />}
+        <span className="min-w-0 truncate text-[13px]">{name}</span>
+      </span>
       <MemberBadge member={member} showLevel={false} fallbackRole={showRole} className="max-w-24" />
     </PersonButton>
   );

@@ -75,7 +75,7 @@ const member = (uin: number, nickname: string, extra: Partial<GroupMember> = {})
 });
 
 /** The first few speak in the mock's groups; the rest fill the member list. */
-const speakers = 4;
+const speakers = 5;
 
 const names = [
   '阿木',
@@ -97,6 +97,7 @@ const members: GroupMember[] = [
   member(10002, 'kobayashi'),
   member(10003, 'Aria', { title: '摸鱼' }),
   member(10004, 'Momo', { card: '桃桃', role: 'admin' }),
+  member(3_889_000_001, '构建助手', { level: 0 }),
   member(self.uin, self.nickname, { role: 'admin' }),
   member(10005, '一个名字特别特别特别长的群成员，长到要截断'),
   ...Array.from({ length: 60 }, (_, index) =>

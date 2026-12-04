@@ -2,7 +2,7 @@ import { Spinner } from '@heroui/react';
 import { CircleAlert } from 'lucide-react';
 import type { MouseEvent } from 'react';
 
-import { type GroupMember, memberName } from '#core/model/contact.ts';
+import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
@@ -10,7 +10,7 @@ import Flash from '@/components/Flash';
 import { ForwardCard } from '@/components/ForwardCard';
 import GreyTip from '@/components/GreyTip';
 import { pictureItemId } from '@/components/ImageViewer';
-import MemberBadge from '@/components/MemberBadge';
+import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
@@ -115,6 +115,7 @@ export default function MessageBubble(props: Props) {
         {showName && (
           <div className="mb-1 flex max-w-full items-center gap-1">
             {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
+            {isRobotUin(message.sender.uin) && <RobotIcon />}
             <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
           </div>
         )}

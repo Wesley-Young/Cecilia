@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { BellRing, Cake, Check, Copy, Mars, MessageCircle, Venus } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
-import { friendName, type Gender, memberName, type UserProfile } from '#core/model/contact.ts';
+import { friendName, type Gender, isRobotUin, memberName, type UserProfile } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
-import { memberBadgeTone, memberToneClasses } from '@/components/MemberBadge';
+import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fullDate, messageTime, roleLabels } from '@/lib/format';
 import { core } from '@/lib/rpc';
@@ -50,13 +50,22 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export function CardHeader(props: { peer: Peer; name: string; subtitle: string | undefined; copyLabel: string }) {
-  const { peer, name, subtitle, copyLabel } = props;
+export function CardHeader(props: {
+  peer: Peer;
+  name: string;
+  subtitle: string | undefined;
+  copyLabel: string;
+  leading?: ReactNode;
+}) {
+  const { peer, name, subtitle, copyLabel, leading } = props;
   return (
     <div className="flex items-center gap-3 px-4 pt-4 pb-3">
       <PeerAvatar peer={peer} name={name} size="lg" />
       <div className="flex min-w-0 flex-col">
-        <span className="selectable truncate font-semibold text-base">{name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          {leading}
+          <span className="selectable truncate font-semibold text-base">{name}</span>
+        </span>
         {subtitle && <span className="selectable truncate text-muted text-xs">{subtitle}</span>}
         <span className="flex items-center gap-0.5 text-muted text-xs">
           <span className="selectable font-mono">{peer.uin}</span>
@@ -208,6 +217,7 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
         name={display}
         subtitle={member?.card && member.nickname !== member.card ? `昵称：${member.nickname}` : undefined}
         copyLabel="复制 QQ 号"
+        leading={isRobotUin(uin) ? <RobotIcon className="size-4" /> : undefined}
       />
       <Badges>
         {member && member.role !== 'member' && (

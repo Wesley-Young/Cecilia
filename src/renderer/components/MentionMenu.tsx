@@ -5,7 +5,8 @@ import { $createTextNode, $insertNodes, type TextNode } from 'lexical';
 import { Users } from 'lucide-react';
 import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react';
 
-import { type GroupMember, memberName } from '#core/model/contact.ts';
+import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
+import { RobotIcon } from '@/components/MemberBadge';
 import { $createMentionNode } from '@/components/MentionNode';
 import PeerAvatar from '@/components/PeerAvatar';
 import { sortMembers } from '@/lib/members';
@@ -48,7 +49,10 @@ function OptionContent({ target }: { target: Target }) {
   return (
     <>
       <PeerAvatar peer={{ scene: 'friend', uin: member.uin }} name={name} size="xs" />
-      <span className="min-w-0 flex-1 truncate">{name}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-1">
+        {isRobotUin(member.uin) && <RobotIcon />}
+        <span className="min-w-0 truncate">{name}</span>
+      </span>
       <span className="shrink-0 font-mono text-[11px] text-muted">{member.uin}</span>
     </>
   );

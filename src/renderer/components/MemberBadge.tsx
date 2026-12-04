@@ -1,4 +1,5 @@
 import { Chip } from '@heroui/react';
+import { Bot } from 'lucide-react';
 
 import type { GroupMember } from '#core/model/contact.ts';
 import { roleLabels } from '@/lib/format';
@@ -44,4 +45,9 @@ export default function MemberBadge({ member, showLevel = true, fallbackRole = t
       {label && <span className="min-w-0 truncate">{label}</span>}
     </Chip>
   );
+}
+
+/** Small robot icon shown to the left of a QQ bot's group card. */
+export function RobotIcon({ className = 'size-3.5' }: { className?: string }) {
+  return <Bot className={`shrink-0 text-muted ${className}`} aria-label="机器人" />;
 }

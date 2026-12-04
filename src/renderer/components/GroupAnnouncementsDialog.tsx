@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { ImageOff, Megaphone, Pin, RefreshCw, X } from 'lucide-react';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { type GroupAnnouncement, memberName } from '#core/model/contact.ts';
+import { type GroupAnnouncement, isRobotUin, memberName } from '#core/model/contact.ts';
 import { type GalleryItem, ImageViewerProvider, useImageViewer } from '@/components/ImageViewer';
+import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
@@ -74,8 +75,11 @@ function AnnouncementCard({
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-center gap-1.5">
             {sender && (
-              <span className="truncate font-medium text-sm leading-5" title={sender}>
-                {sender}
+              <span className="flex min-w-0 items-center gap-1">
+                {isRobotUin(announcement.senderUin) && <RobotIcon />}
+                <span className="truncate font-medium text-sm leading-5" title={sender}>
+                  {sender}
+                </span>
               </span>
             )}
             {announcement.isPinned && (
