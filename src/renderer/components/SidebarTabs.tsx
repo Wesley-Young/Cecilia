@@ -17,10 +17,12 @@ interface Props {
   /** Total unread messages across non-muted conversations, shown on the chats tab icon. */
   unreadCount?: number;
   onChange: (tab: SidebarTab) => void;
+  /** Called when the already-active chats tab is clicked again, to locate unread conversations or return to the top. */
+  onChatsReclick?: () => void;
 }
 
 /** Telegram-style bottom tab bar at the foot of the sidebar to switch between main views. */
-export default function SidebarTabs({ active, unreadCount = 0, onChange }: Props) {
+export default function SidebarTabs({ active, unreadCount = 0, onChange, onChatsReclick }: Props) {
   const refs = useRef<Partial<Record<SidebarTab, HTMLButtonElement | null>>>({});
 
   const move = (next: SidebarTab) => {
@@ -56,6 +58,7 @@ export default function SidebarTabs({ active, unreadCount = 0, onChange }: Props
         const Icon = tabIcons[id];
         const badge = id === 'chats' ? unreadCount : 0;
         const badgeText = badge > 99 ? '99+' : String(badge);
+        const canReclick = id === 'chats' && selected && onChatsReclick !== undefined;
         return (
           <button
             key={id}
@@ -64,13 +67,20 @@ export default function SidebarTabs({ active, unreadCount = 0, onChange }: Props
             }}
             type="button"
             role="tab"
+            title={canReclick && badge > 0 ? '定位未读会话' : undefined}
             aria-label={badge > 0 ? `${tabLabels[id]}，${badge} 条未读` : tabLabels[id]}
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(id)}
+            onClick={() => {
+              if (canReclick) {
+                onChatsReclick();
+              } else {
+                onChange(id);
+              }
+            }}
             className={`flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
               selected
-                ? 'bg-accent-soft text-accent-soft-foreground'
+                ? `bg-accent-soft text-accent-soft-foreground ${canReclick ? 'hover:bg-accent-soft-hover' : ''}`
                 : 'text-muted hover:bg-default-hover hover:text-foreground'
             }`}
           >

@@ -22,6 +22,10 @@ import { core, errorMessage, queryClient } from '@/lib/rpc';
 const numericId = /^\d+$/;
 /** Brief delay before fetching uncached APNG assets on pointer sweep. */
 const hoverApngDelayMs = 80;
+/** Intentional dwell delay before opening the reactor list on hover. */
+const hoverUsersDelayMs = 700;
+/** Grace period when moving the pointer from a pill into its hover reactor list. */
+const hoverCloseDelayMs = 160;
 /** Keeps reaction user lists warm briefly while avoiding stale hits after push invalidation. */
 const reactionUsersStaleMs = 30_000;
 
@@ -105,11 +109,13 @@ function ReactionUsersContent({
   seq,
   reaction,
   resolveSenderName,
+  onPin,
 }: {
   peer: Peer;
   seq: number;
   reaction: MessageReaction;
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
+  onPin?: () => void;
 }) {
   const usersQuery = useQuery({
     ...core.messages.reactionUsers.queryOptions({
@@ -141,7 +147,7 @@ function ReactionUsersContent({
           {usersQuery.data.map((user) => {
             const name = resolveSenderName?.(user.uin) || user.nickname || String(user.uin);
             return (
-              <li key={user.uin}>
+              <li key={user.uin} onPointerDown={onPin}>
                 <PersonButton
                   chat={peer}
                   uin={user.uin}
@@ -180,10 +186,47 @@ function ReactionPill({
 }) {
   const pillRef = useRef<HTMLButtonElement>(null);
   const [hovered, setHovered] = useState(false);
-  const [usersOpen, setUsersOpen] = useState(false);
+  const [usersMode, setUsersMode] = useState<'hover' | 'pinned' | null>(null);
+  const openTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(
+    () => () => {
+      clearTimeout(openTimerRef.current);
+      clearTimeout(closeTimerRef.current);
+    },
+    [],
+  );
+
+  const cancelTimers = () => {
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+  };
+
+  const scheduleHoverOpen = () => {
+    if (!canReact || seq === null) return;
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+    if (usersMode !== null) return;
+    openTimerRef.current = setTimeout(() => {
+      setUsersMode((current) => current ?? 'hover');
+    }, hoverUsersDelayMs);
+  };
+
+  const scheduleHoverClose = () => {
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
+    closeTimerRef.current = setTimeout(() => {
+      setUsersMode((current) => (current === 'hover' ? null : current));
+    }, hoverCloseDelayMs);
+  };
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
     if (!canReact) return;
     onToggle(reaction.code, reaction.type, !reaction.isAdded);
   };
@@ -192,7 +235,8 @@ function ReactionPill({
     if (seq === null || !canReact) return;
     event.preventDefault();
     event.stopPropagation();
-    setUsersOpen(true);
+    cancelTimers();
+    setUsersMode('pinned');
   };
 
   return (
@@ -205,8 +249,14 @@ function ReactionPill({
         aria-label={`${label}，${reaction.count} 人回应`}
         onClick={handleClick}
         onContextMenu={handleContextMenu}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        onMouseEnter={() => {
+          setHovered(true);
+          scheduleHoverOpen();
+        }}
+        onMouseLeave={() => {
+          setHovered(false);
+          scheduleHoverClose();
+        }}
         className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
           canReact ? 'cursor-pointer' : 'cursor-default opacity-80'
         } ${
@@ -219,15 +269,48 @@ function ReactionPill({
         <span className="font-medium tabular-nums">{reaction.count}</span>
       </button>
 
-      {seq !== null && usersOpen && (
-        <Popover isOpen onOpenChange={setUsersOpen}>
+      {seq !== null && usersMode !== null && (
+        <Popover
+          isOpen
+          onOpenChange={(open) => {
+            if (!open) setUsersMode(null);
+          }}
+        >
           <Pressable>
             <span tabIndex={-1} aria-hidden="true" className="hidden" />
           </Pressable>
-          <Popover.Content triggerRef={pillRef} placement="top" offset={6} className="app-no-drag w-56 rounded-xl">
-            <Popover.Dialog aria-label={`${label} 回应成员`} className="p-0 text-sm">
-              <ReactionUsersContent peer={peer} seq={seq} reaction={reaction} resolveSenderName={resolveSenderName} />
-            </Popover.Dialog>
+          <Popover.Content
+            triggerRef={pillRef}
+            isNonModal={usersMode === 'hover'}
+            placement="top"
+            offset={6}
+            className="app-no-drag w-56 rounded-xl"
+          >
+            {usersMode === 'pinned' ? (
+              <Popover.Dialog aria-label={`${label} 回应成员`} className="p-0 text-sm">
+                <ReactionUsersContent peer={peer} seq={seq} reaction={reaction} resolveSenderName={resolveSenderName} />
+              </Popover.Dialog>
+            ) : (
+              <div
+                onMouseEnter={() => {
+                  clearTimeout(closeTimerRef.current);
+                  closeTimerRef.current = undefined;
+                }}
+                onMouseLeave={scheduleHoverClose}
+                className="text-sm"
+              >
+                <ReactionUsersContent
+                  peer={peer}
+                  seq={seq}
+                  reaction={reaction}
+                  resolveSenderName={resolveSenderName}
+                  onPin={() => {
+                    cancelTimers();
+                    setUsersMode('pinned');
+                  }}
+                />
+              </div>
+            )}
           </Popover.Content>
         </Popover>
       )}

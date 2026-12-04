@@ -13,7 +13,7 @@ import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerDraft, type ComposerHandle, draftSummary } from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
 import ContactList from '@/components/ContactList';
-import ConversationList, { type PromotedPeer } from '@/components/ConversationList';
+import ConversationList, { type ConversationListHandle, type PromotedPeer } from '@/components/ConversationList';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
@@ -236,6 +236,8 @@ export default function MainView({
   initialChat?: Peer;
 }) {
   const [tab, setTab] = useState<SidebarTab>('chats');
+  const conversationList = useRef<ConversationListHandle>(null);
+  const locateUnread = useCallback(() => conversationList.current?.locateUnread(), []);
   const [selectedChat, setSelectedChat] = useState<Peer | undefined>(initialChat);
   const [selectedContact, setSelectedContact] = useState<Peer>();
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
@@ -316,6 +318,7 @@ export default function MainView({
         <SidebarHeader state={state} />
         {tab === 'chats' ? (
           <ConversationList
+            ref={conversationList}
             conversations={conversations}
             selected={selectedChat}
             draftPreviews={draftPreviews}
@@ -327,7 +330,7 @@ export default function MainView({
         ) : (
           <SettingsNav active={settingsSection} onChange={setSettingsSection} />
         )}
-        <SidebarTabs active={tab} unreadCount={unreadCount} onChange={setTab} />
+        <SidebarTabs active={tab} unreadCount={unreadCount} onChange={setTab} onChatsReclick={locateUnread} />
       </aside>
       {tab === 'settings' ? (
         <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />

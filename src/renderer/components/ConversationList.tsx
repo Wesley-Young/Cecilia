@@ -1,12 +1,24 @@
 import { SearchField } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Pin } from 'lucide-react';
-import { type PointerEvent, type UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type PointerEvent,
+  type Ref,
+  type UIEvent,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type { Conversation } from '#core/model/contact.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
+import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { listTime } from '@/lib/format';
+import { useMediaQuery } from '@/lib/media';
 import { core } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -20,6 +32,8 @@ const leaveGrace = 150;
 const topThreshold = 4;
 /** How long a user-sent message waits for its conversation row to arrive before dropping priority. */
 const promoteTimeout = 3000;
+/** How long a located unread conversation flashes, in ms; the length of `animate-flash`. */
+const highlightDuration = 1500;
 
 function sameOrder(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((key, index) => key === b[index]);
@@ -30,7 +44,13 @@ export interface PromotedPeer {
   seq: number;
 }
 
+export interface ConversationListHandle {
+  /** Scrolls to and flashes the next unmuted unread conversation, or scrolls to the top when none are unread. */
+  locateUnread: () => void;
+}
+
 interface Props {
+  ref?: Ref<ConversationListHandle>;
   conversations: Conversation[];
   selected: Peer | undefined;
   /** Unsent draft previews keyed by `peerKey(peer)`. */
@@ -40,7 +60,7 @@ interface Props {
   onSelect: (peer: Peer) => void;
 }
 
-export default function ConversationList({ conversations, selected, draftPreviews, promoted, onSelect }: Props) {
+export default function ConversationList({ ref, conversations, selected, draftPreviews, promoted, onSelect }: Props) {
   const { byKey, latestKeys } = useMemo(() => {
     const map = new Map<string, Conversation>();
     const keys: string[] = [];
@@ -61,6 +81,11 @@ export default function ConversationList({ conversations, selected, draftPreview
   );
   const listRef = useRef<HTMLDivElement>(null);
   const pendingScroll = useRef<string | undefined>(selectedKey);
+  const pendingLocate = useRef<string>(undefined);
+  const lastLocated = useRef<string>(undefined);
+  const [highlight, setHighlight] = useState<{ key: string; seq: number }>();
+  const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
   const [order, setOrder] = useState<string[]>(() => latestKeys);
   const latestRef = useRef(latestKeys);
@@ -107,6 +132,7 @@ export default function ConversationList({ conversations, selected, draftPreview
       window.removeEventListener('blur', onBlur);
       cancelReorder();
       clearTimeout(leaveTimer.current);
+      clearTimeout(highlightTimer.current);
     };
   }, [cancelReorder, commitOrder]);
 
@@ -234,6 +260,18 @@ export default function ConversationList({ conversations, selected, draftPreview
   }, [searching, items, friendsByUin]);
   const visible = useMemo(() => (index ? index.search(query) : items), [index, query, items]);
 
+  const focusRow = useCallback(
+    (key: string) => {
+      const element = listRef.current?.querySelector(`[data-peer="${CSS.escape(key)}"]`);
+      if (!element) return;
+      element.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
+      setHighlight((prev) => ({ key, seq: (prev?.seq ?? 0) + 1 }));
+      clearTimeout(highlightTimer.current);
+      highlightTimer.current = setTimeout(() => setHighlight(undefined), highlightDuration);
+    },
+    [reducedMotion],
+  );
+
   useEffect(() => {
     if (searching || !pendingScroll.current) return;
     const target = pendingScroll.current;
@@ -241,7 +279,61 @@ export default function ConversationList({ conversations, selected, draftPreview
     listRef.current?.querySelector(`[data-peer="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [searching]);
 
+  useEffect(() => {
+    if (searching || !pendingLocate.current) return;
+    const target = pendingLocate.current;
+    if (!byKey.has(target)) {
+      pendingLocate.current = undefined;
+      return;
+    }
+    if (!visible.some((conversation) => peerKey(conversation.peer) === target)) return;
+    pendingLocate.current = undefined;
+    focusRow(target);
+  }, [searching, byKey, visible, focusRow]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      locateUnread: () => {
+        const displayedKeys = orderRef.current.length === 0 ? latestRef.current : orderRef.current;
+        const displayedSet = new Set(displayedKeys);
+        const hasMissingUnread = conversations.some(
+          (conversation) =>
+            !conversation.muted && conversation.unread > 0 && !displayedSet.has(peerKey(conversation.peer)),
+        );
+        if (hasMissingUnread) commitOrder();
+
+        const source = hasMissingUnread ? conversations : items;
+        const unreadKeys = source
+          .filter((conversation) => !conversation.muted && conversation.unread > 0)
+          .map((conversation) => peerKey(conversation.peer));
+
+        if (unreadKeys.length === 0) {
+          lastLocated.current = undefined;
+          if (query) setQuery('');
+          listRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+          return;
+        }
+
+        const lastIndex = lastLocated.current ? unreadKeys.indexOf(lastLocated.current) : -1;
+        const target = unreadKeys[(lastIndex + 1) % unreadKeys.length];
+        if (!target) return;
+        lastLocated.current = target;
+
+        if (searching || hasMissingUnread) {
+          pendingLocate.current = target;
+          if (query) setQuery('');
+        } else {
+          focusRow(target);
+        }
+      },
+    }),
+    [conversations, items, query, searching, reducedMotion, commitOrder, focusRow],
+  );
+
   const selectConversation = (peer: Peer) => {
+    clearTimeout(highlightTimer.current);
+    setHighlight(undefined);
     onSelect(peer);
     if (searching) pendingScroll.current = peerKey(peer);
     if (query) setQuery('');
@@ -281,16 +373,25 @@ export default function ConversationList({ conversations, selected, draftPreview
             {visible.map((conversation) => {
               const key = peerKey(conversation.peer);
               const active = selected !== undefined && samePeer(selected, conversation.peer);
+              const highlighted = highlight?.key === key;
               const draft = active ? undefined : draftPreviews?.get(key);
               return (
-                <li key={key} data-peer={key}>
+                <li key={key} data-peer={key} className="relative isolate">
+                  {highlighted && !active && <Flash key={highlight.seq} className="inset-y-0 rounded-xl" />}
                   <button
                     type="button"
                     onClick={() => selectConversation(conversation.peer)}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+                    className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
                       active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
                     }`}
                   >
+                    {highlighted && active && (
+                      <span
+                        key={highlight.seq}
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 animate-flash rounded-xl bg-accent-foreground/25"
+                      />
+                    )}
                     <PeerAvatar peer={conversation.peer} name={conversation.name} />
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <div className="flex items-center gap-2">
