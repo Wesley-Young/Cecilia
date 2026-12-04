@@ -1,11 +1,12 @@
 import { Spinner } from '@heroui/react';
-import { CircleAlert, SmilePlus } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { type MouseEvent, useMemo, useRef, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { parseLightApp } from '#core/model/light-app.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import { reactionKey } from '#core/model/reaction.ts';
+import type { MenuPosition } from '@/components/ContextMenu';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
 import Flash from '@/components/Flash';
@@ -17,7 +18,7 @@ import { LinkPreviewList } from '@/components/LinkPreviewList';
 import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
-import ReactionBar from '@/components/ReactionBar';
+import ReactionBar, { type MessageReactionMenu, MessageReactionMenuContext } from '@/components/ReactionBar';
 import ReactionPicker from '@/components/ReactionPicker';
 import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
 import { VoiceMessage } from '@/components/VoiceMessage';
@@ -81,7 +82,9 @@ export default function MessageBubble(props: Props) {
     onPreviewResize,
   } = props;
   const addButtonRef = useRef<HTMLButtonElement>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<{ kind: 'button' } | { kind: 'point'; at: MenuPosition } | null>(
+    null,
+  );
   const hasReactions = message.peer.scene === 'group' && message.reactions.length > 0;
   const addedReactionKeys = useMemo(
     () => new Set(message.reactions.filter((item) => item.isAdded).map((item) => reactionKey(item.code, item.type))),
@@ -126,18 +129,25 @@ export default function MessageBubble(props: Props) {
     if (event.target instanceof Element && event.target.closest('button, a, [role="button"], [role="slider"]')) return;
     onReply?.();
   };
-  const openPicker = onToggleReaction ? () => setPickerOpen(true) : undefined;
   const pickReaction = (code: string, type: number) => {
     if (!onToggleReaction) return;
     const isAdded = addedReactionKeys.has(reactionKey(code, type));
+    if (!isAdded) recordRecentReaction(code, type);
     onToggleReaction(code, type, !isAdded);
   };
+  const reactionMenu: MessageReactionMenu | undefined = onToggleReaction
+    ? {
+        addedKeys: addedReactionKeys,
+        onReact: pickReaction,
+        onOpenMore: (at) => setPickerTarget({ kind: 'point', at }),
+      }
+    : undefined;
   return (
     <div
       // The second press would select a word as well.
       onMouseDown={onReply && ((event) => event.detail > 1 && event.preventDefault())}
       onDoubleClick={onReply && onDoubleClick}
-      className={`group/msg relative isolate flex gap-2.5 px-5 ${continued ? 'pt-1' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
+      className={`relative isolate flex gap-2.5 px-5 ${continued ? 'pt-1' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
     >
       {/* 2px past the bubble on each side. */}
       {highlighted && <Flash className={`-bottom-0.5 ${continued ? 'top-0.5' : 'top-2.5'}`} />}
@@ -163,91 +173,71 @@ export default function MessageBubble(props: Props) {
             <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
           </div>
         )}
-        <div className="relative flex max-w-full">
-          {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends. */}
-          {outgoing && message.status === 'sending' && (
-            <Spinner size="sm" className="absolute right-full bottom-2 mr-1.5" />
-          )}
-          {outgoing && message.status === 'failed' && (
-            <CircleAlert className="absolute right-full bottom-2 mr-1.5 size-4 text-danger" aria-label="发送失败" />
-          )}
-          {/* Only shown beside bubbles without reactions; once reactions exist, the add button moves into ReactionBar. */}
-          {openPicker && !hasReactions && (
-            <button
-              ref={addButtonRef}
-              type="button"
-              aria-label="添加表情回应"
-              title="添加表情回应"
-              onClick={(event) => {
-                event.stopPropagation();
-                openPicker();
-              }}
-              className={`absolute bottom-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-surface/90 text-muted shadow-2xs ring-1 ring-inset ring-separator outline-none transition-opacity hover:bg-default hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-focus ${
-                outgoing ? 'right-full mr-1.5' : 'left-full ml-1.5'
-              } ${
-                pickerOpen
-                  ? 'opacity-100'
-                  : 'pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100'
-              }`}
-            >
-              <SmilePlus className="size-3.5" />
-            </button>
-          )}
-          {picture ? (
-            <PictureView
-              segment={picture}
-              id={pictureItemId(message.id, 0)}
-              className={`rounded-2xl ${sending}`}
-              onPlusOne={onPlusOne}
-              onRecall={onRecall}
-            />
-          ) : superFace ? (
-            <SuperFaceView segment={superFace} standalone className={sending} onRecall={onRecall} />
-          ) : forward ? (
-            <ForwardCard
-              segment={forward}
-              onRecall={onRecall}
-              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
-            />
-          ) : file ? (
-            <FileCard
-              segment={file}
-              context={fileContext}
-              onRecall={onRecall}
-              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
-            />
-          ) : lightApp ? (
-            <LightAppCard
-              card={lightApp}
-              onRecall={onRecall}
-              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
-            />
-          ) : record ? (
-            <VoiceMessage
-              segment={record}
-              playbackId={`voice:${message.id}:0`}
-              outgoing={outgoing}
-              onRecall={onRecall}
-              className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
-                outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-              } ${sending}`}
-            />
-          ) : (
-            <ContentBubble
-              segments={message.segments}
-              messageKey={message.id}
-              outgoing={outgoing}
-              fileContext={fileContext}
-              resolveSenderName={resolveSenderName}
-              onJumpToReply={onJumpToReply}
-              onPlusOne={onPlusOne}
-              onRecall={onRecall}
-              className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
-                outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-              } ${sending}`}
-            />
-          )}
-        </div>
+        <MessageReactionMenuContext.Provider value={reactionMenu}>
+          <div className="relative flex max-w-full">
+            {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends. */}
+            {outgoing && message.status === 'sending' && (
+              <Spinner size="sm" className="absolute right-full bottom-2 mr-1.5" />
+            )}
+            {outgoing && message.status === 'failed' && (
+              <CircleAlert className="absolute right-full bottom-2 mr-1.5 size-4 text-danger" aria-label="发送失败" />
+            )}
+            {picture ? (
+              <PictureView
+                segment={picture}
+                id={pictureItemId(message.id, 0)}
+                className={`rounded-2xl ${sending}`}
+                onPlusOne={onPlusOne}
+                onRecall={onRecall}
+              />
+            ) : superFace ? (
+              <SuperFaceView segment={superFace} standalone className={sending} onRecall={onRecall} />
+            ) : forward ? (
+              <ForwardCard
+                segment={forward}
+                onRecall={onRecall}
+                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+              />
+            ) : file ? (
+              <FileCard
+                segment={file}
+                context={fileContext}
+                onRecall={onRecall}
+                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+              />
+            ) : lightApp ? (
+              <LightAppCard
+                card={lightApp}
+                onRecall={onRecall}
+                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+              />
+            ) : record ? (
+              <VoiceMessage
+                segment={record}
+                playbackId={`voice:${message.id}:0`}
+                outgoing={outgoing}
+                onRecall={onRecall}
+                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                  outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
+                } ${sending}`}
+              />
+            ) : (
+              <ContentBubble
+                segments={message.segments}
+                messageKey={message.id}
+                outgoing={outgoing}
+                fileContext={fileContext}
+                resolveSenderName={resolveSenderName}
+                onJumpToReply={onJumpToReply}
+                onPlusOne={onPlusOne}
+                onRecall={onRecall}
+                className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                  outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
+                } ${sending}`}
+              />
+            )}
+          </div>
+        </MessageReactionMenuContext.Provider>
         {!standalone && (
           <LinkPreviewList
             segments={message.segments}
@@ -263,22 +253,24 @@ export default function MessageBubble(props: Props) {
             reactions={message.reactions}
             outgoing={outgoing}
             canReact={onToggleReaction !== undefined}
-            pickerOpen={pickerOpen}
             addButtonRef={addButtonRef}
             resolveSenderName={resolveSenderName}
             onToggle={(code, type, isAdd) => {
               if (isAdd) recordRecentReaction(code, type);
               onToggleReaction?.(code, type, isAdd);
             }}
-            onOpenPicker={() => setPickerOpen(true)}
+            onOpenPicker={() => setPickerTarget({ kind: 'button' })}
           />
         )}
-        {pickerOpen && onToggleReaction && (
+        {pickerTarget && onToggleReaction && (
           <ReactionPicker
-            open={pickerOpen}
-            onOpenChange={setPickerOpen}
-            triggerRef={addButtonRef}
-            placement={outgoing ? 'top end' : 'top start'}
+            open
+            onOpenChange={(open) => {
+              if (!open) setPickerTarget(null);
+            }}
+            {...(pickerTarget.kind === 'point'
+              ? { at: pickerTarget.at }
+              : { triggerRef: addButtonRef, placement: outgoing ? 'top end' : 'top start' })}
             addedKeys={addedReactionKeys}
             onSelect={pickReaction}
           />

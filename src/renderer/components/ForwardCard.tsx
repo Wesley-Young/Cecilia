@@ -4,6 +4,7 @@ import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useMessageReactionMenu } from '@/components/ReactionBar';
 
 export type ForwardSegment = Extract<Segment, { type: 'forward' }>;
 
@@ -34,11 +35,13 @@ export function ForwardCard({
   className?: string;
 }) {
   const openForward = useForwardViewer();
+  const reactionMenu = useMessageReactionMenu();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
   const footer = segment.summary || '查看转发消息';
-  const onContextMenu = onRecall
+  const hasMenu = Boolean(onRecall || reactionMenu);
+  const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();
         event.stopPropagation();
@@ -65,7 +68,7 @@ export function ForwardCard({
       <span className="block truncate px-3.5 py-2 text-muted text-xs">{footer}</span>
     </>
   );
-  const ring = onRecall && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
+  const ring = hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `block w-64 max-w-full overflow-hidden bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
   const card = !openForward ? (
     <div onContextMenu={onContextMenu} className={base}>
@@ -84,19 +87,21 @@ export function ForwardCard({
   return (
     <>
       {card}
-      {onRecall && (
+      {hasMenu && (
         <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-          <Dropdown.Menu
-            aria-label="消息操作"
-            autoFocus="first"
-            className="gap-0.5"
-            onAction={(key) => {
-              setMenuAt(undefined);
-              if (key === 'recall') onRecall();
-            }}
-          >
-            <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
-          </Dropdown.Menu>
+          {onRecall && (
+            <Dropdown.Menu
+              aria-label="消息操作"
+              autoFocus="first"
+              className="gap-0.5"
+              onAction={(key) => {
+                setMenuAt(undefined);
+                if (key === 'recall') onRecall();
+              }}
+            >
+              <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+            </Dropdown.Menu>
+          )}
         </ContextMenu>
       )}
     </>

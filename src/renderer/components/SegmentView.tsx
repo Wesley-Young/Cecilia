@@ -19,6 +19,7 @@ import {
   useImageViewer,
 } from '@/components/ImageViewer';
 import { LightAppCard } from '@/components/LightAppCard';
+import { useMessageReactionMenu } from '@/components/ReactionBar';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import {
   type ClipboardPart,
@@ -127,6 +128,7 @@ function Picture(props: {
 }) {
   const { fileId, src, subType, width, height, alt, className, onOpen, onPlusOne, onRecall } = props;
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
+  const reactionMenu = useMessageReactionMenu();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -153,26 +155,32 @@ function Picture(props: {
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
-  const menu = (ready || showPlusOne || onRecall) && (
+  const hasItems = Boolean(ready || showPlusOne || onRecall);
+  const hasMenu = hasItems || Boolean(reactionMenu);
+  const menu = hasMenu && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-      <Dropdown.Menu
-        aria-label="图片操作"
-        autoFocus="first"
-        className="gap-0.5"
-        onAction={(key) => {
-          setMenuAt(undefined);
-          if (key === 'copy') copyPicture();
-          if (key === 'plus-one') onPlusOne?.();
-          if (key === 'recall') onRecall?.();
-        }}
-      >
-        {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
-        {showPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
-        {(ready || showPlusOne) && onRecall && <Separator />}
-        {onRecall && (
-          <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
-        )}
-      </Dropdown.Menu>
+      {hasItems && (
+        <Dropdown.Menu
+          aria-label="图片操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(key) => {
+            setMenuAt(undefined);
+            if (key === 'copy') copyPicture();
+            if (key === 'plus-one') onPlusOne?.();
+            if (key === 'recall') onRecall?.();
+          }}
+        >
+          {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
+          {showPlusOne && (
+            <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />
+          )}
+          {(ready || showPlusOne) && onRecall && <Separator />}
+          {onRecall && (
+            <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+          )}
+        </Dropdown.Menu>
+      )}
     </ContextMenu>
   );
 
@@ -181,8 +189,8 @@ function Picture(props: {
       <>
         <span
           {...imageAttrs}
-          onContextMenu={onRecall ? openMenu : undefined}
-          className={`${box} flex items-center justify-center ${onRecall && menuAt ? 'ring-2 ring-focus' : ''}`}
+          onContextMenu={hasMenu ? openMenu : undefined}
+          className={`${box} flex items-center justify-center ${hasMenu && menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
           <ImageOff className="size-5 opacity-60" aria-label="图片加载失败" />
@@ -212,8 +220,8 @@ function Picture(props: {
       <>
         <span
           {...imageAttrs}
-          onContextMenu={showPlusOne || onRecall ? openMenu : undefined}
-          className={`${box} ${(showPlusOne || onRecall) && menuAt ? 'ring-2 ring-focus' : ''}`}
+          onContextMenu={hasMenu ? openMenu : undefined}
+          className={`${box} ${hasMenu && menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
           {image}

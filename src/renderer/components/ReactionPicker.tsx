@@ -2,6 +2,7 @@ import { Button, Popover, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from 'react-aria-components';
+import { createPortal } from 'react-dom';
 
 import {
   emojiFromReactionCode,
@@ -142,7 +143,10 @@ function QuickReactionCell({
 export interface ReactionPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  triggerRef: RefObject<HTMLElement | null>;
+  /** Element anchor (used by `ReactionBar`'s permanent add button). */
+  triggerRef?: RefObject<HTMLElement | null>;
+  /** Viewport point anchor (used when opened from the context menu's "更多" button). */
+  at?: { x: number; y: number };
   placement?: 'top' | 'bottom' | 'top start' | 'top end' | 'bottom start' | 'bottom end';
   /** Keys (`reactionKey(code, type)`) already added by this account on the target message. */
   addedKeys: ReadonlySet<string>;
@@ -157,6 +161,7 @@ export default function ReactionPicker({
   open,
   onOpenChange,
   triggerRef,
+  at,
   placement = 'top start',
   addedKeys,
   onSelect,
@@ -268,12 +273,26 @@ export default function ReactionPicker({
     }
   };
 
-  return (
+  const popover = (
     <Popover isOpen={open} onOpenChange={onOpenChange}>
       <Pressable>
-        <span tabIndex={-1} aria-hidden="true" className="hidden" />
+        {at ? (
+          <span
+            tabIndex={-1}
+            aria-hidden="true"
+            className="pointer-events-none fixed size-0"
+            style={{ left: at.x, top: at.y }}
+          />
+        ) : (
+          <span tabIndex={-1} aria-hidden="true" className="hidden" />
+        )}
       </Pressable>
-      <Popover.Content triggerRef={triggerRef} placement={placement} offset={6} className="app-no-drag w-80">
+      <Popover.Content
+        {...(at ? {} : { triggerRef })}
+        placement={at ? 'bottom start' : placement}
+        offset={6}
+        className="app-no-drag w-80"
+      >
         <Popover.Dialog
           aria-label="选择表情回应"
           className="flex h-[min(20rem,calc(100vh-14rem))] flex-col p-0 text-sm"
@@ -417,4 +436,6 @@ export default function ReactionPicker({
       </Popover.Content>
     </Popover>
   );
+
+  return at ? createPortal(popover, document.body) : popover;
 }

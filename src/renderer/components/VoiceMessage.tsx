@@ -4,6 +4,7 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent, useRef, useStat
 
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useMessageReactionMenu } from '@/components/ReactionBar';
 import { voiceDuration } from '@/lib/format';
 import { errorMessage } from '@/lib/rpc';
 import { seekVoicePlayback, toggleVoicePlayback, useVoicePlayback } from '@/lib/voice-player';
@@ -49,6 +50,7 @@ export function VoiceMessage({
   className?: string;
 }) {
   const playback = useVoicePlayback();
+  const reactionMenu = useMessageReactionMenu();
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragRatio, setDragRatio] = useState<number | null>(null);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
@@ -136,14 +138,14 @@ export function VoiceMessage({
     }
   };
 
-  const onContextMenu =
-    !embedded && onRecall
-      ? (event: MouseEvent) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setMenuAt({ x: event.clientX, y: event.clientY });
-        }
-      : undefined;
+  const hasMenu = !embedded && Boolean(onRecall || reactionMenu);
+  const onContextMenu = hasMenu
+    ? (event: MouseEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenuAt({ x: event.clientX, y: event.clientY });
+      }
+    : undefined;
 
   const buttonActionLabel = loading
     ? '正在加载语音'
@@ -171,7 +173,7 @@ export function VoiceMessage({
       className={`group/voice flex max-w-full items-center gap-1.5 select-none ${playing ? '' : 'cursor-pointer'} ${
         embedded
           ? 'my-0.5 py-0.5'
-          : `py-2 pr-2.5 pl-2 ${onRecall && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''}`
+          : `py-2 pr-2.5 pl-2 ${hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''}`
       } ${className}`}
     >
       <button
@@ -231,23 +233,25 @@ export function VoiceMessage({
     </div>
   );
 
-  if (embedded || !onRecall) return body;
+  if (!hasMenu) return body;
 
   return (
     <>
       {body}
       <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-        <Dropdown.Menu
-          aria-label="语音操作"
-          autoFocus="first"
-          className="gap-0.5"
-          onAction={(key) => {
-            setMenuAt(undefined);
-            if (key === 'recall') onRecall();
-          }}
-        >
-          <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
-        </Dropdown.Menu>
+        {onRecall && (
+          <Dropdown.Menu
+            aria-label="语音操作"
+            autoFocus="first"
+            className="gap-0.5"
+            onAction={(key) => {
+              setMenuAt(undefined);
+              if (key === 'recall') onRecall();
+            }}
+          >
+            <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+          </Dropdown.Menu>
+        )}
       </ContextMenu>
     </>
   );
