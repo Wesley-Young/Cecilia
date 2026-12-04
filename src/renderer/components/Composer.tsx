@@ -72,6 +72,7 @@ import { type CoreInputs, core, coreClient, errorMessage, queryClient } from '@/
 type Content = CoreInputs['messages']['send']['content'];
 
 const pendingSendMessage = '图片加载中，请稍候';
+const imageUrlTimeoutMs = 15_000;
 
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
@@ -315,6 +316,29 @@ function downloadImageFile(
   });
 }
 
+/** Fetches a remote image URL with abort and timeout bounds so pending placeholders never hang on `imageUrl`. */
+function fetchImageUrl(fileId: string, options: { signal: AbortSignal; staleTime: number }): Promise<string> {
+  const { signal, staleTime } = options;
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      cb();
+    };
+    const onAbort = () => finish(() => reject(new DOMException('Aborted', 'AbortError')));
+    const timer = setTimeout(() => finish(() => reject(new Error('获取图片地址超时，请重试'))), imageUrlTimeoutMs);
+    signal.addEventListener('abort', onAbort, { once: true });
+    queryClient.fetchQuery({ ...core.media.imageUrl.queryOptions({ fileId }), staleTime }).then(
+      (url) => finish(() => resolve(url)),
+      (error) => finish(() => reject(error)),
+    );
+  });
+}
+
 /** Resolves a remote or cached image (by src and/or fileId) into a `PastedImage`, refreshing an expired URL once. */
 async function resolveRemoteImage(
   source: { src?: string; fileId?: string; subType?: ImageSubType },
@@ -333,11 +357,9 @@ async function resolveRemoteImage(
       // Temporary CDN URLs can expire; retry once with a fresh URL for the same fileId.
       try {
         onProgress({ received: 0, total: 0 });
-        const fresh = await queryClient.fetchQuery({
-          ...core.media.imageUrl.queryOptions({ fileId: source.fileId }),
-          staleTime: 0,
-        });
+        const fresh = await fetchImageUrl(source.fileId, { signal, staleTime: 0 });
         if (signal.aborted) return '';
+        if (fresh === source.src) return errorMessage(error);
         return await loadFromSrc(fresh);
       } catch (retryError) {
         if (signal.aborted) return '';
@@ -347,9 +369,7 @@ async function resolveRemoteImage(
   }
   if (!source.fileId) return '无法读取这张图片';
   try {
-    const src = await queryClient.fetchQuery(
-      core.media.imageUrl.queryOptions({ fileId: source.fileId }, { staleTime: imageUrlLifetime }),
-    );
+    const src = await fetchImageUrl(source.fileId, { signal, staleTime: imageUrlLifetime });
     if (signal.aborted) return '';
     return await loadFromSrc(src);
   } catch (error) {
@@ -443,49 +463,55 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
       restore(draft) {
         const pendingJobs: Array<{ id: string; part: Extract<ComposerDraftPart, { type: 'remote-image' }> }> = [];
         setPasteError(undefined);
-        editor.update(() => {
-          const root = $getRoot();
-          root.clear();
-          const paragraph = $createParagraphNode();
-          const nodes: LexicalNode[] = [];
-          const appendText = (text: string) => {
-            const lines = text.split('\n');
-            for (const [index, line] of lines.entries()) {
-              if (index > 0) nodes.push($createLineBreakNode());
-              if (line) nodes.push($createTextNode(line));
+        editor.update(
+          () => {
+            const root = $getRoot();
+            root.clear();
+            const paragraph = $createParagraphNode();
+            const nodes: LexicalNode[] = [];
+            const appendText = (text: string) => {
+              const lines = text.split('\n');
+              for (const [index, line] of lines.entries()) {
+                if (index > 0) nodes.push($createLineBreakNode());
+                if (line) nodes.push($createTextNode(line));
+              }
+            };
+            for (const part of draft.parts) {
+              if (part.type === 'text') {
+                appendText(part.text);
+              } else if (part.type === 'mention') {
+                nodes.push($createMentionNode(part.uin, `@${part.name}`));
+              } else if (part.type === 'face') {
+                nodes.push($createFaceNode(part.faceId, part.summary));
+              } else if (part.type === 'image') {
+                nodes.push($createImageNode(part.image));
+              } else {
+                const id = `pending-${++nextPendingId.current}`;
+                const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
+                activeLoads.current.set(id, entry);
+                const node = $createPendingImageNode({
+                  id,
+                  fileId: part.fileId,
+                  ...(part.subType ? { subType: part.subType } : {}),
+                  summary: part.summary,
+                });
+                entry.nodeKey = node.getKey();
+                nodes.push(node);
+                pendingJobs.push({ id, part });
+              }
             }
-          };
-          for (const part of draft.parts) {
-            if (part.type === 'text') {
-              appendText(part.text);
-            } else if (part.type === 'mention') {
-              nodes.push($createMentionNode(part.uin, `@${part.name}`));
-            } else if (part.type === 'face') {
-              nodes.push($createFaceNode(part.faceId, part.summary));
-            } else if (part.type === 'image') {
-              nodes.push($createImageNode(part.image));
-            } else {
-              const id = `pending-${++nextPendingId.current}`;
-              const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
-              activeLoads.current.set(id, entry);
-              const node = $createPendingImageNode({
-                id,
-                fileId: part.fileId,
-                ...(part.subType ? { subType: part.subType } : {}),
-                summary: part.summary,
-              });
-              entry.nodeKey = node.getKey();
-              nodes.push(node);
-              pendingJobs.push({ id, part });
-            }
-          }
-          paragraph.append(...nodes);
-          root.append(paragraph);
-          paragraph.selectEnd();
-        });
-        for (const { id, part } of pendingJobs) {
-          void loadPendingImage(id, part, { fallbackText: part.summary });
-        }
+            paragraph.append(...nodes);
+            root.append(paragraph);
+            paragraph.selectEnd();
+          },
+          {
+            onUpdate: () => {
+              for (const { id, part } of pendingJobs) {
+                void loadPendingImage(id, part, { fallbackText: part.summary });
+              }
+            },
+          },
+        );
         if (editor.isEditable()) editor.focus();
       },
     }),
@@ -728,24 +754,32 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
 
   /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */
   const insertShownImage = (src: string, fileId?: string, subType?: ImageSubType, at?: { x: number; y: number }) => {
-    const id = `pending-${++nextPendingId.current}`;
-    const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
-    activeLoads.current.set(id, entry);
+    let pendingId: string | undefined;
     setPasteError(undefined);
-    editor.update(() => {
-      if (at) $selectAtPoint(editor, at.x, at.y);
-      const selection = $getSelection() ?? $getRoot().selectEnd();
-      const node = $createPendingImageNode({
-        id,
-        previewUrl: src,
-        ...(fileId ? { fileId } : {}),
-        ...(subType ? { subType } : {}),
-      });
-      entry.nodeKey = node.getKey();
-      selection.insertNodes([node]);
-    });
+    editor.update(
+      () => {
+        if (at) $selectAtPoint(editor, at.x, at.y);
+        const selection = $getSelection() ?? $getRoot().selectEnd();
+        const id = `pending-${++nextPendingId.current}`;
+        const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
+        activeLoads.current.set(id, entry);
+        const node = $createPendingImageNode({
+          id,
+          previewUrl: src,
+          ...(fileId ? { fileId } : {}),
+          ...(subType ? { subType } : {}),
+        });
+        entry.nodeKey = node.getKey();
+        pendingId = id;
+        selection.insertNodes([node]);
+      },
+      {
+        onUpdate: () => {
+          if (pendingId) void loadPendingImage(pendingId, { src, fileId, subType });
+        },
+      },
+    );
     editor.focus();
-    void loadPendingImage(id, { src, fileId, subType });
   };
 
   /** Inserts structured clipboard parts right away; inline images appear as loading placeholders and resolve in place. */
@@ -754,6 +788,8 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
     const pendingJobs: Array<{ id: string; part: Extract<ClipboardPart, { type: 'image' }> }> = [];
     setPasteError(undefined);
 
+    // `PASTE_COMMAND` already runs inside a Lexical update, so nested `editor.update` callbacks are queued; kick off
+    // downloads in `onUpdate` once the placeholder nodes and their keys have actually been created and committed.
     editor.update(
       () => {
         const selection = $getSelection() ?? $getRoot().selectEnd();
@@ -794,12 +830,15 @@ function Editor({ peer, disabled, replyTo, onCancelReply, onSend, onRecordSent, 
         }
         if (nodes.length > 0) selection.insertNodes(nodes);
       },
-      { tag: PASTE_TAG },
+      {
+        tag: PASTE_TAG,
+        onUpdate: () => {
+          for (const { id, part } of pendingJobs) {
+            void loadPendingImage(id, part, { fallbackText: part.summary });
+          }
+        },
+      },
     );
-
-    for (const { id, part } of pendingJobs) {
-      void loadPendingImage(id, part, { fallbackText: part.summary });
-    }
   };
 
   const onEnter = useEffectEvent((event: KeyboardEvent | null) => {

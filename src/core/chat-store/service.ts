@@ -60,6 +60,9 @@ const newestFirst = sql<number>`coalesce(seq, ${Number.MAX_SAFE_INTEGER})`;
 /** Minimum interval between progress events for a single download, in ms. */
 const progressIntervalMs = 80;
 
+/** Maximum idle time waiting for response headers or incoming bytes during an image download, in ms. */
+const imageDownloadTimeoutMs = 20_000;
+
 const reservedDeviceName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 /** Strips directory separators and unsafe characters so a remote file name stays a single file in Downloads. */
@@ -788,86 +791,130 @@ export class ChatStore {
    * the bytes, as the server's label is not always right.
    */
   async *downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent> {
-    let response: Response;
+    if (signal?.aborted) return;
+    const timeoutController = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armTimeout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timedOut = true;
+        timeoutController.abort();
+      }, imageDownloadTimeoutMs);
+    };
+    const fetchSignal = signal ? AbortSignal.any([signal, timeoutController.signal]) : timeoutController.signal;
+
     try {
-      response = await fetch(src, { signal });
-    } catch {
-      if (signal?.aborted) return;
-      throw new AppError('bad_gateway', '图片下载失败');
-    }
-    if (!response.ok) throw new AppError('bad_gateway', '图片下载失败');
-
-    const compressed = response.headers.has('content-encoding');
-    const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
-    const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
-    if (total > maxImageSize) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new AppError('bad_request', '图片不能超过 30 MB');
-    }
-
-    let data: Uint8Array;
-    if (!response.body || src.startsWith('data:')) {
-      let buffer: ArrayBuffer;
+      let response: Response;
+      armTimeout();
       try {
-        buffer = await response.arrayBuffer();
-      } catch {
+        response = await fetch(src, { signal: fetchSignal });
+      } catch (error) {
         if (signal?.aborted) return;
+        if (timedOut) {
+          this.ctx.logger.warn('Image download timed out while waiting for headers');
+          throw new AppError('bad_gateway', '图片下载超时，请重试');
+        }
+        this.ctx.logger.warn('Cannot download image', error);
+        throw new AppError('bad_gateway', '图片下载失败');
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         throw new AppError('bad_gateway', '图片下载失败');
       }
-      if (signal?.aborted) return;
-      if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
-      data = new Uint8Array(buffer);
-    } else {
-      let lastEmitted = Date.now();
-      let received = 0;
-      const chunks: Uint8Array[] = [];
-      if (total > 0) yield { type: 'progress', received: 0, total };
 
-      const reader = response.body.getReader();
-      try {
-        while (true) {
-          let read: ReadableStreamReadResult<Uint8Array>;
-          try {
-            read = await reader.read();
-          } catch {
-            if (signal?.aborted) return;
-            throw new AppError('bad_gateway', '图片下载失败');
-          }
-          if (read.done) break;
-          const chunk = read.value;
-          if (chunk.byteLength === 0) continue;
-          received += chunk.byteLength;
-          if (received > maxImageSize) {
-            await reader.cancel().catch(() => undefined);
-            throw new AppError('bad_request', '图片不能超过 30 MB');
-          }
-          chunks.push(chunk);
-          const now = Date.now();
-          if (now - lastEmitted >= progressIntervalMs) {
-            lastEmitted = now;
-            yield { type: 'progress', received, total };
-          }
-        }
-      } finally {
-        reader.releaseLock();
+      const compressed = response.headers.has('content-encoding');
+      const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
+      const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
+      if (total > maxImageSize) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new AppError('bad_request', '图片不能超过 30 MB');
       }
-      if (signal?.aborted) return;
 
-      if (chunks.length === 1 && chunks[0]) {
-        data = chunks[0];
+      let data: Uint8Array;
+      if (!response.body || src.startsWith('data:')) {
+        let buffer: ArrayBuffer;
+        armTimeout();
+        try {
+          buffer = await response.arrayBuffer();
+        } catch (error) {
+          if (signal?.aborted) return;
+          if (timedOut) {
+            this.ctx.logger.warn('Image download timed out while reading body');
+            throw new AppError('bad_gateway', '图片下载超时，请重试');
+          }
+          this.ctx.logger.warn('Cannot read downloaded image', error);
+          throw new AppError('bad_gateway', '图片下载失败');
+        } finally {
+          clearTimeout(timer);
+        }
+        if (signal?.aborted) return;
+        if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
+        data = new Uint8Array(buffer);
       } else {
-        data = new Uint8Array(received);
-        let offset = 0;
-        for (const chunk of chunks) {
-          data.set(chunk, offset);
-          offset += chunk.byteLength;
+        let lastEmitted = Date.now();
+        let received = 0;
+        const chunks: Uint8Array[] = [];
+        if (total > 0) yield { type: 'progress', received: 0, total };
+
+        const reader = response.body.getReader();
+        try {
+          while (true) {
+            let read: ReadableStreamReadResult<Uint8Array>;
+            armTimeout();
+            try {
+              read = await reader.read();
+            } catch (error) {
+              if (signal?.aborted) return;
+              if (timedOut) {
+                this.ctx.logger.warn(`Image download timed out after ${received} bytes`);
+                throw new AppError('bad_gateway', '图片下载超时，请重试');
+              }
+              this.ctx.logger.warn('Cannot read downloaded image stream', error);
+              throw new AppError('bad_gateway', '图片下载失败');
+            } finally {
+              clearTimeout(timer);
+            }
+            if (read.done) break;
+            const chunk = read.value;
+            if (chunk.byteLength === 0) continue;
+            received += chunk.byteLength;
+            if (received > maxImageSize) {
+              await reader.cancel().catch(() => undefined);
+              throw new AppError('bad_request', '图片不能超过 30 MB');
+            }
+            chunks.push(chunk);
+            const now = Date.now();
+            if (now - lastEmitted >= progressIntervalMs) {
+              lastEmitted = now;
+              yield { type: 'progress', received, total };
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        if (signal?.aborted) return;
+
+        if (chunks.length === 1 && chunks[0]) {
+          data = chunks[0];
+        } else {
+          data = new Uint8Array(received);
+          let offset = 0;
+          for (const chunk of chunks) {
+            data.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
         }
       }
-    }
 
-    const format = sniffImageFormat(data);
-    const mimeType = format ? mimeTypes[format] : (response.headers.get('content-type') ?? '');
-    yield { type: 'done', data, mimeType };
+      const format = sniffImageFormat(data);
+      const mimeType = format ? mimeTypes[format] : (response.headers.get('content-type') ?? '');
+      yield { type: 'done', data, mimeType };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** Deletes the saved images that no unsent message shows any more; the server has the rest. */
