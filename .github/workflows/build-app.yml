@@ -239,12 +239,13 @@ jobs:
 
           echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
           echo "SIGN_APP_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "CSC_SIGN_NAME=${identity#Developer ID Application: }" >> "$GITHUB_ENV"
 
       - name: Assemble, pack, sign, and notarize macOS app
         if: matrix.platform == 'mac'
         env:
           VERSION: ${{ needs.verify.outputs.version }}
-          CSC_NAME: ${{ env.SIGN_APP_IDENTITY }}
+          CSC_NAME: ${{ env.CSC_SIGN_NAME }}
           CSC_KEYCHAIN: ${{ env.SIGN_KEYCHAIN }}
         run: |
           # Pre-sign Electron's frameworks, helpers, and unpacked native addons; notarization runs after vpk injects UpdateMac.
