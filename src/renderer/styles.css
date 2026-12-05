@@ -54,7 +54,6 @@
   --color-github-prerelease-foreground: var(--github-prerelease-foreground);
   --color-github-add: var(--github-add);
   --color-github-del: var(--github-del);
-  --color-github-code: var(--github-code);
   /* A message that just arrived rises into place. The length is `enterDuration` in MessageList. */
   --animate-message-enter: message-enter 180ms ease-out;
 
@@ -146,7 +145,6 @@
   --github-prerelease-foreground: oklch(0.49 0.14 68);
   --github-add: oklch(0.46 0.16 148);
   --github-del: oklch(0.52 0.2 25);
-  --github-code: color-mix(in oklab, var(--background) 78%, var(--surface) 22%);
 }
 
 :root[data-hdr="on"] {
@@ -196,7 +194,6 @@
   --github-prerelease-foreground: oklch(0.84 0.14 82);
   --github-add: oklch(0.76 0.14 148);
   --github-del: oklch(0.76 0.16 25);
-  --github-code: color-mix(in oklab, var(--background) 80%, var(--surface-secondary) 20%);
 }
 
 /*

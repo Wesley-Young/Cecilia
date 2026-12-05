@@ -4,7 +4,6 @@ import { definePlugin } from '#main/context.ts';
 import { NetworkService } from '#main/plugins/network/service.ts';
 import { SecretStore } from '#main/plugins/secrets/service.ts';
 import type {
-  GitHubBlobPreview,
   GitHubCommitPreview,
   GitHubIssuePreview,
   GitHubPreviewData,
@@ -13,7 +12,6 @@ import type {
   GitHubPullPreview,
   GitHubReleasePreview,
   GitHubRepoPreview,
-  GitHubSnippetLine,
   GitHubStatus,
   GitHubTarget,
 } from './schema.ts';
@@ -26,29 +24,13 @@ const tokenSecretKey = 'github-preview-token';
 const maxCacheEntries = 200;
 const maxConcurrency = 3;
 const requestTimeoutMs = 8_000;
-const maxBlobBytes = 512 * 1024;
-const maxRangeLines = 8;
-const defaultFileLines = 4;
-const singleLineContext = 4;
 const saveDebounceMs = 1_500;
 
 const ttlDefaultMs = 15 * 60 * 1000;
 const ttlImmutableMs = 60 * 60 * 1000;
 const ttlNotFoundMs = 10 * 60 * 1000;
 
-const branchPrefixes = new Set([
-  'feat',
-  'feature',
-  'fix',
-  'bugfix',
-  'chore',
-  'refactor',
-  'docs',
-  'release',
-  'hotfix',
-  'dependabot',
-  'renovate',
-]);
+const validPreviewKinds = new Set(['repo', 'issue', 'pull', 'release', 'commit', 'profile']);
 
 interface CachedEntry {
   data: GitHubPreviewData;
@@ -75,8 +57,6 @@ function targetCacheKey(target: GitHubTarget): string {
       return `release:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}:${target.tag ?? '@latest'}`;
     case 'commit':
       return `commit:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}@${target.sha.toLowerCase()}`;
-    case 'blob':
-      return `blob:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}:${target.ref}:${target.path}:${target.startLine ?? ''}:${target.endLine ?? ''}`;
     case 'profile':
       return `profile:${target.login.toLowerCase()}`;
   }
@@ -151,33 +131,6 @@ function stripMarkdown(raw: string): string {
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned.length > 220 ? `${cleaned.slice(0, 219).trimEnd()}…` : cleaned;
-}
-
-/** Dedents a slice of source lines so deeply indented snippets stay legible inside a compact card. */
-function dedentLines(lines: GitHubSnippetLine[]): GitHubSnippetLine[] {
-  const expanded = lines.map((line) => ({
-    number: line.number,
-    text: line.text.replace(/\t/g, '  '),
-  }));
-  let minIndent = Number.POSITIVE_INFINITY;
-  for (const line of expanded) {
-    if (line.text.trim().length === 0) continue;
-    const match = /^ */.exec(line.text);
-    const indent = match ? match[0].length : 0;
-    if (indent < minIndent) minIndent = indent;
-  }
-  if (!Number.isFinite(minIndent) || minIndent < 2) return expanded;
-  return expanded.map((line) => ({
-    number: line.number,
-    text: line.text.length >= minIndent ? line.text.slice(minIndent) : line.text.trimStart(),
-  }));
-}
-
-function encodePathSegments(path: string): string {
-  return path
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
 }
 
 function mapRepo(raw: Record<string, unknown>, owner: string, repo: string): GitHubRepoPreview {
@@ -310,84 +263,6 @@ function mapCommit(
     additions: asNumber(stats?.additions),
     deletions: asNumber(stats?.deletions),
     htmlUrl: safeHttpsUrl(raw.html_url, `https://github.com/${owner}/${repo}/commit/${sha}`),
-  };
-}
-
-function mapBlob(
-  raw: Record<string, unknown>,
-  owner: string,
-  repo: string,
-  ref: string,
-  path: string,
-  startLine?: number,
-  endLine?: number,
-): GitHubBlobPreview | null {
-  if (asString(raw.type) !== 'file') return null;
-  if (asNumber(raw.size) > maxBlobBytes) return null;
-  if (asString(raw.encoding) !== 'base64') return null;
-  const encoded = asString(raw.content);
-  if (!encoded) return null;
-  const buffer = Buffer.from(encoded.replace(/\s+/g, ''), 'base64');
-  if (buffer.byteLength > maxBlobBytes) return null;
-  // Skip binary files (NUL byte in the first 4 KB).
-  const probeLength = Math.min(buffer.byteLength, 4096);
-  for (let i = 0; i < probeLength; i++) {
-    if (buffer[i] === 0) return null;
-  }
-  const text = buffer.toString('utf8').replace(/\r\n?/g, '\n');
-  const allLines = text.split('\n');
-  if (allLines.length > 1 && allLines.at(-1) === '') allLines.pop();
-  const totalLines = allLines.length;
-  if (totalLines === 0) return null;
-
-  let sliceStart: number;
-  let sliceEnd: number;
-  let remainingLines = 0;
-  let normalizedStart: number | undefined;
-  let normalizedEnd: number | undefined;
-
-  if (startLine !== undefined) {
-    normalizedStart = Math.min(Math.max(1, startLine), totalLines);
-    if (endLine !== undefined && endLine >= normalizedStart) {
-      normalizedEnd = Math.min(endLine, totalLines);
-      sliceStart = normalizedStart;
-      sliceEnd = Math.min(normalizedEnd, sliceStart + maxRangeLines - 1);
-      remainingLines = Math.max(0, normalizedEnd - sliceEnd);
-    } else {
-      sliceStart = normalizedStart;
-      sliceEnd = Math.min(totalLines, sliceStart + singleLineContext - 1);
-    }
-  } else {
-    sliceStart = 1;
-    sliceEnd = Math.min(totalLines, defaultFileLines);
-    remainingLines = Math.max(0, totalLines - sliceEnd);
-  }
-
-  const lines: GitHubSnippetLine[] = [];
-  for (let lineNumber = sliceStart; lineNumber <= sliceEnd; lineNumber++) {
-    lines.push({ number: lineNumber, text: allLines[lineNumber - 1] ?? '' });
-  }
-
-  const baseUrl = safeHttpsUrl(raw.html_url, `https://github.com/${owner}/${repo}/blob/${ref}/${path}`);
-  const anchor =
-    normalizedStart !== undefined
-      ? normalizedEnd !== undefined && normalizedEnd !== normalizedStart
-        ? `#L${normalizedStart}-L${normalizedEnd}`
-        : `#L${normalizedStart}`
-      : '';
-
-  return {
-    kind: 'blob',
-    owner,
-    repo,
-    ref,
-    path,
-    ...(normalizedStart !== undefined ? { startLine: normalizedStart } : {}),
-    ...(normalizedEnd !== undefined ? { endLine: normalizedEnd } : {}),
-    lines: dedentLines(lines),
-    totalLines,
-    remainingLines,
-    htmlUrl: `${baseUrl}${anchor}`,
   };
 }
 
@@ -624,33 +499,6 @@ export class GitHubPreviewService {
         return saveOk(mapCommit(raw, target.owner, target.repo, target.sha), res.etag);
       }
 
-      case 'blob': {
-        let ref = target.ref;
-        let path = target.path;
-        let res = await this.fetchApi(
-          `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/contents/${encodePathSegments(path)}?ref=${encodeURIComponent(ref)}`,
-          etag,
-        );
-        // Handle common slash-separated branch names like `feat/toolbox` on a single fallback try.
-        if (res.status === 'not-found' && branchPrefixes.has(ref.toLowerCase()) && path.includes('/')) {
-          const slash = path.indexOf('/');
-          ref = `${ref}/${path.slice(0, slash)}`;
-          path = path.slice(slash + 1);
-          res = await this.fetchApi(
-            `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/contents/${encodePathSegments(path)}?ref=${encodeURIComponent(ref)}`,
-          );
-        }
-        if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
-        if (res.status === 'not-found') return this.markNotFound(key);
-        if (res.status === 'rate-limited')
-          return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
-        const raw = asRecord(res.body);
-        if (res.status !== 'ok' || !raw) return { status: 'error' };
-        const mapped = mapBlob(raw, target.owner, target.repo, ref, path, target.startLine, target.endLine);
-        if (!mapped) return this.markNotFound(key);
-        return saveOk(mapped, res.etag);
-      }
-
       case 'profile': {
         const res = await this.fetchApi(`/users/${encodeURIComponent(target.login)}`, etag);
         if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
@@ -792,7 +640,14 @@ async function loadCache(file: string, logger: Logger): Promise<Map<string, Cach
       const [key, entry] = item;
       const record = asRecord(entry);
       const data = asRecord(record?.data);
-      if (typeof key !== 'string' || !record || !data || typeof data.kind !== 'string') continue;
+      if (
+        typeof key !== 'string' ||
+        !record ||
+        !data ||
+        typeof data.kind !== 'string' ||
+        !validPreviewKinds.has(data.kind)
+      )
+        continue;
       if (typeof record.expiresAt !== 'number') continue;
       result.set(key, {
         data: data as unknown as GitHubPreviewData,

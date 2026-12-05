@@ -148,7 +148,7 @@ const lines = [
   '刚看了下最新版发布说明 https://github.com/electron/electron/releases/latest',
   '协议栈可以看看这个组织 https://github.com/LagrangeDev',
   '有人知道签名服务怎么配置吗？',
-  '配置参考这里 https://github.com/Wesley-Young/Cecilia/blob/main/package.json#L1-L8',
+  '这个提交改了 JSON 兼容选项 https://github.com/LagrangeDev/acidify/commit/fcbf4e6c4df36a0350b50d01d3597e890fbd2ecc',
   '可以，晚上八点见',
 ];
 

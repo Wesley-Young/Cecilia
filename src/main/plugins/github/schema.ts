@@ -48,22 +48,6 @@ export const githubTargetSchema = z.discriminatedUnion('kind', [
     sha: z.string().regex(shaPattern),
   }),
   z.object({
-    kind: z.literal('blob'),
-    owner: ownerSchema,
-    repo: repoSchema,
-    ref: safeSegmentSchema,
-    path: z
-      .string()
-      .min(1)
-      .max(500)
-      .refine(
-        (value) =>
-          !value.startsWith('/') && !value.split('/').some((part) => part === '' || part === '.' || part === '..'),
-      ),
-    startLine: z.number().int().positive().max(1_000_000).optional(),
-    endLine: z.number().int().positive().max(1_000_000).optional(),
-  }),
-  z.object({
     kind: z.literal('profile'),
     login: ownerSchema,
   }),
@@ -145,25 +129,6 @@ export interface GitHubCommitPreview {
   htmlUrl: string;
 }
 
-export interface GitHubSnippetLine {
-  number: number;
-  text: string;
-}
-
-export interface GitHubBlobPreview {
-  kind: 'blob';
-  owner: string;
-  repo: string;
-  ref: string;
-  path: string;
-  startLine?: number;
-  endLine?: number;
-  lines: GitHubSnippetLine[];
-  totalLines: number;
-  remainingLines: number;
-  htmlUrl: string;
-}
-
 export interface GitHubProfilePreview {
   kind: 'profile';
   login: string;
@@ -182,7 +147,6 @@ export type GitHubPreviewData =
   | GitHubPullPreview
   | GitHubReleasePreview
   | GitHubCommitPreview
-  | GitHubBlobPreview
   | GitHubProfilePreview;
 
 export type GitHubPreviewResult =

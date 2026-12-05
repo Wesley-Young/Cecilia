@@ -90,17 +90,6 @@ function isSafeSegment(value: string): boolean {
   );
 }
 
-function parseLineHash(hash: string): { startLine?: number; endLine?: number } {
-  const match = /^#L(\d+)(?:C\d+)?(?:-L(\d+)(?:C\d+)?)?$/i.exec(hash);
-  if (!match) return {};
-  const first = Number(match[1]);
-  if (!Number.isSafeInteger(first) || first <= 0 || first > 1_000_000) return {};
-  if (!match[2]) return { startLine: first };
-  const second = Number(match[2]);
-  if (!Number.isSafeInteger(second) || second <= 0 || second > 1_000_000) return { startLine: first };
-  return first <= second ? { startLine: first, endLine: second } : { startLine: second, endLine: first };
-}
-
 /** Parses a `github.com` URL into a structured preview target, or returns null if unsupported. */
 export function parseGitHubUrl(rawUrl: string): ParsedGitHubLink | null {
   let parsed: URL;
@@ -215,38 +204,6 @@ export function parseGitHubUrl(rawUrl: string): ParsedGitHubLink | null {
       label: `${owner}/${repo}@${sha.slice(0, 7)}`,
       target: { kind: 'commit', owner, repo, sha },
     };
-  }
-
-  // Code file / snippet: /:owner/:repo/blob/:ref/:path...(#L10-L20)
-  if (section === 'blob' && segments.length >= 5 && segments[3]) {
-    const ref = segments[3];
-    const pathParts = segments.slice(4);
-    const path = pathParts.join('/');
-    const validPath =
-      path.length > 0 && path.length <= 500 && !pathParts.some((part) => part === '' || part === '.' || part === '..');
-    if (isSafeSegment(ref) && validPath) {
-      const { startLine, endLine } = parseLineHash(parsed.hash);
-      const lineSuffix =
-        startLine !== undefined
-          ? endLine !== undefined && endLine !== startLine
-            ? ` L${startLine}–L${endLine}`
-            : ` L${startLine}`
-          : '';
-      return {
-        key: `blob:${owner.toLowerCase()}/${repo.toLowerCase()}:${ref}:${path}:${startLine ?? ''}:${endLine ?? ''}`,
-        url: parsed.href,
-        label: `${path}${lineSuffix}`,
-        target: {
-          kind: 'blob',
-          owner,
-          repo,
-          ref,
-          path,
-          ...(startLine !== undefined ? { startLine } : {}),
-          ...(endLine !== undefined ? { endLine } : {}),
-        },
-      };
-    }
   }
 
   return null;

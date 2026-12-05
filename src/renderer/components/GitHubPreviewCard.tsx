@@ -8,7 +8,6 @@ import {
   CircleSlash,
   Copy,
   ExternalLink,
-  FileCode2,
   FileDiff,
   GitCommitHorizontal,
   GitFork,
@@ -72,7 +71,6 @@ const targetIcons = {
   pull: GitPullRequest,
   release: Tag,
   commit: GitCommitHorizontal,
-  blob: FileCode2,
   profile: Users,
 } satisfies Record<GitHubTarget['kind'], LucideIcon>;
 
@@ -138,10 +136,6 @@ function relativeTime(seconds: number): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-function shortRef(ref: string): string {
-  return /^[0-9a-fA-F]{12,40}$/.test(ref) ? ref.slice(0, 7) : ref;
-}
-
 function GitHubAvatar({
   src,
   name,
@@ -190,8 +184,6 @@ function copyTextForData(data: GitHubPreviewData): string {
       return `${data.owner}/${data.repo} ${data.tag}`;
     case 'commit':
       return `${data.shortSha} ${data.subject}`;
-    case 'blob':
-      return `${data.owner}/${data.repo}:${data.path}`;
     case 'profile':
       return `${data.name} (@${data.login})`;
   }
@@ -332,48 +324,6 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
         </>
       );
 
-    case 'blob': {
-      const rangeBadge =
-        data.startLine !== undefined
-          ? data.endLine !== undefined && data.endLine !== data.startLine
-            ? `L${data.startLine}–L${data.endLine}`
-            : `L${data.startLine}`
-          : shortRef(data.ref);
-      const highlightLine =
-        data.startLine !== undefined && (data.endLine === undefined || data.endLine === data.startLine)
-          ? data.startLine
-          : undefined;
-      return (
-        <>
-          <span className="flex items-center justify-between gap-2">
-            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium font-mono text-xs">
-              <FileCode2 className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
-              <span className="truncate">{data.path}</span>
-            </span>
-            <span className="shrink-0 font-mono text-muted text-xs tabular-nums">{rangeBadge}</span>
-          </span>
-          <span className="mt-2 block overflow-hidden rounded-xl border border-separator/80 bg-github-code px-2.5 py-2 font-mono text-xs">
-            {data.lines.map((line) => (
-              <span
-                key={line.number}
-                className={`flex gap-2.5 whitespace-pre leading-[1.55] ${
-                  line.number === highlightLine ? 'font-medium text-foreground' : ''
-                }`}
-              >
-                <span className="w-6 shrink-0 select-none text-right text-muted/60 tabular-nums">{line.number}</span>
-                <span className="min-w-0 truncate">{line.text || ' '}</span>
-              </span>
-            ))}
-            {data.remainingLines > 0 && (
-              <span className="mt-1 block pl-8.5 text-muted text-xs">
-                {data.startLine !== undefined ? `… 还有 ${data.remainingLines} 行` : `… 共 ${data.totalLines} 行`}
-              </span>
-            )}
-          </span>
-        </>
-      );
-    }
-
     case 'profile': {
       const isOrg = data.accountType === 'org';
       return (
@@ -477,16 +427,6 @@ function CardFooter({ data }: { data: GitHubPreviewData }) {
         </>
       );
     }
-
-    case 'blob':
-      return (
-        <span className="inline-flex min-w-0 items-center gap-1.5 font-mono">
-          <BookMarked className="size-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">
-            {data.owner}/{data.repo}
-          </span>
-        </span>
-      );
 
     case 'profile':
       return (
