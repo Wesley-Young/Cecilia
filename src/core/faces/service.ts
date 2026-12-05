@@ -259,6 +259,11 @@ export class FaceService {
     return this.custom.getAsset(url);
   }
 
+  /** Re-downloads one favorited custom face image, replacing any missing or corrupted local cache file. */
+  reloadCustomAsset(url: string): Promise<CustomFaceAsset> {
+    return this.custom.reloadAsset(url);
+  }
+
   /** Drops per-account custom face cache when switching accounts. */
   clearCustom(): Promise<void> {
     return this.custom.clear();

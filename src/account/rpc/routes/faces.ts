@@ -14,5 +14,6 @@ export function faceRoutes(faces: FaceService) {
     customList: publicProcedure.query(() => faces.customList()),
     customRefresh: publicProcedure.mutation(() => faces.refreshCustom(true)),
     customAsset: publicProcedure.input(customUrlInput).query(({ input }) => faces.getCustomAsset(input.url)),
+    customReload: publicProcedure.input(customUrlInput).mutation(({ input }) => faces.reloadCustomAsset(input.url)),
   };
 }

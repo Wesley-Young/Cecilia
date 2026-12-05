@@ -12,8 +12,11 @@ const indexFile = 'index.json';
 const customFacesUrlPrefix = '/custom-faces';
 const fetchTimeoutMs = 20_000;
 const maxConcurrentDownloads = 6;
-const maxCacheBytes = 200 * 1024 * 1024;
-const targetCacheBytes = 160 * 1024 * 1024;
+/** Matches QQ SVIP's maximum favorited custom face limit so active favorites are never evicted by size. */
+const maxCachedItems = 1000;
+/** Avoids touching disk mtime on every cache hit while keeping LRU order roughly accurate. */
+const touchIntervalMs = 60_000;
+const cachedImageFile = new RegExp(`^([0-9a-f]{24})\\.(${imageFormats.join('|')})$`);
 
 function urlKey(url: string): string {
   return createHash('sha256').update(url).digest('hex').slice(0, 24);
@@ -46,7 +49,7 @@ async function fileExists(path: string): Promise<boolean> {
 
 /**
  * Per-account cache for favorited custom faces (stickers): persists the remote URL list in `index.json` and caches
- * downloaded image files under `cacheDir` with LRU eviction and orphan cleanup.
+ * downloaded image files under `cacheDir` up to `maxCachedItems` with LRU eviction and orphan cleanup.
  */
 export class CustomFaceCache {
   private readonly ctx: ChatContext;
@@ -57,6 +60,7 @@ export class CustomFaceCache {
   private urls: string[] = [];
   private urlSet = new Set<string>();
   private readonly assetCache = new Map<string, CustomFaceAsset>();
+  private readonly lastTouched = new Map<string, number>();
   private readonly inFlight = new Map<string, Promise<CustomFaceAsset>>();
   private activeDownloads = 0;
   private readonly downloadWaiters: Array<() => void> = [];
@@ -105,23 +109,46 @@ export class CustomFaceCache {
 
   /** Ensures the sticker image for `url` is cached locally on disk and returns its local `app://` path and format. */
   async getAsset(url: string): Promise<CustomFaceAsset> {
-    if (!this.urlSet.has(url)) {
-      if (!this.syncedThisSession && this.client.loginState.kind === 'online') {
-        await this.refresh(false);
-      }
-      if (!this.urlSet.has(url)) throw new AppError('bad_request', '无效的表情包地址');
-    }
+    await this.ensureKnownUrl(url);
 
     const cached = this.assetCache.get(url);
-    if (cached) return cached;
+    if (cached) {
+      const path = this.filePathOf(cached);
+      if (await fileExists(path)) {
+        this.touchFile(path);
+        return cached;
+      }
+      this.assetCache.delete(url);
+      this.lastTouched.delete(path);
+    }
 
     let pending = this.inFlight.get(url);
     if (!pending) {
-      pending = this.loadOrFetch(url).finally(() => {
+      pending = this.loadOrFetch(url, false).finally(() => {
         this.inFlight.delete(url);
       });
       this.inFlight.set(url, pending);
     }
+    return pending;
+  }
+
+  /** Re-downloads the sticker image for `url` from the server, replacing any missing or corrupted local cache file. */
+  async reloadAsset(url: string): Promise<CustomFaceAsset> {
+    await this.ensureKnownUrl(url);
+
+    const cached = this.assetCache.get(url);
+    if (cached) {
+      this.assetCache.delete(url);
+      this.lastTouched.delete(this.filePathOf(cached));
+    }
+
+    const existing = this.inFlight.get(url);
+    if (existing) return existing;
+
+    const pending = this.loadOrFetch(url, true).finally(() => {
+      this.inFlight.delete(url);
+    });
+    this.inFlight.set(url, pending);
     return pending;
   }
 
@@ -130,6 +157,7 @@ export class CustomFaceCache {
     this.urls = [];
     this.urlSet.clear();
     this.assetCache.clear();
+    this.lastTouched.clear();
     this.inFlight.clear();
     this.syncedThisSession = false;
     await rm(this.cacheDir, { recursive: true, force: true });
@@ -190,12 +218,35 @@ export class CustomFaceCache {
     return [...this.urls];
   }
 
-  private async loadOrFetch(url: string): Promise<CustomFaceAsset> {
+  private async ensureKnownUrl(url: string) {
+    if (this.urlSet.has(url)) return;
+    if (!this.syncedThisSession && this.client.loginState.kind === 'online') {
+      await this.refresh(false);
+    }
+    if (!this.urlSet.has(url)) throw new AppError('bad_request', '无效的表情包地址');
+  }
+
+  private filePathOf(asset: CustomFaceAsset): string {
+    return join(this.cacheDir, asset.src.slice(customFacesUrlPrefix.length + 1));
+  }
+
+  private touchFile(path: string) {
+    const now = Date.now();
+    const previous = this.lastTouched.get(path);
+    if (previous !== undefined && now - previous < touchIntervalMs) return;
+    this.lastTouched.set(path, now);
+    const date = new Date(now);
+    void utimes(path, date, date).catch(() => undefined);
+  }
+
+  private async loadOrFetch(url: string, forceDownload: boolean): Promise<CustomFaceAsset> {
     const hash = urlKey(url);
-    const onDisk = await this.findOnDisk(hash);
-    if (onDisk) {
-      this.assetCache.set(url, onDisk);
-      return onDisk;
+    if (!forceDownload) {
+      const onDisk = await this.findOnDisk(hash);
+      if (onDisk) {
+        this.assetCache.set(url, onDisk);
+        return onDisk;
+      }
     }
 
     const bytes = await this.fetchBytes(url);
@@ -209,6 +260,18 @@ export class CustomFaceCache {
       await mkdir(this.cacheDir, { recursive: true });
       await writeFile(tmpPath, bytes);
       await rename(tmpPath, finalPath);
+      this.lastTouched.set(finalPath, Date.now());
+      if (forceDownload) {
+        await Promise.all(
+          imageFormats
+            .filter((ext) => ext !== format)
+            .map((ext) => {
+              const stalePath = join(this.cacheDir, `${hash}.${ext}`);
+              this.lastTouched.delete(stalePath);
+              return rm(stalePath, { force: true }).catch(() => undefined);
+            }),
+        );
+      }
       this.schedulePrune();
     } catch (error) {
       await rm(tmpPath, { force: true }).catch(() => undefined);
@@ -226,8 +289,7 @@ export class CustomFaceCache {
       const fileName = `${hash}.${format}`;
       const path = join(this.cacheDir, fileName);
       if (!(await fileExists(path))) continue;
-      const now = new Date();
-      void utimes(path, now, now).catch(() => undefined);
+      this.touchFile(path);
       return { src: `${customFacesUrlPrefix}/${fileName}`, format };
     }
     return undefined;
@@ -255,7 +317,14 @@ export class CustomFaceCache {
         this.ctx.logger.warn(`Custom face returned HTTP ${response.status}`);
         throw new AppError('bad_gateway', '表情包下载失败');
       }
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await response.arrayBuffer();
+      } catch (error) {
+        this.ctx.logger.warn('Cannot read custom face response body', error);
+        throw new AppError('bad_gateway', '表情包下载失败');
+      }
+      const bytes = new Uint8Array(buffer);
       if (bytes.byteLength === 0 || bytes.byteLength > maxImageSize) {
         throw new AppError('bad_gateway', '表情包大小异常');
       }
@@ -298,52 +367,56 @@ export class CustomFaceCache {
       return;
     }
     const validHashes = new Set(this.urls.map(urlKey));
-    const imageFile = new RegExp(`^([0-9a-f]{24})\\.(${imageFormats.join('|')})$`);
     await Promise.all(
       names.map((name) => {
-        const match = imageFile.exec(name);
+        const match = cachedImageFile.exec(name);
         if (!match || validHashes.has(match[1] ?? '')) return Promise.resolve();
-        return rm(join(this.cacheDir, name), { force: true }).catch(() => undefined);
+        const path = join(this.cacheDir, name);
+        this.lastTouched.delete(path);
+        return rm(path, { force: true }).catch(() => undefined);
       }),
     );
   }
 
   private schedulePrune() {
     if (this.pruning) return;
-    this.pruning = this.pruneBySize()
+    this.pruning = this.pruneByCount()
       .catch((error: unknown) => this.ctx.logger.warn('Cannot prune custom face cache', error))
       .finally(() => {
         this.pruning = undefined;
       });
   }
 
-  private async pruneBySize() {
+  private async pruneByCount() {
     let names: string[];
     try {
       names = await readdir(this.cacheDir);
     } catch {
       return;
     }
-    const entries: { path: string; size: number; mtimeMs: number }[] = [];
-    let total = 0;
+    const entries: { name: string; path: string; mtimeMs: number }[] = [];
     for (const name of names) {
-      if (name.startsWith('.') || name === indexFile) continue;
+      if (!cachedImageFile.test(name)) continue;
       const path = join(this.cacheDir, name);
       try {
         const info = await stat(path);
         if (!info.isFile()) continue;
-        total += info.size;
-        entries.push({ path, size: info.size, mtimeMs: info.mtimeMs });
+        entries.push({ name, path, mtimeMs: info.mtimeMs });
       } catch {
         // Skip entries removed concurrently.
       }
     }
-    if (total <= maxCacheBytes) return;
+    if (entries.length <= maxCachedItems) return;
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
-    for (const entry of entries) {
-      if (total <= targetCacheBytes) break;
+    const toRemove = entries.slice(0, entries.length - maxCachedItems);
+    const evictedSrcs = new Set<string>();
+    for (const entry of toRemove) {
       await rm(entry.path, { force: true }).catch(() => undefined);
-      total -= entry.size;
+      this.lastTouched.delete(entry.path);
+      evictedSrcs.add(`${customFacesUrlPrefix}/${entry.name}`);
+    }
+    for (const [url, asset] of this.assetCache) {
+      if (evictedSrcs.has(asset.src)) this.assetCache.delete(url);
     }
   }
 }

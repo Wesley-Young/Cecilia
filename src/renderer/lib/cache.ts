@@ -221,6 +221,7 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'custom-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.customList.queryKey() });
+      void queryClient.invalidateQueries({ queryKey: core.faces.customAsset.pathKey() });
       break;
   }
 }

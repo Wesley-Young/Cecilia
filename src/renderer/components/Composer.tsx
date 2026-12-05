@@ -818,8 +818,13 @@ function Editor({
       if (editor.getRootElement()?.isConnected) editor.focus();
     });
     try {
-      const asset = preloaded ?? (await queryClient.fetchQuery(core.faces.customAsset.queryOptions({ url })));
-      const response = await fetch(asset.src);
+      let asset = preloaded ?? (await queryClient.fetchQuery(core.faces.customAsset.queryOptions({ url })));
+      let response = await fetch(asset.src);
+      if (!response.ok) {
+        asset = await coreClient.faces.customReload.mutate({ url });
+        queryClient.setQueryData(core.faces.customAsset.queryKey({ url }), asset);
+        response = await fetch(`${asset.src}?r=${Date.now()}`);
+      }
       if (!response.ok) throw new Error('无法读取表情包缓存');
       const blob = await response.blob();
       if (blob.size > maxImageSize) {

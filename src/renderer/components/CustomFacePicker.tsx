@@ -1,7 +1,7 @@
 import { Button, Popover, Spinner } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ImageOff, RefreshCw, Sticker } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import type { CustomFaceAsset } from '#core/model/face.ts';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
@@ -57,11 +57,13 @@ export interface PickedCustomFace {
 function CustomFaceCell({
   url,
   index,
+  refreshGeneration,
   observe,
   onPick,
 }: {
   url: string;
   index: number;
+  refreshGeneration: number;
   observe: ObserveVisibility;
   onPick: (picked: PickedCustomFace) => void;
 }) {
@@ -69,7 +71,8 @@ function CustomFaceCell({
   const [visible, setVisible] = useState(
     () => queryClient.getQueryData(core.faces.customAsset.queryKey({ url })) !== undefined,
   );
-  const [imgBroken, setImgBroken] = useState<string>();
+  const [brokenSrc, setBrokenSrc] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (visible) return;
@@ -79,14 +82,38 @@ function CustomFaceCell({
   }, [visible, observe]);
 
   const assetQuery = useQuery(core.faces.customAsset.queryOptions({ url }, { enabled: visible }));
+  const reload = useMutation(
+    core.faces.customReload.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(core.faces.customAsset.queryKey({ url }), next);
+        setBrokenSrc(undefined);
+        setAttempt((count) => count + 1);
+      },
+    }),
+  );
+
   const asset = assetQuery.data;
-  const broken = assetQuery.isError || (asset !== undefined && imgBroken === asset.src);
-  const loading = !broken && (!visible || assetQuery.isPending);
+  const imgSrc = asset ? (attempt > 0 ? `${asset.src}?r=${attempt}` : asset.src) : undefined;
+  const imgBroken = imgSrc !== undefined && brokenSrc === imgSrc;
+  const reloading = reload.isPending || (assetQuery.isFetching && (!asset || imgBroken));
+  const broken = !reloading && (reload.isError || assetQuery.isError || imgBroken);
+  const loading = !broken && (reloading || !visible || assetQuery.isPending);
+
+  const onRefresh = useEffectEvent(() => {
+    if ((brokenSrc !== undefined || reload.isError) && !reload.isPending) {
+      reload.mutate({ url });
+    }
+  });
+
+  useEffect(() => {
+    if (refreshGeneration === 0) return;
+    onRefresh();
+  }, [refreshGeneration]);
 
   const onClick = () => {
+    if (reloading) return;
     if (broken) {
-      setImgBroken(undefined);
-      void assetQuery.refetch();
+      reload.mutate({ url });
       return;
     }
     onPick({ url, asset });
@@ -103,17 +130,18 @@ function CustomFaceCell({
     >
       {broken ? (
         <ImageOff aria-hidden="true" className="size-5 text-muted/60" />
-      ) : asset ? (
+      ) : loading ? (
+        <span aria-hidden="true" className="size-full rounded-lg bg-default" />
+      ) : imgSrc ? (
         <img
-          src={asset.src}
+          key={imgSrc}
+          src={imgSrc}
           alt=""
           draggable={false}
           decoding="async"
-          onError={() => setImgBroken(asset.src)}
+          onError={() => setBrokenSrc(imgSrc)}
           className="size-full object-contain"
         />
-      ) : loading ? (
-        <span aria-hidden="true" className="size-full rounded-lg bg-default" />
       ) : null}
     </button>
   );
@@ -148,6 +176,7 @@ interface Props {
 export default function CustomFacePicker({ disabled, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
+  const [refreshGeneration, setRefreshGeneration] = useState(0);
 
   useEffect(() => {
     if (disabled && open) setOpen(false);
@@ -155,7 +184,11 @@ export default function CustomFacePicker({ disabled, onSelect }: Props) {
 
   const observe = useVisibilityObserver(open, scrollRoot);
   const listQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
-  const refresh = useMutation(core.faces.customRefresh.mutationOptions());
+  const refresh = useMutation(
+    core.faces.customRefresh.mutationOptions({
+      onSuccess: () => setRefreshGeneration((count) => count + 1),
+    }),
+  );
   // The server lists older favorites first, so reverse to show newly added stickers at the top.
   const urls = useMemo(() => [...(listQuery.data ?? [])].reverse(), [listQuery.data]);
 
@@ -218,7 +251,14 @@ export default function CustomFacePicker({ disabled, onSelect }: Props) {
             ) : (
               <div className="grid grid-cols-5 gap-1">
                 {urls.map((url, index) => (
-                  <CustomFaceCell key={url} url={url} index={index} observe={observe} onPick={pick} />
+                  <CustomFaceCell
+                    key={url}
+                    url={url}
+                    index={index}
+                    refreshGeneration={refreshGeneration}
+                    observe={observe}
+                    onPick={pick}
+                  />
                 ))}
               </div>
             )}
