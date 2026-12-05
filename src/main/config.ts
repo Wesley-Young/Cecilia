@@ -30,6 +30,24 @@ export function applyUserDataPath() {
 }
 
 /**
+ * Ensures `127.0.0.1` bypasses environment HTTP proxies so Velopack's native HTTP client always connects directly
+ * to the main process's local update bridge even when launched from a shell with `HTTP_PROXY` set.
+ */
+export function ensureLoopbackNoProxy() {
+  if (!env.HTTP_PROXY && !env.http_proxy && !env.ALL_PROXY && !env.all_proxy) return;
+  const append = (raw: string | undefined): string => {
+    const entries = (raw ?? '')
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!entries.includes('127.0.0.1')) entries.push('127.0.0.1');
+    return entries.join(',');
+  };
+  env.NO_PROXY = append(env.NO_PROXY);
+  if (env.no_proxy !== undefined) env.no_proxy = append(env.no_proxy);
+}
+
+/**
  * Read once at startup; `app.ts` hands each plugin its part, and plugins never read `process.env` directly. Only
  * development switches come from the environment; how the account logs in is set in the app.
  */

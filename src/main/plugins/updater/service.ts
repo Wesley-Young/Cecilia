@@ -1,9 +1,10 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { app } from 'electron';
-import { GithubSource, type UpdateInfo, UpdateManager, type VelopackAsset } from 'velopack';
+import { HttpSource, type UpdateInfo, UpdateManager, type VelopackAsset } from 'velopack';
 
 import { definePlugin } from '#main/context.ts';
-import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { ShellPrefsStore, type UpdateProxyMode } from '#main/plugins/prefs/service.ts';
+import { type BridgeProxyOptions, GitHubUpdateBridge } from './bridge.ts';
 import { releaseUrlFor, type UpdateErrorStage, type UpdateState } from './schema.ts';
 
 export interface UpdaterOptions {
@@ -29,17 +30,20 @@ interface PendingUpdate {
 
 interface UpdateBackend {
   getPendingRestart(): PendingUpdate | null;
+  setProxy(proxy: BridgeProxyOptions): void;
   check(prerelease: boolean): Promise<PendingUpdate | null>;
   download(target: PendingUpdate, onProgress: (percent: number) => void): Promise<PendingUpdate>;
   applyAndRestart(target: PendingUpdate): Promise<void>;
+  consumeDiagnosticError(): string | null;
+  dispose(): void;
 }
 
 const initialCheckDelayMs = 20_000;
 const periodicCheckIntervalMs = 4 * 60 * 60 * 1000;
 const progressEmitIntervalMs = 100;
 
-function formatUpdateError(stage: UpdateErrorStage, error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error);
+function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?: string | null): string {
+  const raw = diagnostic || (error instanceof Error ? error.message : String(error));
   const lower = raw.toLowerCase();
   if (lower.includes('apptranslocation') || lower.includes('read-only') || lower.includes('erofs')) {
     return '请先将 Cecilia 移至“应用程序”目录后再更新';
@@ -48,11 +52,23 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown): string {
     return 'GitHub 请求频率受限，请稍后再试';
   }
   if (
+    lower.includes('err_proxy') ||
+    lower.includes('err_tunnel') ||
+    lower.includes('err_socks') ||
+    lower.includes('proxy')
+  ) {
+    return '无法连接代理服务器，请检查更新代理设置';
+  }
+  if (
     lower.includes('timeout') ||
     lower.includes('timed out') ||
+    lower.includes('err_timed_out') ||
     lower.includes('dns') ||
     lower.includes('enotfound') ||
     lower.includes('econnrefused') ||
+    lower.includes('err_name_not_resolved') ||
+    lower.includes('err_connection') ||
+    lower.includes('err_internet_disconnected') ||
     lower.includes('connect') ||
     lower.includes('network') ||
     lower.includes('tls') ||
@@ -93,29 +109,42 @@ function nextMockVersion(current: string, prerelease: boolean): string {
   return prerelease ? `${next}-beta.1` : next;
 }
 
-function createVelopackBackend(repoUrl: string, initialPrerelease: boolean, logger: Logger): UpdateBackend | null {
-  const buildManager = (prerelease: boolean) => new UpdateManager(new GithubSource(repoUrl, undefined, prerelease));
-  let currentPrerelease = initialPrerelease;
-  let manager: UpdateManager;
+function createVelopackBackend(
+  repoUrl: string,
+  currentVersion: string,
+  initialPrerelease: boolean,
+  initialProxy: BridgeProxyOptions,
+  logger: Logger,
+): UpdateBackend | null {
+  // Probe Velopack's local manifest first without starting the HTTP bridge.
+  let probeManager: UpdateManager;
   try {
-    manager = buildManager(currentPrerelease);
+    probeManager = new UpdateManager(new HttpSource('http://127.0.0.1:1'));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logger.info(`Velopack installation not detected; auto-updates disabled (${detail})`);
     return null;
   }
 
-  const ensureManager = (prerelease: boolean): UpdateManager => {
-    if (prerelease !== currentPrerelease) {
-      manager = buildManager(prerelease);
-      currentPrerelease = prerelease;
+  const bridge = new GitHubUpdateBridge(repoUrl, `Cecilia/${currentVersion}`, initialPrerelease, initialProxy, logger);
+  let liveManager: UpdateManager | undefined;
+
+  const ensureLiveManager = async (): Promise<UpdateManager> => {
+    const endpoint = await bridge.ensureReady();
+    if (!liveManager) {
+      liveManager = new UpdateManager(
+        new HttpSource(endpoint.baseUrl, {
+          Headers: [{ Name: 'Authorization', Value: `Bearer ${endpoint.token}` }],
+          TimeoutMilliseconds: 0,
+        }),
+      );
     }
-    return manager;
+    return liveManager;
   };
 
   return {
     getPendingRestart() {
-      const asset = manager.getUpdatePendingRestart();
+      const asset = (liveManager ?? probeManager).getUpdatePendingRestart();
       if (!asset) return null;
       return {
         version: asset.Version,
@@ -126,8 +155,14 @@ function createVelopackBackend(repoUrl: string, initialPrerelease: boolean, logg
         asset,
       };
     },
+    setProxy(proxy) {
+      bridge.setProxy(proxy);
+    },
     async check(prerelease) {
-      const info = await ensureManager(prerelease).checkForUpdatesAsync();
+      bridge.clearLastError();
+      bridge.setAllowPrerelease(prerelease);
+      const manager = await ensureLiveManager();
+      const info = await manager.checkForUpdatesAsync();
       if (!info) return null;
       const { size, isDelta } = updateSizeOf(info);
       return {
@@ -142,6 +177,8 @@ function createVelopackBackend(repoUrl: string, initialPrerelease: boolean, logg
     },
     async download(target, onProgress) {
       if (!target.info) throw new Error('Update metadata is missing');
+      bridge.clearLastError();
+      const manager = await ensureLiveManager();
       await manager.downloadUpdateAsync(target.info, onProgress);
       const pending = manager.getUpdatePendingRestart() ?? target.info.TargetFullRelease;
       return {
@@ -155,8 +192,14 @@ function createVelopackBackend(repoUrl: string, initialPrerelease: boolean, logg
     async applyAndRestart(target) {
       const asset = target.asset ?? target.info;
       if (!asset) throw new Error('Downloaded update package is missing');
-      manager.waitExitThenApplyUpdate(asset, false, true);
+      (liveManager ?? probeManager).waitExitThenApplyUpdate(asset, false, true);
       app.quit();
+    },
+    consumeDiagnosticError() {
+      return bridge.consumeLastError();
+    },
+    dispose() {
+      bridge.dispose();
     },
   };
 }
@@ -166,6 +209,9 @@ function createMockBackend(repoUrl: string, currentVersion: string, logger: Logg
   return {
     getPendingRestart() {
       return null;
+    },
+    setProxy(proxy) {
+      logger.debug(`Mock mode: update proxy set to ${proxy.mode}${proxy.mode === 'custom' ? ` (${proxy.url})` : ''}`);
     },
     async check(prerelease) {
       await new Promise((resolve) => setTimeout(resolve, 600));
@@ -190,6 +236,10 @@ function createMockBackend(repoUrl: string, currentVersion: string, logger: Logg
       logger.info(`Mock mode: simulated restart to apply Cecilia v${target.version}`);
       installed = true;
     },
+    consumeDiagnosticError() {
+      return null;
+    },
+    dispose() {},
   };
 }
 
@@ -205,6 +255,8 @@ export class UpdaterService {
   private pending: PendingUpdate | null = null;
   private lastAllowPrerelease: boolean;
   private lastAutoCheck: boolean;
+  private lastProxyMode: UpdateProxyMode;
+  private lastProxyUrl: string;
   private initialTimer: ReturnType<typeof setTimeout> | undefined;
   private periodicTimer: ReturnType<typeof setInterval> | undefined;
   private offPrefs: (() => void) | undefined;
@@ -219,9 +271,17 @@ export class UpdaterService {
     const initialPrefs = prefs.get();
     this.lastAllowPrerelease = initialPrefs.allowPrerelease;
     this.lastAutoCheck = initialPrefs.autoCheckUpdates;
+    this.lastProxyMode = initialPrefs.updateProxyMode;
+    this.lastProxyUrl = initialPrefs.updateProxyUrl;
 
     if (options.packaged) {
-      this.backend = createVelopackBackend(options.repoUrl, initialPrefs.allowPrerelease, logger);
+      this.backend = createVelopackBackend(
+        options.repoUrl,
+        options.currentVersion,
+        initialPrefs.allowPrerelease,
+        { mode: initialPrefs.updateProxyMode, url: initialPrefs.updateProxyUrl },
+        logger,
+      );
       if (!this.backend) {
         this.state = { kind: 'unsupported', reason: 'not-installed' };
         return;
@@ -261,7 +321,9 @@ export class UpdaterService {
 
   start() {
     if (!this.backend) return;
-    this.offPrefs = this.prefs.onChange((next) => this.handlePrefsChange(next.autoCheckUpdates, next.allowPrerelease));
+    this.offPrefs = this.prefs.onChange((next) =>
+      this.handlePrefsChange(next.autoCheckUpdates, next.allowPrerelease, next.updateProxyMode, next.updateProxyUrl),
+    );
     // Avoid kicking off background mock updates automatically so UX self-checks start from a predictable state.
     if (!this.mock && this.lastAutoCheck) {
       this.scheduleAutoChecks();
@@ -300,10 +362,11 @@ export class UpdaterService {
         this.setState({ kind: 'up-to-date', lastCheckedAt: Date.now() });
       }
     } catch (error) {
+      const diagnostic = this.backend.consumeDiagnosticError();
       this.logger.warn('Update check failed', error);
       if (this.disposed) return this.getState();
       if (!silent) {
-        this.setState({ kind: 'error', stage: 'check', message: formatUpdateError('check', error) });
+        this.setState({ kind: 'error', stage: 'check', message: formatUpdateError('check', error, diagnostic) });
       }
     } finally {
       this.checking = false;
@@ -341,9 +404,10 @@ export class UpdaterService {
         releaseUrl: ready.releaseUrl,
       });
     } catch (error) {
+      const diagnostic = this.backend.consumeDiagnosticError();
       this.logger.warn('Update download failed', error);
       if (!this.disposed) {
-        this.setState({ kind: 'error', stage: 'download', message: formatUpdateError('download', error) });
+        this.setState({ kind: 'error', stage: 'download', message: formatUpdateError('download', error, diagnostic) });
       }
     }
     return this.getState();
@@ -372,7 +436,12 @@ export class UpdaterService {
     return this.getState();
   }
 
-  private handlePrefsChange(autoCheckUpdates: boolean, allowPrerelease: boolean) {
+  private handlePrefsChange(
+    autoCheckUpdates: boolean,
+    allowPrerelease: boolean,
+    updateProxyMode: UpdateProxyMode,
+    updateProxyUrl: string,
+  ) {
     if (autoCheckUpdates !== this.lastAutoCheck) {
       this.lastAutoCheck = autoCheckUpdates;
       if (!this.mock) {
@@ -386,6 +455,11 @@ export class UpdaterService {
         this.pending = null;
         this.setState({ kind: 'idle', lastCheckedAt: null });
       }
+    }
+    if (updateProxyMode !== this.lastProxyMode || updateProxyUrl !== this.lastProxyUrl) {
+      this.lastProxyMode = updateProxyMode;
+      this.lastProxyUrl = updateProxyUrl;
+      this.backend?.setProxy({ mode: updateProxyMode, url: updateProxyUrl });
     }
   }
 
@@ -421,6 +495,7 @@ export class UpdaterService {
     this.clearTimers();
     this.offPrefs?.();
     this.offPrefs = undefined;
+    this.backend?.dispose();
     for (const listener of this.listeners) listener(null);
     this.listeners.clear();
   }

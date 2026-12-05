@@ -2,7 +2,7 @@ import { app, dialog } from 'electron';
 import { VelopackApp } from 'velopack';
 
 import { createShell } from './app.ts';
-import { applyUserDataPath, loadConfig } from './config.ts';
+import { applyUserDataPath, ensureLoopbackNoProxy, loadConfig } from './config.ts';
 import type { ShellContext } from './context.ts';
 import { logError, logExternal, logInfo, openLogFile, writeLog } from './logging.ts';
 import { registerAppScheme } from './plugins/protocol/scheme.ts';
@@ -23,6 +23,7 @@ if (app.isPackaged) {
 app.setName('Cecilia');
 if (process.platform === 'win32') app.setAppUserModelId('io.github.wesley-young.cecilia');
 applyUserDataPath();
+ensureLoopbackNoProxy();
 registerAppScheme();
 
 /**
