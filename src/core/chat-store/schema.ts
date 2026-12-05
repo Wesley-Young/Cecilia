@@ -1,5 +1,5 @@
 import type { SchemaDefinition } from '@fraqjs/plugin-kysely';
-import type { Generated, Selectable } from 'kysely';
+import { type Generated, type Selectable, sql } from 'kysely';
 
 import type { ChatMessage, MessageStatus } from '#core/model/message.ts';
 import type { Scene } from '#core/model/peer.ts';
@@ -10,6 +10,8 @@ export interface MessageTable {
   peer_uin: number;
   /** Null until the server assigns one. */
   seq: number | null;
+  /** Server seq an unsent message is anchored after (0 before any sent message); null once `seq` is assigned. */
+  anchor_seq: number | null;
   time: number;
   sender_uin: number;
   sender_name: string;
@@ -62,6 +64,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
     id: row.id,
     peer: { scene: row.scene, uin: row.peer_uin },
     seq: row.seq,
+    anchorSeq: row.anchor_seq,
     time: row.time,
     sender: { uin: row.sender_uin, name: row.sender_name },
     segments: JSON.parse(row.segments),
@@ -152,6 +155,34 @@ export const messageSchema: SchemaDefinition = {
           .createIndex('cecilia_message_reactions_msg')
           .on('cecilia_message_reactions')
           .columns(['group_uin', 'seq', 'position'])
+          .execute();
+      },
+    },
+    '005_anchor_seq': {
+      async up(db) {
+        await db.schema.alterTable('cecilia_messages').addColumn('anchor_seq', 'integer').execute();
+        await sql`
+          update cecilia_messages
+          set anchor_seq = coalesce(
+            (
+              select max(sent.seq)
+              from cecilia_messages as sent
+              where sent.scene = cecilia_messages.scene
+                and sent.peer_uin = cecilia_messages.peer_uin
+                and sent.seq is not null
+                and (
+                  sent.time < cecilia_messages.time
+                  or (sent.time = cecilia_messages.time and sent.id < cecilia_messages.id)
+                )
+            ),
+            0
+          )
+          where seq is null
+        `.execute(db);
+        await db.schema
+          .createIndex('cecilia_messages_anchor')
+          .on('cecilia_messages')
+          .columns(['scene', 'peer_uin', 'anchor_seq', 'id'])
           .execute();
       },
     },

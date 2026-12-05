@@ -104,6 +104,34 @@ export class ConversationService {
     });
   }
 
+  /** Recomputes or removes the conversation row after a locally unsent message was deleted. */
+  onMessageDeleted(peer: Peer, latest: ChatMessage | undefined) {
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (!existing) return;
+      if (latest) {
+        const summary = preview(latest);
+        const time = latest.time;
+        if (summary !== existing.summary || time !== existing.time) {
+          await this.save({ ...existing, summary, time });
+        }
+        return;
+      }
+      if (existing.pinned === 0 && existing.last_seq === 0) {
+        await this.db
+          .deleteFrom('cecilia_conversations')
+          .where('scene', '=', peer.scene)
+          .where('peer_uin', '=', peer.uin)
+          .execute();
+        this.ctx.emit('store/conversation-deleted', { peer });
+        return;
+      }
+      if (existing.summary !== '' || existing.time !== existing.last_seq_time) {
+        await this.save({ ...existing, summary: '', time: existing.last_seq_time });
+      }
+    });
+  }
+
   /** Advances the conversation preview from the newest server message in loaded history, without counting unread. */
   syncHistory(message: ChatMessage) {
     if (message.seq === null) return Promise.resolve();

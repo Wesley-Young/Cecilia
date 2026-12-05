@@ -74,7 +74,7 @@ function toRows(messages: ChatMessage[]): Row[] {
   const bySeq = new Map<number, { row: number; index: number }>();
   let previous: MessageRow | undefined;
   for (const [index, message] of messages.entries()) {
-    const gap = !previous || message.time - previous.message.time > separatorGap;
+    const gap = !previous || Math.abs(message.time - previous.message.time) > separatorGap;
     if (gap) rows.push({ kind: 'time', key: `time:${message.id}`, time: message.time });
     const continued =
       !gap &&
@@ -114,6 +114,8 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   });
   const recall = useMutation(core.messages.recall.mutationOptions());
   const repeat = useMutation(core.messages.repeat.mutationOptions());
+  const retry = useMutation(core.messages.retry.mutationOptions());
+  const deleteFailed = useMutation(core.messages.deleteFailed.mutationOptions());
   const react = useMutation(core.messages.setReaction.mutationOptions());
   const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
   const online = selfUin !== undefined;
@@ -160,6 +162,32 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
         },
         onError: (error) => toast.danger(errorMessage(error)),
       },
+    );
+  };
+  const isFailedOutgoing = (message: ChatMessage) =>
+    message.outgoing && message.status === 'failed' && message.seq === null;
+  const canRetry = (message: ChatMessage) => online && isFailedOutgoing(message);
+  const retryMessage = (message: ChatMessage) => {
+    retry.mutate(
+      { peer: message.peer, messageId: message.id },
+      {
+        onSuccess: (sent) => {
+          if (!recentSent?.has(sent.id)) {
+            const draft = draftFromSegments(sent.segments);
+            if (draft) onRecordSent?.(sent.id, draft);
+          }
+          atBottom.current = true;
+          if (rowsCountRef.current > 0) list.current?.scrollToIndex(rowsCountRef.current - 1, { align: 'end' });
+          onSend?.();
+        },
+        onError: (error) => toast.danger(errorMessage(error)),
+      },
+    );
+  };
+  const deleteFailedMessage = (message: ChatMessage) => {
+    deleteFailed.mutate(
+      { peer: message.peer, messageId: message.id },
+      { onError: (error) => toast.danger(errorMessage(error)) },
     );
   };
   const canReact = (message: ChatMessage) => online && peer.scene === 'group' && canReply(message);
@@ -430,6 +458,8 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
                         : undefined
                     }
                     onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
+                    onRetry={canRetry(row.message) ? () => retryMessage(row.message) : undefined}
+                    onDelete={isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined}
                     onReedit={
                       reeditDraft && onReedit
                         ? () => {

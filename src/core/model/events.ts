@@ -34,6 +34,8 @@ export type ChatEvents = {
   /** One member left or was removed from a loaded group. */
   'contacts/member-removed': { group: number; uin: number };
   'store/message': ChatMessage;
+  /** A locally unsent (failed or duplicate pending) message was removed; `latest` is the peer's newest remaining message. */
+  'store/message-deleted': { peer: Peer; id: number; latest: ChatMessage | undefined };
   /** Reconciled reaction summaries for one group message; `invalidateUsers` tells caches which user lists went stale. */
   'store/reactions': {
     peer: Peer;
@@ -44,6 +46,8 @@ export type ChatEvents = {
   /** The newest server message in a loaded history page, to keep the conversation preview current. */
   'store/history-latest': ChatMessage;
   'store/conversation': Conversation;
+  /** An empty unpinned conversation row was removed after its only failed message was deleted. */
+  'store/conversation-deleted': { peer: Peer };
   /** File download progress, completion, or removal (null when rolled back). */
   'store/download': { key: string; state: FileDownloadState | null };
   /** The system face catalog was refreshed from the server. */

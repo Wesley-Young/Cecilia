@@ -28,10 +28,9 @@ export const ChatStorePlugin = definePlugin({
     ctx.on('client/group-reaction', (event) => store.applyReactionEvent(event));
   },
   // The table is there once plugin-kysely has migrated, which its own `start` does before this one runs.
-  start(ctx) {
-    ctx
-      .resolve(ChatStore)
-      .pruneImages()
-      .catch((error: unknown) => ctx.logger.warn('Cannot delete the images of sent messages', error));
+  async start(ctx) {
+    const store = ctx.resolve(ChatStore);
+    await store.failInterrupted();
+    store.pruneImages().catch((error: unknown) => ctx.logger.warn('Cannot delete the images of sent messages', error));
   },
 });

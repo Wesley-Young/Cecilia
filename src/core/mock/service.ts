@@ -698,6 +698,8 @@ export class MockClient extends ChatClient {
   private readonly timers = new Set<NodeJS.Timeout>();
   /** Messages sent and received this run, by `peerKey:seq`; the others are made up from their seq. */
   private readonly recent = new Map<string, RemoteMessage>();
+  /** Tracks `"失败一次"` messages that already failed once, so retrying them succeeds. */
+  private readonly failedOnce = new Set<string>();
   /** Authoritative mock reaction user lists, keyed by `group:seq` -> `type:code` -> ordered UIN list. */
   private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;
@@ -834,7 +836,16 @@ export class MockClient extends ChatClient {
     this.ensureOnline();
     await delay(250);
     const text = segments.map((segment) => (segment.type === 'text' ? segment.text : '')).join('');
-    if (text.includes('失败')) throw new AppError('bad_gateway', '模拟的发送失败');
+    if (text.includes('失败一次')) {
+      const key = `${peerKey(peer)}:${text}`;
+      if (!this.failedOnce.has(key)) {
+        this.failedOnce.add(key);
+        throw new AppError('bad_gateway', '模拟的首次发送失败');
+      }
+      this.failedOnce.delete(key);
+    } else if (text.includes('失败')) {
+      throw new AppError('bad_gateway', '模拟的发送失败');
+    }
     const seq = this.nextSeq(peer);
     const time = Math.floor(Date.now() / 1000);
     // Like the server, it sends the quoted message along with a reply.

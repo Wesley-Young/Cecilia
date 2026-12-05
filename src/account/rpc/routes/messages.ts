@@ -66,6 +66,12 @@ export function messageRoutes(store: ChatStore) {
     repeat: publicProcedure
       .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
       .mutation(({ input }) => store.repeat(input.peer, input.messageId)),
+    retry: publicProcedure
+      .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
+      .mutation(({ input }) => store.retry(input.peer, input.messageId)),
+    deleteFailed: publicProcedure
+      .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
+      .mutation(({ input }) => store.deleteFailed(input.peer, input.messageId)),
     setReaction: publicProcedure
       .input(
         z.object({

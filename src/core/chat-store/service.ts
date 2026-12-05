@@ -8,7 +8,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { FaceService } from '#core/faces/service.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
-import type { ChatMessage, ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import { type ChatMessage, compareMessages, type ForwardedMessage, type RemoteMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import {
@@ -55,9 +55,6 @@ const mimeTypes = {
   bmp: 'image/bmp',
   tiff: 'image/tiff',
 } satisfies Record<ImageFormat, string>;
-
-/** Orders unsent messages, which have no seq yet, after every sent one. */
-const newestFirst = sql<number>`coalesce(seq, ${Number.MAX_SAFE_INTEGER})`;
 
 /** Minimum interval between progress events for a single download, in ms. */
 const progressIntervalMs = 80;
@@ -237,6 +234,7 @@ export class ChatStore {
           .updateTable('cecilia_messages')
           .set({
             seq: message.seq,
+            anchor_seq: null,
             time: message.time,
             segments: JSON.stringify(message.segments),
             status: 'sent',
@@ -254,6 +252,7 @@ export class ChatStore {
         scene: peer.scene,
         peer_uin: peer.uin,
         seq: message.seq,
+        anchor_seq: null,
         time: message.time,
         sender_uin: message.sender.uin,
         sender_name:
@@ -382,12 +381,14 @@ export class ChatStore {
         });
       } else local.push(...toLocalSegments([segment]));
     }
+    const anchorSeq = await this.latestSeq(peer);
     const row = await this.db
       .insertInto('cecilia_messages')
       .values({
         scene: peer.scene,
         peer_uin: peer.uin,
         seq: null,
+        anchor_seq: anchorSeq,
         time: Math.floor(Date.now() / 1000),
         sender_uin: self.uin,
         sender_name: name,
@@ -431,12 +432,14 @@ export class ChatStore {
     const clientSeq = randomInt(1, 0x10000);
     const random = randomInt(1, 2 ** 31 - 1);
     const name = (await this.senderName(peer, self.uin)) || self.nickname;
+    const anchorSeq = await this.latestSeq(peer);
     const row = await this.db
       .insertInto('cecilia_messages')
       .values({
         scene: peer.scene,
         peer_uin: peer.uin,
         seq: null,
+        anchor_seq: anchorSeq,
         time: Math.floor(Date.now() / 1000),
         sender_uin: self.uin,
         sender_name: name,
@@ -457,6 +460,139 @@ export class ChatStore {
       (error: unknown) => this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
     );
     return message;
+  }
+
+  /** Resends a locally failed outgoing message, moving it to the current tail while delivering. */
+  async retry(peer: Peer, messageId: number): Promise<ChatMessage> {
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    const sourceRow = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .executeTakeFirst();
+    if (!sourceRow) throw new AppError('not_found', '消息不存在');
+    const source = toChatMessage(sourceRow);
+    if (!source.outgoing || source.status !== 'failed' || source.seq !== null) {
+      throw new AppError('bad_request', '仅支持重发发送失败的消息');
+    }
+    if (!this.canRetrySegments(source.segments)) {
+      throw new AppError('bad_request', '该消息不支持重新发送');
+    }
+
+    const clientSeq = randomInt(1, 0x10000);
+    const random = randomInt(1, 2 ** 31 - 1);
+    const anchorSeq = await this.latestSeq(peer);
+    const row = await this.db
+      .updateTable('cecilia_messages')
+      .set({
+        status: 'sending',
+        time: Math.floor(Date.now() / 1000),
+        anchor_seq: anchorSeq,
+        client_seq: clientSeq,
+        random,
+      })
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('status', '=', 'failed')
+      .where('seq', 'is', null)
+      .returningAll()
+      .executeTakeFirst();
+    if (!row) throw new AppError('conflict', '消息状态已变更');
+    const [named] = await this.withSenderNames(peer, [toChatMessage(row)]);
+    const message = named ?? toChatMessage(row);
+    this.ctx.emit('store/message', message);
+    this.deliver(message.id, peer, () => this.resolveRetrySegments(source.segments), clientSeq, random).catch(
+      (error: unknown) => this.ctx.logger.error(`Cannot save the message resent to ${peer.scene} ${peer.uin}`, error),
+    );
+    return message;
+  }
+
+  /** Deletes a locally failed outgoing message and prunes any unreferenced local image files. */
+  async deleteFailed(peer: Peer, messageId: number): Promise<void> {
+    const deleted = await this.db
+      .deleteFrom('cecilia_messages')
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('outgoing', '=', 1)
+      .where('status', '=', 'failed')
+      .where('seq', 'is', null)
+      .returningAll()
+      .executeTakeFirst();
+    if (!deleted) {
+      const existing = await this.db
+        .selectFrom('cecilia_messages')
+        .select('id')
+        .where('id', '=', messageId)
+        .where('scene', '=', peer.scene)
+        .where('peer_uin', '=', peer.uin)
+        .executeTakeFirst();
+      if (!existing) return;
+      throw new AppError('bad_request', '仅支持删除发送失败的消息');
+    }
+    const latest = await this.latestMessage(peer);
+    this.ctx.emit('store/message-deleted', { peer, id: messageId, latest });
+    if (deleted.segments.includes(`"${localImage}`)) {
+      this.pruneImages().catch((error: unknown) =>
+        this.ctx.logger.warn('Cannot prune images after deleting a failed message', error),
+      );
+    }
+  }
+
+  private canRetrySegments(segments: readonly Segment[]): boolean {
+    let hasContent = false;
+    for (const segment of segments) {
+      switch (segment.type) {
+        case 'reply':
+          break;
+        case 'text':
+          if (segment.text.trim()) hasContent = true;
+          break;
+        case 'mention':
+        case 'face':
+        case 'image':
+          hasContent = true;
+          break;
+        default:
+          return false;
+      }
+    }
+    return hasContent;
+  }
+
+  private async resolveRetrySegments(segments: readonly Segment[]): Promise<OutgoingSegment[]> {
+    const reply: OutgoingSegment[] = [];
+    const body: OutgoingSegment[] = [];
+    for (const segment of segments) {
+      switch (segment.type) {
+        case 'reply':
+          if (reply.length === 0) reply.push({ type: 'reply', seq: segment.seq });
+          break;
+        case 'text':
+          if (segment.text) body.push({ type: 'text', text: segment.text });
+          break;
+        case 'mention':
+          body.push({
+            type: 'mention',
+            uin: segment.uin,
+            name: segment.name.replace(/^@/, '') || (segment.uin === null ? '全体成员' : String(segment.uin)),
+          });
+          break;
+        case 'face':
+          body.push({ type: 'face', faceId: segment.faceId, isLarge: segment.isLarge });
+          break;
+        case 'image':
+          body.push(await this.readImageForRepeat(segment));
+          break;
+        default:
+          throw new AppError('bad_request', '该消息不支持重新发送');
+      }
+    }
+    return [...reply, ...body];
   }
 
   private async resolveRepeatSegments(segments: readonly Segment[]): Promise<OutgoingSegment[]> {
@@ -929,6 +1065,16 @@ export class ChatStore {
     }
   }
 
+  /** Marks any messages left in `sending` from a previous run as `failed`, since their network requests are gone. */
+  async failInterrupted() {
+    await this.db
+      .updateTable('cecilia_messages')
+      .set({ status: 'failed' })
+      .where('status', '=', 'sending')
+      .where('seq', 'is', null)
+      .execute();
+  }
+
   /** Deletes the saved images that no unsent message shows any more; the server has the rest. */
   async pruneImages() {
     let names: string[];
@@ -983,7 +1129,7 @@ export class ChatStore {
     try {
       const resolved = typeof segments === 'function' ? await segments() : segments;
       const result = await this.client.sendMessage(peer, resolved, clientSeq, random);
-      outcome = { seq: result.seq, time: result.time, status: 'sent' };
+      outcome = { seq: result.seq, anchor_seq: null, time: result.time, status: 'sent' };
     } catch (error) {
       this.ctx.logger.warn(`Cannot send to ${peer.scene} ${peer.uin}`, error);
       outcome = { status: 'failed' };
@@ -1000,7 +1146,16 @@ export class ChatStore {
         .where('id', '!=', id)
         .executeTakeFirst();
       if (existing) {
-        await this.db.deleteFrom('cecilia_messages').where('id', '=', id).where('seq', 'is', null).execute();
+        const deleted = await this.db
+          .deleteFrom('cecilia_messages')
+          .where('id', '=', id)
+          .where('seq', 'is', null)
+          .returning('id')
+          .executeTakeFirst();
+        if (deleted) {
+          const latest = await this.latestMessage(peer);
+          this.ctx.emit('store/message-deleted', { peer, id, latest });
+        }
         return;
       }
     }
@@ -1014,7 +1169,9 @@ export class ChatStore {
       .executeTakeFirst();
     if (row) {
       const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
-      this.ctx.emit('store/message', hydrated ?? toChatMessage(row));
+      const saved = hydrated ?? toChatMessage(row);
+      const [named] = await this.withSenderNames(peer, [saved]);
+      this.ctx.emit('store/message', named ?? saved);
     }
   }
 
@@ -1096,9 +1253,9 @@ export class ChatStore {
     const online = this.client.loginState.kind === 'online';
     // Fetched alongside the history; the names looked up below wait for it.
     if (online && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
-    let local = await this.localPage(peer, before);
+    let sent = await this.localSentPage(peer, before);
     let remoteCount: number | undefined;
-    if (online && (before === undefined || this.incomplete(peer, local, before))) {
+    if (online && (before === undefined || this.incomplete(peer, sent, before))) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const remote = await this.client.getHistory(
@@ -1108,39 +1265,87 @@ export class ChatStore {
         );
         remoteCount = remote.length;
         for (const message of remote) await this.receive(message, false, snapshotRev);
-        local = await this.localPage(peer, before);
+        sent = await this.localSentPage(peer, before);
       } catch (error) {
         this.ctx.logger.warn(`Cannot fetch history of ${peer.scene} ${peer.uin}`, error);
       }
     }
-    const oldest = local.find((message) => message.seq !== null)?.seq;
+    const oldest = sent[0]?.seq ?? undefined;
     // Without an answer from the server, only a full local page suggests there is more.
-    const more = remoteCount === undefined ? local.length === historyPageSize : remoteCount > 0;
+    const more = remoteCount === undefined ? sent.length === historyPageSize : remoteCount > 0;
+    const hasMore = more && oldest !== undefined && oldest > 1;
+    // Each unsent row falls into the unique page whose [oldest, before) range covers its anchor_seq; the oldest page
+    // (`!hasMore`) omits the lower bound so rows anchored before the first sent message are always included.
+    const unsent = await this.localUnsentRange(peer, hasMore ? oldest : undefined, before);
+    const local = unsent.length > 0 ? [...sent, ...unsent].sort(compareMessages) : sent;
     const hydrated = await this.reactions.hydrate(peer, local);
     const messages = await this.withSenderNames(peer, hydrated);
     if (before === undefined) {
       const latest = messages.findLast((message) => message.seq !== null);
       if (latest) this.ctx.emit('store/history-latest', latest);
     }
-    return { messages, hasMore: more && oldest != null && oldest > 1 };
+    return { messages, hasMore };
   }
 
-  private incomplete(peer: Peer, page: ChatMessage[], before: number): boolean {
-    if (page.length < historyPageSize) return true;
+  private incomplete(peer: Peer, sent: ChatMessage[], before: number): boolean {
+    if (sent.length < historyPageSize) return true;
     if (peer.scene !== 'group') return false;
     // Group seqs have no gaps, so a full page must cover a contiguous range ending right before `before`.
-    const oldest = page.find((message) => message.seq !== null)?.seq ?? before;
-    return before - oldest !== page.length;
+    const oldest = sent[0]?.seq ?? before;
+    return before - oldest !== sent.length;
   }
 
-  private async localPage(peer: Peer, before?: number): Promise<ChatMessage[]> {
+  private async latestSeq(peer: Peer): Promise<number> {
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .select('seq')
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null)
+      .orderBy('seq', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    return row?.seq ?? 0;
+  }
+
+  private async latestMessage(peer: Peer): Promise<ChatMessage | undefined> {
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .orderBy(sql`coalesce(seq, anchor_seq, 0)`, 'desc')
+      .orderBy(sql`case when seq is null then 1 else 0 end`, 'desc')
+      .orderBy('id', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const [named] = await this.withSenderNames(peer, [toChatMessage(row)]);
+    return named ?? toChatMessage(row);
+  }
+
+  private async localSentPage(peer: Peer, before?: number): Promise<ChatMessage[]> {
     let query = this.db
       .selectFrom('cecilia_messages')
       .selectAll()
       .where('scene', '=', peer.scene)
-      .where('peer_uin', '=', peer.uin);
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null);
     if (before !== undefined) query = query.where('seq', '<', before);
-    const rows = await query.orderBy(newestFirst, 'desc').orderBy('id', 'desc').limit(historyPageSize).execute();
+    const rows = await query.orderBy('seq', 'desc').limit(historyPageSize).execute();
     return rows.reverse().map(toChatMessage);
+  }
+
+  private async localUnsentRange(peer: Peer, lower?: number, upper?: number): Promise<ChatMessage[]> {
+    let query = this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is', null);
+    if (lower !== undefined) query = query.where('anchor_seq', '>=', lower);
+    if (upper !== undefined) query = query.where('anchor_seq', '<', upper);
+    const rows = await query.orderBy('anchor_seq', 'asc').orderBy('id', 'asc').execute();
+    return rows.map(toChatMessage);
   }
 }

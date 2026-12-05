@@ -1,6 +1,6 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, MessageCirclePlus, Undo2, Video } from 'lucide-react';
+import { Copy, ExternalLink, ImageOff, Link2, MessageCirclePlus, RotateCw, Trash2, Undo2, Video } from 'lucide-react';
 import { type ClipboardEvent, Fragment, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { parseLightApp } from '#core/model/light-app.ts';
@@ -127,8 +127,10 @@ function Picture(props: {
   onOpen?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
 }) {
-  const { fileId, src, subType, width, height, alt, className, onOpen, onPlusOne, onRecall } = props;
+  const { fileId, src, subType, width, height, alt, className, onOpen, onPlusOne, onRecall, onRetry, onDelete } = props;
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
   const reactionMenu = useMessageReactionMenu();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
@@ -157,7 +159,9 @@ function Picture(props: {
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
-  const hasItems = Boolean(ready || showPlusOne || onRecall);
+  const hasPrimary = Boolean(ready || showPlusOne || onRetry);
+  const hasDanger = Boolean(onRecall || onDelete);
+  const hasItems = hasPrimary || hasDanger;
   const hasMenu = hasItems || Boolean(reactionMenu);
   const menu = hasMenu && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
@@ -170,16 +174,22 @@ function Picture(props: {
             setMenuAt(undefined);
             if (key === 'copy') copyPicture();
             if (key === 'plus-one') onPlusOne?.();
+            if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
+            if (key === 'delete') onDelete?.();
           }}
         >
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
           {showPlusOne && (
             <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />
           )}
-          {(ready || showPlusOne) && onRecall && <Separator />}
+          {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+          {hasPrimary && hasDanger && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+          )}
+          {onDelete && (
+            <ContextMenuItem id="delete" variant="danger" icon={<Trash2 className="size-3.5" />} label="删除" />
           )}
         </Dropdown.Menu>
       )}
@@ -271,12 +281,16 @@ function ImageView({
   onOpen,
   onPlusOne,
   onRecall,
+  onRetry,
+  onDelete,
 }: {
   segment: Extract<Segment, { type: 'image' }>;
   className: string;
   onOpen?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
 }) {
   const url = useQuery(core.media.imageUrl.queryOptions({ fileId: segment.fileId }, { staleTime: imageUrlLifetime }));
   const subType = segment.subType ?? 'normal';
@@ -292,6 +306,8 @@ function ImageView({
       onOpen={onOpen}
       onPlusOne={onPlusOne}
       onRecall={onRecall}
+      onRetry={onRetry}
+      onDelete={onDelete}
     />
   );
 }
@@ -303,6 +319,8 @@ export function PictureView({
   className,
   onPlusOne,
   onRecall,
+  onRetry,
+  onDelete,
 }: {
   segment: PictureSegment;
   /** Stable id in the surrounding gallery, so the viewer can step to adjacent pictures. */
@@ -310,12 +328,22 @@ export function PictureView({
   className: string;
   onPlusOne?: () => void;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
 }) {
   const openViewer = useImageViewer();
   const onOpen = openViewer ? () => openViewer({ id: id ?? '', segment }) : undefined;
   if (segment.type === 'image') {
     return (
-      <ImageView segment={segment} className={className} onOpen={onOpen} onPlusOne={onPlusOne} onRecall={onRecall} />
+      <ImageView
+        segment={segment}
+        className={className}
+        onOpen={onOpen}
+        onPlusOne={onPlusOne}
+        onRecall={onRecall}
+        onRetry={onRetry}
+        onDelete={onDelete}
+      />
     );
   }
   return (
@@ -329,6 +357,8 @@ export function PictureView({
       className={className}
       onOpen={onOpen}
       onRecall={onRecall}
+      onRetry={onRetry}
+      onDelete={onDelete}
     />
   );
 }
@@ -399,6 +429,8 @@ export function SegmentView({
   fileContext,
   onPlusOne,
   onRecall,
+  onRetry,
+  onDelete,
 }: {
   segment: Segment;
   peer?: string;
@@ -410,6 +442,8 @@ export function SegmentView({
   fileContext?: FileContext;
   onPlusOne?: () => void;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
 }) {
   switch (segment.type) {
     case 'text':
@@ -437,6 +471,8 @@ export function SegmentView({
           className="my-1 rounded-lg"
           onPlusOne={onPlusOne}
           onRecall={onRecall}
+          onRetry={onRetry}
+          onDelete={onDelete}
         />
       );
     case 'market-face':
@@ -529,6 +565,8 @@ export function ContentBubble({
   onJumpToReply,
   onPlusOne,
   onRecall,
+  onRetry,
+  onDelete,
   className,
 }: {
   segments: readonly Segment[];
@@ -543,6 +581,8 @@ export function ContentBubble({
   onJumpToReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
   className: string;
 }) {
   const openLink = useExternalLink();
@@ -625,6 +665,8 @@ export function ContentBubble({
             fileContext={fileContext}
             onPlusOne={onPlusOne}
             onRecall={onRecall}
+            onRetry={onRetry}
+            onDelete={onDelete}
           />
         ))}
       </div>
@@ -644,7 +686,9 @@ export function ContentBubble({
             }
             if (key === 'copy') copySelection(parts);
             if (key === 'plus-one') onPlusOne?.();
+            if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
+            if (key === 'delete') onDelete?.();
           }}
         >
           {menu?.linkHref && (
@@ -654,9 +698,13 @@ export function ContentBubble({
           {menu?.linkHref && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
           {onPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
-          {onRecall && <Separator />}
+          {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+          {(onRecall || onDelete) && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+          )}
+          {onDelete && (
+            <ContextMenuItem id="delete" variant="danger" icon={<Trash2 className="size-3.5" />} label="删除" />
           )}
         </Dropdown.Menu>
       </ContextMenu>

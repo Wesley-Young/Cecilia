@@ -1,12 +1,12 @@
-import { Spinner } from '@heroui/react';
-import { CircleAlert } from 'lucide-react';
+import { Dropdown, Separator, Spinner } from '@heroui/react';
+import { CircleAlert, RotateCw, Trash2 } from 'lucide-react';
 import { type MouseEvent, useMemo, useRef, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { parseLightApp } from '#core/model/light-app.ts';
 import { type ChatMessage, recallNotice } from '#core/model/message.ts';
 import { reactionKey } from '#core/model/reaction.ts';
-import type { MenuPosition } from '@/components/ContextMenu';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
 import Flash from '@/components/Flash';
@@ -50,6 +50,10 @@ interface Props {
   onToggleReaction: ((code: string, type: number, isAdd: boolean) => void) | undefined;
   /** Recalls this message; absent when the current user is not allowed to recall it. */
   onRecall: (() => void) | undefined;
+  /** Resends this failed outgoing message; absent when offline or not failed. */
+  onRetry: (() => void) | undefined;
+  /** Deletes this failed outgoing message locally; absent when not failed. */
+  onDelete: (() => void) | undefined;
   /** Restores this recalled outgoing message into the composer; absent when not cached or not self-recalled. */
   onReedit: (() => void) | undefined;
   /** Called when an inline link preview card grows so the list can stay pinned to the bottom. */
@@ -81,10 +85,13 @@ export default function MessageBubble(props: Props) {
     onPlusOne,
     onToggleReaction,
     onRecall,
+    onRetry,
+    onDelete,
     onReedit,
     onPreviewResize,
   } = props;
   const addButtonRef = useRef<HTMLButtonElement>(null);
+  const [failedMenuAt, setFailedMenuAt] = useState<MenuPosition>();
   const [pickerTarget, setPickerTarget] = useState<{ kind: 'button' } | { kind: 'point'; at: MenuPosition } | null>(
     null,
   );
@@ -183,7 +190,47 @@ export default function MessageBubble(props: Props) {
               <Spinner size="sm" className="absolute right-full bottom-2 mr-1.5" />
             )}
             {outgoing && message.status === 'failed' && (
-              <CircleAlert className="absolute right-full bottom-2 mr-1.5 size-4 text-danger" aria-label="发送失败" />
+              <>
+                <button
+                  type="button"
+                  aria-label="发送失败"
+                  title="发送失败"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setFailedMenuAt({ x: rect.left, y: rect.bottom + 4 });
+                  }}
+                  className={`absolute right-full bottom-1 mr-0.5 flex size-6 cursor-pointer items-center justify-center rounded-full text-danger outline-none transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus ${
+                    failedMenuAt ? 'bg-danger/10' : ''
+                  }`}
+                >
+                  <CircleAlert className="size-4" />
+                </button>
+                <ContextMenu at={failedMenuAt} onClose={() => setFailedMenuAt(undefined)}>
+                  <Dropdown.Menu
+                    aria-label="发送失败操作"
+                    autoFocus="first"
+                    className="gap-0.5"
+                    disabledKeys={onRetry ? undefined : ['retry']}
+                    onAction={(key) => {
+                      setFailedMenuAt(undefined);
+                      if (key === 'retry') onRetry?.();
+                      if (key === 'delete') onDelete?.();
+                    }}
+                  >
+                    <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />
+                    {onDelete && <Separator />}
+                    {onDelete && (
+                      <ContextMenuItem
+                        id="delete"
+                        variant="danger"
+                        icon={<Trash2 className="size-3.5" />}
+                        label="删除"
+                      />
+                    )}
+                  </Dropdown.Menu>
+                </ContextMenu>
+              </>
             )}
             {picture ? (
               <PictureView
@@ -192,9 +239,18 @@ export default function MessageBubble(props: Props) {
                 className={`rounded-2xl ${sending}`}
                 onPlusOne={onPlusOne}
                 onRecall={onRecall}
+                onRetry={onRetry}
+                onDelete={onDelete}
               />
             ) : superFace ? (
-              <SuperFaceView segment={superFace} standalone className={sending} onRecall={onRecall} />
+              <SuperFaceView
+                segment={superFace}
+                standalone
+                className={sending}
+                onRecall={onRecall}
+                onRetry={onRetry}
+                onDelete={onDelete}
+              />
             ) : forward ? (
               <ForwardCard
                 segment={forward}
@@ -235,6 +291,8 @@ export default function MessageBubble(props: Props) {
                 onJumpToReply={onJumpToReply}
                 onPlusOne={onPlusOne}
                 onRecall={onRecall}
+                onRetry={onRetry}
+                onDelete={onDelete}
                 className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
                   outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
                 } ${sending}`}

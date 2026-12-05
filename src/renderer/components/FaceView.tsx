@@ -1,7 +1,7 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light';
-import { Copy, Undo2 } from 'lucide-react';
+import { Copy, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import {
   type ClipboardEvent,
   Fragment,
@@ -136,15 +136,24 @@ export interface SuperFaceViewProps {
   standalone?: boolean;
   className?: string;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
 }
 
 /**
  * Renders a super face (`isLarge = true`) with Lottie vector animation, falling back to its static `_0.png` preview
  * while loading, under reduced motion, or when Lottie JSON is unavailable. Pauses automatically when scrolled out
  * of the viewport or when the window loses focus. Standalone super faces render directly without bubble chrome and
- * provide their own copy/recall context menu.
+ * provide their own copy/recall/retry/delete context menu.
  */
-export function SuperFaceView({ segment, standalone = false, className = '', onRecall }: SuperFaceViewProps) {
+export function SuperFaceView({
+  segment,
+  standalone = false,
+  className = '',
+  onRecall,
+  onRetry,
+  onDelete,
+}: SuperFaceViewProps) {
   const { faceId, summary } = segment;
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const animate = !reducedMotion;
@@ -277,13 +286,19 @@ export function SuperFaceView({ segment, standalone = false, className = '', onR
         onAction={(key) => {
           setMenuAt(undefined);
           if (key === 'copy') copySummary();
+          if (key === 'retry') onRetry?.();
           if (key === 'recall') onRecall?.();
+          if (key === 'delete') onDelete?.();
         }}
       >
         <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
-        {onRecall && <Separator />}
+        {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+        {(onRecall || onDelete) && <Separator />}
         {onRecall && (
           <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+        )}
+        {onDelete && (
+          <ContextMenuItem id="delete" variant="danger" icon={<Trash2 className="size-3.5" />} label="删除" />
         )}
       </Dropdown.Menu>
     </ContextMenu>

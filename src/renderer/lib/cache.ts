@@ -1,5 +1,5 @@
 import type { Conversation } from '#core/model/contact.ts';
-import type { ChatMessage } from '#core/model/message.ts';
+import { type ChatMessage, compareMessages } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
 import { type ChatUpdate, core, queryClient } from './rpc.ts';
@@ -66,10 +66,15 @@ function applyConversation(conversation: Conversation) {
   }
 }
 
-/** Sent messages without a seq sort after every other, as the store orders them. */
-function byConversationOrder(a: ChatMessage, b: ChatMessage) {
-  const seq = (message: ChatMessage) => message.seq ?? Number.MAX_SAFE_INTEGER;
-  return seq(a) - seq(b) || a.id - b.id;
+function applyConversationDeleted(peer: Peer) {
+  const key = peerKey(peer);
+  pendingConversations.delete(key);
+  urgentPeers.delete(key);
+  queryClient.setQueryData(core.conversations.list.queryKey(), (list) => {
+    if (!list) return list;
+    const next = list.filter((item) => !samePeer(item.peer, peer));
+    return next.length === list.length ? list : next;
+  });
 }
 
 function applyMessage(message: ChatMessage) {
@@ -77,22 +82,47 @@ function applyMessage(message: ChatMessage) {
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(message.peer)), (data) => {
     // Nothing to update until the conversation is opened; it loads from the store then.
     if (!data) return data;
-    let found = false;
-    const pages = data.pages.map((page) => {
-      if (!page.messages.some((item) => item.id === message.id)) return page;
-      found = true;
+    const [newest, ...older] = data.pages;
+    if (!newest) return data;
+    const foundIndex = data.pages.findIndex((page) => page.messages.some((item) => item.id === message.id));
+    if (foundIndex === -1) {
       return {
-        ...page,
-        // A sent message moves out of the unsent tail once the server assigns its seq.
-        messages: page.messages.map((item) => (item.id === message.id ? message : item)).sort(byConversationOrder),
+        ...data,
+        pages: [{ ...newest, messages: [...newest.messages, message].sort(compareMessages) }, ...older],
       };
+    }
+    // A retried failed message from an older page moves to the newest page once its anchor or seq catches up.
+    const oldestInNewest = newest.messages[0];
+    if (foundIndex > 0 && (!oldestInNewest || compareMessages(message, oldestInNewest) >= 0)) {
+      const pages = data.pages.map((page, index) => {
+        if (index === 0) return { ...page, messages: [...page.messages, message].sort(compareMessages) };
+        if (index === foundIndex) return { ...page, messages: page.messages.filter((item) => item.id !== message.id) };
+        return page;
+      });
+      return { ...data, pages };
+    }
+    const pages = data.pages.map((page, index) =>
+      index === foundIndex
+        ? {
+            ...page,
+            messages: page.messages.map((item) => (item.id === message.id ? message : item)).sort(compareMessages),
+          }
+        : page,
+    );
+    return { ...data, pages };
+  });
+}
+
+function applyMessageDeleted(peer: Peer, id: number) {
+  queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(peer)), (data) => {
+    if (!data) return data;
+    let changed = false;
+    const pages = data.pages.map((page) => {
+      if (!page.messages.some((item) => item.id === id)) return page;
+      changed = true;
+      return { ...page, messages: page.messages.filter((item) => item.id !== id) };
     });
-    const [newest, ...older] = pages;
-    if (found || !newest) return { ...data, pages };
-    return {
-      ...data,
-      pages: [{ ...newest, messages: [...newest.messages, message].sort(byConversationOrder) }, ...older],
-    };
+    return changed ? { ...data, pages } : data;
   });
 }
 
@@ -152,8 +182,14 @@ export function applyUpdate(update: ChatUpdate) {
     case 'conversation':
       applyConversation(update.conversation);
       break;
+    case 'conversation-deleted':
+      applyConversationDeleted(update.peer);
+      break;
     case 'message':
       applyMessage(update.message);
+      break;
+    case 'message-deleted':
+      applyMessageDeleted(update.peer, update.id);
       break;
     case 'reactions':
       applyReactions(update.peer, update.seq, update.reactions, update.invalidateUsers);

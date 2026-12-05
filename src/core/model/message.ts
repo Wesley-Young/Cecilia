@@ -56,6 +56,8 @@ export interface ChatMessage {
   peer: Peer;
   /** Null while sending, or when sending failed. */
   seq: number | null;
+  /** Server seq an unsent message is anchored after (0 before any sent message); null once `seq` is assigned. */
+  anchorSeq: number | null;
   time: number;
   sender: Sender;
   segments: Segment[];
@@ -66,6 +68,19 @@ export interface ChatMessage {
   recalledBy: RecallOperator | null;
   /** Group message emoji reactions in display order; always empty for friend messages. */
   reactions: MessageReaction[];
+}
+
+/** Orders messages within a conversation: by server seq, with unsent messages anchored right after their `anchorSeq`. */
+export function compareMessages(
+  a: Pick<ChatMessage, 'id' | 'seq' | 'anchorSeq'>,
+  b: Pick<ChatMessage, 'id' | 'seq' | 'anchorSeq'>,
+): number {
+  const aOrder = a.seq ?? a.anchorSeq ?? 0;
+  const bOrder = b.seq ?? b.anchorSeq ?? 0;
+  if (aOrder !== bOrder) return aOrder - bOrder;
+  const aUnsent = a.seq === null ? 1 : 0;
+  const bUnsent = b.seq === null ? 1 : 0;
+  return aUnsent - bUnsent || a.id - b.id;
 }
 
 /** One message inside a forwarded bundle, as returned by the server. */

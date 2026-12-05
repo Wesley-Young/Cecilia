@@ -299,6 +299,12 @@ export default function MainView({
     () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
     [conversations],
   );
+  const lastConversationRef = useRef<Conversation>(undefined);
+  if (listed) lastConversationRef.current = listed;
+  const fallbackConversation =
+    selectedChat && lastConversationRef.current && samePeer(lastConversationRef.current.peer, selectedChat)
+      ? { ...lastConversationRef.current, summary: '', time: 0, unread: 0 }
+      : undefined;
   const current: Conversation | undefined =
     listed ??
     (selectedChat && unlistedName !== undefined
@@ -311,7 +317,7 @@ export default function MainView({
           pinned: false,
           muted: unlistedMuted,
         }
-      : undefined);
+      : fallbackConversation);
   return (
     <div className="flex h-full">
       <aside className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">

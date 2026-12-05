@@ -11,6 +11,7 @@ import { publicProcedure } from '../procedures.ts';
 export type ChatUpdate =
   | { type: 'login'; state: LoginState }
   | { type: 'message'; message: ChatMessage }
+  | { type: 'message-deleted'; peer: Peer; id: number }
   | {
       type: 'reactions';
       peer: Peer;
@@ -19,6 +20,7 @@ export type ChatUpdate =
       invalidateUsers?: 'all' | { code: string; type: number };
     }
   | { type: 'conversation'; conversation: Conversation }
+  | { type: 'conversation-deleted'; peer: Peer }
   | { type: 'download'; key: string; state: FileDownloadState | null }
   /** The friend and group lists were fetched again; contact queries are out of date. */
   | { type: 'contacts' }
@@ -48,8 +50,10 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
   const unsubscribe = [
     ctx.on('client/login', (state) => push({ type: 'login', state })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
+    ctx.on('store/message-deleted', ({ peer, id }) => push({ type: 'message-deleted', peer, id })),
     ctx.on('store/reactions', (payload) => push({ type: 'reactions', ...payload })),
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),
+    ctx.on('store/conversation-deleted', ({ peer }) => push({ type: 'conversation-deleted', peer })),
     ctx.on('store/download', ({ key, state }) => push({ type: 'download', key, state })),
     ctx.on('contacts/updated', () => push({ type: 'contacts' })),
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),
