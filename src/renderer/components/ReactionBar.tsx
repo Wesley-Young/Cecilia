@@ -4,7 +4,9 @@ import { Ellipsis, SmilePlus } from 'lucide-react';
 import {
   createContext,
   type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -38,14 +40,30 @@ import { core, errorMessage, queryClient } from '@/lib/rpc';
 const numericId = /^\d+$/;
 /** Brief delay before fetching uncached APNG assets on pointer sweep. */
 const hoverApngDelayMs = 80;
+/** Delay before hover prefetches reactor users, so sweeping across pills makes no requests. */
+const hoverPrefetchDelayMs = 150;
 /** Intentional dwell delay before opening the reactor list on hover. */
 const hoverUsersDelayMs = 700;
+/** Max time opening waits for an in-flight reactor fetch before showing the spinner fallback. */
+const openWaitLimitMs = 150;
 /** Grace period when moving the pointer from a pill into its hover reactor list. */
 const hoverCloseDelayMs = 160;
 /** Keeps reaction user lists warm briefly while avoiding stale hits after push invalidation. */
 const reactionUsersStaleMs = 30_000;
 /** Number of quick-pick reactions shown in the capsule above a group message's context menu. */
 const quickMenuCount = 6;
+
+function reactionUsersQueryOptions(peer: Peer, seq: number, reaction: Pick<MessageReaction, 'code' | 'type'>) {
+  return core.messages.reactionUsers.queryOptions(
+    {
+      peer: { scene: peer.scene, uin: peer.uin },
+      seq,
+      code: reaction.code,
+      type: reaction.type,
+    },
+    { staleTime: reactionUsersStaleMs },
+  );
+}
 
 export interface ReactionMenuPosition {
   x: number;
@@ -304,15 +322,7 @@ function ReactionUsersContent({
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
   onPin: () => void;
 }) {
-  const usersQuery = useQuery({
-    ...core.messages.reactionUsers.queryOptions({
-      peer: { scene: peer.scene, uin: peer.uin },
-      seq,
-      code: reaction.code,
-      type: reaction.type,
-    }),
-    staleTime: reactionUsersStaleMs,
-  });
+  const usersQuery = useQuery(reactionUsersQueryOptions(peer, seq, reaction));
 
   return (
     <div className="max-h-56 overflow-y-auto p-1.5">
@@ -381,46 +391,175 @@ function ReactionPill({
   const pillRef = useRef<HTMLButtonElement>(null);
   const [hovered, setHovered] = useState(false);
   const [usersMode, setUsersMode] = useState<'hover' | 'pinned' | null>(null);
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const openTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pendingOpenRef = useRef<{ mode: 'hover' | 'pinned'; cancel: () => void } | undefined>(undefined);
 
-  useEffect(
-    () => () => {
-      clearTimeout(openTimerRef.current);
-      clearTimeout(closeTimerRef.current);
-    },
-    [],
+  const scene = peer.scene;
+  const peerUin = peer.uin;
+  const reactionCode = reaction.code;
+  const reactionType = reaction.type;
+  const usersQueryOptions = useMemo(
+    () =>
+      seq === null
+        ? undefined
+        : reactionUsersQueryOptions({ scene, uin: peerUin }, seq, { code: reactionCode, type: reactionType }),
+    [scene, peerUin, seq, reactionCode, reactionType],
   );
 
-  const cancelTimers = () => {
+  const isUsersReady = useCallback(() => {
+    if (!usersQueryOptions) return false;
+    const state = queryClient.getQueryState(usersQueryOptions.queryKey);
+    return state !== undefined && state.data !== undefined && !state.isInvalidated;
+  }, [usersQueryOptions]);
+
+  const isUsersFresh = useCallback(() => {
+    if (!usersQueryOptions) return false;
+    const state = queryClient.getQueryState(usersQueryOptions.queryKey);
+    if (!state || state.data === undefined || state.isInvalidated) return false;
+    return Date.now() - state.dataUpdatedAt < reactionUsersStaleMs;
+  }, [usersQueryOptions]);
+
+  const prefetchUsers = useCallback((): Promise<void> => {
+    if (!usersQueryOptions) return Promise.resolve();
+    return queryClient.prefetchQuery(usersQueryOptions).catch(() => undefined);
+  }, [usersQueryOptions]);
+
+  const cancelPrefetch = useCallback(() => {
+    clearTimeout(prefetchTimerRef.current);
+    prefetchTimerRef.current = undefined;
+  }, []);
+
+  const cancelPendingOpen = useCallback(() => {
+    pendingOpenRef.current?.cancel();
+    pendingOpenRef.current = undefined;
+  }, []);
+
+  const cancelTimers = useCallback(() => {
+    cancelPrefetch();
+    cancelPendingOpen();
     clearTimeout(openTimerRef.current);
     openTimerRef.current = undefined;
     clearTimeout(closeTimerRef.current);
     closeTimerRef.current = undefined;
-  };
+  }, [cancelPrefetch, cancelPendingOpen]);
+
+  const targetRef = useRef({ usersQueryOptions, canReact });
+  useEffect(() => {
+    if (targetRef.current.usersQueryOptions !== usersQueryOptions || targetRef.current.canReact !== canReact) {
+      targetRef.current = { usersQueryOptions, canReact };
+      cancelTimers();
+    }
+  }, [usersQueryOptions, canReact, cancelTimers]);
+
+  useEffect(() => cancelTimers, [cancelTimers]);
+
+  const openUsers = useCallback(
+    (mode: 'hover' | 'pinned') => {
+      if (!canReact || !usersQueryOptions) return;
+      cancelPrefetch();
+      if (isUsersReady()) {
+        cancelPendingOpen();
+        // Refresh stale cache in the background without delaying the popover.
+        if (!isUsersFresh()) void prefetchUsers();
+        setUsersMode((current) => (mode === 'pinned' ? 'pinned' : (current ?? 'hover')));
+        return;
+      }
+      if (pendingOpenRef.current) {
+        if (mode === 'pinned') pendingOpenRef.current.mode = 'pinned';
+        return;
+      }
+
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        timer = undefined;
+        document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+        document.removeEventListener('keydown', onKeyDown, true);
+        if (pendingOpenRef.current === pending) pendingOpenRef.current = undefined;
+      };
+
+      const cancel = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+      };
+
+      const pending = { mode, cancel };
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        const finalMode = pending.mode;
+        setUsersMode((current) => (finalMode === 'pinned' ? 'pinned' : (current ?? 'hover')));
+      };
+
+      const onOutsidePointerDown = (event: PointerEvent) => {
+        if (event.target instanceof Node && pillRef.current?.contains(event.target)) return;
+        cancel();
+      };
+
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key === 'Escape') cancel();
+      };
+
+      pendingOpenRef.current = pending;
+      document.addEventListener('pointerdown', onOutsidePointerDown, true);
+      document.addEventListener('keydown', onKeyDown, true);
+      timer = setTimeout(finish, openWaitLimitMs);
+      void prefetchUsers().finally(finish);
+    },
+    [canReact, usersQueryOptions, cancelPrefetch, cancelPendingOpen, isUsersReady, isUsersFresh, prefetchUsers],
+  );
 
   const scheduleHoverOpen = () => {
     if (!canReact || seq === null) return;
     clearTimeout(closeTimerRef.current);
     closeTimerRef.current = undefined;
     if (usersMode !== null) return;
-    openTimerRef.current = setTimeout(() => {
-      setUsersMode((current) => current ?? 'hover');
-    }, hoverUsersDelayMs);
+    if (!isUsersFresh() && prefetchTimerRef.current === undefined) {
+      prefetchTimerRef.current = setTimeout(() => {
+        prefetchTimerRef.current = undefined;
+        void prefetchUsers();
+      }, hoverPrefetchDelayMs);
+    }
+    if (openTimerRef.current === undefined && !pendingOpenRef.current) {
+      openTimerRef.current = setTimeout(() => {
+        openTimerRef.current = undefined;
+        openUsers('hover');
+      }, hoverUsersDelayMs);
+    }
   };
 
   const scheduleHoverClose = () => {
+    cancelPrefetch();
     clearTimeout(openTimerRef.current);
     openTimerRef.current = undefined;
+    if (pendingOpenRef.current?.mode === 'hover') cancelPendingOpen();
     closeTimerRef.current = setTimeout(() => {
       setUsersMode((current) => (current === 'hover' ? null : current));
     }, hoverCloseDelayMs);
   };
 
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!canReact || seq === null) return;
+    // Right-click (or Ctrl+click on macOS) opens the pinned reactor list; start fetching on press.
+    if (event.button === 2 || (event.button === 0 && event.ctrlKey)) {
+      cancelPrefetch();
+      void prefetchUsers();
+    }
+  };
+
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
+    cancelPrefetch();
     clearTimeout(openTimerRef.current);
     openTimerRef.current = undefined;
+    cancelPendingOpen();
     if (!canReact) return;
     onToggle(reaction.code, reaction.type, !reaction.isAdded);
   };
@@ -429,8 +568,16 @@ function ReactionPill({
     if (seq === null || !canReact) return;
     event.preventDefault();
     event.stopPropagation();
-    cancelTimers();
-    setUsersMode('pinned');
+    cancelPrefetch();
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+    if (usersMode !== null) {
+      setUsersMode('pinned');
+      return;
+    }
+    openUsers('pinned');
   };
 
   return (
@@ -441,6 +588,7 @@ function ReactionPill({
         disabled={!canReact}
         aria-pressed={reaction.isAdded}
         aria-label={`${label}，${reaction.count} 人回应`}
+        onPointerDown={handlePointerDown}
         onClick={handleClick}
         onContextMenu={handleContextMenu}
         onMouseEnter={() => {
@@ -467,7 +615,10 @@ function ReactionPill({
         <Popover
           isOpen
           onOpenChange={(open) => {
-            if (!open) setUsersMode(null);
+            if (!open) {
+              cancelTimers();
+              setUsersMode(null);
+            }
           }}
         >
           <Pressable>
