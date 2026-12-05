@@ -9,7 +9,7 @@ import {
   type GitHubTarget,
   githubTargetSchema,
 } from '#main/plugins/github/schema.ts';
-import { normalizeUpdateProxyUrl, type ShellPrefs } from '#main/plugins/prefs/service.ts';
+import { normalizeProxyUrl, type ShellPrefs } from '#main/plugins/prefs/service.ts';
 import type { UpdateState } from '#main/plugins/updater/schema.ts';
 
 import { access } from 'node:fs/promises';
@@ -172,22 +172,22 @@ export function createShellRouter(
             closeToTray: z.boolean().optional(),
             autoCheckUpdates: z.boolean().optional(),
             allowPrerelease: z.boolean().optional(),
-            updateProxyMode: z.enum(['system', 'direct', 'custom']).optional(),
-            updateProxyUrl: z.string().max(500).optional(),
+            proxyMode: z.enum(['system', 'direct', 'custom']).optional(),
+            proxyUrl: z.string().max(500).optional(),
           }),
         )
         .mutation(({ input }) => {
-          if (input.updateProxyUrl !== undefined && input.updateProxyUrl.trim() !== '') {
-            if (!normalizeUpdateProxyUrl(input.updateProxyUrl)) {
+          if (input.proxyUrl !== undefined && input.proxyUrl.trim() !== '') {
+            if (!normalizeProxyUrl(input.proxyUrl)) {
               throw new TRPCError({
                 code: 'BAD_REQUEST',
                 message: '代理地址格式无效，请使用 http://、https://、socks4:// 或 socks5://（不含认证信息与路径）',
               });
             }
           }
-          if (input.updateProxyMode === 'custom') {
-            const candidate = input.updateProxyUrl ?? prefs.get().updateProxyUrl;
-            if (!normalizeUpdateProxyUrl(candidate)) {
+          if (input.proxyMode === 'custom') {
+            const candidate = input.proxyUrl ?? prefs.get().proxyUrl;
+            if (!normalizeProxyUrl(candidate)) {
               throw new TRPCError({ code: 'BAD_REQUEST', message: '请填写有效的自定义代理地址' });
             }
           }

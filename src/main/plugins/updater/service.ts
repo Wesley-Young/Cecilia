@@ -3,8 +3,9 @@ import { app } from 'electron';
 import { HttpSource, type UpdateInfo, UpdateManager, type VelopackAsset } from 'velopack';
 
 import { definePlugin } from '#main/context.ts';
-import { ShellPrefsStore, type UpdateProxyMode } from '#main/plugins/prefs/service.ts';
-import { type BridgeProxyOptions, GitHubUpdateBridge } from './bridge.ts';
+import { NetworkService } from '#main/plugins/network/service.ts';
+import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { GitHubUpdateBridge } from './bridge.ts';
 import { releaseUrlFor, type UpdateErrorStage, type UpdateState } from './schema.ts';
 
 export interface UpdaterOptions {
@@ -30,7 +31,6 @@ interface PendingUpdate {
 
 interface UpdateBackend {
   getPendingRestart(): PendingUpdate | null;
-  setProxy(proxy: BridgeProxyOptions): void;
   check(prerelease: boolean): Promise<PendingUpdate | null>;
   download(target: PendingUpdate, onProgress: (percent: number) => void): Promise<PendingUpdate>;
   applyAndRestart(target: PendingUpdate): Promise<void>;
@@ -57,7 +57,7 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?:
     lower.includes('err_socks') ||
     lower.includes('proxy')
   ) {
-    return '无法连接代理服务器，请检查更新代理设置';
+    return '无法连接代理服务器，请检查网络代理设置';
   }
   if (
     lower.includes('timeout') ||
@@ -113,7 +113,7 @@ function createVelopackBackend(
   repoUrl: string,
   currentVersion: string,
   initialPrerelease: boolean,
-  initialProxy: BridgeProxyOptions,
+  network: NetworkService,
   logger: Logger,
 ): UpdateBackend | null {
   // Probe Velopack's local manifest first without starting the HTTP bridge.
@@ -126,7 +126,7 @@ function createVelopackBackend(
     return null;
   }
 
-  const bridge = new GitHubUpdateBridge(repoUrl, `Cecilia/${currentVersion}`, initialPrerelease, initialProxy, logger);
+  const bridge = new GitHubUpdateBridge(repoUrl, `Cecilia/${currentVersion}`, initialPrerelease, network, logger);
   let liveManager: UpdateManager | undefined;
 
   const ensureLiveManager = async (): Promise<UpdateManager> => {
@@ -154,9 +154,6 @@ function createVelopackBackend(
         releaseUrl: releaseUrlFor(repoUrl, asset.Version),
         asset,
       };
-    },
-    setProxy(proxy) {
-      bridge.setProxy(proxy);
     },
     async check(prerelease) {
       bridge.clearLastError();
@@ -210,9 +207,6 @@ function createMockBackend(repoUrl: string, currentVersion: string, logger: Logg
     getPendingRestart() {
       return null;
     },
-    setProxy(proxy) {
-      logger.debug(`Mock mode: update proxy set to ${proxy.mode}${proxy.mode === 'custom' ? ` (${proxy.url})` : ''}`);
-    },
     async check(prerelease) {
       await new Promise((resolve) => setTimeout(resolve, 600));
       if (installed) return null;
@@ -255,8 +249,6 @@ export class UpdaterService {
   private pending: PendingUpdate | null = null;
   private lastAllowPrerelease: boolean;
   private lastAutoCheck: boolean;
-  private lastProxyMode: UpdateProxyMode;
-  private lastProxyUrl: string;
   private initialTimer: ReturnType<typeof setTimeout> | undefined;
   private periodicTimer: ReturnType<typeof setInterval> | undefined;
   private offPrefs: (() => void) | undefined;
@@ -264,22 +256,20 @@ export class UpdaterService {
   private applying = false;
   private disposed = false;
 
-  constructor(options: UpdaterOptions, prefs: ShellPrefsStore, logger: Logger) {
+  constructor(options: UpdaterOptions, prefs: ShellPrefsStore, network: NetworkService, logger: Logger) {
     this.prefs = prefs;
     this.logger = logger;
     this.mock = options.mock && !options.packaged;
     const initialPrefs = prefs.get();
     this.lastAllowPrerelease = initialPrefs.allowPrerelease;
     this.lastAutoCheck = initialPrefs.autoCheckUpdates;
-    this.lastProxyMode = initialPrefs.updateProxyMode;
-    this.lastProxyUrl = initialPrefs.updateProxyUrl;
 
     if (options.packaged) {
       this.backend = createVelopackBackend(
         options.repoUrl,
         options.currentVersion,
         initialPrefs.allowPrerelease,
-        { mode: initialPrefs.updateProxyMode, url: initialPrefs.updateProxyUrl },
+        network,
         logger,
       );
       if (!this.backend) {
@@ -321,9 +311,7 @@ export class UpdaterService {
 
   start() {
     if (!this.backend) return;
-    this.offPrefs = this.prefs.onChange((next) =>
-      this.handlePrefsChange(next.autoCheckUpdates, next.allowPrerelease, next.updateProxyMode, next.updateProxyUrl),
-    );
+    this.offPrefs = this.prefs.onChange((next) => this.handlePrefsChange(next.autoCheckUpdates, next.allowPrerelease));
     // Avoid kicking off background mock updates automatically so UX self-checks start from a predictable state.
     if (!this.mock && this.lastAutoCheck) {
       this.scheduleAutoChecks();
@@ -436,12 +424,7 @@ export class UpdaterService {
     return this.getState();
   }
 
-  private handlePrefsChange(
-    autoCheckUpdates: boolean,
-    allowPrerelease: boolean,
-    updateProxyMode: UpdateProxyMode,
-    updateProxyUrl: string,
-  ) {
+  private handlePrefsChange(autoCheckUpdates: boolean, allowPrerelease: boolean) {
     if (autoCheckUpdates !== this.lastAutoCheck) {
       this.lastAutoCheck = autoCheckUpdates;
       if (!this.mock) {
@@ -455,11 +438,6 @@ export class UpdaterService {
         this.pending = null;
         this.setState({ kind: 'idle', lastCheckedAt: null });
       }
-    }
-    if (updateProxyMode !== this.lastProxyMode || updateProxyUrl !== this.lastProxyUrl) {
-      this.lastProxyMode = updateProxyMode;
-      this.lastProxyUrl = updateProxyUrl;
-      this.backend?.setProxy({ mode: updateProxyMode, url: updateProxyUrl });
     }
   }
 
@@ -503,10 +481,10 @@ export class UpdaterService {
 
 export const UpdaterPlugin = definePlugin({
   name: 'updater',
-  inject: { prefs: ShellPrefsStore },
+  inject: { prefs: ShellPrefsStore, network: NetworkService },
   provides: [UpdaterService],
   apply(ctx, options: UpdaterOptions) {
-    ctx.provide(UpdaterService, new UpdaterService(options, ctx.prefs, ctx.logger));
+    ctx.provide(UpdaterService, new UpdaterService(options, ctx.prefs, ctx.network, ctx.logger));
   },
   start(ctx) {
     ctx.resolve(UpdaterService).start();

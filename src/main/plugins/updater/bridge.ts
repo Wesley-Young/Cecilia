@@ -1,7 +1,6 @@
 import type { Logger } from '@fraqjs/kernel';
-import { type ProxyConfig, type Session, session } from 'electron';
 
-import { normalizeUpdateProxyUrl, type UpdateProxyMode } from '#main/plugins/prefs/service.ts';
+import type { NetworkService } from '#main/plugins/network/service.ts';
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -9,11 +8,6 @@ import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
-
-export interface BridgeProxyOptions {
-  mode: UpdateProxyMode;
-  url: string;
-}
 
 export interface BridgeEndpoint {
   baseUrl: string;
@@ -33,7 +27,6 @@ interface GitHubReleaseRecord {
 
 const metadataTimeoutMs = 20_000;
 const feedFilePattern = /^releases\.[A-Za-z0-9._-]+\.json$/;
-const updaterPartition = 'cecilia-updater';
 
 function parseGitHubRepo(repoUrl: string): { owner: string; repo: string } {
   const parsed = new URL(repoUrl);
@@ -77,86 +70,47 @@ function parseReleases(raw: unknown): GitHubReleaseRecord[] {
   return releases;
 }
 
-function proxyConfigFor(options: BridgeProxyOptions): ProxyConfig {
-  if (options.mode === 'direct') return { mode: 'direct' };
-  if (options.mode === 'custom') {
-    const normalized = normalizeUpdateProxyUrl(options.url);
-    if (normalized) return { mode: 'fixed_servers', proxyRules: normalized };
-  }
-  return { mode: 'system' };
-}
-
 /**
- * Localhost HTTP bridge that translates Velopack `HttpSource` requests into GitHub Releases fetches through a
- * dedicated Electron `Session`, giving Velopack full OS proxy, PAC, HTTP, and SOCKS5 support without touching
- * `session.defaultSession` or `process.env`.
+ * Localhost HTTP bridge that translates Velopack `HttpSource` requests into GitHub Releases fetches through Cecilia's
+ * shared `NetworkService`, giving Velopack full OS proxy, PAC, HTTP, and SOCKS5 support.
  */
 export class GitHubUpdateBridge {
   private readonly owner: string;
   private readonly repo: string;
   private readonly userAgent: string;
+  private readonly network: NetworkService;
   private readonly logger: Logger;
   private readonly token = randomBytes(32).toString('hex');
   private readonly tokenBytes = Buffer.from(`Bearer ${this.token}`, 'utf8');
   private readonly assetUrls = new Map<string, string>();
   private readonly abortController = new AbortController();
-  private netSession: Session | undefined;
   private server: Server | undefined;
-  private baseUrl: string | undefined;
   private startPromise: Promise<BridgeEndpoint> | undefined;
-  private proxyChain: Promise<void> = Promise.resolve();
-  private proxyOptions: BridgeProxyOptions;
   private allowPrerelease: boolean;
   private lastError: string | null = null;
   private disposed = false;
 
-  constructor(
-    repoUrl: string,
-    userAgent: string,
-    initialPrerelease: boolean,
-    initialProxy: BridgeProxyOptions,
-    logger: Logger,
-  ) {
+  constructor(repoUrl: string, userAgent: string, initialPrerelease: boolean, network: NetworkService, logger: Logger) {
     const { owner, repo } = parseGitHubRepo(repoUrl);
     this.owner = owner;
     this.repo = repo;
     this.userAgent = userAgent;
     this.allowPrerelease = initialPrerelease;
-    this.proxyOptions = { ...initialProxy };
+    this.network = network;
     this.logger = logger;
   }
 
-  /** Ensures the loopback server is listening and any pending proxy configuration has been applied. */
+  /** Ensures the loopback server is listening and returns its endpoint and auth token. */
   async ensureReady(): Promise<BridgeEndpoint> {
     if (this.disposed) throw new Error('Update bridge has been disposed');
     if (!this.startPromise) {
       this.startPromise = this.startInternal();
     }
-    const endpoint = await this.startPromise;
-    await this.proxyChain;
-    return endpoint;
+    return this.startPromise;
   }
 
   setAllowPrerelease(allow: boolean) {
     this.allowPrerelease = allow;
-  }
-
-  /** Updates the isolated Electron session's proxy rules and drops stale connections. */
-  setProxy(next: BridgeProxyOptions) {
-    if (next.mode === this.proxyOptions.mode && next.url === this.proxyOptions.url) return;
-    this.proxyOptions = { ...next };
-    if (!this.netSession || this.disposed) return;
-    const targetSession = this.netSession;
-    const config = proxyConfigFor(next);
-    this.proxyChain = this.proxyChain
-      .then(async () => {
-        if (this.disposed) return;
-        await targetSession.setProxy(config);
-        await targetSession.closeAllConnections();
-      })
-      .catch((error: unknown) => {
-        this.logger.warn('Failed to apply update proxy configuration', error);
-      });
   }
 
   clearLastError() {
@@ -170,10 +124,6 @@ export class GitHubUpdateBridge {
   }
 
   private async startInternal(): Promise<BridgeEndpoint> {
-    const netSession = session.fromPartition(updaterPartition);
-    this.netSession = netSession;
-    await netSession.setProxy(proxyConfigFor(this.proxyOptions));
-
     const server = createServer((req, res) => {
       void this.handleRequest(req, res).catch((error: unknown) => {
         this.logger.warn('Unhandled error in update bridge', error);
@@ -199,8 +149,7 @@ export class GitHubUpdateBridge {
     }
 
     this.server = server;
-    this.baseUrl = `http://127.0.0.1:${address.port}`;
-    return { baseUrl: this.baseUrl, token: this.token };
+    return { baseUrl: `http://127.0.0.1:${address.port}`, token: this.token };
   }
 
   private isAuthorized(req: IncomingMessage): boolean {
@@ -261,19 +210,12 @@ export class GitHubUpdateBridge {
   }
 
   private async serveFeed(feedFileName: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const netSession = this.netSession;
-    if (!netSession) {
-      res.writeHead(503);
-      res.end();
-      return;
-    }
-
     const signal = this.requestSignal(req, metadataTimeoutMs);
     const apiUrl = `https://api.github.com/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/releases?per_page=20`;
 
     let apiRes: Response;
     try {
-      apiRes = await netSession.fetch(apiUrl, {
+      apiRes = await this.network.fetch(apiUrl, {
         headers: {
           Accept: 'application/vnd.github+json',
           'X-GitHub-Api-Version': '2022-11-28',
@@ -339,7 +281,7 @@ export class GitHubUpdateBridge {
 
     let feedRes: Response;
     try {
-      feedRes = await netSession.fetch(feedAssetUrl, {
+      feedRes = await this.network.fetch(feedAssetUrl, {
         headers: { 'User-Agent': this.userAgent },
         signal,
       });
@@ -365,13 +307,6 @@ export class GitHubUpdateBridge {
   }
 
   private async serveAsset(fileName: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const netSession = this.netSession;
-    if (!netSession) {
-      res.writeHead(503);
-      res.end();
-      return;
-    }
-
     const downloadUrl = this.assetUrls.get(fileName);
     if (!downloadUrl) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -382,7 +317,7 @@ export class GitHubUpdateBridge {
     const signal = this.requestSignal(req);
     let upstream: Response;
     try {
-      upstream = await netSession.fetch(downloadUrl, {
+      upstream = await this.network.fetch(downloadUrl, {
         headers: { 'User-Agent': this.userAgent },
         signal,
       });
@@ -435,6 +370,5 @@ export class GitHubUpdateBridge {
       this.server.close();
       this.server = undefined;
     }
-    this.netSession = undefined;
   }
 }

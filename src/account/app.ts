@@ -30,7 +30,8 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   });
   ctx.install(DatabasePlugin);
   ctx.install(SettingsPlugin);
-  ctx.install(config.mock ? MockPlugin : AcidifyPlugin);
+  if (config.mock) ctx.install(MockPlugin);
+  else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl });
   ctx.install(FacesPlugin, {
     facesDir: config.facesDir,
     customFacesDir: join(config.profileDir, 'custom-faces'),

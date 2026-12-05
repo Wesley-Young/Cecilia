@@ -1,7 +1,7 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
-import { net } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
+import { NetworkService } from '#main/plugins/network/service.ts';
 import { SecretStore } from '#main/plugins/secrets/service.ts';
 import type {
   GitHubBlobPreview,
@@ -409,12 +409,13 @@ function mapProfile(raw: Record<string, unknown>, fallbackLogin: string): GitHub
 }
 
 /**
- * Fetches, normalizes, and caches GitHub metadata for inline chat previews via Electron's `net.fetch`
- * (honoring OS proxy settings), with ETag revalidation, concurrency limiting, and rate-limit protection.
+ * Fetches, normalizes, and caches GitHub metadata for inline chat previews via Cecilia's shared `NetworkService`
+ * (honoring the global proxy setting), with ETag revalidation, concurrency limiting, and rate-limit protection.
  */
 export class GitHubPreviewService {
   static readonly token = serviceToken<GitHubPreviewService>('cecilia/GitHubPreviewService');
   private readonly secrets: SecretStore;
+  private readonly network: NetworkService;
   private readonly cacheFile: string;
   private readonly userAgent: string;
   private readonly logger: Logger;
@@ -432,6 +433,7 @@ export class GitHubPreviewService {
 
   constructor(
     secrets: SecretStore,
+    network: NetworkService,
     cacheFile: string,
     userAgent: string,
     initialToken: string | undefined,
@@ -439,6 +441,7 @@ export class GitHubPreviewService {
     logger: Logger,
   ) {
     this.secrets = secrets;
+    this.network = network;
     this.cacheFile = cacheFile;
     this.userAgent = userAgent;
     this.cachedToken = initialToken;
@@ -734,7 +737,7 @@ export class GitHubPreviewService {
       if (etag) headers['If-None-Match'] = etag;
 
       const signal = AbortSignal.any([this.abortController.signal, AbortSignal.timeout(requestTimeoutMs)]);
-      const response = await net.fetch(`${apiOrigin}${path}`, { headers, signal });
+      const response = await this.network.fetch(`${apiOrigin}${path}`, { headers, signal });
 
       const remaining = response.headers.get('x-ratelimit-remaining');
       const resetHeader = response.headers.get('x-ratelimit-reset');
@@ -808,7 +811,7 @@ async function loadCache(file: string, logger: Logger): Promise<Map<string, Cach
 
 export const GitHubPreviewPlugin = definePlugin({
   name: 'github-preview',
-  inject: { secrets: SecretStore },
+  inject: { secrets: SecretStore, network: NetworkService },
   provides: [GitHubPreviewService],
   async apply(ctx, options: { cacheFile: string; userAgent: string }) {
     const [token, initialCache] = await Promise.all([
@@ -817,7 +820,15 @@ export const GitHubPreviewPlugin = definePlugin({
     ]);
     ctx.provide(
       GitHubPreviewService,
-      new GitHubPreviewService(ctx.secrets, options.cacheFile, options.userAgent, token, initialCache, ctx.logger),
+      new GitHubPreviewService(
+        ctx.secrets,
+        ctx.network,
+        options.cacheFile,
+        options.userAgent,
+        token,
+        initialCache,
+        ctx.logger,
+      ),
     );
   },
 });

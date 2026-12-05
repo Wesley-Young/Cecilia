@@ -4,6 +4,7 @@ import { MessageChannelMain, type UtilityProcess, utilityProcess, type WebConten
 import type { AccountConfig, AccountMessage, AccountStatus, HostMessage } from '#account/control.ts';
 import { definePlugin } from '#main/context.ts';
 import { writeForwardedLog } from '#main/logging.ts';
+import { NetworkService } from '#main/plugins/network/service.ts';
 import { SecretStore } from '#main/plugins/secrets/service.ts';
 
 /** The channel a window's preload listens on for the port to its account. */
@@ -16,7 +17,7 @@ const stopTimeout = 5_000;
 
 export interface AccountHostOptions {
   entry: string;
-  config: AccountConfig;
+  config: Omit<AccountConfig, 'signBridgeUrl'>;
 }
 
 /**
@@ -27,6 +28,7 @@ export class AccountHost {
   static readonly token = serviceToken<AccountHost>('cecilia/AccountHost');
   private readonly options: AccountHostOptions;
   private readonly secrets: SecretStore;
+  private readonly network: NetworkService;
   private readonly logger: Logger;
   private child: UtilityProcess | undefined;
   private readonly stoppedChildren = new WeakSet<UtilityProcess>();
@@ -37,9 +39,10 @@ export class AccountHost {
   private restartTimer: NodeJS.Timeout | undefined;
   private stopping = false;
 
-  constructor(options: AccountHostOptions, secrets: SecretStore, logger: Logger) {
+  constructor(options: AccountHostOptions, secrets: SecretStore, network: NetworkService, logger: Logger) {
     this.options = options;
     this.secrets = secrets;
+    this.network = network;
     this.logger = logger;
   }
 
@@ -72,7 +75,10 @@ export class AccountHost {
       this.logger.warn(`Account process exited with code ${code}; restarting in ${delay / 1000}s`);
       this.restartTimer = setTimeout(() => this.start(), delay);
     });
-    child.postMessage({ type: 'init', config: this.options.config } satisfies HostMessage);
+    child.postMessage({
+      type: 'init',
+      config: { ...this.options.config, signBridgeUrl: this.network.signBridgeUrl },
+    } satisfies HostMessage);
     for (const window of this.windows) this.connectTo(window);
   }
 
@@ -152,10 +158,10 @@ export class AccountHost {
 
 export const AccountsPlugin = definePlugin({
   name: 'accounts',
-  inject: { secrets: SecretStore },
+  inject: { secrets: SecretStore, network: NetworkService },
   provides: [AccountHost],
   apply(ctx, options: AccountHostOptions) {
-    ctx.provide(AccountHost, new AccountHost(options, ctx.secrets, ctx.logger));
+    ctx.provide(AccountHost, new AccountHost(options, ctx.secrets, ctx.network, ctx.logger));
   },
   start(ctx) {
     ctx.resolve(AccountHost).start();

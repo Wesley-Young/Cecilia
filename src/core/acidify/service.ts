@@ -83,6 +83,11 @@ interface Connection {
   uin: number;
 }
 
+export interface AcidifyOptions {
+  /** Optional local bridge URL forwarding Sign API calls through the host's configured proxy session. */
+  signBridgeUrl?: string | undefined;
+}
+
 /**
  * ChatClient backed by an acidify PC protocol bot. The bot is rebuilt whenever the settings change; callbacks from a
  * replaced bot are ignored.
@@ -97,11 +102,13 @@ export class AcidifyClient extends ChatClient {
   private disposed = false;
   private readonly ctx: ChatContext;
   private readonly secrets: Secrets;
+  private readonly signBridgeUrl: string | undefined;
 
-  constructor(ctx: ChatContext, secrets: Secrets) {
+  constructor(ctx: ChatContext, secrets: Secrets, options: AcidifyOptions = {}) {
     super();
     this.ctx = ctx;
     this.secrets = secrets;
+    this.signBridgeUrl = options.signBridgeUrl;
   }
 
   get loginState(): LoginState {
@@ -126,9 +133,12 @@ export class AcidifyClient extends ChatClient {
     const scope = new CoroutineScope(true);
     const sessionStore = saved ? SessionStore.fromJson(saved) : SessionStore.empty();
     const guid = Buffer.from(sessionStore.guid.buffer, sessionStore.guid.byteOffset, sessionStore.guid.byteLength);
+    const signUrl = this.signBridgeUrl
+      ? `${this.signBridgeUrl}/${Buffer.from(settings.signUrl, 'utf8').toString('base64url')}`
+      : settings.signUrl;
     const signProvider = new LagrangeUrlSignProvider(
       scope,
-      settings.signUrl,
+      signUrl,
       settings.signToken,
       BigInt(settings.uin),
       guid.toString('hex'),

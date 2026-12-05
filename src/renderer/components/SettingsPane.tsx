@@ -115,6 +115,170 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+type UpdateState = ShellOutputs['updater']['state'];
+type ProxyMode = ShellOutputs['prefs']['get']['proxyMode'];
+
+const proxyModes: readonly ProxyMode[] = ['system', 'direct', 'custom'];
+const proxyModeLabels = {
+  system: '跟随系统',
+  direct: '直连',
+  custom: '自定义',
+} satisfies Record<ProxyMode, string>;
+
+const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
+
+function isProxyMode(value: string): value is ProxyMode {
+  return value === 'system' || value === 'direct' || value === 'custom';
+}
+
+function isValidProxyUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (!allowedProxyProtocols.has(parsed.protocol)) return false;
+  if (!parsed.hostname || parsed.username || parsed.password) return false;
+  return (!parsed.pathname || parsed.pathname === '/') && !parsed.search && !parsed.hash;
+}
+
+function NetworkProxyCard() {
+  const prefs = useQuery(shell.prefs.get.queryOptions());
+  const [editingCustom, setEditingCustom] = useState(false);
+  const [proxyDraft, setProxyDraft] = useState<string>();
+  const [proxyError, setProxyError] = useState<string>();
+  const proxyInputRef = useRef<HTMLInputElement | null>(null);
+  const updatePrefs = useMutation({
+    ...shell.prefs.update.mutationOptions(),
+    onSuccess: (next) => queryClient.setQueryData(shell.prefs.get.queryKey(), next),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const savedMode: ProxyMode =
+    updatePrefs.isPending && updatePrefs.variables?.proxyMode
+      ? updatePrefs.variables.proxyMode
+      : (prefs.data?.proxyMode ?? 'system');
+  const savedUrl = prefs.data?.proxyUrl ?? '';
+  const selectedMode: ProxyMode = editingCustom ? 'custom' : savedMode;
+  const currentDraft = proxyDraft ?? savedUrl;
+  const trimmedDraft = currentDraft.trim();
+  const dirty = savedMode !== 'custom' || trimmedDraft !== savedUrl;
+
+  const selectMode = (next: ProxyMode) => {
+    setProxyError(undefined);
+    if (next === 'custom') {
+      if (savedUrl) {
+        setEditingCustom(false);
+        if (savedMode !== 'custom') updatePrefs.mutate({ proxyMode: 'custom' });
+      } else {
+        setEditingCustom(true);
+        requestAnimationFrame(() => proxyInputRef.current?.focus());
+      }
+      return;
+    }
+    setEditingCustom(false);
+    setProxyDraft(undefined);
+    if (savedMode !== next) updatePrefs.mutate({ proxyMode: next });
+  };
+
+  const submitProxy = (event: FormEvent) => {
+    event.preventDefault();
+    if (!dirty) return;
+    if (!isValidProxyUrl(trimmedDraft)) {
+      setProxyError('请输入有效的 http://、https://、socks4:// 或 socks5:// 代理地址');
+      return;
+    }
+    setProxyError(undefined);
+    updatePrefs.mutate(
+      { proxyMode: 'custom', proxyUrl: trimmedDraft },
+      {
+        onSuccess: (next) => {
+          queryClient.setQueryData(shell.prefs.get.queryKey(), next);
+          setEditingCustom(false);
+          setProxyDraft(undefined);
+          toast('网络代理已保存');
+        },
+      },
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-5">
+      <div className="flex flex-col gap-1">
+        <span id="network-proxy-label" className="font-semibold text-sm">
+          网络代理
+        </span>
+        <span className="text-muted text-xs">用于软件更新、签名服务与 GitHub 链接预览</span>
+      </div>
+      <ToggleButtonGroup
+        aria-labelledby="network-proxy-label"
+        selectionMode="single"
+        disallowEmptySelection
+        fullWidth
+        isDisabled={prefs.data === undefined || updatePrefs.isPending}
+        selectedKeys={[selectedMode]}
+        onSelectionChange={(keys) => {
+          const [next] = keys;
+          if (typeof next === 'string' && isProxyMode(next) && next !== selectedMode) {
+            selectMode(next);
+          }
+        }}
+        className="mt-1"
+      >
+        {proxyModes.map((id, index) => (
+          <ToggleButton key={id} id={id}>
+            {index > 0 && (
+              <ToggleButtonGroup.Separator
+                className={id === selectedMode || proxyModes[index - 1] === selectedMode ? 'opacity-0' : undefined}
+              />
+            )}
+            {proxyModeLabels[id]}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+
+      {selectedMode === 'custom' && (
+        <form onSubmit={submitProxy} className="flex flex-col gap-2.5 pt-1" noValidate>
+          <TextField
+            variant="secondary"
+            value={currentDraft}
+            onChange={(value) => {
+              setProxyDraft(value);
+              if (proxyError) setProxyError(undefined);
+            }}
+            isDisabled={updatePrefs.isPending}
+            isInvalid={proxyError !== undefined}
+          >
+            <Input
+              ref={proxyInputRef}
+              aria-label="自定义代理地址"
+              className="font-mono"
+              placeholder="http://127.0.0.1:7890"
+              spellCheck={false}
+            />
+            <Description>支持 http://、https://、socks4://、socks5://，本地地址自动直连</Description>
+            <FieldError>{proxyError}</FieldError>
+          </TextField>
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isDisabled={!dirty || !trimmedDraft}
+              isPending={updatePrefs.isPending}
+            >
+              应用
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function GeneralSection() {
   const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
@@ -194,6 +358,8 @@ function GeneralSection() {
           </Description>
         </Switch>
       </div>
+
+      <NetworkProxyCard />
     </div>
   );
 }
@@ -495,36 +661,6 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
   );
 }
 
-type UpdateState = ShellOutputs['updater']['state'];
-type UpdateProxyMode = ShellOutputs['prefs']['get']['updateProxyMode'];
-
-const updateProxyModes: readonly UpdateProxyMode[] = ['system', 'direct', 'custom'];
-const updateProxyModeLabels = {
-  system: '跟随系统',
-  direct: '直连',
-  custom: '自定义',
-} satisfies Record<UpdateProxyMode, string>;
-
-const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
-
-function isUpdateProxyMode(value: string): value is UpdateProxyMode {
-  return value === 'system' || value === 'direct' || value === 'custom';
-}
-
-function isValidProxyUrl(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (!trimmed) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (!allowedProxyProtocols.has(parsed.protocol)) return false;
-  if (!parsed.hostname || parsed.username || parsed.password) return false;
-  return (!parsed.pathname || parsed.pathname === '/') && !parsed.search && !parsed.hash;
-}
-
 const updateStatusLabels = {
   unsupported: '不支持自动更新',
   idle: '检查新版本',
@@ -539,10 +675,6 @@ const updateStatusLabels = {
 function UpdateCard() {
   const update = useQuery(shell.updater.state.queryOptions());
   const prefs = useQuery(shell.prefs.get.queryOptions());
-  const [editingCustomProxy, setEditingCustomProxy] = useState(false);
-  const [proxyDraft, setProxyDraft] = useState<string>();
-  const [proxyError, setProxyError] = useState<string>();
-  const proxyInputRef = useRef<HTMLInputElement | null>(null);
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
     onSuccess: (next) => queryClient.setQueryData(shell.prefs.get.queryKey(), next),
@@ -566,54 +698,6 @@ function UpdateCard() {
 
   const state = update.data;
   const busy = check.isPending || download.isPending || installAndRestart.isPending;
-  const savedProxyMode: UpdateProxyMode =
-    updatePrefs.isPending && updatePrefs.variables?.updateProxyMode
-      ? updatePrefs.variables.updateProxyMode
-      : (prefs.data?.updateProxyMode ?? 'system');
-  const savedProxyUrl = prefs.data?.updateProxyUrl ?? '';
-  const selectedProxyMode: UpdateProxyMode = editingCustomProxy ? 'custom' : savedProxyMode;
-  const currentProxyDraft = proxyDraft ?? savedProxyUrl;
-  const trimmedProxyDraft = currentProxyDraft.trim();
-  const proxyDirty = savedProxyMode !== 'custom' || trimmedProxyDraft !== savedProxyUrl;
-  const proxyLocked = state?.kind === 'downloading';
-
-  const selectProxyMode = (next: UpdateProxyMode) => {
-    setProxyError(undefined);
-    if (next === 'custom') {
-      if (savedProxyUrl) {
-        setEditingCustomProxy(false);
-        if (savedProxyMode !== 'custom') updatePrefs.mutate({ updateProxyMode: 'custom' });
-      } else {
-        setEditingCustomProxy(true);
-        requestAnimationFrame(() => proxyInputRef.current?.focus());
-      }
-      return;
-    }
-    setEditingCustomProxy(false);
-    setProxyDraft(undefined);
-    if (savedProxyMode !== next) updatePrefs.mutate({ updateProxyMode: next });
-  };
-
-  const submitProxy = (event: FormEvent) => {
-    event.preventDefault();
-    if (!proxyDirty) return;
-    if (!isValidProxyUrl(trimmedProxyDraft)) {
-      setProxyError('请输入有效的 http://、https://、socks4:// 或 socks5:// 代理地址');
-      return;
-    }
-    setProxyError(undefined);
-    updatePrefs.mutate(
-      { updateProxyMode: 'custom', updateProxyUrl: trimmedProxyDraft },
-      {
-        onSuccess: (next) => {
-          queryClient.setQueryData(shell.prefs.get.queryKey(), next);
-          setEditingCustomProxy(false);
-          setProxyDraft(undefined);
-          toast('更新代理已保存');
-        },
-      },
-    );
-  };
 
   const retryError = (stage: 'check' | 'download' | 'apply') => {
     if (stage === 'download') download.mutate();
@@ -782,77 +866,6 @@ function UpdateCard() {
             </Switch.Content>
             <Description className="ps-0">检查更新时包含尚未正式发布的预发布版本</Description>
           </Switch>
-
-          <div className="flex flex-col gap-3 border-separator border-t pt-4">
-            <span id="update-proxy-label" className="font-medium text-sm">
-              更新代理
-            </span>
-            <ToggleButtonGroup
-              aria-labelledby="update-proxy-label"
-              selectionMode="single"
-              disallowEmptySelection
-              fullWidth
-              isDisabled={prefs.data === undefined || updatePrefs.isPending || proxyLocked}
-              selectedKeys={[selectedProxyMode]}
-              onSelectionChange={(keys) => {
-                const [next] = keys;
-                if (typeof next === 'string' && isUpdateProxyMode(next) && next !== selectedProxyMode) {
-                  selectProxyMode(next);
-                }
-              }}
-            >
-              {updateProxyModes.map((id, index) => (
-                <ToggleButton key={id} id={id}>
-                  {index > 0 && (
-                    <ToggleButtonGroup.Separator
-                      className={
-                        id === selectedProxyMode || updateProxyModes[index - 1] === selectedProxyMode
-                          ? 'opacity-0'
-                          : undefined
-                      }
-                    />
-                  )}
-                  {updateProxyModeLabels[id]}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-
-            {selectedProxyMode === 'custom' && (
-              <form onSubmit={submitProxy} className="flex flex-col gap-2.5" noValidate>
-                <TextField
-                  variant="secondary"
-                  value={currentProxyDraft}
-                  onChange={(value) => {
-                    setProxyDraft(value);
-                    if (proxyError) setProxyError(undefined);
-                  }}
-                  isDisabled={updatePrefs.isPending || proxyLocked}
-                  isInvalid={proxyError !== undefined}
-                >
-                  <Input
-                    ref={proxyInputRef}
-                    aria-label="自定义更新代理地址"
-                    className="font-mono"
-                    placeholder="http://127.0.0.1:7890"
-                    spellCheck={false}
-                  />
-                  <Description>支持 http://、https://、socks4://、socks5://，仅用于检查和下载更新</Description>
-                  <FieldError>{proxyError}</FieldError>
-                </TextField>
-                <div className="flex justify-end">
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    size="sm"
-                    isDisabled={!proxyDirty || !trimmedProxyDraft || proxyLocked}
-                    isPending={updatePrefs.isPending}
-                  >
-                    应用
-                  </Button>
-                </div>
-              </form>
-            )}
-          </div>
         </div>
       )}
     </div>

@@ -9,6 +9,8 @@ export interface AccountConfig {
   facesDir: string;
   /** Default destination for downloaded chat files (the OS Downloads folder). */
   downloadsDir: string;
+  /** Local authenticated bridge URL forwarding Sign API requests through the main process's proxy session. */
+  signBridgeUrl?: string;
   /** Use the mock client instead of logging in. */
   mock: boolean;
 }

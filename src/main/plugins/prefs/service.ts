@@ -8,8 +8,8 @@ import { dirname } from 'node:path';
 /** Window and page color scheme: follow OS, force light, or force dark. */
 export type ColorMode = 'system' | 'light' | 'dark';
 
-/** Proxy routing strategy for Velopack update requests. */
-export type UpdateProxyMode = 'system' | 'direct' | 'custom';
+/** Proxy routing strategy shared by updates, Sign API requests, and GitHub link previews. */
+export type ProxyMode = 'system' | 'direct' | 'custom';
 
 const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
 
@@ -17,12 +17,12 @@ function isColorMode(value: unknown): value is ColorMode {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
-function isUpdateProxyMode(value: unknown): value is UpdateProxyMode {
+function isProxyMode(value: unknown): value is ProxyMode {
   return value === 'system' || value === 'direct' || value === 'custom';
 }
 
-/** Validates and normalizes a custom update proxy URL (`http://`, `https://`, `socks4://`, or `socks5://`). */
-export function normalizeUpdateProxyUrl(raw: string): string | null {
+/** Validates and normalizes a custom proxy URL (`http://`, `https://`, `socks4://`, or `socks5://`). */
+export function normalizeProxyUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   let parsed: URL;
@@ -50,10 +50,10 @@ export interface ShellPrefs {
   autoCheckUpdates: boolean;
   /** Whether to include GitHub prereleases when checking for updates. */
   allowPrerelease: boolean;
-  /** Proxy mode used when checking and downloading updates. */
-  updateProxyMode: UpdateProxyMode;
-  /** Custom proxy URL used when `updateProxyMode` is `'custom'`. */
-  updateProxyUrl: string;
+  /** Global proxy mode used by updates, Sign API requests, and GitHub previews. */
+  proxyMode: ProxyMode;
+  /** Custom proxy URL used when `proxyMode` is `'custom'`. */
+  proxyUrl: string;
 }
 
 const defaultPrefs: ShellPrefs = {
@@ -62,16 +62,15 @@ const defaultPrefs: ShellPrefs = {
   closeToTray: true,
   autoCheckUpdates: true,
   allowPrerelease: false,
-  updateProxyMode: 'system',
-  updateProxyUrl: '',
+  proxyMode: 'system',
+  proxyUrl: '',
 };
 
 function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
   if (!raw || typeof raw !== 'object') return { ...defaults };
   const record = raw as Record<string, unknown>;
-  const normalizedProxy =
-    typeof record.updateProxyUrl === 'string' ? normalizeUpdateProxyUrl(record.updateProxyUrl) : null;
-  const rawMode = isUpdateProxyMode(record.updateProxyMode) ? record.updateProxyMode : defaults.updateProxyMode;
+  const normalizedProxy = typeof record.proxyUrl === 'string' ? normalizeProxyUrl(record.proxyUrl) : null;
+  const rawMode = isProxyMode(record.proxyMode) ? record.proxyMode : defaults.proxyMode;
   return {
     colorMode: isColorMode(record.colorMode) ? record.colorMode : defaults.colorMode,
     showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaults.showTrayIcon,
@@ -79,8 +78,8 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     autoCheckUpdates:
       typeof record.autoCheckUpdates === 'boolean' ? record.autoCheckUpdates : defaults.autoCheckUpdates,
     allowPrerelease: typeof record.allowPrerelease === 'boolean' ? record.allowPrerelease : defaults.allowPrerelease,
-    updateProxyMode: rawMode === 'custom' && !normalizedProxy ? 'system' : rawMode,
-    updateProxyUrl: normalizedProxy ?? '',
+    proxyMode: rawMode === 'custom' && !normalizedProxy ? 'system' : rawMode,
+    proxyUrl: normalizedProxy ?? '',
   };
 }
 
@@ -112,19 +111,17 @@ export class ShellPrefsStore {
 
   async update(patch: Partial<ShellPrefs>): Promise<ShellPrefs> {
     const nextProxyUrl =
-      patch.updateProxyUrl !== undefined
-        ? (normalizeUpdateProxyUrl(patch.updateProxyUrl) ?? '')
-        : this.current.updateProxyUrl;
-    const requestedMode = patch.updateProxyMode ?? this.current.updateProxyMode;
-    const nextProxyMode = requestedMode === 'custom' && !nextProxyUrl ? this.current.updateProxyMode : requestedMode;
+      patch.proxyUrl !== undefined ? (normalizeProxyUrl(patch.proxyUrl) ?? '') : this.current.proxyUrl;
+    const requestedMode = patch.proxyMode ?? this.current.proxyMode;
+    const nextProxyMode = requestedMode === 'custom' && !nextProxyUrl ? this.current.proxyMode : requestedMode;
     const next: ShellPrefs = {
       colorMode: patch.colorMode ?? this.current.colorMode,
       showTrayIcon: patch.showTrayIcon ?? this.current.showTrayIcon,
       closeToTray: patch.closeToTray ?? this.current.closeToTray,
       autoCheckUpdates: patch.autoCheckUpdates ?? this.current.autoCheckUpdates,
       allowPrerelease: patch.allowPrerelease ?? this.current.allowPrerelease,
-      updateProxyMode: nextProxyMode,
-      updateProxyUrl: nextProxyUrl,
+      proxyMode: nextProxyMode,
+      proxyUrl: nextProxyUrl,
     };
     if (
       next.colorMode === this.current.colorMode &&
@@ -132,8 +129,8 @@ export class ShellPrefsStore {
       next.closeToTray === this.current.closeToTray &&
       next.autoCheckUpdates === this.current.autoCheckUpdates &&
       next.allowPrerelease === this.current.allowPrerelease &&
-      next.updateProxyMode === this.current.updateProxyMode &&
-      next.updateProxyUrl === this.current.updateProxyUrl
+      next.proxyMode === this.current.proxyMode &&
+      next.proxyUrl === this.current.proxyUrl
     ) {
       return this.get();
     }
