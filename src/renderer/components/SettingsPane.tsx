@@ -829,8 +829,7 @@ function UpdateCard() {
       {state?.kind === 'available' && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-muted text-xs">
           <span>
-            {state.isDelta ? '增量更新' : '完整安装包'}
-            {state.size > 0 ? ` · ${fileSize(state.size)}` : ''}
+            {state.isDelta ? '增量更新' : '更新体积'} {fileSize(state.size)}
           </span>
           <a
             href={state.releaseUrl}
