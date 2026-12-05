@@ -302,7 +302,7 @@ function ReactionUsersContent({
   seq: number;
   reaction: MessageReaction;
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
-  onPin?: () => void;
+  onPin: () => void;
 }) {
   const usersQuery = useQuery({
     ...core.messages.reactionUsers.queryOptions({
@@ -334,7 +334,14 @@ function ReactionUsersContent({
           {usersQuery.data.map((user) => {
             const name = resolveSenderName?.(user.uin) || user.nickname || String(user.uin);
             return (
-              <li key={user.uin} onPointerDown={onPin}>
+              <li
+                key={user.uin}
+                onPointerDownCapture={onPin}
+                onContextMenuCapture={onPin}
+                onKeyDownCapture={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') onPin();
+                }}
+              >
                 <PersonButton
                   chat={peer}
                   uin={user.uin}
@@ -469,35 +476,37 @@ function ReactionPill({
           <Popover.Content
             triggerRef={pillRef}
             isNonModal={usersMode === 'hover'}
+            shouldCloseOnInteractOutside={(element) =>
+              !element.closest(
+                '[data-slot="popover-dialog"], [role="dialog"], [role="menu"], .popover, .dropdown__popover',
+              )
+            }
             placement="top"
             offset={6}
             className="app-no-drag w-56 rounded-xl"
           >
-            {usersMode === 'pinned' ? (
-              <Popover.Dialog aria-label={`${label} 回应成员`} className="p-0 text-sm">
-                <ReactionUsersContent peer={peer} seq={seq} reaction={reaction} resolveSenderName={resolveSenderName} />
-              </Popover.Dialog>
-            ) : (
-              <div
-                onMouseEnter={() => {
-                  clearTimeout(closeTimerRef.current);
-                  closeTimerRef.current = undefined;
+            {/* Keep one stable subtree across hover -> pinned promotion so nested PersonButton cards never unmount mid-click. */}
+            <div
+              role="dialog"
+              aria-label={`${label} 回应成员`}
+              onMouseEnter={() => {
+                clearTimeout(closeTimerRef.current);
+                closeTimerRef.current = undefined;
+              }}
+              onMouseLeave={scheduleHoverClose}
+              className="text-sm outline-none"
+            >
+              <ReactionUsersContent
+                peer={peer}
+                seq={seq}
+                reaction={reaction}
+                resolveSenderName={resolveSenderName}
+                onPin={() => {
+                  cancelTimers();
+                  setUsersMode('pinned');
                 }}
-                onMouseLeave={scheduleHoverClose}
-                className="text-sm"
-              >
-                <ReactionUsersContent
-                  peer={peer}
-                  seq={seq}
-                  reaction={reaction}
-                  resolveSenderName={resolveSenderName}
-                  onPin={() => {
-                    cancelTimers();
-                    setUsersMode('pinned');
-                  }}
-                />
-              </div>
-            )}
+              />
+            </div>
           </Popover.Content>
         </Popover>
       )}
