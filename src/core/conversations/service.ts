@@ -172,11 +172,6 @@ export class ConversationService {
     }
   }
 
-  /** Forgets every conversation, for when the account changes. */
-  async clear() {
-    await this.db.deleteFrom('cecilia_conversations').execute();
-  }
-
   /** Updates conversation names and mute states after the contact list changed. */
   async syncContacts() {
     const rows = await this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin']).execute();

@@ -52,7 +52,7 @@ export interface FaceAdvAsset {
 
 /** Locally cached image asset for one favorited custom face (sticker). */
 export interface CustomFaceAsset {
-  /** URL path served by the app protocol (`/custom-faces/<hash>.<ext>`). */
+  /** URL path served by the app protocol (`/custom-faces/<profileId>/<hash>.<ext>`). */
   src: string;
   format: ImageFormat;
 }

@@ -33,7 +33,9 @@ export class WindowService {
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
   private lastMaximized = false;
   private quitting = false;
+  private lastActiveProfileId: string | null = null;
   private offPrefs: (() => void) | undefined;
+  private offAccounts: (() => void) | undefined;
   private readonly onNativeThemeUpdated = () => this.syncBackgroundColor();
 
   constructor(origin: string, accounts: AccountHost, prefs: ShellPrefsStore) {
@@ -44,6 +46,13 @@ export class WindowService {
 
   /** Applies the saved color scheme, tracks future changes, and opens the main window. */
   start() {
+    this.lastActiveProfileId = this.accounts.getAccountsState().activeId;
+    this.offAccounts = this.accounts.onAccountsChange((state) => {
+      if (!state || state.activeId === this.lastActiveProfileId) return;
+      this.lastActiveProfileId = state.activeId;
+      this.activeChat = null;
+      this.restoredChat = null;
+    });
     this.applyColorMode(this.prefs.get().colorMode);
     this.offPrefs = this.prefs.onChange((prefs) => this.applyColorMode(prefs.colorMode));
     nativeTheme.on('updated', this.onNativeThemeUpdated);
@@ -212,6 +221,8 @@ export class WindowService {
     this.quitting = true;
     this.offPrefs?.();
     this.offPrefs = undefined;
+    this.offAccounts?.();
+    this.offAccounts = undefined;
     nativeTheme.off('updated', this.onNativeThemeUpdated);
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();

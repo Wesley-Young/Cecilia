@@ -54,7 +54,8 @@ async function fileExists(path: string): Promise<boolean> {
 export class CustomFaceCache {
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
-  private readonly cacheDir: string;
+  private readonly cacheDir: string | null;
+  private readonly urlPrefix: string;
   private readonly controller = new AbortController();
 
   private urls: string[] = [];
@@ -68,14 +69,16 @@ export class CustomFaceCache {
   private pruning: Promise<void> | undefined;
   private syncedThisSession = false;
 
-  constructor(ctx: ChatContext, client: ChatClient, cacheDir: string) {
+  constructor(ctx: ChatContext, client: ChatClient, cacheDir: string | null, profileId: string | null) {
     this.ctx = ctx;
     this.client = client;
     this.cacheDir = cacheDir;
+    this.urlPrefix = profileId ? `${customFacesUrlPrefix}/${encodeURIComponent(profileId)}` : customFacesUrlPrefix;
   }
 
   /** Loads the last persisted custom face URL list from disk so cached stickers resolve before login finishes. */
   async loadCached() {
+    if (!this.cacheDir) return;
     let raw: string;
     try {
       raw = await readFile(join(this.cacheDir, indexFile), 'utf8');
@@ -152,18 +155,6 @@ export class CustomFaceCache {
     return pending;
   }
 
-  /** Drops every cached custom face for this account, called when switching accounts. */
-  async clear() {
-    this.urls = [];
-    this.urlSet.clear();
-    this.assetCache.clear();
-    this.lastTouched.clear();
-    this.inFlight.clear();
-    this.syncedThisSession = false;
-    await rm(this.cacheDir, { recursive: true, force: true });
-    this.ctx.emit('faces/custom-updated', undefined);
-  }
-
   dispose() {
     this.controller.abort();
     this.inFlight.clear();
@@ -204,16 +195,18 @@ export class CustomFaceCache {
     this.setUrls(remote);
     this.syncedThisSession = true;
 
-    try {
-      await mkdir(this.cacheDir, { recursive: true });
-      const tmp = join(this.cacheDir, `.${indexFile}.${randomBytes(6).toString('hex')}.tmp`);
-      await writeFile(tmp, JSON.stringify(this.urls));
-      await rename(tmp, join(this.cacheDir, indexFile));
-    } catch (error) {
-      this.ctx.logger.warn('Cannot persist custom face index to disk', error);
-    }
+    if (this.cacheDir) {
+      try {
+        await mkdir(this.cacheDir, { recursive: true });
+        const tmp = join(this.cacheDir, `.${indexFile}.${randomBytes(6).toString('hex')}.tmp`);
+        await writeFile(tmp, JSON.stringify(this.urls));
+        await rename(tmp, join(this.cacheDir, indexFile));
+      } catch (error) {
+        this.ctx.logger.warn('Cannot persist custom face index to disk', error);
+      }
 
-    void this.pruneOrphans();
+      void this.pruneOrphans();
+    }
     this.ctx.emit('faces/custom-updated', undefined);
     return [...this.urls];
   }
@@ -226,8 +219,13 @@ export class CustomFaceCache {
     if (!this.urlSet.has(url)) throw new AppError('bad_request', '无效的表情包地址');
   }
 
+  private requireCacheDir(): string {
+    if (!this.cacheDir) throw new AppError('precondition_failed', '尚未选择账号');
+    return this.cacheDir;
+  }
+
   private filePathOf(asset: CustomFaceAsset): string {
-    return join(this.cacheDir, asset.src.slice(customFacesUrlPrefix.length + 1));
+    return join(this.requireCacheDir(), asset.src.slice(this.urlPrefix.length + 1));
   }
 
   private touchFile(path: string) {
@@ -240,9 +238,10 @@ export class CustomFaceCache {
   }
 
   private async loadOrFetch(url: string, forceDownload: boolean): Promise<CustomFaceAsset> {
+    const cacheDir = this.requireCacheDir();
     const hash = urlKey(url);
     if (!forceDownload) {
-      const onDisk = await this.findOnDisk(hash);
+      const onDisk = await this.findOnDisk(cacheDir, hash);
       if (onDisk) {
         this.assetCache.set(url, onDisk);
         return onDisk;
@@ -254,10 +253,10 @@ export class CustomFaceCache {
     if (!format) throw new AppError('bad_gateway', '不支持的表情包格式');
 
     const fileName = `${hash}.${format}`;
-    const finalPath = join(this.cacheDir, fileName);
-    const tmpPath = join(this.cacheDir, `.tmp-${hash}-${randomBytes(4).toString('hex')}`);
+    const finalPath = join(cacheDir, fileName);
+    const tmpPath = join(cacheDir, `.tmp-${hash}-${randomBytes(4).toString('hex')}`);
     try {
-      await mkdir(this.cacheDir, { recursive: true });
+      await mkdir(cacheDir, { recursive: true });
       await writeFile(tmpPath, bytes);
       await rename(tmpPath, finalPath);
       this.lastTouched.set(finalPath, Date.now());
@@ -266,7 +265,7 @@ export class CustomFaceCache {
           imageFormats
             .filter((ext) => ext !== format)
             .map((ext) => {
-              const stalePath = join(this.cacheDir, `${hash}.${ext}`);
+              const stalePath = join(cacheDir, `${hash}.${ext}`);
               this.lastTouched.delete(stalePath);
               return rm(stalePath, { force: true }).catch(() => undefined);
             }),
@@ -279,18 +278,18 @@ export class CustomFaceCache {
       throw new AppError('bad_gateway', '无法保存表情包缓存');
     }
 
-    const asset: CustomFaceAsset = { src: `${customFacesUrlPrefix}/${fileName}`, format };
+    const asset: CustomFaceAsset = { src: `${this.urlPrefix}/${fileName}`, format };
     this.assetCache.set(url, asset);
     return asset;
   }
 
-  private async findOnDisk(hash: string): Promise<CustomFaceAsset | undefined> {
+  private async findOnDisk(cacheDir: string, hash: string): Promise<CustomFaceAsset | undefined> {
     for (const format of imageFormats) {
       const fileName = `${hash}.${format}`;
-      const path = join(this.cacheDir, fileName);
+      const path = join(cacheDir, fileName);
       if (!(await fileExists(path))) continue;
       this.touchFile(path);
-      return { src: `${customFacesUrlPrefix}/${fileName}`, format };
+      return { src: `${this.urlPrefix}/${fileName}`, format };
     }
     return undefined;
   }
@@ -360,9 +359,11 @@ export class CustomFaceCache {
   }
 
   private async pruneOrphans() {
+    if (!this.cacheDir) return;
+    const cacheDir = this.cacheDir;
     let names: string[];
     try {
-      names = await readdir(this.cacheDir);
+      names = await readdir(cacheDir);
     } catch {
       return;
     }
@@ -371,7 +372,7 @@ export class CustomFaceCache {
       names.map((name) => {
         const match = cachedImageFile.exec(name);
         if (!match || validHashes.has(match[1] ?? '')) return Promise.resolve();
-        const path = join(this.cacheDir, name);
+        const path = join(cacheDir, name);
         this.lastTouched.delete(path);
         return rm(path, { force: true }).catch(() => undefined);
       }),
@@ -388,16 +389,18 @@ export class CustomFaceCache {
   }
 
   private async pruneByCount() {
+    if (!this.cacheDir) return;
+    const cacheDir = this.cacheDir;
     let names: string[];
     try {
-      names = await readdir(this.cacheDir);
+      names = await readdir(cacheDir);
     } catch {
       return;
     }
     const entries: { name: string; path: string; mtimeMs: number }[] = [];
     for (const name of names) {
       if (!cachedImageFile.test(name)) continue;
-      const path = join(this.cacheDir, name);
+      const path = join(cacheDir, name);
       try {
         const info = await stat(path);
         if (!info.isFile()) continue;
@@ -413,7 +416,7 @@ export class CustomFaceCache {
     for (const entry of toRemove) {
       await rm(entry.path, { force: true }).catch(() => undefined);
       this.lastTouched.delete(entry.path);
-      evictedSrcs.add(`${customFacesUrlPrefix}/${entry.name}`);
+      evictedSrcs.add(`${this.urlPrefix}/${entry.name}`);
     }
     for (const [url, asset] of this.assetCache) {
       if (evictedSrcs.has(asset.src)) this.assetCache.delete(url);

@@ -16,7 +16,7 @@ export interface AppConfig {
   rendererDevUrl: string | undefined;
   /** The built account process entry. */
   accountEntry: string;
-  account: Omit<AccountConfig, 'profileDir' | 'facesDir' | 'downloadsDir' | 'signBridgeUrl'>;
+  account: Pick<AccountConfig, 'mock'>;
 }
 
 const env = process.env;

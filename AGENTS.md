@@ -25,7 +25,7 @@
 - kernel 不支持热插拔：插件在启动前装好，Context 停止后不能重启。
 - 不使用构造函数参数属性（`erasableSyntaxOnly`），字段在类中声明后在构造函数里赋值。
 - 进程级的配置（数据目录、是否使用 mock）在启动时由主进程读取一次，经组装入口作为插件参数传入；插件不读 `process.env`。需要 Electron 能力的服务在 core 中定义为抽象类，由宿主实现（如 `Secrets`）。
-- 账号如何登录（QQ 号、签名服务、AppInfo）是账号设置，存在账号数据库的 `cecilia_settings` 中，只通过 `AccountService.update` 修改：它在 QQ 号变化时先清空会话和本地消息，再让 `ChatClient.applySettings` 重建连接，不重启进程。
+- 每个真实 QQ 号独立存放于 `data/profiles/uin-<qq>/`（数据库、登录态与缓存各自隔离），账号的添加、切换与删除由主进程的 `AccountHost` 通过停止并重拉账号进程完成，不清空其他账号的数据；单个账号的登录参数存在其数据库的 `cecilia_settings` 中，签名服务与 AppInfo 通过 `AccountService.update` 修改并由 `ChatClient.applySettings` 重建连接（不改 QQ 号、不重启进程）。
 - 签名服务 Token 不写入日志；接口只返回是否已设置，不返回它的值。
 
 ## 数据边界

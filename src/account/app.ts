@@ -17,6 +17,12 @@ import { type HostSecrets, HostSecretsPlugin } from './secrets.ts';
 
 import { join } from 'node:path';
 
+function parseProfileUin(profileId: string | null): number | null {
+  if (!profileId) return null;
+  const match = /^uin-([1-9]\d{4,10})$/.exec(profileId);
+  return match ? Number(match[1]) : null;
+}
+
 /**
  * The composition root of an account process: every plugin gets exactly the configuration it needs here. The kernel
  * orders them by what they inject, so the order below does not matter.
@@ -25,21 +31,25 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   const ctx = ChatContext.create(undefined);
   ctx.install(HostSecretsPlugin, secrets);
   ctx.install(KyselyPlugin, {
-    sqliteUrl: join(config.profileDir, 'cecilia.db'),
+    sqliteUrl: config.profileDir ? join(config.profileDir, 'cecilia.db') : ':memory:',
     autoVacuum: { enabled: false },
   });
   ctx.install(DatabasePlugin);
-  ctx.install(SettingsPlugin);
+  ctx.install(SettingsPlugin, {
+    initialSettings: config.initialSettings,
+    profileUin: parseProfileUin(config.profileId),
+  });
   if (config.mock) ctx.install(MockPlugin);
   else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl });
   ctx.install(FacesPlugin, {
     facesDir: config.facesDir,
-    customFacesDir: join(config.profileDir, 'custom-faces'),
+    customFacesDir: config.profileDir ? join(config.profileDir, 'custom-faces') : null,
+    profileId: config.profileId,
   });
-  ctx.install(VoicePlugin, { cacheDir: join(config.profileDir, 'voice-cache') });
+  ctx.install(VoicePlugin, { cacheDir: config.profileDir ? join(config.profileDir, 'voice-cache') : '' });
   ctx.install(ContactsPlugin);
   ctx.install(ChatStorePlugin, {
-    mediaDir: join(config.profileDir, 'outgoing'),
+    mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
     downloadsDir: config.downloadsDir,
   });
   ctx.install(ConversationsPlugin);

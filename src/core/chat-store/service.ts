@@ -1226,19 +1226,6 @@ export class ChatStore {
     return this.reactions.getReactionUsers(peer.uin, seq, code, type);
   }
 
-  /** Forgets every message and download record, for when the account changes. */
-  async clear() {
-    for (const [key, active] of this.activeDownloads) {
-      active.controller.abort();
-      this.ctx.emit('store/download', { key, state: null });
-    }
-    this.activeDownloads.clear();
-    await this.reactions.clearAll();
-    await this.db.deleteFrom('cecilia_messages').execute();
-    await this.db.deleteFrom('cecilia_downloaded_files').execute();
-    await rm(this.mediaDir, { recursive: true, force: true });
-  }
-
   dispose() {
     for (const active of this.activeDownloads.values()) active.controller.abort();
     this.activeDownloads.clear();

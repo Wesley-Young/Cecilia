@@ -392,20 +392,6 @@ export class ReactionCoordinator {
     });
   }
 
-  /** Drops every persisted and cached reaction, for when the account changes. */
-  async clearAll(): Promise<void> {
-    await this.db.deleteFrom('cecilia_message_reactions').execute();
-    this.rev = 0;
-    this.messageTouchRev.clear();
-    this.reactionTouchRev.clear();
-    this.selfOpRev.clear();
-    this.authoritativeRev.clear();
-    this.knownUsers.clear();
-    this.recentPushes.clear();
-    this.pendingSelfOps.clear();
-    this.activeReconciles.clear();
-  }
-
   private scheduleReconcile(group: number, seq: number, code: string, type: number) {
     const rKey = itemKey(group, seq, code, type);
     if (this.activeReconciles.has(rKey)) return;

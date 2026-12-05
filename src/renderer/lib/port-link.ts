@@ -24,8 +24,18 @@ export class PortConnection {
   private port: MessagePort | undefined;
   private nextId = 1;
   private readonly calls = new Map<number, Call>();
+  private readonly reconnectListeners = new Set<() => void>();
+
+  /** Subscribes to port replacements (account process restart or profile switch), not the initial attach. */
+  onReconnect(listener: () => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => {
+      this.reconnectListeners.delete(listener);
+    };
+  }
 
   attach(port: MessagePort) {
+    const reconnected = this.port !== undefined;
     this.port?.close();
     this.port = port;
     port.onmessage = (event: MessageEvent<PortServerMessage>) => this.receive(event.data);
@@ -36,6 +46,9 @@ export class PortConnection {
         continue;
       }
       this.send(id, call);
+    }
+    if (reconnected) {
+      for (const listener of this.reconnectListeners) listener();
     }
   }
 

@@ -15,9 +15,20 @@ const defaults: AccountSettings = { uin: null, signUrl: '', signToken: '', appIn
 export class SettingsStore {
   static readonly token = serviceToken<SettingsStore>('cecilia/SettingsStore');
   private readonly kysely: KyselyService;
+  private readonly initialSettings: AccountSettings | undefined;
+  private readonly fallbackUin: number | null;
 
-  constructor(kysely: KyselyService) {
+  constructor(kysely: KyselyService, initialSettings?: AccountSettings, fallbackUin: number | null = null) {
     this.kysely = kysely;
+    this.initialSettings = initialSettings;
+    this.fallbackUin = fallbackUin;
+  }
+
+  /** Writes seed settings once when a freshly added profile database has not been configured yet. */
+  async seed() {
+    if (!this.initialSettings) return;
+    const rows = await this.kysely.db.selectFrom('cecilia_settings').select('key').execute();
+    if (rows.length === 0) await this.save(this.initialSettings);
   }
 
   async load(): Promise<AccountSettings> {
@@ -27,7 +38,7 @@ export class SettingsStore {
     const text = (key: 'signUrl' | 'signToken' | 'appInfo') =>
       typeof stored[key] === 'string' ? stored[key] : defaults[key];
     return {
-      uin: typeof stored.uin === 'number' ? stored.uin : defaults.uin,
+      uin: typeof stored.uin === 'number' ? stored.uin : (this.fallbackUin ?? defaults.uin),
       signUrl: text('signUrl'),
       signToken: text('signToken'),
       appInfo: text('appInfo'),

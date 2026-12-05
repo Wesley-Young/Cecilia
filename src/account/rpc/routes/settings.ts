@@ -4,11 +4,6 @@ import type { AccountService } from '#core/account/service.ts';
 import { publicProcedure } from '../procedures.ts';
 
 const settingsInput = z.object({
-  uin: z
-    .number({ error: '请填写 QQ 号' })
-    .int('QQ 号不正确')
-    .min(10000, 'QQ 号不正确')
-    .max(99_999_999_999, 'QQ 号不正确'),
   signUrl: z
     .string()
     .trim()

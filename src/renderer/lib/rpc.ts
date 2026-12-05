@@ -10,12 +10,17 @@ import { PortConnection, portLink } from './port-link.ts';
 export type { ChatUpdate, CoreInputs, CoreOutputs } from '#account/rpc/router.ts';
 export type { ShellInputs, ShellOutputs } from '#main/shell-rpc.ts';
 
-/** The account process, over the MessagePort the preload hands over (again after every restart). */
+/** The account process, over the MessagePort the preload hands over (again after every restart or switch). */
 const connection = new PortConnection();
 window.addEventListener('message', (event) => {
   const port = event.ports[0];
   if (event.source === window && event.data === 'cecilia:core-port' && port) connection.attach(port);
 });
+
+/** Runs `listener` whenever the window receives a replacement port from the main process. */
+export function onCorePortReconnect(listener: () => void): () => void {
+  return connection.onReconnect(listener);
+}
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -54,6 +59,7 @@ export function errorMessage(error: unknown): string {
 /** The message for each invalid input field of a failed request, by field name. */
 export function fieldErrors(error: unknown): Record<string, string | undefined> {
   if (!(error instanceof TRPCClientError)) return {};
-  const fields = (error as TRPCClientError<CoreRouter>).data?.fieldErrors ?? {};
+  const data = error.data as { fieldErrors?: Record<string, string[] | undefined> } | undefined;
+  const fields = data?.fieldErrors ?? {};
   return Object.fromEntries(Object.entries(fields).map(([field, messages]) => [field, messages?.[0]]));
 }

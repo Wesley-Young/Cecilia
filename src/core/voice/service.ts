@@ -85,12 +85,6 @@ export class VoiceService {
     return promise;
   }
 
-  /** Removes every cached voice file for this account, called when switching accounts. */
-  async clear() {
-    this.inFlight.clear();
-    await rm(this.cacheDir, { recursive: true, force: true });
-  }
-
   dispose() {
     this.controller.abort();
     this.inFlight.clear();

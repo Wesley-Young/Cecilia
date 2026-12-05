@@ -165,11 +165,17 @@ export class FaceService {
   private refreshing: Promise<void> | undefined;
   private syncedThisSession = false;
 
-  constructor(ctx: ChatContext, client: ChatClient, facesDir: string, customFacesDir: string) {
+  constructor(
+    ctx: ChatContext,
+    client: ChatClient,
+    facesDir: string,
+    customFacesDir: string | null,
+    profileId: string | null,
+  ) {
     this.ctx = ctx;
     this.client = client;
     this.facesDir = facesDir;
-    this.custom = new CustomFaceCache(ctx, client, customFacesDir);
+    this.custom = new CustomFaceCache(ctx, client, customFacesDir, profileId);
   }
 
   /** Loads persisted system face catalog and custom face index from disk before login completes. */
@@ -262,11 +268,6 @@ export class FaceService {
   /** Re-downloads one favorited custom face image, replacing any missing or corrupted local cache file. */
   reloadCustomAsset(url: string): Promise<CustomFaceAsset> {
     return this.custom.reloadAsset(url);
-  }
-
-  /** Drops per-account custom face cache when switching accounts. */
-  clearCustom(): Promise<void> {
-    return this.custom.clear();
   }
 
   /** Ensures the static PNG preview package (`baseUrl`) for `faceId` is cached on disk and returns its URLs. */

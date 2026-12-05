@@ -20,8 +20,8 @@ const releaseRepoUrl = 'https://github.com/Wesley-Young/Cecilia';
  * orders them by what they inject, so the order below does not matter.
  */
 export function createShell(config: AppConfig): ShellContext {
-  // The mock keeps its made-up data apart from the real account's.
-  const profileDir = join(config.dirs.data, 'profiles', config.account.mock ? 'mock' : 'default');
+  // Real accounts live in per-uin folders under `profiles/`; mock keeps its made-up data under `profiles/mock/`.
+  const profilesDir = join(config.dirs.data, 'profiles');
   // System face assets are global across accounts and modes.
   const facesDir = join(config.dirs.data, 'faces');
   const ctx = ShellContext.create(undefined);
@@ -36,20 +36,26 @@ export function createShell(config: AppConfig): ShellContext {
     packaged: config.packaged,
     mock: config.account.mock,
   });
-  ctx.install(SecretsPlugin, { dir: join(profileDir, 'secrets') });
+  ctx.install(SecretsPlugin, {
+    dir: config.account.mock ? join(profilesDir, 'mock', 'secrets') : join(config.dirs.data, 'secrets'),
+    legacyDir: config.account.mock ? undefined : join(profilesDir, 'default', 'secrets'),
+  });
   ctx.install(GitHubPreviewPlugin, {
     cacheFile: join(config.dirs.data, 'cache', 'github-previews.json'),
     userAgent: `Cecilia/${config.version}`,
   });
   ctx.install(AccountsPlugin, {
     entry: config.accountEntry,
-    config: { ...config.account, profileDir, facesDir, downloadsDir: config.dirs.downloads },
+    profilesDir,
+    facesDir,
+    downloadsDir: config.dirs.downloads,
+    mock: config.account.mock,
   });
   ctx.install(ProtocolPlugin, {
     rendererDir: config.rendererDir,
     rendererDevUrl: config.rendererDevUrl,
     facesDir,
-    customFacesDir: join(profileDir, 'custom-faces'),
+    profilesDir,
     info: {
       name: 'Cecilia',
       version: config.version,

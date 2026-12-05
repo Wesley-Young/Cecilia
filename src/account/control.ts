@@ -1,10 +1,14 @@
 // The control channel between the main process and an account process (`process.parentPort`). RPC from windows
 // does not go through here: each window gets its own MessagePort, handed over with a `connect` message.
 
+import type { AccountSettings, AppInfoOption } from '#core/model/settings.ts';
+
 /** How the main process starts an account. Everything about logging in is in the account's own settings. */
 export interface AccountConfig {
-  /** Holds the database and media cache of this account. */
-  profileDir: string;
+  /** Stable identifier of the active profile (`mock` or `uin-<qq>`), or null before any real account exists. */
+  profileId: string | null;
+  /** Holds the database and media cache of this account, or null for an unconfigured in-memory process. */
+  profileDir: string | null;
   /** Shared cache directory for downloaded system face packages. */
   facesDir: string;
   /** Default destination for downloaded chat files (the OS Downloads folder). */
@@ -13,6 +17,8 @@ export interface AccountConfig {
   signBridgeUrl?: string;
   /** Use the mock client instead of logging in. */
   mock: boolean;
+  /** Seed settings written once when starting a freshly added account profile. */
+  initialSettings?: AccountSettings | undefined;
 }
 
 export type SecretOperation =
@@ -48,7 +54,7 @@ export type HostMessage =
 
 /** Account process → main process. */
 export type AccountMessage =
-  | { type: 'ready' }
+  | { type: 'ready'; appInfoOptions: AppInfoOption[] }
   | { type: 'failed'; error: string }
   | { type: 'log'; log: ForwardedLog }
   | { type: 'status'; status: AccountStatus }

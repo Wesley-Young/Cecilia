@@ -3,6 +3,8 @@ import { app, ClipboardItem, clipboard, nativeImage, net, shell } from 'electron
 import { z } from 'zod';
 
 import type { Peer } from '#core/model/peer.ts';
+import type { AccountsState } from '#main/plugins/accounts/profiles.ts';
+import type { AddAccountInput } from '#main/plugins/accounts/service.ts';
 import {
   type GitHubPreviewResult,
   type GitHubStatus,
@@ -15,7 +17,46 @@ import type { UpdateState } from '#main/plugins/updater/schema.ts';
 import { access } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
 
-const t = initTRPC.create({ isServer: true });
+const t = initTRPC.create({
+  isServer: true,
+  errorFormatter({ shape, error }) {
+    const validation = error.cause instanceof z.ZodError ? error.cause : undefined;
+    return {
+      ...shape,
+      message:
+        error.code === 'INTERNAL_SERVER_ERROR'
+          ? '操作失败，请稍后重试'
+          : (validation?.issues[0]?.message ?? shape.message),
+      data: {
+        ...shape.data,
+        stack: undefined,
+        fieldErrors: validation ? (z.flattenError(validation).fieldErrors as Record<string, string[]>) : undefined,
+      },
+    };
+  },
+});
+
+const addAccountInput = z.object({
+  uin: z
+    .number({ error: '请填写 QQ 号' })
+    .int('QQ 号不正确')
+    .min(10000, 'QQ 号不正确')
+    .max(99_999_999_999, 'QQ 号不正确'),
+  signUrl: z
+    .string()
+    .trim()
+    .min(1, '请填写签名服务地址')
+    .refine((value) => /^https?:\/\//.test(value) && URL.canParse(value), '签名服务地址应以 http:// 或 https:// 开头'),
+  signToken: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || undefined),
+  copySignTokenFrom: z.string().min(1).optional(),
+  appInfo: z.string().min(1, '请选择协议版本'),
+});
+
+const profileIdInput = z.object({ id: z.string().regex(/^uin-[1-9]\d{4,10}$/, '无效的账号标识') });
 
 const peerInput = z.object({
   scene: z.enum(['friend', 'group']),
@@ -117,6 +158,15 @@ export interface UpdaterSession {
   installAndRestart(): Promise<UpdateState>;
 }
 
+export interface AccountsSession {
+  getAccountsState(): AccountsState;
+  /** Emits the latest accounts list whenever profiles or the active profile change, or `null` on dispose. */
+  onAccountsChange(listener: (state: AccountsState | null) => void): () => void;
+  addAccount(input: AddAccountInput): Promise<AccountsState>;
+  switchAccount(id: string): Promise<AccountsState>;
+  removeAccount(id: string): Promise<AccountsState>;
+}
+
 /** Streams state changes from a main-process session until the subscription aborts or the service disposes. */
 async function* listenState<T>(
   getState: () => T,
@@ -154,6 +204,7 @@ export function createShellRouter(
   prefs: ShellPrefsSession,
   github: GitHubPreviewSession,
   updater: UpdaterSession,
+  accounts: AccountsSession,
 ) {
   return t.router({
     system: {
@@ -161,6 +212,19 @@ export function createShellRouter(
       openExternal: t.procedure
         .input(z.object({ url: z.string().min(1) }))
         .mutation(({ input }) => openExternalUrl(input.url)),
+    },
+    accounts: {
+      state: t.procedure.query(() => accounts.getAccountsState()),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => accounts.getAccountsState(),
+          (listener) => accounts.onAccountsChange(listener),
+          signal,
+        ),
+      ),
+      add: t.procedure.input(addAccountInput).mutation(({ input }) => accounts.addAccount(input)),
+      switch: t.procedure.input(profileIdInput).mutation(({ input }) => accounts.switchAccount(input.id)),
+      remove: t.procedure.input(profileIdInput).mutation(({ input }) => accounts.removeAccount(input.id)),
     },
     prefs: {
       get: t.procedure.query(() => prefs.get()),

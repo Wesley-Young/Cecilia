@@ -2,7 +2,8 @@ import type { Conversation } from '#core/model/contact.ts';
 import { type ChatMessage, compareMessages } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
-import { type ChatUpdate, core, queryClient } from './rpc.ts';
+import { type ChatUpdate, core, queryClient, shell } from './rpc.ts';
+import { clearVoiceCache } from './voice-player.ts';
 
 // Every change pushed by the account process lands in the query cache here, so screens only read queries.
 
@@ -27,6 +28,24 @@ function clearPendingConversations() {
   conversationTimer = undefined;
   pendingConversations.clear();
   urgentPeers.clear();
+}
+
+/**
+ * Drops all per-account cached queries and transient buffers when the MessagePort reconnects (account switch or
+ * process restart), so data from a previous account can never bleed into the next one.
+ */
+export function resetAccountCache() {
+  clearPendingConversations();
+  clearVoiceCache();
+  queryClient.removeQueries({ queryKey: core.contacts.pathKey() });
+  queryClient.removeQueries({ queryKey: core.messages.pathKey() });
+  queryClient.removeQueries({ queryKey: core.media.pathKey() });
+  queryClient.removeQueries({ queryKey: core.faces.pathKey() });
+  void queryClient.resetQueries({ queryKey: core.login.pathKey() });
+  void queryClient.resetQueries({ queryKey: core.conversations.pathKey() });
+  void queryClient.resetQueries({ queryKey: core.settings.pathKey() });
+  void queryClient.invalidateQueries({ queryKey: shell.accounts.state.queryKey() });
+  void queryClient.invalidateQueries({ queryKey: shell.window.restoredChat.queryKey() });
 }
 
 function flushConversations() {

@@ -3,6 +3,7 @@ import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { protocol } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
+import { AccountHost } from '#main/plugins/accounts/service.ts';
 import { GitHubPreviewService } from '#main/plugins/github/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
@@ -17,8 +18,8 @@ export interface ProtocolOptions extends AssetOptions {
   info: ShellInfo;
   /** Shared cache directory for downloaded system face packages. */
   facesDir: string;
-  /** Per-account cache directory for favorited custom face images. */
-  customFacesDir: string;
+  /** Root directory containing per-account profile folders (`<profileId>/custom-faces/`). */
+  profilesDir: string;
 }
 
 /** Serves app://cecilia: `/api/trpc` goes to the shell router, everything else is the renderer. */
@@ -34,12 +35,18 @@ export class AppProtocol {
 
 export const ProtocolPlugin = definePlugin({
   name: 'protocol',
-  inject: { window: WindowService, prefs: ShellPrefsStore, github: GitHubPreviewService, updater: UpdaterService },
+  inject: {
+    window: WindowService,
+    prefs: ShellPrefsStore,
+    github: GitHubPreviewService,
+    updater: UpdaterService,
+    accounts: AccountHost,
+  },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
-    const router = createShellRouter(options.info, ctx.window, ctx.prefs, ctx.github, ctx.updater);
+    const router = createShellRouter(options.info, ctx.window, ctx.prefs, ctx.github, ctx.updater, ctx.accounts);
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
-    const serveCustomFace = createCustomFaceHandler(options.customFacesDir, customFacesPrefix);
+    const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);
     const serveAsset = createAssetHandler(options);
     protocol.handle(appScheme, async (request) => {
       const url = new URL(request.url);

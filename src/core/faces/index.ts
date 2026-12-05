@@ -6,8 +6,8 @@ export const FacesPlugin = definePlugin({
   name: 'faces',
   inject: { client: ChatClient },
   provides: [FaceService],
-  async apply(ctx, options: { facesDir: string; customFacesDir: string }) {
-    const faces = new FaceService(ctx, ctx.client, options.facesDir, options.customFacesDir);
+  async apply(ctx, options: { facesDir: string; customFacesDir: string | null; profileId: string | null }) {
+    const faces = new FaceService(ctx, ctx.client, options.facesDir, options.customFacesDir, options.profileId);
     await faces.loadCachedCatalog();
     ctx.provide(FaceService, faces);
     ctx.on('client/login', async (state) => {

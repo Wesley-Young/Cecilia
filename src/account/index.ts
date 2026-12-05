@@ -1,6 +1,7 @@
 import type { LogMessage } from '@fraqjs/kernel';
 import type { MessagePortMain } from 'electron';
 
+import { bundledAppInfoOptions } from '#core/acidify/app-info.ts';
 import { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
@@ -106,7 +107,7 @@ async function trackStatus(ctx: ChatContext) {
 }
 
 async function start(message: Extract<HostMessage, { type: 'init' }>) {
-  mkdirSync(message.config.profileDir, { recursive: true });
+  if (message.config.profileDir) mkdirSync(message.config.profileDir, { recursive: true });
   const ctx = createAccount(message.config, secrets);
   ctx.logBus.on('log', forwardLog);
   stop = () => ctx.stop();
@@ -116,7 +117,7 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   for (const port of waitingPorts.splice(0)) rpc.connect(port);
   await trackStatus(ctx);
   if (stopping) return;
-  post({ type: 'ready' });
+  post({ type: 'ready', appInfoOptions: bundledAppInfoOptions() });
 }
 
 function shutdown() {

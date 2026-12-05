@@ -15,10 +15,12 @@ import {
   toast,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Bug, Download, FolderGit2, LogOut, Monitor, Moon, RotateCw, Sun, Tag } from 'lucide-react';
+import { ArrowUpRight, Bug, Download, FolderGit2, LogOut, Monitor, Moon, Plus, RotateCw, Sun, Tag } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
+import AccountList from '@/components/AccountList';
+import AddAccountDialog from '@/components/AddAccountDialog';
 import AppLogo from '@/components/AppLogo';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
@@ -584,9 +586,13 @@ function AppearanceSection() {
 
 function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () => void }) {
   const info = useQuery(shell.system.info.queryOptions());
+  const accounts = useQuery(shell.accounts.state.queryOptions());
   const configurable = info.data !== undefined && !info.data.mock;
   const settings = useQuery({ ...core.settings.get.queryOptions(), enabled: configurable });
+  const [adding, setAdding] = useState(false);
   const self = state.kind === 'online' ? state.self : undefined;
+  const profiles = accounts.data?.profiles ?? [];
+  const activeId = accounts.data?.activeId ?? null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -628,34 +634,66 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
       {info.data?.mock ? (
         <p className="px-1 text-muted text-sm">当前为模拟账号，无需配置登录参数。</p>
       ) : configurable ? (
-        <div className="rounded-2xl border border-separator bg-surface p-5">
-          <h3 className="mb-4 font-semibold text-sm">账号设置</h3>
-          {settings.isPending ? (
-            <div className="flex justify-center py-8">
-              <Spinner />
-            </div>
-          ) : settings.isError ? (
-            <div className="flex flex-col items-center gap-3 py-6 text-center">
-              <p className="text-danger text-sm">{errorMessage(settings.error)}</p>
+        <>
+          <div className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-5">
+            <div className="flex items-center justify-between gap-4">
+              <h3 className="font-semibold text-sm">切换账号</h3>
               <Button
                 size="sm"
-                variant="secondary"
-                onPress={() => void settings.refetch()}
-                isPending={settings.isFetching}
+                variant="ghost"
+                isDisabled={!settings.data}
+                onPress={() => setAdding(true)}
+                className="shrink-0"
               >
-                重试
+                <Plus className="size-3.5" aria-hidden="true" />
+                添加账号
               </Button>
             </div>
-          ) : (
-            <SettingsForm
-              key={`${settings.data.uin ?? ''}:${settings.data.signUrl}:${settings.data.hasSignToken}:${settings.data.appInfo}`}
+            {profiles.length > 0 ? (
+              <AccountList profiles={profiles} activeId={activeId} />
+            ) : (
+              <p className="text-muted text-sm">尚未添加账号</p>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-separator bg-surface p-5">
+            <h3 className="mb-4 font-semibold text-sm">账号设置</h3>
+            {settings.isPending ? (
+              <div className="flex justify-center py-8">
+                <Spinner />
+              </div>
+            ) : settings.isError ? (
+              <div className="flex flex-col items-center gap-3 py-6 text-center">
+                <p className="text-danger text-sm">{errorMessage(settings.error)}</p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => void settings.refetch()}
+                  isPending={settings.isFetching}
+                >
+                  重试
+                </Button>
+              </div>
+            ) : (
+              <SettingsForm
+                key={`${settings.data.uin ?? ''}:${settings.data.signUrl}:${settings.data.hasSignToken}:${settings.data.appInfo}`}
+                settings={settings.data}
+                variant="secondary"
+                autoFocus={false}
+                onSaved={() => toast('账号设置已保存')}
+              />
+            )}
+          </div>
+
+          {settings.data && (
+            <AddAccountDialog
+              isOpen={adding}
               settings={settings.data}
-              variant="secondary"
-              autoFocus={false}
-              onSaved={() => toast('账号设置已保存')}
+              sourceProfileId={activeId}
+              onClose={() => setAdding(false)}
             />
           )}
-        </div>
+        </>
       ) : null}
     </div>
   );
