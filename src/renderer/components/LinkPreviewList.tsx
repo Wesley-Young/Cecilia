@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
 import { GitHubPreviewCard } from '@/components/GitHubPreviewCard';
-import { extractGitHubLinks } from '@/lib/github';
+import { extractFirstGitHubLink } from '@/lib/github';
 import { useToolboxFeature } from '@/lib/toolbox';
 
 /**
@@ -23,13 +23,16 @@ export function LinkPreviewList({
   onResize?: () => void;
 }) {
   const githubEnabled = useToolboxFeature('github-preview');
-  const githubLinks = useMemo(() => (githubEnabled ? extractGitHubLinks(segments) : []), [githubEnabled, segments]);
+  const githubLink = useMemo(
+    () => (githubEnabled ? extractFirstGitHubLink(segments) : null),
+    [githubEnabled, segments],
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const onResizeRef = useRef(onResize);
   onResizeRef.current = onResize;
 
   useEffect(() => {
-    if (githubLinks.length === 0) return;
+    if (!githubLink) return;
     const element = containerRef.current;
     if (!element || !onResizeRef.current) return;
     let lastHeight = element.getBoundingClientRect().height;
@@ -40,9 +43,9 @@ export function LinkPreviewList({
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [githubLinks.length]);
+  }, [githubLink]);
 
-  if (githubLinks.length === 0) return null;
+  if (!githubLink) return null;
 
   return (
     <div
@@ -51,9 +54,7 @@ export function LinkPreviewList({
         outgoing ? 'items-end' : 'items-start'
       }`}
     >
-      {githubLinks.map((link) => (
-        <GitHubPreviewCard key={link.key} link={link} outgoing={outgoing} />
-      ))}
+      <GitHubPreviewCard key={githubLink.key} link={githubLink} outgoing={outgoing} />
     </div>
   );
 }

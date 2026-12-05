@@ -209,20 +209,15 @@ export function parseGitHubUrl(rawUrl: string): ParsedGitHubLink | null {
   return null;
 }
 
-/** Extracts up to `limit` deduplicated previewable GitHub links from a message's text segments. */
-export function extractGitHubLinks(segments: readonly Segment[], limit = 2): ParsedGitHubLink[] {
-  const results: ParsedGitHubLink[] = [];
-  const seen = new Set<string>();
+/** Extracts the first previewable GitHub link from a message's text segments, or null if none match. */
+export function extractFirstGitHubLink(segments: readonly Segment[]): ParsedGitHubLink | null {
   for (const segment of segments) {
     if (segment.type !== 'text') continue;
     for (const part of splitTextLinks(segment.text)) {
       if (part.type !== 'link') continue;
       const parsed = parseGitHubUrl(part.href);
-      if (!parsed || seen.has(parsed.key)) continue;
-      seen.add(parsed.key);
-      results.push(parsed);
-      if (results.length >= limit) return results;
+      if (parsed) return parsed;
     }
   }
-  return results;
+  return null;
 }
