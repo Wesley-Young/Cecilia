@@ -137,7 +137,7 @@ export function toSegment(segment: BotIncomingSegment): Segment {
     };
   }
   if (segment instanceof BotIncomingSegment.MarketFace) {
-    return { type: 'market-face', url: segment.url, summary: segment.summary };
+    return { type: 'market-face', url: normalizeRemoteImageUrl(segment.url), summary: segment.summary };
   }
   if (segment instanceof BotIncomingSegment.LightApp) {
     return { type: 'light-app', appName: segment.appName, payload: segment.jsonPayload };
@@ -197,11 +197,29 @@ export function toRemoteMessage(message: BotIncomingMessage): RemoteMessage | un
   };
 }
 
+/**
+ * Normalizes a server-supplied image URL for Cecilia's production CSP (`img-src 'self' data: blob: https:`):
+ * upgrades `http:` and scheme-less URLs to `https:`, and drops invalid or non-HTTP(S) URLs.
+ */
+function normalizeRemoteImageUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const candidate = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:') parsed.protocol = 'https:';
+    if (parsed.protocol === 'https:' && parsed.hostname) return parsed.href;
+  } catch {
+    // Ignore malformed URLs so the renderer falls back cleanly.
+  }
+  return '';
+}
+
 export function toForwardedMessage(message: BotForwardedMessage): ForwardedMessage {
   return {
     seq: Number(message.sequence),
     senderName: message.senderName,
-    avatarUrl: message.avatarUrl,
+    avatarUrl: normalizeRemoteImageUrl(message.avatarUrl),
     time: Number(message.timestamp),
     segments: list(message.segments).map(toSegment),
   };
