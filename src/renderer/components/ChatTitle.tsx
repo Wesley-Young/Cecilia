@@ -1,10 +1,10 @@
 import { Button, Popover } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, FolderOpen, Megaphone } from 'lucide-react';
-import { useState } from 'react';
+import { useRef } from 'react';
 
 import type { Conversation } from '#core/model/contact.ts';
-import { About, CardHeader, Field, Fields, FriendCard } from '@/components/ProfileCard';
+import { About, CardHeader, Field, Fields, FriendCard, useProfilePopover } from '@/components/ProfileCard';
 import { fullDate } from '@/lib/format';
 import { core } from '@/lib/rpc';
 
@@ -100,10 +100,21 @@ interface Props {
  */
 export default function ChatTitle({ conversation, onShowMembers, onShowAnnouncements, onShowFiles }: Props) {
   const { peer, name } = conversation;
-  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popover = useProfilePopover(peer.uin, trigger, peer.scene === 'friend');
   return (
-    <Popover isOpen={open} onOpenChange={setOpen}>
-      <Button variant="ghost" size="sm" className="app-no-drag min-w-0 max-w-full gap-1 px-2 font-semibold text-base">
+    <Popover isOpen={popover.isOpen} onOpenChange={popover.onOpenChange}>
+      <Button
+        ref={trigger}
+        variant="ghost"
+        size="sm"
+        onHoverStart={popover.schedulePrefetch}
+        onHoverEnd={popover.cancelPrefetch}
+        onPressStart={popover.prefetchNow}
+        onFocus={popover.schedulePrefetch}
+        onBlur={popover.cancelPrefetch}
+        className="app-no-drag min-w-0 max-w-full gap-1 px-2 font-semibold text-base"
+      >
         <span className="truncate">{name}</span>
         <ChevronDown className="size-4 shrink-0 text-muted" />
       </Button>
@@ -116,21 +127,21 @@ export default function ChatTitle({ conversation, onShowMembers, onShowAnnouncem
               onShowMembers={
                 onShowMembers &&
                 (() => {
-                  setOpen(false);
+                  popover.close();
                   onShowMembers();
                 })
               }
               onShowAnnouncements={
                 onShowAnnouncements &&
                 (() => {
-                  setOpen(false);
+                  popover.close();
                   onShowAnnouncements();
                 })
               }
               onShowFiles={
                 onShowFiles &&
                 (() => {
-                  setOpen(false);
+                  popover.close();
                   onShowFiles();
                 })
               }

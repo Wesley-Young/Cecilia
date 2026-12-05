@@ -1,24 +1,192 @@
 import { Button, Chip, Skeleton } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { BellRing, Cake, Check, Copy, Mars, MessageCircle, Venus } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import { friendName, type Gender, isRobotUin, memberName, type UserProfile } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fullDate, messageTime, roleLabels } from '@/lib/format';
-import { core } from '@/lib/rpc';
+import { core, queryClient } from '@/lib/rpc';
 
 /** Profiles change rarely; one this old is fetched again the next time a card opens. */
 const profileLifetime = 5 * 60 * 1000;
+/** Delay before hover or focus prefetches a profile, so sweeping past a list makes no requests. */
+const prefetchDelay = 120;
+/** Max time a click waits for an in-flight profile fetch before opening the card with placeholders. */
+const openWaitLimit = 150;
 /** How long the copy button shows that it copied. */
 const copiedDuration = 1500;
 
 const genderLabels = { male: '男', female: '女', unknown: '' } satisfies Record<Gender, string>;
 
+function profileQueryOptions(uin: number) {
+  return core.contacts.profile.queryOptions({ uin }, { staleTime: profileLifetime });
+}
+
 export function useProfile(uin: number) {
-  return useQuery(core.contacts.profile.queryOptions({ uin }, { staleTime: profileLifetime }));
+  return useQuery(profileQueryOptions(uin));
+}
+
+/** Looks up one friend, seeding immediately from the cached friend list when it is fresh. */
+export function useFriend(uin: number) {
+  return useQuery({
+    ...core.contacts.friend.queryOptions({ uin }),
+    initialData: () => {
+      const state = queryClient.getQueryState(core.contacts.friends.queryKey());
+      if (!state || state.data === undefined || state.isInvalidated) return undefined;
+      return state.data.find((candidate) => candidate.uin === uin) ?? null;
+    },
+    initialDataUpdatedAt: () => queryClient.getQueryState(core.contacts.friends.queryKey())?.dataUpdatedAt,
+  });
+}
+
+function hasFriendCache(uin: number): boolean {
+  if (queryClient.getQueryData(core.contacts.friend.queryKey({ uin })) !== undefined) return true;
+  const friends = queryClient.getQueryState(core.contacts.friends.queryKey());
+  return friends !== undefined && friends.data !== undefined && !friends.isInvalidated;
+}
+
+function isProfileReady(uin: number): boolean {
+  const state = queryClient.getQueryState(core.contacts.profile.queryKey({ uin }));
+  return state?.data !== undefined && hasFriendCache(uin);
+}
+
+function isProfileFresh(uin: number): boolean {
+  const state = queryClient.getQueryState(core.contacts.profile.queryKey({ uin }));
+  if (!state || state.data === undefined || state.isInvalidated) return false;
+  return Date.now() - state.dataUpdatedAt < profileLifetime && hasFriendCache(uin);
+}
+
+function prefetchProfile(uin: number): Promise<void> {
+  const tasks: Promise<unknown>[] = [queryClient.prefetchQuery(profileQueryOptions(uin))];
+  if (!hasFriendCache(uin)) {
+    tasks.push(queryClient.prefetchQuery(core.contacts.friend.queryOptions({ uin })));
+  }
+  return Promise.allSettled(tasks).then(() => undefined);
+}
+
+/**
+ * Controls a profile card popover: prefetches on hover/focus/press and briefly waits for an in-flight fetch on open
+ * so the card usually appears at its final height instead of jumping as fields arrive.
+ */
+export function useProfilePopover(uin: number, triggerRef: RefObject<HTMLElement | null>, enabled = true) {
+  const [isOpen, setIsOpen] = useState(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancelPendingOpen = useRef<(() => void) | undefined>(undefined);
+
+  const cancelPrefetch = useCallback(() => {
+    clearTimeout(hoverTimer.current);
+    hoverTimer.current = undefined;
+  }, []);
+
+  const cancelOpen = useCallback(() => {
+    cancelPendingOpen.current?.();
+    cancelPendingOpen.current = undefined;
+  }, []);
+
+  const target = useRef({ uin, enabled });
+  useEffect(() => {
+    if (target.current.uin !== uin || target.current.enabled !== enabled) {
+      target.current = { uin, enabled };
+      cancelPrefetch();
+      cancelOpen();
+    }
+  }, [uin, enabled, cancelPrefetch, cancelOpen]);
+
+  useEffect(() => {
+    return () => {
+      cancelPrefetch();
+      cancelOpen();
+    };
+  }, [cancelPrefetch, cancelOpen]);
+
+  const schedulePrefetch = useCallback(() => {
+    if (!enabled || isProfileFresh(uin) || hoverTimer.current !== undefined) return;
+    hoverTimer.current = setTimeout(() => {
+      hoverTimer.current = undefined;
+      void prefetchProfile(uin);
+    }, prefetchDelay);
+  }, [uin, enabled]);
+
+  const prefetchNow = useCallback(() => {
+    if (!enabled) return;
+    cancelPrefetch();
+    void prefetchProfile(uin);
+  }, [uin, enabled, cancelPrefetch]);
+
+  const open = useCallback(() => {
+    cancelPrefetch();
+    if (!enabled) {
+      cancelOpen();
+      setIsOpen(true);
+      return;
+    }
+    if (isProfileReady(uin)) {
+      cancelOpen();
+      // Refresh stale cache in the background without delaying the popover.
+      void prefetchProfile(uin);
+      setIsOpen(true);
+      return;
+    }
+    if (cancelPendingOpen.current) return;
+
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      document.removeEventListener('pointerdown', onOutsidePointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      if (cancelPendingOpen.current === cancel) cancelPendingOpen.current = undefined;
+    };
+
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      setIsOpen(true);
+    };
+
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && triggerRef.current?.contains(event.target)) return;
+      cancel();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancel();
+    };
+
+    cancelPendingOpen.current = cancel;
+    document.addEventListener('pointerdown', onOutsidePointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    timer = setTimeout(finish, openWaitLimit);
+    void prefetchProfile(uin).finally(finish);
+  }, [uin, enabled, triggerRef, cancelPrefetch, cancelOpen]);
+
+  const close = useCallback(() => {
+    cancelPrefetch();
+    cancelOpen();
+    setIsOpen(false);
+  }, [cancelPrefetch, cancelOpen]);
+
+  const onOpenChange = useCallback(
+    (next: boolean) => {
+      if (next) open();
+      else close();
+    },
+    [open, close],
+  );
+
+  return { isOpen, open, close, onOpenChange, schedulePrefetch, cancelPrefetch, prefetchNow, cancelOpen };
 }
 
 export function CopyButton({ text, label }: { text: string; label: string }) {
@@ -127,7 +295,7 @@ export function GenderAgeChip({ gender, age }: { gender: Gender; age: number }) 
 const PendingChip = () => <Skeleton className="h-5 w-12 rounded-full" />;
 
 export function FriendCard({ uin, name }: { uin: number; name: string }) {
-  const friend = useQuery(core.contacts.friend.queryOptions({ uin })).data ?? undefined;
+  const friend = useFriend(uin).data ?? undefined;
   const profile = useProfile(uin);
   const location = locationOf(profile.data);
   const level = profile.data?.level ?? 0;

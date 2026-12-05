@@ -9,7 +9,7 @@ import { type GroupMember, memberName } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { useChatActions } from '@/components/ChatActions';
 import EditCardDialog from '@/components/EditCardDialog';
-import { FriendCard, MemberCard, UserCard } from '@/components/ProfileCard';
+import { FriendCard, MemberCard, UserCard, useFriend, useProfilePopover } from '@/components/ProfileCard';
 import { core } from '@/lib/rpc';
 
 /** The owner can change anyone's group card, an admin those of ordinary members, and everyone their own. */
@@ -27,7 +27,7 @@ function usePerson(chat: Peer, uin: number) {
     ...core.contacts.members.queryOptions({ group: group ?? 0 }),
     enabled: group !== undefined,
   });
-  const friend = useQuery(core.contacts.friend.queryOptions({ uin })).data ?? undefined;
+  const friend = useFriend(uin).data ?? undefined;
   return {
     group,
     isSelf: uin === self,
@@ -127,7 +127,8 @@ interface Props extends Target {
  */
 export default function PersonButton({ chat, uin, name, placement, className, children }: Props) {
   const actions = useChatActions();
-  const [cardOpen, setCardOpen] = useState(false);
+  const trigger = useRef<HTMLDivElement>(null);
+  const cardPopover = useProfilePopover(uin, trigger);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number }>();
   const [editing, setEditing] = useState<GroupMember>();
   const card = useRef<HTMLElement>(null);
@@ -143,6 +144,8 @@ export default function PersonButton({ chat, uin, name, placement, className, ch
 
   const openMenu = (event: MouseEvent) => {
     event.preventDefault();
+    cardPopover.cancelOpen();
+    cardPopover.prefetchNow();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
 
@@ -153,7 +156,7 @@ export default function PersonButton({ chat, uin, name, placement, className, ch
         actions?.mention(uin, member ? memberName(member) : name);
         break;
       case 'profile':
-        setCardOpen(true);
+        cardPopover.open();
         break;
       case 'chat':
         actions?.openChat(uin);
@@ -173,10 +176,16 @@ export default function PersonButton({ chat, uin, name, placement, className, ch
   return (
     <>
       {/* HeroUI's popovers take their look from their root, so each one opens from inside it. */}
-      <Popover isOpen={cardOpen} onOpenChange={setCardOpen}>
+      <Popover isOpen={cardPopover.isOpen} onOpenChange={cardPopover.onOpenChange}>
         <Popover.Trigger
+          ref={trigger}
           aria-label={`${name} 的资料`}
           onContextMenu={openMenu}
+          onPointerEnter={cardPopover.schedulePrefetch}
+          onPointerLeave={cardPopover.cancelPrefetch}
+          onPointerDown={cardPopover.prefetchNow}
+          onFocus={cardPopover.schedulePrefetch}
+          onBlur={cardPopover.cancelPrefetch}
           className={`app-no-drag cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-focus ${className}`}
         >
           {children}
@@ -184,7 +193,7 @@ export default function PersonButton({ chat, uin, name, placement, className, ch
         <Popover.Content ref={card} placement={placement} offset={8} className="app-no-drag w-80">
           <Popover.Dialog aria-label={`${name} 的资料`} className="p-0 text-sm">
             <div ref={cardContent}>
-              <PersonCard chat={chat} uin={uin} name={name} onDone={() => setCardOpen(false)} />
+              <PersonCard chat={chat} uin={uin} name={name} onDone={cardPopover.close} />
             </div>
           </Popover.Dialog>
         </Popover.Content>
