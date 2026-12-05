@@ -1,6 +1,6 @@
-import { Button, Chip, toast } from '@heroui/react';
+import { Button, Chip, Spinner, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import PeerAvatar from '@/components/PeerAvatar';
@@ -53,16 +53,22 @@ export default function AccountList({ profiles, activeId, onSwitched, className 
                 </div>
                 {profile.nickname && <span className="truncate font-mono text-muted text-xs">{profile.uin}</span>}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 {!isActive && (
                   <Button
                     size="sm"
                     variant="ghost"
+                    isIconOnly
+                    aria-label={`切换到 ${displayName}`}
                     isPending={switchingId === profile.id}
                     isDisabled={switchAccount.isPending}
                     onPress={() => switchAccount.mutate({ id: profile.id })}
                   >
-                    切换
+                    {switchingId === profile.id ? (
+                      <Spinner size="sm" color="current" className="size-3.5" />
+                    ) : (
+                      <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+                    )}
                   </Button>
                 )}
                 <Button

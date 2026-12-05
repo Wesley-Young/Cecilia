@@ -2,6 +2,7 @@ import {
   Button,
   Chip,
   Description,
+  Dropdown,
   FieldError,
   Input,
   Label,
@@ -15,15 +16,31 @@ import {
   toast,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Bug, Download, FolderGit2, LogOut, Monitor, Moon, Plus, RotateCw, Sun, Tag } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bug,
+  Download,
+  Ellipsis,
+  FolderGit2,
+  LogOut,
+  Monitor,
+  Moon,
+  Plus,
+  RotateCw,
+  Sun,
+  Tag,
+  Trash2,
+} from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
 import AccountList from '@/components/AccountList';
 import AddAccountDialog from '@/components/AddAccountDialog';
 import AppLogo from '@/components/AppLogo';
+import { ContextMenuItem } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
+import RemoveAccountDialog from '@/components/RemoveAccountDialog';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
 import ToolboxSection from '@/components/ToolboxSection';
@@ -584,60 +601,134 @@ function AppearanceSection() {
   );
 }
 
+type AccountProfile = ShellOutputs['accounts']['state']['profiles'][number];
+
 function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () => void }) {
   const info = useQuery(shell.system.info.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());
   const configurable = info.data !== undefined && !info.data.mock;
   const settings = useQuery({ ...core.settings.get.queryOptions(), enabled: configurable });
   const [adding, setAdding] = useState(false);
+  const [removingActive, setRemovingActive] = useState<AccountProfile | null>(null);
   const self = state.kind === 'online' ? state.self : undefined;
   const profiles = accounts.data?.profiles ?? [];
   const activeId = accounts.data?.activeId ?? null;
+  const activeProfile = profiles.find((profile) => profile.id === activeId);
+  const otherProfiles = profiles.filter((profile) => profile.id !== activeId);
+  const currentAccount = self
+    ? { uin: self.uin, nickname: self.nickname }
+    : activeProfile
+      ? { uin: activeProfile.uin, nickname: activeProfile.nickname }
+      : undefined;
+  const connectionStatus =
+    state.kind === 'offline'
+      ? '连接已断开'
+      : state.kind === 'logging-in'
+        ? '正在登录…'
+        : state.kind === 'online'
+          ? undefined
+          : '未登录';
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center gap-3.5 rounded-2xl border border-separator bg-surface p-4">
-        {self ? (
-          <>
-            <PeerAvatar peer={{ scene: 'friend', uin: self.uin }} name={self.nickname} size="lg" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="selectable truncate font-semibold text-base">{self.nickname}</span>
-              <span className="flex items-center gap-0.5 text-muted text-xs">
-                <span className="selectable font-mono">{self.uin}</span>
-                <CopyButton text={String(self.uin)} label="复制 QQ 号" />
-              </span>
-            </div>
-          </>
-        ) : (
-          <>
-            <AppLogo size="md" />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <span className="font-semibold text-base">Cecilia</span>
-              <span className="text-muted text-xs">
-                {state.kind === 'offline' ? '连接已断开' : state.kind === 'logging-in' ? '正在登录…' : '未登录'}
-              </span>
-            </div>
-          </>
-        )}
-        <Button
-          variant="danger-soft"
-          size="sm"
-          isDisabled={state.kind !== 'online'}
-          onPress={onLogout}
-          className="shrink-0"
-        >
-          <LogOut className="size-3.5" />
-          退出登录
-        </Button>
-      </div>
+      <div className="overflow-hidden rounded-2xl border border-separator bg-surface">
+        <div className="flex items-center gap-3.5 p-5">
+          {currentAccount ? (
+            <>
+              <PeerAvatar
+                peer={{ scene: 'friend', uin: currentAccount.uin }}
+                name={currentAccount.nickname || String(currentAccount.uin)}
+                size="lg"
+              />
+              <div className="flex min-w-0 flex-1 flex-col">
+                {currentAccount.nickname ? (
+                  <>
+                    <span className="selectable truncate font-semibold text-base">{currentAccount.nickname}</span>
+                    <span className="flex min-w-0 items-center gap-0.5 text-muted text-xs">
+                      <span className="selectable shrink-0 font-mono">{currentAccount.uin}</span>
+                      <CopyButton text={String(currentAccount.uin)} label="复制 QQ 号" />
+                      {connectionStatus && (
+                        <span
+                          className={`truncate ${state.kind === 'offline' ? 'text-warning-soft-foreground' : 'text-muted'}`}
+                        >
+                          · {connectionStatus}
+                        </span>
+                      )}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex min-w-0 items-center gap-0.5">
+                      <span className="selectable truncate font-mono font-semibold text-base">
+                        {currentAccount.uin}
+                      </span>
+                      <CopyButton text={String(currentAccount.uin)} label="复制 QQ 号" />
+                    </span>
+                    {connectionStatus && (
+                      <span
+                        className={`truncate text-xs ${state.kind === 'offline' ? 'text-warning-soft-foreground' : 'text-muted'}`}
+                      >
+                        {connectionStatus}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <AppLogo size="md" />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="font-semibold text-base">Cecilia</span>
+                <span className="text-muted text-xs">{connectionStatus ?? '未登录'}</span>
+              </div>
+            </>
+          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              variant="danger-soft"
+              size="sm"
+              isDisabled={state.kind !== 'online'}
+              onPress={onLogout}
+              className="shrink-0"
+            >
+              <LogOut className="size-3.5" aria-hidden="true" />
+              退出登录
+            </Button>
+            {configurable && activeProfile && (
+              <Dropdown>
+                <Button size="sm" variant="ghost" isIconOnly aria-label="更多账号操作">
+                  <Ellipsis className="size-4 text-muted" aria-hidden="true" />
+                </Button>
+                <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag min-w-32 rounded-xl">
+                  <Dropdown.Menu
+                    aria-label="当前账号操作"
+                    className="gap-0.5"
+                    onAction={(key) => {
+                      if (key === 'remove') setRemovingActive(activeProfile);
+                    }}
+                  >
+                    <ContextMenuItem
+                      id="remove"
+                      variant="danger"
+                      icon={<Trash2 className="size-3.5" aria-hidden="true" />}
+                      label="删除账号"
+                    />
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+            )}
+          </div>
+        </div>
 
-      {info.data?.mock ? (
-        <p className="px-1 text-muted text-sm">当前为模拟账号，无需配置登录参数。</p>
-      ) : configurable ? (
-        <>
-          <div className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-5">
+        {configurable && (
+          <div
+            className={`flex flex-col gap-3 border-separator border-t px-5 ${
+              otherProfiles.length > 0 ? 'py-4' : 'py-3'
+            }`}
+          >
             <div className="flex items-center justify-between gap-4">
-              <h3 className="font-semibold text-sm">切换账号</h3>
+              <h3 className="font-medium text-muted text-xs">其他账号</h3>
               <Button
                 size="sm"
                 variant="ghost"
@@ -646,16 +737,18 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
                 className="shrink-0"
               >
                 <Plus className="size-3.5" aria-hidden="true" />
-                添加账号
+                添加
               </Button>
             </div>
-            {profiles.length > 0 ? (
-              <AccountList profiles={profiles} activeId={activeId} />
-            ) : (
-              <p className="text-muted text-sm">尚未添加账号</p>
-            )}
+            {otherProfiles.length > 0 && <AccountList profiles={otherProfiles} activeId={activeId} />}
           </div>
+        )}
+      </div>
 
+      {info.data?.mock ? (
+        <p className="px-1 text-muted text-sm">当前为模拟账号，无需配置登录参数。</p>
+      ) : configurable ? (
+        <>
           <div className="rounded-2xl border border-separator bg-surface p-5">
             <h3 className="mb-4 font-semibold text-sm">账号设置</h3>
             {settings.isPending ? (
@@ -680,6 +773,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
                 settings={settings.data}
                 variant="secondary"
                 autoFocus={false}
+                showUin={false}
                 onSaved={() => toast('账号设置已保存')}
               />
             )}
@@ -693,6 +787,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
               onClose={() => setAdding(false)}
             />
           )}
+          <RemoveAccountDialog profile={removingActive} onClose={() => setRemovingActive(null)} />
         </>
       ) : null}
     </div>

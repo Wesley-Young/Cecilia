@@ -11,13 +11,22 @@ interface Props {
   variant?: 'primary' | 'secondary';
   /** Focuses the first editable input on mount; leave on for dialogs and login, turn off inside a tabbed page. */
   autoFocus?: boolean;
+  /** Shows the read-only QQ number field; hide when the surrounding view already displays the active account. */
+  showUin?: boolean;
   /** Called after the settings are saved and the account has reconnected with them. */
   onSaved?: () => void;
   onCancel?: () => void;
 }
 
 /** The sign service and protocol version the active account profile logs in with. Its QQ number is read-only. */
-export default function SettingsForm({ settings, variant = 'primary', autoFocus = true, onSaved, onCancel }: Props) {
+export default function SettingsForm({
+  settings,
+  variant = 'primary',
+  autoFocus = true,
+  showUin = true,
+  onSaved,
+  onCancel,
+}: Props) {
   const [signUrl, setSignUrl] = useState(settings.signUrl);
   const [signToken, setSignToken] = useState('');
   const [appInfo, setAppInfo] = useState(settings.appInfo);
@@ -39,10 +48,12 @@ export default function SettingsForm({ settings, variant = 'primary', autoFocus 
 
   return (
     <form onSubmit={submit} className="flex w-full flex-col gap-4" noValidate>
-      <TextField variant={variant} value={settings.uin === null ? '' : String(settings.uin)} isReadOnly>
-        <Label>QQ 号</Label>
-        <Input className="font-mono text-muted" />
-      </TextField>
+      {showUin && (
+        <TextField variant={variant} value={settings.uin === null ? '' : String(settings.uin)} isReadOnly>
+          <Label>QQ 号</Label>
+          <Input className="font-mono text-muted" />
+        </TextField>
+      )}
       <TextField variant={variant} value={signUrl} onChange={setSignUrl} isInvalid={errors.signUrl !== undefined}>
         <Label>签名服务地址</Label>
         <Input className="font-mono" placeholder="https://" spellCheck={false} autoFocus={autoFocus} />
