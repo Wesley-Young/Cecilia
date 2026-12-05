@@ -266,7 +266,7 @@ jobs:
             --noInst \
             --signDisableDeep \
             --signAppIdentity "$SIGN_APP_IDENTITY" \
-            --signEntitlements build/entitlements.mac.plist \
+            --signEntitlements build/mac.entitlements \
             --notaryProfile cecilia-notary
 
           # Extract the notarized .app from Velopack's archive, verify it, and wrap it into a signed & notarized DMG.
