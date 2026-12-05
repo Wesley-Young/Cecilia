@@ -14,7 +14,7 @@ export interface ToolboxFeatureMeta {
 export const toolboxFeatureMeta = {
   'github-preview': {
     label: 'GitHub 链接内联预览',
-    description: '在消息下方预览 GitHub 仓库、Issue、PR、Release、提交、代码片段与主页',
+    description: '在消息下方预览 GitHub 仓库、Issue、PR 等',
     defaultEnabled: false,
   },
 } satisfies Record<ToolboxFeatureId, ToolboxFeatureMeta>;

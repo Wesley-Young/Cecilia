@@ -69,7 +69,7 @@ function GitHubPreviewConfig() {
           spellCheck={false}
           autoComplete="off"
         />
-        <Description>用于提高请求配额或预览私有仓库，经系统钥匙串加密保存</Description>
+        <Description>用于提高请求配额或预览私有仓库</Description>
       </TextField>
       <div className="flex justify-end gap-2">
         {hasToken && (
