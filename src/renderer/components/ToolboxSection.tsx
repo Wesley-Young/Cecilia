@@ -1,19 +1,22 @@
-import { Button, Description, Input, Label, Switch, TextField, toast } from '@heroui/react';
+import { Button, Checkbox, Description, Input, Label, Switch, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { FolderGit2 } from 'lucide-react';
+import { FolderGit2, SeparatorVertical } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 import {
+  setAutoPanguOptions,
   setToolboxFeature,
   type ToolboxFeatureId,
   toolboxFeatureMeta,
   toolboxFeatures,
+  useAutoPanguOptions,
   useToolboxFeature,
 } from '@/lib/toolbox';
 
 const featureIcons = {
   'github-preview': FolderGit2,
+  'auto-pangu': SeparatorVertical,
 } satisfies Record<ToolboxFeatureId, typeof FolderGit2>;
 
 function formatResetTime(timestampMs: number): string {
@@ -85,6 +88,40 @@ function GitHubPreviewConfig() {
   );
 }
 
+function AutoPanguConfig() {
+  const options = useAutoPanguOptions();
+
+  return (
+    <div className="mt-4 flex flex-col gap-3 border-separator border-t pt-4">
+      <Checkbox
+        variant="secondary"
+        isSelected={options.outgoing}
+        onChange={(checked) => setAutoPanguOptions({ outgoing: checked })}
+      >
+        <Checkbox.Content>
+          <Checkbox.Control>
+            <Checkbox.Indicator />
+          </Checkbox.Control>
+          <Label>Pangu 自己发送的消息</Label>
+        </Checkbox.Content>
+        <Description>发送时自动排版，不影响群聊 +1</Description>
+      </Checkbox>
+      <Checkbox
+        variant="secondary"
+        isSelected={options.incoming}
+        onChange={(checked) => setAutoPanguOptions({ incoming: checked })}
+      >
+        <Checkbox.Content>
+          <Checkbox.Control>
+            <Checkbox.Indicator />
+          </Checkbox.Control>
+          <Label>Pangu 别人发送的消息</Label>
+        </Checkbox.Content>
+      </Checkbox>
+    </div>
+  );
+}
+
 function ToolboxFeatureCard({ id }: { id: ToolboxFeatureId }) {
   const enabled = useToolboxFeature(id);
   const meta = toolboxFeatureMeta[id];
@@ -105,6 +142,7 @@ function ToolboxFeatureCard({ id }: { id: ToolboxFeatureId }) {
         <Description className="ps-0">{meta.description}</Description>
       </Switch>
       {id === 'github-preview' && enabled && <GitHubPreviewConfig />}
+      {id === 'auto-pangu' && enabled && <AutoPanguConfig />}
     </div>
   );
 }

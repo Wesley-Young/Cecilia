@@ -279,6 +279,9 @@ importers:
       mitt:
         specifier: 3.0.1
         version: 3.0.1
+      pangu:
+        specifier: ^10.4.1
+        version: 10.4.1
       pinyin-pro:
         specifier: 3.29.5
         version: 3.29.5
@@ -2296,6 +2299,11 @@ packages:
   p-limit@3.1.0:
     resolution: {integrity: sha512-TYOanM3wGwNGsZN2cVTYPArw454xnXj5qmWF1bEoAc4+cU/ol7GVh7odevjp1FNHduHc3KZMcFduxU5Xc6uJRQ==}
     engines: {node: '>=10'}
+
+  pangu@10.4.1:
+    resolution: {integrity: sha512-A1Mpma8C6ahlEB+kd+jzAwB4QkETo669TafCnwlWi2V3ZrxuWfPTgdqcivliznx8Mtq+1z6vQolE0bkXKVoPRA==}
+    engines: {node: '>=20.0.0'}
+    hasBin: true
 
   path-is-absolute@1.0.1:
     resolution: {integrity: sha512-AVbw3UJ2e9bq64vSaS9Am0fje1Pa8pbGqTTsmXfaIiMpnr5DlDhfJOuLj9Sf95ZPVDAUerDfEk88MPmPe7UCQg==}
@@ -4761,6 +4769,8 @@ snapshots:
   p-limit@3.1.0:
     dependencies:
       yocto-queue: 0.1.0
+
+  pangu@10.4.1: {}
 
   path-is-absolute@1.0.1: {}
 

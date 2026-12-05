@@ -37,7 +37,9 @@ import {
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
 import { splitTextLinks } from '@/lib/links';
+import { formatPanguParts } from '@/lib/pangu';
 import { core, errorMessage, shell } from '@/lib/rpc';
+import { usePanguIncoming } from '@/lib/toolbox';
 
 export { isPicture, type PictureSegment };
 
@@ -342,11 +344,11 @@ function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode 
 }
 
 /** Renders a text segment with detected http(s) URLs turned into clickable external links. */
-function LinkedText({ text, outgoing }: { text: string; outgoing?: boolean }) {
+function LinkedText({ text, outgoing, pangu }: { text: string; outgoing?: boolean; pangu?: boolean }) {
   const openLink = useExternalLink();
-  const parts = splitTextLinks(text);
+  const parts = pangu ? formatPanguParts(text) : splitTextLinks(text);
   if (parts.length === 0) return null;
-  if (parts.length === 1 && parts[0]?.type === 'text') return <>{text}</>;
+  if (parts.length === 1 && parts[0]?.type === 'text') return <>{parts[0].text}</>;
   const linkClass = outgoing
     ? 'cursor-pointer rounded-xs underline decoration-current/60 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-current/60'
     : 'cursor-pointer rounded-xs text-accent underline decoration-current/45 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-focus';
@@ -392,6 +394,7 @@ export function SegmentView({
   pictureId,
   playbackId,
   outgoing,
+  pangu,
   faceSize = 'md',
   fileContext,
   onPlusOne,
@@ -402,6 +405,7 @@ export function SegmentView({
   pictureId?: string;
   playbackId?: string;
   outgoing?: boolean;
+  pangu?: boolean;
   faceSize?: InlineFaceSize;
   fileContext?: FileContext;
   onPlusOne?: () => void;
@@ -409,7 +413,7 @@ export function SegmentView({
 }) {
   switch (segment.type) {
     case 'text':
-      return <LinkedText text={segment.text} outgoing={outgoing} />;
+      return <LinkedText text={segment.text} outgoing={outgoing} pangu={pangu} />;
     case 'mention':
       return (
         <span
@@ -464,11 +468,13 @@ export function SegmentView({
 export function ReplyQuote({
   segment,
   senderName,
+  pangu,
   onJump,
 }: {
   segment: Extract<Segment, { type: 'reply' }>;
   /** Live sender name when known; overrides the name saved with the reply. */
   senderName?: string | null;
+  pangu?: boolean;
   onJump?: () => void;
 }) {
   const quote = 'mb-1.5 block border-current/40 border-l-2 pl-2 text-xs opacity-75';
@@ -478,7 +484,7 @@ export function ReplyQuote({
     <>
       {displayName && <span className="block truncate font-medium">{displayName}</span>}
       <span className="line-clamp-2">
-        <InlineSummary segments={segment.segments} />
+        <InlineSummary segments={segment.segments} pangu={pangu} />
       </span>
     </>
   );
@@ -517,6 +523,7 @@ export function ContentBubble({
   segments,
   messageKey,
   outgoing,
+  selfUin,
   fileContext,
   resolveSenderName,
   onJumpToReply,
@@ -528,6 +535,8 @@ export function ContentBubble({
   /** Stable key of the enclosing message, used to identify pictures and voice segments. */
   messageKey?: string | number;
   outgoing?: boolean;
+  /** Signed-in account uin, used to tell whether a quoted reply came from someone else. */
+  selfUin?: number;
   fileContext?: FileContext;
   /** Resolves a quoted sender's current display name in group chats. */
   resolveSenderName?: (uin: number) => string | undefined;
@@ -537,8 +546,12 @@ export function ContentBubble({
   className: string;
 }) {
   const openLink = useExternalLink();
+  const panguIncoming = usePanguIncoming();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
   const reply = segments.find((segment) => segment.type === 'reply');
+  const applyPangu = !outgoing && panguIncoming;
+  const applyReplyPangu =
+    panguIncoming && reply !== undefined && (selfUin === undefined || reply.senderUin !== selfUin);
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
   const peer = fileContext ? peerKey(fileContext.peer) : undefined;
 
@@ -590,7 +603,12 @@ export function ContentBubble({
         } ${className}`}
       >
         {reply && (
-          <ReplyQuote segment={reply} senderName={resolveSenderName?.(reply.senderUin)} onJump={onJumpToReply} />
+          <ReplyQuote
+            segment={reply}
+            senderName={resolveSenderName?.(reply.senderUin)}
+            pangu={applyReplyPangu}
+            onJump={onJumpToReply}
+          />
         )}
         {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) => (
           // Segments never reorder within a message.
@@ -602,6 +620,7 @@ export function ContentBubble({
             pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
             playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
             outgoing={outgoing}
+            pangu={applyPangu}
             faceSize={faceSize}
             fileContext={fileContext}
             onPlusOne={onPlusOne}

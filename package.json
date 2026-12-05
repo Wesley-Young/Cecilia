@@ -64,6 +64,7 @@
     "lottie-web": "^5.13.0",
     "lucide-react": "^1.66.0",
     "mitt": "3.0.1",
+    "pangu": "^10.4.1",
     "pinyin-pro": "3.29.5",
     "react": "19.3.1",
     "react-aria": "^3.53.1",

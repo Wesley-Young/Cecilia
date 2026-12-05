@@ -18,6 +18,7 @@ import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/Co
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
 import { useMediaQuery } from '@/lib/media';
+import { formatPanguText } from '@/lib/pangu';
 import { core } from '@/lib/rpc';
 
 const inlineSizeClass = {
@@ -429,14 +430,27 @@ function NormalFaceView({
 }
 
 /** One-line summary of message segments with inline static PNG previews for system faces. */
-export function InlineSummary({ segments, fallback = '[消息]' }: { segments: readonly Segment[]; fallback?: string }) {
-  const plain = summarize(segments);
+export function InlineSummary({
+  segments,
+  fallback = '[消息]',
+  pangu = false,
+}: {
+  segments: readonly Segment[];
+  fallback?: string;
+  pangu?: boolean;
+}) {
+  const formatted = pangu
+    ? segments.map((segment) =>
+        segment.type === 'text' ? { ...segment, text: formatPanguText(segment.text) } : segment,
+      )
+    : segments;
+  const plain = summarize(formatted);
   if (!plain) return <>{fallback}</>;
-  if (!segments.some((segment) => segment.type === 'face')) return <>{plain}</>;
+  if (!formatted.some((segment) => segment.type === 'face')) return <>{plain}</>;
 
   return (
     <>
-      {segments.map((segment, index) => {
+      {formatted.map((segment, index) => {
         if (segment.type === 'reply') return null;
         if (segment.type === 'face') {
           return (

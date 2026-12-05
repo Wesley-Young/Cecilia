@@ -45,7 +45,14 @@ import {
 
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import { type ImageFormat, type ImageSubType, imageFormats, maxImageSize, type Segment } from '#core/model/segment.ts';
+import {
+  type ImageFormat,
+  type ImageSubType,
+  imageFormats,
+  maxImageSize,
+  maxMessageTextLength,
+  type Segment,
+} from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
@@ -66,8 +73,10 @@ import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/components/SegmentView';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
+import { formatPanguText } from '@/lib/pangu';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
 import { type CoreInputs, core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
+import { shouldPanguOutgoing, usePanguIncoming } from '@/lib/toolbox';
 
 type Content = CoreInputs['messages']['send']['content'];
 
@@ -76,13 +85,14 @@ const imageUrlTimeoutMs = 15_000;
 
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
+  const panguIncoming = usePanguIncoming();
   return (
     <div className="mx-3 mt-1.5 flex shrink-0 items-center gap-2 rounded-lg bg-default py-1 pr-1 pl-3 text-xs">
       <Reply className="size-3.5 shrink-0 text-muted" aria-label="回复" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
         <span className="text-muted">
-          ：<InlineSummary segments={message.segments} />
+          ：<InlineSummary segments={message.segments} pangu={!message.outgoing && panguIncoming} />
         </span>
       </p>
       <Button variant="ghost" size="sm" isIconOnly aria-label="取消回复" onPress={onCancel} className="size-6 shrink-0">
@@ -193,6 +203,19 @@ export function draftFromSegments(segments: readonly Segment[]): ComposerDraft |
     }
   }
   return parts.length > 0 ? { parts } : null;
+}
+
+/** Applies pangu spacing to outgoing text parts unless doing so would exceed the server's text length limit. */
+function applyOutgoingPangu(parts: LocalPart[]): LocalPart[] {
+  if (!shouldPanguOutgoing()) return parts;
+  let totalLength = 0;
+  const formatted = parts.map((part) => {
+    if (part.type !== 'text') return part;
+    const text = formatPanguText(part.text);
+    totalLength += text.length;
+    return { type: 'text' as const, text };
+  });
+  return totalLength <= maxMessageTextLength ? formatted : parts;
 }
 
 /**
@@ -737,7 +760,7 @@ function Editor({
       setPasteError(pendingSendMessage);
       return;
     }
-    const parts = readContent(editor);
+    const parts = applyOutgoingPangu(readContent(editor));
     const quoted = replyTo;
     const reply = quoted?.seq;
     // Undo does not bring a sent message back.

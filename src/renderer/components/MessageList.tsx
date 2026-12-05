@@ -403,6 +403,7 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
                   <MessageBubble
                     key={row.key}
                     message={row.message}
+                    selfUin={selfUin}
                     senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
                     resolveSenderName={resolveSenderName}
                     continued={row.continued}
