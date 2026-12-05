@@ -51,3 +51,8 @@ export function logInfo(message: string) {
 export function logError(message: string, error?: unknown) {
   log.error(line('error', 'cecilia', error === undefined ? message : `${message}: ${describe(error)}`));
 }
+
+/** Writes a log line originating from a native helper outside the plugin tree (such as Velopack). */
+export function logExternal(level: 'error' | 'warn' | 'info' | 'debug', module: string, message: string) {
+  log[level](line(level, module, message));
+}

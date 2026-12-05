@@ -5,6 +5,7 @@ import type { AccountStatus } from '#account/control.ts';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { UpdaterService } from '#main/plugins/updater/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
 import { getTrayIcon, type TrayIconState } from './icons.ts';
 
@@ -58,24 +59,28 @@ export class TrayService {
   private readonly window: WindowService;
   private readonly accounts: AccountHost;
   private readonly prefs: ShellPrefsStore;
+  private readonly updater: UpdaterService;
   private tray: Tray | undefined;
   private menu: Menu | undefined;
   private lastIconState: TrayIconState | undefined;
   private lastTitle = '';
   private lastTooltip = '';
-  private lastMenuHeader = '';
+  private lastMenuKey = '';
   private offStatus: (() => void) | undefined;
   private offPrefs: (() => void) | undefined;
+  private offUpdater: (() => void) | undefined;
 
-  constructor(window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore) {
+  constructor(window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore, updater: UpdaterService) {
     this.window = window;
     this.accounts = accounts;
     this.prefs = prefs;
+    this.updater = updater;
   }
 
   start() {
     this.offStatus = this.accounts.onStatusChange(() => this.sync());
     this.offPrefs = this.prefs.onChange(() => this.sync());
+    this.offUpdater = this.updater.onStateChange(() => this.sync());
     this.sync();
   }
 
@@ -101,7 +106,7 @@ export class TrayService {
       this.lastIconState = iconState;
       this.lastTitle = '';
       this.lastTooltip = '';
-      this.lastMenuHeader = '';
+      this.lastMenuKey = '';
       if (mac) {
         // Skip setContextMenu on macOS so left-click summons the window directly; right-click / Ctrl+click still open it.
         this.tray.on('click', (event) => {
@@ -138,12 +143,18 @@ export class TrayService {
     }
 
     const header = statusHeaderOf(status);
-    if (header !== this.lastMenuHeader) {
-      this.lastMenuHeader = header;
+    const updateState = this.updater.getState();
+    const readyVersion = updateState.kind === 'ready' ? updateState.version : '';
+    const menuKey = `${header}\0${readyVersion}`;
+    if (menuKey !== this.lastMenuKey) {
+      this.lastMenuKey = menuKey;
       this.menu = Menu.buildFromTemplate([
         { label: header, enabled: false },
         { type: 'separator' },
         { label: '打开 Cecilia', click: () => this.window.show() },
+        ...(readyVersion
+          ? [{ label: `重启并更新到 v${readyVersion}`, click: () => void this.updater.installAndRestart() }]
+          : []),
         { type: 'separator' },
         { label: '退出 Cecilia', click: () => app.quit() },
       ]);
@@ -159,7 +170,7 @@ export class TrayService {
     this.lastIconState = undefined;
     this.lastTitle = '';
     this.lastTooltip = '';
-    this.lastMenuHeader = '';
+    this.lastMenuKey = '';
   }
 
   dispose() {
@@ -167,16 +178,18 @@ export class TrayService {
     this.offStatus = undefined;
     this.offPrefs?.();
     this.offPrefs = undefined;
+    this.offUpdater?.();
+    this.offUpdater = undefined;
     this.destroyTray();
   }
 }
 
 export const TrayPlugin = definePlugin({
   name: 'tray',
-  inject: { window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore },
+  inject: { window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore, updater: UpdaterService },
   provides: [TrayService],
   apply(ctx) {
-    ctx.provide(TrayService, new TrayService(ctx.window, ctx.accounts, ctx.prefs));
+    ctx.provide(TrayService, new TrayService(ctx.window, ctx.accounts, ctx.prefs, ctx.updater));
   },
   start(ctx) {
     ctx.resolve(TrayService).start();

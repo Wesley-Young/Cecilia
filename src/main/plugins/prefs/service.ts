@@ -20,21 +20,30 @@ export interface ShellPrefs {
   showTrayIcon: boolean;
   /** Windows / Linux: whether closing the main window hides it to the system tray instead of quitting. */
   closeToTray: boolean;
+  /** Whether to check for Velopack updates automatically in the background. */
+  autoCheckUpdates: boolean;
+  /** Whether to include GitHub prereleases when checking for updates. */
+  allowPrerelease: boolean;
 }
 
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
   showTrayIcon: true,
   closeToTray: true,
+  autoCheckUpdates: true,
+  allowPrerelease: false,
 };
 
-function parsePrefs(raw: unknown): ShellPrefs {
-  if (!raw || typeof raw !== 'object') return { ...defaultPrefs };
+function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
+  if (!raw || typeof raw !== 'object') return { ...defaults };
   const record = raw as Record<string, unknown>;
   return {
-    colorMode: isColorMode(record.colorMode) ? record.colorMode : defaultPrefs.colorMode,
-    showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaultPrefs.showTrayIcon,
-    closeToTray: typeof record.closeToTray === 'boolean' ? record.closeToTray : defaultPrefs.closeToTray,
+    colorMode: isColorMode(record.colorMode) ? record.colorMode : defaults.colorMode,
+    showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaults.showTrayIcon,
+    closeToTray: typeof record.closeToTray === 'boolean' ? record.closeToTray : defaults.closeToTray,
+    autoCheckUpdates:
+      typeof record.autoCheckUpdates === 'boolean' ? record.autoCheckUpdates : defaults.autoCheckUpdates,
+    allowPrerelease: typeof record.allowPrerelease === 'boolean' ? record.allowPrerelease : defaults.allowPrerelease,
   };
 }
 
@@ -69,11 +78,15 @@ export class ShellPrefsStore {
       colorMode: patch.colorMode ?? this.current.colorMode,
       showTrayIcon: patch.showTrayIcon ?? this.current.showTrayIcon,
       closeToTray: patch.closeToTray ?? this.current.closeToTray,
+      autoCheckUpdates: patch.autoCheckUpdates ?? this.current.autoCheckUpdates,
+      allowPrerelease: patch.allowPrerelease ?? this.current.allowPrerelease,
     };
     if (
       next.colorMode === this.current.colorMode &&
       next.showTrayIcon === this.current.showTrayIcon &&
-      next.closeToTray === this.current.closeToTray
+      next.closeToTray === this.current.closeToTray &&
+      next.autoCheckUpdates === this.current.autoCheckUpdates &&
+      next.allowPrerelease === this.current.allowPrerelease
     ) {
       return this.get();
     }
@@ -96,23 +109,27 @@ export class ShellPrefsStore {
   }
 }
 
-async function loadPrefs(file: string, logger: Logger): Promise<ShellPrefs> {
+async function loadPrefs(file: string, defaults: ShellPrefs, logger: Logger): Promise<ShellPrefs> {
   try {
     const text = await readFile(file, 'utf8');
-    return parsePrefs(JSON.parse(text));
+    return parsePrefs(JSON.parse(text), defaults);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       logger.warn('Failed to read shell preferences; using defaults', error);
     }
-    return { ...defaultPrefs };
+    return { ...defaults };
   }
 }
 
 export const ShellPrefsPlugin = definePlugin({
   name: 'prefs',
   provides: [ShellPrefsStore],
-  async apply(ctx, options: { file: string }) {
-    const initial = await loadPrefs(options.file, ctx.logger);
+  async apply(ctx, options: { file: string; defaultAllowPrerelease?: boolean }) {
+    const defaults: ShellPrefs = {
+      ...defaultPrefs,
+      allowPrerelease: options.defaultAllowPrerelease ?? defaultPrefs.allowPrerelease,
+    };
+    const initial = await loadPrefs(options.file, defaults, ctx.logger);
     ctx.provide(ShellPrefsStore, new ShellPrefsStore(options.file, initial, ctx.logger));
   },
 });

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 
 export interface AppConfig {
   version: string;
+  /** Whether running from a packaged Electron app rather than a dev checkout. */
+  packaged: boolean;
   /** Where Cecilia keeps its files. */
   dirs: { data: string; logs: string; downloads: string };
   /** Built renderer files, served in production. */
@@ -35,6 +37,7 @@ export function loadConfig(): AppConfig {
   const base = env.CECILIA_HOME ?? app.getPath('userData');
   return {
     version: app.getVersion(),
+    packaged: app.isPackaged,
     dirs: { data: join(base, 'data'), logs: join(base, 'logs'), downloads: app.getPath('downloads') },
     rendererDir: join(import.meta.dirname, '../renderer'),
     rendererDevUrl: app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL,

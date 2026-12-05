@@ -293,6 +293,8 @@ export default function MainView({
   }).data;
   const unlistedName = friend ? friendName(friend) : group?.name;
   const unlistedMuted = friend ? friend.doNotDisturb : group ? isGroupMuted(group) : false;
+  const updateState = useQuery(shell.updater.state.queryOptions()).data;
+  const hasUpdate = updateState?.kind === 'available' || updateState?.kind === 'ready';
   const unreadCount = useMemo(
     () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
     [conversations],
@@ -328,9 +330,15 @@ export default function MainView({
         ) : tab === 'contacts' ? (
           <ContactList selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />
         ) : (
-          <SettingsNav active={settingsSection} onChange={setSettingsSection} />
+          <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
         )}
-        <SidebarTabs active={tab} unreadCount={unreadCount} onChange={setTab} onChatsReclick={locateUnread} />
+        <SidebarTabs
+          active={tab}
+          unreadCount={unreadCount}
+          hasUpdate={hasUpdate}
+          onChange={setTab}
+          onChatsReclick={locateUnread}
+        />
       </aside>
       {tab === 'settings' ? (
         <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />

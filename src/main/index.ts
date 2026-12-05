@@ -1,11 +1,23 @@
 import { app, dialog } from 'electron';
+import { VelopackApp } from 'velopack';
 
 import { createShell } from './app.ts';
 import { applyUserDataPath, loadConfig } from './config.ts';
 import type { ShellContext } from './context.ts';
-import { logError, logInfo, openLogFile, writeLog } from './logging.ts';
+import { logError, logExternal, logInfo, openLogFile, writeLog } from './logging.ts';
 import { registerAppScheme } from './plugins/protocol/scheme.ts';
 import { WindowService } from './plugins/window/service.ts';
+
+// Handle Velopack install/update/uninstall startup hooks before acquiring locks or touching user data.
+if (app.isPackaged) {
+  VelopackApp.build()
+    .setAutoApplyOnStartup(true)
+    .setLogger((level, message) => {
+      const mapped = level === 'trace' ? 'debug' : level;
+      logExternal(mapped, 'velopack', message);
+    })
+    .run();
+}
 
 // Process-level lifecycle only: the single-instance lock, startup and shutdown. Everything else is a plugin.
 app.setName('Cecilia');

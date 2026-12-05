@@ -22,11 +22,13 @@ const sectionIcons = {
 
 interface Props {
   active: SettingsSection;
+  /** Whether a newer Cecilia version is available or ready to install. */
+  hasUpdate?: boolean;
   onChange: (section: SettingsSection) => void;
 }
 
 /** Sidebar navigation list for the Settings view. */
-export default function SettingsNav({ active, onChange }: Props) {
+export default function SettingsNav({ active, hasUpdate = false, onChange }: Props) {
   const refs = useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({});
 
   const move = (next: SettingsSection) => {
@@ -61,6 +63,7 @@ export default function SettingsNav({ active, onChange }: Props) {
       {sections.map((id) => {
         const selected = id === active;
         const Icon = sectionIcons[id];
+        const showUpdateDot = id === 'about' && hasUpdate;
         return (
           <button
             key={id}
@@ -70,6 +73,7 @@ export default function SettingsNav({ active, onChange }: Props) {
             type="button"
             role="tab"
             aria-selected={selected}
+            aria-label={showUpdateDot ? `${settingsSectionLabels[id]}，有可用更新` : undefined}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(id)}
             className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
@@ -77,7 +81,13 @@ export default function SettingsNav({ active, onChange }: Props) {
             }`}
           >
             <Icon className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{settingsSectionLabels[id]}</span>
+            <span className="min-w-0 flex-1 truncate">{settingsSectionLabels[id]}</span>
+            {showUpdateDot && (
+              <span
+                aria-hidden="true"
+                className={`size-2 shrink-0 rounded-full ${selected ? 'bg-accent-foreground' : 'bg-accent'}`}
+              />
+            )}
           </button>
         );
       })}

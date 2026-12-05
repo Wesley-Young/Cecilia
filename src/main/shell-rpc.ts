@@ -10,6 +10,7 @@ import {
   githubTargetSchema,
 } from '#main/plugins/github/schema.ts';
 import type { ShellPrefs } from '#main/plugins/prefs/service.ts';
+import type { UpdateState } from '#main/plugins/updater/schema.ts';
 
 import { access } from 'node:fs/promises';
 import { relative, resolve, sep } from 'node:path';
@@ -107,17 +108,30 @@ export interface GitHubPreviewSession {
   setToken(token: string): Promise<GitHubStatus>;
 }
 
-/** Streams window state changes until the subscription aborts or the window service disposes. */
-async function* listenWindowState(window: WindowSession, signal: AbortSignal | undefined): AsyncGenerator<WindowState> {
-  const queue: (WindowState | null)[] = [];
+export interface UpdaterSession {
+  getState(): UpdateState;
+  /** Emits the latest state whenever it changes, or `null` when the service disposes. */
+  onStateChange(listener: (state: UpdateState | null) => void): () => void;
+  checkForUpdates(silent?: boolean): Promise<UpdateState>;
+  downloadUpdate(): Promise<UpdateState>;
+  installAndRestart(): Promise<UpdateState>;
+}
+
+/** Streams state changes from a main-process session until the subscription aborts or the service disposes. */
+async function* listenState<T>(
+  getState: () => T,
+  onStateChange: (listener: (state: T | null) => void) => () => void,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<T> {
+  const queue: (T | null)[] = [];
   let wake: (() => void) | undefined;
-  const off = window.onStateChange((state) => {
+  const off = onStateChange((state) => {
     queue.push(state);
     wake?.();
   });
   const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
   try {
-    yield window.getState();
+    yield getState();
     while (!signal?.aborted) {
       if (queue.length > 0) {
         const next = queue.shift();
@@ -139,6 +153,7 @@ export function createShellRouter(
   window: WindowSession,
   prefs: ShellPrefsSession,
   github: GitHubPreviewSession,
+  updater: UpdaterSession,
 ) {
   return t.router({
     system: {
@@ -155,6 +170,8 @@ export function createShellRouter(
             colorMode: z.enum(['system', 'light', 'dark']).optional(),
             showTrayIcon: z.boolean().optional(),
             closeToTray: z.boolean().optional(),
+            autoCheckUpdates: z.boolean().optional(),
+            allowPrerelease: z.boolean().optional(),
           }),
         )
         .mutation(({ input }) => prefs.update(input)),
@@ -165,10 +182,29 @@ export function createShellRouter(
         .input(z.object({ peer: peerInput.nullable() }))
         .mutation(({ input }) => window.setActiveChat(input.peer)),
       state: t.procedure.query(() => window.getState()),
-      stateUpdates: t.procedure.subscription(({ signal }) => listenWindowState(window, signal)),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => window.getState(),
+          (listener) => window.onStateChange(listener),
+          signal,
+        ),
+      ),
       minimize: t.procedure.mutation(() => window.minimize()),
       toggleMaximize: t.procedure.mutation(() => window.toggleMaximize()),
       close: t.procedure.mutation(() => window.close()),
+    },
+    updater: {
+      state: t.procedure.query(() => updater.getState()),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => updater.getState(),
+          (listener) => updater.onStateChange(listener),
+          signal,
+        ),
+      ),
+      check: t.procedure.mutation(() => updater.checkForUpdates(false)),
+      download: t.procedure.mutation(() => updater.downloadUpdate()),
+      installAndRestart: t.procedure.mutation(() => updater.installAndRestart()),
     },
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.

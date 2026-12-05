@@ -5,6 +5,7 @@ import { protocol } from 'electron';
 import { definePlugin } from '#main/context.ts';
 import { GitHubPreviewService } from '#main/plugins/github/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { UpdaterService } from '#main/plugins/updater/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
 import { createShellRouter, type ShellInfo } from '#main/shell-rpc.ts';
 import { type AssetOptions, createAssetHandler } from './assets.ts';
@@ -33,10 +34,10 @@ export class AppProtocol {
 
 export const ProtocolPlugin = definePlugin({
   name: 'protocol',
-  inject: { window: WindowService, prefs: ShellPrefsStore, github: GitHubPreviewService },
+  inject: { window: WindowService, prefs: ShellPrefsStore, github: GitHubPreviewService, updater: UpdaterService },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
-    const router = createShellRouter(options.info, ctx.window, ctx.prefs, ctx.github);
+    const router = createShellRouter(options.info, ctx.window, ctx.prefs, ctx.github, ctx.updater);
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveCustomFace = createCustomFaceHandler(options.customFacesDir, customFacesPrefix);
     const serveAsset = createAssetHandler(options);

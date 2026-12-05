@@ -1,11 +1,13 @@
-# Manual runs build artifacts only. Version tags also create a GitHub Release.
+# Manual runs build artifacts only. Pushing a package.json version change to main builds, tags, and publishes a Release.
 name: Build and release
 
 on:
   workflow_dispatch:
   push:
-    tags:
-      - "v*"
+    branches:
+      - main
+    paths:
+      - package.json
 
 permissions:
   contents: read
@@ -15,65 +17,112 @@ concurrency:
   # Never interrupt a release after publishing has started.
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
+env:
+  VPK_VERSION: 1.3.39-g8d2844f
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      should_build: ${{ steps.version.outputs.should_build }}
+      should_release: ${{ steps.version.outputs.should_release }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          fetch-tags: true
+      - name: Check version change
+        id: version
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const { appendFileSync } = require('node:fs');
+          const { version } = require('./package.json');
+
+          const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
+          const match = semver.exec(version);
+          if (!match) throw new Error(`Invalid release version: ${version}`);
+
+          const tag = `v${version}`;
+          const prerelease = Boolean(match[4]);
+          const eventName = process.env.GITHUB_EVENT_NAME;
+
+          let shouldBuild = false;
+          let shouldRelease = false;
+
+          if (eventName === 'workflow_dispatch') {
+            shouldBuild = true;
+          } else if (eventName === 'push') {
+            const before = process.env.EVENT_BEFORE ?? '';
+            let prevVersion = null;
+            if (before && !/^0+$/.test(before)) {
+              try {
+                const raw = execFileSync('git', ['show', `${before}:package.json`], { encoding: 'utf8' });
+                prevVersion = JSON.parse(raw).version ?? null;
+              } catch {
+                prevVersion = null;
+              }
+            }
+            if (prevVersion === version) {
+              console.log(`package.json version unchanged (${version}); skipping build and release.`);
+            } else {
+              let existingCommit = null;
+              try {
+                existingCommit = execFileSync('git', ['rev-parse', '-q', '--verify', `refs/tags/${tag}^{commit}`], {
+                  encoding: 'utf8',
+                }).trim();
+              } catch {
+                existingCommit = null;
+              }
+              if (existingCommit && existingCommit !== process.env.GITHUB_SHA) {
+                throw new Error(`Tag ${tag} already exists at ${existingCommit}`);
+              }
+              shouldBuild = true;
+              shouldRelease = true;
+            }
+          }
+
+          appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `version=${version}\ntag=${tag}\nprerelease=${prerelease}\nshould_build=${shouldBuild}\nshould_release=${shouldRelease}\n`,
+          );
+          NODE
       # The pnpm version comes from `packageManager` in package.json.
       - uses: pnpm/action-setup@v6
+        if: steps.version.outputs.should_build == 'true'
         with:
           cache: true
       - uses: actions/setup-node@v7
+        if: steps.version.outputs.should_build == 'true'
         with:
           node-version: 24
           # pnpm/action-setup caches the store.
           package-manager-cache: false
-      - name: Read the version
-        id: version
-        run: |
-          node <<'NODE'
-          const { appendFileSync } = require('node:fs');
-          const { version } = require('./package.json');
-          const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
-          const match = semver.exec(version);
-          if (!match) throw new Error(`Invalid release version: ${version}`);
-          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nprerelease=${Boolean(match[4])}\n`);
-          NODE
-      - name: Check the release tag
-        if: github.event_name == 'push'
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if [ "$RELEASE_TAG" != "v$RELEASE_VERSION" ]; then
-            echo "Tag $RELEASE_TAG does not match package version $RELEASE_VERSION" >&2
-            exit 1
-          fi
-          # Releases must come from main.
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
+      - if: steps.version.outputs.should_build == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.version.outputs.should_build == 'true'
+        run: pnpm typecheck
+      - if: steps.version.outputs.should_build == 'true'
+        run: pnpm lint
 
   build:
     needs: verify
+    if: needs.verify.outputs.should_build == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          # An Apple Silicon runner; the targets in electron-builder.yml decide the architectures.
           - os: macos-latest
             platform: mac
-            installer: dist/*.dmg
+            channel: osx-arm64
           - os: windows-latest
             platform: win
-            installer: dist/*.exe
+            channel: win-x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -86,8 +135,43 @@ jobs:
           node-version: 24
           # pnpm/action-setup caches the store.
           package-manager-cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Install Velopack CLI
+        shell: bash
+        run: |
+          dotnet tool install --global vpk --version "$VPK_VERSION"
+          tools_dir="$HOME/.dotnet/tools"
+          if command -v cygpath >/dev/null 2>&1; then
+            tools_dir="$(cygpath -w "$tools_dir")"
+          fi
+          echo "$tools_dir" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec electron-vite build
+
+      - name: Download previous Velopack release for deltas
+        shell: bash
+        # The first Velopack release on a channel has no prior feed yet.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANNEL: ${{ matrix.channel }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          mkdir -p "releases/$CHANNEL"
+          args=(
+            download github
+            --repoUrl "https://github.com/${{ github.repository }}"
+            --token "$GH_TOKEN"
+            --channel "$CHANNEL"
+            --outputDir "releases/$CHANNEL"
+          )
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--pre)
+          fi
+          vpk "${args[@]}"
+
       - name: Prepare macOS signing and notarization
         if: matrix.platform == 'mac'
         env:
@@ -103,10 +187,7 @@ jobs:
               exit 1
             fi
           done
-          key_path="$RUNNER_TEMP/AuthKey.p8"
-          printf '%s\n' "$APPLE_API_KEY_P8" | tr -d '\r' > "$key_path"
-          chmod 600 "$key_path"
-          echo "APPLE_API_KEY=$key_path" >> "$GITHUB_ENV"
+
           # Ensure the Apple Developer ID G2 intermediate CA is present so codesign can build the chain.
           devid_g2_sha256="f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"
           if ! security find-certificate -a -c "Developer ID Certification Authority" -Z 2>/dev/null | grep -qi "$devid_g2_sha256"; then
@@ -117,41 +198,179 @@ jobs:
             sudo security add-certificates -k /Library/Keychains/System.keychain "$ca_path"
             rm -f "$ca_path"
           fi
-      # Release upload is handled after all builds succeed.
-      - name: Package, sign, and notarize macOS app
+
+          # Create a temporary keychain shared by electron-builder, vpk, and notarytool.
+          keychain="$RUNNER_TEMP/cecilia-signing.keychain-db"
+          kc_pass="$(openssl rand -hex 24)"
+          p12_path="$RUNNER_TEMP/devid.p12"
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+
+          printf '%s' "$CSC_LINK" | base64 --decode > "$p12_path"
+          chmod 600 "$p12_path"
+          printf '%s\n' "$APPLE_API_KEY_P8" | tr -d '\r' > "$key_path"
+          chmod 600 "$key_path"
+
+          security create-keychain -p "$kc_pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kc_pass" "$keychain"
+          security import "$p12_path" -P "$CSC_KEY_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$keychain"
+
+          existing_keychains=()
+          while IFS= read -r kc; do
+            kc="${kc//\"/}"
+            kc="${kc## }"
+            [ -n "$kc" ] && existing_keychains+=("$kc")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing_keychains[@]}"
+          security default-keychain -d user -s "$keychain"
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -n 1)"
+          if [ -z "$identity" ]; then
+            echo "No Developer ID Application identity found in CSC_LINK" >&2
+            exit 1
+          fi
+
+          xcrun notarytool store-credentials "cecilia-notary" \
+            --key "$key_path" \
+            --key-id "$APPLE_API_KEY_ID" \
+            --issuer "$APPLE_API_ISSUER" \
+            --keychain "$keychain"
+
+          echo "SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          echo "SIGN_APP_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Assemble, pack, sign, and notarize macOS app
         if: matrix.platform == 'mac'
         env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: pnpm exec electron-builder --mac --publish never -c.mac.forceCodeSigning=true
-      - name: Package Windows app
-        if: matrix.platform == 'win'
-        run: pnpm exec electron-builder --win --publish never
-      - name: Clean up notarization key
-        if: always() && matrix.platform == 'mac'
-        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
-      - name: Check signature and notarization
-        if: matrix.platform == 'mac'
+          VERSION: ${{ needs.verify.outputs.version }}
+          CSC_NAME: ${{ env.SIGN_APP_IDENTITY }}
+          CSC_KEYCHAIN: ${{ env.SIGN_KEYCHAIN }}
         run: |
-          app=dist/mac-arm64/Cecilia.app
+          # Pre-sign Electron's frameworks, helpers, and unpacked native addons; notarization runs after vpk injects UpdateMac.
+          pnpm exec electron-builder --mac --dir --publish never \
+            -c.mac.forceCodeSigning=true \
+            -c.mac.notarize=false
+
+          # Pack with Velopack (--signDisableDeep preserves Electron helper entitlements while signing UpdateMac and the outer bundle).
+          vpk "[osx]" pack \
+            --packId Cecilia \
+            --packTitle Cecilia \
+            --packAuthors "Wei FeiYang" \
+            --packVersion "$VERSION" \
+            --packDir dist/mac-arm64/Cecilia.app \
+            --mainExe Cecilia \
+            --channel osx-arm64 \
+            --outputDir releases/osx-arm64 \
+            --noInst \
+            --signDisableDeep \
+            --signAppIdentity "$SIGN_APP_IDENTITY" \
+            --signEntitlements build/entitlements.mac.plist \
+            --notaryProfile cecilia-notary
+
+          # Extract the notarized .app from Velopack's archive, verify it, and wrap it into a signed & notarized DMG.
+          portable_zip="$(find releases/osx-arm64 -maxdepth 1 -type f -name '*-Portable.zip' | head -n 1)"
+          if [ -z "$portable_zip" ]; then
+            echo "Expected Velopack Portable.zip in releases/osx-arm64" >&2
+            exit 1
+          fi
+          dmg_stage="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$dmg_stage"
+          mkdir -p "$dmg_stage" releases/upload
+          ditto -xk "$portable_zip" "$dmg_stage"
+
+          app="$dmg_stage/Cecilia.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           info="$(codesign -dvv "$app" 2>&1)"
           printf '%s\n' "$info" | grep -q '^Authority=Developer ID Application:'
           printf '%s\n' "$info" | grep -Eq '^CodeDirectory .*flags=.*runtime'
           spctl -a -vvv -t exec "$app"
           xcrun stapler validate "$app"
+
+          ln -s /Applications "$dmg_stage/Applications"
+          dmg_path="releases/upload/Cecilia-${VERSION}-mac-arm64.dmg"
+          hdiutil create -volname "Cecilia" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path"
+          codesign --force --timestamp --sign "$SIGN_APP_IDENTITY" "$dmg_path"
+          xcrun notarytool submit "$dmg_path" --keychain-profile "cecilia-notary" --wait
+          xcrun stapler staple "$dmg_path"
+          xcrun stapler validate "$dmg_path"
+
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dir = "releases/osx-arm64";
+            const out = "releases/upload";
+            const version = process.env.VERSION;
+            const feedName = "releases.osx-arm64.json";
+            const feed = JSON.parse(fs.readFileSync(path.join(dir, feedName), "utf8"));
+            const assets = (feed.Assets ?? []).filter((asset) => asset.Version === version);
+            if (assets.length === 0) throw new Error(`No assets found for ${version} in ${feedName}`);
+            fs.copyFileSync(path.join(dir, feedName), path.join(out, feedName));
+            for (const asset of assets) {
+              fs.copyFileSync(path.join(dir, asset.FileName), path.join(out, asset.FileName));
+            }
+          '
+
+      - name: Clean up macOS signing credentials
+        if: always() && matrix.platform == 'mac'
+        run: |
+          if [ -n "${SIGN_KEYCHAIN:-}" ] && [ -f "$SIGN_KEYCHAIN" ]; then
+            security delete-keychain "$SIGN_KEYCHAIN" || true
+          fi
+          rm -f "$RUNNER_TEMP/devid.p12" "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Assemble and pack Windows app
+        if: matrix.platform == 'win'
+        shell: bash
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          pnpm exec electron-builder --win --dir --publish never
+          vpk "[win]" pack \
+            --packId Cecilia \
+            --packTitle Cecilia \
+            --packAuthors "Wei FeiYang" \
+            --packVersion "$VERSION" \
+            --packDir dist/win-unpacked \
+            --mainExe Cecilia.exe \
+            --icon build/icon.ico \
+            --channel win-x64 \
+            --outputDir releases/win-x64 \
+            --noPortable
+
+          mkdir -p releases/upload
+          setup_exe="$(find releases/win-x64 -maxdepth 1 -type f -name '*-Setup.exe' | head -n 1)"
+          if [ -z "$setup_exe" ]; then
+            echo "Expected Velopack Setup.exe in releases/win-x64" >&2
+            exit 1
+          fi
+          cp "$setup_exe" releases/upload/
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dir = "releases/win-x64";
+            const out = "releases/upload";
+            const version = process.env.VERSION;
+            const feedName = "releases.win-x64.json";
+            const feed = JSON.parse(fs.readFileSync(path.join(dir, feedName), "utf8"));
+            const assets = (feed.Assets ?? []).filter((asset) => asset.Version === version);
+            if (assets.length === 0) throw new Error(`No assets found for ${version} in ${feedName}`);
+            fs.copyFileSync(path.join(dir, feedName), path.join(out, feedName));
+            for (const asset of assets) {
+              fs.copyFileSync(path.join(dir, asset.FileName), path.join(out, asset.FileName));
+            }
+          '
+
       - uses: actions/upload-artifact@v7
         with:
           name: Cecilia-${{ needs.verify.outputs.version }}-${{ matrix.platform }}
-          path: ${{ matrix.installer }}
+          path: releases/upload/*
           if-no-files-found: error
-          # The installers are already compressed.
+          # Installers and nupkg archives are already compressed.
           compression-level: 0
 
   release:
-    if: github.event_name == 'push'
+    if: needs.verify.outputs.should_release == 'true'
     needs: [verify, build]
     runs-on: ubuntu-latest
     permissions:
@@ -164,9 +383,13 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.verify.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: |
             release/*.dmg
-            release/*.exe
+            release/*-Setup.exe
+            release/*.nupkg
+            release/releases.*.json
           fail_on_unmatched_files: true
           generate_release_notes: true
           prerelease: ${{ needs.verify.outputs.prerelease }}

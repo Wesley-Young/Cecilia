@@ -6,9 +6,13 @@ import { ShellPrefsPlugin } from './plugins/prefs/service.ts';
 import { ProtocolPlugin } from './plugins/protocol/service.ts';
 import { SecretsPlugin } from './plugins/secrets/service.ts';
 import { TrayPlugin } from './plugins/tray/service.ts';
+import { isPrereleaseVersion } from './plugins/updater/schema.ts';
+import { UpdaterPlugin } from './plugins/updater/service.ts';
 import { WindowPlugin } from './plugins/window/service.ts';
 
 import { join } from 'node:path';
+
+const releaseRepoUrl = 'https://github.com/Wesley-Young/Cecilia';
 
 /**
  * The composition root of the main process: every plugin gets exactly the configuration it needs here. The kernel
@@ -20,7 +24,16 @@ export function createShell(config: AppConfig): ShellContext {
   // System face assets are global across accounts and modes.
   const facesDir = join(config.dirs.data, 'faces');
   const ctx = ShellContext.create(undefined);
-  ctx.install(ShellPrefsPlugin, { file: join(config.dirs.data, 'shell-prefs.json') });
+  ctx.install(ShellPrefsPlugin, {
+    file: join(config.dirs.data, 'shell-prefs.json'),
+    defaultAllowPrerelease: isPrereleaseVersion(config.version),
+  });
+  ctx.install(UpdaterPlugin, {
+    repoUrl: releaseRepoUrl,
+    currentVersion: config.version,
+    packaged: config.packaged,
+    mock: config.account.mock,
+  });
   ctx.install(SecretsPlugin, { dir: join(profileDir, 'secrets') });
   ctx.install(GitHubPreviewPlugin, {
     cacheFile: join(config.dirs.data, 'cache', 'github-previews.json'),

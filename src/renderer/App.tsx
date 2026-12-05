@@ -14,6 +14,11 @@ import MainView from '@/views/MainView';
 
 export default function App() {
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
+  useSubscription(
+    shell.updater.stateUpdates.subscriptionOptions(undefined, {
+      onData: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
+    }),
+  );
   const login = useQuery(core.login.state.queryOptions());
   const conversations = useQuery(core.conversations.list.queryOptions());
   const restored = useQuery({ ...shell.window.restoredChat.queryOptions(), enabled: isMac });
