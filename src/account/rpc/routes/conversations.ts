@@ -9,5 +9,6 @@ export function conversationRoutes(conversations: ConversationService) {
     markRead: publicProcedure
       .input(z.object({ peer: peerInput }))
       .mutation(({ input }) => conversations.markRead(input.peer)),
+    markAssistantRead: publicProcedure.mutation(() => conversations.markAssistantRead()),
   };
 }

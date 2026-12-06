@@ -5,7 +5,7 @@ import { useRef } from 'react';
 
 import type { Conversation } from '#core/model/contact.ts';
 import { About, CardHeader, Field, Fields, FriendCard, useProfilePopover } from '@/components/ProfileCard';
-import { fullDate } from '@/lib/format';
+import { fullDate, groupMsgMaskLabels } from '@/lib/format';
 import { core } from '@/lib/rpc';
 
 function GroupCard(props: {
@@ -71,6 +71,7 @@ function GroupCard(props: {
           </Field>
         )}
         {group && group.createdAt > 0 && <Field label="创建于">{fullDate(group.createdAt)}</Field>}
+        {group && group.msgMask !== 'notify' && <Field label="消息">{groupMsgMaskLabels[group.msgMask]}</Field>}
       </Fields>
       {onShowFiles && (
         <div className="flex gap-1 border-separator border-t p-1.5">

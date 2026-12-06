@@ -1,7 +1,9 @@
-import { SearchField } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { Pin } from 'lucide-react';
+import { Avatar, Button, Dropdown, SearchField, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { CheckCheck, ChevronLeft, ChevronRight, Inbox, Pin } from 'lucide-react';
 import {
+  type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type Ref,
   type UIEvent,
@@ -13,13 +15,14 @@ import {
   useState,
 } from 'react';
 
-import type { Conversation } from '#core/model/contact.ts';
+import { type Conversation, isFoldedInAssistant } from '#core/model/contact.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { listTime } from '@/lib/format';
 import { useMediaQuery } from '@/lib/media';
-import { core } from '@/lib/rpc';
+import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
 /** Wait briefly for quiet bursts to settle before reordering the sidebar. */
@@ -34,10 +37,25 @@ const topThreshold = 4;
 const promoteTimeout = 3000;
 /** How long a located unread conversation flashes, in ms; the length of `animate-flash`. */
 const highlightDuration = 1500;
+/** Synthetic row key for the folded group assistant entry; never collides with `peerKey` (`friend:` / `group:`). */
+const assistantEntryKey = 'assistant';
 
 function sameOrder(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((key, index) => key === b[index]);
 }
+
+interface AssistantSummary {
+  count: number;
+  time: number;
+  unreadGroups: number;
+  unreadTotal: number;
+  featured: Conversation;
+  draft: { conversation: Conversation; text: string } | undefined;
+}
+
+type ListEntry =
+  | { kind: 'conversation'; key: string; conversation: Conversation }
+  | { kind: 'assistant'; key: typeof assistantEntryKey; summary: AssistantSummary };
 
 export interface PromotedPeer {
   key: string;
@@ -60,25 +78,281 @@ interface Props {
   onSelect: (peer: Peer) => void;
 }
 
+function ConversationRow({
+  conversation,
+  active,
+  highlighted,
+  highlightSeq,
+  draft,
+  onSelect,
+}: {
+  conversation: Conversation;
+  active: boolean;
+  highlighted: boolean;
+  highlightSeq: number;
+  draft: string | undefined;
+  onSelect: (peer: Peer) => void;
+}) {
+  const key = peerKey(conversation.peer);
+  return (
+    <li data-peer={key} className="relative isolate">
+      {highlighted && !active && <Flash key={highlightSeq} className="inset-y-0 rounded-xl" />}
+      <button
+        type="button"
+        onClick={() => onSelect(conversation.peer)}
+        className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+          active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
+        }`}
+      >
+        {highlighted && active && (
+          <span
+            key={highlightSeq}
+            aria-hidden
+            className="pointer-events-none absolute inset-0 animate-flash rounded-xl bg-accent-foreground/25"
+          />
+        )}
+        <PeerAvatar peer={conversation.peer} name={conversation.name} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex items-center gap-2">
+            <span className="truncate font-medium text-sm">{conversation.name}</span>
+            {conversation.pinned && (
+              <Pin className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`} aria-label="已置顶" />
+            )}
+            <span className={`ml-auto shrink-0 text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
+              {listTime(conversation.time)}
+            </span>
+          </div>
+          <div className="flex h-5 items-center gap-2">
+            <span className={`truncate text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
+              {draft ? (
+                <>
+                  <span className="text-danger">[草稿]</span> {draft}
+                </>
+              ) : (
+                conversation.summary || '\u00a0'
+              )}
+            </span>
+            {conversation.unread > 0 && (
+              <span
+                className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
+                  active
+                    ? conversation.muted
+                      ? 'bg-accent-foreground/20 text-accent-foreground'
+                      : 'bg-accent-foreground text-accent'
+                    : conversation.muted
+                      ? 'bg-muted/20 text-muted'
+                      : 'bg-accent text-accent-foreground'
+                }`}
+              >
+                {conversation.unread > 99 ? '99+' : conversation.unread}
+              </span>
+            )}
+          </div>
+        </div>
+      </button>
+    </li>
+  );
+}
+
+function AssistantRow({
+  summary,
+  onOpen,
+  onMarkAllRead,
+}: {
+  summary: AssistantSummary;
+  onOpen: () => void;
+  onMarkAllRead: () => void;
+}) {
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const preview = summary.featured.summary
+    ? `${summary.featured.name}: ${summary.featured.summary}`
+    : summary.featured.name;
+
+  const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    if (summary.unreadTotal === 0) return;
+    event.preventDefault();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
+
+  return (
+    <li data-peer={assistantEntryKey} className="relative isolate">
+      <button
+        type="button"
+        onClick={onOpen}
+        onContextMenu={onContextMenu}
+        className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <Avatar size="md" color="accent" variant="soft" className="shrink-0">
+          <Avatar.Fallback>
+            <Inbox className="size-5" aria-hidden="true" />
+          </Avatar.Fallback>
+        </Avatar>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-medium text-sm">群助手</span>
+            <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+            <span className="ml-auto shrink-0 text-muted text-xs">{listTime(summary.time)}</span>
+          </div>
+          <div className="flex h-5 items-center gap-2">
+            <span className="truncate text-muted text-xs">
+              {summary.draft ? (
+                <>
+                  <span className="text-danger">[草稿]</span> {summary.draft.conversation.name}: {summary.draft.text}
+                </>
+              ) : summary.unreadGroups > 0 ? (
+                <>
+                  <span className="font-medium text-foreground/75">[{summary.unreadGroups}个群有新消息]</span> {preview}
+                </>
+              ) : (
+                preview || '\u00a0'
+              )}
+            </span>
+            {summary.unreadTotal > 0 && (
+              <span className="ml-auto min-w-5 shrink-0 rounded-full bg-muted/20 px-1.5 text-center font-medium text-[11px] text-muted leading-5 tabular-nums">
+                {summary.unreadTotal > 99 ? '99+' : summary.unreadTotal}
+              </span>
+            )}
+          </div>
+        </div>
+      </button>
+      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+        <Dropdown.Menu
+          aria-label="群助手操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(key) => {
+            setMenuAt(undefined);
+            if (key === 'mark-all-read') onMarkAllRead();
+          }}
+        >
+          <ContextMenuItem id="mark-all-read" icon={<CheckCheck className="size-3.5" />} label="全部标为已读" />
+        </Dropdown.Menu>
+      </ContextMenu>
+    </li>
+  );
+}
+
 export default function ConversationList({ ref, conversations, selected, draftPreviews, promoted, onSelect }: Props) {
-  const { byKey, latestKeys } = useMemo(() => {
+  const selectedKey = selected ? peerKey(selected) : undefined;
+  const [inAssistant, setInAssistant] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const { mainConversations, assistantConversations, assistantKeys, conversationByKey } = useMemo(() => {
+    const main: Conversation[] = [];
+    const assistant: Conversation[] = [];
+    const folded = new Set<string>();
     const map = new Map<string, Conversation>();
-    const keys: string[] = [];
     for (const conversation of conversations) {
       const key = peerKey(conversation.peer);
       map.set(key, conversation);
-      keys.push(key);
+      if (isFoldedInAssistant(conversation)) {
+        assistant.push(conversation);
+        folded.add(key);
+      } else {
+        main.push(conversation);
+      }
     }
-    return { byKey: map, latestKeys: keys };
+    return {
+      mainConversations: main,
+      assistantConversations: assistant,
+      assistantKeys: folded,
+      conversationByKey: map,
+    };
   }, [conversations]);
-  const selectedKey = selected ? peerKey(selected) : undefined;
 
-  const [query, setQuery] = useState('');
+  const viewingAssistant = inAssistant && assistantConversations.length > 0;
+
+  useEffect(() => {
+    if (inAssistant && assistantConversations.length === 0) {
+      setInAssistant(false);
+      setQuery('');
+    }
+  }, [inAssistant, assistantConversations.length]);
+
+  const assistantSummary = useMemo<AssistantSummary | undefined>(() => {
+    const latest = assistantConversations[0];
+    if (!latest) return undefined;
+    let unreadGroups = 0;
+    let unreadTotal = 0;
+    let newestUnread: Conversation | undefined;
+    let draft: { conversation: Conversation; text: string } | undefined;
+    for (const conversation of assistantConversations) {
+      if (conversation.unread > 0) {
+        unreadGroups += 1;
+        unreadTotal += conversation.unread;
+        newestUnread ??= conversation;
+      }
+      if (!draft && draftPreviews) {
+        const key = peerKey(conversation.peer);
+        if (key !== selectedKey) {
+          const text = draftPreviews.get(key);
+          if (text) draft = { conversation, text };
+        }
+      }
+    }
+    return {
+      count: assistantConversations.length,
+      time: latest.time,
+      unreadGroups,
+      unreadTotal,
+      featured: newestUnread ?? latest,
+      draft,
+    };
+  }, [assistantConversations, draftPreviews, selectedKey]);
+
+  const mainEntries = useMemo<ListEntry[]>(() => {
+    const entries: ListEntry[] = [];
+    let insertedAssistant = !assistantSummary;
+    for (const conversation of mainConversations) {
+      if (
+        !insertedAssistant &&
+        !conversation.pinned &&
+        assistantSummary &&
+        assistantSummary.time >= conversation.time
+      ) {
+        entries.push({ kind: 'assistant', key: assistantEntryKey, summary: assistantSummary });
+        insertedAssistant = true;
+      }
+      entries.push({ kind: 'conversation', key: peerKey(conversation.peer), conversation });
+    }
+    if (!insertedAssistant && assistantSummary) {
+      entries.push({ kind: 'assistant', key: assistantEntryKey, summary: assistantSummary });
+    }
+    return entries;
+  }, [mainConversations, assistantSummary]);
+
+  const assistantEntries = useMemo<ListEntry[]>(
+    () =>
+      assistantConversations.map((conversation) => ({
+        kind: 'conversation',
+        key: peerKey(conversation.peer),
+        conversation,
+      })),
+    [assistantConversations],
+  );
+
+  const activeEntries = viewingAssistant ? assistantEntries : mainEntries;
+  const { entryByKey, latestKeys } = useMemo(() => {
+    const map = new Map<string, ListEntry>();
+    const keys: string[] = [];
+    for (const entry of activeEntries) {
+      map.set(entry.key, entry);
+      keys.push(entry.key);
+    }
+    return { entryByKey: map, latestKeys: keys };
+  }, [activeEntries]);
+
   const friends = useQuery(core.contacts.friends.queryOptions());
   const friendsByUin = useMemo(
     () => new Map((friends.data ?? []).map((friend) => [friend.uin, friend])),
     [friends.data],
   );
+  const markAssistantRead = useMutation(
+    core.conversations.markAssistantRead.mutationOptions({
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+
   const listRef = useRef<HTMLDivElement>(null);
   const pendingScroll = useRef<string | undefined>(selectedKey);
   const pendingLocate = useRef<string>(undefined);
@@ -87,10 +361,14 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
-  const [order, setOrder] = useState<string[]>(() => latestKeys);
+  const [orderState, setOrderState] = useState<{ assistant: boolean; keys: string[] }>(() => ({
+    assistant: viewingAssistant,
+    keys: latestKeys,
+  }));
   const latestRef = useRef(latestKeys);
-  const orderRef = useRef(order);
-  const prevByKey = useRef(byKey);
+  const viewingAssistantRef = useRef(viewingAssistant);
+  const orderRef = useRef(orderState);
+  const prevByKey = useRef(conversationByKey);
   const pendingPromote = useRef<{ key: string; expiresAt: number }>(undefined);
   const hovered = useRef(false);
   const scrolled = useRef(false);
@@ -107,10 +385,10 @@ export default function ConversationList({ ref, conversations, selected, draftPr
 
   const commitOrder = useCallback(() => {
     cancelReorder();
-    const next = latestRef.current;
-    if (!sameOrder(orderRef.current, next)) {
+    const next = { assistant: viewingAssistantRef.current, keys: latestRef.current };
+    if (orderRef.current.assistant !== next.assistant || !sameOrder(orderRef.current.keys, next.keys)) {
       orderRef.current = next;
-      setOrder(next);
+      setOrderState(next);
     }
   }, [cancelReorder]);
 
@@ -140,9 +418,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   // pointer/scroll interaction.
   useEffect(() => {
     latestRef.current = latestKeys;
+    viewingAssistantRef.current = viewingAssistant;
     const prev = prevByKey.current;
-    prevByKey.current = byKey;
-    const current = orderRef.current;
+    prevByKey.current = conversationByKey;
+    const current = orderRef.current.keys;
+    const viewChanged = orderRef.current.assistant !== viewingAssistant;
 
     let promotedLanded = false;
     const target = pendingPromote.current;
@@ -150,7 +430,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       if (Date.now() > target.expiresAt) {
         pendingPromote.current = undefined;
       } else {
-        const nextRow = byKey.get(target.key);
+        const nextRow = conversationByKey.get(target.key);
         const prevRow = prev.get(target.key);
         if (nextRow && (!prevRow || nextRow !== prevRow)) {
           pendingPromote.current = undefined;
@@ -159,23 +439,27 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       }
     }
 
-    if (sameOrder(current, latestKeys)) {
+    if (!viewChanged && sameOrder(current, latestKeys)) {
       cancelReorder();
       return;
     }
 
-    const removed = current.some((key) => !byKey.has(key));
-    const pinnedChanged = [...byKey.entries()].some(([key, row]) => {
+    const removed = current.some((key) => !entryByKey.has(key));
+    const structureChanged = [...conversationByKey.entries()].some(([key, row]) => {
       const before = prev.get(key);
-      return before !== undefined && before.pinned !== row.pinned;
+      return before !== undefined && (before.pinned !== row.pinned || before.assistant !== row.assistant);
     });
-    const selectedAdded = selectedKey !== undefined && byKey.has(selectedKey) && !current.includes(selectedKey);
+    const selectedEntryKey =
+      selectedKey && !viewingAssistant && assistantKeys.has(selectedKey) ? assistantEntryKey : selectedKey;
+    const selectedAdded =
+      selectedEntryKey !== undefined && entryByKey.has(selectedEntryKey) && !current.includes(selectedEntryKey);
 
     if (
+      viewChanged ||
       current.length === 0 ||
       latestKeys.length === 0 ||
       removed ||
-      pinnedChanged ||
+      structureChanged ||
       selectedAdded ||
       (promotedLanded && !scrolled.current)
     ) {
@@ -193,7 +477,16 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     if (maxWaitTimer.current === undefined) {
       maxWaitTimer.current = setTimeout(commitOrder, reorderMaxWait);
     }
-  }, [byKey, latestKeys, selectedKey, cancelReorder, commitOrder]);
+  }, [
+    conversationByKey,
+    entryByKey,
+    latestKeys,
+    selectedKey,
+    viewingAssistant,
+    assistantKeys,
+    cancelReorder,
+    commitOrder,
+  ]);
 
   const onPointerActive = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') return;
@@ -235,20 +528,47 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     }
   };
 
-  const items = useMemo(() => {
-    const keys = order.length === 0 ? latestKeys : order;
-    const displayed: Conversation[] = [];
-    for (const key of keys) {
-      const conversation = byKey.get(key);
-      if (conversation) displayed.push(conversation);
+  const openAssistant = useCallback(() => {
+    setInAssistant(true);
+    setQuery('');
+    scrolled.current = false;
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, []);
+
+  const closeAssistant = useCallback(() => {
+    setInAssistant(false);
+    setQuery('');
+    scrolled.current = false;
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, []);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (viewingAssistant && event.key === 'Escape' && !query) {
+      event.preventDefault();
+      closeAssistant();
     }
-    return displayed.length === 0 && conversations.length > 0 ? conversations : displayed;
-  }, [order, latestKeys, byKey, conversations]);
+  };
+
+  const items = useMemo(() => {
+    const keys = orderState.assistant === viewingAssistant && orderState.keys.length > 0 ? orderState.keys : latestKeys;
+    const displayed: ListEntry[] = [];
+    for (const key of keys) {
+      const entry = entryByKey.get(key);
+      if (entry) displayed.push(entry);
+    }
+    return displayed.length === 0 && activeEntries.length > 0 ? activeEntries : displayed;
+  }, [orderState, viewingAssistant, latestKeys, entryByKey, activeEntries]);
 
   const searching = query.trim() !== '';
+  const searchPool = useMemo<ListEntry[]>(
+    () => (viewingAssistant ? assistantEntries : [...mainEntries, ...assistantEntries]),
+    [viewingAssistant, mainEntries, assistantEntries],
+  );
   const index = useMemo(() => {
     if (!searching) return undefined;
-    return new SearchIndex(items, (conversation) => {
+    return new SearchIndex(searchPool, (entry) => {
+      if (entry.kind === 'assistant') return { names: ['群助手'] };
+      const { conversation } = entry;
       const friend = conversation.peer.scene === 'friend' ? friendsByUin.get(conversation.peer.uin) : undefined;
       return {
         names: friend
@@ -257,8 +577,9 @@ export default function ConversationList({ ref, conversations, selected, draftPr
         number: conversation.peer.uin,
       };
     });
-  }, [searching, items, friendsByUin]);
-  const visible = useMemo(() => (index ? index.search(query) : items), [index, query, items]);
+  }, [searching, searchPool, friendsByUin]);
+
+  const visible = useMemo<ListEntry[]>(() => (index ? index.search(query) : items), [index, query, items]);
 
   const focusRow = useCallback(
     (key: string) => {
@@ -276,40 +597,48 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     if (searching || !pendingScroll.current) return;
     const target = pendingScroll.current;
     pendingScroll.current = undefined;
-    listRef.current?.querySelector(`[data-peer="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [searching]);
+    const scrollKey = !viewingAssistant && assistantKeys.has(target) ? assistantEntryKey : target;
+    listRef.current?.querySelector(`[data-peer="${CSS.escape(scrollKey)}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [searching, viewingAssistant, assistantKeys]);
 
   useEffect(() => {
-    if (searching || !pendingLocate.current) return;
+    if (searching || viewingAssistant || !pendingLocate.current) return;
     const target = pendingLocate.current;
-    if (!byKey.has(target)) {
+    if (!conversationByKey.has(target)) {
       pendingLocate.current = undefined;
       return;
     }
-    if (!visible.some((conversation) => peerKey(conversation.peer) === target)) return;
+    if (!visible.some((entry) => entry.kind === 'conversation' && entry.key === target)) return;
     pendingLocate.current = undefined;
     focusRow(target);
-  }, [searching, byKey, visible, focusRow]);
+  }, [searching, viewingAssistant, conversationByKey, visible, focusRow]);
 
   useImperativeHandle(
     ref,
     () => ({
       locateUnread: () => {
-        const displayedKeys = orderRef.current.length === 0 ? latestRef.current : orderRef.current;
+        const displayedKeys =
+          !viewingAssistant && orderRef.current.assistant === false && orderRef.current.keys.length > 0
+            ? orderRef.current.keys
+            : mainEntries.map((entry) => entry.key);
         const displayedSet = new Set(displayedKeys);
-        const hasMissingUnread = conversations.some(
+        const hasMissingUnread = mainConversations.some(
           (conversation) =>
             !conversation.muted && conversation.unread > 0 && !displayedSet.has(peerKey(conversation.peer)),
         );
-        if (hasMissingUnread) commitOrder();
+        if (!viewingAssistant && hasMissingUnread) commitOrder();
 
-        const source = hasMissingUnread ? conversations : items;
-        const unreadKeys = source
+        const sourceConversations =
+          viewingAssistant || hasMissingUnread
+            ? mainConversations
+            : items.flatMap((entry) => (entry.kind === 'conversation' ? [entry.conversation] : []));
+        const unreadKeys = sourceConversations
           .filter((conversation) => !conversation.muted && conversation.unread > 0)
           .map((conversation) => peerKey(conversation.peer));
 
         if (unreadKeys.length === 0) {
           lastLocated.current = undefined;
+          if (viewingAssistant) setInAssistant(false);
           if (query) setQuery('');
           listRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
           return;
@@ -320,15 +649,16 @@ export default function ConversationList({ ref, conversations, selected, draftPr
         if (!target) return;
         lastLocated.current = target;
 
-        if (searching || hasMissingUnread) {
+        if (viewingAssistant || searching || hasMissingUnread) {
           pendingLocate.current = target;
+          if (viewingAssistant) setInAssistant(false);
           if (query) setQuery('');
         } else {
           focusRow(target);
         }
       },
     }),
-    [conversations, items, query, searching, reducedMotion, commitOrder, focusRow],
+    [mainConversations, mainEntries, items, viewingAssistant, query, searching, reducedMotion, commitOrder, focusRow],
   );
 
   const selectConversation = (peer: Peer) => {
@@ -340,19 +670,52 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
+      {viewingAssistant && (
+        <div className="flex shrink-0 items-center gap-1 px-2 pb-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            aria-label="返回会话列表"
+            onPress={closeAssistant}
+            className="size-8 shrink-0 rounded-lg text-muted hover:text-foreground"
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <span className="min-w-0 truncate font-medium text-sm">
+            群助手 <span className="font-normal text-muted tabular-nums">{assistantConversations.length}</span>
+          </span>
+          {assistantSummary && assistantSummary.unreadTotal > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label="全部标为已读"
+              isDisabled={markAssistantRead.isPending}
+              onPress={() => markAssistantRead.mutate()}
+              className="ml-auto size-8 shrink-0 rounded-lg text-muted hover:text-foreground"
+            >
+              <CheckCheck className="size-4" />
+            </Button>
+          )}
+        </div>
+      )}
       <SearchField
-        aria-label="搜索会话"
+        aria-label={viewingAssistant ? '搜索群助手' : '搜索会话'}
         value={query}
         onChange={onQueryChange}
         onSubmit={() => {
-          if (searching && visible[0]) selectConversation(visible[0].peer);
+          const first = visible[0];
+          if (!searching || !first) return;
+          if (first.kind === 'assistant') openAssistant();
+          else selectConversation(first.conversation.peer);
         }}
         className="shrink-0 px-2 pb-1.5"
       >
         <SearchField.Group>
           <SearchField.SearchIcon />
-          <SearchField.Input placeholder="搜索" />
+          <SearchField.Input placeholder={viewingAssistant ? '搜索群助手' : '搜索'} />
           <SearchField.ClearButton />
         </SearchField.Group>
       </SearchField>
@@ -366,75 +729,35 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       >
         {visible.length === 0 ? (
           <p className="px-6 py-10 text-center text-muted text-sm">
-            {searching ? '没有找到会话' : '还没有会话，收到的消息会出现在这里'}
+            {searching ? (viewingAssistant ? '没有找到群聊' : '没有找到会话') : '还没有会话，收到的消息会出现在这里'}
           </p>
         ) : (
           <ul className="flex flex-col gap-0.5 px-2 pb-2">
-            {visible.map((conversation) => {
-              const key = peerKey(conversation.peer);
+            {visible.map((entry) => {
+              if (entry.kind === 'assistant') {
+                return (
+                  <AssistantRow
+                    key={entry.key}
+                    summary={entry.summary}
+                    onOpen={openAssistant}
+                    onMarkAllRead={() => markAssistantRead.mutate()}
+                  />
+                );
+              }
+              const { conversation } = entry;
               const active = selected !== undefined && samePeer(selected, conversation.peer);
-              const highlighted = highlight?.key === key;
-              const draft = active ? undefined : draftPreviews?.get(key);
+              const highlighted = highlight?.key === entry.key;
+              const draft = active ? undefined : draftPreviews?.get(entry.key);
               return (
-                <li key={key} data-peer={key} className="relative isolate">
-                  {highlighted && !active && <Flash key={highlight.seq} className="inset-y-0 rounded-xl" />}
-                  <button
-                    type="button"
-                    onClick={() => selectConversation(conversation.peer)}
-                    className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                      active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
-                    }`}
-                  >
-                    {highlighted && active && (
-                      <span
-                        key={highlight.seq}
-                        aria-hidden
-                        className="pointer-events-none absolute inset-0 animate-flash rounded-xl bg-accent-foreground/25"
-                      />
-                    )}
-                    <PeerAvatar peer={conversation.peer} name={conversation.name} />
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate font-medium text-sm">{conversation.name}</span>
-                        {conversation.pinned && (
-                          <Pin
-                            className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`}
-                            aria-label="已置顶"
-                          />
-                        )}
-                        <span className={`ml-auto shrink-0 text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
-                          {listTime(conversation.time)}
-                        </span>
-                      </div>
-                      <div className="flex h-5 items-center gap-2">
-                        <span className={`truncate text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
-                          {draft ? (
-                            <>
-                              <span className="text-danger">[草稿]</span> {draft}
-                            </>
-                          ) : (
-                            conversation.summary || ' '
-                          )}
-                        </span>
-                        {conversation.unread > 0 && (
-                          <span
-                            className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
-                              active
-                                ? conversation.muted
-                                  ? 'bg-accent-foreground/20 text-accent-foreground'
-                                  : 'bg-accent-foreground text-accent'
-                                : conversation.muted
-                                  ? 'bg-muted/20 text-muted'
-                                  : 'bg-accent text-accent-foreground'
-                            }`}
-                          >
-                            {conversation.unread > 99 ? '99+' : conversation.unread}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                </li>
+                <ConversationRow
+                  key={entry.key}
+                  conversation={conversation}
+                  active={active}
+                  highlighted={highlighted}
+                  highlightSeq={highlight?.seq ?? 0}
+                  draft={draft}
+                  onSelect={selectConversation}
+                />
               );
             })}
           </ul>

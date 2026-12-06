@@ -1,4 +1,4 @@
-import type { MemberRole } from '#core/model/contact.ts';
+import type { GroupMsgMask, MemberRole } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 
 export function avatarUrl(peer: Peer): string {
@@ -68,3 +68,10 @@ export function voiceDuration(seconds: number): string {
 }
 
 export const roleLabels = { owner: '群主', admin: '管理员', member: '成员' } satisfies Record<MemberRole, string>;
+
+export const groupMsgMaskLabels = {
+  notify: '接收并提醒',
+  receive: '免打扰',
+  assistant: '收进群助手',
+  shield: '已屏蔽',
+} satisfies Record<GroupMsgMask, string>;

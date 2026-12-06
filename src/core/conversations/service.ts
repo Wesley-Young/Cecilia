@@ -80,6 +80,11 @@ export class ConversationService {
     return muted === undefined ? fallback : muted ? 1 : 0;
   }
 
+  private assistantFlag(peer: Peer, fallback = 0): number {
+    const assistant = this.contacts.isAssistant(peer);
+    return assistant === undefined ? fallback : assistant ? 1 : 0;
+  }
+
   /** Takes in a message the store saved live: a new one, or one whose status changed. */
   update(message: ChatMessage) {
     const { peer } = message;
@@ -99,6 +104,7 @@ export class ConversationService {
         unread: (existing?.unread ?? 0) + (counts ? 1 : 0),
         pinned: existing?.pinned ?? 0,
         muted: this.mutedFlag(peer, existing?.muted ?? 0),
+        assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
         last_seq: isNew ? (message.seq ?? 0) : (existing?.last_seq ?? 0),
         last_seq_time: isNew ? message.time : (existing?.last_seq_time ?? 0),
       };
@@ -151,6 +157,7 @@ export class ConversationService {
         unread: existing?.unread ?? 0,
         pinned: existing?.pinned ?? 0,
         muted: this.mutedFlag(peer, existing?.muted ?? 0),
+        assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
         last_seq: seq,
         last_seq_time: message.time,
       };
@@ -174,7 +181,20 @@ export class ConversationService {
     }
   }
 
-  /** Updates conversation names and mute states after the contact list changed. */
+  /** Marks every unread conversation currently folded into the group assistant as read. */
+  async markAssistantRead() {
+    const rows = await this.db
+      .selectFrom('cecilia_conversations')
+      .select(['scene', 'peer_uin'])
+      .where('scene', '=', 'group')
+      .where('assistant', '=', 1)
+      .where('pinned', '=', 0)
+      .where('unread', '>', 0)
+      .execute();
+    await Promise.all(rows.map((row) => this.markRead({ scene: row.scene, uin: row.peer_uin })));
+  }
+
+  /** Updates conversation names, mute states, and assistant flags after the contact list changed. */
   async syncContacts() {
     const rows = await this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin']).execute();
     for (const row of rows) {
@@ -182,15 +202,16 @@ export class ConversationService {
     }
   }
 
-  /** Updates one conversation's name and mute state after its contact changed. */
+  /** Updates one conversation's name, mute state, and assistant flag after its contact changed. */
   syncContact(peer: Peer) {
     return this.enqueue(peer, async () => {
       const existing = await this.find(peer);
       if (!existing) return;
       const name = this.contacts.nameOf(peer) || existing.name;
       const muted = this.mutedFlag(peer, existing.muted);
-      if (name !== existing.name || muted !== existing.muted) {
-        await this.save({ ...existing, name, muted });
+      const assistant = this.assistantFlag(peer, existing.assistant);
+      if (name !== existing.name || muted !== existing.muted || assistant !== existing.assistant) {
+        await this.save({ ...existing, name, muted, assistant });
       }
     });
   }
@@ -214,6 +235,7 @@ export class ConversationService {
         unread: 0,
         pinned: 1,
         muted: this.mutedFlag(peer),
+        assistant: this.assistantFlag(peer),
         last_seq: 0,
         last_seq_time: 0,
       });
@@ -253,6 +275,7 @@ export class ConversationService {
           unread: row.unread,
           pinned: row.pinned,
           muted: row.muted,
+          assistant: row.assistant,
           last_seq: row.last_seq,
           last_seq_time: row.last_seq_time,
         }),

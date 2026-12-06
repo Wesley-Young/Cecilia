@@ -13,6 +13,7 @@ export interface ConversationTable {
   unread: number;
   pinned: number;
   muted: number;
+  assistant: number;
   /** The newest seq seen; unread counts only messages past it, so a message is never counted twice. */
   last_seq: number;
   /** Time of the message at `last_seq`, needed to mark friend messages as read. */
@@ -36,6 +37,7 @@ export function toConversation(row: ConversationRow): Conversation {
     unread: row.unread,
     pinned: row.pinned === 1,
     muted: row.muted === 1,
+    assistant: row.assistant === 1,
   };
 }
 
@@ -64,6 +66,14 @@ export const conversationSchema: SchemaDefinition = {
         await db.schema
           .alterTable('cecilia_conversations')
           .addColumn('muted', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+      },
+    },
+    '003_assistant': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('assistant', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
       },
     },

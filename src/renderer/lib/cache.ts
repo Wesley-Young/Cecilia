@@ -76,13 +76,14 @@ function applyConversation(conversation: Conversation) {
   const wasUrgent = urgentPeers.delete(key);
   const cached = queryClient.getQueryData(core.conversations.list.queryKey());
   const existing = cached?.find((item) => samePeer(item.peer, conversation.peer));
-  // Marking a conversation read, pin/mute/rename changes, and sending a message bypass the batch window so changes feel immediate.
+  // Marking a conversation read, pin/mute/assistant/rename changes, and sending a message bypass the batch window so changes feel immediate.
   const markedRead = existing !== undefined && existing.unread > 0 && conversation.unread === 0;
   const metaChanged =
     existing !== undefined &&
     (existing.pinned !== conversation.pinned ||
       existing.name !== conversation.name ||
-      existing.muted !== conversation.muted);
+      existing.muted !== conversation.muted ||
+      existing.assistant !== conversation.assistant);
   const remaining = conversationBatchMs - (Date.now() - lastConversationFlush);
   if (wasUrgent || markedRead || metaChanged || (conversationTimer === undefined && remaining <= 0)) {
     flushConversations();

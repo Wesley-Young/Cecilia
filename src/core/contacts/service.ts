@@ -10,6 +10,7 @@ import {
   type GroupAnnouncement,
   type GroupMember,
   type GroupMsgMask,
+  isGroupAssistant,
   isGroupMuted,
   isRobotUin,
   type MemberRole,
@@ -125,6 +126,13 @@ export class ContactService {
       return group ? isGroupMuted(group) : undefined;
     }
     return this.friends.get(peer.uin)?.doNotDisturb;
+  }
+
+  /** Whether a conversation is filed into the group assistant, when the contact is known. */
+  isAssistant(peer: Peer): boolean | undefined {
+    if (peer.scene !== 'group') return false;
+    const group = this.groups.get(peer.uin);
+    return group ? isGroupAssistant(group) : undefined;
   }
 
   /**

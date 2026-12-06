@@ -94,10 +94,21 @@ export interface Conversation {
   unread: number;
   pinned: boolean;
   muted: boolean;
+  /** Whether this group is set to fold into the group assistant (`msgMask === 'assistant'`). */
+  assistant: boolean;
 }
 
 export function isGroupMuted(group: Pick<Group, 'msgMask'>): boolean {
   return group.msgMask !== 'notify';
+}
+
+export function isGroupAssistant(group: Pick<Group, 'msgMask'>): boolean {
+  return group.msgMask === 'assistant';
+}
+
+/** Pinned conversations stay in the main list even if the group's mask is set to assistant. */
+export function isFoldedInAssistant(conversation: Pick<Conversation, 'assistant' | 'pinned'>): boolean {
+  return conversation.assistant && !conversation.pinned;
 }
 
 export function friendName(friend: Friend): string {

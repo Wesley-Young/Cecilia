@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Users, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { type Conversation, friendName, isGroupMuted } from '#core/model/contact.ts';
+import { type Conversation, friendName, isGroupAssistant, isGroupMuted } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
@@ -299,6 +299,7 @@ export default function MainView({
   }).data;
   const unlistedName = friend ? friendName(friend) : group?.name;
   const unlistedMuted = friend ? friend.doNotDisturb : group ? isGroupMuted(group) : false;
+  const unlistedAssistant = group ? isGroupAssistant(group) : false;
   const updateState = useQuery(shell.updater.state.queryOptions()).data;
   const hasUpdate = updateState?.kind === 'available' || updateState?.kind === 'ready';
   const unreadCount = useMemo(
@@ -322,6 +323,7 @@ export default function MainView({
           unread: 0,
           pinned: false,
           muted: unlistedMuted,
+          assistant: unlistedAssistant,
         }
       : fallbackConversation);
   return (

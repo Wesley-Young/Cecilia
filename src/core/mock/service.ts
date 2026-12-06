@@ -136,6 +136,26 @@ const groups: Group[] = [
     announcement: '',
     msgMask: 'receive',
   },
+  {
+    uin: 20003,
+    name: '前端交流群',
+    memberCount: members.length,
+    capacity: 1000,
+    createdAt: 1_690_000_000,
+    description: '前端框架、构建工具和日常踩坑交流。',
+    announcement: '',
+    msgMask: 'assistant',
+  },
+  {
+    uin: 20004,
+    name: '闲置二手交易群',
+    memberCount: members.length,
+    capacity: 2000,
+    createdAt: 1_700_000_000,
+    description: '同城数码与外设闲置流转。',
+    announcement: '',
+    msgMask: 'assistant',
+  },
 ];
 
 const lines = [

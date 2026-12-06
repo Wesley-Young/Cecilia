@@ -8,7 +8,7 @@ import type { Peer } from '#core/model/peer.ts';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
-import { fullDate } from '@/lib/format';
+import { fullDate, groupMsgMaskLabels } from '@/lib/format';
 import { core } from '@/lib/rpc';
 
 function EmptyDetail() {
@@ -154,6 +154,7 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
               {group.memberCount} / {group.capacity}
             </DetailRow>
             {group.createdAt > 0 && <DetailRow label="创建于">{fullDate(group.createdAt)}</DetailRow>}
+            {group.msgMask !== 'notify' && <DetailRow label="消息">{groupMsgMaskLabels[group.msgMask]}</DetailRow>}
           </dl>
         </div>
       </div>
