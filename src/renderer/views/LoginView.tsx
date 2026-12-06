@@ -190,27 +190,33 @@ export default function LoginView({ state }: { state: LoginState }) {
   }
 
   return (
-    <div className="app-drag flex h-full flex-col items-center overflow-y-auto bg-sidebar px-6 py-6">
-      <div className="app-no-drag my-auto flex w-80 flex-col items-center gap-6 py-4">
-        <div className="flex w-full flex-col items-center gap-3">{heading}</div>
-        {body}
-        {effectiveMode === 'login' && error && <p className="text-center text-sm text-danger">{errorMessage(error)}</p>}
-        {configurable && effectiveMode === 'login' && (state.kind === 'idle' || state.kind === 'failed') && (
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onPress={() => setMode('settings')}>
-              账号设置
-            </Button>
-            <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
-              切换账号
-            </Button>
-          </div>
+    <div className="flex h-full flex-col bg-sidebar">
+      {/* Leaves room for the macOS traffic lights and drags the window without capturing the scrollable form. */}
+      <div className="app-drag h-10 shrink-0" />
+      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6">
+        <div className="my-auto flex w-80 flex-col items-center gap-6 py-4">
+          <div className="flex w-full flex-col items-center gap-3">{heading}</div>
+          {body}
+          {effectiveMode === 'login' && error && (
+            <p className="text-center text-sm text-danger">{errorMessage(error)}</p>
+          )}
+          {configurable && effectiveMode === 'login' && (state.kind === 'idle' || state.kind === 'failed') && (
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" onPress={() => setMode('settings')}>
+                账号设置
+              </Button>
+              <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
+                切换账号
+              </Button>
+            </div>
+          )}
+        </div>
+        {info.data && (
+          <p className="shrink-0 pt-2 text-xs text-muted">
+            {info.data.mock ? '模拟账号 · ' : ''}v{info.data.version}
+          </p>
         )}
       </div>
-      {info.data && (
-        <p className="shrink-0 pt-2 text-xs text-muted">
-          {info.data.mock ? '模拟账号 · ' : ''}v{info.data.version}
-        </p>
-      )}
     </div>
   );
 }

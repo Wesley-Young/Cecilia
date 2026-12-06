@@ -314,3 +314,14 @@ body {
 .app-no-drag {
   -webkit-app-region: no-drag;
 }
+
+/* Portaled overlays live outside local .app-no-drag wrappers; punch through any underlying drag strip. */
+.select__popover,
+.popover,
+.dropdown__popover,
+.modal__backdrop,
+.alert-dialog__backdrop,
+.toast,
+[data-testid="underlay"] {
+  -webkit-app-region: no-drag;
+}

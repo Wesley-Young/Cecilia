@@ -84,7 +84,7 @@ export default function AddAccountForm({
           <Select.Value />
           <Select.Indicator />
         </Select.Trigger>
-        <Select.Popover>
+        <Select.Popover className="app-no-drag">
           <ListBox>
             {settings.appInfoOptions.map((option) => (
               <ListBox.Item key={option.id} id={option.id} textValue={option.label}>
