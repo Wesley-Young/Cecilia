@@ -172,7 +172,7 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onSelect(row.peer)}
                 onDoubleClick={() => onOpenChat(row.peer)}
-                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
                 }`}
               >

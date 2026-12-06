@@ -57,8 +57,16 @@ function flushConversations() {
   lastConversationFlush = Date.now();
   queryClient.setQueryData(core.conversations.list.queryKey(), (list) => {
     if (!list) return list;
-    const rest = list.filter((item) => !updates.has(peerKey(item.peer)));
-    return [...rest, ...updates.values()].sort(byListOrder);
+    const remaining = new Map(updates);
+    const next = list.map((item) => {
+      const key = peerKey(item.peer);
+      const updated = remaining.get(key);
+      if (!updated) return item;
+      remaining.delete(key);
+      return updated;
+    });
+    if (remaining.size > 0) next.push(...remaining.values());
+    return next.sort(byListOrder);
   });
 }
 

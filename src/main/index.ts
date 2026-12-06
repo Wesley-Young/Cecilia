@@ -22,6 +22,13 @@ if (app.isPackaged) {
 // Process-level lifecycle only: the single-instance lock, startup and shutdown. Everything else is a plugin.
 app.setName('Cecilia');
 if (process.platform === 'win32') app.setAppUserModelId('io.github.wesley-young.cecilia');
+// Work around Chromium's composited background-color transition flicker (crbug.com/575916161), where a button
+// transitioning out of a fill can briefly flash its previous background color on completion or rewind.
+const disabledFeatures = app.commandLine.getSwitchValue('disable-features');
+app.commandLine.appendSwitch(
+  'disable-features',
+  disabledFeatures ? `${disabledFeatures},CompositeBGColorAnimation` : 'CompositeBGColorAnimation',
+);
 applyUserDataPath();
 ensureLoopbackNoProxy();
 registerAppScheme();

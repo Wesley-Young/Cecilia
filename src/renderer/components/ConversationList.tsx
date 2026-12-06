@@ -381,7 +381,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
                   <button
                     type="button"
                     onClick={() => selectConversation(conversation.peer)}
-                    className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+                    className={`relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
                     }`}
                   >
