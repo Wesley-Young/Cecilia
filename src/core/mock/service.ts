@@ -772,7 +772,7 @@ export class MockClient extends ChatClient {
         senderUin: 10004,
         time: now - 2 * day,
         content:
-          '开发文档和接口约定已整理到仓库根目录的 AGENTS.md，新加入的同学可以先浏览一遍。遇到协议层问题请先对照 @acidify/core 对应版本源码确认行为。',
+          '开发文档和接口约定已整理到仓库（https://github.com/Wesley-Young/Cecilia），新加入的同学可以先浏览一遍。遇到协议层问题请先对照 https://github.com/LagrangeDev/acidify 对应版本源码确认行为。',
         imageUrl: null,
         isPinned: false,
         confirmRequired: false,

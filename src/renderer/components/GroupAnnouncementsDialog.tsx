@@ -1,10 +1,13 @@
-import { Button, Chip, Modal, Spinner } from '@heroui/react';
+import { Button, Chip, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { ImageOff, Megaphone, Pin, RefreshCw, X } from 'lucide-react';
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, RefreshCw, X } from 'lucide-react';
+import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type GroupAnnouncement, isRobotUin, memberName } from '#core/model/contact.ts';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type GalleryItem, ImageViewerProvider, useImageViewer } from '@/components/ImageViewer';
+import { LinkedText } from '@/components/LinkedText';
 import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { messageTime } from '@/lib/format';
@@ -57,6 +60,21 @@ function AnnouncementImage({ id, url }: { id: string; url: string }) {
   );
 }
 
+function selectedTextIn(container: HTMLElement): string {
+  const selection = window.getSelection();
+  if (
+    !selection ||
+    selection.isCollapsed ||
+    selection.rangeCount === 0 ||
+    !selection.anchorNode ||
+    !selection.focusNode
+  ) {
+    return '';
+  }
+  if (!container.contains(selection.anchorNode) || !container.contains(selection.focusNode)) return '';
+  return selection.toString();
+}
+
 function AnnouncementCard({
   announcement,
   imageId,
@@ -66,6 +84,22 @@ function AnnouncementCard({
   imageId: string;
   sender: string;
 }) {
+  const openLink = useExternalLink();
+  const [menu, setMenu] = useState<{ at: MenuPosition; text: string; linkHref?: string }>();
+
+  const onContextMenu = (event: MouseEvent<HTMLParagraphElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const selected = selectedTextIn(event.currentTarget);
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    const linkHref = link?.getAttribute('href') ?? undefined;
+    setMenu({
+      at: { x: event.clientX, y: event.clientY },
+      text: selected || announcement.content,
+      ...(linkHref ? { linkHref } : {}),
+    });
+  };
+
   return (
     <article className="rounded-2xl border border-separator bg-surface px-4 py-3.5">
       <div className="flex min-w-0 items-center gap-2.5">
@@ -100,9 +134,42 @@ function AnnouncementCard({
         </div>
       </div>
       {announcement.content && (
-        <p className="selectable mt-2.5 whitespace-pre-wrap break-words text-sm leading-relaxed">
-          {announcement.content}
-        </p>
+        <>
+          <p
+            onContextMenu={onContextMenu}
+            className="selectable mt-2.5 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed"
+          >
+            <LinkedText text={announcement.content} />
+          </p>
+          <ContextMenu at={menu?.at} onClose={() => setMenu(undefined)}>
+            <Dropdown.Menu
+              aria-label="公告操作"
+              autoFocus="first"
+              className="gap-0.5"
+              onAction={(key) => {
+                const text = menu?.text ?? '';
+                const linkHref = menu?.linkHref;
+                setMenu(undefined);
+                if (key === 'open-link' && linkHref) openLink?.(linkHref);
+                if (key === 'copy-link' && linkHref) {
+                  navigator.clipboard.writeText(linkHref).catch(() => toast.danger('复制失败'));
+                }
+                if (key === 'copy' && text) {
+                  navigator.clipboard.writeText(text).catch(() => toast.danger('复制失败'));
+                }
+              }}
+            >
+              {menu?.linkHref && (
+                <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
+              )}
+              {menu?.linkHref && (
+                <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />
+              )}
+              {menu?.linkHref && <Separator />}
+              <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+            </Dropdown.Menu>
+          </ContextMenu>
+        </>
       )}
       {announcement.imageUrl && <AnnouncementImage id={imageId} url={announcement.imageUrl} />}
     </article>
