@@ -4,8 +4,9 @@ import { type MouseEvent, useMemo, useRef, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { parseLightApp } from '#core/model/light-app.ts';
-import { type ChatMessage, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import { reactionKey } from '#core/model/reaction.ts';
+import { nudgeParts } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
@@ -67,6 +68,32 @@ const corners = {
   out: { end: 'rounded-tr-md', joined: 'rounded-tr-md rounded-br-md' },
 };
 
+const nudgePersonClass =
+  'min-w-0 max-w-40 truncate rounded-sm font-medium text-foreground/75 no-underline transition-colors hover:text-foreground';
+
+/** Renders a nudge's action image (when present and loadable) followed by its action text, falling back to '拍了拍'. */
+function NudgeAction({ action, imgUrl }: { action: string; imgUrl: string }) {
+  const [brokenUrl, setBrokenUrl] = useState<string>();
+  const showImage = Boolean(imgUrl) && brokenUrl !== imgUrl;
+  const label = action || '拍了拍';
+  if (!showImage) return <span className="shrink-0">{label}</span>;
+  return (
+    <>
+      <img
+        src={imgUrl}
+        alt={action ? '' : label}
+        title={label}
+        draggable={false}
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setBrokenUrl(imgUrl)}
+        className="mx-1 h-4 w-auto max-w-8 shrink-0 object-contain"
+      />
+      {action && <span className="shrink-0">{action}</span>}
+    </>
+  );
+}
+
 /** Rises into place; also used for the time separators above new messages. */
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
@@ -115,6 +142,53 @@ export default function MessageBubble(props: Props) {
             重新编辑
           </button>
         )}
+      </GreyTip>
+    );
+  }
+  const nudge = nudgeSegment(message);
+  if (nudge !== undefined) {
+    const parts = nudgeParts(nudge, resolveSenderName);
+    const subjectNode = nudge.senderSelf ? (
+      <span className="shrink-0">{parts.subject}</span>
+    ) : (
+      <PersonButton
+        chat={message.peer}
+        uin={nudge.senderUin}
+        name={parts.subject}
+        title={parts.subject}
+        placement="bottom"
+        className={nudgePersonClass}
+      >
+        {parts.subject}
+      </PersonButton>
+    );
+    const objectNode =
+      nudge.receiverSelf || nudge.senderUin === nudge.receiverUin ? (
+        <span className="shrink-0">{parts.object}</span>
+      ) : (
+        <PersonButton
+          chat={message.peer}
+          uin={nudge.receiverUin}
+          name={parts.object}
+          title={parts.object}
+          placement="bottom"
+          className={nudgePersonClass}
+        >
+          {parts.object}
+        </PersonButton>
+      );
+    return (
+      <GreyTip highlighted={highlighted} className={enter}>
+        <span className="inline-flex max-w-[min(100%,34rem)] items-center align-middle whitespace-nowrap">
+          {subjectNode}
+          <NudgeAction action={parts.action} imgUrl={parts.actionImgUrl} />
+          {objectNode}
+          {parts.suffix && (
+            <span title={parts.suffix} className="min-w-0 truncate">
+              {parts.suffix}
+            </span>
+          )}
+        </span>
       </GreyTip>
     );
   }
@@ -168,6 +242,7 @@ export default function MessageBubble(props: Props) {
             uin={message.sender.uin}
             name={senderName}
             placement={outgoing ? 'left top' : 'right top'}
+            nudgeOnDoubleClick
             className="flex rounded-full"
           >
             <PeerAvatar peer={{ scene: 'friend', uin: message.sender.uin }} name={senderName} size="sm" />
@@ -237,6 +312,7 @@ export default function MessageBubble(props: Props) {
                 segment={picture}
                 id={pictureItemId(message.id, 0)}
                 className={`rounded-2xl ${sending}`}
+                onReply={onReply}
                 onPlusOne={onPlusOne}
                 onRecall={onRecall}
                 onRetry={onRetry}
@@ -247,6 +323,7 @@ export default function MessageBubble(props: Props) {
                 segment={superFace}
                 standalone
                 className={sending}
+                onReply={onReply}
                 onRecall={onRecall}
                 onRetry={onRetry}
                 onDelete={onDelete}
@@ -254,6 +331,7 @@ export default function MessageBubble(props: Props) {
             ) : forward ? (
               <ForwardCard
                 segment={forward}
+                onReply={onReply}
                 onRecall={onRecall}
                 className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
               />
@@ -261,12 +339,14 @@ export default function MessageBubble(props: Props) {
               <FileCard
                 segment={file}
                 context={fileContext}
+                onReply={onReply}
                 onRecall={onRecall}
                 className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
               />
             ) : lightApp ? (
               <LightAppCard
                 card={lightApp}
+                onReply={onReply}
                 onRecall={onRecall}
                 className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
               />
@@ -275,6 +355,7 @@ export default function MessageBubble(props: Props) {
                 segment={record}
                 playbackId={`voice:${message.id}:0`}
                 outgoing={outgoing}
+                onReply={onReply}
                 onRecall={onRecall}
                 className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
                   outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
@@ -289,6 +370,7 @@ export default function MessageBubble(props: Props) {
                 fileContext={fileContext}
                 resolveSenderName={resolveSenderName}
                 onJumpToReply={onJumpToReply}
+                onReply={onReply}
                 onPlusOne={onPlusOne}
                 onRecall={onRecall}
                 onRetry={onRetry}

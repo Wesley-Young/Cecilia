@@ -1,6 +1,6 @@
 import type { Conversation, Friend, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
 import type { LoginState } from './login.ts';
-import type { ChatMessage, RemoteMessage } from './message.ts';
+import type { ChatMessage, NudgeEvent, RemoteMessage } from './message.ts';
 import type { Peer } from './peer.ts';
 import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
 import type { FileDownloadState } from './segment.ts';
@@ -13,6 +13,7 @@ export type ChatEvents = {
   'client/login': LoginState;
   'client/message': RemoteMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
+  'client/nudge': NudgeEvent;
   'client/pin': { peer: Peer; pinned: boolean };
   'client/friend-dnd': { uin: number; doNotDisturb: boolean };
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };

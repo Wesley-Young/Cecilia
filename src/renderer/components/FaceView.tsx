@@ -1,7 +1,7 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light';
-import { Copy, RotateCw, Trash2, Undo2 } from 'lucide-react';
+import { Copy, Reply, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import {
   type ClipboardEvent,
   Fragment,
@@ -135,6 +135,7 @@ export interface SuperFaceViewProps {
   /** True when the super face is the sole element of a message and renders without a bubble background. */
   standalone?: boolean;
   className?: string;
+  onReply?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
   onDelete?: () => void;
@@ -144,12 +145,13 @@ export interface SuperFaceViewProps {
  * Renders a super face (`isLarge = true`) with Lottie vector animation, falling back to its static `_0.png` preview
  * while loading, under reduced motion, or when Lottie JSON is unavailable. Pauses automatically when scrolled out
  * of the viewport or when the window loses focus. Standalone super faces render directly without bubble chrome and
- * provide their own copy/recall/retry/delete context menu.
+ * provide their own copy/reply/recall/retry/delete context menu.
  */
 export function SuperFaceView({
   segment,
   standalone = false,
   className = '',
+  onReply,
   onRecall,
   onRetry,
   onDelete,
@@ -286,12 +288,14 @@ export function SuperFaceView({
         onAction={(key) => {
           setMenuAt(undefined);
           if (key === 'copy') copySummary();
+          if (key === 'reply') onReply?.();
           if (key === 'retry') onRetry?.();
           if (key === 'recall') onRecall?.();
           if (key === 'delete') onDelete?.();
         }}
       >
         <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+        {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
         {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
         {(onRecall || onDelete) && <Separator />}
         {onRecall && (

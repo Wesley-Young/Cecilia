@@ -23,10 +23,51 @@ export type Segment =
   | { type: 'market-face'; url: string; summary: string }
   | { type: 'light-app'; appName: string; payload: string }
   | { type: 'markdown'; content: string }
+  | {
+      type: 'nudge';
+      senderUin: number;
+      senderName: string;
+      receiverUin: number;
+      receiverName: string;
+      senderSelf: boolean;
+      receiverSelf: boolean;
+      action: string;
+      suffix: string;
+      actionImgUrl: string;
+    }
   /** A segment this version does not understand yet; `summary` is what to show. */
   | { type: 'unknown'; summary: string };
 
 export type SegmentType = Segment['type'];
+export type NudgeSegment = Extract<Segment, { type: 'nudge' }>;
+
+/** Resolves the subject, action text/image, object, and suffix of a nudge segment. */
+export function nudgeParts(segment: NudgeSegment, resolveName?: (uin: number) => string | undefined) {
+  const subject = segment.senderSelf
+    ? '你'
+    : resolveName?.(segment.senderUin) || segment.senderName || String(segment.senderUin);
+  const object =
+    segment.senderSelf && segment.receiverSelf
+      ? '自己'
+      : segment.receiverSelf
+        ? '你'
+        : segment.senderUin === segment.receiverUin
+          ? '自己'
+          : resolveName?.(segment.receiverUin) || segment.receiverName || String(segment.receiverUin);
+  return {
+    subject,
+    action: segment.action,
+    actionImgUrl: segment.actionImgUrl,
+    object,
+    suffix: segment.suffix,
+  };
+}
+
+/** Plain-text form of a nudge notice: subject + action + object + suffix. */
+export function formatNudgeText(segment: NudgeSegment, resolveName?: (uin: number) => string | undefined): string {
+  const { subject, action, object, suffix } = nudgeParts(segment, resolveName);
+  return `${subject}${action || '拍了拍'}${object}${suffix}`;
+}
 
 /** Live or persisted download state of a file segment. */
 export type FileDownloadState =
@@ -144,6 +185,8 @@ function segmentText(segment: Segment): string {
       return lightAppSummary(segment.appName, segment.payload);
     case 'markdown':
       return segment.content;
+    case 'nudge':
+      return formatNudgeText(segment);
     default:
       return unreachable(segment);
   }

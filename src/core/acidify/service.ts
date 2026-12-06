@@ -32,11 +32,13 @@ import {
   toFaceDetail,
   toForwardedMessage,
   toFriend,
+  toFriendNudgeEvent,
   toGroup,
   toGroupAnnouncement,
   toGroupFileList,
   toGroupMember,
   toGroupMsgMask,
+  toGroupNudgeEvent,
   toPeer,
   toQrCodeState,
   toReactionUser,
@@ -248,6 +250,14 @@ export class AcidifyClient extends ChatClient {
         isAdd: event.isAdd,
       });
     });
+    bot.onFriendNudge((event) => {
+      const self = current() ? this.self : undefined;
+      if (self) this.ctx.emit('client/nudge', toFriendNudgeEvent(event, self.uin));
+    });
+    bot.onGroupNudge((event) => {
+      const self = current() ? this.self : undefined;
+      if (self) this.ctx.emit('client/nudge', toGroupNudgeEvent(event, self.uin));
+    });
 
     this.setState({ kind: 'idle' });
     // A saved session logs in by itself, so the user does not have to.
@@ -440,6 +450,22 @@ export class AcidifyClient extends ChatClient {
     const bot = this.online();
     if (peer.scene === 'friend') await bot.recallFriendMessage(BigInt(peer.uin), BigInt(seq));
     else await bot.recallGroupMessage(BigInt(peer.uin), BigInt(seq));
+  }
+
+  async sendNudge(peer: Peer, targetUin: number) {
+    const bot = this.online();
+    const self = this.self;
+    try {
+      if (peer.scene === 'friend') {
+        await bot.sendFriendNudge(BigInt(peer.uin), self !== undefined && targetUin === self.uin);
+      } else {
+        await bot.sendGroupNudge(BigInt(peer.uin), BigInt(targetUin));
+      }
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot nudge ${targetUin} in ${peer.scene} ${peer.uin}`, error);
+      throw new AppError('bad_gateway', '戳一戳发送失败');
+    }
   }
 
   async setGroupMessageReaction(group: number, seq: number, code: string, type: number, isAdd: boolean) {

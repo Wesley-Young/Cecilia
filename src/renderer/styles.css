@@ -76,6 +76,25 @@
       opacity: 0;
     }
   }
+
+  /* An avatar shakes briefly when nudged. */
+  --animate-nudge: nudge 360ms ease-in-out;
+
+  @keyframes nudge {
+    0%,
+    100% {
+      rotate: 0deg;
+    }
+    25% {
+      rotate: -14deg;
+    }
+    55% {
+      rotate: 12deg;
+    }
+    80% {
+      rotate: -6deg;
+    }
+  }
 }
 
 /*

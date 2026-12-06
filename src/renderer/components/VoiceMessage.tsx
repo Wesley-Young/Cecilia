@@ -1,5 +1,5 @@
-import { Dropdown, Spinner, toast } from '@heroui/react';
-import { Pause, Play, Undo2 } from 'lucide-react';
+import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
+import { Pause, Play, Reply, Undo2 } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useRef, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
@@ -37,6 +37,7 @@ export function VoiceMessage({
   playbackId,
   outgoing = false,
   embedded = false,
+  onReply,
   onRecall,
   className = '',
 }: {
@@ -46,6 +47,7 @@ export function VoiceMessage({
   outgoing?: boolean;
   /** True when rendered inside an existing `ContentBubble` alongside a reply quote or other segments. */
   embedded?: boolean;
+  onReply?: () => void;
   onRecall?: () => void;
   className?: string;
 }) {
@@ -138,7 +140,8 @@ export function VoiceMessage({
     }
   };
 
-  const hasMenu = !embedded && Boolean(onRecall || reactionMenu);
+  const hasItems = Boolean(onReply || onRecall);
+  const hasMenu = !embedded && (hasItems || Boolean(reactionMenu));
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();
@@ -239,17 +242,22 @@ export function VoiceMessage({
     <>
       {body}
       <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-        {onRecall && (
+        {hasItems && (
           <Dropdown.Menu
             aria-label="语音操作"
             autoFocus="first"
             className="gap-0.5"
             onAction={(key) => {
               setMenuAt(undefined);
-              if (key === 'recall') onRecall();
+              if (key === 'reply') onReply?.();
+              if (key === 'recall') onRecall?.();
             }}
           >
-            <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+            {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+            {onReply && onRecall && <Separator />}
+            {onRecall && (
+              <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+            )}
           </Dropdown.Menu>
         )}
       </ContextMenu>

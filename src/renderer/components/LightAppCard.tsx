@@ -7,6 +7,7 @@ import {
   Link2,
   type LucideIcon,
   Music,
+  Reply,
   Rss,
   Undo2,
   User,
@@ -55,10 +56,12 @@ function SourceIcon({ kind, src }: { kind: LightAppSourceKind; src?: string }) {
  */
 export function LightAppCard({
   card,
+  onReply,
   onRecall,
   className = '',
 }: {
   card: LightAppCardData;
+  onReply?: () => void;
   onRecall?: () => void;
   className?: string;
 }) {
@@ -179,6 +182,7 @@ export function LightAppCard({
             if (key === 'open-link' && targetUrl) openLink?.(targetUrl);
             if (key === 'copy-link') copyLink();
             if (key === 'copy') copyTitle();
+            if (key === 'reply') onReply?.();
             if (key === 'recall') onRecall?.();
           }}
         >
@@ -188,6 +192,7 @@ export function LightAppCard({
           {targetUrl && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
           {targetUrl && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
           {onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

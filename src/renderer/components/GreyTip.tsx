@@ -12,10 +12,10 @@ interface Props {
 /** A centred grey line in the conversation that is not a message itself, such as a recall notice. */
 export default function GreyTip({ children, highlighted = false, className = '' }: Props) {
   return (
-    <p className={`relative isolate px-5 py-2.5 text-center text-muted text-xs ${className}`}>
+    <div className={`relative isolate px-5 py-2.5 text-center text-muted text-xs ${className}`}>
       {/* 2px past the text on each side. */}
       {highlighted && <Flash className="inset-y-2" />}
       {children}
-    </p>
+    </div>
   );
 }

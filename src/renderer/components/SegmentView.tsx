@@ -1,6 +1,17 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, MessageCirclePlus, RotateCw, Trash2, Undo2, Video } from 'lucide-react';
+import {
+  Copy,
+  ExternalLink,
+  ImageOff,
+  Link2,
+  MessageCirclePlus,
+  Reply,
+  RotateCw,
+  Trash2,
+  Undo2,
+  Video,
+} from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 
 import { parseLightApp } from '#core/model/light-app.ts';
@@ -124,12 +135,27 @@ function Picture(props: {
   alt: string;
   className: string;
   onOpen?: () => void;
+  onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
   onDelete?: () => void;
 }) {
-  const { fileId, src, subType, width, height, alt, className, onOpen, onPlusOne, onRecall, onRetry, onDelete } = props;
+  const {
+    fileId,
+    src,
+    subType,
+    width,
+    height,
+    alt,
+    className,
+    onOpen,
+    onReply,
+    onPlusOne,
+    onRecall,
+    onRetry,
+    onDelete,
+  } = props;
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
   const reactionMenu = useMessageReactionMenu();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
@@ -158,7 +184,7 @@ function Picture(props: {
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
-  const hasPrimary = Boolean(ready || showPlusOne || onRetry);
+  const hasPrimary = Boolean(ready || onReply || showPlusOne || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasItems = hasPrimary || hasDanger;
   const hasMenu = hasItems || Boolean(reactionMenu);
@@ -172,6 +198,7 @@ function Picture(props: {
           onAction={(key) => {
             setMenuAt(undefined);
             if (key === 'copy') copyPicture();
+            if (key === 'reply') onReply?.();
             if (key === 'plus-one') onPlusOne?.();
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
@@ -179,6 +206,7 @@ function Picture(props: {
           }}
         >
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
+          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
           {showPlusOne && (
             <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />
           )}
@@ -278,6 +306,7 @@ function ImageView({
   segment,
   className,
   onOpen,
+  onReply,
   onPlusOne,
   onRecall,
   onRetry,
@@ -286,6 +315,7 @@ function ImageView({
   segment: Extract<Segment, { type: 'image' }>;
   className: string;
   onOpen?: () => void;
+  onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -303,6 +333,7 @@ function ImageView({
       alt={segment.summary}
       className={className}
       onOpen={onOpen}
+      onReply={onReply}
       onPlusOne={onPlusOne}
       onRecall={onRecall}
       onRetry={onRetry}
@@ -316,6 +347,7 @@ export function PictureView({
   segment,
   id,
   className,
+  onReply,
   onPlusOne,
   onRecall,
   onRetry,
@@ -325,6 +357,7 @@ export function PictureView({
   /** Stable id in the surrounding gallery, so the viewer can step to adjacent pictures. */
   id?: string;
   className: string;
+  onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -338,6 +371,7 @@ export function PictureView({
         segment={segment}
         className={className}
         onOpen={onOpen}
+        onReply={onReply}
         onPlusOne={onPlusOne}
         onRecall={onRecall}
         onRetry={onRetry}
@@ -355,6 +389,7 @@ export function PictureView({
       alt={segment.summary}
       className={className}
       onOpen={onOpen}
+      onReply={onReply}
       onRecall={onRecall}
       onRetry={onRetry}
       onDelete={onDelete}
@@ -381,6 +416,7 @@ export function SegmentView({
   pangu,
   faceSize = 'md',
   fileContext,
+  onReply,
   onPlusOne,
   onRecall,
   onRetry,
@@ -394,6 +430,7 @@ export function SegmentView({
   pangu?: boolean;
   faceSize?: InlineFaceSize;
   fileContext?: FileContext;
+  onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -423,6 +460,7 @@ export function SegmentView({
           segment={segment}
           id={pictureId}
           className="my-1 rounded-lg"
+          onReply={onReply}
           onPlusOne={onPlusOne}
           onRecall={onRecall}
           onRetry={onRetry}
@@ -430,19 +468,49 @@ export function SegmentView({
         />
       );
     case 'market-face':
-      return <PictureView segment={segment} id={pictureId} className="my-1 rounded-lg" onRecall={onRecall} />;
+      return (
+        <PictureView
+          segment={segment}
+          id={pictureId}
+          className="my-1 rounded-lg"
+          onReply={onReply}
+          onRecall={onRecall}
+        />
+      );
     case 'record':
       return <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />;
     case 'video':
       return <Placeholder icon={<Video className="size-3.5" />}>视频</Placeholder>;
     case 'file':
-      return <FileCard segment={segment} context={fileContext} className="my-1 rounded-xl border border-separator" />;
+      return (
+        <FileCard
+          segment={segment}
+          context={fileContext}
+          onReply={onReply}
+          onRecall={onRecall}
+          className="my-1 rounded-xl border border-separator"
+        />
+      );
     case 'forward':
-      return <ForwardCard segment={segment} className="my-1 rounded-xl border border-separator" />;
+      return (
+        <ForwardCard
+          segment={segment}
+          onReply={onReply}
+          onRecall={onRecall}
+          className="my-1 rounded-xl border border-separator"
+        />
+      );
     case 'light-app': {
       const card = parseLightApp(segment.appName, segment.payload);
       if (card) {
-        return <LightAppCard card={card} onRecall={onRecall} className="my-1 rounded-xl border border-separator" />;
+        return (
+          <LightAppCard
+            card={card}
+            onReply={onReply}
+            onRecall={onRecall}
+            className="my-1 rounded-xl border border-separator"
+          />
+        );
       }
       return <span className="opacity-80">{summarize([segment])}</span>;
     }
@@ -517,6 +585,7 @@ export function ContentBubble({
   fileContext,
   resolveSenderName,
   onJumpToReply,
+  onReply,
   onPlusOne,
   onRecall,
   onRetry,
@@ -533,6 +602,7 @@ export function ContentBubble({
   /** Resolves a quoted sender's current display name in group chats. */
   resolveSenderName?: (uin: number) => string | undefined;
   onJumpToReply?: () => void;
+  onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -617,6 +687,7 @@ export function ContentBubble({
             pangu={applyPangu}
             faceSize={faceSize}
             fileContext={fileContext}
+            onReply={onReply}
             onPlusOne={onPlusOne}
             onRecall={onRecall}
             onRetry={onRetry}
@@ -639,6 +710,7 @@ export function ContentBubble({
               navigator.clipboard.writeText(linkHref).catch(() => toast.danger('复制失败'));
             }
             if (key === 'copy') copySelection(parts);
+            if (key === 'reply') onReply?.();
             if (key === 'plus-one') onPlusOne?.();
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
@@ -651,6 +723,7 @@ export function ContentBubble({
           {menu?.linkHref && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
           {menu?.linkHref && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
           {onPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
           {(onRecall || onDelete) && <Separator />}

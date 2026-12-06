@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { VList, type VListHandle } from 'virtua';
 
 import { type MemberRole, memberName } from '#core/model/contact.ts';
-import { type ChatMessage, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { isRepeatableSegments } from '#core/model/segment.ts';
 import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
@@ -32,9 +32,11 @@ const enterDuration = 180;
 /** Largest delay accepted by `setTimeout` before 32-bit signed overflow. */
 const maxTimeout = 2_147_483_647;
 
+/** Grey-tip notices (recalls and nudges) do not group with surrounding message bubbles or carry replies. */
+const isNotice = (message: ChatMessage) => recallNotice(message) !== undefined || nudgeSegment(message) !== undefined;
+
 /** Only a message the server has and that still says something can be replied to. */
-const canReply = (message: ChatMessage) =>
-  message.seq !== null && message.status === 'sent' && recallNotice(message) === undefined;
+const canReply = (message: ChatMessage) => message.seq !== null && message.status === 'sent' && !isNotice(message);
 
 /** Whether the message was sent and recalled by this account (not recalled by another group admin). */
 const isSelfRecall = (message: ChatMessage) =>
@@ -77,10 +79,7 @@ function toRows(messages: ChatMessage[]): Row[] {
     const gap = !previous || Math.abs(message.time - previous.message.time) > separatorGap;
     if (gap) rows.push({ kind: 'time', key: `time:${message.id}`, time: message.time });
     const continued =
-      !gap &&
-      previous?.message.sender.uin === message.sender.uin &&
-      recallNotice(previous.message) === undefined &&
-      recallNotice(message) === undefined;
+      !gap && previous?.message.sender.uin === message.sender.uin && !isNotice(previous.message) && !isNotice(message);
     if (continued && previous) previous.followed = true;
     const reply = message.segments.find((segment) => segment.type === 'reply');
     const target = reply && bySeq.get(reply.seq);
@@ -150,7 +149,7 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
     online &&
     peer.scene === 'group' &&
     message.status === 'sent' &&
-    recallNotice(message) === undefined &&
+    !isNotice(message) &&
     isRepeatableSegments(message.segments);
   const repeatMessage = (message: ChatMessage) => {
     repeat.mutate(
@@ -226,7 +225,7 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   const pictures = useMemo(
     () =>
       collectPictures(
-        messages.filter((message) => recallNotice(message) === undefined),
+        messages.filter((message) => !isNotice(message)),
         (message) => message.id,
         (message) => message.segments,
       ),
@@ -309,7 +308,9 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
       (row) =>
         row.kind === 'message' &&
         row.message.outgoing &&
-        (row.message.status === 'sending' || row.message.status === 'failed'),
+        (row.message.status === 'sending' ||
+          row.message.status === 'failed' ||
+          nudgeSegment(row.message) !== undefined),
     );
     const tailChanged = last !== prev.last;
     if (rows.length > 0 && (!before || arrived.length > 0 || tailChanged) && (atBottom.current || justSent)) {

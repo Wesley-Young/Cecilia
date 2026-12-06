@@ -68,6 +68,9 @@ export abstract class ChatClient {
 
   abstract recallMessage(peer: Peer, seq: number): Promise<void>;
 
+  /** Sends a poke / nudge in a friend or group chat. */
+  abstract sendNudge(peer: Peer, targetUin: number): Promise<void>;
+
   /** Adds or removes an emoji reaction on a group message. */
   abstract setGroupMessageReaction(
     group: number,

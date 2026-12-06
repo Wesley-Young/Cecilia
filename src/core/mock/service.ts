@@ -157,6 +157,16 @@ const initialHistory = 120;
 
 const svgUrl = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 
+const mockNudgeStarImg = svgUrl(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#f59e0b" d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/></svg>',
+);
+
+const mockNudgeTemplates = [
+  { action: '拍了拍', suffix: '的肩膀', actionImgUrl: '' },
+  { action: '戳了戳', suffix: '的小脑袋', actionImgUrl: mockNudgeStarImg },
+  { action: '', suffix: '的头', actionImgUrl: mockNudgeStarImg },
+] as const;
+
 function placeholderQrCode(): string {
   const cells: string[] = [];
   for (let y = 0; y < 21; y++) {
@@ -703,6 +713,7 @@ export class MockClient extends ChatClient {
   /** Authoritative mock reaction user lists, keyed by `group:seq` -> `type:code` -> ordered UIN list. */
   private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;
+  private nudgeCounter = 0;
   private readonly ctx: ChatContext;
 
   constructor(ctx: ChatContext) {
@@ -987,6 +998,23 @@ export class MockClient extends ChatClient {
     await delay(200);
     if (peer.scene === 'group') this.reactionUsers.delete(`${peer.uin}:${seq}`);
     this.ctx.emit('client/recall', { peer, seq, operatorUin: self.uin });
+  }
+
+  async sendNudge(peer: Peer, targetUin: number) {
+    this.ensureOnline();
+    await delay(150);
+    const index = this.nudgeCounter++ % mockNudgeTemplates.length;
+    const template = mockNudgeTemplates[index] ?? mockNudgeTemplates[0];
+    this.ctx.emit('client/nudge', {
+      peer,
+      senderUin: self.uin,
+      receiverUin: targetUin,
+      senderSelf: true,
+      receiverSelf: targetUin === self.uin,
+      action: template.action,
+      suffix: template.suffix,
+      actionImgUrl: template.actionImgUrl,
+    });
   }
 
   async setGroupMessageReaction(group: number, seq: number, code: string, type: number, isAdd: boolean) {

@@ -1,4 +1,4 @@
-import { Chip, Spinner } from '@heroui/react';
+import { Chip, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Users, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,7 +25,7 @@ import SettingsPane from '@/components/SettingsPane';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
 import { hasCustomWindowControls, isMac, useSidebarHeaderMode } from '@/lib/preferences';
-import { core, shell } from '@/lib/rpc';
+import { core, errorMessage, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 
 const sidebarHeaderClass = hasCustomWindowControls
@@ -127,6 +127,7 @@ interface ChatPaneProps {
 
 function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenChat, onSendMessage }: ChatPaneProps) {
   const markRead = useMutation(core.conversations.markRead.mutationOptions());
+  const sendNudge = useMutation(core.messages.nudge.mutationOptions());
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
@@ -166,12 +167,17 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
     setReplyTo(draft.replyTo);
     composer.current?.restore(draft);
   }, []);
+  const nudgeMutate = sendNudge.mutate;
   const actions = useMemo<ChatActions>(
     () => ({
-      mention: (uin, name) => composer.current?.mention(uin, name),
-      openChat: (uin) => onOpenChat({ scene: 'friend', uin }),
+      mention: (targetUin, name) => composer.current?.mention(targetUin, name),
+      openChat: (targetUin) => onOpenChat({ scene: 'friend', uin: targetUin }),
+      nudge: online
+        ? (targetUin) =>
+            nudgeMutate({ peer: { scene, uin }, targetUin }, { onError: (error) => toast.danger(errorMessage(error)) })
+        : undefined,
     }),
-    [onOpenChat],
+    [nudgeMutate, onOpenChat, online, scene, uin],
   );
   useEffect(() => () => stopVoicePlayback(), []);
 

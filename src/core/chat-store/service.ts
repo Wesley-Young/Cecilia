@@ -8,7 +8,13 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { FaceService } from '#core/faces/service.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
-import { type ChatMessage, compareMessages, type ForwardedMessage, type RemoteMessage } from '#core/model/message.ts';
+import {
+  type ChatMessage,
+  compareMessages,
+  type ForwardedMessage,
+  type NudgeEvent,
+  type RemoteMessage,
+} from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import {
@@ -17,6 +23,7 @@ import {
   type ImageFormat,
   isRepeatableSegments,
   maxImageSize,
+  type NudgeSegment,
   type OutgoingSegment,
   type Segment,
   sniffImageFormat,
@@ -324,9 +331,23 @@ export class ChatStore {
           if (operatorName) recalledBy = { ...recalledBy, name: operatorName };
         }
       }
-      if (segments.some((segment) => segment.type === 'reply')) {
+      if (segments.some((segment) => segment.type === 'reply' || segment.type === 'nudge')) {
         segments = [];
         for (const segment of message.segments) {
+          if (segment.type === 'nudge') {
+            const senderName =
+              (await nameOf(segment.senderUin)) ||
+              segment.senderName ||
+              (segment.senderSelf && self ? self.nickname : '') ||
+              String(segment.senderUin);
+            const receiverName =
+              (await nameOf(segment.receiverUin)) ||
+              segment.receiverName ||
+              (segment.receiverSelf && self ? self.nickname : '') ||
+              String(segment.receiverUin);
+            segments.push({ ...segment, senderName, receiverName });
+            continue;
+          }
           if (segment.type !== 'reply') {
             segments.push(segment);
             continue;
@@ -1207,6 +1228,66 @@ export class ChatStore {
   async recallMessage(peer: Peer, seq: number) {
     await this.client.recallMessage(peer, seq);
     await this.recall(peer, seq, this.client.self?.uin);
+  }
+
+  /** Saves a server-pushed poke / nudge grey-tip anchored after the conversation's latest server seq. */
+  async recordNudge(event: NudgeEvent): Promise<ChatMessage> {
+    const self = this.client.self;
+    const senderName =
+      (await this.senderName(event.peer, event.senderUin)) ||
+      (event.senderSelf ? self?.nickname : undefined) ||
+      String(event.senderUin);
+    const receiverName =
+      (await this.senderName(event.peer, event.receiverUin)) ||
+      (event.receiverSelf ? self?.nickname : undefined) ||
+      String(event.receiverUin);
+    const segment: NudgeSegment = {
+      type: 'nudge',
+      senderUin: event.senderUin,
+      senderName,
+      receiverUin: event.receiverUin,
+      receiverName,
+      senderSelf: event.senderSelf,
+      receiverSelf: event.receiverSelf,
+      action: event.action,
+      suffix: event.suffix,
+      actionImgUrl: event.actionImgUrl,
+    };
+    const anchorSeq = await this.latestSeq(event.peer);
+    const row = await this.db
+      .insertInto('cecilia_messages')
+      .values({
+        scene: event.peer.scene,
+        peer_uin: event.peer.uin,
+        seq: null,
+        anchor_seq: anchorSeq,
+        time: Math.floor(Date.now() / 1000),
+        sender_uin: event.senderUin,
+        sender_name: senderName,
+        segments: JSON.stringify([segment]),
+        status: 'sent',
+        outgoing: event.senderSelf ? 1 : 0,
+        client_seq: null,
+        random: null,
+        recall_operator_uin: null,
+        recall_operator_name: null,
+        recall_by_self: null,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const message = toChatMessage(row);
+    this.ctx.emit('store/message', message);
+    return message;
+  }
+
+  /** Sends a poke / nudge in a friend or group chat; the server pushes the resulting grey-tip as `client/nudge`. */
+  async sendNudge(peer: Peer, targetUin: number): Promise<void> {
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    if (peer.scene === 'friend' && targetUin !== peer.uin && targetUin !== self.uin) {
+      throw new AppError('bad_request', '只能戳一戳当前好友或自己');
+    }
+    await this.client.sendNudge(peer, targetUin);
   }
 
   /** Applies a server-pushed group message reaction delta. */

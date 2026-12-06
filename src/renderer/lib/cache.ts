@@ -1,5 +1,5 @@
 import type { Conversation } from '#core/model/contact.ts';
-import { type ChatMessage, compareMessages } from '#core/model/message.ts';
+import { type ChatMessage, compareMessages, nudgeSegment } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
 import { type ChatUpdate, core, queryClient, shell } from './rpc.ts';
@@ -105,7 +105,9 @@ function applyConversationDeleted(peer: Peer) {
 }
 
 function applyMessage(message: ChatMessage) {
-  if (message.outgoing && message.status === 'sending') urgentPeers.add(peerKey(message.peer));
+  if (message.outgoing && (message.status === 'sending' || nudgeSegment(message) !== undefined)) {
+    urgentPeers.add(peerKey(message.peer));
+  }
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(message.peer)), (data) => {
     // Nothing to update until the conversation is opened; it loads from the store then.
     if (!data) return data;

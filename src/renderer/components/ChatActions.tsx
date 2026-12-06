@@ -6,6 +6,8 @@ export interface ChatActions {
   mention: (uin: number, name: string) => void;
   /** Opens the chat with a friend. */
   openChat: (uin: number) => void;
+  /** Sends a poke / nudge to a user in the current conversation; absent when offline. */
+  nudge: ((uin: number) => void) | undefined;
 }
 
 export const ChatActionsContext = createContext<ChatActions | undefined>(undefined);

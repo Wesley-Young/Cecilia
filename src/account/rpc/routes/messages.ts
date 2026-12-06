@@ -63,6 +63,9 @@ export function messageRoutes(store: ChatStore) {
     recall: publicProcedure
       .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
       .mutation(({ input }) => store.recallMessage(input.peer, input.seq)),
+    nudge: publicProcedure
+      .input(z.object({ peer: peerInput, targetUin: z.number().int().positive() }))
+      .mutation(({ input }) => store.sendNudge(input.peer, input.targetUin)),
     repeat: publicProcedure
       .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
       .mutation(({ input }) => store.repeat(input.peer, input.messageId)),

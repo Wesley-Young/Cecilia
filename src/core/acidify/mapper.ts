@@ -12,8 +12,10 @@ import {
   type BotIncomingMessage,
   BotIncomingSegment,
   type BotUserInfo,
+  type FriendNudgeEvent,
   type GroupMemberRole,
   type GroupMsgMask,
+  type GroupNudgeEvent,
   ImageFormat,
   ImageSubType,
   type KtList,
@@ -35,7 +37,7 @@ import type {
 import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { QrCodeState } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, NudgeEvent, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
 import { type MessageReaction, type ReactionUser, reactionKey } from '#core/model/reaction.ts';
 import type { ImageFormat as Format, Segment, ImageSubType as SubType } from '#core/model/segment.ts';
@@ -222,6 +224,35 @@ export function toForwardedMessage(message: BotForwardedMessage): ForwardedMessa
     avatarUrl: normalizeRemoteImageUrl(message.avatarUrl),
     time: Number(message.timestamp),
     segments: list(message.segments).map(toSegment),
+  };
+}
+
+export function toFriendNudgeEvent(event: FriendNudgeEvent, selfUin: number): NudgeEvent {
+  const friendUin = Number(event.userUin);
+  return {
+    peer: { scene: 'friend', uin: friendUin },
+    senderUin: event.isSelfSend ? selfUin : friendUin,
+    receiverUin: event.isSelfReceive ? selfUin : friendUin,
+    senderSelf: event.isSelfSend,
+    receiverSelf: event.isSelfReceive,
+    action: event.displayAction,
+    suffix: event.displaySuffix,
+    actionImgUrl: normalizeRemoteImageUrl(event.displayActionImgUrl),
+  };
+}
+
+export function toGroupNudgeEvent(event: GroupNudgeEvent, selfUin: number): NudgeEvent {
+  const senderUin = Number(event.senderUin);
+  const receiverUin = Number(event.receiverUin);
+  return {
+    peer: { scene: 'group', uin: Number(event.groupUin) },
+    senderUin,
+    receiverUin,
+    senderSelf: senderUin === selfUin,
+    receiverSelf: receiverUin === selfUin,
+    action: event.displayAction,
+    suffix: event.displaySuffix,
+    actionImgUrl: normalizeRemoteImageUrl(event.displayActionImgUrl),
   };
 }
 

@@ -5,14 +5,16 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import type { Conversation } from '#core/model/contact.ts';
-import { type ChatMessage, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import { summarize } from '#core/model/segment.ts';
+import { formatNudgeText, summarize } from '#core/model/segment.ts';
 import { type ConversationRow, toConversation } from './schema.ts';
 
 function preview(message: ChatMessage): string {
   const notice = recallNotice(message);
   if (notice !== undefined) return notice;
+  const nudge = nudgeSegment(message);
+  if (nudge !== undefined) return formatNudgeText(nudge);
   const text = summarize(message.segments);
   return message.peer.scene === 'group' && !message.outgoing ? `${message.sender.name}: ${text}` : text;
 }

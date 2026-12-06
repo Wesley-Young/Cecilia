@@ -1,7 +1,7 @@
 import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';
 import type { MessageReaction } from './reaction.ts';
-import type { Segment } from './segment.ts';
+import type { NudgeSegment, Segment } from './segment.ts';
 
 export interface Sender {
   uin: number;
@@ -93,6 +93,18 @@ export interface ForwardedMessage {
   segments: Segment[];
 }
 
+/** A poke / nudge grey-tip event pushed by the server. */
+export interface NudgeEvent {
+  peer: Peer;
+  senderUin: number;
+  receiverUin: number;
+  senderSelf: boolean;
+  receiverSelf: boolean;
+  action: string;
+  suffix: string;
+  actionImgUrl: string;
+}
+
 /** What the server returns, in history it fetches, in place of a message recalled before this device saw it. */
 const deletedText = '[已删除]';
 
@@ -121,4 +133,10 @@ export function recallNotice(
     return '有人撤回了一条消息';
   }
   return undefined;
+}
+
+/** Returns the nudge segment when this row is a nudge grey-tip notice; undefined otherwise. */
+export function nudgeSegment(message: ChatMessage): NudgeSegment | undefined {
+  const [only] = message.segments;
+  return message.segments.length === 1 && only?.type === 'nudge' ? only : undefined;
 }

@@ -1,7 +1,7 @@
 import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
-import { Download, FolderOpen, Undo2 } from 'lucide-react';
+import { Download, FolderOpen, Reply, Undo2 } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 
 import type { Peer } from '#core/model/peer.ts';
@@ -26,12 +26,14 @@ export interface FileContext {
 export function FileCard({
   segment,
   context,
+  onReply,
   onRecall,
   className = '',
 }: {
   segment: FileSegment;
   /** Absent inside forwarded bundles, where the file still displays but cannot be downloaded. */
   context?: FileContext;
+  onReply?: () => void;
   onRecall?: () => void;
   className?: string;
 }) {
@@ -106,7 +108,8 @@ export function FileCard({
     else startDownload();
   };
 
-  const hasMenu = context !== undefined || onRecall !== undefined;
+  const hasPrimary = context !== undefined || onReply !== undefined;
+  const hasMenu = hasPrimary || onRecall !== undefined;
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();
@@ -198,6 +201,7 @@ export function FileCard({
               setMenuAt(undefined);
               if (key === 'download' || key === 'redownload') startDownload();
               if (key === 'reveal') revealSaved();
+              if (key === 'reply') onReply?.();
               if (key === 'recall') onRecall?.();
             }}
           >
@@ -211,7 +215,8 @@ export function FileCard({
                 label={saved ? '重新下载' : '下载'}
               />
             )}
-            {context && onRecall && <Separator />}
+            {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+            {hasPrimary && onRecall && <Separator />}
             {onRecall && (
               <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
             )}

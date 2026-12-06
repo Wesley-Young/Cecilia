@@ -1,5 +1,5 @@
-import { Dropdown } from '@heroui/react';
-import { Undo2 } from 'lucide-react';
+import { Dropdown, Separator } from '@heroui/react';
+import { Reply, Undo2 } from 'lucide-react';
 import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
@@ -27,10 +27,12 @@ const maxPreviewLines = 4;
  */
 export function ForwardCard({
   segment,
+  onReply,
   onRecall,
   className = '',
 }: {
   segment: ForwardSegment;
+  onReply?: () => void;
   onRecall?: () => void;
   className?: string;
 }) {
@@ -40,7 +42,8 @@ export function ForwardCard({
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
   const footer = segment.summary || '查看转发消息';
-  const hasMenu = Boolean(onRecall || reactionMenu);
+  const hasItems = Boolean(onReply || onRecall);
+  const hasMenu = hasItems || Boolean(reactionMenu);
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();
@@ -89,17 +92,22 @@ export function ForwardCard({
       {card}
       {hasMenu && (
         <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-          {onRecall && (
+          {hasItems && (
             <Dropdown.Menu
               aria-label="消息操作"
               autoFocus="first"
               className="gap-0.5"
               onAction={(key) => {
                 setMenuAt(undefined);
-                if (key === 'recall') onRecall();
+                if (key === 'reply') onReply?.();
+                if (key === 'recall') onRecall?.();
               }}
             >
-              <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+              {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+              {onReply && onRecall && <Separator />}
+              {onRecall && (
+                <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+              )}
             </Dropdown.Menu>
           )}
         </ContextMenu>
