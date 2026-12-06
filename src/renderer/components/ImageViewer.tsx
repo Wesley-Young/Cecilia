@@ -1,6 +1,6 @@
 import { Button, Dropdown, Modal, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Copy, ImageOff, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, FoldVertical, ImageOff, UnfoldVertical, X } from 'lucide-react';
 import {
   createContext,
   type MouseEvent,
@@ -63,6 +63,12 @@ const maxScale = 20;
 /** How much one pixel of wheel movement zooms; a pinch reports far smaller deltas than a wheel. */
 const wheelSpeed = 0.0015;
 const pinchSpeed = 0.01;
+/** Height-to-width ratio at or above which a picture opens in scrollable long-image mode. */
+const longImageAspect = 2.5;
+/** Minimum natural height so tiny vertical graphics stay in normal fitted mode. */
+const longImageMinHeight = 600;
+/** Target reading width in long-image mode, capped by the picture's natural width and the window. */
+const longImageWidth = 640;
 
 const ViewerContext = createContext<((item: GalleryItem) => void) | undefined>(undefined);
 
@@ -142,14 +148,22 @@ function NavZone({
   side,
   label,
   disabled,
+  insetRight,
   onPress,
 }: {
   side: 'left' | 'right';
   label: string;
   disabled: boolean;
+  /** Leaves the scrollbar strip along the right edge unobstructed in long-image mode. */
+  insetRight?: boolean;
   onPress: () => void;
 }) {
   const isLeft = side === 'left';
+  const position = isLeft
+    ? 'left-0 w-16 justify-start pl-3 sm:w-20 sm:pl-4 md:w-24'
+    : insetRight
+      ? 'right-3 w-12 justify-end sm:right-4 sm:w-16 md:w-20'
+      : 'right-0 w-16 justify-end pr-3 sm:w-20 sm:pr-4 md:w-24';
   return (
     <button
       type="button"
@@ -160,9 +174,9 @@ function NavZone({
         event.stopPropagation();
         if (!disabled) onPress();
       }}
-      className={`group absolute inset-y-14 z-10 flex w-16 select-none items-center outline-none sm:w-20 md:w-24 ${
-        isLeft ? 'left-0 justify-start pl-3 sm:pl-4' : 'right-0 justify-end pr-3 sm:pr-4'
-      } ${disabled ? 'cursor-default' : 'cursor-pointer'}`}
+      className={`group absolute inset-y-14 z-10 flex select-none items-center outline-none ${position} ${
+        disabled ? 'cursor-default' : 'cursor-pointer'
+      }`}
     >
       <span
         className={`flex size-10 items-center justify-center rounded-full bg-viewer/70 text-viewer-foreground/85 ring-1 ring-viewer-foreground/15 transition ${
@@ -188,9 +202,20 @@ interface StageProps {
   onClose: () => void;
 }
 
-/** The picture, fitted in the window; drag to move it, wheel or pinch to zoom around the pointer. */
+interface LoadedImage {
+  src: string;
+  width: number;
+  height: number;
+}
+
+type DragState =
+  | { id: string; mode: 'pan'; pointerX: number; pointerY: number; x: number; y: number }
+  | { id: string; mode: 'scroll'; pointerY: number; scrollTop: number };
+
+/** The picture, fitted in the window (or fixed-width scrollable for long images); drag to pan/scroll, wheel to zoom. */
 function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose }: StageProps) {
   const stage = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const queryClient = useQueryClient();
   const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
@@ -206,18 +231,31 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
   const alt = item.segment.summary;
   const queryFailed = item.segment.type === 'image' && imageQuery.isError;
 
-  const [loaded, setLoaded] = useState<string>();
+  const [loaded, setLoaded] = useState<LoadedImage>();
   const [broken, setBroken] = useState<string>();
   const [menuState, setMenuState] = useState<{ id: string; at: MenuPosition }>();
+  // Keyed by item id so navigating to another long image automatically enters long-image mode again.
+  const [exitedLongId, setExitedLongId] = useState<string>();
   const failed = queryFailed || (src !== undefined && broken === src);
-  const ready = src !== undefined && loaded === src && !failed;
+  const ready = src !== undefined && loaded?.src === src && !failed;
+  const naturalSize = ready && loaded.width > 0 && loaded.height > 0 ? loaded : undefined;
+  const isLongImage =
+    naturalSize !== undefined &&
+    naturalSize.height >= longImageMinHeight &&
+    naturalSize.height / naturalSize.width >= longImageAspect;
+  const longMode = isLongImage && exitedLongId !== item.id;
+  const longDisplayWidth = naturalSize ? Math.min(naturalSize.width, longImageWidth) : longImageWidth;
   const menuAt = ready && menuState?.id === item.id ? menuState.at : undefined;
+
+  const focusViewer = useCallback(() => {
+    (scroller.current ?? stage.current)?.focus({ preventScroll: true });
+  }, []);
 
   const closeMenu = useCallback(() => {
     setMenuState(undefined);
-    // Keep focus inside the viewer dialog after the portal menu unmounts so Esc still closes the viewer.
-    queueMicrotask(() => stage.current?.focus());
-  }, []);
+    // Keep focus inside the viewer dialog after the portal menu unmounts so Esc and scroll keys still work.
+    queueMicrotask(focusViewer);
+  }, [focusViewer]);
 
   const copyPicture = useCallback(() => {
     if (!src) return;
@@ -231,9 +269,25 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
   useLayoutEffect(() => {
     const element = imageRef.current;
     if (src && element?.complete && element.naturalWidth > 0) {
-      setLoaded(src);
+      setLoaded({ src, width: element.naturalWidth, height: element.naturalHeight });
     }
   }, [src]);
+
+  const longSessionKey = longMode ? item.id : undefined;
+
+  // Always start at the top when opening or switching to a picture in long-image mode.
+  useLayoutEffect(() => {
+    if (longSessionKey && scroller.current) {
+      scroller.current.scrollTop = 0;
+    }
+  }, [longSessionKey]);
+
+  // Focus the scroll container when entering long-image mode so ArrowUp/ArrowDown/PageUp/PageDown/Space work immediately.
+  useEffect(() => {
+    if (longSessionKey && !menuAt) {
+      focusViewer();
+    }
+  }, [focusViewer, longSessionKey, menuAt]);
 
   // Warm only the immediately adjacent URLs already in this context so stepping left/right feels instant.
   useEffect(() => {
@@ -248,13 +302,7 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
 
   // Key zoom/pan and drag by item id so navigating resets to the fitted view on the very first render.
   const [viewState, setViewState] = useState<{ id: string; view: View }>({ id: item.id, view: fitted });
-  const [dragState, setDragState] = useState<{
-    id: string;
-    pointerX: number;
-    pointerY: number;
-    x: number;
-    y: number;
-  }>();
+  const [dragState, setDragState] = useState<DragState>();
   const view = viewState.id === item.id ? viewState.view : fitted;
   const drag = dragState?.id === item.id ? dragState : undefined;
 
@@ -267,6 +315,13 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
     },
     [item.id],
   );
+
+  const toggleLongMode = useCallback(() => {
+    setDragState(undefined);
+    setView(fitted);
+    setExitedLongId((current) => (current === item.id ? undefined : item.id));
+    queueMicrotask(focusViewer);
+  }, [focusViewer, item.id, setView]);
 
   /** Scales by `factor`, keeping the point under the pointer in place. */
   const zoom = useCallback(
@@ -289,6 +344,19 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
     const element = stage.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
+      if (longMode) {
+        if (event.ctrlKey || menuAt) {
+          event.preventDefault();
+          return;
+        }
+        // Forward wheel scrolling over the side navigation overlays to the scroll container.
+        if (scroller.current && event.target instanceof Node && !scroller.current.contains(event.target)) {
+          event.preventDefault();
+          const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
+          scroller.current.scrollTop += delta;
+        }
+        return;
+      }
       event.preventDefault();
       if (!ready || menuAt) return;
       // Trackpad pinches arrive as wheel events with ctrlKey set; line-based deltas come from some mice.
@@ -297,7 +365,7 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
-  }, [menuAt, ready, zoom]);
+  }, [longMode, menuAt, ready, zoom]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -324,10 +392,23 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
   const onPointerDown = (event: PointerEvent<HTMLImageElement>) => {
     if (event.button !== 0 || !ready) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    setDragState({ id: item.id, pointerX: event.clientX, pointerY: event.clientY, x: view.x, y: view.y });
+    if (longMode) {
+      setDragState({
+        id: item.id,
+        mode: 'scroll',
+        pointerY: event.clientY,
+        scrollTop: scroller.current?.scrollTop ?? 0,
+      });
+      return;
+    }
+    setDragState({ id: item.id, mode: 'pan', pointerX: event.clientX, pointerY: event.clientY, x: view.x, y: view.y });
   };
   const onPointerMove = (event: PointerEvent<HTMLImageElement>) => {
     if (!drag) return;
+    if (drag.mode === 'scroll') {
+      if (scroller.current) scroller.current.scrollTop = drag.scrollTop - (event.clientY - drag.pointerY);
+      return;
+    }
     setView((current) => ({
       ...current,
       x: drag.x + event.clientX - drag.pointerX,
@@ -338,58 +419,83 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
 
   return (
     // Clicking the dimmed area around the picture closes the viewer; Esc does too.
-    <div
-      ref={stage}
-      tabIndex={-1}
-      className="relative flex size-full items-center justify-center overflow-hidden outline-none"
-      onClick={(event) => event.target === event.currentTarget && !menuAt && onClose()}
-    >
-      {failed ? (
-        <div className="flex flex-col items-center gap-3 px-6 text-center text-viewer-foreground/80">
-          <ImageOff className="size-8 opacity-75" aria-hidden="true" />
-          <p className="text-sm">{queryFailed ? errorMessage(imageQuery.error) : '图片加载失败'}</p>
-          {item.segment.type === 'image' && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onPress={() => {
-                setBroken(undefined);
-                void imageQuery.refetch();
-              }}
-            >
-              重试
-            </Button>
-          )}
-        </div>
-      ) : (
-        <>
-          {!ready && <Spinner color="current" className="pointer-events-none absolute text-viewer-foreground" />}
-          {src && (
-            <img
-              ref={imageRef}
-              key={src}
-              src={src}
-              alt={alt}
-              draggable={false}
-              onLoad={() => setLoaded(src)}
-              onError={() => setBroken(src)}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-              onContextMenu={onContextMenu}
-              // Double-click returns to the fitted view, or zooms in from it.
-              onDoubleClick={(event) =>
-                ready && (view === fitted ? zoom(2, event.clientX, event.clientY) : setView(fitted))
-              }
-              className={`max-h-[90%] max-w-[90%] touch-none select-none ${ready ? '' : 'opacity-0'} ${
-                drag ? 'cursor-grabbing' : 'cursor-grab'
-              }`}
-              style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
-            />
-          )}
-        </>
-      )}
+    <div ref={stage} className="relative size-full overflow-hidden outline-none">
+      <div
+        ref={scroller}
+        tabIndex={-1}
+        onClick={(event) => !longMode && event.target === event.currentTarget && !menuAt && onClose()}
+        className={
+          longMode
+            ? 'size-full overflow-y-auto overflow-x-hidden outline-none scheme-dark'
+            : 'flex size-full items-center justify-center overflow-hidden outline-none'
+        }
+      >
+        {failed ? (
+          <div className="flex flex-col items-center gap-3 px-6 text-center text-viewer-foreground/80">
+            <ImageOff className="size-8 opacity-75" aria-hidden="true" />
+            <p className="text-sm">{queryFailed ? errorMessage(imageQuery.error) : '图片加载失败'}</p>
+            {item.segment.type === 'image' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onPress={() => {
+                  setBroken(undefined);
+                  void imageQuery.refetch();
+                }}
+              >
+                重试
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div
+            onClick={(event) => event.target === event.currentTarget && !menuAt && onClose()}
+            className={
+              longMode
+                ? `flex min-h-full w-full flex-col items-center py-16 ${
+                    total > 1 ? 'px-16 sm:px-20 md:px-24' : 'px-8 sm:px-14'
+                  }`
+                : 'flex size-full items-center justify-center'
+            }
+          >
+            {!ready && <Spinner color="current" className="pointer-events-none absolute text-viewer-foreground" />}
+            {src && (
+              <img
+                ref={imageRef}
+                key={src}
+                src={src}
+                alt={alt}
+                draggable={false}
+                onLoad={(event) =>
+                  setLoaded({
+                    src,
+                    width: event.currentTarget.naturalWidth,
+                    height: event.currentTarget.naturalHeight,
+                  })
+                }
+                onError={() => setBroken(src)}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                onContextMenu={onContextMenu}
+                // Double-click returns to the fitted view, or zooms in from it (disabled in long-image mode).
+                onDoubleClick={(event) =>
+                  ready && !longMode && (view === fitted ? zoom(2, event.clientX, event.clientY) : setView(fitted))
+                }
+                className={`${
+                  longMode ? 'my-auto block h-auto max-w-full shrink-0' : 'max-h-[90%] max-w-[90%] touch-none'
+                } select-none ${ready ? '' : 'opacity-0'} ${drag ? 'cursor-grabbing' : 'cursor-grab'}`}
+                style={
+                  longMode
+                    ? { width: longDisplayWidth }
+                    : { transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }
+                }
+              />
+            )}
+          </div>
+        )}
+      </div>
       {total > 1 && (
         <>
           <span
@@ -399,8 +505,30 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
             {index + 1} / {total}
           </span>
           <NavZone side="left" label="上一张" disabled={!prevItem} onPress={onPrev} />
-          <NavZone side="right" label="下一张" disabled={!nextItem} onPress={onNext} />
+          <NavZone side="right" label="下一张" disabled={!nextItem} insetRight={longMode} onPress={onNext} />
         </>
+      )}
+      {isLongImage && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleLongMode();
+          }}
+          className="absolute bottom-4 left-1/2 z-20 flex h-8 -translate-x-1/2 cursor-pointer select-none items-center gap-1.5 rounded-full bg-viewer/75 px-3 text-viewer-foreground/90 text-xs ring-1 ring-viewer-foreground/15 backdrop-blur-sm transition hover:bg-viewer/90 hover:text-viewer-foreground hover:ring-viewer-foreground/35 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {longMode ? (
+            <>
+              <FoldVertical className="size-3.5" aria-hidden="true" />
+              退出长图模式
+            </>
+          ) : (
+            <>
+              <UnfoldVertical className="size-3.5" aria-hidden="true" />
+              长图模式
+            </>
+          )}
+        </button>
       )}
       <Button
         variant="ghost"

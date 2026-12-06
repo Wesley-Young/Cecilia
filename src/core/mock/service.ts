@@ -212,19 +212,28 @@ function placeholderImage({ width, height, sticker, hue }: Picture): string {
   const spin = sticker
     ? `<animateTransform attributeName="transform" type="rotate" from="0 ${x} ${height / 2}" to="360 ${x} ${height / 2}" dur="2s" repeatCount="indefinite"/>`
     : '';
+  // Tall pictures get evenly spaced section markers so scrolling is easy to inspect in mock mode.
+  const bands =
+    height / width >= 2.5
+      ? Array.from({ length: Math.floor(height / 400) }, (_, index) => {
+          const top = index * 400;
+          return `<rect x="48" y="${top + 48}" width="${width - 96}" height="304" rx="24" fill="#fff" fill-opacity=".18"/><text x="${width / 2}" y="${top + 220}" text-anchor="middle" fill="#fff" fill-opacity=".85" font-family="sans-serif" font-size="64">${index + 1}</text>`;
+        }).join('')
+      : `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".8">${spin}</circle>`;
   return svgUrl(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 65%)"/><stop offset="1" stop-color="hsl(${hue + 60} 70% 45%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".8">${spin}</circle></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 65%)"/><stop offset="1" stop-color="hsl(${hue + 60} 70% 45%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>${bands}</svg>`,
   );
 }
 
-/** A landscape photo, a portrait one, or an animated sticker. */
+/** A landscape photo, a portrait one, a tall screenshot, or an animated sticker. */
 function mockImage(at: number): Segment {
   const hue = (at * 47) % 360;
   const [width, height, sticker] = [
     [1200, 800, false],
     [900, 1600, false],
+    [800, 3200, false],
     [240, 240, true],
-  ][at % 3] as [number, number, boolean];
+  ][at % 4] as [number, number, boolean];
   const picture: Picture = { width, height, sticker, hue };
   return {
     type: 'image',
