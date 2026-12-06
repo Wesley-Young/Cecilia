@@ -46,6 +46,8 @@ export interface MessageReactionTable {
   count: number;
   is_added: number;
   position: number;
+  /** JSON array of up to 3 known reactor UINs (newest first). */
+  sample_uins: string;
 }
 
 declare module '@fraqjs/plugin-kysely' {
@@ -183,6 +185,14 @@ export const messageSchema: SchemaDefinition = {
           .createIndex('cecilia_messages_anchor')
           .on('cecilia_messages')
           .columns(['scene', 'peer_uin', 'anchor_seq', 'id'])
+          .execute();
+      },
+    },
+    '006_reaction_sample_uins': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_message_reactions')
+          .addColumn('sample_uins', 'text', (column) => column.notNull().defaultTo('[]'))
           .execute();
       },
     },

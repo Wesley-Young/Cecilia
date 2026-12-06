@@ -12,11 +12,14 @@ import {
   type ReactionUser,
   reactionKey,
   sameReactions,
+  sameSampleUins,
 } from '#core/model/reaction.ts';
 import type { MessageReactionRow } from './schema.ts';
 
 /** Max cached `(group, seq, code, type) -> Set<uin>` entries kept in memory for delta deduplication. */
 const maxKnownUserSets = 200;
+/** Max known reactor UINs persisted per reaction for at-a-glance avatar display. */
+const maxSampleUins = 3;
 /** Window during which identical push events from the server are ignored as duplicates. */
 const pushDedupeWindowMs = 3_000;
 
@@ -32,18 +35,76 @@ function itemKey(group: number, seq: number, code: string, type: number): string
   return `${group}:${seq}:${reactionKey(code, type)}`;
 }
 
+function normalizeSampleUins(uins: readonly number[], maxCount: number): number[] {
+  const limit = Math.min(Math.max(0, maxCount), maxSampleUins);
+  if (limit === 0) return [];
+  const result: number[] = [];
+  for (const uin of uins) {
+    if (!Number.isSafeInteger(uin) || result.includes(uin)) continue;
+    result.push(uin);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+function parseSampleUins(raw: string, maxCount: number): number[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const uins = parsed.filter((value): value is number => typeof value === 'number');
+    return normalizeSampleUins(uins, maxCount);
+  } catch {
+    return [];
+  }
+}
+
+function addSampleUin(current: readonly number[], uin: number, maxCount: number): number[] {
+  return normalizeSampleUins([uin, ...current], maxCount);
+}
+
+function removeSampleUin(
+  current: readonly number[],
+  uin: number,
+  maxCount: number,
+  fallbackKnown?: ReadonlySet<number>,
+): number[] {
+  const remaining = current.filter((candidate) => candidate !== uin);
+  if (fallbackKnown) {
+    for (const candidate of fallbackKnown) {
+      if (candidate !== uin) remaining.push(candidate);
+    }
+  }
+  return normalizeSampleUins(remaining, maxCount);
+}
+
+function snapshotSampleUins(
+  incoming: MessageReaction,
+  existing: StoredReaction | undefined,
+  selfUin: number | undefined,
+): number[] {
+  if (existing && existing.count === incoming.count && existing.isAdded === incoming.isAdded) {
+    const base =
+      incoming.isAdded && selfUin !== undefined && existing.sampleUins.length < incoming.count
+        ? [...existing.sampleUins, selfUin]
+        : existing.sampleUins;
+    return normalizeSampleUins(base, incoming.count);
+  }
+  return incoming.isAdded && selfUin !== undefined ? normalizeSampleUins([selfUin], incoming.count) : [];
+}
+
 function toReaction(row: MessageReactionRow): StoredReaction {
   return {
     code: row.code,
     type: row.type,
     count: row.count,
     isAdded: row.is_added === 1,
+    sampleUins: parseSampleUins(row.sample_uins, row.count),
     position: row.position,
   };
 }
 
 function toPublicReactions(rows: readonly StoredReaction[]): MessageReaction[] {
-  return rows.map(({ code, type, count, isAdded }) => ({ code, type, count, isAdded }));
+  return rows.map(({ code, type, count, isAdded, sampleUins }) => ({ code, type, count, isAdded, sampleUins }));
 }
 
 /**
@@ -117,7 +178,13 @@ export class ReactionCoordinator {
     const bySeq = new Map<number, MessageReaction[]>();
     for (const row of rows) {
       const list = bySeq.get(row.seq) ?? [];
-      list.push({ code: row.code, type: row.type, count: row.count, isAdded: row.is_added === 1 });
+      list.push({
+        code: row.code,
+        type: row.type,
+        count: row.count,
+        isAdded: row.is_added === 1,
+        sampleUins: parseSampleUins(row.sample_uins, row.count),
+      });
       bySeq.set(row.seq, list);
     }
     return messages.map((message) => {
@@ -143,10 +210,19 @@ export class ReactionCoordinator {
     await this.enqueueMessage(group, seq, async () => {
       const mKey = messageKey(group, seq);
       const current = await this.readMessage(group, seq);
+      const currentByKey = new Map(current.map((item) => [reactionKey(item.code, item.type), item]));
+      const selfUin = this.client.self?.uin;
       const touched = this.messageTouchRev.get(mKey) ?? 0;
 
       if (touched <= startRev) {
-        const next: StoredReaction[] = incoming.map((item, index) => ({ ...item, position: index }));
+        const next: StoredReaction[] = incoming.map((item, index) => {
+          const existing = currentByKey.get(reactionKey(item.code, item.type));
+          return {
+            ...item,
+            sampleUins: snapshotSampleUins(item, existing, selfUin),
+            position: index,
+          };
+        });
         if (sameReactions(current, next)) return;
         await this.replaceMessage(group, seq, next);
         this.dropKnownUsersForMessage(group, seq);
@@ -157,19 +233,22 @@ export class ReactionCoordinator {
       }
 
       // Rare in-flight race: preserve items touched after `startRev` and schedule exact S3 reconciliation for them.
-      const currentByKey = new Map(current.map((item) => [reactionKey(item.code, item.type), item]));
       const next: StoredReaction[] = [];
       const seen = new Set<string>();
       for (const item of incoming) {
         const key = reactionKey(item.code, item.type);
         seen.add(key);
         const rKey = itemKey(group, seq, item.code, item.type);
+        const kept = currentByKey.get(key);
         if ((this.reactionTouchRev.get(rKey) ?? 0) > startRev) {
           collided.push({ code: item.code, type: item.type });
-          const kept = currentByKey.get(key);
           if (kept) next.push({ ...kept, position: next.length });
         } else {
-          next.push({ ...item, position: next.length });
+          next.push({
+            ...item,
+            sampleUins: snapshotSampleUins(item, kept, selfUin),
+            position: next.length,
+          });
           this.knownUsers.delete(rKey);
         }
       }
@@ -216,18 +295,19 @@ export class ReactionCoordinator {
       const index = current.findIndex((item) => item.code === event.code && item.type === event.type);
       const existing = index >= 0 ? current[index] : undefined;
 
+      const known = this.knownUsers.get(rKey);
+
       if (isSelf) {
         // Idempotent transition on `isAdded`: an echoed self push matching our current state never double-counts.
         const wasAdded = existing?.isAdded ?? false;
         if (wasAdded === event.isAdd) return;
-        const next = this.applySelfDelta(current, index, event.code, event.type, event.isAdd);
         this.updateKnownUser(rKey, event.userUin, event.isAdd);
+        const next = this.applySelfDelta(current, index, event.code, event.type, event.isAdd, event.userUin, known);
         await this.persistSingle(event.group, event.seq, event.code, event.type, next);
         this.emitReactions(event.group, event.seq, toPublicReactions(next), { code: event.code, type: event.type });
         return;
       }
 
-      const known = this.knownUsers.get(rKey);
       if (known) {
         const had = known.has(event.userUin);
         if (had === event.isAdd) return;
@@ -235,7 +315,10 @@ export class ReactionCoordinator {
         else known.delete(event.userUin);
         const exactCount = known.size;
         const exactIsAdded = selfUin !== undefined ? known.has(selfUin) : (existing?.isAdded ?? false);
-        const next = this.applyExact(current, index, event.code, event.type, exactCount, exactIsAdded);
+        const nextSample = event.isAdd
+          ? addSampleUin(existing?.sampleUins ?? [], event.userUin, exactCount)
+          : removeSampleUin(existing?.sampleUins ?? [], event.userUin, exactCount, known);
+        const next = this.applyExact(current, index, event.code, event.type, exactCount, exactIsAdded, nextSample);
         await this.persistSingle(event.group, event.seq, event.code, event.type, next);
         this.emitReactions(event.group, event.seq, toPublicReactions(next), { code: event.code, type: event.type });
         return;
@@ -243,7 +326,16 @@ export class ReactionCoordinator {
 
       if (event.isAdd) {
         const nextCount = (existing?.count ?? 0) + 1;
-        const next = this.applyExact(current, index, event.code, event.type, nextCount, existing?.isAdded ?? false);
+        const nextSample = addSampleUin(existing?.sampleUins ?? [], event.userUin, nextCount);
+        const next = this.applyExact(
+          current,
+          index,
+          event.code,
+          event.type,
+          nextCount,
+          existing?.isAdded ?? false,
+          nextSample,
+        );
         await this.persistSingle(event.group, event.seq, event.code, event.type, next);
         this.emitReactions(event.group, event.seq, toPublicReactions(next), { code: event.code, type: event.type });
         return;
@@ -263,7 +355,9 @@ export class ReactionCoordinator {
         this.emitReactions(event.group, event.seq, toPublicReactions(current), { code: event.code, type: event.type });
         return;
       }
-      const next = this.applyExact(current, index, event.code, event.type, existing.count - 1, existing.isAdded);
+      const nextCount = existing.count - 1;
+      const nextSample = removeSampleUin(existing.sampleUins, event.userUin, nextCount);
+      const next = this.applyExact(current, index, event.code, event.type, nextCount, existing.isAdded, nextSample);
       await this.persistSingle(event.group, event.seq, event.code, event.type, next);
       this.emitReactions(event.group, event.seq, toPublicReactions(next), { code: event.code, type: event.type });
     });
@@ -298,8 +392,8 @@ export class ReactionCoordinator {
           const wasAdded = index >= 0 ? (current[index]?.isAdded ?? false) : false;
           if (wasAdded !== isAdd) {
             appliedOptimistic = true;
-            const next = this.applySelfDelta(current, index, code, type, isAdd);
             this.updateKnownUser(rKey, selfUin, isAdd);
+            const next = this.applySelfDelta(current, index, code, type, isAdd, selfUin, this.knownUsers.get(rKey));
             await this.persistSingle(group, seq, code, type, next);
             this.emitReactions(group, seq, toPublicReactions(next), { code, type });
           }
@@ -316,8 +410,8 @@ export class ReactionCoordinator {
             const index = current.findIndex((item) => item.code === code && item.type === type);
             const isCurrentlyAdded = index >= 0 ? (current[index]?.isAdded ?? false) : false;
             if (isCurrentlyAdded !== isAdd) return;
-            const next = this.applySelfDelta(current, index, code, type, !isAdd);
             this.updateKnownUser(rKey, selfUin, !isAdd);
+            const next = this.applySelfDelta(current, index, code, type, !isAdd, selfUin, this.knownUsers.get(rKey));
             await this.persistSingle(group, seq, code, type, next);
             this.emitReactions(group, seq, toPublicReactions(next), { code, type });
           });
@@ -344,7 +438,9 @@ export class ReactionCoordinator {
       if ((this.reactionTouchRev.get(rKey) ?? 0) > startRev) return;
       if ((this.pendingSelfOps.get(rKey) ?? 0) > 0) return;
 
-      this.setKnownUsers(rKey, new Set(rawUsers.map((user) => user.uin)));
+      const rawUins = rawUsers.map((user) => user.uin);
+      const rawSet = new Set(rawUins);
+      this.setKnownUsers(rKey, rawSet);
       this.authoritativeRev.set(rKey, this.rev);
       if (!(await this.hasActiveGroupMessage(group, seq))) return;
 
@@ -355,14 +451,20 @@ export class ReactionCoordinator {
       const exactCount = rawUsers.length;
       const exactIsAdded =
         selfUin !== undefined ? rawUsers.some((user) => user.uin === selfUin) : (existing?.isAdded ?? false);
+      // Preserve previously shown sample order for users still present so hovering does not shuffle avatars.
+      const keptExisting = (existing?.sampleUins ?? []).filter((uin) => rawSet.has(uin));
+      const exactSample = normalizeSampleUins([...keptExisting, ...rawUins], exactCount);
 
       if (
         (exactCount === 0 && !existing) ||
-        (existing && existing.count === exactCount && existing.isAdded === exactIsAdded)
+        (existing &&
+          existing.count === exactCount &&
+          existing.isAdded === exactIsAdded &&
+          sameSampleUins(existing.sampleUins, exactSample))
       ) {
         return;
       }
-      const next = this.applyExact(current, index, code, type, exactCount, exactIsAdded);
+      const next = this.applyExact(current, index, code, type, exactCount, exactIsAdded, exactSample);
       await this.persistSingle(group, seq, code, type, next);
       // Do NOT invalidate `reactionUsers` here: S3 just produced the fresh list.
       this.emitReactions(group, seq, toPublicReactions(next), undefined);
@@ -454,10 +556,15 @@ export class ReactionCoordinator {
     code: string,
     type: number,
     isAdd: boolean,
+    selfUin: number,
+    fallbackKnown?: ReadonlySet<number>,
   ): StoredReaction[] {
     const existing = index >= 0 ? current[index] : undefined;
     const nextCount = isAdd ? (existing?.count ?? 0) + 1 : Math.max(0, (existing?.count ?? 0) - 1);
-    return this.applyExact(current, index, code, type, nextCount, isAdd);
+    const nextSample = isAdd
+      ? addSampleUin(existing?.sampleUins ?? [], selfUin, nextCount)
+      : removeSampleUin(existing?.sampleUins ?? [], selfUin, nextCount, fallbackKnown);
+    return this.applyExact(current, index, code, type, nextCount, isAdd, nextSample);
   }
 
   private applyExact(
@@ -467,17 +574,19 @@ export class ReactionCoordinator {
     type: number,
     count: number,
     isAdded: boolean,
+    sampleUins: number[],
   ): StoredReaction[] {
     if (count <= 0) {
       return index >= 0 ? current.filter((_, at) => at !== index) : [...current];
     }
+    const normalized = normalizeSampleUins(sampleUins, count);
     if (index >= 0) {
       const existing = current[index];
       if (!existing) return [...current];
-      return current.with(index, { ...existing, count, isAdded });
+      return current.with(index, { ...existing, count, isAdded, sampleUins: normalized });
     }
     const maxPos = current.reduce((max, item) => Math.max(max, item.position), -1);
-    return [...current, { code, type, count, isAdded, position: maxPos + 1 }];
+    return [...current, { code, type, count, isAdded, sampleUins: normalized, position: maxPos + 1 }];
   }
 
   private async hasActiveGroupMessage(group: number, seq: number): Promise<boolean> {
@@ -520,6 +629,7 @@ export class ReactionCoordinator {
           count: item.count,
           is_added: item.isAdded ? 1 : 0,
           position: index,
+          sample_uins: JSON.stringify(item.sampleUins),
         })),
       )
       .execute();
@@ -553,11 +663,13 @@ export class ReactionCoordinator {
         count: item.count,
         is_added: item.isAdded ? 1 : 0,
         position: item.position,
+        sample_uins: JSON.stringify(item.sampleUins),
       })
       .onConflict((conflict) =>
         conflict.columns(['group_uin', 'seq', 'code', 'type']).doUpdateSet({
           count: item.count,
           is_added: item.isAdded ? 1 : 0,
+          sample_uins: JSON.stringify(item.sampleUins),
         }),
       )
       .execute();

@@ -1137,6 +1137,7 @@ export class MockClient extends ChatClient {
         type: entry.type,
         count: entry.uins.length,
         isAdded: entry.uins.includes(self.uin),
+        sampleUins: [],
       });
     }
     return result;

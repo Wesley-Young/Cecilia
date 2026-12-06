@@ -41,17 +41,21 @@ const numericId = /^\d+$/;
 /** Brief delay before fetching uncached APNG assets on pointer sweep. */
 const hoverApngDelayMs = 80;
 /** Delay before hover prefetches reactor users, so sweeping across pills makes no requests. */
-const hoverPrefetchDelayMs = 150;
+const hoverPrefetchDelayMs = 60;
 /** Intentional dwell delay before opening the reactor list on hover. */
-const hoverUsersDelayMs = 700;
+const hoverUsersDelayMs = 280;
 /** Max time opening waits for an in-flight reactor fetch before showing the spinner fallback. */
-const openWaitLimitMs = 150;
+const openWaitLimitMs = 180;
 /** Grace period when moving the pointer from a pill into its hover reactor list. */
 const hoverCloseDelayMs = 160;
 /** Keeps reaction user lists warm briefly while avoiding stale hits after push invalidation. */
 const reactionUsersStaleMs = 30_000;
 /** Number of quick-pick reactions shown in the capsule above a group message's context menu. */
 const quickMenuCount = 6;
+/** Max avatars shown directly in a pill without a count when all reactors are known. */
+const maxPillAvatarsExact = 3;
+/** Max avatars shown alongside the total count when more reactors exist or some are unknown. */
+const maxPillAvatarsWithCount = 2;
 
 function reactionUsersQueryOptions(peer: Peer, seq: number, reaction: Pick<MessageReaction, 'code' | 'type'>) {
   return core.messages.reactionUsers.queryOptions(
@@ -323,25 +327,30 @@ function ReactionUsersContent({
   onPin: () => void;
 }) {
   const usersQuery = useQuery(reactionUsersQueryOptions(peer, seq, reaction));
+  const exactFallback =
+    usersQuery.isPending && reaction.sampleUins.length === reaction.count && reaction.sampleUins.length > 0
+      ? reaction.sampleUins.map((uin) => ({ uin, nickname: resolveSenderName?.(uin) || String(uin) }))
+      : undefined;
+  const displayUsers = usersQuery.data ?? exactFallback;
 
   return (
     <div className="max-h-56 overflow-y-auto p-1.5">
-      {usersQuery.isPending ? (
+      {displayUsers === undefined && usersQuery.isPending ? (
         <div className="flex h-12 items-center justify-center">
           <Spinner size="sm" aria-label="正在加载回应成员" />
         </div>
-      ) : usersQuery.isError ? (
+      ) : displayUsers === undefined && usersQuery.isError ? (
         <div className="flex flex-col items-center justify-center gap-1.5 px-2 py-2.5 text-center">
           <p className="text-muted text-xs">{errorMessage(usersQuery.error)}</p>
           <Button variant="ghost" size="sm" onPress={() => void usersQuery.refetch()}>
             重试
           </Button>
         </div>
-      ) : usersQuery.data.length === 0 ? (
+      ) : !displayUsers || displayUsers.length === 0 ? (
         <p className="py-3 text-center text-muted text-xs">暂无成员回应</p>
       ) : (
         <ul className="space-y-0.5">
-          {usersQuery.data.map((user) => {
+          {displayUsers.map((user) => {
             const name = resolveSenderName?.(user.uin) || user.nickname || String(user.uin);
             return (
               <li
@@ -395,6 +404,10 @@ function ReactionPill({
   const openTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pendingOpenRef = useRef<{ mode: 'hover' | 'pinned'; cancel: () => void } | undefined>(undefined);
+
+  const exactKnown = reaction.count <= maxPillAvatarsExact && reaction.sampleUins.length === reaction.count;
+  const previewUins = exactKnown ? reaction.sampleUins : reaction.sampleUins.slice(0, maxPillAvatarsWithCount);
+  const showCount = !exactKnown;
 
   const scene = peer.scene;
   const peerUin = peer.uin;
@@ -459,9 +472,9 @@ function ReactionPill({
     (mode: 'hover' | 'pinned') => {
       if (!canReact || !usersQueryOptions) return;
       cancelPrefetch();
-      if (isUsersReady()) {
+      if (isUsersReady() || exactKnown) {
         cancelPendingOpen();
-        // Refresh stale cache in the background without delaying the popover.
+        // Refresh stale or uncached authoritative list in the background without delaying the popover.
         if (!isUsersFresh()) void prefetchUsers();
         setUsersMode((current) => (mode === 'pinned' ? 'pinned' : (current ?? 'hover')));
         return;
@@ -513,7 +526,16 @@ function ReactionPill({
       timer = setTimeout(finish, openWaitLimitMs);
       void prefetchUsers().finally(finish);
     },
-    [canReact, usersQueryOptions, cancelPrefetch, cancelPendingOpen, isUsersReady, isUsersFresh, prefetchUsers],
+    [
+      canReact,
+      usersQueryOptions,
+      exactKnown,
+      cancelPrefetch,
+      cancelPendingOpen,
+      isUsersReady,
+      isUsersFresh,
+      prefetchUsers,
+    ],
   );
 
   const scheduleHoverOpen = () => {
@@ -580,6 +602,14 @@ function ReactionPill({
     openUsers('pinned');
   };
 
+  const knownNames = reaction.sampleUins.map((uin) => resolveSenderName?.(uin) || String(uin));
+  const ariaLabel = exactKnown
+    ? `${label}，${knownNames.join('、')} 回应`
+    : knownNames.length > 0
+      ? `${label}，${knownNames.join('、')} 等 ${reaction.count} 人回应`
+      : `${label}，${reaction.count} 人回应`;
+  const pillPadding = previewUins.length === 0 ? 'px-2' : showCount ? 'pl-1.5 pr-2' : 'pl-1.5 pr-1';
+
   return (
     <>
       <button
@@ -587,7 +617,7 @@ function ReactionPill({
         type="button"
         disabled={!canReact}
         aria-pressed={reaction.isAdded}
-        aria-label={`${label}，${reaction.count} 人回应`}
+        aria-label={ariaLabel}
         onPointerDown={handlePointerDown}
         onClick={handleClick}
         onContextMenu={handleContextMenu}
@@ -599,7 +629,7 @@ function ReactionPill({
           setHovered(false);
           scheduleHoverClose();
         }}
-        className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+        className={`inline-flex h-6 items-center gap-1 rounded-full text-xs leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${pillPadding} ${
           canReact ? 'cursor-pointer' : 'cursor-default opacity-80'
         } ${
           reaction.isAdded
@@ -608,7 +638,20 @@ function ReactionPill({
         }`}
       >
         <ReactionIcon code={reaction.code} type={reaction.type} label={label} hovered={hovered} />
-        <span className="font-medium tabular-nums">{reaction.count}</span>
+        {previewUins.length > 0 && (
+          <span aria-hidden="true" className="flex items-center -space-x-1">
+            {previewUins.map((uin) => (
+              <PeerAvatar
+                key={uin}
+                peer={{ scene: 'friend', uin }}
+                name={resolveSenderName?.(uin) || String(uin)}
+                size="2xs"
+                className="ring-1 ring-background"
+              />
+            ))}
+          </span>
+        )}
+        {showCount && <span className="font-medium tabular-nums">{reaction.count}</span>}
       </button>
 
       {seq !== null && usersMode !== null && (

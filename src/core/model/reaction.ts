@@ -13,6 +13,8 @@ export interface MessageReaction {
   count: number;
   /** Whether this account has reacted with this emoji. */
   isAdded: boolean;
+  /** Up to 3 known reactor UINs (newest first), learned from live pushes, self toggles, or fetched user lists. */
+  sampleUins: number[];
 }
 
 /** One group member who added a specific reaction to a message. */
@@ -96,6 +98,15 @@ export function reactionCodeFromEmoji(emoji: string): string | null {
   return String(point);
 }
 
+/** Whether two `sampleUins` arrays contain the same UINs in the same order. */
+export function sameSampleUins(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
 /** Whether two reaction summary arrays carry the exact same entries in the same order. */
 export function sameReactions(a: readonly MessageReaction[], b: readonly MessageReaction[]): boolean {
   if (a.length !== b.length) return false;
@@ -107,7 +118,8 @@ export function sameReactions(a: readonly MessageReaction[], b: readonly Message
       left.code !== right.code ||
       left.type !== right.type ||
       left.count !== right.count ||
-      left.isAdded !== right.isAdded
+      left.isAdded !== right.isAdded ||
+      !sameSampleUins(left.sampleUins, right.sampleUins)
     ) {
       return false;
     }

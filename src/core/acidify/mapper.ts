@@ -162,7 +162,7 @@ function toMessageReactions(reactions: KtList<BotIncomingMessage.Reaction>): Mes
     const key = reactionKey(code, item.type);
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push({ code, type: item.type, count: item.count, isAdded: item.isAdded });
+    result.push({ code, type: item.type, count: item.count, isAdded: item.isAdded, sampleUins: [] });
   }
   return result;
 }
