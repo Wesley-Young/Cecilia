@@ -1,13 +1,23 @@
+import type { InfiniteData } from '@tanstack/react-query';
+
 import type { Conversation } from '#core/model/contact.ts';
 import { type ChatMessage, compareMessages, nudgeSegment } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
-import { type ChatUpdate, core, queryClient, shell } from './rpc.ts';
+import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearVoiceCache } from './voice-player.ts';
 
 // Every change pushed by the account process lands in the query cache here, so screens only read queries.
 
 export const historyInput = (peer: Peer) => ({ peer: { scene: peer.scene, uin: peer.uin } });
+export const historyAroundInput = (peer: Peer, seq: number) => ({ peer: { scene: peer.scene, uin: peer.uin }, seq });
+
+type HistoryAroundData = InfiniteData<CoreOutputs['messages']['historyAround'], number | null | undefined>;
+
+const isPeerAroundQuery = (peer: Peer) => (query: { queryKey: readonly unknown[] }) => {
+  const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+  return meta?.input?.peer !== undefined && samePeer(meta.input.peer, peer);
+};
 
 /** Coalesces bursts of conversation updates (active groups, login sync) into one cache write. */
 const conversationBatchMs = 150;
@@ -141,6 +151,33 @@ function applyMessage(message: ChatMessage) {
     );
     return { ...data, pages };
   });
+
+  queryClient.setQueriesData<HistoryAroundData>(
+    { queryKey: core.messages.historyAround.pathKey(), predicate: isPeerAroundQuery(message.peer) },
+    (data) => {
+      if (!data || data.pages.length === 0) return data;
+      const foundIndex = data.pages.findIndex((page) => page.messages.some((item) => item.id === message.id));
+      if (foundIndex !== -1) {
+        const pages = data.pages.map((page, index) =>
+          index === foundIndex
+            ? {
+                ...page,
+                messages: page.messages.map((item) => (item.id === message.id ? message : item)).sort(compareMessages),
+              }
+            : page,
+        );
+        return { ...data, pages };
+      }
+      const lastIndex = data.pages.length - 1;
+      const lastPage = data.pages[lastIndex];
+      // Only append live messages once the anchored window has caught up to the live tail.
+      if (!lastPage || lastPage.hasNewer) return data;
+      const pages = data.pages.map((page, index) =>
+        index === lastIndex ? { ...page, messages: [...page.messages, message].sort(compareMessages) } : page,
+      );
+      return { ...data, pages };
+    },
+  );
 }
 
 function applyMessageDeleted(peer: Peer, id: number) {
@@ -154,6 +191,19 @@ function applyMessageDeleted(peer: Peer, id: number) {
     });
     return changed ? { ...data, pages } : data;
   });
+  queryClient.setQueriesData<HistoryAroundData>(
+    { queryKey: core.messages.historyAround.pathKey(), predicate: isPeerAroundQuery(peer) },
+    (data) => {
+      if (!data) return data;
+      let changed = false;
+      const pages = data.pages.map((page) => {
+        if (!page.messages.some((item) => item.id === id)) return page;
+        changed = true;
+        return { ...page, messages: page.messages.filter((item) => item.id !== id) };
+      });
+      return changed ? { ...data, pages } : data;
+    },
+  );
 }
 
 function applyReactions(
@@ -175,6 +225,22 @@ function applyReactions(
     });
     return changed ? { ...data, pages } : data;
   });
+  queryClient.setQueriesData<HistoryAroundData>(
+    { queryKey: core.messages.historyAround.pathKey(), predicate: isPeerAroundQuery(peer) },
+    (data) => {
+      if (!data) return data;
+      let changed = false;
+      const pages = data.pages.map((page) => {
+        if (!page.messages.some((item) => item.seq === seq)) return page;
+        changed = true;
+        return {
+          ...page,
+          messages: page.messages.map((item) => (item.seq === seq ? { ...item, reactions } : item)),
+        };
+      });
+      return changed ? { ...data, pages } : data;
+    },
+  );
 
   if (invalidateUsers === 'all') {
     void queryClient.invalidateQueries({
@@ -205,6 +271,7 @@ export function applyUpdate(update: ChatUpdate) {
       if (update.state.kind === 'online') {
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.essence.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.media.downloads.queryKey() });

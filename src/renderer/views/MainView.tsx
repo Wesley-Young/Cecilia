@@ -19,7 +19,7 @@ import GroupEssenceDialog from '@/components/GroupEssenceDialog';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
-import MessageList from '@/components/MessageList';
+import MessageList, { type MessageListHandle } from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
 import PeerAvatar from '@/components/PeerAvatar';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
@@ -168,6 +168,11 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
     if (unread > 0) mutate({ peer });
   }, [mutate, peer, unread]);
   const composer = useRef<ComposerHandle>(null);
+  const messageList = useRef<MessageListHandle>(null);
+  const handleSend = useCallback(() => {
+    messageList.current?.jumpToBottom();
+    onSendMessage({ scene, uin });
+  }, [onSendMessage, scene, uin]);
   const reedit = useCallback((draft: ComposerDraft) => {
     setReplyTo(draft.replyTo);
     composer.current?.restore(draft);
@@ -203,7 +208,10 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
           sendBotCommandMutate(
             { peer: targetPeer, content, reply: reply && message ? message.seq : undefined },
             {
-              onSuccess: () => onSendMessage(targetPeer),
+              onSuccess: () => {
+                messageList.current?.jumpToBottom();
+                onSendMessage(targetPeer);
+              },
               onError: (error) => toast.danger(errorMessage(error)),
             },
           );
@@ -240,10 +248,12 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col">
             <MessageList
+              ref={messageList}
               peer={peer}
+              unread={unread}
               onReachEnd={onReachEnd}
               onReply={setReplyTo}
-              onSend={() => onSendMessage(peer)}
+              onSend={handleSend}
               recentSent={recentSent}
               onRecordSent={recordSent}
               onReedit={reedit}
@@ -256,7 +266,7 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
               initialDraft={initialDraft}
               onDraftChange={saveDraft}
               onCancelReply={cancelReply}
-              onSend={() => onSendMessage(peer)}
+              onSend={handleSend}
               onRecordSent={recordSent}
             />
           </div>

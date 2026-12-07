@@ -40,6 +40,36 @@ export function messageRoutes(store: ChatStore) {
         const oldest = page.messages.find((message) => message.seq !== null)?.seq;
         return { ...page, nextCursor: page.hasMore && oldest != null ? oldest : null };
       }),
+    /**
+     * Bidirectional window anchored around `seq`. Initial load omits `cursor`; backward pages fetch strictly before
+     * `cursor`, and forward pages fetch strictly after `cursor`.
+     */
+    historyAround: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          seq: z.number().int().positive(),
+          cursor: z.number().int().positive().nullish(),
+          direction: z.enum(['forward', 'backward']).optional(),
+        }),
+      )
+      .query(async ({ input }) => {
+        if (input.cursor != null && input.direction === 'backward') {
+          const page = await store.history(input.peer, input.cursor);
+          const oldest = page.messages.find((message) => message.seq !== null)?.seq;
+          return {
+            messages: page.messages,
+            hasOlder: page.hasMore,
+            hasNewer: true,
+            prevCursor: page.hasMore && oldest != null ? oldest : null,
+            nextCursor: null,
+          };
+        }
+        if (input.cursor != null && input.direction === 'forward') {
+          return store.historyAfter(input.peer, input.cursor);
+        }
+        return store.historyAround(input.peer, input.seq);
+      }),
     send: publicProcedure
       .input(
         z.object({

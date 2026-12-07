@@ -458,7 +458,7 @@ const lines = [
 ];
 
 /** History that exists before the mock starts, per conversation. */
-const initialHistory = 120;
+const initialHistory = 300;
 
 const svgUrl = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 
@@ -1353,16 +1353,29 @@ export class MockClient extends ChatClient {
       };
     }
     const segments = content(seq);
-    // Every third group message quotes the one before it, without the quoted sender's name.
-    if (peer.scene === 'group' && seq % 3 === 0) {
-      segments.unshift({
-        type: 'reply',
-        seq: seq - 1,
-        senderUin: this.senderOf(peer, seq - 1).uin,
-        senderName: null,
-        time: time(seq - 1),
-        segments: content(seq - 1),
-      });
+    // Group messages include immediate, near-gap, far-context, and expired reply samples near the live tail.
+    if (peer.scene === 'group') {
+      const offset = this.base - seq;
+      const quotedSeq =
+        offset === 2
+          ? seq - 45
+          : offset === 5
+            ? seq - 200
+            : offset === 8
+              ? this.base - initialHistory - 10
+              : seq % 3 === 0
+                ? seq - 1
+                : undefined;
+      if (quotedSeq !== undefined && quotedSeq > 0) {
+        segments.unshift({
+          type: 'reply',
+          seq: quotedSeq,
+          senderUin: this.senderOf(peer, quotedSeq).uin,
+          senderName: null,
+          time: time(quotedSeq),
+          segments: content(quotedSeq),
+        });
+      }
     }
     return {
       peer,

@@ -35,6 +35,19 @@ export interface HistoryPage {
   hasMore: boolean;
 }
 
+export interface HistoryWindowPage {
+  /** Oldest first. */
+  messages: ChatMessage[];
+  /** Whether older messages may exist before this page. */
+  hasOlder: boolean;
+  /** Whether newer messages may exist after this page. */
+  hasNewer: boolean;
+  /** Cursor (`before`) for fetching the next older page, or null when none. */
+  prevCursor: number | null;
+  /** Cursor (`after`) for fetching the next newer page, or null when none. */
+  nextCursor: number | null;
+}
+
 /**
  * The local message database. Messages from the server and messages sent from here end up as one row each: a sent
  * message is saved before it goes out, and the server's echo is matched to it by `random` (and `clientSeq`, which
@@ -387,6 +400,125 @@ export class ChatStore {
   }
 
   /**
+   * A window of history centered around `targetSeq`, for jumping to a quoted message far from the newest page.
+   * Local rows come first; the server is asked when online and `targetSeq` is missing, the window is short, or
+   * the surrounding sequence range has a hole.
+   */
+  async historyAround(peer: Peer, targetSeq: number): Promise<HistoryWindowPage> {
+    const online = this.client.loginState.kind === 'online';
+    if (online && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    const half = Math.floor(historyPageSize / 2);
+    let latest = await this.latestSeq(peer);
+    const readLocal = async () => {
+      const [upTo, after] = await Promise.all([
+        this.localSentUpTo(peer, targetSeq, historyPageSize),
+        this.localSentAfter(peer, targetSeq, historyPageSize),
+      ]);
+      const wantOlder = Math.min(upTo.length, Math.max(half, historyPageSize - after.length));
+      const wantNewer = Math.min(after.length, historyPageSize - wantOlder);
+      return {
+        sent: [...upTo.slice(upTo.length - wantOlder), ...after.slice(0, wantNewer)],
+        wantOlder,
+        moreOlderLocal: upTo.length > wantOlder,
+        moreNewerLocal: after.length > wantNewer,
+      };
+    };
+
+    let { sent, wantOlder, moreOlderLocal, moreNewerLocal } = await readLocal();
+    let remoteCount: number | undefined;
+    const desiredUpper = Math.max(targetSeq + (historyPageSize - half), historyPageSize);
+    const startSeq = latest > 0 ? Math.max(targetSeq, Math.min(latest, desiredUpper)) : desiredUpper;
+
+    if (online && this.incompleteAround(peer, sent, targetSeq, wantOlder, half, latest)) {
+      const snapshotRev = this.reactions.beginSnapshot();
+      try {
+        const remote = await this.client.getHistory(peer, historyPageSize, startSeq);
+        remoteCount = remote.length;
+        for (const message of remote) await this.receive(message, false, snapshotRev);
+        ({ sent, wantOlder, moreOlderLocal, moreNewerLocal } = await readLocal());
+        latest = await this.latestSeq(peer);
+      } catch (error) {
+        this.ctx.logger.warn(`Cannot fetch history around ${peer.scene} ${peer.uin}#${targetSeq}`, error);
+      }
+    }
+
+    const oldest = sent[0]?.seq ?? undefined;
+    const newest = sent.at(-1)?.seq ?? undefined;
+    const hasOlder =
+      oldest !== undefined &&
+      oldest > 1 &&
+      (moreOlderLocal || (remoteCount === undefined ? online || sent.length === historyPageSize : remoteCount > 0));
+    const hasNewer = newest !== undefined && (moreNewerLocal || latest > newest);
+    const unsent = await this.localUnsentRange(
+      peer,
+      hasOlder ? oldest : undefined,
+      hasNewer && newest !== undefined ? newest + 1 : undefined,
+    );
+    const local = unsent.length > 0 ? [...sent, ...unsent].sort(compareMessages) : sent;
+    const hydrated = await this.reactions.hydrate(peer, local);
+    const messages = await this.withSenderNames(peer, hydrated);
+    return {
+      messages,
+      hasOlder,
+      hasNewer,
+      prevCursor: hasOlder && oldest !== undefined ? oldest : null,
+      nextCursor: hasNewer && newest !== undefined ? newest : null,
+    };
+  }
+
+  /**
+   * A page of history strictly after `after` (oldest first), for scrolling forward out of an anchored window.
+   */
+  async historyAfter(peer: Peer, after: number): Promise<HistoryWindowPage> {
+    const online = this.client.loginState.kind === 'online';
+    if (online && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    let latest = await this.latestSeq(peer);
+    const upper = latest > after ? Math.min(latest, after + historyPageSize) : after;
+    const maxSeq = online && upper < latest ? upper : undefined;
+    let sent = await this.localSentAfter(peer, after, historyPageSize, maxSeq);
+
+    if (online && upper > after && this.incompleteAfter(peer, sent, after, upper, latest)) {
+      const snapshotRev = this.reactions.beginSnapshot();
+      try {
+        const limit = Math.min(historyPageSize, upper - after);
+        const remote = await this.client.getHistory(peer, limit, upper);
+        for (const message of remote) await this.receive(message, false, snapshotRev);
+        latest = await this.latestSeq(peer);
+        sent = await this.localSentAfter(peer, after, historyPageSize, upper < latest ? upper : undefined);
+      } catch (error) {
+        this.ctx.logger.warn(`Cannot fetch newer history of ${peer.scene} ${peer.uin} after #${after}`, error);
+      }
+    }
+
+    const newest = sent.at(-1)?.seq ?? undefined;
+    let hasNewer = false;
+    let nextCursor: number | null = null;
+    if (newest !== undefined) {
+      const cursor = maxSeq !== undefined ? Math.max(newest, maxSeq) : newest;
+      hasNewer = cursor < latest;
+      nextCursor = hasNewer ? cursor : null;
+    } else if (upper < latest) {
+      hasNewer = true;
+      nextCursor = upper;
+    }
+    const unsent = await this.localUnsentRange(
+      peer,
+      after + 1,
+      hasNewer && nextCursor !== null ? nextCursor + 1 : undefined,
+    );
+    const local = unsent.length > 0 ? [...sent, ...unsent].sort(compareMessages) : sent;
+    const hydrated = await this.reactions.hydrate(peer, local);
+    const messages = await this.withSenderNames(peer, hydrated);
+    return {
+      messages,
+      hasOlder: true,
+      hasNewer,
+      prevCursor: null,
+      nextCursor,
+    };
+  }
+
+  /**
    * The sender's current name in this conversation. In groups it comes from the member list (when the group's has
    * been loaded) rather than the message, which acidify leaves without a name when it has a reply.
    */
@@ -481,6 +613,33 @@ export class ChatStore {
     return before - oldest !== sent.length;
   }
 
+  private incompleteAround(
+    peer: Peer,
+    sent: ChatMessage[],
+    targetSeq: number,
+    wantOlder: number,
+    half: number,
+    latest: number,
+  ): boolean {
+    if (!sent.some((message) => message.seq === targetSeq)) return true;
+    const oldest = sent[0]?.seq ?? targetSeq;
+    const newest = sent.at(-1)?.seq ?? targetSeq;
+    if (sent.length < historyPageSize && (oldest > 1 || (latest > 0 && newest < latest))) return true;
+    if (peer.scene === 'group') return newest - oldest + 1 !== sent.length;
+    return (wantOlder < half && oldest > 1) || newest - oldest >= historyPageSize * 2;
+  }
+
+  private incompleteAfter(peer: Peer, sent: ChatMessage[], after: number, upper: number, latest: number): boolean {
+    if (peer.scene === 'group') {
+      const expected = upper - after;
+      const first = sent[0]?.seq;
+      const last = sent.at(-1)?.seq;
+      return sent.length < expected || first !== after + 1 || last !== upper;
+    }
+    const last = sent.at(-1)?.seq ?? after;
+    return (sent.length < historyPageSize && last < latest) || (sent.length > 0 && last - after > historyPageSize * 2);
+  }
+
   private async latestSeq(peer: Peer): Promise<number> {
     const row = await this.db
       .selectFrom('cecilia_messages')
@@ -520,6 +679,33 @@ export class ChatStore {
     if (before !== undefined) query = query.where('seq', '<', before);
     const rows = await query.orderBy('seq', 'desc').limit(historyPageSize).execute();
     return rows.reverse().map(toChatMessage);
+  }
+
+  private async localSentUpTo(peer: Peer, upTo: number, limit: number): Promise<ChatMessage[]> {
+    const rows = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null)
+      .where('seq', '<=', upTo)
+      .orderBy('seq', 'desc')
+      .limit(limit)
+      .execute();
+    return rows.reverse().map(toChatMessage);
+  }
+
+  private async localSentAfter(peer: Peer, after: number, limit: number, maxSeq?: number): Promise<ChatMessage[]> {
+    let query = this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null)
+      .where('seq', '>', after);
+    if (maxSeq !== undefined) query = query.where('seq', '<=', maxSeq);
+    const rows = await query.orderBy('seq', 'asc').limit(limit).execute();
+    return rows.map(toChatMessage);
   }
 
   private async localUnsentRange(peer: Peer, lower?: number, upper?: number): Promise<ChatMessage[]> {

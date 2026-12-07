@@ -1,6 +1,16 @@
 import { Button, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, Undo2 } from 'lucide-react';
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { VList, type VListHandle } from 'virtua';
 
 import { type MemberRole, memberName } from '#core/model/contact.ts';
@@ -11,20 +21,26 @@ import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import MessageBubble, { enterClass } from '@/components/MessageBubble';
-import { historyInput } from '@/lib/cache';
+import { historyAroundInput, historyInput } from '@/lib/cache';
 import { messageTime } from '@/lib/format';
-import { core, errorMessage } from '@/lib/rpc';
+import { core, errorMessage, queryClient } from '@/lib/rpc';
 
 /** A time separator appears when this much passes between two messages. */
 const separatorGap = 5 * 60;
 /** Own messages in friend chats or as an ordinary group member can only be recalled within this window. */
 const recallWindow = 2 * 60;
-/** Load older messages when the top is this close. */
+/** Load older or newer messages when an edge is this close. */
 const loadThreshold = 400;
 /** Counts as "at the bottom", where new messages keep the view pinned to the end. */
 const bottomThreshold = 80;
-/** A reply jumps to the quoted message only when it is loaded and at most this many messages back. */
-const jumpLimit = 50;
+/** Minimum distance from the bottom in live mode before the "back to bottom" pill appears. */
+const scrollBottomButtonThreshold = 320;
+/** Jumps within this many rows scroll smoothly; longer jumps snap directly to avoid virtual-list drift. */
+const smoothJumpThreshold = 25;
+/** In live mode, a reply within this many seqs above the oldest loaded message fills pages in place instead of detaching. */
+const nearGapSeqLimit = 120;
+/** Maximum older pages fetched sequentially before falling back to an anchored context jump. */
+const maxNearFetchPages = 4;
 /** How long the message jumped to flashes, in ms; the length of `animate-flash`. */
 const highlightDuration = 1500;
 /** How long a new message takes to rise into place, in ms; the length of `animate-message-enter`. */
@@ -65,34 +81,52 @@ interface MessageRow {
   continued: boolean;
   /** The next message is from the same sender. */
   followed: boolean;
-  /** The row of the quoted message, when the reply can jump to it. */
-  replyTarget: number | undefined;
+  /** The quoted message's server seq, when the reply can attempt to jump to it. */
+  replySeq: number | undefined;
 }
 
 type Row = { kind: 'time'; key: string; time: number } | MessageRow;
 
+interface JumpOrigin {
+  /** Server seq of the origin message, or 0 if it was still unsent. */
+  seq: number;
+  id: number;
+}
+
+interface PendingJump {
+  seq?: number;
+  id?: number;
+  smooth: boolean;
+  highlight: boolean;
+}
+
 function toRows(messages: ChatMessage[]): Row[] {
   const rows: Row[] = [];
-  const bySeq = new Map<number, { row: number; index: number }>();
   let previous: MessageRow | undefined;
-  for (const [index, message] of messages.entries()) {
+  for (const message of messages) {
     const gap = !previous || Math.abs(message.time - previous.message.time) > separatorGap;
     if (gap) rows.push({ kind: 'time', key: `time:${message.id}`, time: message.time });
     const continued =
       !gap && previous?.message.sender.uin === message.sender.uin && !isNotice(previous.message) && !isNotice(message);
     if (continued && previous) previous.followed = true;
     const reply = message.segments.find((segment) => segment.type === 'reply');
-    const target = reply && bySeq.get(reply.seq);
-    const replyTarget = target && index - target.index <= jumpLimit ? target.row : undefined;
-    previous = { kind: 'message', key: `message:${message.id}`, message, continued, followed: false, replyTarget };
-    if (message.seq !== null) bySeq.set(message.seq, { row: rows.length, index });
+    const replySeq =
+      reply && reply.seq > 0 && (message.seq === null || reply.seq < message.seq) ? reply.seq : undefined;
+    previous = { kind: 'message', key: `message:${message.id}`, message, continued, followed: false, replySeq };
     rows.push(previous);
   }
   return rows;
 }
 
+export interface MessageListHandle {
+  /** Exits any anchored context window and jumps straight to the newest message. */
+  jumpToBottom: () => void;
+}
+
 interface Props {
+  ref?: Ref<MessageListHandle>;
   peer: Peer;
+  unread?: number;
   onReachEnd: () => void;
   /** Starts a reply to a message, on a double click on its row. */
   onReply: (message: ChatMessage) => void;
@@ -105,7 +139,17 @@ interface Props {
   onReedit?: (draft: ComposerDraft) => void;
 }
 
-export default function MessageList({ peer, onReachEnd, onReply, onSend, recentSent, onRecordSent, onReedit }: Props) {
+export default function MessageList({
+  ref,
+  peer,
+  unread = 0,
+  onReachEnd,
+  onReply,
+  onSend,
+  recentSent,
+  onRecordSent,
+  onReedit,
+}: Props) {
   const login = useQuery(core.login.state.queryOptions());
   const members = useQuery({
     ...core.contacts.members.queryOptions({ group: peer.uin }),
@@ -197,15 +241,38 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
       { onError: (error) => toast.danger(errorMessage(error)) },
     );
   };
+  const [anchorSeq, setAnchorSeq] = useState<number>();
+  const inContextMode = anchorSeq !== undefined;
+  const contextOptions = useCallback(
+    (seq: number) =>
+      core.messages.historyAround.infiniteQueryOptions(historyAroundInput(peer, seq), {
+        getPreviousPageParam: (firstPage) => firstPage.prevCursor,
+        getNextPageParam: (lastPage) => lastPage.nextCursor,
+      }),
+    [peer],
+  );
   const history = useInfiniteQuery(
     core.messages.history.infiniteQueryOptions(historyInput(peer), {
       getNextPageParam: (page) => page.nextCursor,
     }),
   );
-  const messages = useMemo(
+  const contextHistory = useInfiniteQuery({
+    ...contextOptions(anchorSeq ?? 1),
+    enabled: inContextMode,
+    gcTime: 0,
+  });
+  const liveMessages = useMemo(
     () => (history.data?.pages ?? []).toReversed().flatMap((page) => page.messages),
     [history.data],
   );
+  const contextMessages = useMemo(
+    () => (contextHistory.data?.pages ?? []).flatMap((page) => page.messages),
+    [contextHistory.data],
+  );
+  const messages = inContextMode ? contextMessages : liveMessages;
+  const contextHasNewer = inContextMode && (contextHistory.data?.pages.at(-1)?.hasNewer ?? false);
+  const activeQuery = inContextMode ? contextHistory : history;
+  const listKey = inContextMode ? `around:${anchorSeq}` : 'live';
   const nextRecallExpiry = unlimitedRecall ? undefined : earliestRecallExpiry(messages, now);
   useEffect(() => {
     if (nextRecallExpiry === undefined) return;
@@ -222,6 +289,16 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
     return () => clearTimeout(timer);
   }, [nextRecallExpiry]);
   const rows = useMemo(() => toRows(messages), [messages]);
+  const { rowIndexBySeq, rowIndexById } = useMemo(() => {
+    const bySeq = new Map<number, number>();
+    const byId = new Map<number, number>();
+    for (const [index, row] of rows.entries()) {
+      if (row.kind !== 'message') continue;
+      byId.set(row.message.id, index);
+      if (row.message.seq !== null) bySeq.set(row.message.seq, index);
+    }
+    return { rowIndexBySeq: bySeq, rowIndexById: byId };
+  }, [rows]);
   const pictures = useMemo(
     () =>
       collectPictures(
@@ -235,10 +312,13 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   const list = useRef<VListHandle>(null);
   const atBottom = useRef(true);
   const lastOffset = useRef(0);
-  const previous = useRef<{ pages: number; first?: string; last?: string }>({ pages: 0 });
+  const previous = useRef<{ listKey: string; pages: number; first?: string; last?: string }>({
+    listKey,
+    pages: 0,
+  });
   // An empty conversation counts as loaded too, so its first message rises in.
-  const loaded = history.data !== undefined;
-  /** The rows of the last render; undefined until the first page has loaded. */
+  const loaded = activeQuery.data !== undefined;
+  /** The rows of the last render; undefined until the first page of the current view has loaded. */
   const known = useRef<Set<string>>(undefined);
   /** Reaction count of each message on the previous render, to detect 0 -> 1+ transitions that grow a row. */
   const reactionCounts = useRef<Map<number, number>>(undefined);
@@ -246,29 +326,83 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
   const pinBottomRaf = useRef<number>(undefined);
   const [entering, setEntering] = useState<ReadonlySet<string>>(new Set());
   const enterTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [highlighted, setHighlighted] = useState<number>();
+  const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [jumpStack, setJumpStack] = useState<JumpOrigin[]>([]);
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const jumpToken = useRef(0);
+  const pendingJump = useRef<PendingJump | undefined>(undefined);
+  const ignoreBottomClearUntil = useRef(0);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const rowIndexBySeqRef = useRef(rowIndexBySeq);
+  rowIndexBySeqRef.current = rowIndexBySeq;
+  const rowIndexByIdRef = useRef(rowIndexById);
+  rowIndexByIdRef.current = rowIndexById;
+
+  const flashMessage = useCallback((id: number) => {
+    setHighlighted(id);
+    clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlighted(undefined), highlightDuration);
+  }, []);
+
   useEffect(
     () => () => {
       clearTimeout(enterTimer.current);
+      clearTimeout(highlightTimer.current);
       if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
       if (pinBottomRaf.current !== undefined) cancelAnimationFrame(pinBottomRaf.current);
     },
     [],
   );
+
   // Older pages are prepended: virtua keeps the visible rows in place when `shift` is set for that render.
-  const pageCount = history.data?.pages.length ?? 0;
+  const pageCount = activeQuery.data?.pages.length ?? 0;
   const first = rows[0]?.key;
   const last = rows.at(-1)?.key;
-  const shift = previous.current.pages > 0 && pageCount > previous.current.pages && first !== previous.current.first;
+  const viewChanged = previous.current.listKey !== listKey;
+  const shift =
+    !viewChanged &&
+    previous.current.pages > 0 &&
+    pageCount > previous.current.pages &&
+    first !== previous.current.first;
 
   // Rows that arrive after the first page rise into place and, unless the reader scrolled up, keep the view at the end.
   // An incoming message can sort before an unsent outgoing one (whose seq is still null), leaving `last` unchanged
   // while new rows appear above it — so arrival is checked against all known keys rather than `last` alone.
   useLayoutEffect(() => {
     const prev = previous.current;
-    previous.current = { pages: pageCount, first, last };
+    const switched = prev.listKey !== listKey;
+    previous.current = { listKey, pages: pageCount, first, last };
+    if (switched) {
+      known.current = undefined;
+      reactionCounts.current = undefined;
+      lastOffset.current = 0;
+      setEntering(new Set());
+    }
     if (!loaded) return;
     const before = known.current;
     known.current = new Set(rows.map((row) => row.key));
+
+    // A pending reply/return jump takes priority over initial scroll-to-bottom and arrival animations.
+    const jump = pendingJump.current;
+    if (jump) {
+      const targetIndex =
+        jump.seq !== undefined
+          ? rowIndexBySeq.get(jump.seq)
+          : jump.id !== undefined
+            ? rowIndexById.get(jump.id)
+            : undefined;
+      if (targetIndex !== undefined) {
+        const targetRow = rows[targetIndex];
+        pendingJump.current = undefined;
+        atBottom.current = false;
+        list.current?.scrollToIndex(targetIndex, { align: 'center', smooth: jump.smooth });
+        if (jump.highlight && targetRow?.kind === 'message') flashMessage(targetRow.message.id);
+        return;
+      }
+    }
+
     const prevReactions = reactionCounts.current;
     const nextReactions = new Map<number, number>();
     const grewReactions: Array<{ index: number; beforeSize: number }> = [];
@@ -295,12 +429,19 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
     reactionCounts.current = nextReactions;
     if (shift) return;
 
+    // Appending a newer historical page in context mode is pagination, not a live message arrival.
+    const appendedNewerPage =
+      inContextMode && !switched && prev.pages > 0 && pageCount > prev.pages && last !== prev.last;
+    if (appendedNewerPage) return;
+
     const arrived = before ? rows.filter((row) => !before.has(row.key)) : [];
-    if (arrived.length > 0) {
+    if (arrived.length > 0 && (!inContextMode || !contextHasNewer)) {
       setEntering(new Set(arrived.map((row) => row.key)));
       clearTimeout(enterTimer.current);
       enterTimer.current = setTimeout(() => setEntering(new Set()), enterDuration);
     }
+
+    if (inContextMode && contextHasNewer) return;
 
     // A message this window just started sending takes the view to the end wherever the reader was. One that failed at
     // once counts too: it may arrive already failed.
@@ -315,6 +456,7 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
     const tailChanged = last !== prev.last;
     if (rows.length > 0 && (!before || arrived.length > 0 || tailChanged) && (atBottom.current || justSent)) {
       atBottom.current = true;
+      setScrolledUp(false);
       list.current?.scrollToIndex(rows.length - 1, { align: 'end' });
       return;
     }
@@ -351,146 +493,406 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
       };
       revealRaf.current = requestAnimationFrame(reveal);
     }
-  }, [loaded, pageCount, first, last, rows, shift]);
+  }, [
+    contextHasNewer,
+    first,
+    flashMessage,
+    inContextMode,
+    last,
+    listKey,
+    loaded,
+    pageCount,
+    rowIndexById,
+    rowIndexBySeq,
+    rows,
+    shift,
+  ]);
 
-  // Reading the newest message clears the unread count.
+  // Reading the newest message clears the unread count (only when viewing the live tail).
   useEffect(() => {
-    if (rows.length > 0 && atBottom.current) onReachEnd();
-  }, [rows.length, onReachEnd]);
+    if (rows.length > 0 && atBottom.current && (!inContextMode || !contextHasNewer)) onReachEnd();
+  }, [contextHasNewer, inContextMode, onReachEnd, rows.length]);
 
   const rowsCountRef = useRef(rows.length);
   rowsCountRef.current = rows.length;
+  const atLiveTailRef = useRef(!inContextMode || !contextHasNewer);
+  atLiveTailRef.current = !inContextMode || !contextHasNewer;
   const onPreviewResize = useCallback(() => {
-    if (!atBottom.current || pinBottomRaf.current !== undefined) return;
+    if (!atBottom.current || !atLiveTailRef.current || pinBottomRaf.current !== undefined) return;
     pinBottomRaf.current = requestAnimationFrame(() => {
       pinBottomRaf.current = undefined;
-      if (!atBottom.current || rowsCountRef.current === 0) return;
+      if (!atBottom.current || !atLiveTailRef.current || rowsCountRef.current === 0) return;
       list.current?.scrollToIndex(rowsCountRef.current - 1, { align: 'end' });
     });
   }, []);
 
-  const [highlighted, setHighlighted] = useState<number>();
-  const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(highlightTimer.current), []);
+  const isRowVisible = useCallback((index: number) => {
+    const handle = list.current;
+    if (!handle) return false;
+    const top = handle.getItemOffset(index);
+    const size = handle.getItemSize(index);
+    return top >= handle.scrollOffset && top + size <= handle.scrollOffset + handle.viewportSize;
+  }, []);
 
-  const jumpToReply = (from: MessageRow) => {
-    const index = from.replyTarget;
-    const target = index === undefined ? undefined : rows[index];
-    if (index === undefined || target?.kind !== 'message') return;
-    list.current?.scrollToIndex(index, { align: 'center', smooth: true });
-    setHighlighted(target.message.id);
-    clearTimeout(highlightTimer.current);
-    highlightTimer.current = setTimeout(() => setHighlighted(undefined), highlightDuration);
-  };
+  const viewportCenterRow = useCallback(() => {
+    const handle = list.current;
+    if (!handle) return undefined;
+    return handle.findItemIndex(handle.scrollOffset + handle.viewportSize / 2);
+  }, []);
+
+  const jumpToBottom = useCallback(() => {
+    jumpToken.current += 1;
+    pendingJump.current = undefined;
+    setJumpStack([]);
+    setScrolledUp(false);
+    atBottom.current = true;
+    if (inContextMode) {
+      setAnchorSeq(undefined);
+      onReachEnd();
+      return;
+    }
+    const handle = list.current;
+    const tail = rowsRef.current.length - 1;
+    if (handle && tail >= 0) {
+      const end = handle.findItemIndex(handle.scrollOffset + handle.viewportSize);
+      const smooth = tail - end <= smoothJumpThreshold;
+      handle.scrollToIndex(tail, { align: 'end', smooth });
+    }
+    onReachEnd();
+  }, [inContextMode, onReachEnd]);
+
+  useImperativeHandle(ref, () => ({ jumpToBottom }), [jumpToBottom]);
+
+  const openContextAt = useCallback(
+    async (targetSeq: number, token: number, onBeforeSwitch?: () => void): Promise<boolean> => {
+      try {
+        const data = await queryClient.fetchInfiniteQuery(contextOptions(targetSeq));
+        if (jumpToken.current !== token) return false;
+        const found = data.pages.some((page) => page.messages.some((message) => message.seq === targetSeq));
+        if (!found) {
+          queryClient.removeQueries({
+            queryKey: core.messages.historyAround.infiniteQueryKey(historyAroundInput(peer, targetSeq)),
+          });
+          toast(online ? '未找到原消息' : '离线中，无法加载更早的消息');
+          return false;
+        }
+        onBeforeSwitch?.();
+        ignoreBottomClearUntil.current = Date.now() + 400;
+        pendingJump.current = { seq: targetSeq, smooth: false, highlight: true };
+        setScrolledUp(false);
+        setAnchorSeq(targetSeq);
+        return true;
+      } catch (error) {
+        if (jumpToken.current === token) toast.danger(errorMessage(error));
+        return false;
+      }
+    },
+    [contextOptions, online, peer],
+  );
+
+  const jumpToReply = useCallback(
+    async (from: MessageRow, fromRowIndex: number) => {
+      const targetSeq = from.replySeq;
+      if (targetSeq === undefined) return;
+      const token = ++jumpToken.current;
+      const pushOrigin = () => {
+        const origin: JumpOrigin = { seq: from.message.seq ?? 0, id: from.message.id };
+        if (origin.seq === 0 && inContextMode) return;
+        setJumpStack((prev) => {
+          const top = prev.at(-1);
+          if (top && top.id === origin.id) return prev;
+          return [...prev, origin];
+        });
+      };
+
+      // 1. Target is already loaded in the current list.
+      const existingIndex = rowIndexBySeqRef.current.get(targetSeq);
+      if (existingIndex !== undefined) {
+        const targetRow = rowsRef.current[existingIndex];
+        if (targetRow?.kind === 'message') {
+          if (!isRowVisible(existingIndex)) {
+            pushOrigin();
+            ignoreBottomClearUntil.current = Date.now() + 400;
+          }
+          const smooth = Math.abs(fromRowIndex - existingIndex) <= smoothJumpThreshold;
+          atBottom.current = false;
+          list.current?.scrollToIndex(existingIndex, { align: 'center', smooth });
+          flashMessage(targetRow.message.id);
+          return;
+        }
+      }
+
+      // 2. In live mode, seamlessly extend upward when the target is only a few pages above.
+      const oldestLoadedSeq = !inContextMode ? liveMessages.find((message) => message.seq !== null)?.seq : undefined;
+      if (
+        !inContextMode &&
+        oldestLoadedSeq != null &&
+        targetSeq < oldestLoadedSeq &&
+        oldestLoadedSeq - targetSeq <= nearGapSeqLimit &&
+        history.hasNextPage
+      ) {
+        for (let step = 0; step < maxNearFetchPages; step += 1) {
+          const result = await history.fetchNextPage();
+          if (jumpToken.current !== token) return;
+          if (result.isError) {
+            toast.danger(errorMessage(result.error));
+            return;
+          }
+          const allPages = result.data?.pages ?? [];
+          const found = allPages.some((page) => page.messages.some((message) => message.seq === targetSeq));
+          if (found) {
+            pushOrigin();
+            ignoreBottomClearUntil.current = Date.now() + 400;
+            const loadedIndex = rowIndexBySeqRef.current.get(targetSeq);
+            if (loadedIndex !== undefined) {
+              const targetRow = rowsRef.current[loadedIndex];
+              atBottom.current = false;
+              list.current?.scrollToIndex(loadedIndex, { align: 'center', smooth: false });
+              if (targetRow?.kind === 'message') flashMessage(targetRow.message.id);
+            } else {
+              pendingJump.current = { seq: targetSeq, smooth: false, highlight: true };
+            }
+            return;
+          }
+          const oldestFetched = allPages.at(-1)?.messages.find((message) => message.seq !== null)?.seq;
+          if (!result.hasNextPage || (oldestFetched != null && oldestFetched <= targetSeq)) {
+            toast(online ? '未找到原消息' : '离线中，无法加载更早的消息');
+            return;
+          }
+        }
+      }
+
+      // 3. Far jump (or outside the current context window): open a bidirectional window around `targetSeq`.
+      await openContextAt(targetSeq, token, pushOrigin);
+    },
+    [flashMessage, history, inContextMode, isRowVisible, liveMessages, online, openContextAt],
+  );
+
+  const returnToOrigin = useCallback(async () => {
+    const origin = jumpStack.at(-1);
+    if (!origin) return;
+    setJumpStack((prev) => prev.slice(0, -1));
+    const token = ++jumpToken.current;
+
+    // 1. Origin is already in the current view.
+    const existingIndex =
+      origin.seq > 0 ? rowIndexBySeqRef.current.get(origin.seq) : rowIndexByIdRef.current.get(origin.id);
+    if (existingIndex !== undefined) {
+      const targetRow = rowsRef.current[existingIndex];
+      if (targetRow?.kind === 'message') {
+        const center = viewportCenterRow();
+        const smooth = center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
+        ignoreBottomClearUntil.current = Date.now() + 400;
+        list.current?.scrollToIndex(existingIndex, { align: 'center', smooth });
+        flashMessage(targetRow.message.id);
+        return;
+      }
+    }
+
+    // 2. Origin is in the cached live history: exit context mode back into the live list.
+    const inLive = liveMessages.some((message) =>
+      origin.seq > 0 ? message.seq === origin.seq : message.id === origin.id,
+    );
+    if (inContextMode && inLive) {
+      ignoreBottomClearUntil.current = Date.now() + 400;
+      pendingJump.current =
+        origin.seq > 0
+          ? { seq: origin.seq, smooth: false, highlight: true }
+          : { id: origin.id, smooth: false, highlight: true };
+      setScrolledUp(false);
+      setAnchorSeq(undefined);
+      return;
+    }
+
+    // 3. Unwinding a multi-hop jump to another older context window.
+    if (origin.seq > 0) {
+      const ok = await openContextAt(origin.seq, token);
+      if (ok) return;
+    }
+    jumpToBottom();
+  }, [flashMessage, inContextMode, jumpStack, jumpToBottom, liveMessages, openContextAt, viewportCenterRow]);
 
   const onScroll = (offset: number) => {
     const handle = list.current;
     if (!handle) return;
     const scrollingUp = offset < lastOffset.current;
     lastOffset.current = offset;
-    const bottom = offset + handle.viewportSize >= handle.scrollSize - bottomThreshold;
-    if (bottom) {
+    const distanceFromBottom = handle.scrollSize - (offset + handle.viewportSize);
+    const bottom = distanceFromBottom <= bottomThreshold;
+    const atLiveBottom = bottom && (!inContextMode || !contextHasNewer);
+    if (atLiveBottom) {
       if (!atBottom.current) onReachEnd();
       atBottom.current = true;
-    } else if (scrollingUp) {
-      // Only leave "at bottom" when the viewport actually moved up; otherwise a lagging scroll event after new items
-      // grow `scrollSize` would falsely unpin the list.
-      atBottom.current = false;
+      setScrolledUp(false);
+      if (Date.now() > ignoreBottomClearUntil.current) setJumpStack((prev) => (prev.length > 0 ? [] : prev));
+    } else {
+      if (scrollingUp || inContextMode) {
+        // Only leave "at bottom" when the viewport actually moved up (or while browsing an anchored window);
+        // otherwise a lagging scroll event after new items grow `scrollSize` would falsely unpin the list.
+        atBottom.current = false;
+      }
+      const farThreshold = Math.max(handle.viewportSize * 0.6, scrollBottomButtonThreshold);
+      if (distanceFromBottom > farThreshold) setScrolledUp(true);
+      else if (bottom) setScrolledUp(false);
     }
-    if (offset < loadThreshold && history.hasNextPage && !history.isFetchingNextPage) void history.fetchNextPage();
+    if (offset < loadThreshold) {
+      if (inContextMode) {
+        if (contextHistory.hasPreviousPage && !contextHistory.isFetchingPreviousPage) {
+          void contextHistory.fetchPreviousPage();
+        }
+      } else if (history.hasNextPage && !history.isFetchingNextPage) {
+        void history.fetchNextPage();
+      }
+    }
+    if (
+      inContextMode &&
+      distanceFromBottom < loadThreshold &&
+      contextHistory.hasNextPage &&
+      !contextHistory.isFetchingNextPage
+    ) {
+      void contextHistory.fetchNextPage();
+    }
   };
 
-  if (history.isPending) {
+  if (activeQuery.isPending) {
     return (
       <div className="flex flex-1 items-center justify-center">
         <Spinner />
       </div>
     );
   }
-  if (history.isError) {
+  if (activeQuery.isError) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-        <p className="text-danger text-sm">{errorMessage(history.error)}</p>
-        <Button size="sm" variant="secondary" onPress={() => void history.refetch()} isPending={history.isFetching}>
+        <p className="text-danger text-sm">{errorMessage(activeQuery.error)}</p>
+        <Button
+          size="sm"
+          variant="secondary"
+          onPress={() => void activeQuery.refetch()}
+          isPending={activeQuery.isFetching}
+        >
           重试
         </Button>
       </div>
     );
   }
 
+  const showReturnButton = jumpStack.length > 0;
+  const showBottomButton = contextHasNewer || scrolledUp;
+
   return (
     <ForwardViewerProvider>
       <ImageViewerProvider items={pictures}>
-        <VList ref={list} data={rows} shift={shift} onScroll={onScroll} className="flex-1 pb-3">
-          {(row) =>
-            row.kind === 'time' ? (
-              <p
-                key={row.key}
-                className={`pt-4 pb-1 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
-              >
-                {messageTime(row.time)}
-              </p>
-            ) : (
-              (() => {
-                const reeditDraft = isSelfRecall(row.message)
-                  ? (recentSent?.get(row.message.id) ?? undefined)
-                  : undefined;
-                return (
-                  <MessageBubble
-                    key={row.key}
-                    message={row.message}
-                    selfUin={selfUin}
-                    senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
-                    resolveSenderName={resolveSenderName}
-                    continued={row.continued}
-                    followed={row.followed}
-                    highlighted={row.message.id === highlighted}
-                    entering={entering.has(row.key)}
-                    onJumpToReply={row.replyTarget === undefined ? undefined : () => jumpToReply(row)}
-                    onReply={
-                      canReply(row.message)
-                        ? () => {
-                            const liveName = resolveSenderName?.(row.message.sender.uin);
-                            onReply(
-                              liveName && liveName !== row.message.sender.name
-                                ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
-                                : row.message,
-                            );
-                          }
-                        : undefined
-                    }
-                    onPlusOne={canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
-                    onToggleReaction={
-                      canReact(row.message)
-                        ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
-                        : undefined
-                    }
-                    onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
-                    onRetry={canRetry(row.message) ? () => retryMessage(row.message) : undefined}
-                    onDelete={isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined}
-                    onReedit={
-                      reeditDraft && onReedit
-                        ? () => {
-                            const quoted = reeditDraft.replyTo;
-                            const liveQuoted =
-                              quoted &&
-                              messages.find(
-                                (candidate) =>
-                                  candidate.id === quoted.id || (quoted.seq !== null && candidate.seq === quoted.seq),
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <VList key={listKey} ref={list} data={rows} shift={shift} onScroll={onScroll} className="flex-1 pb-3">
+            {(row, rowIndex) =>
+              row.kind === 'time' ? (
+                <p
+                  key={row.key}
+                  className={`pt-4 pb-1 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
+                >
+                  {messageTime(row.time)}
+                </p>
+              ) : (
+                (() => {
+                  const reeditDraft = isSelfRecall(row.message)
+                    ? (recentSent?.get(row.message.id) ?? undefined)
+                    : undefined;
+                  return (
+                    <MessageBubble
+                      key={row.key}
+                      message={row.message}
+                      selfUin={selfUin}
+                      senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
+                      resolveSenderName={resolveSenderName}
+                      continued={row.continued}
+                      followed={row.followed}
+                      highlighted={row.message.id === highlighted}
+                      entering={entering.has(row.key)}
+                      onJumpToReply={row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)}
+                      onReply={
+                        canReply(row.message)
+                          ? () => {
+                              const liveName = resolveSenderName?.(row.message.sender.uin);
+                              onReply(
+                                liveName && liveName !== row.message.sender.name
+                                  ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
+                                  : row.message,
                               );
-                            const replyTo =
-                              quoted && !(liveQuoted && recallNotice(liveQuoted) !== undefined) ? quoted : undefined;
-                            onReedit(replyTo ? { ...reeditDraft, replyTo } : { parts: reeditDraft.parts });
-                          }
-                        : undefined
-                    }
-                    onPreviewResize={onPreviewResize}
-                  />
-                );
-              })()
-            )
-          }
-        </VList>
+                            }
+                          : undefined
+                      }
+                      onPlusOne={canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
+                      onToggleReaction={
+                        canReact(row.message)
+                          ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
+                          : undefined
+                      }
+                      onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
+                      onRetry={canRetry(row.message) ? () => retryMessage(row.message) : undefined}
+                      onDelete={isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined}
+                      onReedit={
+                        reeditDraft && onReedit
+                          ? () => {
+                              const quoted = reeditDraft.replyTo;
+                              const liveQuoted =
+                                quoted &&
+                                messages.find(
+                                  (candidate) =>
+                                    candidate.id === quoted.id || (quoted.seq !== null && candidate.seq === quoted.seq),
+                                );
+                              const replyTo =
+                                quoted && !(liveQuoted && recallNotice(liveQuoted) !== undefined) ? quoted : undefined;
+                              onReedit(replyTo ? { ...reeditDraft, replyTo } : { parts: reeditDraft.parts });
+                            }
+                          : undefined
+                      }
+                      onPreviewResize={onPreviewResize}
+                    />
+                  );
+                })()
+              )
+            }
+          </VList>
+          {(showReturnButton || showBottomButton) && (
+            <div className="pointer-events-none absolute right-4 bottom-3 z-10 flex items-center gap-2">
+              {showReturnButton && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isIconOnly
+                  aria-label="返回原位"
+                  onPress={() => void returnToOrigin()}
+                  className="pointer-events-auto rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+                >
+                  <Undo2 className="size-4" aria-hidden="true" />
+                </Button>
+              )}
+              {showBottomButton && (
+                <div className="pointer-events-auto relative">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isIconOnly
+                    aria-label={unread > 0 ? `回到底部，${unread} 条新消息` : '回到底部'}
+                    onPress={jumpToBottom}
+                    className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+                  >
+                    <ArrowDown className="size-4" aria-hidden="true" />
+                  </Button>
+                  {unread > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-1.5 -right-1 min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums"
+                    >
+                      {unread > 99 ? '99+' : unread}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </ImageViewerProvider>
     </ForwardViewerProvider>
   );
