@@ -1597,10 +1597,10 @@ export class MockClient extends ChatClient {
     return `data:application/octet-stream;base64,${Buffer.from(body, 'utf-8').toString('base64')}`;
   }
 
-  async getGroupFiles(group: number, folderId = '/'): Promise<GroupFileList> {
+  async getGroupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
     this.ensureOnline();
     await delay(250);
-    if (group !== 20001) return { folderId, folders: [], files: [] };
+    if (group !== 20001) return { folderId, folders: [], files: [], isEnd: true };
     const now = Math.floor(Date.now() / 1000);
     const day = 86_400;
     const makeFile = (
@@ -1622,6 +1622,23 @@ export class MockClient extends ChatClient {
       uploadedTime: now - ageSeconds,
       downloadCount,
     });
+
+    type MockEntry = { kind: 'folder'; folder: GroupFolder } | { kind: 'file'; file: GroupFile };
+    const paginate = (folders: GroupFolder[], files: GroupFile[]): GroupFileList => {
+      const start = Math.max(0, startIndex);
+      const size = Math.max(1, limit);
+      const all: MockEntry[] = [
+        ...folders.map((folder): MockEntry => ({ kind: 'folder', folder })),
+        ...files.map((file): MockEntry => ({ kind: 'file', file })),
+      ];
+      const slice = all.slice(start, start + size);
+      return {
+        folderId,
+        folders: slice.filter((entry) => entry.kind === 'folder').map((entry) => entry.folder),
+        files: slice.filter((entry) => entry.kind === 'file').map((entry) => entry.file),
+        isEnd: start + size >= all.length,
+      };
+    };
 
     if (folderId === '/') {
       const folders: GroupFolder[] = [
@@ -1653,7 +1670,7 @@ export class MockClient extends ChatClient {
           fileCount: 0,
         },
       ];
-      const files: GroupFile[] = [
+      const featured: GroupFile[] = [
         makeFile('/gf-arch-pdf', 'Cecilia 架构设计与协议说明_v2.4.pdf', 4_620_288, 10001, 1800, 0, 18),
         makeFile(
           '/gf-roadmap-docx',
@@ -1671,7 +1688,25 @@ export class MockClient extends ChatClient {
         makeFile('/gf-code-tsx', 'SegmentView.tsx', 14_820, self.uin, 9 * day, 0, 2),
         makeFile('/gf-notes-txt', '更新日志.txt', 4_920, 10002, 14 * day, 0, 25),
       ];
-      return { folderId, folders, files };
+      const extensions = ['pdf', 'md', 'xlsx', 'zip', 'png', 'json', 'txt', 'mp4'] as const;
+      const topics = ['需求评审记录', '协议抓包样本', '界面切图合集', '构建产物归档', '周会纪要', '故障复盘报告'];
+      const uploaders = [10001, 10002, 10003, 10004, self.uin];
+      const generated: GroupFile[] = Array.from({ length: 64 }, (_, index) => {
+        const number = String(index + 1).padStart(2, '0');
+        const ext = extensions[index % extensions.length] ?? 'txt';
+        const topic = topics[index % topics.length] ?? '资料归档';
+        const uploader = uploaders[index % uploaders.length] ?? 10001;
+        return makeFile(
+          `/gf-archive-${number}`,
+          `${topic}_${number}.${ext}`,
+          24_576 + ((index * 197_113) % 18_000_000),
+          uploader,
+          (15 + index * 2) * day,
+          index % 11 === 0 ? 5 : 0,
+          (index * 3) % 29,
+        );
+      });
+      return paginate(folders, [...featured, ...generated]);
     }
 
     if (folderId === '/design-specs') {
@@ -1681,7 +1716,7 @@ export class MockClient extends ChatClient {
         makeFile('/gf-tokens-json', 'theme-tokens.json', 8_640, 10001, 8 * day, 0, 12),
         makeFile('/gf-icon-png', 'app-icon-1024.png', 412_800, 10003, 12 * day, 0, 19),
       ];
-      return { folderId, folders: [], files };
+      return paginate([], files);
     }
 
     if (folderId === '/releases') {
@@ -1690,10 +1725,10 @@ export class MockClient extends ChatClient {
         makeFile('/gf-dmg-030', 'Cecilia-0.3.0-arm64.dmg', 158_120_960, 10001, 35 * day, 0, 48),
         makeFile('/gf-checksum-txt', 'SHA256SUMS.txt', 1_240, 10004, 5 * day, 0, 10),
       ];
-      return { folderId, folders: [], files };
+      return paginate([], files);
     }
 
-    return { folderId, folders: [], files: [] };
+    return { folderId, folders: [], files: [], isEnd: true };
   }
 
   async getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage> {

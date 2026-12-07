@@ -222,9 +222,9 @@ export class ChatStore {
     return this.client.getForwardedMessages(resId);
   }
 
-  /** Lists folders and files in one directory of a group's shared file system. */
-  groupFiles(group: number, folderId = '/'): Promise<GroupFileList> {
-    return this.client.getGroupFiles(group, folderId);
+  /** Lists one page of folders and files in one directory of a group's shared file system. */
+  groupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
+    return this.client.getGroupFiles(group, folderId, startIndex, limit);
   }
 
   /** Lists one 0-based page of a group's essence messages, filling in system face summaries from the local catalog. */

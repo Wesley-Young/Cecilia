@@ -644,14 +644,17 @@ export class AcidifyClient extends ChatClient {
     throw new AppError('bad_gateway', '无法获取文件下载地址，文件可能已过期');
   }
 
-  async getGroupFiles(group: number, folderId = '/'): Promise<GroupFileList> {
+  async getGroupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
     const bot = this.online();
     try {
-      const result = await bot.getGroupFileList(BigInt(group), folderId);
+      const result = await bot.getGroupFileList(BigInt(group), folderId, startIndex, limit);
       return toGroupFileList(folderId, result);
     } catch (error) {
       if (error instanceof AppError) throw error;
-      this.ctx.logger.warn(`Cannot fetch files of group ${group} in ${folderId}`, error);
+      this.ctx.logger.warn(
+        `Cannot fetch files of group ${group} in ${folderId} (startIndex=${startIndex}, limit=${limit})`,
+        error,
+      );
       throw new AppError('bad_gateway', '无法获取群文件列表');
     }
   }

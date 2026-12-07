@@ -1,9 +1,9 @@
 import { Button, Chip, Dropdown, Modal, SearchField, Spinner, toast } from '@heroui/react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
 import { ChevronLeft, ChevronRight, Download, FolderOpen, RefreshCw, X } from 'lucide-react';
-import { type MouseEvent, type ReactNode, useMemo, useState } from 'react';
-import { VList } from 'virtua';
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { VList, type VListHandle } from 'virtua';
 
 import { memberName } from '#core/model/contact.ts';
 import type { GroupFile, GroupFolder } from '#core/model/group-file.ts';
@@ -24,8 +24,14 @@ const rootCrumb: Crumb = { folderId: '/', name: '群文件' };
 
 /** Directory contents stay fresh for a short while so stepping back does not flash a spinner. */
 const listStaleTime = 30_000;
+/** Number of folders and files requested per page. */
+const pageSize = 30;
+/** Start loading the next page when the bottom is within this many pixels. */
+const loadThreshold = 320;
 
-type Row = { kind: 'folder'; key: string; folder: GroupFolder } | { kind: 'file'; key: string; file: GroupFile };
+type EntryRow = { kind: 'folder'; key: string; folder: GroupFolder } | { kind: 'file'; key: string; file: GroupFile };
+
+type ListRow = EntryRow | { kind: 'footer'; key: 'footer' };
 
 interface ExpiryBadge {
   label: string;
@@ -231,11 +237,18 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
   const [path, setPath] = useState<Crumb[]>([rootCrumb]);
   const [query, setQuery] = useState('');
+  const listRef = useRef<VListHandle>(null);
   const current = path.at(-1) ?? rootCrumb;
   const canGoBack = path.length > 1;
 
-  const listing = useQuery(
-    core.media.groupFiles.queryOptions({ group, folderId: current.folderId }, { staleTime: listStaleTime }),
+  const listing = useInfiniteQuery(
+    core.media.groupFiles.infiniteQueryOptions(
+      { group, folderId: current.folderId, limit: pageSize },
+      {
+        staleTime: listStaleTime,
+        getNextPageParam: (page) => page.nextCursor,
+      },
+    ),
   );
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const downloads = useQuery(core.media.downloads.queryOptions());
@@ -258,17 +271,27 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   );
   const nameOf = (uin: number) => (uin > 0 ? (memberNames.get(uin) ?? String(uin)) : '');
 
-  const rows = useMemo<Row[]>(() => {
-    if (!listing.data) return [];
-    const folders = [...listing.data.folders].sort(
-      (a, b) => b.modifiedAt - a.modifiedAt || a.name.localeCompare(b.name, 'zh-CN'),
-    );
-    const files = [...listing.data.files].sort(
-      (a, b) => b.uploadedTime - a.uploadedTime || a.name.localeCompare(b.name, 'zh-CN'),
-    );
+  const rows = useMemo<EntryRow[]>(() => {
+    const pages = listing.data?.pages ?? [];
+    const seenFolders = new Set<string>();
+    const seenFiles = new Set<string>();
+    const folders: GroupFolder[] = [];
+    const files: GroupFile[] = [];
+    for (const page of pages) {
+      for (const folder of page.folders) {
+        if (seenFolders.has(folder.folderId)) continue;
+        seenFolders.add(folder.folderId);
+        folders.push(folder);
+      }
+      for (const file of page.files) {
+        if (seenFiles.has(file.fileId)) continue;
+        seenFiles.add(file.fileId);
+        files.push(file);
+      }
+    }
     return [
-      ...folders.map((folder): Row => ({ kind: 'folder', key: `folder:${folder.folderId}`, folder })),
-      ...files.map((file): Row => ({ kind: 'file', key: `file:${file.fileId}`, file })),
+      ...folders.map((folder): EntryRow => ({ kind: 'folder', key: `folder:${folder.folderId}`, folder })),
+      ...files.map((file): EntryRow => ({ kind: 'file', key: `file:${file.fileId}`, file })),
     ];
   }, [listing.data]);
 
@@ -286,6 +309,37 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   }, [searching, rows, memberNames]);
 
   const visible = useMemo(() => (searchIndex ? searchIndex.search(query) : rows), [searchIndex, query, rows]);
+
+  const loadedPages = listing.data?.pages.length ?? 0;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = listing;
+  const refreshing = listing.isFetching && !listing.isPending && !isFetchingNextPage;
+
+  const maybeLoadMore = useCallback(
+    (offset?: number) => {
+      if (searching || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
+      const handle = listRef.current;
+      if (!handle || handle.viewportSize <= 0 || handle.scrollSize <= 0) return;
+      const scrollOffset = offset ?? handle.scrollOffset;
+      if (handle.scrollSize - scrollOffset - handle.viewportSize <= loadThreshold) {
+        void fetchNextPage();
+      }
+    },
+    [searching, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage],
+  );
+
+  // Also load the next page if the current items do not yet fill the viewport past the threshold.
+  useEffect(() => {
+    if (!listing.data || rows.length === 0) return;
+    const raf = requestAnimationFrame(() => maybeLoadMore());
+    return () => cancelAnimationFrame(raf);
+  }, [listing.data, rows.length, maybeLoadMore]);
+
+  const showFooter =
+    isFetchingNextPage || isFetchNextPageError || (searching ? hasNextPage : !hasNextPage && loadedPages > 1);
+  const listRows = useMemo<ListRow[]>(() => {
+    if (!showFooter) return visible;
+    return [...visible, { kind: 'footer', key: 'footer' }];
+  }, [visible, showFooter]);
 
   const openFolder = (folder: GroupFolder) => {
     setPath((previous) => [...previous, { folderId: folder.folderId, name: folder.name }]);
@@ -334,7 +388,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
         <Spinner />
       </div>
     );
-  } else if (listing.isError) {
+  } else if (listing.isError && rows.length === 0) {
     body = (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
         <p className="text-danger text-sm">{errorMessage(listing.error)}</p>
@@ -351,12 +405,62 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
       </div>
     );
   } else if (visible.length === 0) {
-    body = <p className="flex min-h-0 flex-1 items-center justify-center text-muted text-sm">没有找到匹配的文件</p>;
+    body = hasNextPage ? (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        {isFetchNextPageError ? (
+          <>
+            <p className="text-danger text-sm">{errorMessage(listing.error)}</p>
+            <Button variant="secondary" size="sm" onPress={() => void fetchNextPage()} isPending={isFetchingNextPage}>
+              重试
+            </Button>
+          </>
+        ) : (
+          <>
+            <p className="text-muted text-sm">已加载文件中没有匹配项</p>
+            <Button variant="secondary" size="sm" onPress={() => void fetchNextPage()} isPending={isFetchingNextPage}>
+              加载更多
+            </Button>
+          </>
+        )}
+      </div>
+    ) : (
+      <p className="flex min-h-0 flex-1 items-center justify-center text-muted text-sm">没有找到匹配的文件</p>
+    );
   } else {
     body = (
-      <VList key={current.folderId} data={visible} className="min-h-0 flex-1 py-1">
-        {(row) =>
-          row.kind === 'folder' ? (
+      <VList
+        ref={listRef}
+        key={current.folderId}
+        data={listRows}
+        onScroll={maybeLoadMore}
+        className="min-h-0 flex-1 py-1"
+      >
+        {(row) => {
+          if (row.kind === 'footer') {
+            return (
+              <div key={row.key} className="flex flex-col items-center gap-2 px-4 py-3 text-center">
+                {isFetchingNextPage ? (
+                  <Spinner size="sm" />
+                ) : isFetchNextPageError ? (
+                  <>
+                    <p className="text-danger text-xs">{errorMessage(listing.error)}</p>
+                    <Button variant="secondary" size="sm" onPress={() => void fetchNextPage()}>
+                      重试
+                    </Button>
+                  </>
+                ) : hasNextPage ? (
+                  <Button variant="secondary" size="sm" onPress={() => void fetchNextPage()}>
+                    加载更多
+                  </Button>
+                ) : (
+                  <p className="text-muted text-xs">
+                    {current.folderId === '/' ? '已显示全部群文件' : '已显示全部文件'}
+                  </p>
+                )}
+              </div>
+            );
+          }
+          return row.kind === 'folder' ? (
             <FolderRow key={row.key} folder={row.folder} creator={nameOf(row.folder.creatorUin)} onOpen={openFolder} />
           ) : (
             <FileRow
@@ -368,8 +472,8 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
               onDownload={startDownload}
               onReveal={revealSaved}
             />
-          )
-        }
+          );
+        }}
       </VList>
     );
   }
@@ -396,7 +500,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
             isDisabled={listing.isFetching}
             onPress={() => void listing.refetch()}
           >
-            <RefreshCw className={`size-4 ${listing.isFetching && !listing.isPending ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
           </Button>
           <Button variant="ghost" size="sm" isIconOnly aria-label="关闭" onPress={onClose}>
             <X className="size-4" />

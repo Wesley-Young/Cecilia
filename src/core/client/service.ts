@@ -123,8 +123,8 @@ export abstract class ChatClient {
   /** A temporary download URL for a file segment; it expires after a while. */
   abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
 
-  /** Folders and files directly inside `folderId` (defaults to the root directory `'/'`). */
-  abstract getGroupFiles(group: number, folderId?: string): Promise<GroupFileList>;
+  /** One page of folders and files directly inside `folderId` (defaults to `'/'`), starting at `startIndex`. */
+  abstract getGroupFiles(group: number, folderId?: string, startIndex?: number, limit?: number): Promise<GroupFileList>;
 
   /** One 0-based page of a group's essence messages (`pageSize` items per page). */
   abstract getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage>;

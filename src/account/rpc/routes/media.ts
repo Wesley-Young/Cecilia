@@ -14,8 +14,20 @@ export function mediaRoutes(store: ChatStore, voice: VoiceService) {
       .query(({ input }) => voice.load(input.fileId)),
     downloads: publicProcedure.query(() => store.downloads.list()),
     groupFiles: publicProcedure
-      .input(z.object({ group: z.number().int().positive(), folderId: z.string().min(1).default('/') }))
-      .query(({ input }) => store.groupFiles(input.group, input.folderId)),
+      .input(
+        z.object({
+          group: z.number().int().positive(),
+          folderId: z.string().min(1).default('/'),
+          cursor: z.number().int().nonnegative().nullish(),
+          limit: z.number().int().min(1).max(100).default(30),
+        }),
+      )
+      .query(async ({ input }) => {
+        const startIndex = input.cursor ?? 0;
+        const page = await store.groupFiles(input.group, input.folderId, startIndex, input.limit);
+        const received = page.folders.length + page.files.length;
+        return { ...page, nextCursor: page.isEnd || received === 0 ? null : startIndex + received };
+      }),
     downloadFile: publicProcedure
       .input(
         z.object({

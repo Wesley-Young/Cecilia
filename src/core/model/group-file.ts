@@ -27,9 +27,10 @@ export interface GroupFolder {
   fileCount: number;
 }
 
-/** Contents of a single directory in a group's file system. */
+/** One page of contents in a single directory of a group's file system. */
 export interface GroupFileList {
   folderId: string;
   folders: GroupFolder[];
   files: GroupFile[];
+  isEnd: boolean;
 }

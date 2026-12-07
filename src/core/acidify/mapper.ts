@@ -487,6 +487,7 @@ export function toGroupFileList(folderId: string, result: BotGroupFileSystemList
     folderId,
     folders: list(result.folders).map(toGroupFolder),
     files: list(result.files).map(toGroupFile),
+    isEnd: result.isEnd,
   };
 }
 

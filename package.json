@@ -31,7 +31,7 @@
     "format": "biome check --write ."
   },
   "dependencies": {
-    "@acidify/core": "1.8.3",
+    "@acidify/core": "1.8.4-rc.71",
     "silk-wasm": "^3.7.1",
     "velopack": "1.3.39-g8d2844f"
   },
