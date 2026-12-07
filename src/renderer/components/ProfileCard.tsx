@@ -244,9 +244,15 @@ export function CardHeader(props: {
   );
 }
 
-/** A bio or a group description: a few lines, the rest cut off. */
+/** A bio or a group description: capped in height and scrollable when longer. */
 export function About({ text }: { text: string }) {
-  return <p className="selectable line-clamp-3 whitespace-pre-wrap break-words px-4 pb-3 text-muted">{text}</p>;
+  return (
+    <div className="pb-3">
+      <p className="selectable max-h-28 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words px-4 text-muted">
+        {text}
+      </p>
+    </div>
+  );
 }
 
 /** Label and value rows; hidden when every row is left out. */
