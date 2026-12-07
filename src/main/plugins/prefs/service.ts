@@ -1,7 +1,5 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
-import { definePlugin } from '#main/context.ts';
-
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -88,6 +86,11 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
   };
 }
 
+export interface ShellPrefsOptions {
+  file: string;
+  defaultAllowPrerelease?: boolean;
+}
+
 /** Persists shell preferences in a JSON file under Cecilia's data directory. */
 export class ShellPrefsStore {
   static readonly token = serviceToken<ShellPrefsStore>('cecilia/ShellPrefsStore');
@@ -101,6 +104,15 @@ export class ShellPrefsStore {
     this.file = file;
     this.current = initial;
     this.logger = logger;
+  }
+
+  static async create(options: ShellPrefsOptions, logger: Logger): Promise<ShellPrefsStore> {
+    const defaults: ShellPrefs = {
+      ...defaultPrefs,
+      allowPrerelease: options.defaultAllowPrerelease ?? defaultPrefs.allowPrerelease,
+    };
+    const initial = await loadPrefs(options.file, defaults, logger);
+    return new ShellPrefsStore(options.file, initial, logger);
   }
 
   get(): ShellPrefs {
@@ -171,16 +183,3 @@ async function loadPrefs(file: string, defaults: ShellPrefs, logger: Logger): Pr
     return { ...defaults };
   }
 }
-
-export const ShellPrefsPlugin = definePlugin({
-  name: 'prefs',
-  provides: [ShellPrefsStore],
-  async apply(ctx, options: { file: string; defaultAllowPrerelease?: boolean }) {
-    const defaults: ShellPrefs = {
-      ...defaultPrefs,
-      allowPrerelease: options.defaultAllowPrerelease ?? defaultPrefs.allowPrerelease,
-    };
-    const initial = await loadPrefs(options.file, defaults, ctx.logger);
-    ctx.provide(ShellPrefsStore, new ShellPrefsStore(options.file, initial, ctx.logger));
-  },
-});

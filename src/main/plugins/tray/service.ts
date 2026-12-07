@@ -2,12 +2,11 @@ import { serviceToken } from '@fraqjs/kernel';
 import { app, Menu, Tray } from 'electron';
 
 import type { AccountStatus } from '#account/control.ts';
-import { definePlugin } from '#main/context.ts';
-import { AccountHost } from '#main/plugins/accounts/service.ts';
-import { CustomCssService } from '#main/plugins/custom-css/service.ts';
-import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import { UpdaterService } from '#main/plugins/updater/service.ts';
-import { WindowService } from '#main/plugins/window/service.ts';
+import type { AccountHost } from '#main/plugins/accounts/service.ts';
+import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import type { UpdaterService } from '#main/plugins/updater/service.ts';
+import type { WindowService } from '#main/plugins/window/service.ts';
 import { getTrayIcon, type TrayIconState } from './icons.ts';
 
 function iconStateOf(status: AccountStatus): TrayIconState {
@@ -198,21 +197,3 @@ export class TrayService {
     this.destroyTray();
   }
 }
-
-export const TrayPlugin = definePlugin({
-  name: 'tray',
-  inject: {
-    window: WindowService,
-    accounts: AccountHost,
-    prefs: ShellPrefsStore,
-    updater: UpdaterService,
-    customCss: CustomCssService,
-  },
-  provides: [TrayService],
-  apply(ctx) {
-    ctx.provide(TrayService, new TrayService(ctx.window, ctx.accounts, ctx.prefs, ctx.updater, ctx.customCss));
-  },
-  start(ctx) {
-    ctx.resolve(TrayService).start();
-  },
-});

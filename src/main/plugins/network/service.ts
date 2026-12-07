@@ -1,8 +1,7 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { type ProxyConfig, type Session, session } from 'electron';
 
-import { definePlugin } from '#main/context.ts';
-import { normalizeProxyUrl, type ProxyMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { normalizeProxyUrl, type ProxyMode, type ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -231,15 +230,10 @@ export class NetworkService {
     this.server.closeAllConnections();
     this.server.close();
   }
-}
 
-export const NetworkPlugin = definePlugin({
-  name: 'network',
-  inject: { prefs: ShellPrefsStore },
-  provides: [NetworkService],
-  async apply(ctx) {
+  static async create(prefs: ShellPrefsStore, logger: Logger): Promise<NetworkService> {
     const netSession = session.fromPartition(networkPartition);
-    const initial = ctx.prefs.get();
+    const initial = prefs.get();
     await netSession.setProxy(proxyConfigFor(initial.proxyMode, initial.proxyUrl));
 
     const signToken = randomBytes(32).toString('hex');
@@ -252,7 +246,7 @@ export const NetworkPlugin = definePlugin({
         return;
       }
       void service.handleSignRequest(req, res).catch((error: unknown) => {
-        ctx.logger.warn('Unhandled error in Sign API bridge', error);
+        logger.warn('Unhandled error in Sign API bridge', error);
         if (!res.headersSent) res.writeHead(500);
         if (!res.writableEnded) res.end();
       });
@@ -273,10 +267,7 @@ export const NetworkPlugin = definePlugin({
     }
 
     const signBridgeUrl = `http://127.0.0.1:${address.port}/sign/${signToken}`;
-    service = new NetworkService(ctx.prefs, netSession, server, signBridgeUrl, signToken, ctx.logger);
-    ctx.provide(NetworkService, service);
-  },
-  start(ctx) {
-    ctx.resolve(NetworkService).start();
-  },
-});
+    service = new NetworkService(prefs, netSession, server, signBridgeUrl, signToken, logger);
+    return service;
+  }
+}

@@ -1,8 +1,7 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
-import { definePlugin } from '#main/context.ts';
-import { NetworkService } from '#main/plugins/network/service.ts';
-import { SecretStore } from '#main/plugins/secrets/service.ts';
+import type { NetworkService } from '#main/plugins/network/service.ts';
+import type { SecretStore } from '#main/plugins/secrets/service.ts';
 import type {
   GitHubCommitPreview,
   GitHubIssuePreview,
@@ -31,6 +30,11 @@ const ttlImmutableMs = 60 * 60 * 1000;
 const ttlNotFoundMs = 10 * 60 * 1000;
 
 const validPreviewKinds = new Set(['repo', 'issue', 'pull', 'release', 'commit', 'profile']);
+
+export interface GitHubPreviewOptions {
+  cacheFile: string;
+  userAgent: string;
+}
 
 interface CachedEntry {
   data: GitHubPreviewData;
@@ -327,6 +331,27 @@ export class GitHubPreviewService {
         this.latestTags.set(`${entry.data.owner.toLowerCase()}/${entry.data.repo.toLowerCase()}`, entry.data.tag);
       }
     }
+  }
+
+  static async create(
+    options: GitHubPreviewOptions,
+    secrets: SecretStore,
+    network: NetworkService,
+    logger: Logger,
+  ): Promise<GitHubPreviewService> {
+    const [token, initialCache] = await Promise.all([
+      secrets.get(tokenSecretKey).catch(() => undefined),
+      loadCache(options.cacheFile, logger),
+    ]);
+    return new GitHubPreviewService(
+      secrets,
+      network,
+      options.cacheFile,
+      options.userAgent,
+      token,
+      initialCache,
+      logger,
+    );
   }
 
   getStatus(): GitHubStatus {
@@ -663,27 +688,3 @@ async function loadCache(file: string, logger: Logger): Promise<Map<string, Cach
   }
   return result;
 }
-
-export const GitHubPreviewPlugin = definePlugin({
-  name: 'github-preview',
-  inject: { secrets: SecretStore, network: NetworkService },
-  provides: [GitHubPreviewService],
-  async apply(ctx, options: { cacheFile: string; userAgent: string }) {
-    const [token, initialCache] = await Promise.all([
-      ctx.secrets.get(tokenSecretKey).catch(() => undefined),
-      loadCache(options.cacheFile, ctx.logger),
-    ]);
-    ctx.provide(
-      GitHubPreviewService,
-      new GitHubPreviewService(
-        ctx.secrets,
-        ctx.network,
-        options.cacheFile,
-        options.userAgent,
-        token,
-        initialCache,
-        ctx.logger,
-      ),
-    );
-  },
-});

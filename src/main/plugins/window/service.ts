@@ -2,11 +2,9 @@ import { serviceToken } from '@fraqjs/kernel';
 import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 
 import type { Peer } from '#core/model/peer.ts';
-import { definePlugin } from '#main/context.ts';
-import { AccountHost } from '#main/plugins/accounts/service.ts';
-import { CustomCssService } from '#main/plugins/custom-css/service.ts';
-import { type ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import { appOrigin } from '#main/plugins/protocol/scheme.ts';
+import type { AccountHost } from '#main/plugins/accounts/service.ts';
+import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
@@ -309,15 +307,3 @@ export class WindowService {
     this.window?.destroy();
   }
 }
-
-export const WindowPlugin = definePlugin({
-  name: 'window',
-  inject: { accounts: AccountHost, prefs: ShellPrefsStore, customCss: CustomCssService },
-  provides: [WindowService],
-  apply(ctx) {
-    ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts, ctx.prefs, ctx.customCss));
-  },
-  start(ctx) {
-    ctx.resolve(WindowService).start();
-  },
-});

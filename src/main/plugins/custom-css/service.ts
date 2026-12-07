@@ -1,8 +1,7 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { shell } from 'electron';
 
-import { definePlugin } from '#main/context.ts';
-import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -31,6 +30,11 @@ export interface CustomCssState {
   pendingRevertAt: number | null;
   /** One-shot notice emitted when the main process automatically reverts or externally disables CSS. */
   notice: CustomCssNotice | null;
+}
+
+export interface CustomCssOptions {
+  file: string;
+  noCustomCss: boolean;
 }
 
 interface PendingPreview {
@@ -86,6 +90,11 @@ export class CustomCssService {
     this.committedCss = initialCss;
     this.committedEnabled = prefs.get().customCssEnabled;
     this.bypassed = noCustomCss && this.committedEnabled && initialCss.trim() !== '';
+  }
+
+  static async create(options: CustomCssOptions, prefs: ShellPrefsStore, logger: Logger): Promise<CustomCssService> {
+    const initialCss = await readCssFile(options.file, logger);
+    return new CustomCssService(options.file, initialCss, options.noCustomCss, prefs, logger);
   }
 
   getState(): CustomCssState {
@@ -267,16 +276,3 @@ export class CustomCssService {
     this.listeners.clear();
   }
 }
-
-export const CustomCssPlugin = definePlugin({
-  name: 'custom-css',
-  inject: { prefs: ShellPrefsStore },
-  provides: [CustomCssService],
-  async apply(ctx, options: { file: string; noCustomCss: boolean }) {
-    const initialCss = await readCssFile(options.file, ctx.logger);
-    ctx.provide(
-      CustomCssService,
-      new CustomCssService(options.file, initialCss, options.noCustomCss, ctx.prefs, ctx.logger),
-    );
-  },
-});

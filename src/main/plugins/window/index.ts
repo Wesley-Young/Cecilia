@@ -1,0 +1,18 @@
+import { definePlugin } from '#main/context.ts';
+import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { appOrigin } from '#main/plugins/protocol/scheme.ts';
+import { WindowService } from './service.ts';
+
+export const WindowPlugin = definePlugin({
+  name: 'window',
+  inject: { accounts: AccountHost, prefs: ShellPrefsStore, customCss: CustomCssService },
+  provides: [WindowService],
+  apply(ctx) {
+    ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts, ctx.prefs, ctx.customCss));
+  },
+  start(ctx) {
+    ctx.resolve(WindowService).start();
+  },
+});

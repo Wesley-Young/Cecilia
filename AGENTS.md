@@ -11,7 +11,7 @@
 
 - 主进程（`src/main/`）只做外壳：窗口、`app://` 协议、账号进程、safeStorage。`app.ts` 是唯一的组装入口，插件在 `plugins/` 中。
 - 每个账号一个 utilityProcess（`src/account/`）。`app.ts` 是它的组装入口；`control.ts` 定义它与主进程之间的控制消息。
-- `src/core/`：与 Electron 无关的业务插件，运行在账号进程的 `ChatContext` 中。每个子目录一个插件模块：`service.ts` 是服务类，`index.ts` 是插件定义。
+- `src/core/`：与 Electron 无关的业务插件，运行在账号进程的 `ChatContext` 中。
 - `src/renderer/`：沙箱中的页面，不使用 Electron 和 Node API。`views/` 只放页面，页面之间不互相导入；共享界面在 `components/`；`lib/` 只放数据和工具函数，不依赖界面。
 - 依赖只能单向：renderer →（仅类型）account / main → core。离开当前目录时用 subpath imports（`#core/*`、`#main/*`、`#account/*`，写 `.ts` 后缀）；渲染进程内部用 `@/`，不写后缀。
 - Cecilia 的文件放在 Electron 的 userData 下，不在 home 下建点目录。本地运行时把 `CECILIA_HOME` 设为另一个目录，就不影响已安装的应用。
@@ -20,7 +20,7 @@
 ## 插件
 
 - `@fraqjs/kernel` 和 `@fraqjs/plugin-kysely` 的行为以 fraqjs/fraq 中对应版本的源码为准，`@acidify/core` 以 LagrangeDev/acidify 中对应版本的源码为准。
-- 插件用 `#core/context.ts`（账号进程）或 `#main/context.ts`（主进程）的 `definePlugin` 定义。服务类带 `static token`，通过 `inject` / `provides` 声明依赖；kernel 按依赖排序，组装入口中的顺序无关紧要。
+- 每个插件独占一个目录，统一拆分为 `index.ts`（`definePlugin` 插件定义）和 `service.ts`（带 `static token` 的服务类；无服务类的纯初始化插件可省略 `service.ts`）。插件用 `#core/context.ts`（账号进程）或 `#main/context.ts`（主进程）的 `definePlugin` 定义，通过 `inject` / `provides` 声明依赖；kernel 按依赖排序，组装入口中的顺序无关紧要。
 - 异步准备写在插件的 `apply` 中，启动后才开始的工作写在 `start` 中；资源释放写在服务的 `dispose()` 里，kernel 按 provide 的逆序调用。
 - kernel 不支持热插拔：插件在启动前装好，Context 停止后不能重启。
 - 不使用构造函数参数属性（`erasableSyntaxOnly`），字段在类中声明后在构造函数里赋值。

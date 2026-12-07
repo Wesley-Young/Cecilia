@@ -1,16 +1,16 @@
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
-import { AccountsPlugin } from './plugins/accounts/service.ts';
-import { CustomCssPlugin } from './plugins/custom-css/service.ts';
-import { GitHubPreviewPlugin } from './plugins/github/service.ts';
-import { NetworkPlugin } from './plugins/network/service.ts';
-import { ShellPrefsPlugin } from './plugins/prefs/service.ts';
-import { ProtocolPlugin } from './plugins/protocol/service.ts';
-import { SecretsPlugin } from './plugins/secrets/service.ts';
-import { TrayPlugin } from './plugins/tray/service.ts';
+import { AccountsPlugin } from './plugins/accounts/index.ts';
+import { CustomCssPlugin } from './plugins/custom-css/index.ts';
+import { GitHubPreviewPlugin } from './plugins/github/index.ts';
+import { NetworkPlugin } from './plugins/network/index.ts';
+import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
+import { ProtocolPlugin } from './plugins/protocol/index.ts';
+import { SecretsPlugin } from './plugins/secrets/index.ts';
+import { TrayPlugin } from './plugins/tray/index.ts';
+import { UpdaterPlugin } from './plugins/updater/index.ts';
 import { isPrereleaseVersion } from './plugins/updater/schema.ts';
-import { UpdaterPlugin } from './plugins/updater/service.ts';
-import { WindowPlugin } from './plugins/window/service.ts';
+import { WindowPlugin } from './plugins/window/index.ts';
 
 import { join } from 'node:path';
 

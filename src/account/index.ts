@@ -9,8 +9,8 @@ import type { LoginState } from '#core/model/login.ts';
 import { peerKey } from '#core/model/peer.ts';
 import { createAccount } from './app.ts';
 import type { AccountMessage, AccountStatus, HostMessage } from './control.ts';
-import { RpcServer } from './rpc/index.ts';
-import { HostSecrets } from './secrets.ts';
+import { RpcServer } from './rpc/service.ts';
+import { HostSecrets } from './secrets/service.ts';
 
 import { mkdirSync } from 'node:fs';
 import { inspect } from 'node:util';

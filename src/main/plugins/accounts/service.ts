@@ -4,14 +4,12 @@ import { MessageChannelMain, type UtilityProcess, utilityProcess, type WebConten
 
 import type { AccountConfig, AccountMessage, AccountStatus, HostMessage } from '#account/control.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
-import { definePlugin } from '#main/context.ts';
 import { writeForwardedLog } from '#main/logging.ts';
-import { NetworkService } from '#main/plugins/network/service.ts';
-import { SecretStore } from '#main/plugins/secrets/service.ts';
+import type { NetworkService } from '#main/plugins/network/service.ts';
+import type { SecretStore } from '#main/plugins/secrets/service.ts';
 import {
   type AccountProfile,
   type AccountsState,
-  loadRegistry,
   type ProfileRegistry,
   profileIdOf,
   readProfileSettings,
@@ -457,18 +455,3 @@ export class AccountHost {
     await this.registryWrite.catch(() => undefined);
   }
 }
-
-export const AccountsPlugin = definePlugin({
-  name: 'accounts',
-  inject: { secrets: SecretStore, network: NetworkService },
-  provides: [AccountHost],
-  async apply(ctx, options: AccountHostOptions) {
-    const registry: ProfileRegistry = options.mock
-      ? { activeId: 'mock', profiles: [] }
-      : await loadRegistry(options.profilesDir, ctx.logger);
-    ctx.provide(AccountHost, new AccountHost(options, registry, ctx.secrets, ctx.network, ctx.logger));
-  },
-  start(ctx) {
-    ctx.resolve(AccountHost).start();
-  },
-});

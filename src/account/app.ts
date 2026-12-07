@@ -13,7 +13,8 @@ import { SettingsPlugin } from '#core/settings/index.ts';
 import { VoicePlugin } from '#core/voice/index.ts';
 import type { AccountConfig } from './control.ts';
 import { RpcPlugin } from './rpc/index.ts';
-import { type HostSecrets, HostSecretsPlugin } from './secrets.ts';
+import { HostSecretsPlugin } from './secrets/index.ts';
+import type { HostSecrets } from './secrets/service.ts';
 
 import { join } from 'node:path';
 

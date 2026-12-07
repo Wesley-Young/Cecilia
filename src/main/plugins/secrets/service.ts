@@ -1,8 +1,6 @@
 import { serviceToken } from '@fraqjs/kernel';
 import { safeStorage } from 'electron';
 
-import { definePlugin } from '#main/context.ts';
-
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -54,13 +52,3 @@ export class SecretStore {
     await rm(this.path(key), { force: true });
   }
 }
-
-export const SecretsPlugin = definePlugin({
-  name: 'secrets',
-  provides: [SecretStore],
-  async apply(ctx, options: { dir: string }) {
-    const encrypted = await safeStorage.isAsyncEncryptionAvailable();
-    if (!encrypted) ctx.logger.warn('safeStorage is unavailable; secrets are not encrypted');
-    ctx.provide(SecretStore, new SecretStore(options.dir, encrypted));
-  },
-});

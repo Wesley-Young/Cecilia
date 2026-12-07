@@ -1,8 +1,7 @@
 import type {} from 'electron';
 
-import { definePlugin } from '#core/context.ts';
+import type { AccountMessage, SecretOperation } from '#account/control.ts';
 import { Secrets } from '#core/secrets/service.ts';
-import type { AccountMessage, SecretOperation } from './control.ts';
 
 /** Secrets kept by the main process, which owns safeStorage; requests go over the control channel. */
 export class HostSecrets extends Secrets {
@@ -41,11 +40,3 @@ export class HostSecrets extends Secrets {
     await this.request({ op: 'delete', key });
   }
 }
-
-export const HostSecretsPlugin = definePlugin({
-  name: 'host-secrets',
-  provides: [Secrets],
-  apply(ctx, secrets: HostSecrets) {
-    ctx.provide(Secrets, secrets);
-  },
-});
