@@ -38,6 +38,7 @@ import {
   type ClipboardPart,
   clipboardPeerAttr,
   copyableParts,
+  copyImage,
   copyParts,
   imageFileIdAttr,
   imageSrcAttr,
@@ -45,11 +46,10 @@ import {
   imageSummaryAttr,
   mentionNameAttr,
   mentionUinAttr,
-  partsToHtml,
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
-import { core, errorMessage, shell } from '@/lib/rpc';
+import { core, errorMessage } from '@/lib/rpc';
 import { usePanguIncoming } from '@/lib/toolbox';
 
 export { isPicture, type PictureSegment };
@@ -157,7 +157,7 @@ function Picture(props: {
     onRetry,
     onDelete,
   } = props;
-  const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
+  const copy = useMutation({ mutationFn: copyImage });
   const reactionMenu = useMessageReactionMenu();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
@@ -176,8 +176,10 @@ function Picture(props: {
 
   const copyPicture = () => {
     if (!src) return;
-    const html = partsToHtml([{ type: 'image', ...(fileId ? { fileId } : {}), src, summary: alt, subType }]);
-    copy.mutate({ src, html }, { onError: (error) => toast.danger(errorMessage(error)) });
+    copy.mutate(
+      { src, ...(fileId ? { fileId } : {}), summary: alt, subType },
+      { onError: (error) => toast.danger(errorMessage(error)) },
+    );
   };
   const openMenu = (event: MouseEvent) => {
     event.preventDefault();

@@ -38,18 +38,16 @@ export const coreClient = createTRPCClient<CoreRouter>({ links: [portLink(connec
 export const core = createTRPCOptionsProxy<CoreRouter>({ client: coreClient, queryClient });
 
 /** The main process, served from app://cecilia like the page itself. */
-export const shell = createTRPCOptionsProxy<ShellRouter>({
-  client: createTRPCClient<ShellRouter>({
-    links: [
-      splitLink({
-        condition: (op) => op.type === 'subscription',
-        true: httpSubscriptionLink({ url: '/api/trpc' }),
-        false: httpLink({ url: '/api/trpc' }),
-      }),
-    ],
-  }),
-  queryClient,
+export const shellClient = createTRPCClient<ShellRouter>({
+  links: [
+    splitLink({
+      condition: (op) => op.type === 'subscription',
+      true: httpSubscriptionLink({ url: '/api/trpc' }),
+      false: httpLink({ url: '/api/trpc' }),
+    }),
+  ],
 });
+export const shell = createTRPCOptionsProxy<ShellRouter>({ client: shellClient, queryClient });
 
 /** The user-facing message of a failed request. */
 export function errorMessage(error: unknown): string {

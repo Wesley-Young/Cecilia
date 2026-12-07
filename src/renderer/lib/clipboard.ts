@@ -1,4 +1,5 @@
 import { copyableText, type ImageSubType, type Segment, visibleSegments } from '#core/model/segment.ts';
+import { shellClient } from '@/lib/rpc';
 
 export const faceIdAttr = 'data-cecilia-face-id';
 export const faceSummaryAttr = 'data-cecilia-face-summary';
@@ -269,4 +270,77 @@ export function copyParts(parts: readonly ClipboardPart[]): Promise<void> {
     return navigator.clipboard.write([item]).catch(() => navigator.clipboard.writeText(plain));
   }
   return navigator.clipboard.writeText(plain);
+}
+
+export interface CopyImageInput {
+  src: string;
+  fileId?: string;
+  summary?: string;
+  subType?: ImageSubType;
+}
+
+/** Whether a data URL uses a format Electron's `nativeImage` decodes directly without renderer rasterization. */
+const nativeImageDataUrl = /^data:image\/(png|jpe?g)[;,]/i;
+
+/** Decodes an image data URL via Chromium and exports its first frame as a PNG data URL. */
+async function rasterizeToPngDataUrl(dataUrl: string): Promise<string> {
+  const image = new Image();
+  image.src = dataUrl;
+  try {
+    await image.decode();
+  } catch {
+    throw new Error('无法复制这种格式的图片');
+  }
+  const { naturalWidth: width, naturalHeight: height } = image;
+  if (width <= 0 || height <= 0) throw new Error('无法复制这种格式的图片');
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('无法复制这种格式的图片');
+    context.drawImage(image, 0, 0);
+    const png = canvas.toDataURL('image/png');
+    if (!png.startsWith('data:image/png')) throw new Error('无法复制这种格式的图片');
+    return png;
+  } catch {
+    throw new Error('无法复制这种格式的图片');
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+/**
+ * Copies a displayed image to the system clipboard along with Cecilia's HTML metadata.
+ * Formats Electron's `nativeImage` cannot decode (such as GIF and WebP) are rasterized to a first-frame PNG
+ * in the renderer so pasting back into Cecilia restores the original animated image while external apps get PNG.
+ */
+export async function copyImage(input: CopyImageInput): Promise<void> {
+  const { src, fileId, summary, subType } = input;
+  const htmlSrc = fileId && src.startsWith('data:') ? undefined : src;
+  const html = partsToHtml([
+    {
+      type: 'image',
+      ...(fileId ? { fileId } : {}),
+      ...(htmlSrc ? { src: htmlSrc } : {}),
+      summary: summary || '[图片]',
+      ...(subType ? { subType } : {}),
+    },
+  ]);
+
+  // Avoid shipping non-PNG/JPEG data URLs (e.g. local outgoing GIFs) to main only to bounce them back for decoding.
+  if (src.startsWith('data:') && !nativeImageDataUrl.test(src)) {
+    const pngDataUrl = await rasterizeToPngDataUrl(src);
+    const result = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, html });
+    if (result.status !== 'copied') throw new Error('无法复制这种格式的图片');
+    return;
+  }
+
+  const first = await shellClient.clipboard.copyImage.mutate({ src, html });
+  if (first.status === 'copied') return;
+
+  const pngDataUrl = await rasterizeToPngDataUrl(first.dataUrl ?? src);
+  const second = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, html });
+  if (second.status !== 'copied') throw new Error('无法复制这种格式的图片');
 }

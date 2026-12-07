@@ -16,9 +16,9 @@ import {
 
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { partsToHtml } from '@/lib/clipboard';
+import { copyImage } from '@/lib/clipboard';
 import { extractMarkdownImages, markdownImageItemId } from '@/lib/markdown';
-import { core, errorMessage, shell } from '@/lib/rpc';
+import { core, errorMessage } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
 
@@ -229,7 +229,7 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
   const scroller = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const queryClient = useQueryClient();
-  const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
+  const copy = useMutation({ mutationFn: copyImage });
 
   const imageQuery = useQuery({
     ...core.media.imageUrl.queryOptions(
@@ -277,8 +277,10 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
           ? (item.segment.subType ?? 'normal')
           : 'normal';
     const fileId = item.segment.type === 'image' ? item.segment.fileId : undefined;
-    const html = partsToHtml([{ type: 'image', ...(fileId ? { fileId } : {}), src, summary: alt, subType }]);
-    copy.mutate({ src, html }, { onError: (error) => toast.danger(errorMessage(error)) });
+    copy.mutate(
+      { src, ...(fileId ? { fileId } : {}), summary: alt, subType },
+      { onError: (error) => toast.danger(errorMessage(error)) },
+    );
   }, [copy, src, item.segment, alt]);
 
   // Already-cached images are complete before paint; mark them ready synchronously to avoid a spinner flash.

@@ -3,6 +3,7 @@ import { app, ClipboardItem, clipboard, nativeImage, net, shell } from 'electron
 import { z } from 'zod';
 
 import type { Peer } from '#core/model/peer.ts';
+import { type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 import type { AccountsState } from '#main/plugins/accounts/profiles.ts';
 import type { AddAccountInput } from '#main/plugins/accounts/service.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
@@ -104,24 +105,70 @@ async function revealDownload(targetPath: string) {
   shell.showItemInFolder(resolved);
 }
 
-/** Puts a picture the window shows on the clipboard: a data URL as it is, an https one downloaded first. */
-async function copyImage(src: string, html?: string) {
-  let image: Electron.NativeImage;
-  if (src.startsWith('data:')) {
-    image = nativeImage.createFromDataURL(src);
-  } else {
-    const response = await net.fetch(src);
-    if (!response.ok) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
-    image = nativeImage.createFromBuffer(Buffer.from(await response.arrayBuffer()));
-  }
-  // Electron decodes PNG and JPEG everywhere; other formats depend on the platform.
-  if (image.isEmpty()) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
+const imageMimeTypes = {
+  png: 'image/png',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  tiff: 'image/tiff',
+} satisfies Record<ImageFormat, string>;
+
+export type CopyImageResult = { status: 'copied' } | { status: 'decode'; dataUrl?: string };
+
+async function writeClipboardImage(image: Electron.NativeImage, html?: string) {
   // As PNG for external apps, plus optional Cecilia HTML metadata so pasting back preserves subType and animation.
   const item: Record<string, Blob> = {
     'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }),
   };
   if (html) item['text/html'] = new Blob([html], { type: 'text/html' });
   await clipboard.write([new ClipboardItem(item)]);
+}
+
+/**
+ * Puts a picture the window shows on the clipboard: a data URL as it is, an https one downloaded first.
+ * Electron's `nativeImage` only decodes PNG and JPEG; for other formats (GIF, WebP, etc.) this returns the
+ * downloaded bytes as a data URL so the renderer can rasterize the first frame to PNG and call back.
+ */
+async function copyImage(src: string, html?: string): Promise<CopyImageResult> {
+  if (src.startsWith('data:')) {
+    const image = nativeImage.createFromDataURL(src);
+    if (image.isEmpty()) return { status: 'decode' };
+    await writeClipboardImage(image, html);
+    return { status: 'copied' };
+  }
+
+  let response: Response;
+  try {
+    response = await net.fetch(src);
+  } catch {
+    throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
+  }
+  if (!response.ok) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
+
+  const headerLength = response.headers.has('content-encoding')
+    ? Number.NaN
+    : Number(response.headers.get('content-length'));
+  if (Number.isFinite(headerLength) && headerLength > maxImageSize) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: '图片不能超过 30 MB' });
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.byteLength > maxImageSize) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: '图片不能超过 30 MB' });
+  }
+
+  const image = nativeImage.createFromBuffer(buffer);
+  if (!image.isEmpty()) {
+    await writeClipboardImage(image, html);
+    return { status: 'copied' };
+  }
+
+  const format = sniffImageFormat(buffer);
+  const headerMime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  const mimeType = format ? imageMimeTypes[format] : headerMime?.startsWith('image/') ? headerMime : undefined;
+  if (!mimeType) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
+  return { status: 'decode', dataUrl: `data:${mimeType};base64,${buffer.toString('base64')}` };
 }
 
 export interface WindowState {

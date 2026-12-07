@@ -31,10 +31,10 @@ import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/Co
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { useImageViewer } from '@/components/ImageViewer';
 import PersonButton from '@/components/PersonButton';
-import { imageSrcAttr, imageSubTypeAttr, imageSummaryAttr, partsToHtml } from '@/lib/clipboard';
+import { copyImage, imageSrcAttr, imageSubTypeAttr, imageSummaryAttr } from '@/lib/clipboard';
 import { type MathBlockToken, type MathInlineToken, markdownImageItemId, parseMarkdownTokens } from '@/lib/markdown';
 import { formatPanguText } from '@/lib/pangu';
-import { errorMessage, shell } from '@/lib/rpc';
+import { errorMessage } from '@/lib/rpc';
 
 /** Context of the message holding a Markdown segment, used by `inlinecmd` and `show_pslcard` links. */
 export interface MarkdownSource {
@@ -247,7 +247,7 @@ function MarkdownImage({
   const openViewer = useImageViewer();
   const openLink = useExternalLink();
   const actions = useChatActions();
-  const copy = useMutation(shell.clipboard.copyImage.mutationOptions());
+  const copy = useMutation({ mutationFn: copyImage });
   const [loadedSrc, setLoadedSrc] = useState<string>();
   const [brokenSrc, setBrokenSrc] = useState<string>();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
@@ -271,8 +271,10 @@ function MarkdownImage({
 
   const copyPicture = () => {
     if (!url) return;
-    const html = partsToHtml([{ type: 'image', src: url, summary: meta.alt, subType: 'normal' }]);
-    copy.mutate({ src: url, html }, { onError: (error) => toast.danger(errorMessage(error)) });
+    copy.mutate(
+      { src: url, summary: meta.alt, subType: 'normal' },
+      { onError: (error) => toast.danger(errorMessage(error)) },
+    );
   };
 
   const openInViewer = () => {
