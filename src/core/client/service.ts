@@ -6,6 +6,7 @@ import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
@@ -59,6 +60,25 @@ export abstract class ChatClient {
   abstract getGroups(forceUpdate?: boolean): Promise<Group[]>;
   abstract getGroupMembers(group: number, forceUpdate?: boolean): Promise<GroupMember[]>;
   abstract getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]>;
+  /** Recent friend request notifications, newest first. */
+  abstract getFriendRequests(isFiltered?: boolean, limit?: number): Promise<FriendNotification[]>;
+  /** Accepts or rejects a pending friend request; filtered requests only support accepting. */
+  abstract setFriendRequest(initiatorUid: string, accept: boolean, isFiltered?: boolean): Promise<void>;
+  /** One page of group notifications starting from `startSequence` (the latest when omitted). */
+  abstract getGroupNotifications(
+    startSequence?: string,
+    isFiltered?: boolean,
+    count?: number,
+  ): Promise<GroupNotificationPage>;
+  /** Accepts or rejects a pending group join or invited-join request. */
+  abstract setGroupRequest(
+    group: number,
+    seq: string,
+    type: GroupRequestType,
+    accept: boolean,
+    isFiltered?: boolean,
+    reason?: string,
+  ): Promise<void>;
   abstract getUserProfile(uin: number): Promise<UserProfile>;
   /** An empty `card` clears it, so the member shows under their nickname. */
   abstract setMemberCard(group: number, uin: number, card: string): Promise<void>;

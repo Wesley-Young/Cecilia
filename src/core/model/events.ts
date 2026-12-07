@@ -16,6 +16,8 @@ export type ChatEvents = {
   'client/nudge': NudgeEvent;
   'client/pin': { peer: Peer; pinned: boolean };
   'client/friend-dnd': { uin: number; doNotDisturb: boolean };
+  'client/friend-request': undefined;
+  'client/group-notification': undefined;
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
   'client/group-title': { group: number; uin: number; title: string };
   'client/group-member-increase': { group: number; uin: number };
@@ -35,6 +37,10 @@ export type ChatEvents = {
   'contacts/member': { group: number; member: GroupMember };
   /** One member left or was removed from a loaded group. */
   'contacts/member-removed': { group: number; uin: number };
+  /** Friend request notifications changed on the server. */
+  'contacts/friend-notifications': undefined;
+  /** Group notifications changed on the server. */
+  'contacts/group-notifications': undefined;
   'store/message': ChatMessage;
   /** A locally unsent (failed or duplicate pending) message was removed; `latest` is the peer's newest remaining message. */
   'store/message-deleted': { peer: Peer; id: number; latest: ChatMessage | undefined };

@@ -12,7 +12,7 @@ import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerDraft, type ComposerHandle, draftSummary } from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
-import ContactList from '@/components/ContactList';
+import ContactList, { type ContactSelection } from '@/components/ContactList';
 import ConversationList, { type ConversationListHandle, type PromotedPeer } from '@/components/ConversationList';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import GroupEssenceDialog from '@/components/GroupEssenceDialog';
@@ -20,6 +20,7 @@ import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
 import MessageList from '@/components/MessageList';
+import NotificationsPane from '@/components/NotificationsPane';
 import PeerAvatar from '@/components/PeerAvatar';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
@@ -282,7 +283,10 @@ export default function MainView({
   const conversationList = useRef<ConversationListHandle>(null);
   const locateUnread = useCallback(() => conversationList.current?.locateUnread(), []);
   const [selectedChat, setSelectedChat] = useState<Peer | undefined>(initialChat);
-  const [selectedContact, setSelectedContact] = useState<Peer>();
+  const [selectedContact, setSelectedContact] = useState<ContactSelection>();
+  const selectGroupContact = useCallback((groupUin: number) => {
+    setSelectedContact({ kind: 'peer', peer: { scene: 'group', uin: groupUin } });
+  }, []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [promoted, setPromoted] = useState<PromotedPeer>();
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ComposerDraft>>(() => new Map());
@@ -394,7 +398,16 @@ export default function MainView({
       {tab === 'settings' ? (
         <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />
       ) : tab === 'contacts' ? (
-        <ContactDetail selected={selectedContact} onOpenChat={openChat} />
+        selectedContact?.kind === 'notifications' ? (
+          <NotificationsPane
+            key={selectedContact.scene}
+            scene={selectedContact.scene}
+            online={state.kind === 'online'}
+            onSelectGroup={selectGroupContact}
+          />
+        ) : (
+          <ContactDetail selected={selectedContact?.peer} onOpenChat={openChat} />
+        )
       ) : current ? (
         // Everything in it, from the draft to the message being replied to, belongs to one conversation.
         <ChatPane

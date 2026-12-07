@@ -18,6 +18,59 @@ export function contactRoutes(contacts: ContactService) {
     announcements: publicProcedure
       .input(z.object({ group: uin }))
       .query(({ input }) => contacts.announcementsOf(input.group)),
+    friendNotifications: publicProcedure
+      .input(
+        z
+          .object({
+            isFiltered: z.boolean().default(false),
+            limit: z.number().int().min(1).max(100).default(80),
+          })
+          .default({ isFiltered: false, limit: 80 }),
+      )
+      .query(({ input }) => contacts.friendNotifications(input.isFiltered, input.limit)),
+    handleFriendRequest: publicProcedure
+      .input(
+        z.object({
+          initiatorUid: z.string().min(1),
+          accept: z.boolean(),
+          isFiltered: z.boolean().default(false),
+        }),
+      )
+      .mutation(({ input }) => contacts.handleFriendRequest(input.initiatorUid, input.accept, input.isFiltered)),
+    /** Cursor-paginated group notifications; `cursor` is the sequence returned by the previous page. */
+    groupNotifications: publicProcedure
+      .input(
+        z.object({
+          cursor: z.string().regex(/^\d+$/).nullish(),
+          isFiltered: z.boolean().default(false),
+          count: z.number().int().min(1).max(50).default(20),
+        }),
+      )
+      .query(async ({ input }) => {
+        const page = await contacts.groupNotifications(input.cursor ?? undefined, input.isFiltered, input.count);
+        return { ...page, nextCursor: page.nextSequence };
+      }),
+    handleGroupRequest: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          seq: z.string().regex(/^\d+$/),
+          type: z.enum(['join-request', 'invited-join-request']),
+          accept: z.boolean(),
+          isFiltered: z.boolean().default(false),
+          reason: z.string().trim().max(200).optional(),
+        }),
+      )
+      .mutation(({ input }) =>
+        contacts.handleGroupRequest(
+          input.group,
+          input.seq,
+          input.type,
+          input.accept,
+          input.isFiltered,
+          input.reason ?? '',
+        ),
+      ),
     /** An empty card clears it. */
     setMemberCard: publicProcedure
       .input(z.object({ group: uin, uin, card: z.string().trim() }))

@@ -290,6 +290,12 @@ export function applyUpdate(update: ChatUpdate) {
         return next.length === list.length ? list : next;
       });
       break;
+    case 'friend-notifications':
+      void queryClient.invalidateQueries({ queryKey: core.contacts.friendNotifications.pathKey() });
+      break;
+    case 'group-notifications':
+      void queryClient.invalidateQueries({ queryKey: core.contacts.groupNotifications.pathKey() });
+      break;
     case 'faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.catalog.queryKey() });
       void queryClient.invalidateQueries({ queryKey: core.faces.base.pathKey() });

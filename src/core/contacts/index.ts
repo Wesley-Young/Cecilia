@@ -15,10 +15,18 @@ export const ContactsPlugin = definePlugin({
     });
     ctx.on('client/message', (message) => contacts.applyMessageSender(message));
     ctx.on('client/friend-dnd', ({ uin, doNotDisturb }) => contacts.applyFriendDoNotDisturb(uin, doNotDisturb));
-    ctx.on('client/group-admin', ({ group, uin, role }) => contacts.applyGroupAdmin(group, uin, role));
+    ctx.on('client/friend-request', () => ctx.emit('contacts/friend-notifications', undefined));
+    ctx.on('client/group-notification', () => ctx.emit('contacts/group-notifications', undefined));
+    ctx.on('client/group-admin', ({ group, uin, role }) => {
+      contacts.applyGroupAdmin(group, uin, role);
+      ctx.emit('contacts/group-notifications', undefined);
+    });
     ctx.on('client/group-title', ({ group, uin, title }) => contacts.applyGroupTitle(group, uin, title));
     ctx.on('client/group-member-increase', ({ group }) => contacts.applyGroupMemberIncrease(group));
-    ctx.on('client/group-member-decrease', ({ group, uin }) => contacts.applyGroupMemberDecrease(group, uin));
+    ctx.on('client/group-member-decrease', ({ group, uin }) => {
+      contacts.applyGroupMemberDecrease(group, uin);
+      ctx.emit('contacts/group-notifications', undefined);
+    });
     ctx.on('client/group-name', ({ group, name }) => contacts.applyGroupName(group, name));
     ctx.on('client/group-msg-mask', ({ group, msgMask }) => contacts.applyGroupMsgMask(group, msgMask));
   },

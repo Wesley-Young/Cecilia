@@ -1,6 +1,6 @@
 import { Button, SearchField, Spinner, Tabs } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
+import { Bell, ChevronRight, UserPlus } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
@@ -13,6 +13,12 @@ import { SearchIndex } from '@/lib/search';
 const collator = new Intl.Collator('zh-Hans-CN', { numeric: true });
 const kindLabels = { friend: '好友', group: '群聊' } satisfies Record<Scene, string>;
 const emptyLabels = { friend: '还没有好友', group: '还没有群聊' } satisfies Record<Scene, string>;
+const notificationEntries: readonly { scene: Scene; label: string; icon: typeof UserPlus }[] = [
+  { scene: 'friend', label: '好友通知', icon: UserPlus },
+  { scene: 'group', label: '群通知', icon: Bell },
+];
+
+export type ContactSelection = { kind: 'peer'; peer: Peer } | { kind: 'notifications'; scene: Scene };
 
 type ItemRow = { kind: 'item'; key: string; peer: Peer; name: string; subtitle: string | undefined };
 type Row = { kind: 'category'; key: string; id: number; name: string; count: number; open: boolean } | ItemRow;
@@ -65,13 +71,13 @@ function buildFriendRows(friends: readonly Friend[], expanded: ReadonlySet<numbe
 }
 
 interface Props {
-  selected: Peer | undefined;
-  onSelect: (peer: Peer) => void;
+  selected: ContactSelection | undefined;
+  onSelect: (selection: ContactSelection) => void;
   onOpenChat: (peer: Peer) => void;
 }
 
 export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
-  const [kind, setKind] = useState<Scene>(() => selected?.scene ?? 'friend');
+  const [kind, setKind] = useState<Scene>(() => (selected?.kind === 'peer' ? selected.peer.scene : 'friend'));
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set([0]));
   const friends = useQuery(core.contacts.friends.queryOptions());
@@ -164,13 +170,13 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
               </div>
             );
           }
-          const active = selected !== undefined && samePeer(selected, row.peer);
+          const active = selected?.kind === 'peer' && samePeer(selected.peer, row.peer);
           return (
             <div key={row.key} className="px-2 py-0.5">
               <button
                 type="button"
                 aria-current={active ? 'true' : undefined}
-                onClick={() => onSelect(row.peer)}
+                onClick={() => onSelect({ kind: 'peer', peer: row.peer })}
                 onDoubleClick={() => onOpenChat(row.peer)}
                 className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
@@ -203,34 +209,59 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
       {searching ? (
         body
       ) : (
-        <Tabs
-          selectedKey={kind}
-          onSelectionChange={(key) => setKind(key as Scene)}
-          className="flex min-h-0 flex-1 flex-col gap-0"
-        >
-          <div className="shrink-0 px-2 pb-1.5">
-            <Tabs.ListContainer>
-              <Tabs.List aria-label="联系人分类" className="w-full">
-                <Tabs.Tab id="friend" className="h-7 gap-1.5 px-2 text-xs">
-                  {kindLabels.friend}
-                  {friends.data && <span className="text-[11px] opacity-70">{friends.data.length}</span>}
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-                <Tabs.Tab id="group" className="h-7 gap-1.5 px-2 text-xs">
-                  {kindLabels.group}
-                  {groups.data && <span className="text-[11px] opacity-70">{groups.data.length}</span>}
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-              </Tabs.List>
-            </Tabs.ListContainer>
+        <>
+          <div className="shrink-0 space-y-0.5 px-2 pb-1.5">
+            {notificationEntries.map(({ scene, label, icon: Icon }) => {
+              const active = selected?.kind === 'notifications' && selected.scene === scene;
+              return (
+                <button
+                  key={scene}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => onSelect({ kind: 'notifications', scene })}
+                  className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent ${
+                    active ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-default-hover'
+                  }`}
+                >
+                  <Icon className={`size-4 shrink-0 ${active ? '' : 'text-muted'}`} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{label}</span>
+                  <ChevronRight
+                    className={`size-3.5 shrink-0 ${active ? 'opacity-80' : 'text-muted opacity-60'}`}
+                    aria-hidden="true"
+                  />
+                </button>
+              );
+            })}
           </div>
-          <Tabs.Panel id="friend" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
-            {body}
-          </Tabs.Panel>
-          <Tabs.Panel id="group" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
-            {body}
-          </Tabs.Panel>
-        </Tabs>
+          <Tabs
+            selectedKey={kind}
+            onSelectionChange={(key) => setKind(key as Scene)}
+            className="flex min-h-0 flex-1 flex-col gap-0"
+          >
+            <div className="shrink-0 px-2 pb-1.5">
+              <Tabs.ListContainer>
+                <Tabs.List aria-label="联系人分类" className="w-full">
+                  <Tabs.Tab id="friend" className="h-7 gap-1.5 px-2 text-xs">
+                    {kindLabels.friend}
+                    {friends.data && <span className="text-[11px] opacity-70">{friends.data.length}</span>}
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                  <Tabs.Tab id="group" className="h-7 gap-1.5 px-2 text-xs">
+                    {kindLabels.group}
+                    {groups.data && <span className="text-[11px] opacity-70">{groups.data.length}</span>}
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+            </div>
+            <Tabs.Panel id="friend" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
+              {body}
+            </Tabs.Panel>
+            <Tabs.Panel id="group" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
+              {body}
+            </Tabs.Panel>
+          </Tabs>
+        </>
       )}
     </div>
   );

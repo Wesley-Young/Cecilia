@@ -20,6 +20,7 @@ import {
   type UserProfile,
 } from '#core/model/contact.ts';
 import type { RemoteMessage } from '#core/model/message.ts';
+import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 
 /** A member list is fetched again for an unknown member at most this often. */
@@ -173,6 +174,20 @@ export class ContactService {
     entry.done = done;
     this.memberFetches.set(group, entry);
     return done;
+  }
+
+  private async refreshFriends() {
+    try {
+      const rawFriends = await this.client.getFriends(true);
+      if (!this.loaded) return;
+      const friends = rawFriends.map((friend) =>
+        isRobotUin(friend.uin) ? { ...friend, categoryId: robotCategoryId, category: robotCategoryName } : friend,
+      );
+      this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
+      this.ctx.emit('contacts/updated', { friends, groups: [...this.groups.values()] });
+    } catch (error) {
+      this.ctx.logger.warn('Cannot refresh friends', error);
+    }
   }
 
   private async refreshGroups() {
@@ -345,6 +360,37 @@ export class ContactService {
   /** Fetched from the server each time; the friend list does not carry it. */
   profile(uin: number): Promise<UserProfile> {
     return this.client.getUserProfile(uin);
+  }
+
+  /** Recent friend request notifications, newest first. */
+  async friendNotifications(isFiltered = false, limit = 80): Promise<FriendNotification[]> {
+    const items = await this.client.getFriendRequests(isFiltered, limit);
+    return items.toSorted((a, b) => b.time - a.time);
+  }
+
+  /** Accepts or rejects a pending friend request, refreshing notifications and the friend list when accepted. */
+  async handleFriendRequest(initiatorUid: string, accept: boolean, isFiltered = false): Promise<void> {
+    await this.client.setFriendRequest(initiatorUid, accept, isFiltered);
+    this.ctx.emit('contacts/friend-notifications', undefined);
+    if (accept && this.loaded) void this.refreshFriends();
+  }
+
+  /** One page of group notifications starting from `startSequence` (the latest when omitted). */
+  groupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
+    return this.client.getGroupNotifications(startSequence, isFiltered, count);
+  }
+
+  /** Accepts or rejects a pending group join or invited-join request and invalidates cached notification pages. */
+  async handleGroupRequest(
+    group: number,
+    seq: string,
+    type: GroupRequestType,
+    accept: boolean,
+    isFiltered = false,
+    reason = '',
+  ): Promise<void> {
+    await this.client.setGroupRequest(group, seq, type, accept, isFiltered, reason);
+    this.ctx.emit('contacts/group-notifications', undefined);
   }
 
   /** Changes a member's group card, here as well as on the server, and announces the change. */

@@ -20,6 +20,7 @@ import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
@@ -27,12 +28,14 @@ import { type AccountSettings, isComplete } from '#core/model/settings.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import { bundledAppInfo } from './app-info.ts';
 import {
+  fromGroupRequestType,
   fromImageFormat,
   fromImageSubType,
   toDataUrl,
   toFaceDetail,
   toForwardedMessage,
   toFriend,
+  toFriendNotification,
   toFriendNudgeEvent,
   toGroup,
   toGroupAnnouncement,
@@ -40,6 +43,7 @@ import {
   toGroupFileList,
   toGroupMember,
   toGroupMsgMask,
+  toGroupNotificationPage,
   toGroupNudgeEvent,
   toPeer,
   toQrCodeState,
@@ -196,6 +200,15 @@ export class AcidifyClient extends ChatClient {
         uin: Number(event.userUin),
         doNotDisturb: event.isDoNotDisturb,
       });
+    });
+    bot.onFriendRequest(() => {
+      if (current()) this.ctx.emit('client/friend-request', undefined);
+    });
+    bot.onGroupJoinRequest(() => {
+      if (current()) this.ctx.emit('client/group-notification', undefined);
+    });
+    bot.onGroupInvitedJoinRequest(() => {
+      if (current()) this.ctx.emit('client/group-notification', undefined);
     });
     bot.onGroupAdminChange((event) => {
       if (!current()) return;
@@ -378,6 +391,71 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch announcements of group ${group}`, error);
       throw new AppError('bad_gateway', '无法获取群公告');
+    }
+  }
+
+  async getFriendRequests(isFiltered = false, limit = 80): Promise<FriendNotification[]> {
+    const bot = this.online();
+    try {
+      return (await bot.getFriendRequests(isFiltered, limit)).map(toFriendNotification);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch friend requests (filtered=${isFiltered}, limit=${limit})`, error);
+      throw new AppError('bad_gateway', '无法获取好友通知');
+    }
+  }
+
+  async setFriendRequest(initiatorUid: string, accept: boolean, isFiltered = false): Promise<void> {
+    const bot = this.online();
+    if (isFiltered && !accept) {
+      throw new AppError('bad_request', '已过滤的好友申请仅支持同意');
+    }
+    try {
+      await bot.setFriendRequest(initiatorUid, accept, isFiltered);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot ${accept ? 'accept' : 'reject'} friend request from ${initiatorUid}`, error);
+      throw new AppError('bad_gateway', accept ? '无法同意好友申请' : '无法拒绝好友申请');
+    }
+  }
+
+  async getGroupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
+    const bot = this.online();
+    const start = startSequence ? BigInt(startSequence) : null;
+    try {
+      const page = toGroupNotificationPage(await bot.getGroupNotifications(start, isFiltered, count), isFiltered);
+      if (page.nextSequence && page.nextSequence === startSequence) {
+        return { ...page, nextSequence: null };
+      }
+      return page;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(
+        `Cannot fetch group notifications (start=${startSequence ?? 'latest'}, filtered=${isFiltered})`,
+        error,
+      );
+      throw new AppError('bad_gateway', '无法获取群通知');
+    }
+  }
+
+  async setGroupRequest(
+    group: number,
+    seq: string,
+    type: GroupRequestType,
+    accept: boolean,
+    isFiltered = false,
+    reason = '',
+  ): Promise<void> {
+    const bot = this.online();
+    try {
+      await bot.setGroupRequest(BigInt(group), BigInt(seq), fromGroupRequestType(type), accept, isFiltered, reason);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(
+        `Cannot ${accept ? 'accept' : 'reject'} group ${type} ${group}#${seq} (filtered=${isFiltered})`,
+        error,
+      );
+      throw new AppError('bad_gateway', accept ? '无法同意入群申请' : '无法拒绝入群申请');
     }
   }
 

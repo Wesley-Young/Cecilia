@@ -17,6 +17,13 @@ import { type FaceDetail, faceSummary } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
+import type {
+  FriendNotification,
+  GroupNotification,
+  GroupNotificationPage,
+  GroupRequestType,
+  RequestState,
+} from '#core/model/notification.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import {
   type MessageReaction,
@@ -30,6 +37,283 @@ import { type OutgoingSegment, type Segment, summarize, toLocalSegments } from '
 import { deflateSync } from 'node:zlib';
 
 const self: SelfInfo = { uin: 10000, nickname: 'Cecilia' };
+
+const mockStrangers: ReadonlyMap<number, { nickname: string; bio: string }> = new Map([
+  [30001, { nickname: '林清欢', bio: '写代码，听爵士，偶尔画插画。' }],
+  [30002, { nickname: 'Kuro', bio: 'Rust / Electron 爱好者' }],
+  [30003, { nickname: '一只很长很长很长很长很长昵称的测试用户', bio: '测试长昵称与长验证消息的折行效果。' }],
+  [30004, { nickname: '江月白', bio: '' }],
+  [30005, { nickname: 'Mika', bio: '周末去爬山' }],
+  [30006, { nickname: '陈默', bio: '全栈开发，常驻前端交流群' }],
+  [30007, { nickname: '苏打水', bio: '' }],
+  [30008, { nickname: 'Yuki', bio: '在学日语中' }],
+  [30009, { nickname: '阿哲', bio: '摄影 / 咖啡' }],
+  [30010, { nickname: '广告推广号', bio: '' }],
+  [30011, { nickname: '未知来客', bio: '' }],
+  [30012, { nickname: '白茶', bio: '安静看书' }],
+]);
+
+function createMockFriendNotifications(now: number): FriendNotification[] {
+  const hour = 3600;
+  const day = 86_400;
+  return [
+    {
+      time: now - 12 * 60,
+      initiatorUin: 30001,
+      initiatorUid: 'u_mock_30001',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'pending',
+      comment: '你好！在 Cecilia 开发组看到你的分享，想加个好友交流 Electron 插件架构。',
+      via: '来自群聊 Cecilia 开发组',
+      isFiltered: false,
+    },
+    {
+      time: now - 2 * hour,
+      initiatorUin: 30002,
+      initiatorUid: 'u_mock_30002',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'pending',
+      comment:
+        '问题1：从哪里找到我的？\n回答：Cecilia GitHub 仓库\n问题2：平时主要写什么技术栈？\n回答：TypeScript / Electron',
+      via: '通过 QQ 号搜索',
+      isFiltered: false,
+    },
+    {
+      time: now - 5 * hour,
+      initiatorUin: self.uin,
+      initiatorUid: 'u_mock_self',
+      targetUin: 30004,
+      targetUid: 'u_mock_30004',
+      state: 'pending',
+      comment: '你好，我是 Cecilia，方便加一下吗？',
+      via: '来自群聊 前端交流群',
+      isFiltered: false,
+    },
+    {
+      time: now - day - 3 * hour,
+      initiatorUin: 30003,
+      initiatorUid: 'u_mock_30003',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'pending',
+      comment:
+        '这是一条非常非常长的验证消息，用来检查好友通知卡片在最小窗口宽度和深色模式下会不会正常换行、按钮会不会被挤出去，以及文本是否可选中。',
+      via: '来自群聊 摸鱼小队',
+      isFiltered: false,
+    },
+    {
+      time: now - 2 * day,
+      initiatorUin: 10001,
+      initiatorUid: 'u_mock_10001',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'accepted',
+      comment: '星野来加你啦',
+      via: '来自群聊 Cecilia 开发组',
+      isFiltered: false,
+    },
+    {
+      time: now - 4 * day,
+      initiatorUin: 30005,
+      initiatorUid: 'u_mock_30005',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'rejected',
+      comment: '交个朋友？',
+      via: '通过 QQ 号搜索',
+      isFiltered: false,
+    },
+    {
+      time: now - 6 * day,
+      initiatorUin: self.uin,
+      initiatorUid: 'u_mock_self',
+      targetUin: 10003,
+      targetUid: 'u_mock_10003',
+      state: 'accepted',
+      comment: '同事你好，加一下方便沟通',
+      via: '通过 QID 搜索',
+      isFiltered: false,
+    },
+    {
+      time: now - 9 * day,
+      initiatorUin: 30006,
+      initiatorUid: 'u_mock_30006',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'accepted',
+      comment: '',
+      via: '来自群聊 前端交流群',
+      isFiltered: false,
+    },
+    {
+      time: now - 15 * day,
+      initiatorUin: 30007,
+      initiatorUid: 'u_mock_30007',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'rejected',
+      comment: '扩列吗',
+      via: '来自群聊 摸鱼小队',
+      isFiltered: false,
+    },
+    {
+      time: now - 22 * day,
+      initiatorUin: 30008,
+      initiatorUid: 'u_mock_30008',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'accepted',
+      comment: '请多关照',
+      via: '来自群聊 Cecilia 开发组',
+      isFiltered: false,
+    },
+    {
+      time: now - 30 * day,
+      initiatorUin: self.uin,
+      initiatorUid: 'u_mock_self',
+      targetUin: 30009,
+      targetUid: 'u_mock_30009',
+      state: 'rejected',
+      comment: '看到你的摄影作品很喜欢',
+      via: '通过 QQ 号搜索',
+      isFiltered: false,
+    },
+    {
+      time: now - 40 * day,
+      initiatorUin: 30012,
+      initiatorUid: 'u_mock_30012',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'default',
+      comment: '很久以前的申请记录',
+      via: '通过 QQ 号搜索',
+      isFiltered: false,
+    },
+  ];
+}
+
+function createMockFilteredFriendNotifications(now: number): FriendNotification[] {
+  const hour = 3600;
+  return [
+    {
+      time: now - 3 * hour,
+      initiatorUin: 30010,
+      initiatorUid: 'u_mock_30010',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'pending',
+      comment: '兼职日结高薪咨询',
+      via: '通过 QQ 号搜索',
+      isFiltered: true,
+    },
+    {
+      time: now - 36 * hour,
+      initiatorUin: 30011,
+      initiatorUid: 'u_mock_30011',
+      targetUin: self.uin,
+      targetUid: 'u_mock_self',
+      state: 'pending',
+      comment: '加一下',
+      via: '通过 QQ 号搜索',
+      isFiltered: true,
+    },
+  ];
+}
+
+function createMockGroupNotifications(now: number): { normal: GroupNotification[]; filtered: GroupNotification[] } {
+  const baseSeq = BigInt(now) * 1_000_000n;
+  const states: readonly RequestState[] = ['pending', 'accepted', 'rejected'];
+  const groupUins = [20001, 20002, 20003, 20004, 29999];
+  const strangerUins = [30001, 30002, 30003, 30004, 30005, 30006, 30007, 30008, 30009, 30012];
+  const comments = [
+    '问题：在哪看见的这个群\n答案：Wesley-Young/Cecilia',
+    '问题：常用开发语言\n答案：TypeScript',
+    '',
+    '朋友推荐进群交流前端和 Electron 开发经验，希望能一起学习！',
+    '问题：加群目的\n答案：围观发版\n顺便学习一下插件架构',
+  ];
+
+  const normal: GroupNotification[] = [];
+  for (let index = 0; index < 52; index++) {
+    // Space mock events across minutes, hours, and days so list formatting shows clock, 昨天, and dates.
+    const offsetSeconds = BigInt(index < 4 ? (index + 1) * 900 : index * 7200);
+    const seq = (baseSeq - offsetSeconds * 1_000_000n - BigInt(index * 17)).toString();
+    const groupUin = groupUins[index % groupUins.length] ?? 20001;
+    const targetUin = strangerUins[index % strangerUins.length] ?? 30001;
+    const initiatorUin = index % 3 === 0 ? 10001 : (strangerUins[(index + 3) % strangerUins.length] ?? 30002);
+    const operatorUin = index % 2 === 0 ? 10001 : 10004;
+    const state = index < 4 ? 'pending' : (states[index % states.length] ?? 'accepted');
+
+    switch (index % 5) {
+      case 0:
+        normal.push({
+          type: 'join-request',
+          groupUin,
+          seq,
+          isFiltered: false,
+          initiatorUin: targetUin,
+          state,
+          operatorUin: state === 'pending' ? null : operatorUin,
+          comment: comments[index % comments.length] ?? '',
+        });
+        break;
+      case 1:
+        normal.push({
+          type: 'invited-join-request',
+          groupUin,
+          seq,
+          isFiltered: false,
+          initiatorUin,
+          targetUin,
+          state,
+          operatorUin: state === 'pending' ? null : operatorUin,
+        });
+        break;
+      case 2:
+        normal.push({
+          type: 'admin-change',
+          groupUin,
+          seq,
+          targetUin: index % 10 === 2 ? self.uin : 10004,
+          isSet: index % 2 === 0,
+          operatorUin: 10001,
+        });
+        break;
+      case 3:
+        normal.push({
+          type: 'kick',
+          groupUin,
+          seq,
+          targetUin,
+          operatorUin,
+        });
+        break;
+      default:
+        normal.push({
+          type: 'quit',
+          groupUin,
+          seq,
+          targetUin,
+        });
+        break;
+    }
+  }
+
+  const filtered: GroupNotification[] = Array.from({ length: 6 }, (_, index) => ({
+    type: 'join-request',
+    groupUin: groupUins[index % 3] ?? 20001,
+    seq: (baseSeq - BigInt((index + 1) * 5400) * 1_000_000n - BigInt(index * 23)).toString(),
+    isFiltered: true,
+    initiatorUin: index % 2 === 0 ? 30010 : 30011,
+    state: index < 3 ? 'pending' : 'rejected',
+    operatorUin: index < 3 ? null : 10001,
+    comment: index % 2 === 0 ? '批量加群验证信息' : '',
+  }));
+
+  return { normal, filtered };
+}
 
 const friends: Friend[] = [
   {
@@ -744,11 +1028,22 @@ export class MockClient extends ChatClient {
   private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;
   private nudgeCounter = 0;
+  private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
+  private readonly friendNotificationsNormal: FriendNotification[];
+  private readonly friendNotificationsFiltered: FriendNotification[];
+  private readonly groupNotificationsNormal: GroupNotification[];
+  private readonly groupNotificationsFiltered: GroupNotification[];
   private readonly ctx: ChatContext;
 
   constructor(ctx: ChatContext) {
     super();
     this.ctx = ctx;
+    const now = Math.floor(Date.now() / 1000);
+    this.friendNotificationsNormal = createMockFriendNotifications(now);
+    this.friendNotificationsFiltered = createMockFilteredFriendNotifications(now);
+    const groupNotifications = createMockGroupNotifications(now);
+    this.groupNotificationsNormal = groupNotifications.normal;
+    this.groupNotificationsFiltered = groupNotifications.filtered;
   }
 
   get loginState(): LoginState {
@@ -778,7 +1073,7 @@ export class MockClient extends ChatClient {
   async applySettings() {}
 
   async getFriends(): Promise<Friend[]> {
-    return friends;
+    return this.friendList.map((friend) => ({ ...friend }));
   }
 
   async getGroups(): Promise<Group[]> {
@@ -842,15 +1137,88 @@ export class MockClient extends ChatClient {
     ];
   }
 
+  async getFriendRequests(isFiltered = false, limit = 80): Promise<FriendNotification[]> {
+    this.ensureOnline();
+    await delay(220);
+    const source = isFiltered ? this.friendNotificationsFiltered : this.friendNotificationsNormal;
+    return source.slice(0, limit).map((item) => ({ ...item }));
+  }
+
+  async setFriendRequest(initiatorUid: string, accept: boolean, isFiltered = false): Promise<void> {
+    this.ensureOnline();
+    if (isFiltered && !accept) {
+      throw new AppError('bad_request', '已过滤的好友申请仅支持同意');
+    }
+    await delay(250);
+    const source = isFiltered ? this.friendNotificationsFiltered : this.friendNotificationsNormal;
+    const target = source.find((item) => item.initiatorUid === initiatorUid && item.state === 'pending');
+    if (!target) throw new AppError('not_found', '好友申请不存在或已处理');
+    target.state = accept ? 'accepted' : 'rejected';
+    if (accept && !this.friendList.some((friend) => friend.uin === target.initiatorUin)) {
+      const profile = mockStrangers.get(target.initiatorUin);
+      this.friendList.push({
+        uin: target.initiatorUin,
+        nickname: profile?.nickname ?? String(target.initiatorUin),
+        remark: '',
+        bio: profile?.bio ?? '',
+        qid: '',
+        age: 18 + (target.initiatorUin % 15),
+        gender: (['male', 'female', 'unknown'] as const)[target.initiatorUin % 3] ?? 'unknown',
+        categoryId: 0,
+        category: '我的好友',
+        doNotDisturb: false,
+      });
+    }
+  }
+
+  async getGroupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
+    this.ensureOnline();
+    await delay(260);
+    const source = isFiltered ? this.groupNotificationsFiltered : this.groupNotificationsNormal;
+    const startIndex = startSequence ? source.findIndex((item) => BigInt(item.seq) < BigInt(startSequence)) : 0;
+    if (startIndex === -1) return { notifications: [], nextSequence: null };
+    const page = source.slice(startIndex, startIndex + count);
+    const hasMore = startIndex + count < source.length;
+    const last = page.at(-1);
+    return {
+      notifications: page.map((item) => ({ ...item })),
+      nextSequence: hasMore && last ? last.seq : null,
+    };
+  }
+
+  async setGroupRequest(
+    group: number,
+    seq: string,
+    type: GroupRequestType,
+    accept: boolean,
+    isFiltered = false,
+  ): Promise<void> {
+    this.ensureOnline();
+    await delay(250);
+    const source = isFiltered ? this.groupNotificationsFiltered : this.groupNotificationsNormal;
+    const target = source.find(
+      (item): item is Extract<GroupNotification, { type: GroupRequestType }> =>
+        item.type === type && item.groupUin === group && item.seq === seq && item.state === 'pending',
+    );
+    if (!target) throw new AppError('not_found', '入群申请不存在或已处理');
+    target.state = accept ? 'accepted' : 'rejected';
+    target.operatorUin = self.uin;
+  }
+
   async getUserProfile(uin: number): Promise<UserProfile> {
     this.ensureOnline();
-    await delay(400);
-    const friend = friends.find((candidate) => candidate.uin === uin);
+    await delay(250);
+    const friend = this.friendList.find((candidate) => candidate.uin === uin);
     const member = members.find((candidate) => candidate.uin === uin);
+    const stranger = mockStrangers.get(uin);
     return {
       uin,
-      nickname: friend?.nickname ?? member?.nickname ?? self.nickname,
-      bio: friend?.bio ?? (uin % 2 === 0 ? '这个人很懒，什么都没写。' : ''),
+      nickname:
+        friend?.nickname ??
+        member?.nickname ??
+        stranger?.nickname ??
+        (uin === self.uin ? self.nickname : `用户 ${uin}`),
+      bio: friend?.bio ?? stranger?.bio ?? (uin % 2 === 0 ? '这个人很懒，什么都没写。' : ''),
       gender: friend?.gender ?? (['male', 'female', 'unknown'] as const)[uin % 3] ?? 'unknown',
       age: friend?.age ?? 18 + (uin % 20),
       qid: friend?.qid ?? '',

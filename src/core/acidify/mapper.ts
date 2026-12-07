@@ -1,10 +1,12 @@
 import {
+  type RequestState as AcidifyRequestState,
   type BotEssenceMessage,
   type BotEssenceMessageResult,
   BotEssenceSegment,
   type BotFaceDetail,
   type BotForwardedMessage,
   type BotFriend,
+  type BotFriendRequest,
   type BotGroup,
   type BotGroupAnnouncement,
   type BotGroupFileEntry,
@@ -12,6 +14,7 @@ import {
   type BotGroupFolderEntry,
   type BotGroupMember,
   type BotGroupMessageReactionUser,
+  BotGroupNotification,
   type BotIncomingMessage,
   BotIncomingSegment,
   type BotUserInfo,
@@ -21,6 +24,7 @@ import {
   type GroupNudgeEvent,
   ImageFormat,
   ImageSubType,
+  type JsGroupNotifications,
   type KtList,
   MessageScene,
   type QRCodeState,
@@ -42,6 +46,13 @@ import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, NudgeEvent, RemoteMessage } from '#core/model/message.ts';
+import type {
+  FriendNotification,
+  GroupNotification,
+  GroupNotificationPage,
+  GroupRequestType,
+  RequestState,
+} from '#core/model/notification.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
 import { type MessageReaction, type ReactionUser, reactionKey } from '#core/model/reaction.ts';
 import {
@@ -343,6 +354,105 @@ export function toGroupAnnouncement(announcement: BotGroupAnnouncement): GroupAn
     isPinned: announcement.isPinned,
     confirmRequired: announcement.confirmRequired,
     showToNewMember: announcement.showToNewMember,
+  };
+}
+
+const requestStates = {
+  DEFAULT: 'default',
+  PENDING: 'pending',
+  ACCEPTED: 'accepted',
+  REJECTED: 'rejected',
+} satisfies Record<AcidifyRequestState['name'], RequestState>;
+
+function toOptionalUin(uin: bigint | null | undefined): number | null {
+  if (uin == null) return null;
+  const value = Number(uin);
+  return value > 0 ? value : null;
+}
+
+export function toFriendNotification(request: BotFriendRequest): FriendNotification {
+  return {
+    time: Number(request.time),
+    initiatorUin: Number(request.initiatorUin),
+    initiatorUid: request.initiatorUid,
+    targetUin: Number(request.targetUserUin),
+    targetUid: request.targetUserUid,
+    state: requestStates[request.state.name],
+    comment: request.comment,
+    via: request.via,
+    isFiltered: request.isFiltered,
+  };
+}
+
+const groupRequestEventTypes = {
+  'join-request': 1,
+  'invited-join-request': 22,
+} satisfies Record<GroupRequestType, number>;
+
+export function fromGroupRequestType(type: GroupRequestType): number {
+  return groupRequestEventTypes[type];
+}
+
+function toGroupNotification(notification: BotGroupNotification, isFiltered: boolean): GroupNotification | undefined {
+  if (notification instanceof BotGroupNotification.JoinRequest) {
+    return {
+      type: 'join-request',
+      groupUin: Number(notification.groupUin),
+      seq: notification.notificationSeq.toString(),
+      isFiltered: notification.isFiltered,
+      initiatorUin: Number(notification.initiatorUin),
+      state: requestStates[notification.state.name],
+      operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+    };
+  }
+  if (notification instanceof BotGroupNotification.InvitedJoinRequest) {
+    return {
+      type: 'invited-join-request',
+      groupUin: Number(notification.groupUin),
+      seq: notification.notificationSeq.toString(),
+      isFiltered,
+      initiatorUin: Number(notification.initiatorUin),
+      targetUin: Number(notification.targetUserUin),
+      state: requestStates[notification.state.name],
+      operatorUin: toOptionalUin(notification.operatorUin),
+    };
+  }
+  if (notification instanceof BotGroupNotification.AdminChange) {
+    return {
+      type: 'admin-change',
+      groupUin: Number(notification.groupUin),
+      seq: notification.notificationSeq.toString(),
+      targetUin: Number(notification.targetUserUin),
+      isSet: notification.isSet,
+      operatorUin: Number(notification.operatorUin),
+    };
+  }
+  if (notification instanceof BotGroupNotification.Kick) {
+    return {
+      type: 'kick',
+      groupUin: Number(notification.groupUin),
+      seq: notification.notificationSeq.toString(),
+      targetUin: Number(notification.targetUserUin),
+      operatorUin: Number(notification.operatorUin),
+    };
+  }
+  if (notification instanceof BotGroupNotification.Quit) {
+    return {
+      type: 'quit',
+      groupUin: Number(notification.groupUin),
+      seq: notification.notificationSeq.toString(),
+      targetUin: Number(notification.targetUserUin),
+    };
+  }
+  return undefined;
+}
+
+export function toGroupNotificationPage(result: JsGroupNotifications, isFiltered: boolean): GroupNotificationPage {
+  const notifications = result.notifications.flatMap((item) => toGroupNotification(item, isFiltered) ?? []);
+  return {
+    notifications,
+    nextSequence: result.nextSequence == null || result.nextSequence === 0n ? null : result.nextSequence.toString(),
   };
 }
 

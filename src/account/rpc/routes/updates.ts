@@ -36,6 +36,10 @@ export type ChatUpdate =
   | { type: 'member'; group: number; member: GroupMember }
   /** One member left or was removed from a group. */
   | { type: 'member-removed'; group: number; uin: number }
+  /** Friend request notifications changed; cached notification lists should refresh. */
+  | { type: 'friend-notifications' }
+  /** Group notifications changed; cached notification pages should refresh. */
+  | { type: 'group-notifications' }
   /** The system face catalog was refreshed; face asset queries should re-resolve. */
   | { type: 'faces' }
   /** The account's favorited custom face list was refreshed or cleared. */
@@ -64,6 +68,8 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),
     ctx.on('contacts/member', ({ group, member }) => push({ type: 'member', group, member })),
     ctx.on('contacts/member-removed', ({ group, uin }) => push({ type: 'member-removed', group, uin })),
+    ctx.on('contacts/friend-notifications', () => push({ type: 'friend-notifications' })),
+    ctx.on('contacts/group-notifications', () => push({ type: 'group-notifications' })),
     ctx.on('faces/updated', () => push({ type: 'faces' })),
     ctx.on('faces/custom-updated', () => push({ type: 'custom-faces' })),
   ];
