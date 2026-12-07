@@ -126,7 +126,7 @@ function CustomFaceCell({
       data-custom-face-cell
       aria-label={broken ? '重新加载表情' : `发送收藏表情 ${index + 1}`}
       onClick={onClick}
-      className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-xl p-1 outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
+      className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg p-1 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
     >
       {broken ? (
         <ImageOff aria-hidden="true" className="size-5 text-muted/60" />

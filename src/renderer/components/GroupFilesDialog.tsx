@@ -54,7 +54,7 @@ function FolderRow({
     <button
       type="button"
       onClick={() => onOpen(folder)}
-      className="group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-default focus-visible:bg-default focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
+      className="group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
     >
       <FolderIcon size="md" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -139,8 +139,8 @@ function FileRow({
         aria-busy={downloading}
         onClick={onPress}
         onContextMenu={onContextMenu}
-        className={`group relative flex w-full cursor-pointer items-center gap-3 overflow-hidden px-4 py-2.5 text-left outline-none transition-colors hover:bg-default focus-visible:bg-default focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
-          menuAt ? 'bg-default' : ''
+        className={`group relative flex w-full cursor-pointer items-center gap-3 overflow-hidden px-4 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
+          menuAt ? 'bg-default-hover' : ''
         }`}
       >
         <FileIcon name={file.name} size="md" />
@@ -417,7 +417,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
                     <button
                       type="button"
                       onClick={() => jumpTo(index)}
-                      className="max-w-36 cursor-pointer truncate rounded px-1 py-0.5 outline-none transition-colors hover:bg-default hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+                      className="max-w-36 cursor-pointer truncate rounded px-1 py-0.5 outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
                     >
                       {crumb.name}
                     </button>

@@ -206,7 +206,7 @@ function NormalFaceCell({
       title={item.label}
       aria-label={item.label}
       onClick={(event) => onPick(item, event.shiftKey)}
-      className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
+      className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
     >
       {src ? (
         <img
@@ -278,7 +278,7 @@ function SuperFaceCell({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       onClick={() => onPick(item, false)}
-      className="flex w-full min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg px-0.5 py-1 outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
+      className="flex w-full min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg px-0.5 py-1 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
     >
       <span className="flex h-9 w-full items-center justify-center">
         {lottieData ? (

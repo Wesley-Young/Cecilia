@@ -44,7 +44,7 @@ function MemberRow({ group, member, showRole }: { group: number; member: GroupMe
       uin={member.uin}
       name={name}
       placement="left top"
-      className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-default"
+      className="flex w-full items-center gap-2 px-3 py-1 text-left transition-colors hover:bg-default-hover"
     >
       <PeerAvatar peer={{ scene: 'friend', uin: member.uin }} name={name} size="xs" />
       <span className="flex min-w-0 flex-1 items-center gap-1">

@@ -215,7 +215,7 @@ function QuickReactionButton({
         onPick();
       }}
       className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
-        added ? 'bg-accent/15 ring-1 ring-inset ring-accent/40 hover:bg-accent/22' : 'hover:bg-default'
+        added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >
       <ReactionIcon code={item.code} type={item.type} label={label} hovered={hovered} size="md" />
@@ -305,7 +305,7 @@ export function QuickReactionStrip({
           onClose();
           menu.onOpenMore(at);
         }}
-        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted outline-none transition-colors hover:bg-default hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-muted outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
       >
         <Ellipsis className="size-4" />
       </button>
@@ -366,7 +366,7 @@ function ReactionUsersContent({
                   uin={user.uin}
                   name={name}
                   placement="right top"
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-default"
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-default-hover"
                 >
                   <PeerAvatar peer={{ scene: 'friend', uin: user.uin }} name={name} size="xs" />
                   <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>
@@ -633,8 +633,8 @@ function ReactionPill({
           canReact ? 'cursor-pointer' : 'cursor-default opacity-80'
         } ${
           reaction.isAdded
-            ? 'bg-accent/15 text-accent ring-1 ring-inset ring-accent/35 hover:bg-accent/22'
-            : 'bg-default/65 text-foreground ring-1 ring-inset ring-separator hover:bg-default'
+            ? 'bg-accent-soft text-accent-soft-foreground ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover'
+            : 'bg-default/65 text-foreground ring-1 ring-inset ring-separator hover:bg-default-hover'
         }`}
       >
         <ReactionIcon code={reaction.code} type={reaction.type} label={label} hovered={hovered} />
@@ -771,7 +771,7 @@ export default function ReactionBar({
             event.stopPropagation();
             onOpenPicker();
           }}
-          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-default/55 text-muted ring-1 ring-inset ring-separator outline-none transition-colors hover:bg-default hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-default/55 text-muted ring-1 ring-inset ring-separator outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
         >
           <SmilePlus className="size-3.5" />
         </button>

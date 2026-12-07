@@ -100,7 +100,7 @@ function ConversationRow({
       <button
         type="button"
         onClick={() => onSelect(conversation.peer)}
-        className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+        className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
           active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
         }`}
       >
@@ -180,7 +180,7 @@ function AssistantRow({
         type="button"
         onClick={onOpen}
         onContextMenu={onContextMenu}
-        className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-accent"
+        className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
       >
         <Avatar size="md" color="accent" variant="soft" className="shrink-0">
           <Avatar.Fallback>
