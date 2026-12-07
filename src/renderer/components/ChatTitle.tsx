@@ -1,4 +1,4 @@
-import { Button, Popover } from '@heroui/react';
+import { Button, Popover, Skeleton } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, FolderOpen, Megaphone } from 'lucide-react';
 import { useRef } from 'react';
@@ -16,12 +16,14 @@ function GroupCard(props: {
   onShowFiles: (() => void) | undefined;
 }) {
   const { uin, name, onShowMembers, onShowAnnouncements, onShowFiles } = props;
-  const group = useQuery(core.contacts.group.queryOptions({ uin })).data ?? undefined;
+  const groupQuery = useQuery(core.contacts.group.queryOptions({ uin }));
+  const group = groupQuery.data ?? undefined;
+  const announcement = group?.announcement.trim() ?? '';
   return (
     <>
       <CardHeader peer={{ scene: 'group', uin }} name={group?.name ?? name} subtitle={undefined} copyLabel="复制群号" />
       {group?.description && <About text={group.description} />}
-      {group?.announcement && (
+      {(announcement || onShowAnnouncements) && (
         <div className="mx-4 mb-3">
           {onShowAnnouncements ? (
             <button
@@ -39,7 +41,13 @@ function GroupCard(props: {
                   className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
                 />
               </span>
-              <span className="line-clamp-2 whitespace-pre-wrap break-words">{group.announcement}</span>
+              {groupQuery.isPending ? (
+                <Skeleton className="my-0.5 h-4 w-24 rounded-md" />
+              ) : announcement ? (
+                <span className="line-clamp-2 whitespace-pre-wrap break-words">{announcement}</span>
+              ) : (
+                <span className="block text-muted">暂无公告</span>
+              )}
             </button>
           ) : (
             <div className="rounded-xl bg-default px-3 py-2">
@@ -47,7 +55,7 @@ function GroupCard(props: {
                 <Megaphone className="size-3" />
                 公告
               </p>
-              <p className="selectable line-clamp-2 whitespace-pre-wrap break-words">{group.announcement}</p>
+              <p className="selectable line-clamp-2 whitespace-pre-wrap break-words">{announcement}</p>
             </div>
           )}
         </div>

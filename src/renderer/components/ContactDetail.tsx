@@ -99,6 +99,7 @@ function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (pee
 function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: Peer) => void }) {
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
   const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
+  const announcement = group.announcement.trim();
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <div className="app-drag h-10 shrink-0" />
@@ -122,25 +123,27 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
             </Button>
           </div>
 
-          {group.announcement && (
-            <button
-              type="button"
-              onClick={() => setAnnouncementsOpen(true)}
-              className="group block w-full cursor-pointer rounded-2xl bg-default px-4 py-3 text-left text-sm outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              <span className="mb-1 flex items-center justify-between gap-1 text-muted text-xs">
-                <span className="flex items-center gap-1">
-                  <Megaphone className="size-3.5" />
-                  公告
-                </span>
-                <ChevronRight
-                  aria-hidden="true"
-                  className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
-                />
+          <button
+            type="button"
+            onClick={() => setAnnouncementsOpen(true)}
+            className="group block w-full cursor-pointer rounded-2xl bg-default px-4 py-3 text-left text-sm outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <span className="mb-1 flex items-center justify-between gap-1 text-muted text-xs">
+              <span className="flex items-center gap-1">
+                <Megaphone className="size-3.5" />
+                公告
               </span>
-              <span className="block whitespace-pre-wrap break-words leading-relaxed">{group.announcement}</span>
-            </button>
-          )}
+              <ChevronRight
+                aria-hidden="true"
+                className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+              />
+            </span>
+            {announcement ? (
+              <span className="block whitespace-pre-wrap break-words leading-relaxed">{announcement}</span>
+            ) : (
+              <span className="block text-muted leading-relaxed">暂无公告</span>
+            )}
+          </button>
 
           {group.description && (
             <div className="rounded-2xl border border-separator bg-surface px-4 py-3 text-sm">
