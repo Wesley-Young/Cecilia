@@ -88,6 +88,7 @@ const describe = (error: unknown) => (error instanceof Error ? error.message : S
 interface Connection {
   bot: Bot;
   scope: CoroutineScope;
+  sessionStore: SessionStore;
   uin: number;
 }
 
@@ -136,10 +137,15 @@ export class AcidifyClient extends ChatClient {
     }
 
     const saved = await this.secrets.get(sessionKey);
-    this.hasSession = saved !== undefined;
+    const savedSession = saved ? SessionStore.fromJson(saved) : undefined;
+    const validSaved = savedSession && Number(savedSession.uin) === settings.uin ? savedSession : undefined;
+    if (saved && !validSaved) {
+      await this.secrets.delete(sessionKey);
+    }
+    this.hasSession = validSaved !== undefined;
     this.retries = 0;
     const scope = new CoroutineScope(true);
-    const sessionStore = saved ? SessionStore.fromJson(saved) : SessionStore.empty();
+    const sessionStore = validSaved ?? SessionStore.empty();
     const guid = Buffer.from(sessionStore.guid.buffer, sessionStore.guid.byteOffset, sessionStore.guid.byteLength);
     const signUrl = this.signBridgeUrl
       ? `${this.signBridgeUrl}/${Buffer.from(settings.signUrl, 'utf8').toString('base64url')}`
@@ -153,7 +159,7 @@ export class AcidifyClient extends ChatClient {
       qua(appInfo),
     );
     const bot = Bot.create(appInfo, sessionStore, signProvider, scope, LogLevel.INFO, logHandler(this.ctx.logger));
-    const connection: Connection = { bot, scope, uin: settings.uin };
+    const connection: Connection = { bot, scope, sessionStore, uin: settings.uin };
     this.connection = connection;
     const current = () => this.connection === connection;
 
@@ -167,7 +173,7 @@ export class AcidifyClient extends ChatClient {
       }
     });
     bot.onSessionStoreUpdated((event) => {
-      if (!current()) return;
+      if (!current() || Number(event.sessionStore.uin) !== connection.uin) return;
       this.hasSession = true;
       this.secrets
         .set(sessionKey, event.sessionStore.toJson())
@@ -320,8 +326,17 @@ export class AcidifyClient extends ChatClient {
       if (this.hasSession) await bot.login();
       else await bot.qrCodeLogin();
       if (Number(bot.uin) !== uin) {
-        await bot.offline();
-        throw new AppError('precondition_failed', `登录的账号 ${bot.uin} 与设置的 ${uin} 不一致`);
+        const actualUin = bot.uin;
+        try {
+          await bot.offline();
+        } catch (error) {
+          this.ctx.logger.warn('Cannot go offline cleanly after mismatched login', error);
+        }
+        connection.sessionStore.clear();
+        this.hasSession = false;
+        this.retries = 0;
+        await this.secrets.delete(sessionKey);
+        throw new AppError('precondition_failed', `登录的账号 ${actualUin} 与设置的 ${uin} 不一致`);
       }
       const info = await bot.fetchUserInfoByUin(bot.uin);
       if (this.connection !== connection) return;
