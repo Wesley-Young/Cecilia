@@ -90,9 +90,17 @@ export class ConversationService {
     const { peer } = message;
     return this.enqueue(peer, async () => {
       const existing = await this.find(peer);
-      // Only the last message shows in the list; an older one, recalled or arriving late, changes nothing.
-      if (existing && message.status === 'recalled' && message.seq !== existing.last_seq) return;
-      if (existing && message.status !== 'recalled' && message.time < existing.time) return;
+      // Only the newest message shows in the list; prefer server seq over timestamps so clock skew never drops messages.
+      if (existing) {
+        if (message.status === 'recalled') {
+          if (message.seq !== existing.last_seq) return;
+        } else if (message.seq !== null) {
+          if (message.seq < existing.last_seq) return;
+        } else {
+          if (message.anchorSeq !== null && message.anchorSeq < existing.last_seq) return;
+          if (message.time < existing.time) return;
+        }
+      }
       const isNew = message.seq !== null && message.seq > (existing?.last_seq ?? 0);
       const counts = isNew && !message.outgoing && message.status === 'sent';
       const row: ConversationRow = {
