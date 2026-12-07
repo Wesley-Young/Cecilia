@@ -7,6 +7,7 @@ import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { FaceService } from '#core/faces/service.ts';
+import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import {
   type ChatMessage,
@@ -722,6 +723,20 @@ export class ChatStore {
   /** Lists folders and files in one directory of a group's shared file system. */
   groupFiles(group: number, folderId = '/'): Promise<GroupFileList> {
     return this.client.getGroupFiles(group, folderId);
+  }
+
+  /** Lists one 0-based page of a group's essence messages, filling in system face summaries from the local catalog. */
+  async groupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage> {
+    const page = await this.client.getGroupEssenceMessages(group, pageIndex, pageSize);
+    return {
+      isEnd: page.isEnd,
+      messages: page.messages.map((message) => ({
+        ...message,
+        segments: message.segments.map((segment) =>
+          segment.type === 'face' ? { ...segment, summary: this.faces.summaryOf(segment.faceId) } : segment,
+        ),
+      })),
+    };
   }
 
   /**

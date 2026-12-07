@@ -60,6 +60,19 @@ export function messageRoutes(store: ChatStore) {
     forwarded: publicProcedure
       .input(z.object({ resId: z.string().min(1) }))
       .query(({ input }) => store.forwarded(input.resId)),
+    essence: publicProcedure
+      .input(
+        z.object({
+          group: z.number().int().positive(),
+          cursor: z.number().int().nonnegative().nullish(),
+          pageSize: z.number().int().min(1).max(50).default(20),
+        }),
+      )
+      .query(async ({ input }) => {
+        const pageIndex = input.cursor ?? 0;
+        const page = await store.groupEssenceMessages(input.group, pageIndex, input.pageSize);
+        return { ...page, nextCursor: page.isEnd ? null : pageIndex + 1 };
+      }),
     recall: publicProcedure
       .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
       .mutation(({ input }) => store.recallMessage(input.peer, input.seq)),

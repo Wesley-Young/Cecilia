@@ -1,6 +1,6 @@
 import { Button, Popover, Skeleton } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, FolderOpen, Megaphone } from 'lucide-react';
+import { ChevronDown, ChevronRight, FolderOpen, Megaphone, Sparkles } from 'lucide-react';
 import { useRef } from 'react';
 
 import type { Conversation } from '#core/model/contact.ts';
@@ -13,9 +13,10 @@ function GroupCard(props: {
   name: string;
   onShowMembers: (() => void) | undefined;
   onShowAnnouncements: (() => void) | undefined;
+  onShowEssence: (() => void) | undefined;
   onShowFiles: (() => void) | undefined;
 }) {
-  const { uin, name, onShowMembers, onShowAnnouncements, onShowFiles } = props;
+  const { uin, name, onShowMembers, onShowAnnouncements, onShowEssence, onShowFiles } = props;
   const groupQuery = useQuery(core.contacts.group.queryOptions({ uin }));
   const group = groupQuery.data ?? undefined;
   const announcement = group?.announcement.trim() ?? '';
@@ -80,12 +81,20 @@ function GroupCard(props: {
         )}
         {group && group.createdAt > 0 && <Field label="创建于">{fullDate(group.createdAt)}</Field>}
       </Fields>
-      {onShowFiles && (
+      {(onShowEssence || onShowFiles) && (
         <div className="flex gap-1 border-separator border-t p-1.5">
-          <Button variant="ghost" size="sm" className="flex-1" onPress={onShowFiles}>
-            <FolderOpen className="size-4" />
-            群文件
-          </Button>
+          {onShowEssence && (
+            <Button variant="ghost" size="sm" className="flex-1" onPress={onShowEssence}>
+              <Sparkles className="size-4" />
+              群精华
+            </Button>
+          )}
+          {onShowFiles && (
+            <Button variant="ghost" size="sm" className="flex-1" onPress={onShowFiles}>
+              <FolderOpen className="size-4" />
+              群文件
+            </Button>
+          )}
         </div>
       )}
     </>
@@ -98,6 +107,8 @@ interface Props {
   onShowMembers: (() => void) | undefined;
   /** Opens the group's announcements dialog; absent for friend conversations. */
   onShowAnnouncements: (() => void) | undefined;
+  /** Opens the group's essence messages dialog; absent for friend conversations. */
+  onShowEssence: (() => void) | undefined;
   /** Opens the group's shared files dialog; absent for friend conversations. */
   onShowFiles: (() => void) | undefined;
 }
@@ -106,7 +117,13 @@ interface Props {
  * The conversation's name; opens a card about the friend or group. Its padding hangs into the header's gutter, so
  * the parent offsets it (a negative margin here would shrink the width it asks for and cut the name short).
  */
-export default function ChatTitle({ conversation, onShowMembers, onShowAnnouncements, onShowFiles }: Props) {
+export default function ChatTitle({
+  conversation,
+  onShowMembers,
+  onShowAnnouncements,
+  onShowEssence,
+  onShowFiles,
+}: Props) {
   const { peer, name } = conversation;
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useProfilePopover(peer.uin, trigger, peer.scene === 'friend');
@@ -144,6 +161,13 @@ export default function ChatTitle({ conversation, onShowMembers, onShowAnnouncem
                 (() => {
                   popover.close();
                   onShowAnnouncements();
+                })
+              }
+              onShowEssence={
+                onShowEssence &&
+                (() => {
+                  popover.close();
+                  onShowEssence();
                 })
               }
               onShowFiles={

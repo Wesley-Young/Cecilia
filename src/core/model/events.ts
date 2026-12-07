@@ -23,6 +23,7 @@ export type ChatEvents = {
   'client/group-name': { group: number; name: string };
   'client/group-msg-mask': { group: number; msgMask: GroupMsgMask };
   'client/group-reaction': GroupReactionEvent;
+  'client/group-essence': { group: number; seq: number; operatorUin: number; isSet: boolean };
   'contacts/updated': { friends: Friend[]; groups: Group[] };
   /** One friend's metadata changed (e.g. do-not-disturb). */
   'contacts/friend': Friend;
@@ -51,6 +52,8 @@ export type ChatEvents = {
   'store/conversation-deleted': { peer: Peer };
   /** File download progress, completion, or removal (null when rolled back). */
   'store/download': { key: string; state: FileDownloadState | null };
+  /** A group's essence list changed on the server; cached pages for this group are out of date. */
+  'store/group-essence': { group: number };
   /** The system face catalog was refreshed from the server. */
   'faces/updated': undefined;
   /** The account's favorited custom face list changed or was refreshed. */

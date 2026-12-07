@@ -15,6 +15,7 @@ import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult 
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Friend, Group, GroupAnnouncement, GroupMember, UserProfile } from '#core/model/contact.ts';
+import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -35,6 +36,7 @@ import {
   toFriendNudgeEvent,
   toGroup,
   toGroupAnnouncement,
+  toGroupEssencePage,
   toGroupFileList,
   toGroupMember,
   toGroupMsgMask,
@@ -248,6 +250,15 @@ export class AcidifyClient extends ChatClient {
         code: event.faceId,
         type: event.type,
         isAdd: event.isAdd,
+      });
+    });
+    bot.onGroupEssenceMessageChange((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-essence', {
+        group: Number(event.groupUin),
+        seq: Number(event.messageSeq),
+        operatorUin: Number(event.operatorUin),
+        isSet: event.isSet,
       });
     });
     bot.onFriendNudge((event) => {
@@ -549,6 +560,18 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch files of group ${group} in ${folderId}`, error);
       throw new AppError('bad_gateway', '无法获取群文件列表');
+    }
+  }
+
+  async getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage> {
+    const bot = this.online();
+    try {
+      const result = await bot.getGroupEssenceMessages(BigInt(group), pageIndex, pageSize);
+      return toGroupEssencePage(result);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch essence messages of group ${group} (page ${pageIndex})`, error);
+      throw new AppError('bad_gateway', '无法获取群精华');
     }
   }
 

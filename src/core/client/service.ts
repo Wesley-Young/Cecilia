@@ -1,6 +1,7 @@
 import { serviceToken } from '@fraqjs/kernel';
 
 import type { Friend, Group, GroupAnnouncement, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
+import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -104,6 +105,9 @@ export abstract class ChatClient {
 
   /** Folders and files directly inside `folderId` (defaults to the root directory `'/'`). */
   abstract getGroupFiles(group: number, folderId?: string): Promise<GroupFileList>;
+
+  /** One 0-based page of a group's essence messages (`pageSize` items per page). */
+  abstract getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage>;
 
   /** The messages inside a forwarded bundle identified by its `resId`. */
   abstract getForwardedMessages(resId: string): Promise<ForwardedMessage[]>;

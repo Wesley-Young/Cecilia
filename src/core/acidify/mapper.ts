@@ -1,4 +1,7 @@
 import {
+  type BotEssenceMessage,
+  type BotEssenceMessageResult,
+  BotEssenceSegment,
   type BotFaceDetail,
   type BotForwardedMessage,
   type BotFriend,
@@ -34,6 +37,7 @@ import type {
   GroupMsgMask as MsgMask,
   UserProfile,
 } from '#core/model/contact.ts';
+import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { QrCodeState } from '#core/model/login.ts';
@@ -364,6 +368,43 @@ export function toGroupFileList(folderId: string, result: BotGroupFileSystemList
     folderId,
     folders: list(result.folders).map(toGroupFolder),
     files: list(result.files).map(toGroupFile),
+  };
+}
+
+function toEssenceSegment(segment: BotEssenceSegment): EssenceSegment | undefined {
+  if (segment instanceof BotEssenceSegment.Text) return { type: 'text', text: segment.text };
+  if (segment instanceof BotEssenceSegment.Face) return { type: 'face', faceId: segment.faceId, summary: '[表情]' };
+  if (segment instanceof BotEssenceSegment.Image) {
+    return { type: 'image', url: normalizeRemoteImageUrl(segment.imageUrl) };
+  }
+  if (segment instanceof BotEssenceSegment.Video) {
+    return { type: 'video', thumbnailUrl: normalizeRemoteImageUrl(segment.thumbnailUrl) };
+  }
+  return undefined;
+}
+
+function toGroupEssenceMessage(message: BotEssenceMessage): GroupEssenceMessage {
+  return {
+    groupUin: Number(message.groupUin),
+    seq: Number(message.messageSeq),
+    messageTime: Number(message.messageTime),
+    senderUin: Number(message.senderUin),
+    senderName: message.senderName,
+    operatorUin: Number(message.operatorUin),
+    operatorName: message.operatorName,
+    operationTime: Number(message.operationTime),
+    segments: list(message.segments).flatMap((segment) => {
+      const mapped = toEssenceSegment(segment);
+      return mapped ? [mapped] : [];
+    }),
+  };
+}
+
+export function toGroupEssencePage(result: BotEssenceMessageResult): GroupEssencePage {
+  const messages = list(result.messages).map(toGroupEssenceMessage);
+  return {
+    messages,
+    isEnd: result.isEnd || messages.length === 0,
   };
 }
 

@@ -27,6 +27,7 @@ export const ChatStorePlugin = definePlugin({
     ctx.on('client/recall', ({ peer, seq, operatorUin }) => store.recall(peer, seq, operatorUin));
     ctx.on('client/nudge', (event) => store.recordNudge(event).then(() => undefined));
     ctx.on('client/group-reaction', (event) => store.applyReactionEvent(event));
+    ctx.on('client/group-essence', ({ group }) => ctx.emit('store/group-essence', { group }));
   },
   // The table is there once plugin-kysely has migrated, which its own `start` does before this one runs.
   async start(ctx) {

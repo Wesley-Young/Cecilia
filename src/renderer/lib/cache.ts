@@ -206,6 +206,7 @@ export function applyUpdate(update: ChatUpdate) {
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.essence.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.media.downloads.queryKey() });
       }
       break;
@@ -233,6 +234,15 @@ export function applyUpdate(update: ChatUpdate) {
           return rest;
         }
         return { ...current, [update.key]: update.state };
+      });
+      break;
+    case 'group-essence':
+      void queryClient.invalidateQueries({
+        queryKey: core.messages.essence.pathKey(),
+        predicate: (query) => {
+          const meta = query.queryKey[1] as { input?: { group?: number } } | undefined;
+          return meta?.input?.group === update.group;
+        },
       });
       break;
     case 'contacts':
