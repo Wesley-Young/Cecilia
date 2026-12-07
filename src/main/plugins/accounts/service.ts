@@ -278,7 +278,6 @@ export class AccountHost {
     const { profileId, profileDir } = this.resolveActiveTarget();
     const child = utilityProcess.fork(this.options.entry, [], { serviceName: 'Cecilia Account', stdio: 'inherit' });
     this.child = child;
-    this.restarts = 0;
 
     let settleReady: ((error?: Error) => void) | undefined;
     const readyPromise = new Promise<void>((resolve, reject) => {
@@ -335,6 +334,7 @@ export class AccountHost {
 
   private async stopCurrentChild() {
     clearTimeout(this.restartTimer);
+    this.restarts = 0;
     const child = this.child;
     if (!child) return;
     this.child = undefined;
