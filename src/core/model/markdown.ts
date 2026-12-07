@@ -238,8 +238,12 @@ export function markdownSummary(content: string): string {
     // Strip horizontal rules and table separator rows.
     .replace(/^[ \t]{0,3}(?:[-*_][ \t]*){3,}$/gm, '')
     .replace(/^[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/gm, '')
-    // Strip inline code and emphasis markers.
+    // Strip inline code, math delimiters, and emphasis markers.
     .replace(/`([^`]+)`/g, '$1')
+    .replace(/\$\$([\s\S]*?)\$\$/g, '$1')
+    .replace(/\\\[([\s\S]*?)\\\]/g, '$1')
+    .replace(/\\\(([\s\S]*?)\\\)/g, '$1')
+    .replace(/(?<!\\|\$)\$(?!\s)([^$\n]+?)(?<!\s|\\)\$(?!\$)/g, '$1')
     .replace(/(\*\*|__|~~)(.*?)\1/g, '$2')
     .replace(/(\*|_)(?!\s)(.*?)(?<!\s)\1/g, '$2')
     .replace(/\s+/g, ' ')

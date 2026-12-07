@@ -1,4 +1,4 @@
-import { marked, type Token, type Tokens, type TokensList } from 'marked';
+import { Marked, type Token, type TokenizerExtension, type Tokens, type TokensList } from 'marked';
 
 import { normalizeMarkdownImageUrl, parseMarkdownImageAlt, preprocessMarkdown } from '#core/model/markdown.ts';
 
@@ -8,9 +8,84 @@ export interface MarkdownGalleryImage {
   alt: string;
 }
 
-/** Parses preprocessed Markdown into a GFM token tree without rendering raw HTML. */
+/** Block-level LaTeX formula (`$$...$$` or `\[...\]`). */
+export interface MathBlockToken {
+  type: 'mathBlock';
+  raw: string;
+  formula: string;
+}
+
+/** Inline LaTeX formula (`$...$`, `\(...\)`, or inline `$$...$$` / `\[...\]`). */
+export interface MathInlineToken {
+  type: 'mathInline';
+  raw: string;
+  formula: string;
+  displayMode: boolean;
+}
+
+const mathBlockStartPattern = /(?:^|\n)[ \t]{0,3}(?:\$\$|\\\[)/;
+const mathBlockRule = /^[ \t]{0,3}(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[ \t]*(?:\n|$)/;
+const mathInlineStartPattern = /\$\$|\$|\\\(|\\\[/;
+const mathInlineDisplayRule = /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])/;
+const mathInlineParenRule = /^\\\(([\s\S]+?)\\\)/;
+// Single-dollar inline math forbids leading/trailing spaces so currency like `$100 and $200` stays plain text.
+const mathInlineDollarRule = /^\$(?!\$|\s)((?:[^$\n\\]|\\.)+?)(?<!\s)\$(?!\$)/;
+
+const mathBlockExtension: TokenizerExtension = {
+  name: 'mathBlock',
+  level: 'block',
+  start(src) {
+    const match = src.match(mathBlockStartPattern);
+    if (!match || match.index === undefined) return undefined;
+    return match.index + (match[0].startsWith('\n') ? 1 : 0);
+  },
+  tokenizer(src) {
+    const match = src.match(mathBlockRule);
+    if (!match) return undefined;
+    const formula = (match[1] ?? match[2] ?? '').trim();
+    if (!formula) return undefined;
+    return { type: 'mathBlock', raw: match[0], formula } satisfies MathBlockToken;
+  },
+};
+
+const mathInlineExtension: TokenizerExtension = {
+  name: 'mathInline',
+  level: 'inline',
+  start(src) {
+    return src.match(mathInlineStartPattern)?.index;
+  },
+  tokenizer(src) {
+    const display = src.match(mathInlineDisplayRule);
+    if (display) {
+      const formula = (display[1] ?? display[2] ?? '').trim();
+      if (!formula) return undefined;
+      return { type: 'mathInline', raw: display[0], formula, displayMode: true } satisfies MathInlineToken;
+    }
+    const paren = src.match(mathInlineParenRule);
+    if (paren) {
+      const formula = (paren[1] ?? '').trim();
+      if (!formula) return undefined;
+      return { type: 'mathInline', raw: paren[0], formula, displayMode: false } satisfies MathInlineToken;
+    }
+    const dollar = src.match(mathInlineDollarRule);
+    if (dollar) {
+      const formula = (dollar[1] ?? '').trim();
+      if (!formula) return undefined;
+      return { type: 'mathInline', raw: dollar[0], formula, displayMode: false } satisfies MathInlineToken;
+    }
+    return undefined;
+  },
+};
+
+const markdownParser = new Marked({
+  gfm: true,
+  breaks: true,
+  extensions: [mathBlockExtension, mathInlineExtension],
+});
+
+/** Parses preprocessed Markdown into a GFM + LaTeX token tree without rendering raw HTML. */
 export function parseMarkdownTokens(content: string): TokensList {
-  return marked.lexer(preprocessMarkdown(content), { gfm: true, breaks: true });
+  return markdownParser.lexer(preprocessMarkdown(content));
 }
 
 /** Builds a stable gallery id for the `imageIndex`-th image inside a Markdown segment. */

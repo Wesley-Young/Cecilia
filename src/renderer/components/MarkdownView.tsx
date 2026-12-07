@@ -1,5 +1,7 @@
 import { Dropdown, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import { Check, CheckSquare, Copy, Expand, ImageOff, Link2, Square } from 'lucide-react';
 import type { Token, Tokens } from 'marked';
 import {
@@ -9,6 +11,7 @@ import {
   type MouseEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,7 +32,7 @@ import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { useImageViewer } from '@/components/ImageViewer';
 import PersonButton from '@/components/PersonButton';
 import { imageSrcAttr, imageSubTypeAttr, imageSummaryAttr, partsToHtml } from '@/lib/clipboard';
-import { markdownImageItemId, parseMarkdownTokens } from '@/lib/markdown';
+import { type MathBlockToken, type MathInlineToken, markdownImageItemId, parseMarkdownTokens } from '@/lib/markdown';
 import { formatPanguText } from '@/lib/pangu';
 import { errorMessage, shell } from '@/lib/rpc';
 
@@ -386,6 +389,39 @@ function MarkdownImage({
   );
 }
 
+function MathFormula({ formula, raw, displayMode }: { formula: string; raw: string; displayMode: boolean }) {
+  const containerRef = useRef<HTMLDivElement & HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    try {
+      katex.render(formula, element, {
+        displayMode,
+        throwOnError: false,
+        strict: 'ignore',
+        output: 'html',
+        trust: false,
+        maxSize: 10,
+        maxExpand: 1000,
+      });
+    } catch {
+      element.textContent = raw;
+    }
+  }, [displayMode, formula, raw]);
+
+  if (displayMode) {
+    return (
+      <div
+        ref={containerRef}
+        data-latex={formula}
+        className="my-2 max-w-full overflow-x-auto py-0.5 text-center [&_.katex-display]:my-0"
+      />
+    );
+  }
+  return <span ref={containerRef} data-latex={formula} className="align-baseline" />;
+}
+
 function CodeBlock({ code, lang, outgoing }: { code: string; lang?: string; outgoing?: boolean }) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number>(undefined);
@@ -525,6 +561,18 @@ function renderInline(tokens: readonly Token[] | undefined, ctx: RenderContext):
             {(token as Tokens.Codespan).text}
           </code>
         );
+      case 'mathInline': {
+        const math = token as unknown as MathInlineToken;
+        return (
+          <MathFormula
+            // biome-ignore lint/suspicious/noArrayIndexKey: parsed AST order is immutable
+            key={index}
+            formula={math.formula}
+            raw={math.raw}
+            displayMode={math.displayMode}
+          />
+        );
+      }
       case 'image': {
         const image = token as Tokens.Image;
         const imgIndex = ctx.imageIndexMap.get(image);
@@ -830,6 +878,13 @@ function renderBlocks(tokens: readonly Token[] | undefined, ctx: RenderContext):
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: parsed AST order is immutable
           <CodeBlock key={index} code={code.text} lang={code.lang} outgoing={ctx.outgoing} />
+        );
+      }
+      case 'mathBlock': {
+        const math = token as unknown as MathBlockToken;
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: parsed AST order is immutable
+          <MathFormula key={index} formula={math.formula} raw={math.raw} displayMode />
         );
       }
       case 'table': {
