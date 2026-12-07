@@ -54,12 +54,15 @@
 
 开发者的指示优先于本节。
 
-- 颜色只用 HeroUI 和 `styles.css` 中的语义变量，不写死色值（二维码需要的白底除外）。
-- 只用系统字体（字体栈在 `styles.css` 中），组件不另设字体。URL、版本号等机器可读的值用 `font-mono`。
+- 颜色只用 HeroUI 和 `styles.css` 中的语义变量，不写死色值（二维码需要的白底除外）；配色须兼顾深浅色与全部主题色（浅底高亮用 `bg-accent-soft` / `text-accent-soft-foreground`，避免直接用 `text-accent` 导致黄色等主题对比度不足）。
+- 默认使用系统字体（由 `styles.css` 的 `--font-ui` 控制），组件不另设字体。QQ 号、群号、QID、URL、版本号等机器可读的值用 `font-mono`，动态数字与时间用 `tabular-nums`。
 - 通用图标用 lucide。
-- 每个界面最多一个主按钮，次要操作用 `ghost` 等次要样式。
-- 不可恢复的操作要让用户明确确认，每个操作都有可见的结果。
-- 跟随系统的深浅色。窗口在 macOS 上没有原生标题栏，各栏顶部用 `app-drag` 拖动窗口，其中可交互的元素加 `app-no-drag`。
+- 优先使用 HeroUI 组件与项目公共封装：分段切换用 `Tabs`，状态和属性标签用 `Chip`，右键菜单用 `ContextMenu` / `ContextMenuItem`，不手写同类基础控件。
+- 信息呈现不准用 `·` 等分隔符简单罗列多个字段，应结合层级与语义，灵活运用间距、换行、图标、`Chip`、键值行等视觉元素组织内容。
+- 表面与交互状态保持一致：页面卡片用 `rounded-2xl border border-separator bg-surface`，消息流独立卡片无边框并用 `bg-bubble-in shadow-xs`；焦点环统一 `ring-focus`（选中底色上加 `ring-offset`），列表悬停用 `hover:bg-default-hover`，浮层阴影用 `shadow-overlay`。
+- 每个界面最多一个主按钮；弹窗取消用 `secondary`，行内次要操作用 `ghost`，危险操作用 `danger` / `danger-soft`，同类卡片内按钮尺寸保持一致。
+- 不可恢复的操作要让用户明确确认，每个操作都有可见的结果；普通确认用中性 `toast(...)`，失败用 `toast.danger(...)`，可恢复的加载失败统一用 `text-danger` 与 `secondary` 重试按钮。
+- 支持浅色、深色与跟随系统。全平台窗口均无原生标题栏，各栏顶部用 `app-drag` 拖动窗口，其中可交互的元素加 `app-no-drag`，右侧面板顶栏需为自定义窗口控制按钮预留空间。
 - 界面做减法：标题、标签、按钮能说清的，不再另加说明。只有帮助用户做决定或从错误中恢复时，才加一句说明。
 
 ## UX 自查
