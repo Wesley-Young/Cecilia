@@ -485,7 +485,7 @@ function CardShell({
 
   const ring = menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const corner = outgoing ? 'rounded-tr-md' : 'rounded-tl-md';
-  const base = `group block w-80 max-w-full overflow-hidden whitespace-normal rounded-2xl ${corner} border border-separator/70 bg-bubble-in text-left text-bubble-in-foreground shadow-xs ${ring}`;
+  const base = `group block w-80 max-w-full overflow-hidden whitespace-normal rounded-2xl ${corner} bg-bubble-in text-left text-bubble-in-foreground shadow-xs ${ring}`;
 
   const content = (
     <>

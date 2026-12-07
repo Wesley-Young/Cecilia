@@ -41,9 +41,9 @@ function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (pee
 
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
-      <div className="app-drag h-10 shrink-0" />
+      <div className="app-drag h-14 shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-6 pb-10">
+        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-2 pb-10">
           <div className="flex items-start gap-4">
             <PeerAvatar peer={{ scene: 'friend', uin: friend.uin }} name={name} size="xl" previewable />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -102,9 +102,9 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
   const announcement = group.announcement.trim();
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
-      <div className="app-drag h-10 shrink-0" />
+      <div className="app-drag h-14 shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-6 pb-10">
+        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-2 pb-10">
           <div className="flex items-start gap-4">
             <PeerAvatar peer={{ scene: 'group', uin: group.uin }} name={group.name} size="xl" previewable />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -126,7 +126,7 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
           <button
             type="button"
             onClick={() => setAnnouncementsOpen(true)}
-            className="group block w-full cursor-pointer rounded-2xl bg-default px-4 py-3 text-left text-sm outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+            className="group block w-full cursor-pointer rounded-2xl border border-separator bg-surface px-4 py-3 text-left text-sm outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
           >
             <span className="mb-1 flex items-center justify-between gap-1 text-muted text-xs">
               <span className="flex items-center gap-1">

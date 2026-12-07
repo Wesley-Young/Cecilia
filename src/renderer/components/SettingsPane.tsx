@@ -1191,7 +1191,7 @@ function AboutSection() {
   const { name, version, platform, arch, electron, mock } = info.data;
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-separator bg-surface px-6 py-7 text-center">
         <AppLogo size="xl" className="shadow-md" />
         <div className="flex flex-col items-center gap-1">
@@ -1228,7 +1228,7 @@ function AboutSection() {
             href={href}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between gap-4 px-4 py-3 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+            className="flex items-center justify-between gap-4 px-5 py-3 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
           >
             <span className="flex shrink-0 items-center gap-2.5">
               <Icon className="size-4 text-muted" aria-hidden="true" />
@@ -1242,7 +1242,7 @@ function AboutSection() {
         ))}
       </div>
 
-      <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm">
+      <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-5 text-sm">
         <InfoRow label="Electron 版本">
           <span className="font-mono">{electron}</span>
         </InfoRow>
