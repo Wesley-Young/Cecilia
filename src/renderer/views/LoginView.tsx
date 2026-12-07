@@ -1,4 +1,4 @@
-import { Button, Spinner } from '@heroui/react';
+import { Button, Chip, Spinner } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 
@@ -213,10 +213,14 @@ export default function LoginView({ state }: { state: LoginState }) {
           )}
         </div>
         {info.data && (
-          <p className="shrink-0 pt-2 text-muted text-xs">
-            {info.data.mock ? '模拟账号 · ' : ''}
+          <div className="flex shrink-0 items-center gap-2 pt-2 text-muted text-xs">
+            {info.data.mock && (
+              <Chip size="sm" variant="soft" color="warning" className="h-5 px-2 text-[11px]">
+                模拟账号
+              </Chip>
+            )}
             <span className="font-mono">v{info.data.version}</span>
-          </p>
+          </div>
         )}
       </div>
     </div>

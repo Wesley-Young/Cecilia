@@ -814,21 +814,26 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
               <div className="flex min-w-0 flex-1 flex-col">
                 {currentAccount.nickname ? (
                   <>
-                    <span className="selectable truncate font-semibold text-base">{currentAccount.nickname}</span>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="selectable truncate font-semibold text-base">{currentAccount.nickname}</span>
+                      {connectionStatus && (
+                        <Chip
+                          size="sm"
+                          variant="soft"
+                          color={state.kind === 'offline' ? 'warning' : 'default'}
+                          className="h-5 shrink-0 px-2 text-[11px]"
+                        >
+                          {connectionStatus}
+                        </Chip>
+                      )}
+                    </div>
                     <span className="flex min-w-0 items-center gap-0.5 text-muted text-xs">
                       <span className="selectable shrink-0 font-mono">{currentAccount.uin}</span>
                       <CopyButton text={String(currentAccount.uin)} label="复制 QQ 号" />
-                      {connectionStatus && (
-                        <span
-                          className={`truncate ${state.kind === 'offline' ? 'text-warning-soft-foreground' : 'text-muted'}`}
-                        >
-                          · {connectionStatus}
-                        </span>
-                      )}
                     </span>
                   </>
                 ) : (
-                  <>
+                  <div className="flex min-w-0 items-center gap-2">
                     <span className="flex min-w-0 items-center gap-0.5">
                       <span className="selectable truncate font-mono font-semibold text-base">
                         {currentAccount.uin}
@@ -836,13 +841,16 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
                       <CopyButton text={String(currentAccount.uin)} label="复制 QQ 号" />
                     </span>
                     {connectionStatus && (
-                      <span
-                        className={`truncate text-xs ${state.kind === 'offline' ? 'text-warning-soft-foreground' : 'text-muted'}`}
+                      <Chip
+                        size="sm"
+                        variant="soft"
+                        color={state.kind === 'offline' ? 'warning' : 'default'}
+                        className="h-5 shrink-0 px-2 text-[11px]"
                       >
                         {connectionStatus}
-                      </span>
+                      </Chip>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
             </>
