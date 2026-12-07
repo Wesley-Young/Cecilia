@@ -4,12 +4,15 @@ import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, RefreshCw, X } fro
 import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type GroupAnnouncement, isRobotUin, memberName } from '#core/model/contact.ts';
+import type { Peer } from '#core/model/peer.ts';
+import { type ChatActions, ChatActionsContext, useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type GalleryItem, ImageViewerProvider, useImageViewer } from '@/components/ImageViewer';
 import { LinkedText } from '@/components/LinkedText';
 import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
+import PersonButton from '@/components/PersonButton';
 import { messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
 
@@ -76,10 +79,12 @@ function selectedTextIn(container: HTMLElement): string {
 }
 
 function AnnouncementCard({
+  peer,
   announcement,
   imageId,
   sender,
 }: {
+  peer: Peer;
   announcement: GroupAnnouncement;
   imageId: string;
   sender: string;
@@ -104,18 +109,38 @@ function AnnouncementCard({
     <article className="rounded-2xl border border-separator bg-surface px-4 py-3.5">
       <div className="flex min-w-0 items-center gap-2.5">
         {announcement.senderUin > 0 && (
-          <PeerAvatar peer={{ scene: 'friend', uin: announcement.senderUin }} name={sender} size="sm" />
+          <PersonButton
+            chat={peer}
+            uin={announcement.senderUin}
+            name={sender}
+            placement="right top"
+            className="flex shrink-0 rounded-full"
+          >
+            <PeerAvatar peer={{ scene: 'friend', uin: announcement.senderUin }} name={sender} size="sm" />
+          </PersonButton>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-center gap-1.5">
-            {sender && (
-              <span className="flex min-w-0 items-center gap-1">
-                {isRobotUin(announcement.senderUin) && <RobotIcon />}
-                <span className="truncate font-medium text-sm leading-5" title={sender}>
-                  {sender}
+            {sender &&
+              (announcement.senderUin > 0 ? (
+                <PersonButton
+                  chat={peer}
+                  uin={announcement.senderUin}
+                  name={sender}
+                  title={sender}
+                  placement="bottom"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm font-medium text-foreground text-sm leading-5 transition-colors hover:text-accent"
+                >
+                  {isRobotUin(announcement.senderUin) && <RobotIcon />}
+                  <span className="truncate">{sender}</span>
+                </PersonButton>
+              ) : (
+                <span className="flex min-w-0 items-center gap-1">
+                  <span className="truncate font-medium text-sm leading-5" title={sender}>
+                    {sender}
+                  </span>
                 </span>
-              </span>
-            )}
+              ))}
             {announcement.isPinned && (
               <Chip size="sm" variant="soft" color="accent" className="shrink-0 gap-0.5 px-1.5 text-[11px]">
                 <Pin className="size-3" aria-hidden="true" />
@@ -177,6 +202,23 @@ function AnnouncementCard({
 }
 
 function GroupAnnouncementsContent({ group, onClose }: { group: number; onClose: () => void }) {
+  const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
+  const parentActions = useChatActions();
+  const dialogActions = useMemo<ChatActions | undefined>(
+    () =>
+      parentActions && {
+        mention: (targetUin, name) => {
+          onClose();
+          parentActions.mention(targetUin, name);
+        },
+        openChat: (targetUin) => {
+          onClose();
+          parentActions.openChat(targetUin);
+        },
+        nudge: parentActions.nudge,
+      },
+    [parentActions, onClose],
+  );
   const announcements = useQuery(core.contacts.announcements.queryOptions({ group }, { staleTime: listStaleTime }));
   const members = useQuery(core.contacts.members.queryOptions({ group }));
 
@@ -237,7 +279,15 @@ function GroupAnnouncementsContent({ group, onClose }: { group: number; onClose:
           <div className="flex flex-col gap-3">
             {items.map((item, index) => {
               const key = item.id || `announcement:${index}`;
-              return <AnnouncementCard key={key} announcement={item} imageId={key} sender={nameOf(item.senderUin)} />;
+              return (
+                <AnnouncementCard
+                  key={key}
+                  peer={peer}
+                  announcement={item}
+                  imageId={key}
+                  sender={nameOf(item.senderUin)}
+                />
+              );
             })}
           </div>
         </div>
@@ -246,7 +296,7 @@ function GroupAnnouncementsContent({ group, onClose }: { group: number; onClose:
   }
 
   return (
-    <>
+    <ChatActionsContext value={dialogActions}>
       <header className="grid h-12 shrink-0 grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 border-separator border-b bg-surface px-3.5">
         <div />
         <Modal.Heading className="truncate text-center font-medium text-foreground text-sm">群公告</Modal.Heading>
@@ -269,7 +319,7 @@ function GroupAnnouncementsContent({ group, onClose }: { group: number; onClose:
         </div>
       </header>
       {body}
-    </>
+    </ChatActionsContext>
   );
 }
 
