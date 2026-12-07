@@ -3,7 +3,7 @@ import { safeStorage } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
 
-import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /**
@@ -55,33 +55,10 @@ export class SecretStore {
   }
 }
 
-async function migrateShellSecret(legacyDir: string, targetDir: string, key: string) {
-  const from = join(legacyDir, `${key}.bin`);
-  const to = join(targetDir, `${key}.bin`);
-  try {
-    await access(to);
-    return;
-  } catch {
-    // Target does not exist yet; try moving from legacyDir.
-  }
-  try {
-    await access(from);
-  } catch {
-    return;
-  }
-  await mkdir(targetDir, { recursive: true, mode: 0o700 });
-  await rename(from, to);
-}
-
 export const SecretsPlugin = definePlugin({
   name: 'secrets',
   provides: [SecretStore],
-  async apply(ctx, options: { dir: string; legacyDir?: string | undefined }) {
-    if (options.legacyDir && options.legacyDir !== options.dir) {
-      await migrateShellSecret(options.legacyDir, options.dir, 'github-token').catch((error: unknown) =>
-        ctx.logger.warn('Failed to migrate shell secret', error),
-      );
-    }
+  async apply(ctx, options: { dir: string }) {
     const encrypted = await safeStorage.isAsyncEncryptionAvailable();
     if (!encrypted) ctx.logger.warn('safeStorage is unavailable; secrets are not encrypted');
     ctx.provide(SecretStore, new SecretStore(options.dir, encrypted));

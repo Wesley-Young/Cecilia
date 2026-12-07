@@ -43,7 +43,6 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(SecretsPlugin, {
     dir: config.account.mock ? join(profilesDir, 'mock', 'secrets') : join(config.dirs.data, 'secrets'),
-    legacyDir: config.account.mock ? undefined : join(profilesDir, 'default', 'secrets'),
   });
   ctx.install(GitHubPreviewPlugin, {
     cacheFile: join(config.dirs.data, 'cache', 'github-previews.json'),

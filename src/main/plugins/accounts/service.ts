@@ -11,7 +11,7 @@ import { SecretStore } from '#main/plugins/secrets/service.ts';
 import {
   type AccountProfile,
   type AccountsState,
-  loadOrMigrateRegistry,
+  loadRegistry,
   type ProfileRegistry,
   profileIdOf,
   readProfileSettings,
@@ -465,7 +465,7 @@ export const AccountsPlugin = definePlugin({
   async apply(ctx, options: AccountHostOptions) {
     const registry: ProfileRegistry = options.mock
       ? { activeId: 'mock', profiles: [] }
-      : await loadOrMigrateRegistry(options.profilesDir, ctx.logger);
+      : await loadRegistry(options.profilesDir, ctx.logger);
     ctx.provide(AccountHost, new AccountHost(options, registry, ctx.secrets, ctx.network, ctx.logger));
   },
   start(ctx) {
