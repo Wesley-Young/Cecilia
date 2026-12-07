@@ -129,6 +129,7 @@ interface ChatPaneProps {
 function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenChat, onSendMessage }: ChatPaneProps) {
   const markRead = useMutation(core.conversations.markRead.mutationOptions());
   const sendNudge = useMutation(core.messages.nudge.mutationOptions());
+  const sendBotCommand = useMutation(core.messages.send.mutationOptions());
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
@@ -171,6 +172,7 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
     composer.current?.restore(draft);
   }, []);
   const nudgeMutate = sendNudge.mutate;
+  const sendBotCommandMutate = sendBotCommand.mutate;
   const actions = useMemo<ChatActions>(
     () => ({
       mention: (targetUin, name) => composer.current?.mention(targetUin, name),
@@ -179,8 +181,38 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
         ? (targetUin) =>
             nudgeMutate({ peer: { scene, uin }, targetUin }, { onError: (error) => toast.danger(errorMessage(error)) })
         : undefined,
+      invokeBotCommand: ({ command, enter, reply, bot, message }) => {
+        const mentionBot = scene === 'group' ? bot : undefined;
+        if (enter) {
+          if (!online) {
+            toast.danger('离线中，暂时无法发送');
+            return;
+          }
+          const targetPeer: Peer = { scene, uin };
+          const content = mentionBot
+            ? [
+                {
+                  type: 'mention' as const,
+                  uin: mentionBot.uin,
+                  name: mentionBot.name.replace(/^@/, '') || String(mentionBot.uin),
+                },
+                { type: 'text' as const, text: /^\s/.test(command) ? command : ` ${command}` },
+              ]
+            : [{ type: 'text' as const, text: command }];
+          sendBotCommandMutate(
+            { peer: targetPeer, content, reply: reply && message ? message.seq : undefined },
+            {
+              onSuccess: () => onSendMessage(targetPeer),
+              onError: (error) => toast.danger(errorMessage(error)),
+            },
+          );
+          return;
+        }
+        if (reply && message) setReplyTo(message);
+        composer.current?.insertCommand(command, mentionBot);
+      },
     }),
-    [nudgeMutate, onOpenChat, online, scene, uin],
+    [nudgeMutate, onOpenChat, onSendMessage, online, scene, sendBotCommandMutate, uin],
   );
   useEffect(() => () => stopVoicePlayback(), []);
 

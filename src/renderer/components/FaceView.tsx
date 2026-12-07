@@ -13,7 +13,7 @@ import {
   useState,
 } from 'react';
 
-import { type Segment, summarize } from '#core/model/segment.ts';
+import { type Segment, summarize, visibleSegments } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
@@ -458,11 +458,10 @@ export function InlineSummary({
   fallback?: string;
   pangu?: boolean;
 }) {
+  const shown = visibleSegments(segments);
   const formatted = pangu
-    ? segments.map((segment) =>
-        segment.type === 'text' ? { ...segment, text: formatPanguText(segment.text) } : segment,
-      )
-    : segments;
+    ? shown.map((segment) => (segment.type === 'text' ? { ...segment, text: formatPanguText(segment.text) } : segment))
+    : shown;
   const plain = summarize(formatted);
   if (!plain) return <>{fallback}</>;
   if (!formatted.some((segment) => segment.type === 'face')) return <>{plain}</>;

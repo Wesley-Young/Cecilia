@@ -1,4 +1,5 @@
 import { lightAppSummary } from './light-app.ts';
+import { markdownSummary } from './markdown.ts';
 import { type Peer, peerKey } from './peer.ts';
 
 /** A received message segment. Plain data only, so it survives structured clone and JSON. */
@@ -192,16 +193,36 @@ function segmentText(segment: Segment): string {
   }
 }
 
+/**
+ * Whether a segment is a legacy-client fallback or `@` push carrier attached alongside a QQ Markdown element.
+ * `@acidify/core` only strips a single `Text` element immediately before `CommonElem(45, 1)`, so earlier `Text`
+ * elements and `Mention` elements leak through and duplicate the Markdown body.
+ */
+export const isMarkdownFallbackSegment = (segment: Segment, hasMarkdown: boolean): boolean =>
+  hasMarkdown && (segment.type === 'text' || segment.type === 'mention');
+
+/** Drops legacy fallback `text` / `mention` segments when the message carries a `markdown` segment. */
+export function visibleSegments(segments: readonly Segment[]): readonly Segment[] {
+  const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
+  if (!hasMarkdown) return segments;
+  return segments.filter((segment) => !isMarkdownFallbackSegment(segment, true));
+}
+
 /** One-line text for conversation previews and notifications. */
 export function summarize(segments: readonly Segment[]): string {
-  return segments.map(segmentText).join('').replace(/\s+/g, ' ').trim();
+  return visibleSegments(segments)
+    .map((segment) => (segment.type === 'markdown' ? markdownSummary(segment.content) : segmentText(segment)))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Full text of a message for copying, keeping its line breaks and mention spacing. */
 export function copyableText(segments: readonly Segment[]): string {
-  return segments
+  const shown = visibleSegments(segments);
+  return shown
     .map((segment, index) => {
-      if (segment.type === 'text' && segments[index - 1]?.type === 'mention' && !/^\s/.test(segment.text)) {
+      if (segment.type === 'text' && shown[index - 1]?.type === 'mention' && !/^\s/.test(segment.text)) {
         return ` ${segment.text}`;
       }
       return segmentText(segment);

@@ -1,4 +1,4 @@
-import { copyableText, type ImageSubType, type Segment } from '#core/model/segment.ts';
+import { copyableText, type ImageSubType, type Segment, visibleSegments } from '#core/model/segment.ts';
 
 export const faceIdAttr = 'data-cecilia-face-id';
 export const faceSummaryAttr = 'data-cecilia-face-summary';
@@ -28,8 +28,9 @@ function pushText(parts: ClipboardPart[], text: string) {
  * spacing and line breaks.
  */
 export function copyableParts(segments: readonly Segment[], peer?: string): ClipboardPart[] {
+  const shown = visibleSegments(segments);
   const parts: ClipboardPart[] = [];
-  for (const [index, segment] of segments.entries()) {
+  for (const [index, segment] of shown.entries()) {
     if (segment.type === 'reply') continue;
     if (segment.type === 'face') {
       parts.push({ type: 'face', faceId: segment.faceId, summary: segment.summary });
@@ -52,7 +53,7 @@ export function copyableParts(segments: readonly Segment[], peer?: string): Clip
       parts.push({ type: 'image', src: segment.url, summary: segment.summary || '[动画表情]', subType: 'sticker' });
       continue;
     }
-    if (segment.type === 'text' && segments[index - 1]?.type === 'mention' && !/^\s/.test(segment.text)) {
+    if (segment.type === 'text' && shown[index - 1]?.type === 'mention' && !/^\s/.test(segment.text)) {
       pushText(parts, ` ${segment.text}`);
       continue;
     }

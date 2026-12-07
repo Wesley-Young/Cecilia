@@ -1,6 +1,21 @@
 import { createContext, useContext } from 'react';
 
-/** What the people shown in a chat can lead to, provided by the chat pane. */
+import type { ChatMessage } from '#core/model/message.ts';
+
+/** Payload for a QQ bot inline command link (`mqqapi://aio/inlinecmd`). */
+export interface BotCommandInvocation {
+  command: string;
+  /** True to send immediately; false to prefill the composer so the user can edit before sending. */
+  enter: boolean;
+  /** True to quote the source bot message. */
+  reply: boolean;
+  /** Sender of the bot message; mentioned automatically in group chats. */
+  bot?: { uin: number; name: string };
+  /** Source message to quote when `reply` is true. */
+  message?: ChatMessage;
+}
+
+/** What the people and bot links shown in a chat can lead to, provided by the chat pane. */
 export interface ChatActions {
   /** Puts a mention of a group member in the composer, at the caret. `name` is without the '@'. */
   mention: (uin: number, name: string) => void;
@@ -8,6 +23,8 @@ export interface ChatActions {
   openChat: (uin: number) => void;
   /** Sends a poke / nudge to a user in the current conversation; absent when offline. */
   nudge: ((uin: number) => void) | undefined;
+  /** Invokes a QQ bot inline command (`mqqapi://aio/inlinecmd`) from a Markdown message; absent in modal views. */
+  invokeBotCommand?: (invocation: BotCommandInvocation) => void;
 }
 
 export const ChatActionsContext = createContext<ChatActions | undefined>(undefined);

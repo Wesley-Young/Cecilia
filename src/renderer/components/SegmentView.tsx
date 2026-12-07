@@ -16,7 +16,7 @@ import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNod
 
 import { parseLightApp } from '#core/model/light-app.ts';
 import { peerKey } from '#core/model/peer.ts';
-import { type ImageSubType, type Segment, summarize } from '#core/model/segment.ts';
+import { type ImageSubType, isMarkdownFallbackSegment, type Segment, summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
@@ -31,6 +31,7 @@ import {
 } from '@/components/ImageViewer';
 import { LightAppCard } from '@/components/LightAppCard';
 import { LinkedText } from '@/components/LinkedText';
+import { type MarkdownSource, MarkdownView } from '@/components/MarkdownView';
 import { useMessageReactionMenu } from '@/components/ReactionBar';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import {
@@ -416,6 +417,7 @@ export function SegmentView({
   pangu,
   faceSize = 'md',
   fileContext,
+  markdownSource,
   onReply,
   onPlusOne,
   onRecall,
@@ -430,6 +432,7 @@ export function SegmentView({
   pangu?: boolean;
   faceSize?: InlineFaceSize;
   fileContext?: FileContext;
+  markdownSource?: MarkdownSource;
   onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
@@ -514,6 +517,16 @@ export function SegmentView({
       }
       return <span className="opacity-80">{summarize([segment])}</span>;
     }
+    case 'markdown':
+      return (
+        <MarkdownView
+          content={segment.content}
+          outgoing={outgoing}
+          pangu={pangu}
+          imageIdPrefix={pictureId}
+          source={markdownSource}
+        />
+      );
     case 'reply':
       // Rendered by the bubble as a quote above the text.
       return null;
@@ -583,6 +596,7 @@ export function ContentBubble({
   outgoing,
   selfUin,
   fileContext,
+  markdownSource,
   resolveSenderName,
   onJumpToReply,
   onReply,
@@ -599,6 +613,8 @@ export function ContentBubble({
   /** Signed-in account uin, used to tell whether a quoted reply came from someone else. */
   selfUin?: number;
   fileContext?: FileContext;
+  /** Chat and sender context passed down to Markdown interactive links (`inlinecmd` / `show_pslcard`). */
+  markdownSource?: MarkdownSource;
   /** Resolves a quoted sender's current display name in group chats. */
   resolveSenderName?: (uin: number) => string | undefined;
   onJumpToReply?: () => void;
@@ -613,6 +629,7 @@ export function ContentBubble({
   const panguIncoming = usePanguIncoming();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
   const reply = segments.find((segment) => segment.type === 'reply');
+  const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
   const applyPangu = !outgoing && panguIncoming;
   const applyReplyPangu =
     panguIncoming && reply !== undefined && (selfUin === undefined || reply.senderUin !== selfUin);
@@ -674,26 +691,29 @@ export function ContentBubble({
             onJump={onJumpToReply}
           />
         )}
-        {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) => (
-          // Segments never reorder within a message.
-          <SegmentView
-            // biome-ignore lint/suspicious/noArrayIndexKey: see above
-            key={index}
-            segment={segment}
-            peer={peer}
-            pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
-            playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
-            outgoing={outgoing}
-            pangu={applyPangu}
-            faceSize={faceSize}
-            fileContext={fileContext}
-            onReply={onReply}
-            onPlusOne={onPlusOne}
-            onRecall={onRecall}
-            onRetry={onRetry}
-            onDelete={onDelete}
-          />
-        ))}
+        {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) =>
+          isMarkdownFallbackSegment(segment, hasMarkdown) ? null : (
+            // Segments never reorder within a message; keeping the original index keeps gallery ids aligned.
+            <SegmentView
+              // biome-ignore lint/suspicious/noArrayIndexKey: see above
+              key={index}
+              segment={segment}
+              peer={peer}
+              pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
+              playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
+              outgoing={outgoing}
+              pangu={applyPangu}
+              faceSize={faceSize}
+              fileContext={fileContext}
+              markdownSource={markdownSource}
+              onReply={onReply}
+              onPlusOne={onPlusOne}
+              onRecall={onRecall}
+              onRetry={onRetry}
+              onDelete={onDelete}
+            />
+          ),
+        )}
       </div>
       <ContextMenu at={menu?.at} onClose={() => setMenu(undefined)}>
         <Dropdown.Menu

@@ -340,6 +340,8 @@ function $caretAtStart(): boolean {
 export interface ComposerHandle {
   /** Puts a mention at the caret and focuses the composer; `name` is without the '@'. */
   mention: (uin: number, name: string) => void;
+  /** Inserts a QQ bot inline command (optionally prefixed with a bot mention in group chats) and focuses the composer. */
+  insertCommand: (command: string, bot?: { uin: number; name: string }) => void;
   /** Replaces the composer content with a cached sent draft and focuses it for editing. */
   restore: (draft: ComposerDraft) => void;
 }
@@ -638,6 +640,24 @@ function Editor({
           const selection = $getSelection() ?? $getRoot().selectEnd();
           // Followed by a space, as one picked from the @ menu is.
           selection.insertNodes([$createMentionNode(uin, `@${name}`), $createTextNode(' ')]);
+        });
+        editor.focus();
+      },
+      insertCommand(command, bot) {
+        editor.update(() => {
+          const selection = $getSelection() ?? $getRoot().selectEnd();
+          const nodes: LexicalNode[] = [];
+          if (bot) {
+            const cleanName = bot.name.replace(/^@/, '') || String(bot.uin);
+            nodes.push($createMentionNode(bot.uin, `@${cleanName}`));
+          }
+          const text = bot && !/^\s/.test(command) ? ` ${command}` : command;
+          const lines = text.split('\n');
+          for (const [index, line] of lines.entries()) {
+            if (index > 0) nodes.push($createLineBreakNode());
+            if (line) nodes.push($createTextNode(line));
+          }
+          if (nodes.length > 0) selection.insertNodes(nodes);
         });
         editor.focus();
       },

@@ -17,6 +17,7 @@ import {
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { partsToHtml } from '@/lib/clipboard';
+import { extractMarkdownImages, markdownImageItemId } from '@/lib/markdown';
 import { core, errorMessage, shell } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
@@ -39,7 +40,7 @@ export interface GalleryItem {
 /** Builds the stable gallery id for a picture at `segmentIndex` inside a message identified by `messageKey`. */
 export const pictureItemId = (messageKey: string | number, segmentIndex: number) => `${messageKey}:${segmentIndex}`;
 
-/** Collects every picture segment across messages in display order, matching the ids passed to `PictureView`. */
+/** Collects every picture segment and Markdown image across messages in display order. */
 export function collectPictures<T>(
   messages: readonly T[],
   getKey: (message: T, index: number) => string | number,
@@ -49,8 +50,18 @@ export function collectPictures<T>(
   for (const [messageIndex, message] of messages.entries()) {
     const messageKey = getKey(message, messageIndex);
     for (const [segmentIndex, segment] of getSegments(message).entries()) {
+      const baseId = pictureItemId(messageKey, segmentIndex);
       if (isPicture(segment)) {
-        items.push({ id: pictureItemId(messageKey, segmentIndex), segment });
+        items.push({ id: baseId, segment });
+        continue;
+      }
+      if (segment.type === 'markdown') {
+        for (const [imageIndex, image] of extractMarkdownImages(segment.content).entries()) {
+          items.push({
+            id: markdownImageItemId(baseId, imageIndex),
+            segment: { type: 'url', url: image.url, summary: image.alt },
+          });
+        }
       }
     }
   }
@@ -259,7 +270,12 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
 
   const copyPicture = useCallback(() => {
     if (!src) return;
-    const subType = item.segment.type === 'image' ? (item.segment.subType ?? 'normal') : 'sticker';
+    const subType =
+      item.segment.type === 'market-face'
+        ? 'sticker'
+        : item.segment.type === 'image'
+          ? (item.segment.subType ?? 'normal')
+          : 'normal';
     const fileId = item.segment.type === 'image' ? item.segment.fileId : undefined;
     const html = partsToHtml([{ type: 'image', ...(fileId ? { fileId } : {}), src, summary: alt, subType }]);
     copy.mutate({ src, html }, { onError: (error) => toast.danger(errorMessage(error)) });
@@ -466,6 +482,7 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
                 src={src}
                 alt={alt}
                 draggable={false}
+                referrerPolicy="no-referrer"
                 onLoad={(event) =>
                   setLoaded({
                     src,

@@ -368,6 +368,13 @@ export default function MessageBubble(props: Props) {
                 outgoing={outgoing}
                 selfUin={selfUin}
                 fileContext={fileContext}
+                markdownSource={{
+                  chat: message.peer,
+                  message,
+                  bot: outgoing
+                    ? undefined
+                    : { uin: message.sender.uin, name: senderName || String(message.sender.uin) },
+                }}
                 resolveSenderName={resolveSenderName}
                 onJumpToReply={onJumpToReply}
                 onReply={onReply}

@@ -248,6 +248,7 @@ export default function PersonButton({
 
   const openMenu = (event: MouseEvent) => {
     event.preventDefault();
+    event.stopPropagation();
     clearClickTimer();
     cardPopover.cancelOpen();
     setMenuAt({ x: event.clientX, y: event.clientY });
