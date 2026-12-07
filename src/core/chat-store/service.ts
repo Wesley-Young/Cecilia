@@ -143,6 +143,16 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function collectLocalImages(segments: readonly Segment[], kept: Set<string>) {
+  for (const segment of segments) {
+    if (segment.type === 'image' && segment.fileId.startsWith(localImage)) {
+      kept.add(segment.fileId.slice(localImage.length));
+    } else if (segment.type === 'reply') {
+      collectLocalImages(segment.segments, kept);
+    }
+  }
+}
+
 interface ActiveDownload {
   promise: Promise<{ path: string; fileName: string }>;
   state: Extract<FileDownloadState, { status: 'downloading' }>;
@@ -173,6 +183,8 @@ export class ChatStore {
   /** Default destination for downloaded chat files. */
   private readonly downloadsDir: string;
   private readonly activeDownloads = new Map<string, ActiveDownload>();
+  /** Local image filenames currently being saved by in-flight `send()` calls before their DB row is inserted. */
+  private readonly pendingLocalImages = new Map<string, number>();
 
   constructor(
     ctx: ChatContext,
@@ -393,40 +405,46 @@ export class ChatStore {
     const name = (peer.scene === 'group' && (await this.senderName(peer, self.uin))) || self.nickname;
     const reply = segments.find((segment) => segment.type === 'reply');
     const quote = reply && (await this.localQuote(peer, reply.seq));
-    const local: Segment[] = [];
-    for (const segment of segments) {
-      if (segment.type === 'image') local.push(await this.saveImage(segment));
-      else if (segment.type === 'face') {
-        local.push({
-          type: 'face',
-          faceId: segment.faceId,
-          summary: this.faces.summaryOf(segment.faceId),
-          isLarge: segment.isLarge ?? false,
-        });
-      } else local.push(...toLocalSegments([segment]));
+    const pinnedImages: string[] = [];
+    let row: MessageRow;
+    try {
+      const local: Segment[] = [];
+      for (const segment of segments) {
+        if (segment.type === 'image') local.push(await this.saveImage(segment, pinnedImages));
+        else if (segment.type === 'face') {
+          local.push({
+            type: 'face',
+            faceId: segment.faceId,
+            summary: this.faces.summaryOf(segment.faceId),
+            isLarge: segment.isLarge ?? false,
+          });
+        } else local.push(...toLocalSegments([segment]));
+      }
+      const anchorSeq = await this.latestSeq(peer);
+      row = await this.db
+        .insertInto('cecilia_messages')
+        .values({
+          scene: peer.scene,
+          peer_uin: peer.uin,
+          seq: null,
+          anchor_seq: anchorSeq,
+          time: Math.floor(Date.now() / 1000),
+          sender_uin: self.uin,
+          sender_name: name,
+          segments: JSON.stringify(mergeAdjacentTextSegments(quote ? [quote, ...local] : local)),
+          status: 'sending',
+          outgoing: 1,
+          client_seq: clientSeq,
+          random,
+          recall_operator_uin: null,
+          recall_operator_name: null,
+          recall_by_self: null,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    } finally {
+      for (const fileName of pinnedImages) this.releaseLocalImage(fileName);
     }
-    const anchorSeq = await this.latestSeq(peer);
-    const row = await this.db
-      .insertInto('cecilia_messages')
-      .values({
-        scene: peer.scene,
-        peer_uin: peer.uin,
-        seq: null,
-        anchor_seq: anchorSeq,
-        time: Math.floor(Date.now() / 1000),
-        sender_uin: self.uin,
-        sender_name: name,
-        segments: JSON.stringify(mergeAdjacentTextSegments(quote ? [quote, ...local] : local)),
-        status: 'sending',
-        outgoing: 1,
-        client_seq: clientSeq,
-        random,
-        recall_operator_uin: null,
-        recall_operator_name: null,
-        recall_by_self: null,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
     const message = toChatMessage(row);
     this.ctx.emit('store/message', message);
     this.deliver(message.id, peer, segments, clientSeq, random).catch((error: unknown) =>
@@ -685,9 +703,11 @@ export class ChatStore {
   }
 
   /** Keeps an image being sent, so the message can show it before the server has it. */
-  private async saveImage(segment: Extract<OutgoingSegment, { type: 'image' }>): Promise<Segment> {
+  private async saveImage(segment: Extract<OutgoingSegment, { type: 'image' }>, pinned: string[]): Promise<Segment> {
     // Named by content: the same picture sent twice is one file.
     const name = `${createHash('sha256').update(segment.data).digest('hex')}.${segment.format}`;
+    this.pendingLocalImages.set(name, (this.pendingLocalImages.get(name) ?? 0) + 1);
+    pinned.push(name);
     await mkdir(this.mediaDir, { recursive: true });
     await writeFile(join(this.mediaDir, name), segment.data);
     const { width, height } = segment;
@@ -700,6 +720,12 @@ export class ChatStore {
       summary: subType === 'sticker' ? '[动画表情]' : '[图片]',
       subType,
     };
+  }
+
+  private releaseLocalImage(name: string) {
+    const remaining = (this.pendingLocalImages.get(name) ?? 1) - 1;
+    if (remaining <= 0) this.pendingLocalImages.delete(name);
+    else this.pendingLocalImages.set(name, remaining);
   }
 
   /** Where to load an image from: its saved file when it was sent from here, the server otherwise. */
@@ -1113,25 +1139,29 @@ export class ChatStore {
       .execute();
   }
 
-  /** Deletes the saved images that no unsent message shows any more; the server has the rest. */
+  /** Deletes saved images that no stored message or in-flight send references any more; the server has the rest. */
   async pruneImages() {
+    if (!this.mediaDir) return;
     let names: string[];
     try {
       names = await readdir(this.mediaDir);
     } catch {
       return;
     }
-    const rows = await this.db.selectFrom('cecilia_messages').select('segments').where('seq', 'is', null).execute();
-    const kept = new Set(
-      rows.flatMap((row) =>
-        (JSON.parse(row.segments) as Segment[]).flatMap((segment) =>
-          segment.type === 'image' && segment.fileId.startsWith(localImage)
-            ? [segment.fileId.slice(localImage.length)]
-            : [],
-        ),
-      ),
+    const kept = new Set<string>(this.pendingLocalImages.keys());
+    // Include sent rows too: `deliver()` can fill `seq` before the server echo replaces `local:` fileIds.
+    const rows = await this.db
+      .selectFrom('cecilia_messages')
+      .select('segments')
+      .where('segments', 'like', `%"${localImage}%`)
+      .execute();
+    for (const row of rows) {
+      collectLocalImages(JSON.parse(row.segments) as Segment[], kept);
+    }
+    for (const name of this.pendingLocalImages.keys()) kept.add(name);
+    await Promise.all(
+      names.filter((name) => !kept.has(name)).map((name) => rm(join(this.mediaDir, name), { force: true })),
     );
-    await Promise.all(names.filter((name) => !kept.has(name)).map((name) => rm(join(this.mediaDir, name))));
   }
 
   /** The reply segment for a message sent from here, built from the quoted message saved locally. */
