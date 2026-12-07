@@ -1,4 +1,4 @@
-import { Dropdown, Separator, toast } from '@heroui/react';
+import { Chip, Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BookMarked,
@@ -203,9 +203,13 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
               </span>
             </span>
             {data.archived && (
-              <span className="inline-flex shrink-0 items-center rounded-full bg-github-prerelease px-1.5 py-0.5 font-medium text-github-prerelease-foreground text-xs leading-none">
+              <Chip
+                size="sm"
+                variant="soft"
+                className="h-5 shrink-0 bg-github-prerelease px-1.5 text-github-prerelease-foreground text-[11px] leading-none"
+              >
                 已归档
-              </span>
+              </Chip>
             )}
           </span>
           {data.description && (
@@ -237,12 +241,14 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
           {data.labels.length > 0 && (
             <span className="mt-2 flex flex-wrap items-center gap-1.5">
               {data.labels.map((label) => (
-                <span
+                <Chip
                   key={label}
-                  className="inline-flex max-w-full truncate rounded-full bg-github-draft px-2 py-0.5 text-muted text-xs leading-none"
+                  size="sm"
+                  variant="soft"
+                  className="h-5 max-w-full bg-github-draft px-2 text-[11px] text-muted leading-none"
                 >
-                  {label}
-                </span>
+                  <span className="truncate">{label}</span>
+                </Chip>
               ))}
             </span>
           )}
@@ -289,13 +295,15 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
             <span className="min-w-0 truncate font-mono text-muted text-xs">
               {data.owner}/{data.repo}
             </span>
-            <span
+            <Chip
+              size="sm"
+              variant="soft"
               title={releaseStatusTitles[data.status]}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-medium font-mono text-xs leading-none ${releaseTagClass[data.status]}`}
+              className={`h-5 shrink-0 gap-1 px-2 font-mono text-[11px] leading-none ${releaseTagClass[data.status]}`}
             >
               <Tag className="size-3 shrink-0" aria-hidden="true" />
               <span className="max-w-28 truncate">{data.tag}</span>
-            </span>
+            </Chip>
           </span>
           <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-[14px] leading-snug">
             {data.name}
@@ -313,10 +321,14 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
             <span className="min-w-0 truncate font-mono text-muted text-xs">
               {data.owner}/{data.repo}
             </span>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-github-draft px-2 py-0.5 font-medium font-mono text-github-draft-foreground text-xs leading-none">
+            <Chip
+              size="sm"
+              variant="soft"
+              className="h-5 shrink-0 gap-1 bg-github-draft px-2 font-mono text-[11px] text-github-draft-foreground leading-none"
+            >
               <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
               <span>{data.shortSha}</span>
-            </span>
+            </Chip>
           </span>
           <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-[14px] leading-snug">
             {data.subject}
@@ -339,10 +351,14 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
               <span className="flex items-center gap-1.5">
                 <span className="truncate font-medium text-[14px] leading-snug">{data.name}</span>
                 {isOrg && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-github-draft px-1.5 py-0.5 text-muted text-xs leading-none">
+                  <Chip
+                    size="sm"
+                    variant="soft"
+                    className="h-5 shrink-0 gap-1 bg-github-draft px-1.5 text-[11px] text-muted leading-none"
+                  >
                     <Building2 className="size-3 shrink-0" aria-hidden="true" />
                     <span>组织</span>
-                  </span>
+                  </Chip>
                 )}
               </span>
               <span className="mt-0.5 block truncate font-mono text-muted text-xs">@{data.login}</span>

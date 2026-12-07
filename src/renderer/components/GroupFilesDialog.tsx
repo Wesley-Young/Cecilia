@@ -1,4 +1,4 @@
-import { Button, Dropdown, Modal, SearchField, Spinner, toast } from '@heroui/react';
+import { Button, Chip, Dropdown, Modal, SearchField, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
 import { ChevronLeft, ChevronRight, Download, FolderOpen, RefreshCw, X } from 'lucide-react';
@@ -155,15 +155,14 @@ function FileRow({
               <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4">
                 {uploader && <span className="truncate text-muted">{uploader}</span>}
                 {expiry && (
-                  <span
-                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-medium text-[10px] leading-none ${
-                      expiry.expired
-                        ? 'bg-danger-soft text-danger-soft-foreground'
-                        : 'bg-warning-soft text-warning-soft-foreground'
-                    }`}
+                  <Chip
+                    size="sm"
+                    variant="soft"
+                    color={expiry.expired ? 'danger' : 'warning'}
+                    className="h-4 shrink-0 px-1.5 text-[10px] leading-none"
                   >
                     {expiry.label}
-                  </span>
+                  </Chip>
                 )}
               </span>
             )

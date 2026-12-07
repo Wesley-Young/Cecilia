@@ -1,4 +1,4 @@
-import { Button, Popover, SearchField, Spinner } from '@heroui/react';
+import { Button, Popover, SearchField, Spinner, Tabs } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from 'react-aria-components';
@@ -316,27 +316,20 @@ export default function ReactionPicker({
                 <SearchField.ClearButton />
               </SearchField.Group>
             </SearchField>
-            <div role="tablist" aria-label="表情分类" className="grid grid-cols-2 gap-1 rounded-lg bg-default/70 p-0.5">
-              {(
-                [
-                  ['face', 'QQ 表情'],
-                  ['emoji', 'Emoji'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === id}
-                  onClick={() => handleTabChange(id)}
-                  className={`cursor-pointer rounded-md py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
-                    tab === id ? 'bg-surface text-foreground shadow-2xs' : 'text-muted hover:text-foreground'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Tabs selectedKey={tab} onSelectionChange={(key) => handleTabChange(key as PickerTab)} className="gap-0">
+              <Tabs.ListContainer>
+                <Tabs.List aria-label="表情分类" className="w-full">
+                  <Tabs.Tab id="face" className="h-7 px-2 text-xs">
+                    QQ 表情
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                  <Tabs.Tab id="emoji" className="h-7 px-2 text-xs">
+                    Emoji
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+            </Tabs>
           </div>
 
           <div

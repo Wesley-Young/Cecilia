@@ -2,12 +2,11 @@ import { Dropdown, Popover, Separator } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { BellRing, MessageCircle, PenLine, Pointer } from 'lucide-react';
 import { type Key, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable } from 'react-aria-components';
-import { createPortal } from 'react-dom';
 
 import { type GroupMember, memberName } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { useChatActions } from '@/components/ChatActions';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import EditCardDialog from '@/components/EditCardDialog';
 import { FriendCard, MemberCard, UserCard, useFriend, useProfilePopover } from '@/components/ProfileCard';
 import { core } from '@/lib/rpc';
@@ -96,13 +95,6 @@ function PersonMenu({
   const editable = inGroup && canEditCard(me, member);
   const canNudge = Boolean(actions?.nudge);
   const hasPrimary = Boolean((inGroup && actions) || canNudge);
-  const item = (id: Action, icon: ReactNode, label: string) => (
-    // Tighter than HeroUI's default rows, for a menu of a few short commands.
-    <Dropdown.Item id={id} textValue={label} className="min-h-7 gap-2 rounded-lg px-2 py-1 text-[13px]">
-      {icon}
-      {label}
-    </Dropdown.Item>
-  );
   return (
     // Opened without a trigger, the menu takes focus itself so the arrow keys and Enter work at once.
     <Dropdown.Menu
@@ -111,11 +103,21 @@ function PersonMenu({
       className="gap-0.5"
       onAction={(key: Key) => onAction(key as Action, member)}
     >
-      {inGroup && actions && item('mention', <BellRing className="size-3.5" />, isSelf ? '@自己' : '@TA')}
-      {canNudge && item('nudge', <Pointer className="size-3.5" />, '戳一戳')}
-      {inGroup && actions && friend && !isSelf && item('chat', <MessageCircle className="size-3.5" />, '发消息')}
+      {inGroup && actions && (
+        <ContextMenuItem id="mention" icon={<BellRing className="size-3.5" />} label={isSelf ? '@自己' : '@TA'} />
+      )}
+      {canNudge && <ContextMenuItem id="nudge" icon={<Pointer className="size-3.5" />} label="戳一戳" />}
+      {inGroup && actions && friend && !isSelf && (
+        <ContextMenuItem id="chat" icon={<MessageCircle className="size-3.5" />} label="发消息" />
+      )}
       {hasPrimary && editable && <Separator />}
-      {editable && item('edit-card', <PenLine className="size-3.5" />, isSelf ? '修改我的群名片…' : '修改群名片…')}
+      {editable && (
+        <ContextMenuItem
+          id="edit-card"
+          icon={<PenLine className="size-3.5" />}
+          label={isSelf ? '修改我的群名片…' : '修改群名片…'}
+        />
+      )}
     </Dropdown.Menu>
   );
 }
@@ -148,7 +150,7 @@ export default function PersonButton({
   const actions = useChatActions();
   const trigger = useRef<HTMLDivElement>(null);
   const cardPopover = useProfilePopover(uin, trigger);
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number }>();
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [editing, setEditing] = useState<GroupMember>();
   const [shaking, setShaking] = useState(false);
   const card = useRef<HTMLElement>(null);
@@ -305,25 +307,11 @@ export default function PersonButton({
           </Popover.Dialog>
         </Popover.Content>
       </Popover>
-      {/* The menu opens at the pointer, like a desktop context menu: its trigger is an empty spot placed there. */}
-      {hasMenu &&
-        menuAt &&
-        createPortal(
-          <Dropdown isOpen onOpenChange={(open) => !open && setMenuAt(undefined)}>
-            <Pressable>
-              <span
-                tabIndex={-1}
-                aria-hidden="true"
-                className="pointer-events-none fixed size-0"
-                style={{ left: menuAt.x, top: menuAt.y }}
-              />
-            </Pressable>
-            <Dropdown.Popover placement="bottom start" offset={2} className="app-no-drag min-w-36 rounded-xl">
-              <PersonMenu chat={chat} uin={uin} name={name} onAction={act} />
-            </Dropdown.Popover>
-          </Dropdown>,
-          document.body,
-        )}
+      {hasMenu && (
+        <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)} reactions={false} className="min-w-36">
+          <PersonMenu chat={chat} uin={uin} name={name} onAction={act} />
+        </ContextMenu>
+      )}
       {editing && chat.scene === 'group' && (
         <EditCardDialog group={chat.uin} member={editing} onClose={() => setEditing(undefined)} />
       )}

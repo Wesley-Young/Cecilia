@@ -19,14 +19,18 @@ export function ContextMenu({
   at,
   onClose,
   className = 'min-w-28',
+  reactions = true,
   children,
 }: {
   at: MenuPosition | undefined;
   onClose: () => void;
   className?: string;
+  /** Whether to attach the enclosing message's quick-reaction capsule; disable for non-message menus like person cards. */
+  reactions?: boolean;
   children?: ReactNode;
 }) {
-  const reactionMenu = useMessageReactionMenu();
+  const enclosingReactionMenu = useMessageReactionMenu();
+  const reactionMenu = reactions ? enclosingReactionMenu : undefined;
   if (!at) return null;
 
   const anchor = (
