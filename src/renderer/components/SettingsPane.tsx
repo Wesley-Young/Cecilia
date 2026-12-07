@@ -1186,7 +1186,14 @@ function AboutSection() {
     );
   }
   if (info.isError) {
-    return <p className="text-danger text-sm">{errorMessage(info.error)}</p>;
+    return (
+      <div className="flex flex-col items-center gap-3 py-12 text-center">
+        <p className="text-danger text-sm">{errorMessage(info.error)}</p>
+        <Button size="sm" variant="secondary" onPress={() => void info.refetch()} isPending={info.isFetching}>
+          重试
+        </Button>
+      </div>
+    );
   }
   const { name, version, platform, arch, electron, mock } = info.data;
 

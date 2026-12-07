@@ -1,4 +1,4 @@
-import { Spinner, toast } from '@heroui/react';
+import { Button, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { VList, type VListHandle } from 'virtua';
@@ -408,7 +408,14 @@ export default function MessageList({ peer, onReachEnd, onReply, onSend, recentS
     );
   }
   if (history.isError) {
-    return <p className="flex flex-1 items-center justify-center text-sm text-danger">{errorMessage(history.error)}</p>;
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+        <p className="text-danger text-sm">{errorMessage(history.error)}</p>
+        <Button size="sm" variant="secondary" onPress={() => void history.refetch()} isPending={history.isFetching}>
+          重试
+        </Button>
+      </div>
+    );
   }
 
   return (

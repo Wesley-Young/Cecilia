@@ -340,9 +340,14 @@ function ReactionUsersContent({
           <Spinner size="sm" aria-label="正在加载回应成员" />
         </div>
       ) : displayUsers === undefined && usersQuery.isError ? (
-        <div className="flex flex-col items-center justify-center gap-1.5 px-2 py-2.5 text-center">
-          <p className="text-muted text-xs">{errorMessage(usersQuery.error)}</p>
-          <Button variant="ghost" size="sm" onPress={() => void usersQuery.refetch()}>
+        <div className="flex flex-col items-center justify-center gap-2 px-2 py-2.5 text-center">
+          <p className="text-danger text-xs">{errorMessage(usersQuery.error)}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            onPress={() => void usersQuery.refetch()}
+            isPending={usersQuery.isFetching}
+          >
             重试
           </Button>
         </div>

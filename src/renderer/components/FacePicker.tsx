@@ -516,8 +516,13 @@ function FacePickerShell({
               </div>
             ) : catalogQuery.isError ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                <p className="text-muted text-xs">{errorMessage(catalogQuery.error)}</p>
-                <Button variant="ghost" size="sm" onPress={() => void catalogQuery.refetch()}>
+                <p className="text-danger text-xs">{errorMessage(catalogQuery.error)}</p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => void catalogQuery.refetch()}
+                  isPending={catalogQuery.isFetching}
+                >
                   重试
                 </Button>
               </div>

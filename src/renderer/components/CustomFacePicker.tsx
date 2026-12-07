@@ -239,8 +239,13 @@ export default function CustomFacePicker({ disabled, onSelect }: Props) {
               </div>
             ) : listQuery.isError ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                <p className="text-muted text-xs">{errorMessage(listQuery.error)}</p>
-                <Button variant="ghost" size="sm" onPress={() => void listQuery.refetch()}>
+                <p className="text-danger text-xs">{errorMessage(listQuery.error)}</p>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => void listQuery.refetch()}
+                  isPending={listQuery.isFetching}
+                >
                   重试
                 </Button>
               </div>
