@@ -9,6 +9,8 @@ interface Props {
   settings: SettingsView;
   /** Use `secondary` when the form sits inside a `bg-surface` card so fields stay distinct from the card. */
   variant?: 'primary' | 'secondary';
+  /** Use `sm` inside compact settings cards so action buttons match sibling cards. */
+  actionSize?: 'sm' | 'md';
   /** Focuses the first editable input on mount; leave on for dialogs and login, turn off inside a tabbed page. */
   autoFocus?: boolean;
   /** Shows the read-only QQ number field; hide when the surrounding view already displays the active account. */
@@ -22,6 +24,7 @@ interface Props {
 export default function SettingsForm({
   settings,
   variant = 'primary',
+  actionSize = 'md',
   autoFocus = true,
   showUin = true,
   onSaved,
@@ -90,11 +93,11 @@ export default function SettingsForm({
       )}
       <div className="flex justify-end gap-2 pt-2">
         {onCancel && (
-          <Button variant="ghost" onPress={onCancel} isDisabled={update.isPending}>
+          <Button variant="ghost" size={actionSize} onPress={onCancel} isDisabled={update.isPending}>
             取消
           </Button>
         )}
-        <Button type="submit" variant="primary" isPending={update.isPending}>
+        <Button type="submit" variant="primary" size={actionSize} isPending={update.isPending}>
           保存
         </Button>
       </div>

@@ -25,6 +25,7 @@ export default function AddAccountDialog({ isOpen, settings, sourceProfileId, on
                 settings={settings}
                 sourceProfileId={sourceProfileId}
                 variant="secondary"
+                cancelVariant="secondary"
                 autoFocus
                 onAdded={onClose}
                 onCancel={onClose}

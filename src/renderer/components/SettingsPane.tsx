@@ -758,7 +758,7 @@ function CustomCssCard() {
           </Button>
           <Button
             type="submit"
-            variant="secondary"
+            variant="primary"
             size="sm"
             isDisabled={state === undefined || busy || !dirty}
             isPending={applyCss.isPending}
@@ -943,6 +943,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
                 key={`${settings.data.uin ?? ''}:${settings.data.signUrl}:${settings.data.hasSignToken}:${settings.data.appInfo}`}
                 settings={settings.data}
                 variant="secondary"
+                actionSize="sm"
                 autoFocus={false}
                 showUin={false}
                 onSaved={() => toast('账号设置已保存')}

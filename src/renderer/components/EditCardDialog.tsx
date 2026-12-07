@@ -45,7 +45,7 @@ export default function EditCardDialog({ group, member, onClose }: Props) {
               <Button variant="secondary" onPress={onClose}>
                 取消
               </Button>
-              <Button type="submit" isPending={save.isPending}>
+              <Button type="submit" variant="primary" isPending={save.isPending}>
                 保存
               </Button>
             </Modal.Footer>

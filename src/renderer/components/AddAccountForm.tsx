@@ -11,6 +11,8 @@ interface Props {
   sourceProfileId?: string | null | undefined;
   /** Use `secondary` when the form sits inside a `bg-surface` card or modal dialog. */
   variant?: 'primary' | 'secondary';
+  /** Use `secondary` inside modal dialogs to match other dialog footers; defaults to `ghost` in inline flows. */
+  cancelVariant?: 'ghost' | 'secondary';
   autoFocus?: boolean;
   onAdded?: () => void;
   onCancel?: () => void;
@@ -21,6 +23,7 @@ export default function AddAccountForm({
   settings,
   sourceProfileId,
   variant = 'primary',
+  cancelVariant = 'ghost',
   autoFocus = true,
   onAdded,
   onCancel,
@@ -100,7 +103,7 @@ export default function AddAccountForm({
       )}
       <div className="flex justify-end gap-2 pt-2">
         {onCancel && (
-          <Button variant="ghost" onPress={onCancel} isDisabled={add.isPending}>
+          <Button variant={cancelVariant} onPress={onCancel} isDisabled={add.isPending}>
             取消
           </Button>
         )}
