@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Peer } from '#core/model/peer.ts';
 import type { AccountsState } from '#main/plugins/accounts/profiles.ts';
 import type { AddAccountInput } from '#main/plugins/accounts/service.ts';
+import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
 import {
   type GitHubPreviewResult,
   type GitHubStatus,
@@ -167,6 +168,17 @@ export interface AccountsSession {
   removeAccount(id: string): Promise<AccountsState>;
 }
 
+export interface CustomCssSession {
+  getState(): CustomCssState;
+  /** Emits the latest custom CSS state whenever it changes, or `null` on dispose. */
+  onStateChange(listener: (state: CustomCssState | null) => void): () => void;
+  apply(css: string): Promise<CustomCssState>;
+  setEnabled(enabled: boolean): Promise<CustomCssState>;
+  confirm(): Promise<CustomCssState>;
+  revert(reason?: 'manual' | 'auto' | 'escape'): CustomCssState;
+  revealFile(): Promise<void>;
+}
+
 /** Streams state changes from a main-process session until the subscription aborts or the service disposes. */
 async function* listenState<T>(
   getState: () => T,
@@ -205,6 +217,7 @@ export function createShellRouter(
   github: GitHubPreviewSession,
   updater: UpdaterSession,
   accounts: AccountsSession,
+  customCss: CustomCssSession,
 ) {
   return t.router({
     system: {
@@ -305,6 +318,25 @@ export function createShellRouter(
       setToken: t.procedure
         .input(z.object({ token: z.string().max(500) }))
         .mutation(({ input }) => github.setToken(input.token)),
+    },
+    customCss: {
+      state: t.procedure.query(() => customCss.getState()),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => customCss.getState(),
+          (listener) => customCss.onStateChange(listener),
+          signal,
+        ),
+      ),
+      apply: t.procedure
+        .input(z.object({ css: z.string().max(maxCustomCssLength, '自定义 CSS 不能超过 256 KB') }))
+        .mutation(({ input }) => customCss.apply(input.css)),
+      setEnabled: t.procedure
+        .input(z.object({ enabled: z.boolean() }))
+        .mutation(({ input }) => customCss.setEnabled(input.enabled)),
+      confirm: t.procedure.mutation(() => customCss.confirm()),
+      revert: t.procedure.mutation(() => customCss.revert('manual')),
+      revealFile: t.procedure.mutation(() => customCss.revealFile()),
     },
   });
 }

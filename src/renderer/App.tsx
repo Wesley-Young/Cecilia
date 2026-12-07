@@ -1,19 +1,28 @@
-import { Spinner, Toast } from '@heroui/react';
+import { Spinner, Toast, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import WindowControls from '@/components/WindowControls';
 import { applyUpdate, resetAccountCache } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
-import { core, onCorePortReconnect, queryClient, shell } from '@/lib/rpc';
+import { core, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import { clearVoiceCache } from '@/lib/voice-player';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
 
+type CustomCssNoticeKind = NonNullable<ShellOutputs['customCss']['state']['notice']>['kind'];
+
+const customCssNoticeLabels = {
+  'auto-reverted': '自定义 CSS 确认超时，已自动撤销',
+  'reverted-externally': '已撤销自定义 CSS 更改',
+  'disabled-externally': '已停用自定义 CSS',
+} satisfies Record<CustomCssNoticeKind, string>;
+
 export default function App() {
+  const seenCustomCssNotice = useRef<number | null>(null);
   useEffect(() => onCorePortReconnect(resetAccountCache), []);
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
   useSubscription(
@@ -24,6 +33,21 @@ export default function App() {
   useSubscription(
     shell.accounts.stateUpdates.subscriptionOptions(undefined, {
       onData: (next) => queryClient.setQueryData(shell.accounts.state.queryKey(), next),
+    }),
+  );
+  useSubscription(
+    shell.customCss.stateUpdates.subscriptionOptions(undefined, {
+      onData: (next) => {
+        queryClient.setQueryData(shell.customCss.state.queryKey(), next);
+        if (seenCustomCssNotice.current === null) {
+          seenCustomCssNotice.current = next.notice?.id ?? 0;
+          return;
+        }
+        if (next.notice && next.notice.id !== seenCustomCssNotice.current) {
+          seenCustomCssNotice.current = next.notice.id;
+          toast(customCssNoticeLabels[next.notice.kind]);
+        }
+      },
     }),
   );
   const accounts = useQuery(shell.accounts.state.queryOptions());

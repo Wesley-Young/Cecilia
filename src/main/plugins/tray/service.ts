@@ -4,6 +4,7 @@ import { app, Menu, Tray } from 'electron';
 import type { AccountStatus } from '#account/control.ts';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
@@ -60,6 +61,7 @@ export class TrayService {
   private readonly accounts: AccountHost;
   private readonly prefs: ShellPrefsStore;
   private readonly updater: UpdaterService;
+  private readonly customCss: CustomCssService;
   private tray: Tray | undefined;
   private menu: Menu | undefined;
   private lastIconState: TrayIconState | undefined;
@@ -69,18 +71,27 @@ export class TrayService {
   private offStatus: (() => void) | undefined;
   private offPrefs: (() => void) | undefined;
   private offUpdater: (() => void) | undefined;
+  private offCustomCss: (() => void) | undefined;
 
-  constructor(window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore, updater: UpdaterService) {
+  constructor(
+    window: WindowService,
+    accounts: AccountHost,
+    prefs: ShellPrefsStore,
+    updater: UpdaterService,
+    customCss: CustomCssService,
+  ) {
     this.window = window;
     this.accounts = accounts;
     this.prefs = prefs;
     this.updater = updater;
+    this.customCss = customCss;
   }
 
   start() {
     this.offStatus = this.accounts.onStatusChange(() => this.sync());
     this.offPrefs = this.prefs.onChange(() => this.sync());
     this.offUpdater = this.updater.onStateChange(() => this.sync());
+    this.offCustomCss = this.customCss.onStateChange(() => this.sync());
     this.sync();
   }
 
@@ -145,13 +156,15 @@ export class TrayService {
     const header = statusHeaderOf(status);
     const updateState = this.updater.getState();
     const readyVersion = updateState.kind === 'ready' ? updateState.version : '';
-    const menuKey = `${header}\0${readyVersion}`;
+    const customCssActive = this.customCss.isActive();
+    const menuKey = `${header}\0${readyVersion}\0${customCssActive ? '1' : '0'}`;
     if (menuKey !== this.lastMenuKey) {
       this.lastMenuKey = menuKey;
       this.menu = Menu.buildFromTemplate([
         { label: header, enabled: false },
         { type: 'separator' },
         { label: '打开 Cecilia', click: () => this.window.show() },
+        ...(customCssActive ? [{ label: '停用自定义 CSS', click: () => void this.customCss.disable(true) }] : []),
         ...(readyVersion
           ? [{ label: `重启并更新到 v${readyVersion}`, click: () => void this.updater.installAndRestart() }]
           : []),
@@ -180,16 +193,24 @@ export class TrayService {
     this.offPrefs = undefined;
     this.offUpdater?.();
     this.offUpdater = undefined;
+    this.offCustomCss?.();
+    this.offCustomCss = undefined;
     this.destroyTray();
   }
 }
 
 export const TrayPlugin = definePlugin({
   name: 'tray',
-  inject: { window: WindowService, accounts: AccountHost, prefs: ShellPrefsStore, updater: UpdaterService },
+  inject: {
+    window: WindowService,
+    accounts: AccountHost,
+    prefs: ShellPrefsStore,
+    updater: UpdaterService,
+    customCss: CustomCssService,
+  },
   provides: [TrayService],
   apply(ctx) {
-    ctx.provide(TrayService, new TrayService(ctx.window, ctx.accounts, ctx.prefs, ctx.updater));
+    ctx.provide(TrayService, new TrayService(ctx.window, ctx.accounts, ctx.prefs, ctx.updater, ctx.customCss));
   },
   start(ctx) {
     ctx.resolve(TrayService).start();

@@ -54,6 +54,8 @@ export interface ShellPrefs {
   proxyMode: ProxyMode;
   /** Custom proxy URL used when `proxyMode` is `'custom'`. */
   proxyUrl: string;
+  /** Whether the user's `data/custom.css` override is enabled. */
+  customCssEnabled: boolean;
 }
 
 const defaultPrefs: ShellPrefs = {
@@ -64,6 +66,7 @@ const defaultPrefs: ShellPrefs = {
   allowPrerelease: false,
   proxyMode: 'system',
   proxyUrl: '',
+  customCssEnabled: false,
 };
 
 function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
@@ -80,6 +83,8 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     allowPrerelease: typeof record.allowPrerelease === 'boolean' ? record.allowPrerelease : defaults.allowPrerelease,
     proxyMode: rawMode === 'custom' && !normalizedProxy ? 'system' : rawMode,
     proxyUrl: normalizedProxy ?? '',
+    customCssEnabled:
+      typeof record.customCssEnabled === 'boolean' ? record.customCssEnabled : defaults.customCssEnabled,
   };
 }
 
@@ -122,6 +127,7 @@ export class ShellPrefsStore {
       allowPrerelease: patch.allowPrerelease ?? this.current.allowPrerelease,
       proxyMode: nextProxyMode,
       proxyUrl: nextProxyUrl,
+      customCssEnabled: patch.customCssEnabled ?? this.current.customCssEnabled,
     };
     if (
       next.colorMode === this.current.colorMode &&
@@ -130,7 +136,8 @@ export class ShellPrefsStore {
       next.autoCheckUpdates === this.current.autoCheckUpdates &&
       next.allowPrerelease === this.current.allowPrerelease &&
       next.proxyMode === this.current.proxyMode &&
-      next.proxyUrl === this.current.proxyUrl
+      next.proxyUrl === this.current.proxyUrl &&
+      next.customCssEnabled === this.current.customCssEnabled
     ) {
       return this.get();
     }

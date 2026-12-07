@@ -10,6 +10,7 @@ import {
   RadioGroup,
   Spinner,
   Switch,
+  TextArea,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -22,6 +23,7 @@ import {
   Download,
   Ellipsis,
   FolderGit2,
+  FolderOpen,
   LogOut,
   Monitor,
   Moon,
@@ -31,7 +33,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
 import AccountList from '@/components/AccountList';
@@ -597,7 +599,175 @@ function AppearanceSection() {
           <Description className="ps-0">允许高动态范围图片和视频以更高亮度显示</Description>
         </Switch>
       </div>
+
+      <CustomCssCard />
     </div>
+  );
+}
+
+const customCssPlaceholder = 'body {\n  font-optical-sizing: none;\n}';
+
+function CustomCssCard() {
+  const customCss = useQuery(shell.customCss.state.queryOptions());
+  const state = customCss.data;
+  const [draft, setDraft] = useState<string>();
+  const [now, setNow] = useState(() => Date.now());
+
+  const syncState = (next: ShellOutputs['customCss']['state']) => {
+    queryClient.setQueryData(shell.customCss.state.queryKey(), next);
+  };
+
+  const applyCss = useMutation({
+    ...shell.customCss.apply.mutationOptions(),
+    onSuccess: (next) => {
+      syncState(next);
+      if (next.pendingRevertAt === null) {
+        setDraft(undefined);
+        toast(next.css.trim() === '' ? '已清空自定义 CSS' : '自定义 CSS 已更新');
+      }
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const setEnabled = useMutation({
+    ...shell.customCss.setEnabled.mutationOptions(),
+    onSuccess: (next) => {
+      syncState(next);
+      if (!next.enabled) toast('已停用自定义 CSS');
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const confirmCss = useMutation({
+    ...shell.customCss.confirm.mutationOptions(),
+    onSuccess: (next) => {
+      syncState(next);
+      setDraft(undefined);
+      toast('自定义 CSS 已保存');
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const revertCss = useMutation({
+    ...shell.customCss.revert.mutationOptions(),
+    onSuccess: (next) => {
+      syncState(next);
+      toast('已撤销自定义 CSS 更改');
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const revealFile = useMutation({
+    ...shell.customCss.revealFile.mutationOptions(),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const pendingRevertAt = state?.pendingRevertAt ?? null;
+  useEffect(() => {
+    if (pendingRevertAt === null) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [pendingRevertAt]);
+
+  const savedCss = state?.css ?? '';
+  const currentDraft = draft ?? savedCss;
+  const normalizedDraft = currentDraft.replace(/\r\n?/g, '\n');
+  const enabled = state?.enabled ?? false;
+  const pending = pendingRevertAt !== null;
+  const busy = applyCss.isPending || setEnabled.isPending || confirmCss.isPending || revertCss.isPending;
+  const dirty = normalizedDraft !== savedCss || (normalizedDraft.trim() !== '' && !enabled);
+  const remainingSeconds = pendingRevertAt !== null ? Math.max(1, Math.ceil((pendingRevertAt - now) / 1000)) : 0;
+
+  const submitCss = (event?: FormEvent) => {
+    event?.preventDefault();
+    if (state === undefined || busy || (!dirty && !pending)) return;
+    applyCss.mutate({ css: currentDraft });
+  };
+
+  return (
+    <form
+      onSubmit={submitCss}
+      className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-5"
+      noValidate
+    >
+      <Switch
+        isSelected={enabled}
+        isDisabled={state === undefined || busy}
+        onChange={(checked) => setEnabled.mutate({ enabled: checked })}
+        className="w-full"
+      >
+        <Switch.Content className="flex w-full items-center justify-between gap-4">
+          <Label className="font-semibold text-sm">自定义 CSS</Label>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+        </Switch.Content>
+        {state?.bypassed && <Description className="ps-0">本次启动已通过 --no-custom-css 临时跳过</Description>}
+      </Switch>
+
+      <TextField variant="secondary" value={currentDraft} onChange={setDraft} isDisabled={state === undefined || busy}>
+        <TextArea
+          aria-label="自定义 CSS"
+          rows={5}
+          placeholder={customCssPlaceholder}
+          spellCheck={false}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+              event.preventDefault();
+              submitCss();
+            }
+          }}
+          className="min-h-28 resize-y font-mono text-xs leading-relaxed"
+        />
+        <Description>
+          {isMac
+            ? '样式异常时可按 ⌘⌥⇧0、从菜单栏图标停用，或使用 --no-custom-css 启动'
+            : '样式异常时可按 Ctrl+Alt+Shift+0、从托盘菜单停用，或使用 --no-custom-css 启动'}
+        </Description>
+      </TextField>
+
+      {pending ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3.5 py-2.5">
+          <span className="text-xs tabular-nums">已预览新样式，{remainingSeconds} 秒后自动撤销（Esc 立即撤销）</span>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" isDisabled={busy} onPress={() => revertCss.mutate()}>
+              撤销
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isDisabled={busy}
+              isPending={confirmCss.isPending}
+              onPress={() => confirmCss.mutate()}
+            >
+              保留样式
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            isDisabled={state === undefined || revealFile.isPending}
+            onPress={() => revealFile.mutate()}
+          >
+            <FolderOpen aria-hidden="true" className="size-3.5" />
+            打开文件位置
+          </Button>
+          <Button
+            type="submit"
+            variant="secondary"
+            size="sm"
+            isDisabled={state === undefined || busy || !dirty}
+            isPending={applyCss.isPending}
+          >
+            应用
+          </Button>
+        </div>
+      )}
+    </form>
   );
 }
 

@@ -17,6 +17,8 @@ export interface AppConfig {
   /** The built account process entry. */
   accountEntry: string;
   account: Pick<AccountConfig, 'mock'>;
+  /** Whether `--no-custom-css` was passed on the command line to bypass custom CSS for this session. */
+  noCustomCss: boolean;
 }
 
 const env = process.env;
@@ -61,5 +63,6 @@ export function loadConfig(): AppConfig {
     rendererDevUrl: app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL,
     accountEntry: join(import.meta.dirname, 'account.js'),
     account: { mock: env.CECILIA_MOCK === '1' },
+    noCustomCss: process.argv.includes('--no-custom-css'),
   };
 }

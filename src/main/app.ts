@@ -1,6 +1,7 @@
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
 import { AccountsPlugin } from './plugins/accounts/service.ts';
+import { CustomCssPlugin } from './plugins/custom-css/service.ts';
 import { GitHubPreviewPlugin } from './plugins/github/service.ts';
 import { NetworkPlugin } from './plugins/network/service.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/service.ts';
@@ -28,6 +29,10 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(ShellPrefsPlugin, {
     file: join(config.dirs.data, 'shell-prefs.json'),
     defaultAllowPrerelease: isPrereleaseVersion(config.version),
+  });
+  ctx.install(CustomCssPlugin, {
+    file: join(config.dirs.data, 'custom.css'),
+    noCustomCss: config.noCustomCss,
   });
   ctx.install(NetworkPlugin);
   ctx.install(UpdaterPlugin, {

@@ -4,6 +4,7 @@ import { app, BrowserWindow, nativeTheme, shell } from 'electron';
 import type { Peer } from '#core/model/peer.ts';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { type ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { appOrigin } from '#main/plugins/protocol/scheme.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
@@ -25,6 +26,7 @@ export class WindowService {
   private readonly origin: string;
   private readonly accounts: AccountHost;
   private readonly prefs: ShellPrefsStore;
+  private readonly customCss: CustomCssService;
   private window: BrowserWindow | undefined;
   /** The conversation currently open in the window, kept so closing on macOS can remember it. */
   private activeChat: Peer | null = null;
@@ -36,12 +38,18 @@ export class WindowService {
   private lastActiveProfileId: string | null = null;
   private offPrefs: (() => void) | undefined;
   private offAccounts: (() => void) | undefined;
+  private offCustomCss: (() => void) | undefined;
+  private insertedCssKey: string | undefined;
+  private insertedCssText = '';
+  private cssGeneration = 0;
+  private cssSync: Promise<void> = Promise.resolve();
   private readonly onNativeThemeUpdated = () => this.syncBackgroundColor();
 
-  constructor(origin: string, accounts: AccountHost, prefs: ShellPrefsStore) {
+  constructor(origin: string, accounts: AccountHost, prefs: ShellPrefsStore, customCss: CustomCssService) {
     this.origin = origin;
     this.accounts = accounts;
     this.prefs = prefs;
+    this.customCss = customCss;
   }
 
   /** Applies the saved color scheme, tracks future changes, and opens the main window. */
@@ -55,6 +63,9 @@ export class WindowService {
     });
     this.applyColorMode(this.prefs.get().colorMode);
     this.offPrefs = this.prefs.onChange((prefs) => this.applyColorMode(prefs.colorMode));
+    this.offCustomCss = this.customCss.onStateChange((state) => {
+      if (state) this.syncCustomCss();
+    });
     nativeTheme.on('updated', this.onNativeThemeUpdated);
     this.show();
   }
@@ -66,6 +77,43 @@ export class WindowService {
 
   private syncBackgroundColor() {
     this.window?.setBackgroundColor(windowBackgroundColor());
+  }
+
+  private resetInsertedCss() {
+    this.cssGeneration += 1;
+    this.insertedCssKey = undefined;
+    this.insertedCssText = '';
+  }
+
+  private syncCustomCss() {
+    const win = this.window;
+    if (!win || win.isDestroyed()) return;
+    const target = this.customCss.getActiveCss();
+    const generation = this.cssGeneration;
+    this.cssSync = this.cssSync.then(async () => {
+      if (generation !== this.cssGeneration || this.window !== win || win.isDestroyed()) return;
+      if (target === this.insertedCssText) return;
+      const previousKey = this.insertedCssKey;
+      let nextKey: string | undefined;
+      if (target.trim() !== '') {
+        try {
+          nextKey = await win.webContents.insertCSS(target, { cssOrigin: 'author' });
+        } catch {
+          return;
+        }
+      }
+      if (previousKey !== undefined) {
+        await win.webContents.removeInsertedCSS(previousKey).catch(() => {});
+      }
+      if (generation !== this.cssGeneration || this.window !== win || win.isDestroyed()) {
+        if (nextKey !== undefined && !win.isDestroyed()) {
+          await win.webContents.removeInsertedCSS(nextKey).catch(() => {});
+        }
+        return;
+      }
+      this.insertedCssKey = nextKey;
+      this.insertedCssText = target;
+    });
   }
 
   /** Lets the window close cleanly during application shutdown instead of hiding to the tray. */
@@ -132,6 +180,7 @@ export class WindowService {
       this.window = this.create();
       this.window.once('closed', () => {
         this.window = undefined;
+        this.resetInsertedCss();
         this.syncState();
         if (process.platform === 'darwin') {
           if (this.restoredChat === null) this.restoredChat = this.activeChat;
@@ -209,6 +258,34 @@ export class WindowService {
       event.preventDefault();
       openExternal(url);
     });
+    // Intercept escape-hatch shortcuts in the main process so broken CSS (`pointer-events: none`, drag regions, etc.) cannot trap the user.
+    window.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+      if (
+        input.key === 'Escape' &&
+        !input.control &&
+        !input.meta &&
+        !input.alt &&
+        !input.shift &&
+        this.customCss.hasPending()
+      ) {
+        event.preventDefault();
+        this.customCss.revert('escape');
+        return;
+      }
+      const emergencyModifiers = mac
+        ? input.meta && input.alt && input.shift && !input.control
+        : input.control && input.alt && input.shift && !input.meta;
+      if (emergencyModifiers && input.code === 'Digit0' && this.customCss.isActive()) {
+        event.preventDefault();
+        void this.customCss.disable(true);
+      }
+    });
+    // Re-inject custom CSS on every fresh document load before ready-to-show.
+    window.webContents.on('dom-ready', () => {
+      this.resetInsertedCss();
+      this.syncCustomCss();
+    });
     // Every load (including a reload) starts a fresh page that needs its own port.
     window.webContents.on('did-finish-load', () => this.accounts.connect(window.webContents));
 
@@ -223,6 +300,9 @@ export class WindowService {
     this.offPrefs = undefined;
     this.offAccounts?.();
     this.offAccounts = undefined;
+    this.offCustomCss?.();
+    this.offCustomCss = undefined;
+    this.resetInsertedCss();
     nativeTheme.off('updated', this.onNativeThemeUpdated);
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
@@ -232,10 +312,10 @@ export class WindowService {
 
 export const WindowPlugin = definePlugin({
   name: 'window',
-  inject: { accounts: AccountHost, prefs: ShellPrefsStore },
+  inject: { accounts: AccountHost, prefs: ShellPrefsStore, customCss: CustomCssService },
   provides: [WindowService],
   apply(ctx) {
-    ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts, ctx.prefs));
+    ctx.provide(WindowService, new WindowService(appOrigin, ctx.accounts, ctx.prefs, ctx.customCss));
   },
   start(ctx) {
     ctx.resolve(WindowService).start();

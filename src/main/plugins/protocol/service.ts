@@ -4,6 +4,7 @@ import { protocol } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { GitHubPreviewService } from '#main/plugins/github/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
@@ -41,10 +42,19 @@ export const ProtocolPlugin = definePlugin({
     github: GitHubPreviewService,
     updater: UpdaterService,
     accounts: AccountHost,
+    customCss: CustomCssService,
   },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
-    const router = createShellRouter(options.info, ctx.window, ctx.prefs, ctx.github, ctx.updater, ctx.accounts);
+    const router = createShellRouter(
+      options.info,
+      ctx.window,
+      ctx.prefs,
+      ctx.github,
+      ctx.updater,
+      ctx.accounts,
+      ctx.customCss,
+    );
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);
     const serveAsset = createAssetHandler(options);
