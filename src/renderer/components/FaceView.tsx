@@ -318,7 +318,7 @@ export function SuperFaceView({
           onCopy={onCopy}
           onKeyDown={onKeyDown}
           onContextMenu={onContextMenu}
-          className={`selectable rounded-2xl bg-bubble-in px-3.5 py-2 text-[14px] text-bubble-in-foreground leading-relaxed shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+          className={`selectable rounded-2xl bg-bubble-in px-3.5 py-2 text-bubble-in-foreground text-sm leading-relaxed shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-focus ${
             menuAt ? 'ring-2 ring-focus' : ''
           } ${className}`}
         >

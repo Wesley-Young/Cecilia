@@ -77,9 +77,7 @@ export function ContextMenu({
           className="app-no-drag min-w-0! overflow-visible! rounded-none! bg-transparent! p-0! shadow-none!"
         >
           <div className="relative">
-            <div className={`overflow-hidden rounded-xl bg-overlay shadow-(--overlay-shadow) ${className}`}>
-              {children}
-            </div>
+            <div className={`overflow-hidden rounded-xl bg-overlay shadow-overlay ${className}`}>{children}</div>
             <div
               className={`absolute ${placeCapsuleBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} ${alignCapsuleRight ? 'right-0' : 'left-0'}`}
             >

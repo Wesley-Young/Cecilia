@@ -213,8 +213,9 @@ export default function LoginView({ state }: { state: LoginState }) {
           )}
         </div>
         {info.data && (
-          <p className="shrink-0 pt-2 text-xs text-muted">
-            {info.data.mock ? '模拟账号 · ' : ''}v{info.data.version}
+          <p className="shrink-0 pt-2 text-muted text-xs">
+            {info.data.mock ? '模拟账号 · ' : ''}
+            <span className="font-mono">v{info.data.version}</span>
           </p>
         )}
       </div>

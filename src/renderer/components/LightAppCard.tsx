@@ -104,7 +104,7 @@ export function LightAppCard({
     card.layout === 'compact' ? (
       <span className="flex items-center gap-3 px-3.5 pt-3 pb-2.5">
         <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="line-clamp-2 wrap-anywhere font-medium text-[14px] leading-snug">{card.title}</span>
+          <span className="line-clamp-2 wrap-anywhere font-medium text-sm leading-snug">{card.title}</span>
           {card.description && (
             <span className="line-clamp-2 wrap-anywhere text-muted text-xs leading-snug">{card.description}</span>
           )}
@@ -113,7 +113,7 @@ export function LightAppCard({
       </span>
     ) : (
       <span className="block px-3.5 pt-3 pb-2.5">
-        <span className="line-clamp-2 wrap-anywhere font-medium text-[14px] leading-snug">{card.title}</span>
+        <span className="line-clamp-2 wrap-anywhere font-medium text-sm leading-snug">{card.title}</span>
         {card.description && (
           <span className="mt-1 line-clamp-2 wrap-anywhere text-muted text-xs leading-snug">{card.description}</span>
         )}

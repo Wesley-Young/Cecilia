@@ -235,9 +235,7 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
               {data.owner}/{data.repo}#{data.number}
             </span>
           </span>
-          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-[14px] leading-snug">
-            {data.title}
-          </span>
+          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-sm leading-snug">{data.title}</span>
           {data.labels.length > 0 && (
             <span className="mt-2 flex flex-wrap items-center gap-1.5">
               {data.labels.map((label) => (
@@ -273,9 +271,7 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
               {data.owner}/{data.repo}#{data.number}
             </span>
           </span>
-          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-[14px] leading-snug">
-            {data.title}
-          </span>
+          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-sm leading-snug">{data.title}</span>
           <span className="mt-2 flex items-center gap-2.5 font-mono text-xs tabular-nums">
             <span className="text-github-add">+{data.additions}</span>
             <span className="text-github-del">−{data.deletions}</span>
@@ -305,9 +301,7 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
               <span className="max-w-28 truncate">{data.tag}</span>
             </Chip>
           </span>
-          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-[14px] leading-snug">
-            {data.name}
-          </span>
+          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-sm leading-snug">{data.name}</span>
           {data.summary && (
             <span className="mt-1 line-clamp-2 block text-muted text-xs leading-relaxed">{data.summary}</span>
           )}
@@ -330,7 +324,7 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
               <span>{data.shortSha}</span>
             </Chip>
           </span>
-          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-[14px] leading-snug">
+          <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-sm leading-snug">
             {data.subject}
           </span>
         </>
@@ -349,7 +343,7 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
             />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5">
-                <span className="truncate font-medium text-[14px] leading-snug">{data.name}</span>
+                <span className="truncate font-medium text-sm leading-snug">{data.name}</span>
                 {isOrg && (
                   <Chip
                     size="sm"

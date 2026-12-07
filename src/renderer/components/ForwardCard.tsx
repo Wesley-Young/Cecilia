@@ -54,7 +54,7 @@ export function ForwardCard({
   const content = (
     <>
       <span className="block px-3.5 pt-3 pb-2.5">
-        <span className="block truncate font-medium text-[14px] leading-snug">{title}</span>
+        <span className="block truncate font-medium text-sm leading-snug">{title}</span>
         {preview.length > 0 && (
           <span className="mt-1.5 flex flex-col gap-0.5 text-muted text-xs leading-snug">
             {preview.map((line, index) => (

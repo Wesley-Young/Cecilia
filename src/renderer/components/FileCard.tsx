@@ -123,7 +123,7 @@ export function FileCard({
       <span className="flex items-center gap-3 px-3 py-2.5">
         <FileIcon name={segment.name} size="lg" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="line-clamp-2 wrap-anywhere font-medium text-[14px] leading-snug">{segment.name}</span>
+          <span className="line-clamp-2 wrap-anywhere font-medium text-sm leading-snug">{segment.name}</span>
           {downloading ? (
             <span className="flex min-w-0 items-center gap-2 text-xs leading-4 tabular-nums">
               {percent !== undefined && <span className="shrink-0 font-medium text-accent">{percent}%</span>}

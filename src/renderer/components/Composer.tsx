@@ -1134,14 +1134,14 @@ function Editor({
               {...{ [clipboardPeerAttr]: peerKey(peer) }}
               placeholder={
                 <p
-                  className={`pointer-events-none absolute left-5 text-[14px] text-muted leading-relaxed ${
+                  className={`pointer-events-none absolute left-5 text-muted text-sm leading-relaxed ${
                     replyTo ? 'top-1.5' : 'top-2'
                   }`}
                 >
                   {placeholder}
                 </p>
               }
-              className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-5 pb-3 text-[14px] leading-relaxed outline-none ${
+              className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-5 pb-3 text-sm leading-relaxed outline-none ${
                 replyTo ? 'pt-1.5' : 'pt-2'
               } ${disabled ? 'cursor-not-allowed' : ''}`}
             />

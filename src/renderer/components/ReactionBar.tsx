@@ -279,7 +279,7 @@ export function QuickReactionStrip({
     <div
       role="toolbar"
       aria-label="快捷表情回应"
-      className="flex items-center gap-0.5 rounded-full bg-overlay px-1.5 py-1 shadow-(--overlay-shadow)"
+      className="flex items-center gap-0.5 rounded-full bg-overlay px-1.5 py-1 shadow-overlay"
     >
       {items.map((item) => {
         const key = reactionKey(item.code, item.type);

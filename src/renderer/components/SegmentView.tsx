@@ -679,7 +679,7 @@ export function ContentBubble({
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
         // Long links and other unbroken runs wrap anywhere instead of widening the bubble.
-        className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl px-3.5 py-2 text-[14px] leading-relaxed shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
+        className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
           menu ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''
         } ${className}`}
       >
