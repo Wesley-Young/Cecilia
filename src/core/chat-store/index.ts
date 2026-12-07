@@ -33,6 +33,6 @@ export const ChatStorePlugin = definePlugin({
   async start(ctx) {
     const store = ctx.resolve(ChatStore);
     await store.failInterrupted();
-    store.pruneImages().catch((error: unknown) => ctx.logger.warn('Cannot delete the images of sent messages', error));
+    store.images.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete the images of sent messages', error));
   },
 });

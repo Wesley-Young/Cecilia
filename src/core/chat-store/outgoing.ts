@@ -1,0 +1,425 @@
+import type { KyselyService } from '@fraqjs/plugin-kysely';
+import type { Updateable } from 'kysely';
+
+import type { ChatClient } from '#core/client/service.ts';
+import type { ChatContext } from '#core/context.ts';
+import { AppError } from '#core/errors.ts';
+import type { FaceService } from '#core/faces/service.ts';
+import type { ChatMessage } from '#core/model/message.ts';
+import type { Peer } from '#core/model/peer.ts';
+import {
+  isRepeatableSegments,
+  mergeAdjacentTextSegments,
+  type OutgoingSegment,
+  type Segment,
+  toLocalSegments,
+} from '#core/model/segment.ts';
+import { hasLocalImage, type ImageTransfer } from './images.ts';
+import type { ReactionCoordinator } from './reactions.ts';
+import { type MessageRow, type MessageTable, toChatMessage } from './schema.ts';
+
+import { randomInt } from 'node:crypto';
+
+/** Narrow read/enrichment callbacks provided by `ChatStore` so `OutgoingCoordinator` stays acyclic. */
+export interface MessageStoreAccess {
+  senderName(peer: Peer, uin: number): Promise<string | undefined>;
+  withSenderNames(peer: Peer, messages: ChatMessage[]): Promise<ChatMessage[]>;
+  latestSeq(peer: Peer): Promise<number>;
+  latestMessage(peer: Peer): Promise<ChatMessage | undefined>;
+}
+
+function canRetrySegments(segments: readonly Segment[]): boolean {
+  let hasContent = false;
+  for (const segment of segments) {
+    switch (segment.type) {
+      case 'reply':
+        break;
+      case 'text':
+        if (segment.text.trim()) hasContent = true;
+        break;
+      case 'mention':
+      case 'face':
+      case 'image':
+        hasContent = true;
+        break;
+      default:
+        return false;
+    }
+  }
+  return hasContent;
+}
+
+/**
+ * Coordinates the lifecycle of locally initiated outgoing messages: optimistic persistence (`sending`), background
+ * delivery and echo deduplication, `+1` repeat, failed-message retry/deletion, and startup interruption recovery.
+ */
+export class OutgoingCoordinator {
+  private readonly ctx: ChatContext;
+  private readonly kysely: KyselyService;
+  private readonly client: ChatClient;
+  private readonly faces: FaceService;
+  private readonly images: ImageTransfer;
+  private readonly reactions: ReactionCoordinator;
+  private readonly messages: MessageStoreAccess;
+
+  constructor(
+    ctx: ChatContext,
+    kysely: KyselyService,
+    client: ChatClient,
+    faces: FaceService,
+    images: ImageTransfer,
+    reactions: ReactionCoordinator,
+    messages: MessageStoreAccess,
+  ) {
+    this.ctx = ctx;
+    this.kysely = kysely;
+    this.client = client;
+    this.faces = faces;
+    this.images = images;
+    this.reactions = reactions;
+    this.messages = messages;
+  }
+
+  private get db() {
+    return this.kysely.db;
+  }
+
+  /** Saves the message as sending and returns it right away; the outcome follows as a `store/message` event. */
+  async send(peer: Peer, segments: OutgoingSegment[]): Promise<ChatMessage> {
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    // Friend MsgPush truncates `clientSeq` to 16 bits, so stay within uint16 (1..65535).
+    const clientSeq = randomInt(1, 0x10000);
+    const random = randomInt(1, 2 ** 31 - 1);
+    // In a group, the message goes out under the account's group card when the member list has it.
+    const name = (peer.scene === 'group' && (await this.messages.senderName(peer, self.uin))) || self.nickname;
+    const reply = segments.find((segment) => segment.type === 'reply');
+    const quote = reply && (await this.localQuote(peer, reply.seq));
+    const pinnedImages: string[] = [];
+    let row: MessageRow;
+    try {
+      const local: Segment[] = [];
+      for (const segment of segments) {
+        if (segment.type === 'image') local.push(await this.images.save(segment, pinnedImages));
+        else if (segment.type === 'face') {
+          local.push({
+            type: 'face',
+            faceId: segment.faceId,
+            summary: this.faces.summaryOf(segment.faceId),
+            isLarge: segment.isLarge ?? false,
+          });
+        } else local.push(...toLocalSegments([segment]));
+      }
+      const anchorSeq = await this.messages.latestSeq(peer);
+      row = await this.db
+        .insertInto('cecilia_messages')
+        .values({
+          scene: peer.scene,
+          peer_uin: peer.uin,
+          seq: null,
+          anchor_seq: anchorSeq,
+          time: Math.floor(Date.now() / 1000),
+          sender_uin: self.uin,
+          sender_name: name,
+          segments: JSON.stringify(mergeAdjacentTextSegments(quote ? [quote, ...local] : local)),
+          status: 'sending',
+          outgoing: 1,
+          client_seq: clientSeq,
+          random,
+          recall_operator_uin: null,
+          recall_operator_name: null,
+          recall_by_self: null,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    } finally {
+      for (const fileName of pinnedImages) this.images.release(fileName);
+    }
+    const message = toChatMessage(row);
+    this.ctx.emit('store/message', message);
+    this.deliver(message.id, peer, segments, clientSeq, random).catch((error: unknown) =>
+      this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
+    );
+    return message;
+  }
+
+  /** Repeats a sent group message whose segments can all be composed (text, mentions, normal faces, and images). */
+  async repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
+    if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息 +1');
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    const sourceRow = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .executeTakeFirst();
+    if (!sourceRow) throw new AppError('not_found', '消息不存在');
+    const source = toChatMessage(sourceRow);
+    if (source.status !== 'sent' || !isRepeatableSegments(source.segments)) {
+      throw new AppError('bad_request', '该消息不支持 +1');
+    }
+
+    const clientSeq = randomInt(1, 0x10000);
+    const random = randomInt(1, 2 ** 31 - 1);
+    const name = (await this.messages.senderName(peer, self.uin)) || self.nickname;
+    const anchorSeq = await this.messages.latestSeq(peer);
+    const row = await this.db
+      .insertInto('cecilia_messages')
+      .values({
+        scene: peer.scene,
+        peer_uin: peer.uin,
+        seq: null,
+        anchor_seq: anchorSeq,
+        time: Math.floor(Date.now() / 1000),
+        sender_uin: self.uin,
+        sender_name: name,
+        segments: JSON.stringify(source.segments),
+        status: 'sending',
+        outgoing: 1,
+        client_seq: clientSeq,
+        random,
+        recall_operator_uin: null,
+        recall_operator_name: null,
+        recall_by_self: null,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const message = toChatMessage(row);
+    this.ctx.emit('store/message', message);
+    this.deliver(message.id, peer, () => this.resolveRepeatSegments(source.segments), clientSeq, random).catch(
+      (error: unknown) => this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
+    );
+    return message;
+  }
+
+  /** Resends a locally failed outgoing message, moving it to the current tail while delivering. */
+  async retry(peer: Peer, messageId: number): Promise<ChatMessage> {
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    const sourceRow = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .executeTakeFirst();
+    if (!sourceRow) throw new AppError('not_found', '消息不存在');
+    const source = toChatMessage(sourceRow);
+    if (!source.outgoing || source.status !== 'failed' || source.seq !== null) {
+      throw new AppError('bad_request', '仅支持重发发送失败的消息');
+    }
+    if (!canRetrySegments(source.segments)) {
+      throw new AppError('bad_request', '该消息不支持重新发送');
+    }
+
+    const clientSeq = randomInt(1, 0x10000);
+    const random = randomInt(1, 2 ** 31 - 1);
+    const anchorSeq = await this.messages.latestSeq(peer);
+    const row = await this.db
+      .updateTable('cecilia_messages')
+      .set({
+        status: 'sending',
+        time: Math.floor(Date.now() / 1000),
+        anchor_seq: anchorSeq,
+        client_seq: clientSeq,
+        random,
+      })
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('status', '=', 'failed')
+      .where('seq', 'is', null)
+      .returningAll()
+      .executeTakeFirst();
+    if (!row) throw new AppError('conflict', '消息状态已变更');
+    const [named] = await this.messages.withSenderNames(peer, [toChatMessage(row)]);
+    const message = named ?? toChatMessage(row);
+    this.ctx.emit('store/message', message);
+    this.deliver(message.id, peer, () => this.resolveRetrySegments(source.segments), clientSeq, random).catch(
+      (error: unknown) => this.ctx.logger.error(`Cannot save the message resent to ${peer.scene} ${peer.uin}`, error),
+    );
+    return message;
+  }
+
+  /** Deletes a locally failed outgoing message and prunes any unreferenced local image files. */
+  async deleteFailed(peer: Peer, messageId: number): Promise<void> {
+    const deleted = await this.db
+      .deleteFrom('cecilia_messages')
+      .where('id', '=', messageId)
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('outgoing', '=', 1)
+      .where('status', '=', 'failed')
+      .where('seq', 'is', null)
+      .returningAll()
+      .executeTakeFirst();
+    if (!deleted) {
+      const existing = await this.db
+        .selectFrom('cecilia_messages')
+        .select('id')
+        .where('id', '=', messageId)
+        .where('scene', '=', peer.scene)
+        .where('peer_uin', '=', peer.uin)
+        .executeTakeFirst();
+      if (!existing) return;
+      throw new AppError('bad_request', '仅支持删除发送失败的消息');
+    }
+    const latest = await this.messages.latestMessage(peer);
+    this.ctx.emit('store/message-deleted', { peer, id: messageId, latest });
+    if (hasLocalImage(deleted.segments)) {
+      this.images
+        .prune()
+        .catch((error: unknown) => this.ctx.logger.warn('Cannot prune images after deleting a failed message', error));
+    }
+  }
+
+  /** Marks any messages left in `sending` from a previous run as `failed`, since their network requests are gone. */
+  async failInterrupted() {
+    await this.db
+      .updateTable('cecilia_messages')
+      .set({ status: 'failed' })
+      .where('status', '=', 'sending')
+      .where('seq', 'is', null)
+      .execute();
+  }
+
+  private async resolveRetrySegments(segments: readonly Segment[]): Promise<OutgoingSegment[]> {
+    const reply: OutgoingSegment[] = [];
+    const body: OutgoingSegment[] = [];
+    for (const segment of segments) {
+      switch (segment.type) {
+        case 'reply':
+          if (reply.length === 0) reply.push({ type: 'reply', seq: segment.seq });
+          break;
+        case 'text':
+          if (segment.text) body.push({ type: 'text', text: segment.text });
+          break;
+        case 'mention':
+          body.push({
+            type: 'mention',
+            uin: segment.uin,
+            name: segment.name.replace(/^@/, '') || (segment.uin === null ? '全体成员' : String(segment.uin)),
+          });
+          break;
+        case 'face':
+          body.push({ type: 'face', faceId: segment.faceId, isLarge: segment.isLarge });
+          break;
+        case 'image':
+          body.push(await this.images.readForOutgoing(segment));
+          break;
+        default:
+          throw new AppError('bad_request', '该消息不支持重新发送');
+      }
+    }
+    return [...reply, ...body];
+  }
+
+  private async resolveRepeatSegments(segments: readonly Segment[]): Promise<OutgoingSegment[]> {
+    const resolved: OutgoingSegment[] = [];
+    for (const segment of segments) {
+      switch (segment.type) {
+        case 'text':
+          if (segment.text) resolved.push({ type: 'text', text: segment.text });
+          break;
+        case 'mention':
+          resolved.push({
+            type: 'mention',
+            uin: segment.uin,
+            name: segment.name.replace(/^@/, '') || (segment.uin === null ? '全体成员' : String(segment.uin)),
+          });
+          break;
+        case 'face':
+          if (segment.isLarge) throw new AppError('bad_request', '该消息不支持 +1');
+          resolved.push({ type: 'face', faceId: segment.faceId, isLarge: false });
+          break;
+        case 'image':
+          resolved.push(await this.images.readForOutgoing(segment));
+          break;
+        default:
+          throw new AppError('bad_request', '该消息不支持 +1');
+      }
+    }
+    return resolved;
+  }
+
+  /** The reply segment for a message sent from here, built from the quoted message saved locally. */
+  private async localQuote(peer: Peer, seq: number): Promise<Segment | undefined> {
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', '=', seq)
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const quoted = toChatMessage(row);
+    return {
+      type: 'reply',
+      seq,
+      senderUin: quoted.sender.uin,
+      senderName: quoted.sender.name,
+      time: quoted.time,
+      // A quote shows what the message says, not what it quoted in turn.
+      segments: quoted.segments.filter((segment) => segment.type !== 'reply'),
+    };
+  }
+
+  private async deliver(
+    id: number,
+    peer: Peer,
+    segments: OutgoingSegment[] | (() => Promise<OutgoingSegment[]>),
+    clientSeq: number,
+    random: number,
+  ) {
+    let outcome: Updateable<MessageTable>;
+    try {
+      const resolved = typeof segments === 'function' ? await segments() : segments;
+      const result = await this.client.sendMessage(peer, resolved, clientSeq, random);
+      outcome = { seq: result.seq, anchor_seq: null, time: result.time, status: 'sent' };
+    } catch (error) {
+      this.ctx.logger.warn(`Cannot send to ${peer.scene} ${peer.uin}`, error);
+      outcome = { status: 'failed' };
+    }
+    // If the server's push arrived first and saved a separate row for this seq, drop the pending copy instead of
+    // colliding on the unique `(scene, peer_uin, seq)` index.
+    if (outcome.seq != null) {
+      const existing = await this.db
+        .selectFrom('cecilia_messages')
+        .select('id')
+        .where('scene', '=', peer.scene)
+        .where('peer_uin', '=', peer.uin)
+        .where('seq', '=', outcome.seq)
+        .where('id', '!=', id)
+        .executeTakeFirst();
+      if (existing) {
+        const deleted = await this.db
+          .deleteFrom('cecilia_messages')
+          .where('id', '=', id)
+          .where('seq', 'is', null)
+          .returning('id')
+          .executeTakeFirst();
+        if (deleted) {
+          const latest = await this.messages.latestMessage(peer);
+          this.ctx.emit('store/message-deleted', { peer, id, latest });
+        }
+        return;
+      }
+    }
+    // Nothing to do when the echo has already filled the row in.
+    const row = await this.db
+      .updateTable('cecilia_messages')
+      .set(outcome)
+      .where('id', '=', id)
+      .where('seq', 'is', null)
+      .returningAll()
+      .executeTakeFirst();
+    if (row) {
+      const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
+      const saved = hydrated ?? toChatMessage(row);
+      const [named] = await this.messages.withSenderNames(peer, [saved]);
+      this.ctx.emit('store/message', named ?? saved);
+    }
+  }
+}
