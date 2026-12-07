@@ -3,6 +3,7 @@ import { type Generated, type Selectable, sql } from 'kysely';
 
 import type { ChatMessage, MessageStatus } from '#core/model/message.ts';
 import type { Scene } from '#core/model/peer.ts';
+import { mergeAdjacentTextSegments, type Segment } from '#core/model/segment.ts';
 
 export interface MessageTable {
   id: Generated<number>;
@@ -69,7 +70,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
     anchorSeq: row.anchor_seq,
     time: row.time,
     sender: { uin: row.sender_uin, name: row.sender_name },
-    segments: JSON.parse(row.segments),
+    segments: mergeAdjacentTextSegments(JSON.parse(row.segments) as Segment[]),
     status: row.status,
     outgoing: row.outgoing === 1,
     recalledBy:

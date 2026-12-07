@@ -92,7 +92,12 @@ function toContentBlocks(segments: readonly EssenceSegment[]): ContentBlock[] {
     } else {
       flushMedia();
       if (inlineRun.length === 0) inlineStart = index;
-      inlineRun.push(segment);
+      const previous = inlineRun.at(-1);
+      if (segment.type === 'text' && previous?.type === 'text') {
+        previous.text += segment.text;
+      } else {
+        inlineRun.push(segment.type === 'text' ? { type: 'text', text: segment.text } : segment);
+      }
     }
   }
   flushInline(false);

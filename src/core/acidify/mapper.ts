@@ -44,7 +44,12 @@ import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, NudgeEvent, RemoteMessage } from '#core/model/message.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
 import { type MessageReaction, type ReactionUser, reactionKey } from '#core/model/reaction.ts';
-import type { ImageFormat as Format, Segment, ImageSubType as SubType } from '#core/model/segment.ts';
+import {
+  type ImageFormat as Format,
+  mergeAdjacentTextSegments,
+  type Segment,
+  type ImageSubType as SubType,
+} from '#core/model/segment.ts';
 
 // The only module that reads acidify's Kotlin objects; everything past it sees plain data.
 
@@ -99,7 +104,7 @@ export function toSegment(segment: BotIncomingSegment): Segment {
       senderUin: Number(segment.senderUin),
       senderName: segment.senderName ?? null,
       time: Number(segment.timestamp),
-      segments: list(segment.segments).map(toSegment),
+      segments: toSegments(segment.segments),
     };
   }
   if (segment instanceof BotIncomingSegment.Image) {
@@ -152,6 +157,10 @@ export function toSegment(segment: BotIncomingSegment): Segment {
   return { type: 'unknown', summary: '[不支持的消息]' };
 }
 
+function toSegments(segments: KtList<BotIncomingSegment>): Segment[] {
+  return mergeAdjacentTextSegments(list(segments).map(toSegment));
+}
+
 const roles = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } satisfies Record<
   GroupMemberRole['name'],
   MemberRole
@@ -196,7 +205,7 @@ export function toRemoteMessage(message: BotIncomingMessage): RemoteMessage | un
     // Friend messages carry no name; the store fills it in from the contact list.
     sender: { uin: Number(message.senderUin), name: extra ? extra.groupCard || extra.nick : '' },
     ...(senderMember ? { senderMember } : {}),
-    segments: list(message.segments).map(toSegment),
+    segments: toSegments(message.segments),
     reactions: peer.scene === 'group' ? toMessageReactions(message.reactions) : [],
     clientSeq: Number(message.clientSequence),
     random: message.random,
@@ -227,7 +236,7 @@ export function toForwardedMessage(message: BotForwardedMessage): ForwardedMessa
     senderName: message.senderName,
     avatarUrl: normalizeRemoteImageUrl(message.avatarUrl),
     time: Number(message.timestamp),
-    segments: list(message.segments).map(toSegment),
+    segments: toSegments(message.segments),
   };
 }
 
@@ -383,6 +392,21 @@ function toEssenceSegment(segment: BotEssenceSegment): EssenceSegment | undefine
   return undefined;
 }
 
+function toEssenceSegments(segments: KtList<BotEssenceSegment>): EssenceSegment[] {
+  const result: EssenceSegment[] = [];
+  for (const segment of list(segments)) {
+    const mapped = toEssenceSegment(segment);
+    if (!mapped) continue;
+    const previous = result.at(-1);
+    if (mapped.type === 'text' && previous?.type === 'text') {
+      previous.text += mapped.text;
+    } else {
+      result.push(mapped);
+    }
+  }
+  return result;
+}
+
 function toGroupEssenceMessage(message: BotEssenceMessage): GroupEssenceMessage {
   return {
     groupUin: Number(message.groupUin),
@@ -393,10 +417,7 @@ function toGroupEssenceMessage(message: BotEssenceMessage): GroupEssenceMessage 
     operatorUin: Number(message.operatorUin),
     operatorName: message.operatorName,
     operationTime: Number(message.operationTime),
-    segments: list(message.segments).flatMap((segment) => {
-      const mapped = toEssenceSegment(segment);
-      return mapped ? [mapped] : [];
-    }),
+    segments: toEssenceSegments(message.segments),
   };
 }
 

@@ -24,6 +24,7 @@ import {
   type ImageFormat,
   isRepeatableSegments,
   maxImageSize,
+  mergeAdjacentTextSegments,
   type NudgeSegment,
   type OutgoingSegment,
   type Segment,
@@ -202,6 +203,7 @@ export class ChatStore {
    */
   async receive(message: RemoteMessage, live: boolean, snapshotRev?: number): Promise<ChatMessage | undefined> {
     const { peer } = message;
+    const segments = mergeAdjacentTextSegments(message.segments);
     const where = this.db
       .selectFrom('cecilia_messages')
       .selectAll()
@@ -213,7 +215,7 @@ export class ChatStore {
       if (existing.segments.includes(`"${localImage}`)) {
         const updated = await this.db
           .updateTable('cecilia_messages')
-          .set({ segments: JSON.stringify(message.segments) })
+          .set({ segments: JSON.stringify(segments) })
           .where('id', '=', existing.id)
           .returningAll()
           .executeTakeFirst();
@@ -244,7 +246,7 @@ export class ChatStore {
             seq: message.seq,
             anchor_seq: null,
             time: message.time,
-            segments: JSON.stringify(message.segments),
+            segments: JSON.stringify(segments),
             status: 'sent',
             client_seq: message.clientSeq,
           })
@@ -268,7 +270,7 @@ export class ChatStore {
           message.sender.name ||
           (outgoing ? self?.nickname : undefined) ||
           String(message.sender.uin),
-        segments: JSON.stringify(message.segments),
+        segments: JSON.stringify(segments),
         status: 'sent',
         outgoing: outgoing ? 1 : 0,
         client_seq: message.clientSeq,
@@ -414,7 +416,7 @@ export class ChatStore {
         time: Math.floor(Date.now() / 1000),
         sender_uin: self.uin,
         sender_name: name,
-        segments: JSON.stringify(quote ? [quote, ...local] : local),
+        segments: JSON.stringify(mergeAdjacentTextSegments(quote ? [quote, ...local] : local)),
         status: 'sending',
         outgoing: 1,
         client_seq: clientSeq,

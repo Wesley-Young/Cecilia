@@ -194,6 +194,31 @@ function segmentText(segment: Segment): string {
 }
 
 /**
+ * Merges consecutive `text` segments into one, including inside nested `reply` segments. QQ splits long text across
+ * multiple `Text` elements; keeping them separate breaks URL detection and pangu spacing across chunk boundaries.
+ */
+export function mergeAdjacentTextSegments(segments: readonly Segment[]): Segment[] {
+  const merged: Segment[] = [];
+  for (const segment of segments) {
+    if (segment.type === 'text') {
+      const previous = merged.at(-1);
+      if (previous?.type === 'text') {
+        previous.text += segment.text;
+      } else {
+        merged.push({ type: 'text', text: segment.text });
+      }
+      continue;
+    }
+    if (segment.type === 'reply') {
+      merged.push({ ...segment, segments: mergeAdjacentTextSegments(segment.segments) });
+      continue;
+    }
+    merged.push(segment);
+  }
+  return merged;
+}
+
+/**
  * Whether a segment is a legacy-client fallback or `@` push carrier attached alongside a QQ Markdown element.
  * `@acidify/core` only strips a single `Text` element immediately before `CommonElem(45, 1)`, so earlier `Text`
  * elements and `Mention` elements leak through and duplicate the Markdown body.
