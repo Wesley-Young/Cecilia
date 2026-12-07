@@ -39,7 +39,7 @@ export default function AccountList({ profiles, activeId, onSwitched, className 
           const displayName = profile.nickname || String(profile.uin);
           return (
             <li key={profile.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-              <PeerAvatar peer={{ scene: 'friend', uin: profile.uin }} name={displayName} size="sm" />
+              <PeerAvatar peer={{ scene: 'friend', uin: profile.uin }} name={displayName} size="sm" previewable />
               <div className="flex min-w-0 flex-1 flex-col">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span className={`truncate text-sm ${profile.nickname ? 'font-medium' : 'font-mono font-medium'}`}>

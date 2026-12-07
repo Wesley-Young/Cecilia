@@ -4,6 +4,7 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { useEffect } from 'react';
 
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
+import { ImageViewerProvider } from '@/components/ImageViewer';
 import WindowControls from '@/components/WindowControls';
 import { applyUpdate, resetAccountCache } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
@@ -57,18 +58,20 @@ export default function App() {
 
   return (
     <ExternalLinkProvider>
-      {!ready ? (
-        <div className="app-drag flex h-full items-center justify-center">
-          <Spinner />
-        </div>
-      ) : showMain ? (
-        <MainView key={profileKey} state={state} conversations={list} initialChat={restored.data ?? undefined} />
-      ) : (
-        <LoginView key={profileKey} state={state} />
-      )}
-      {hasCustomWindowControls && <WindowControls />}
-      {/* Says what an action with no other visible result did, such as copying. */}
-      <Toast.Provider placement="bottom" />
+      <ImageViewerProvider items={[]}>
+        {!ready ? (
+          <div className="app-drag flex h-full items-center justify-center">
+            <Spinner />
+          </div>
+        ) : showMain ? (
+          <MainView key={profileKey} state={state} conversations={list} initialChat={restored.data ?? undefined} />
+        ) : (
+          <LoginView key={profileKey} state={state} />
+        )}
+        {hasCustomWindowControls && <WindowControls />}
+        {/* Says what an action with no other visible result did, such as copying. */}
+        <Toast.Provider placement="bottom" />
+      </ImageViewerProvider>
     </ExternalLinkProvider>
   );
 }

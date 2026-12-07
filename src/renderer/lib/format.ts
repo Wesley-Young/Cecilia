@@ -1,10 +1,10 @@
 import type { MemberRole } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 
-export function avatarUrl(peer: Peer): string {
+export function avatarUrl(peer: Peer, size: 100 | 640 = 100): string {
   return peer.scene === 'group'
-    ? `https://p.qlogo.cn/gh/${peer.uin}/${peer.uin}/100`
-    : `https://q1.qlogo.cn/g?b=qq&nk=${peer.uin}&s=100`;
+    ? `https://p.qlogo.cn/gh/${peer.uin}/${peer.uin}/${size}`
+    : `https://q1.qlogo.cn/g?b=qq&nk=${peer.uin}&s=${size}`;
 }
 
 const sameDay = (a: Date, b: Date) =>

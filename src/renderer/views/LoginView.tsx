@@ -114,6 +114,7 @@ export default function LoginView({ state }: { state: LoginState }) {
           peer={{ scene: 'friend', uin: activeProfile.uin }}
           name={activeProfile.nickname || String(activeProfile.uin)}
           size="xl"
+          previewable
         />
         <div className="flex max-w-full flex-col items-center gap-0.5">
           <h1 className={`max-w-full truncate font-semibold text-xl ${activeProfile.nickname ? '' : 'font-mono'}`}>

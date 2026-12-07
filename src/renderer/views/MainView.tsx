@@ -51,7 +51,7 @@ function SidebarHeader({ state }: { state: LoginState }) {
     const { self } = state;
     return (
       <div className={sidebarHeaderClass}>
-        <PeerAvatar peer={{ scene: 'friend', uin: self.uin }} name={self.nickname} size="sm" />
+        <PeerAvatar peer={{ scene: 'friend', uin: self.uin }} name={self.nickname} size="sm" previewable />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium text-sm leading-5">{self.nickname}</span>
           <span className="truncate text-[11px] text-muted leading-4">{self.uin}</span>

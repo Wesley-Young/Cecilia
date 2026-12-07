@@ -45,7 +45,7 @@ function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (pee
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-6 pb-10">
           <div className="flex items-start gap-4">
-            <PeerAvatar peer={{ scene: 'friend', uin: friend.uin }} name={name} size="xl" />
+            <PeerAvatar peer={{ scene: 'friend', uin: friend.uin }} name={name} size="xl" previewable />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <h2 className="selectable break-words font-semibold text-xl leading-snug">{name}</h2>
               {nickname && <p className="selectable truncate text-muted text-sm">昵称：{nickname}</p>}
@@ -106,7 +106,7 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-6 pb-10">
           <div className="flex items-start gap-4">
-            <PeerAvatar peer={{ scene: 'group', uin: group.uin }} name={group.name} size="xl" />
+            <PeerAvatar peer={{ scene: 'group', uin: group.uin }} name={group.name} size="xl" previewable />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <h2 className="selectable break-words font-semibold text-xl leading-snug">{group.name}</h2>
               <span className="flex items-center gap-0.5 text-muted text-xs">

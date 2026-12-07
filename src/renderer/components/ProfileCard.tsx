@@ -228,7 +228,7 @@ export function CardHeader(props: {
   const { peer, name, subtitle, copyLabel, leading } = props;
   return (
     <div className="flex items-center gap-3 px-4 pt-4 pb-3">
-      <PeerAvatar peer={peer} name={name} size="lg" />
+      <PeerAvatar peer={peer} name={name} size="lg" previewable />
       <div className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
           {leading}

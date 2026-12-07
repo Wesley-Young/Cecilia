@@ -639,6 +639,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
                 peer={{ scene: 'friend', uin: currentAccount.uin }}
                 name={currentAccount.nickname || String(currentAccount.uin)}
                 size="lg"
+                previewable
               />
               <div className="flex min-w-0 flex-1 flex-col">
                 {currentAccount.nickname ? (
