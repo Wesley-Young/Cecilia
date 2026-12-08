@@ -10,6 +10,7 @@ import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
 import PeerAvatar from '@/components/PeerAvatar';
 import SettingsForm from '@/components/SettingsForm';
+import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
@@ -343,6 +344,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
   const info = useQuery(shell.system.info.queryOptions());
   const backend = useQuery(shell.backend.state.queryOptions());
   const [remoteDialogOpen, setRemoteDialogOpen] = useState(false);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
 
   const reconnect = useMutation({
     ...shell.backend.reconnect.mutationOptions(),
@@ -459,7 +461,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
               模拟账号
             </Chip>
           )}
-          {info.data && <span className="font-mono leading-6">v{info.data.version}</span>}
+          {info.data && <VersionButton version={info.data.version} onPress={() => setUpdateDialogOpen(true)} />}
           {backendState?.mode === 'remote' &&
             backendState.url &&
             (backendState.overriddenByEnv ? (
@@ -480,6 +482,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
         </div>
       </div>
       <RemoteBackendDialog isOpen={remoteDialogOpen} onClose={() => setRemoteDialogOpen(false)} />
+      <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} />
     </div>
   );
 }
