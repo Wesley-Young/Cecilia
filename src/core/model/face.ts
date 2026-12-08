@@ -56,3 +56,46 @@ export interface CustomFaceAsset {
   src: string;
   format: ImageFormat;
 }
+
+/** Category of an owned QQ market face package reported by the server. */
+export type MarketFaceTabType = 'normal' | 'magic' | 'small' | 'h5-magic' | 'official' | 'unknown';
+
+/** An owned QQ market face package from `getMarketFacePackages`. */
+export interface MarketFacePackage {
+  emojiPackageId: number;
+  name: string;
+  /** Unix timestamp in seconds when the package expires, or 0 when unset. */
+  expireTime: number;
+  flags: number;
+  wordingId: number;
+  tabType: MarketFaceTabType;
+  isHide: boolean;
+  /** Cover image URL used for the package tab icon. */
+  coverUrl: string;
+}
+
+/** One sticker inside an owned QQ market face package from `getMarketFaces`. */
+export interface MarketFace {
+  emojiPackageId: number;
+  emojiId: string;
+  name: string;
+  key: string;
+  width: number;
+  height: number;
+  isApng: boolean;
+  /** Full-size sticker image URL (`raw300.gif`). */
+  url: string;
+}
+
+/** Canonical cover image URL for a market face package (`200x200.png`). */
+export function marketFacePackageCoverUrl(emojiPackageId: number): string {
+  const bucket = ((emojiPackageId % 10) + 10) % 10;
+  return `https://gxh.vip.qq.com/club/item/parcel/img/parcel/${bucket}/${emojiPackageId}/200x200.png`;
+}
+
+/** Bracketed summary text for a market face, matching the format QQ sends. */
+export function marketFaceSummary(face: Pick<MarketFace, 'name'>): string {
+  const name = face.name.trim();
+  if (!name) return '[商城表情]';
+  return name.startsWith('[') && name.endsWith(']') ? name : `[${name}]`;
+}

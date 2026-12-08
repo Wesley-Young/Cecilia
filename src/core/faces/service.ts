@@ -9,8 +9,11 @@ import {
   type FaceBaseAsset,
   type FaceDetail,
   faceSummary,
+  type MarketFace,
+  type MarketFacePackage,
 } from '#core/model/face.ts';
 import { CustomFaceCache } from './custom.ts';
+import { MarketFaceCache } from './market.ts';
 import { extractZip, type ZipEntry } from './zip.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -153,6 +156,7 @@ export class FaceService {
   private readonly client: ChatClient;
   private readonly facesDir: string;
   private readonly custom: CustomFaceCache;
+  private readonly market: MarketFaceCache;
   private readonly controller = new AbortController();
 
   private readonly details = new Map<string, FaceDetail>();
@@ -170,17 +174,19 @@ export class FaceService {
     client: ChatClient,
     facesDir: string,
     customFacesDir: string | null,
+    marketFacesDir: string | null,
     profileId: string | null,
   ) {
     this.ctx = ctx;
     this.client = client;
     this.facesDir = facesDir;
     this.custom = new CustomFaceCache(ctx, client, customFacesDir, profileId);
+    this.market = new MarketFaceCache(ctx, client, marketFacesDir);
   }
 
-  /** Loads persisted system face catalog and custom face index from disk before login completes. */
+  /** Loads persisted system face catalog, custom face index, and market face packages from disk before login. */
   async loadCachedCatalog() {
-    await this.custom.loadCached();
+    await Promise.all([this.custom.loadCached(), this.market.loadCached()]);
     const path = join(this.facesDir, catalogFile);
     let raw: string;
     try {
@@ -268,6 +274,21 @@ export class FaceService {
   /** Re-downloads one favorited custom face image, replacing any missing or corrupted local cache file. */
   reloadCustomAsset(url: string): Promise<CustomFaceAsset> {
     return this.custom.reloadAsset(url);
+  }
+
+  /** Known owned market face packages for this account. */
+  marketPackages(): Promise<MarketFacePackage[]> {
+    return this.market.packages();
+  }
+
+  /** Refreshes owned market face packages from the server. */
+  refreshMarketPackages(throwOnError = true): Promise<MarketFacePackage[]> {
+    return this.market.refreshPackages(throwOnError);
+  }
+
+  /** Stickers (including keys needed to send) inside one owned market face package. */
+  marketFaces(emojiPackageId: number, forceRefresh = false): Promise<MarketFace[]> {
+    return this.market.faces(emojiPackageId, forceRefresh);
   }
 
   /** Ensures the static PNG preview package (`baseUrl`) for `faceId` is cached on disk and returns its URLs. */
@@ -509,6 +530,7 @@ export class FaceService {
   dispose() {
     this.controller.abort();
     this.custom.dispose();
+    this.market.dispose();
     this.inFlightBase.clear();
     this.inFlightAdv.clear();
   }

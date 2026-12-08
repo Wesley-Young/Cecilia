@@ -45,6 +45,7 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   ctx.install(FacesPlugin, {
     facesDir: config.facesDir,
     customFacesDir: config.profileDir ? join(config.profileDir, 'custom-faces') : null,
+    marketFacesDir: config.profileDir ? join(config.profileDir, 'market-faces') : null,
     profileId: config.profileId,
   });
   ctx.install(VoicePlugin, { cacheDir: config.profileDir ? join(config.profileDir, 'voice-cache') : '' });

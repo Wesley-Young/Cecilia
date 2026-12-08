@@ -2,7 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 
 import type { Friend, Group, GroupAnnouncement, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { FaceDetail } from '#core/model/face.ts';
+import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -137,4 +137,10 @@ export abstract class ChatClient {
 
   /** Remote URLs of the account's favorited custom faces (`getCustomFaceUrl`). */
   abstract getCustomFaceUrls(): Promise<string[]>;
+
+  /** Owned market face packages for this account (`getMarketFacePackages`). */
+  abstract getMarketFacePackages(): Promise<MarketFacePackage[]>;
+
+  /** Stickers inside one owned market face package (`getMarketFaces`). */
+  abstract getMarketFaces(emojiPackageId: number, fetchKeys?: boolean): Promise<MarketFace[]>;
 }

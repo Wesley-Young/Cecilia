@@ -372,5 +372,9 @@ export function applyUpdate(update: ChatUpdate) {
       void queryClient.invalidateQueries({ queryKey: core.faces.customList.queryKey() });
       void queryClient.invalidateQueries({ queryKey: core.faces.customAsset.pathKey() });
       break;
+    case 'market-faces':
+      void queryClient.invalidateQueries({ queryKey: core.faces.marketPackages.queryKey() });
+      void queryClient.invalidateQueries({ queryKey: core.faces.marketFaces.pathKey() });
+      break;
   }
 }

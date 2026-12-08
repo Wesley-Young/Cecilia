@@ -43,6 +43,7 @@ import {
   useState,
 } from 'react';
 
+import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import {
@@ -853,6 +854,41 @@ function Editor({
     });
   };
 
+  /** Sends a market face right away without touching any draft text in the editor. */
+  const sendMarketFace = (face: MarketFace) => {
+    if (disabled) return;
+    if (!face.key) {
+      setPasteError('该表情暂时无法发送');
+      return;
+    }
+    const reply = replyTo?.seq;
+    onCancelReply();
+    setPasteError(undefined);
+    send.mutate(
+      {
+        peer,
+        content: [
+          {
+            type: 'market-face',
+            emojiId: face.emojiId,
+            emojiPackageId: face.emojiPackageId,
+            key: face.key,
+            summary: marketFaceSummary(face),
+          },
+        ],
+        reply,
+      },
+      {
+        // Market faces cannot be edited in the composer, but still count toward the 10-message window.
+        onSuccess: (message) => onRecordSent?.(message.id, null),
+      },
+    );
+    onSend?.();
+    requestAnimationFrame(() => {
+      if (editor.getRootElement()?.isConnected) editor.focus();
+    });
+  };
+
   /** Sends a favorited custom face right away as a sticker image (`subType = 1`). */
   const sendCustomFace = async ({ url, asset: preloaded }: PickedCustomFace) => {
     if (disabled) return;
@@ -1132,7 +1168,11 @@ function Editor({
       <div className="flex shrink-0 items-center gap-1 px-3.5 pt-1.5 pb-0.5">
         <FacePicker disabled={disabled} onSelect={insertFace} />
         <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />
-        <CustomFacePicker disabled={disabled} onSelect={(picked) => void sendCustomFace(picked)} />
+        <CustomFacePicker
+          disabled={disabled}
+          onSelectCustom={(picked) => void sendCustomFace(picked)}
+          onSelectMarket={sendMarketFace}
+        />
       </div>
       <div className="flex h-[clamp(8rem,25vh,16rem)] flex-col">
         {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}

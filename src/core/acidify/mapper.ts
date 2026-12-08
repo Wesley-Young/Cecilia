@@ -1,4 +1,5 @@
 import {
+  type MarketFaceTabType as AcidifyMarketFaceTabType,
   type RequestState as AcidifyRequestState,
   type BotEssenceMessage,
   type BotEssenceMessageResult,
@@ -17,6 +18,8 @@ import {
   BotGroupNotification,
   type BotIncomingMessage,
   BotIncomingSegment,
+  type BotMarketFace,
+  type BotMarketFacePackage,
   type BotUserInfo,
   type FriendNudgeEvent,
   type GroupMemberRole,
@@ -42,7 +45,13 @@ import type {
   UserProfile,
 } from '#core/model/contact.ts';
 import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
-import type { FaceDetail } from '#core/model/face.ts';
+import {
+  type FaceDetail,
+  type MarketFace,
+  type MarketFacePackage,
+  type MarketFaceTabType,
+  marketFacePackageCoverUrl,
+} from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, NudgeEvent, RemoteMessage } from '#core/model/message.ts';
@@ -575,6 +584,41 @@ export function toFaceDetail(detail: BotFaceDetail): FaceDetail {
     emojiNameAlias: [...list(detail.emojiNameAlias)],
     aniStickerWidth: detail.aniStickerWidth,
     aniStickerHeight: detail.aniStickerHeight,
+  };
+}
+
+const marketFaceTabTypes = {
+  NORMAL: 'normal',
+  MAGIC: 'magic',
+  SMALL: 'small',
+  H5_MAGIC: 'h5-magic',
+  OFFICIAL: 'official',
+  UNKNOWN: 'unknown',
+} satisfies Record<AcidifyMarketFaceTabType['name'], MarketFaceTabType>;
+
+export function toMarketFacePackage(pkg: BotMarketFacePackage): MarketFacePackage {
+  return {
+    emojiPackageId: pkg.emojiPackageId,
+    name: pkg.name,
+    expireTime: Number(pkg.expireTime),
+    flags: pkg.flags,
+    wordingId: pkg.wordingId,
+    tabType: marketFaceTabTypes[pkg.tabType.name],
+    isHide: pkg.isHide,
+    coverUrl: marketFacePackageCoverUrl(pkg.emojiPackageId),
+  };
+}
+
+export function toMarketFace(face: BotMarketFace): MarketFace {
+  return {
+    emojiPackageId: face.emojiPackageId,
+    emojiId: face.emojiId,
+    name: face.name,
+    key: face.key,
+    width: face.width,
+    height: face.height,
+    isApng: face.isApng,
+    url: normalizeRemoteImageUrl(face.url),
   };
 }
 

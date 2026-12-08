@@ -27,6 +27,16 @@ const contentInput = z
         subType: z.enum(['normal', 'sticker']).optional(),
         summary: z.string().trim().min(1).max(maxImageSummaryLength).optional(),
       }),
+      z.object({
+        type: z.literal('market-face'),
+        emojiId: z
+          .string()
+          .min(1)
+          .refine((value) => value.length % 2 === 0 && /^[0-9a-f]+$/i.test(value), '无效的市场表情 ID'),
+        emojiPackageId: z.number().int().positive(),
+        key: z.string().min(1),
+        summary: z.string().trim().min(1).max(maxImageSummaryLength).optional(),
+      }),
     ]),
   )
   .refine((segments) => segments.some((segment) => segment.type !== 'text' || segment.text.trim()), '消息不能为空')

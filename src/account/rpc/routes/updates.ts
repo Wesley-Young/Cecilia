@@ -43,7 +43,9 @@ export type ChatUpdate =
   /** The system face catalog was refreshed; face asset queries should re-resolve. */
   | { type: 'faces' }
   /** The account's favorited custom face list was refreshed or cleared. */
-  | { type: 'custom-faces' };
+  | { type: 'custom-faces' }
+  /** The account's owned market face package list was refreshed. */
+  | { type: 'market-faces' };
 
 /** Buffers context events into an async iterable until `signal` aborts. */
 async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): AsyncGenerator<ChatUpdate> {
@@ -72,6 +74,7 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('contacts/group-notifications', () => push({ type: 'group-notifications' })),
     ctx.on('faces/updated', () => push({ type: 'faces' })),
     ctx.on('faces/custom-updated', () => push({ type: 'custom-faces' })),
+    ctx.on('faces/market-packages-updated', () => push({ type: 'market-faces' })),
   ];
   const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
   try {

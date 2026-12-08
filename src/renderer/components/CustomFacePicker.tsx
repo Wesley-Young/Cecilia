@@ -1,14 +1,90 @@
-import { Button, Popover, Spinner } from '@heroui/react';
+import { Button, Popover, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ImageOff, RefreshCw, Sticker } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { Heart, ImageOff, RefreshCw, Sticker } from 'lucide-react';
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
-import type { CustomFaceAsset } from '#core/model/face.ts';
+import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import { useMediaQuery } from '@/lib/media';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 
-const columns = 5;
+const customColumns = 5;
+const marketColumns = 4;
+const recentMarketPackagesKey = 'cecilia:recent-market-packages';
+const recentMarketPackagesLimit = 200;
 
+function createRecentPackageStore() {
+  const listeners = new Set<() => void>();
+
+  const read = (): readonly number[] => {
+    try {
+      const raw = localStorage.getItem(recentMarketPackagesKey);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      const ids: number[] = [];
+      for (const item of parsed) {
+        if (typeof item === 'number' && Number.isInteger(item) && item > 0 && !ids.includes(item)) {
+          ids.push(item);
+          if (ids.length >= recentMarketPackagesLimit) break;
+        }
+      }
+      return ids;
+    } catch {
+      return [];
+    }
+  };
+
+  let current: readonly number[] = read();
+
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+
+  return {
+    record(emojiPackageId: number) {
+      if (!Number.isInteger(emojiPackageId) || emojiPackageId <= 0) return;
+      const next = [emojiPackageId, ...current.filter((id) => id !== emojiPackageId)].slice(
+        0,
+        recentMarketPackagesLimit,
+      );
+      current = next;
+      try {
+        localStorage.setItem(recentMarketPackagesKey, JSON.stringify(next));
+      } catch {
+        // Keep the in-memory order when storage is unavailable.
+      }
+      for (const listener of listeners) listener();
+    },
+    useRecent() {
+      return useSyncExternalStore(subscribe, () => current);
+    },
+  };
+}
+
+const recentMarketPackages = createRecentPackageStore();
+
+type CategoryKey = 'custom' | number;
 type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
+
+function marketFacePreviewUrl(url: string): string {
+  return url.endsWith('/raw300.gif') ? `${url.slice(0, -'/raw300.gif'.length)}/200x200.png` : url;
+}
+
+function packageTitle(pkg: Pick<MarketFacePackage, 'emojiPackageId' | 'name'>): string {
+  return pkg.name.trim() || `表情包 ${pkg.emojiPackageId}`;
+}
 
 function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null): ObserveVisibility {
   const callbacksRef = useRef(new Map<Element, () => void>());
@@ -123,7 +199,7 @@ function CustomFaceCell({
     <button
       ref={buttonRef}
       type="button"
-      data-custom-face-cell
+      data-sticker-cell
       aria-label={broken ? '重新加载表情' : `发送收藏表情 ${index + 1}`}
       onClick={onClick}
       className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg p-1 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
@@ -147,13 +223,140 @@ function CustomFaceCell({
   );
 }
 
-function moveGridFocus(event: KeyboardEvent<HTMLDivElement>, container: HTMLDivElement) {
+function MarketFaceCell({
+  face,
+  observe,
+  reducedMotion,
+  onPick,
+}: {
+  face: MarketFace;
+  observe: ObserveVisibility;
+  reducedMotion: boolean;
+  onPick: (face: MarketFace) => void;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [brokenUrls, setBrokenUrls] = useState<readonly string[]>([]);
+
+  useEffect(() => {
+    if (visible) return;
+    const element = buttonRef.current;
+    if (!element) return;
+    return observe(element, () => setVisible(true));
+  }, [visible, observe]);
+
+  const staticUrl = marketFacePreviewUrl(face.url);
+  const candidates =
+    hovered && !reducedMotion && face.url ? [face.url, staticUrl] : staticUrl ? [staticUrl, face.url] : [face.url];
+  const imgSrc =
+    visible && face.url
+      ? candidates.find((candidate) => Boolean(candidate) && !brokenUrls.includes(candidate))
+      : undefined;
+  const broken = visible && !imgSrc;
+  const label = face.name.trim();
+  const canSend = Boolean(face.key);
+
+  const markBroken = (url: string) =>
+    setBrokenUrls((previous) => (previous.includes(url) ? previous : [...previous, url]));
+
+  const onClick = () => {
+    if (!canSend) {
+      toast.danger('该表情暂时无法发送');
+      return;
+    }
+    onPick(face);
+  };
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      data-sticker-cell
+      title={label || undefined}
+      aria-label={label ? `发送 ${label}` : '发送市场表情'}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={onClick}
+      className={`flex w-full min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg p-1 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus ${
+        canSend ? '' : 'opacity-50'
+      }`}
+    >
+      <span className="flex size-12 items-center justify-center">
+        {broken ? (
+          <ImageOff aria-hidden="true" className="size-5 text-muted/60" />
+        ) : !visible ? (
+          <span aria-hidden="true" className="size-11 rounded-lg bg-default" />
+        ) : imgSrc ? (
+          <img
+            src={imgSrc}
+            alt=""
+            draggable={false}
+            decoding="async"
+            onError={() => markBroken(imgSrc)}
+            className="size-full object-contain"
+          />
+        ) : null}
+      </span>
+      {label && <span className="max-w-full truncate text-[10px] text-muted leading-3.5">{label}</span>}
+    </button>
+  );
+}
+
+function MarketPackageTab({
+  pkg,
+  selected,
+  tabRef,
+  onSelect,
+}: {
+  pkg: MarketFacePackage;
+  selected: boolean;
+  tabRef: (element: HTMLButtonElement | null) => void;
+  onSelect: () => void;
+}) {
+  const [brokenUrl, setBrokenUrl] = useState<string>();
+  const label = packageTitle(pkg);
+  const showCover = Boolean(pkg.coverUrl) && brokenUrl !== pkg.coverUrl;
+
+  return (
+    <button
+      ref={tabRef}
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      aria-label={label}
+      title={label}
+      tabIndex={selected ? 0 : -1}
+      onClick={onSelect}
+      className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+        selected
+          ? 'bg-accent-soft text-accent-soft-foreground'
+          : 'text-muted hover:bg-default-hover hover:text-foreground'
+      }`}
+    >
+      {showCover ? (
+        <img
+          src={pkg.coverUrl}
+          alt=""
+          draggable={false}
+          decoding="async"
+          onError={() => setBrokenUrl(pkg.coverUrl)}
+          className="size-6 rounded-sm object-contain"
+        />
+      ) : (
+        <Sticker aria-hidden="true" className="size-4" />
+      )}
+    </button>
+  );
+}
+
+function moveGridFocus(event: KeyboardEvent<HTMLDivElement>, container: HTMLDivElement, columns: number) {
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
     return;
   }
   const active = document.activeElement;
-  if (!(active instanceof HTMLButtonElement) || !active.hasAttribute('data-custom-face-cell')) return;
-  const cells = [...container.querySelectorAll<HTMLButtonElement>('[data-custom-face-cell]')];
+  if (!(active instanceof HTMLButtonElement) || !active.hasAttribute('data-sticker-cell')) return;
+  const cells = [...container.querySelectorAll<HTMLButtonElement>('[data-sticker-cell]')];
   const index = cells.indexOf(active);
   if (index === -1) return;
 
@@ -166,36 +369,162 @@ function moveGridFocus(event: KeyboardEvent<HTMLDivElement>, container: HTMLDivE
 
 interface Props {
   disabled: boolean;
-  onSelect: (picked: PickedCustomFace) => void;
+  onSelectCustom: (picked: PickedCustomFace) => void;
+  onSelectMarket: (face: MarketFace) => void;
 }
 
 /**
- * Toolbar trigger and popover for the account's favorited custom faces (stickers). Loads cached images lazily from
- * disk and sends clicked stickers immediately as `subType = sticker` (`subType = 1`).
+ * Toolbar trigger and popover combining the account's favorited custom faces (heart tab) and owned QQ market face
+ * packages in a single category bar. Clicking a sticker sends it immediately.
  */
-export default function CustomFacePicker({ disabled, onSelect }: Props) {
+export default function CustomFacePicker({ disabled, onSelectCustom, onSelectMarket }: Props) {
   const [open, setOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<CategoryKey>('custom');
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
+  const [tabList, setTabList] = useState<HTMLDivElement | null>(null);
   const [refreshGeneration, setRefreshGeneration] = useState(0);
+  const tabRefs = useRef(new Map<CategoryKey, HTMLButtonElement>());
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
   useEffect(() => {
     if (disabled && open) setOpen(false);
   }, [disabled, open]);
 
+  useEffect(() => {
+    if (!open || !tabList) return;
+    const onWheel = (event: globalThis.WheelEvent) => {
+      if (
+        tabList.scrollWidth <= tabList.clientWidth ||
+        event.deltaY === 0 ||
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      tabList.scrollLeft += event.deltaY;
+    };
+    tabList.addEventListener('wheel', onWheel, { passive: false });
+    return () => tabList.removeEventListener('wheel', onWheel);
+  }, [open, tabList]);
+
   const observe = useVisibilityObserver(open, scrollRoot);
-  const listQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
-  const refresh = useMutation(
+  const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
+  const marketPackagesQuery = useQuery(core.faces.marketPackages.queryOptions(undefined, { enabled: open }));
+  const recentPackageIds = recentMarketPackages.useRecent();
+  const packages = useMemo(() => {
+    const raw = marketPackagesQuery.data ?? [];
+    if (recentPackageIds.length === 0 || raw.length <= 1) return raw;
+    const rank = new Map(recentPackageIds.map((id, index) => [id, index] as const));
+    return [...raw].sort((a, b) => {
+      const rankA = rank.get(a.emojiPackageId);
+      const rankB = rank.get(b.emojiPackageId);
+      if (rankA !== undefined && rankB !== undefined) return rankA - rankB;
+      if (rankA !== undefined) return -1;
+      if (rankB !== undefined) return 1;
+      return 0;
+    });
+  }, [marketPackagesQuery.data, recentPackageIds]);
+  const activePackage =
+    selectedCategory === 'custom'
+      ? undefined
+      : packages.find((candidate) => candidate.emojiPackageId === selectedCategory);
+  const activeCategory: CategoryKey = activePackage ? activePackage.emojiPackageId : 'custom';
+
+  useEffect(() => {
+    if (!open || !tabList) return;
+    tabRefs.current.get(activeCategory)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }, [open, tabList, activeCategory]);
+
+  const marketFacesQuery = useQuery(
+    core.faces.marketFaces.queryOptions(
+      { emojiPackageId: activePackage?.emojiPackageId ?? 1 },
+      { enabled: open && activePackage !== undefined },
+    ),
+  );
+
+  const customRefresh = useMutation(
     core.faces.customRefresh.mutationOptions({
       onSuccess: () => setRefreshGeneration((count) => count + 1),
     }),
   );
-  // The server lists older favorites first, so reverse to show newly added stickers at the top.
-  const urls = useMemo(() => [...(listQuery.data ?? [])].reverse(), [listQuery.data]);
+  const marketPackagesRefresh = useMutation(core.faces.marketPackagesRefresh.mutationOptions());
+  const marketFacesRefresh = useMutation(
+    core.faces.marketFacesRefresh.mutationOptions({
+      onSuccess: (next, variables) => {
+        queryClient.setQueryData(core.faces.marketFaces.queryKey({ emojiPackageId: variables.emojiPackageId }), next);
+      },
+    }),
+  );
 
-  const pick = (picked: PickedCustomFace) => {
-    setOpen(false);
-    onSelect(picked);
+  // The server lists older favorites first, so reverse to show newly added stickers at the top.
+  const urls = useMemo(() => [...(customListQuery.data ?? [])].reverse(), [customListQuery.data]);
+  const marketFaces = marketFacesQuery.data ?? [];
+  const categoryKeys = useMemo<readonly CategoryKey[]>(
+    () => ['custom', ...packages.map((pkg) => pkg.emojiPackageId)],
+    [packages],
+  );
+
+  const selectCategory = (next: CategoryKey, focusTab = false) => {
+    setSelectedCategory(next);
+    if (scrollRoot) scrollRoot.scrollTop = 0;
+    const button = tabRefs.current.get(next);
+    if (button) {
+      button.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      if (focusTab) button.focus();
+    }
   };
+
+  const onTabListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = categoryKeys.indexOf(activeCategory);
+    if (index === -1) return;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      const offset = event.key === 'ArrowRight' ? 1 : -1;
+      const next = categoryKeys[(index + offset + categoryKeys.length) % categoryKeys.length];
+      if (next !== undefined) selectCategory(next, true);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      selectCategory('custom', true);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      const last = categoryKeys.at(-1);
+      if (last !== undefined) selectCategory(last, true);
+    }
+  };
+
+  const setTabRef = (key: CategoryKey) => (element: HTMLButtonElement | null) => {
+    if (element) tabRefs.current.set(key, element);
+    else tabRefs.current.delete(key);
+  };
+
+  const refreshActive = () => {
+    if (activePackage) {
+      marketPackagesRefresh.mutate();
+      marketFacesRefresh.mutate({ emojiPackageId: activePackage.emojiPackageId });
+      return;
+    }
+    customRefresh.mutate();
+    marketPackagesRefresh.mutate();
+  };
+
+  const isRefreshing = activePackage
+    ? marketPackagesRefresh.isPending || marketFacesRefresh.isPending
+    : customRefresh.isPending || marketPackagesRefresh.isPending;
+  const refreshError = activePackage ? (marketFacesRefresh.error ?? marketPackagesRefresh.error) : customRefresh.error;
+
+  const pickCustom = (picked: PickedCustomFace) => {
+    setOpen(false);
+    onSelectCustom(picked);
+  };
+
+  const pickMarket = (face: MarketFace) => {
+    recentMarketPackages.record(face.emojiPackageId);
+    setOpen(false);
+    onSelectMarket(face);
+  };
+
+  const columns = activeCategory === 'custom' ? customColumns : marketColumns;
+  const heading = activePackage ? packageTitle(activePackage) : '收藏表情';
 
   return (
     <Popover isOpen={open} onOpenChange={setOpen}>
@@ -204,47 +533,85 @@ export default function CustomFacePicker({ disabled, onSelect }: Props) {
         size="sm"
         isIconOnly
         isDisabled={disabled}
-        aria-label="收藏表情"
+        aria-label="表情包"
         className={`size-7 rounded-lg ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
       >
         <Sticker className="size-4" />
       </Button>
       <Popover.Content placement="top start" offset={8} className="app-no-drag w-80">
-        <Popover.Dialog aria-label="收藏表情" className="flex h-[min(18rem,calc(100vh-15rem))] flex-col p-0 text-sm">
-          <div className="flex shrink-0 items-center justify-between px-3 pt-2 pb-1">
-            <span className="font-medium text-muted text-xs">收藏表情</span>
+        <Popover.Dialog aria-label="表情包" className="flex h-[min(20rem,calc(100vh-15rem))] flex-col p-0 text-sm">
+          <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2 pb-1">
+            <span title={heading} className="min-w-0 truncate font-medium text-muted text-xs">
+              {heading}
+            </span>
             <Button
               variant="ghost"
               size="sm"
               isIconOnly
-              isDisabled={refresh.isPending}
-              aria-label="刷新收藏表情"
-              onPress={() => refresh.mutate()}
-              className="size-6 rounded-md text-muted hover:text-foreground"
+              isDisabled={isRefreshing}
+              aria-label={activePackage ? `刷新${heading}` : '刷新收藏表情'}
+              onPress={refreshActive}
+              className="size-6 shrink-0 rounded-md text-muted hover:text-foreground"
             >
-              <RefreshCw className={`size-3.5 ${refresh.isPending ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
             </Button>
           </div>
-          {refresh.isError && <p className="shrink-0 px-3 pb-1 text-danger text-xs">{errorMessage(refresh.error)}</p>}
+          {refreshError && <p className="shrink-0 px-3 pb-1 text-danger text-xs">{errorMessage(refreshError)}</p>}
           <div
             ref={setScrollRoot}
+            role="tabpanel"
+            aria-label={heading}
             onKeyDown={(event) => {
-              if (scrollRoot) moveGridFocus(event, scrollRoot);
+              if (scrollRoot) moveGridFocus(event, scrollRoot, columns);
             }}
             className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
           >
-            {listQuery.isPending ? (
+            {activePackage ? (
+              marketFacesQuery.isPending ? (
+                <div className="flex h-full items-center justify-center">
+                  <Spinner size="sm" aria-label="正在加载表情包" />
+                </div>
+              ) : marketFacesQuery.isError ? (
+                <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+                  <p className="text-danger text-xs">{errorMessage(marketFacesQuery.error)}</p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => void marketFacesQuery.refetch()}
+                    isPending={marketFacesQuery.isFetching}
+                  >
+                    重试
+                  </Button>
+                </div>
+              ) : marketFaces.length === 0 ? (
+                <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
+                  该表情包暂无可用表情
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-1">
+                  {marketFaces.map((face) => (
+                    <MarketFaceCell
+                      key={`${face.emojiPackageId}:${face.emojiId}`}
+                      face={face}
+                      observe={observe}
+                      reducedMotion={reducedMotion}
+                      onPick={pickMarket}
+                    />
+                  ))}
+                </div>
+              )
+            ) : customListQuery.isPending ? (
               <div className="flex h-full items-center justify-center">
                 <Spinner size="sm" aria-label="正在加载收藏表情" />
               </div>
-            ) : listQuery.isError ? (
+            ) : customListQuery.isError ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                <p className="text-danger text-xs">{errorMessage(listQuery.error)}</p>
+                <p className="text-danger text-xs">{errorMessage(customListQuery.error)}</p>
                 <Button
                   variant="secondary"
                   size="sm"
-                  onPress={() => void listQuery.refetch()}
-                  isPending={listQuery.isFetching}
+                  onPress={() => void customListQuery.refetch()}
+                  isPending={customListQuery.isFetching}
                 >
                   重试
                 </Button>
@@ -262,11 +629,63 @@ export default function CustomFacePicker({ disabled, onSelect }: Props) {
                     index={index}
                     refreshGeneration={refreshGeneration}
                     observe={observe}
-                    onPick={pick}
+                    onPick={pickCustom}
                   />
                 ))}
               </div>
             )}
+          </div>
+          <div className="shrink-0 border-separator border-t px-2 py-1.5">
+            <div
+              ref={setTabList}
+              role="tablist"
+              aria-label="表情包分类"
+              onKeyDown={onTabListKeyDown}
+              className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              <button
+                ref={setTabRef('custom')}
+                type="button"
+                role="tab"
+                aria-selected={activeCategory === 'custom'}
+                aria-label="收藏表情"
+                title="收藏表情"
+                tabIndex={activeCategory === 'custom' ? 0 : -1}
+                onClick={() => selectCategory('custom')}
+                className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+                  activeCategory === 'custom'
+                    ? 'bg-accent-soft text-accent-soft-foreground'
+                    : 'text-muted hover:bg-default-hover hover:text-foreground'
+                }`}
+              >
+                <Heart aria-hidden="true" className={`size-4 ${activeCategory === 'custom' ? 'fill-current' : ''}`} />
+              </button>
+              {packages.map((pkg) => (
+                <MarketPackageTab
+                  key={pkg.emojiPackageId}
+                  pkg={pkg}
+                  selected={activeCategory === pkg.emojiPackageId}
+                  tabRef={setTabRef(pkg.emojiPackageId)}
+                  onSelect={() => selectCategory(pkg.emojiPackageId)}
+                />
+              ))}
+              {packages.length === 0 && marketPackagesQuery.isPending && (
+                <span className="flex size-8 shrink-0 items-center justify-center">
+                  <Spinner size="sm" aria-label="正在加载市场表情包" className="size-3.5" />
+                </span>
+              )}
+              {packages.length === 0 && marketPackagesQuery.isError && (
+                <button
+                  type="button"
+                  title="加载市场表情包失败，点击重试"
+                  aria-label="重新加载市场表情包"
+                  onClick={() => void marketPackagesQuery.refetch()}
+                  className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-danger outline-none transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <RefreshCw className={`size-3.5 ${marketPackagesQuery.isFetching ? 'animate-spin' : ''}`} />
+                </button>
+              )}
+            </div>
           </div>
         </Popover.Dialog>
       </Popover.Content>

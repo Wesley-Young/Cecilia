@@ -64,4 +64,6 @@ export type ChatEvents = {
   'faces/updated': undefined;
   /** The account's favorited custom face list changed or was refreshed. */
   'faces/custom-updated': undefined;
+  /** The account's owned market face packages were refreshed from the server. */
+  'faces/market-packages-updated': undefined;
 };

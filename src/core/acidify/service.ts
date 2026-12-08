@@ -17,7 +17,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Friend, Group, GroupAnnouncement, GroupMember, UserProfile } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { FaceDetail } from '#core/model/face.ts';
+import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -46,6 +46,8 @@ import {
   toGroupMsgMask,
   toGroupNotificationPage,
   toGroupNudgeEvent,
+  toMarketFace,
+  toMarketFacePackage,
   toPeer,
   toQrCodeState,
   toReactionUser,
@@ -797,6 +799,16 @@ export class AcidifyClient extends ChatClient {
 
   async getCustomFaceUrls(): Promise<string[]> {
     return this.online().getCustomFaceUrl();
+  }
+
+  async getMarketFacePackages(): Promise<MarketFacePackage[]> {
+    const packages = await this.online().getMarketFacePackages();
+    return packages.map(toMarketFacePackage);
+  }
+
+  async getMarketFaces(emojiPackageId: number, fetchKeys = true): Promise<MarketFace[]> {
+    const faces = await this.online().getMarketFaces(emojiPackageId, fetchKeys);
+    return faces.map(toMarketFace);
   }
 
   private setState(state: LoginState) {

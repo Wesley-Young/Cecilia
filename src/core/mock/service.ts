@@ -13,7 +13,7 @@ import {
   type UserProfile,
 } from '#core/model/contact.ts';
 import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
-import { type FaceDetail, faceSummary } from '#core/model/face.ts';
+import { type FaceDetail, faceSummary, type MarketFace, type MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
@@ -644,6 +644,71 @@ let cachedMockCustomFaces: string[] | undefined;
 function getMockCustomFaces(): string[] {
   cachedMockCustomFaces ??= mockCustomFacePalette.map((color, index) => synthesizeMockStickerPng(color, index));
   return cachedMockCustomFaces;
+}
+
+const mockMarketFacePackageSpecs: readonly {
+  emojiPackageId: number;
+  name: string;
+  tabType: MarketFacePackage['tabType'];
+  coverSeed: number;
+  items: readonly string[];
+}[] = [
+  {
+    emojiPackageId: 10001,
+    name: '好耶猫猫',
+    tabType: 'normal',
+    coverSeed: 101,
+    items: ['好耶', '贴贴', '震惊', '摸鱼', '点赞', '加油', '睡觉', '思考', '偷笑', '流泪', '比心', '收到'],
+  },
+  {
+    emojiPackageId: 10002,
+    name: '日常打工人',
+    tabType: 'normal',
+    coverSeed: 202,
+    items: ['开工', '下班', '好的', '在改了', '马上', '喝茶', '躺平', '辛苦了'],
+  },
+  {
+    emojiPackageId: 10003,
+    name: '官方小黄脸',
+    tabType: 'official',
+    coverSeed: 303,
+    items: ['开心', '疑惑', '害羞', '生气', '晚安', '鼓掌'],
+  },
+];
+
+function buildMockMarketFacePackages(): MarketFacePackage[] {
+  return mockMarketFacePackageSpecs.map((spec) => {
+    const coverEmojiId = spec.coverSeed.toString(16).padStart(32, '0');
+    return {
+      emojiPackageId: spec.emojiPackageId,
+      name: spec.name,
+      expireTime: 0,
+      flags: 0,
+      wordingId: 0,
+      tabType: spec.tabType,
+      isHide: false,
+      coverUrl: mockMarketFaceUrl(coverEmojiId),
+    };
+  });
+}
+
+function buildMockMarketFaces(emojiPackageId: number, fetchKeys: boolean): MarketFace[] {
+  const spec = mockMarketFacePackageSpecs.find((candidate) => candidate.emojiPackageId === emojiPackageId);
+  if (!spec) return [];
+  return spec.items.map((name, index) => {
+    const seed = emojiPackageId * 100 + index + 1;
+    const emojiId = seed.toString(16).padStart(32, '0');
+    return {
+      emojiPackageId,
+      emojiId,
+      name,
+      key: fetchKeys ? `mock-market-face-key-${emojiPackageId}-${index + 1}` : '',
+      width: 300,
+      height: 300,
+      isApng: false,
+      url: mockMarketFaceUrl(emojiId),
+    };
+  });
 }
 
 const mockFaceDetails: FaceDetail[] = [
@@ -2071,6 +2136,18 @@ export class MockClient extends ChatClient {
     this.ensureOnline();
     await delay(200);
     return getMockCustomFaces();
+  }
+
+  async getMarketFacePackages(): Promise<MarketFacePackage[]> {
+    this.ensureOnline();
+    await delay(180);
+    return buildMockMarketFacePackages();
+  }
+
+  async getMarketFaces(emojiPackageId: number, fetchKeys = true): Promise<MarketFace[]> {
+    this.ensureOnline();
+    await delay(180);
+    return buildMockMarketFaces(emojiPackageId, fetchKeys);
   }
 
   /** Some group chatter now and then, so there is something to receive. */
