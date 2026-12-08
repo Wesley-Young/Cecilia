@@ -1,5 +1,5 @@
 import { definePlugin } from '#main/context.ts';
-import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { AccountBackend } from '#main/plugins/accounts/service.ts';
 import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
@@ -10,7 +10,7 @@ export const TrayPlugin = definePlugin({
   name: 'tray',
   inject: {
     window: WindowService,
-    accounts: AccountHost,
+    accounts: AccountBackend,
     prefs: ShellPrefsStore,
     updater: UpdaterService,
     customCss: CustomCssService,

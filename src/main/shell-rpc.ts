@@ -2,11 +2,10 @@ import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } 
 import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
 import { z } from 'zod';
 
+import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type FileDownloadState, type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
-import type { AccountsState } from '#main/plugins/accounts/profiles.ts';
-import type { AddAccountInput } from '#main/plugins/accounts/service.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
 import type { DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import {

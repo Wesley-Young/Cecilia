@@ -2,7 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import { app, Menu, Tray } from 'electron';
 
 import type { AccountStatus } from '#account/control.ts';
-import type { AccountHost } from '#main/plugins/accounts/service.ts';
+import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { UpdaterService } from '#main/plugins/updater/service.ts';
@@ -57,7 +57,7 @@ function statusHeaderOf(status: AccountStatus): string {
 export class TrayService {
   static readonly token = serviceToken<TrayService>('cecilia/TrayService');
   private readonly window: WindowService;
-  private readonly accounts: AccountHost;
+  private readonly accounts: AccountBackend;
   private readonly prefs: ShellPrefsStore;
   private readonly updater: UpdaterService;
   private readonly customCss: CustomCssService;
@@ -74,7 +74,7 @@ export class TrayService {
 
   constructor(
     window: WindowService,
-    accounts: AccountHost,
+    accounts: AccountBackend,
     prefs: ShellPrefsStore,
     updater: UpdaterService,
     customCss: CustomCssService,

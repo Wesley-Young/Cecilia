@@ -2,7 +2,7 @@ import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { protocol } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
-import { AccountHost } from '#main/plugins/accounts/service.ts';
+import { AccountBackend } from '#main/plugins/accounts/service.ts';
 import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { DownloadService } from '#main/plugins/downloads/service.ts';
 import { GitHubPreviewService } from '#main/plugins/github/service.ts';
@@ -35,7 +35,7 @@ export const ProtocolPlugin = definePlugin({
     prefs: ShellPrefsStore,
     github: GitHubPreviewService,
     updater: UpdaterService,
-    accounts: AccountHost,
+    accounts: AccountBackend,
     customCss: CustomCssService,
     media: MediaCacheService,
     downloads: DownloadService,

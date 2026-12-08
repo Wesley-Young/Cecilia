@@ -2,7 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
 import type { Peer } from '#core/model/peer.ts';
-import type { AccountHost } from '#main/plugins/accounts/service.ts';
+import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
@@ -22,7 +22,7 @@ function windowBackgroundColor(): string {
 export class WindowService {
   static readonly token = serviceToken<WindowService>('cecilia/WindowService');
   private readonly origin: string;
-  private readonly accounts: AccountHost;
+  private readonly accounts: AccountBackend;
   private readonly prefs: ShellPrefsStore;
   private readonly customCss: CustomCssService;
   private window: BrowserWindow | undefined;
@@ -43,7 +43,7 @@ export class WindowService {
   private cssSync: Promise<void> = Promise.resolve();
   private readonly onNativeThemeUpdated = () => this.syncBackgroundColor();
 
-  constructor(origin: string, accounts: AccountHost, prefs: ShellPrefsStore, customCss: CustomCssService) {
+  constructor(origin: string, accounts: AccountBackend, prefs: ShellPrefsStore, customCss: CustomCssService) {
     this.origin = origin;
     this.accounts = accounts;
     this.prefs = prefs;

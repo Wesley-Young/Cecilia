@@ -1,9 +1,7 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-import type { MessagePortMain } from 'electron';
 
-import type { PortClientMessage, PortServerMessage } from '#account/rpc/port-protocol.ts';
-import type { AccountHost } from '#main/plugins/accounts/service.ts';
+import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
 import type { PickedFile, PickFilesOptions, StartUploadRequest } from '#main/shell-rpc.ts';
 
@@ -12,7 +10,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 
-/** Size of each chunk streamed from the desktop host to the account process. */
+/** Size of each chunk streamed from the desktop host to the account backend. */
 const streamChunkSize = 512 * 1024;
 /** Picked-file authorization tokens expire automatically if never uploaded. */
 const pickedTokenTtlMs = 30 * 60 * 1000;
@@ -26,100 +24,19 @@ interface PickedEntry {
   timer: ReturnType<typeof setTimeout>;
 }
 
-type TRPCErrorCode = TRPCError['code'];
-
-const validErrorCodes = new Set<TRPCErrorCode>([
-  'BAD_REQUEST',
-  'UNAUTHORIZED',
-  'FORBIDDEN',
-  'NOT_FOUND',
-  'TIMEOUT',
-  'CONFLICT',
-  'PRECONDITION_FAILED',
-  'PAYLOAD_TOO_LARGE',
-  'TOO_MANY_REQUESTS',
-  'INTERNAL_SERVER_ERROR',
-  'BAD_GATEWAY',
-  'SERVICE_UNAVAILABLE',
-]);
-
-function toTrpcError(raw: unknown): TRPCError {
-  if (raw && typeof raw === 'object') {
-    const shape = raw as { message?: unknown; data?: { code?: unknown } };
-    const code =
-      typeof shape.data?.code === 'string' && validErrorCodes.has(shape.data.code as TRPCErrorCode)
-        ? (shape.data.code as TRPCErrorCode)
-        : 'INTERNAL_SERVER_ERROR';
-    const message = typeof shape.message === 'string' && shape.message ? shape.message : '文件上传失败';
-    return new TRPCError({ code, message });
-  }
-  return new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '文件上传失败' });
-}
-
-/** Minimal one-shot RPC client over a main-process `MessagePortMain` talking to the account process's core router. */
-class AccountPortClient {
-  private readonly port: MessagePortMain;
-  private nextId = 1;
-  private closed = false;
-  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-
-  constructor(port: MessagePortMain) {
-    this.port = port;
-    port.on('message', (event) => {
-      const message = event.data as PortServerMessage;
-      const entry = this.pending.get(message.id);
-      if (!entry) return;
-      this.pending.delete(message.id);
-      if (message.kind === 'result') entry.resolve(message.data);
-      else if (message.kind === 'error') entry.reject(toTrpcError(message.error));
-      else entry.reject(new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '账号进程响应异常' }));
-    });
-    port.on('close', () => {
-      this.closed = true;
-      const error = new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' });
-      for (const entry of this.pending.values()) entry.reject(error);
-      this.pending.clear();
-    });
-    port.start();
-  }
-
-  mutate<T>(path: string, input: unknown): Promise<T> {
-    if (this.closed) {
-      return Promise.reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' }));
-    }
-    const id = this.nextId++;
-    return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, {
-        resolve: (value) => resolve(value as T),
-        reject,
-      });
-      this.port.postMessage({ kind: 'request', id, type: 'mutation', path, input } satisfies PortClientMessage);
-    });
-  }
-
-  close() {
-    if (this.closed) return;
-    this.closed = true;
-    const error = new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: '上传已取消' });
-    for (const entry of this.pending.values()) entry.reject(error);
-    this.pending.clear();
-    this.port.close();
-  }
-}
-
 /**
  * Owns host filesystem access for outgoing files: opens native pickers via `WindowService`, registers selected paths
- * behind opaque tokens (so the sandboxed renderer never sees host paths), and streams picked files in one pass to the
- * account process's chunked upload RPC (ready for remote account deployment).
+ * behind opaque tokens (so the sandboxed renderer never sees host paths), and hands off uploads to `AccountBackend`
+ * using either the colocated direct-path fast path or the transport-agnostic chunked slow path.
  */
 export class UploadService {
   static readonly token = serviceToken<UploadService>('cecilia/UploadService');
   private readonly window: WindowService;
-  private readonly accounts: AccountHost;
+  private readonly accounts: AccountBackend;
   private readonly logger: Logger;
   private readonly picked = new Map<string, PickedEntry>();
 
-  constructor(window: WindowService, accounts: AccountHost, logger: Logger) {
+  constructor(window: WindowService, accounts: AccountBackend, logger: Logger) {
     this.window = window;
     this.accounts = accounts;
     this.logger = logger;
@@ -171,10 +88,9 @@ export class UploadService {
 
     const fileName = request.fileName?.trim() || entry.name;
 
-    // Local all-in-one fast-path: when `account` runs as a colocated utilityProcess on the same machine, hand the
-    // dialog-authorized local path over the trusted `parentPort` control channel (`control.ts`, inaccessible to the
-    // sandboxed renderer) so large files stream straight from disk without IPC copying or a duplicate `.tmp` file in
-    // `outgoing-files/`. Future remote account deployments skip this branch and use the chunked RPC path below.
+    // Local all-in-one fast path: when `account` runs colocated on the same machine, hand the dialog-authorized host
+    // path over the trusted control channel so large files stream straight from disk without IPC copying or a
+    // duplicate `.tmp` file. Remote deployments return `false` here and fall back to the chunked transport below.
     if (this.accounts.supportsLocalFileUpload()) {
       return this.accounts.uploadLocalFile({
         peer: request.peer,
@@ -187,7 +103,7 @@ export class UploadService {
     return this.uploadViaChunks(request.peer, entry.path, fileName, size, request.folderId);
   }
 
-  /** Transport-agnostic single-pass chunked upload to the account's core router (for remote account deployments). */
+  /** Transport-agnostic single-pass chunked upload to the active account backend (slow path). */
   private async uploadViaChunks(
     peer: StartUploadRequest['peer'],
     filePath: string,
@@ -195,14 +111,13 @@ export class UploadService {
     size: number,
     folderId?: string,
   ): Promise<{ fileId: string }> {
-    const port = this.accounts.openPort();
-    if (!port) {
+    const transport = this.accounts.openFileUploadTransport();
+    if (!transport) {
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' });
     }
-    const rpc = new AccountPortClient(port);
     let uploadId: string | undefined;
     try {
-      const started = await rpc.mutate<{ uploadId: string }>('media.beginFileUpload', {
+      const started = await transport.begin({
         peer,
         fileName,
         size,
@@ -216,24 +131,24 @@ export class UploadService {
         const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
         if (buf.byteLength === 0) continue;
         const chunk = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-        await rpc.mutate<{ received: number }>('media.appendFileChunk', { uploadId, chunk });
+        await transport.append(uploadId, chunk);
         sent += buf.byteLength;
       }
       if (sent !== size) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: '文件在上传过程中发生变化，请重试' });
       }
-      const finished = await rpc.mutate<{ fileId: string }>('media.finishFileUpload', { uploadId });
+      const finished = await transport.finish(uploadId);
       uploadId = undefined;
       return finished;
     } catch (error) {
       if (uploadId) {
-        await rpc.mutate('media.abortFileUpload', { uploadId }).catch(() => undefined);
+        await transport.abort(uploadId).catch(() => undefined);
       }
       if (error instanceof TRPCError) throw error;
       this.logger.warn(`Failed to upload local file "${fileName}"`, error);
       throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件上传失败' });
     } finally {
-      rpc.close();
+      transport.close();
     }
   }
 
