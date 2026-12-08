@@ -378,8 +378,6 @@ function GeneralSection() {
         </Switch>
       </div>
 
-      <BackendCard />
-
       <NetworkProxyCard />
     </div>
   );
@@ -958,6 +956,8 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
               />
             )}
           </div>
+
+          <BackendCard />
 
           {settings.data && (
             <AddAccountDialog
