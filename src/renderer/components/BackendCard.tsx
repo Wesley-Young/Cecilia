@@ -99,7 +99,7 @@ export default function BackendCard({
 
   const testRemote = useMutation({
     ...shell.backend.test.mutationOptions(),
-    onSuccess: () => toast('远端服务连接正常'),
+    onSuccess: (result) => toast(`远端服务连接正常（v${result.serverVersion}）`),
     onError: (error) => toast.danger(errorMessage(error)),
   });
 

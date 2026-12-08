@@ -26,6 +26,8 @@ export type ControlResponse<T> = { ok: true; data: T } | { ok: false; code: Cont
 export interface ControlStateSnapshot {
   accounts: AccountsState;
   status: AccountStatus;
+  protocolVersion: number;
+  serverVersion: string;
 }
 
 export type ControlAddAccountPayload = AddAccountInput;
@@ -35,7 +37,7 @@ export interface ControlAccountIdPayload {
 }
 
 export type ControlStreamFrame =
-  | { kind: 'snapshot'; accounts: AccountsState; status: AccountStatus }
+  | { kind: 'snapshot'; accounts: AccountsState; status: AccountStatus; protocolVersion: number; serverVersion: string }
   | { kind: 'accounts'; state: AccountsState }
   | { kind: 'status'; status: AccountStatus }
   | { kind: 'ping' };

@@ -2,16 +2,22 @@ import type { Logger } from '@fraqjs/kernel';
 
 import { decodeCbor, encodeCbor } from './cbor.ts';
 import {
+  formatProtocolMismatchMessage,
   type H2CallRequest,
   type H2CallResponse,
+  type H2HealthResponse,
   type H2ResumeCursor,
   type H2StreamFrame,
   type H2SubscribeRequest,
+  h2AppVersionHeader,
   h2CborContentType,
   h2CoreCallPath,
   h2CoreHealthPath,
   h2CoreSubscribePath,
+  h2ProtocolHeader,
+  h2ProtocolVersion,
   maxH2FrameBytes,
+  parseProtocolHeader,
   StreamFrameDecoder,
 } from './h2-protocol.ts';
 
@@ -24,6 +30,8 @@ export interface Http2CoreClientOptions {
   url: string;
   /** Optional bearer token sent as `Authorization: Bearer <token>`. */
   token?: string | undefined;
+  /** Optional client application version sent in `x-cecilia-version` for server diagnostics. */
+  appVersion?: string | undefined;
   /** Optional custom CA certificate for self-signed TLS endpoints. */
   ca?: string | Buffer | undefined;
   /** Whether to verify the remote TLS certificate (defaults to true). */
@@ -45,7 +53,12 @@ export interface Http2SubscribeHandlers {
   onReset?: (() => void) | undefined;
 }
 
-export type Http2TransportErrorCode = 'UNAUTHORIZED' | 'BAD_REQUEST' | 'PAYLOAD_TOO_LARGE' | 'SERVICE_UNAVAILABLE';
+export type Http2TransportErrorCode =
+  | 'UNAUTHORIZED'
+  | 'INCOMPATIBLE_PROTOCOL'
+  | 'BAD_REQUEST'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'SERVICE_UNAVAILABLE';
 
 export class Http2TransportError extends Error {
   readonly code: Http2TransportErrorCode;
@@ -112,9 +125,23 @@ function describeSessionError(error: unknown): string {
   }
 }
 
-function statusToTransportError(status: number): Http2TransportError {
+function statusToTransportError(
+  status: number,
+  responseHeaders?: http2.IncomingHttpHeaders,
+  bodyMessage?: string,
+): Http2TransportError {
   if (status === 401 || status === 403) {
     return new Http2TransportError('UNAUTHORIZED', '远端服务认证失败，请检查访问令牌');
+  }
+  if (status === 426) {
+    if (bodyMessage) return new Http2TransportError('INCOMPATIBLE_PROTOCOL', bodyMessage);
+    const serverProtocol = parseProtocolHeader(responseHeaders?.[h2ProtocolHeader]) ?? 0;
+    const rawVersion = responseHeaders?.[h2AppVersionHeader];
+    const serverVersion = typeof rawVersion === 'string' ? rawVersion : undefined;
+    return new Http2TransportError(
+      'INCOMPATIBLE_PROTOCOL',
+      formatProtocolMismatchMessage(serverProtocol, h2ProtocolVersion, serverVersion),
+    );
   }
   if (status === 413) {
     return new Http2TransportError('PAYLOAD_TOO_LARGE', '请求数据过大');
@@ -123,6 +150,16 @@ function statusToTransportError(status: number): Http2TransportError {
     return new Http2TransportError('BAD_REQUEST', `远端服务拒绝了请求（HTTP ${status}）`);
   }
   return new Http2TransportError('SERVICE_UNAVAILABLE', `远端服务暂不可用（HTTP ${status}）`);
+}
+
+function tryExtractJsonMessage(chunks: readonly Buffer[], total: number): string | undefined {
+  if (total === 0 || total > 64 * 1024) return undefined;
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as { message?: unknown };
+    return typeof parsed.message === 'string' && parsed.message ? parsed.message : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -134,6 +171,7 @@ export class Http2CoreClient {
   private readonly origin: string;
   private readonly basePath: string;
   private readonly authHeader: string | undefined;
+  private readonly appVersion: string | undefined;
   private readonly connectOptions: http2.SecureClientSessionOptions;
   private readonly pingIntervalMs: number;
   private readonly pingTimeoutMs: number;
@@ -166,6 +204,7 @@ export class Http2CoreClient {
     this.origin = parsed.origin;
     this.basePath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
     this.authHeader = options.token ? `Bearer ${options.token}` : undefined;
+    this.appVersion = options.appVersion;
     this.connectOptions = {
       ...(options.ca !== undefined ? { ca: options.ca } : {}),
       ...(options.rejectUnauthorized !== undefined ? { rejectUnauthorized: options.rejectUnauthorized } : {}),
@@ -209,17 +248,16 @@ export class Http2CoreClient {
     this.openSession(true);
   }
 
-  /** Performs a lightweight health & auth probe over the active HTTP/2 session. */
-  async health(signal?: AbortSignal): Promise<boolean> {
+  /** Performs a lightweight health, auth, and protocol compatibility probe over the active HTTP/2 session. */
+  async health(signal?: AbortSignal): Promise<H2HealthResponse> {
     const session = await this.acquireSession(signal);
-    return new Promise<boolean>((resolve, reject) => {
-      const headers: http2.OutgoingHttpHeaders = {
-        ':method': 'GET',
-        ':path': this.resolvePath(h2CoreHealthPath),
-        ...(this.authHeader ? { authorization: this.authHeader } : {}),
-      };
+    return new Promise<H2HealthResponse>((resolve, reject) => {
+      const headers: http2.OutgoingHttpHeaders = this.buildHeaders('GET', h2CoreHealthPath);
       const req = session.request(headers);
+      const chunks: Buffer[] = [];
+      let total = 0;
       let status = 0;
+      let responseHeaders: http2.IncomingHttpHeaders | undefined;
       let settled = false;
       const done = (fn: () => void) => {
         if (settled) return;
@@ -232,14 +270,39 @@ export class Http2CoreClient {
         done(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '请求已取消')));
       };
       signal?.addEventListener('abort', onAbort, { once: true });
-      req.on('response', (responseHeaders) => {
-        status = Number(responseHeaders[':status'] ?? 0);
+      req.on('response', (headersIn) => {
+        status = Number(headersIn[':status'] ?? 0);
+        responseHeaders = headersIn;
       });
-      req.resume();
+      req.on('data', (chunk: Buffer | Uint8Array) => {
+        if (settled) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.byteLength;
+        if (total <= 64 * 1024) chunks.push(buf);
+      });
       req.on('end', () => {
         done(() => {
-          if (status === 200) resolve(true);
-          else reject(statusToTransportError(status));
+          if (status !== 200) {
+            reject(statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total)));
+            return;
+          }
+          try {
+            const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as Partial<H2HealthResponse>;
+            const serverProtocol = typeof parsed.protocolVersion === 'number' ? parsed.protocolVersion : 0;
+            const serverVersion = typeof parsed.appVersion === 'string' ? parsed.appVersion : '';
+            if (serverProtocol !== h2ProtocolVersion) {
+              reject(
+                new Http2TransportError(
+                  'INCOMPATIBLE_PROTOCOL',
+                  formatProtocolMismatchMessage(serverProtocol, h2ProtocolVersion, serverVersion || undefined),
+                ),
+              );
+              return;
+            }
+            resolve({ ok: true, protocolVersion: serverProtocol, appVersion: serverVersion });
+          } catch {
+            reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端响应格式异常'));
+          }
         });
       });
       req.on('error', () => {
@@ -255,17 +318,15 @@ export class Http2CoreClient {
     const body = encodeCbor({ type, path, input } satisfies H2CallRequest);
 
     return new Promise<H2CallResponse>((resolve, reject) => {
-      const headers: http2.OutgoingHttpHeaders = {
-        ':method': 'POST',
-        ':path': this.resolvePath(h2CoreCallPath),
+      const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreCallPath, {
         'content-type': h2CborContentType,
         'content-length': body.byteLength,
-        ...(this.authHeader ? { authorization: this.authHeader } : {}),
-      };
+      });
       const req = session.request(headers);
       const chunks: Buffer[] = [];
       let total = 0;
       let status = 0;
+      let responseHeaders: http2.IncomingHttpHeaders | undefined;
       let settled = false;
 
       const finish = (fn: () => void) => {
@@ -281,8 +342,9 @@ export class Http2CoreClient {
       };
       signal?.addEventListener('abort', onAbort, { once: true });
 
-      req.on('response', (responseHeaders) => {
-        status = Number(responseHeaders[':status'] ?? 0);
+      req.on('response', (headersIn) => {
+        status = Number(headersIn[':status'] ?? 0);
+        responseHeaders = headersIn;
       });
       req.on('data', (chunk: Buffer | Uint8Array) => {
         if (settled) return;
@@ -298,7 +360,9 @@ export class Http2CoreClient {
       req.on('end', () => {
         finish(() => {
           if (status !== 200) {
-            reject(statusToTransportError(status));
+            const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total));
+            if (err.code === 'INCOMPATIBLE_PROTOCOL') this.haltOnFatalError(err.message);
+            reject(err);
             return;
           }
           try {
@@ -335,16 +399,16 @@ export class Http2CoreClient {
     const encoded = method === 'POST' ? encodeCbor(body) : undefined;
 
     return new Promise<T>((resolve, reject) => {
-      const headers: http2.OutgoingHttpHeaders = {
-        ':method': method,
-        ':path': this.resolvePath(subPath),
-        ...(encoded ? { 'content-type': h2CborContentType, 'content-length': encoded.byteLength } : {}),
-        ...(this.authHeader ? { authorization: this.authHeader } : {}),
-      };
+      const headers: http2.OutgoingHttpHeaders = this.buildHeaders(
+        method,
+        subPath,
+        encoded ? { 'content-type': h2CborContentType, 'content-length': encoded.byteLength } : undefined,
+      );
       const req = session.request(headers);
       const chunks: Buffer[] = [];
       let total = 0;
       let status = 0;
+      let responseHeaders: http2.IncomingHttpHeaders | undefined;
       let settled = false;
 
       const finish = (fn: () => void) => {
@@ -360,8 +424,9 @@ export class Http2CoreClient {
       };
       signal?.addEventListener('abort', onAbort, { once: true });
 
-      req.on('response', (responseHeaders) => {
-        status = Number(responseHeaders[':status'] ?? 0);
+      req.on('response', (headersIn) => {
+        status = Number(headersIn[':status'] ?? 0);
+        responseHeaders = headersIn;
       });
       req.on('data', (chunk: Buffer | Uint8Array) => {
         if (settled) return;
@@ -377,7 +442,9 @@ export class Http2CoreClient {
       req.on('end', () => {
         finish(() => {
           if (status !== 200) {
-            reject(statusToTransportError(status));
+            const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total));
+            if (err.code === 'INCOMPATIBLE_PROTOCOL') this.haltOnFatalError(err.message);
+            reject(err);
             return;
           }
           try {
@@ -491,6 +558,33 @@ export class Http2CoreClient {
     if (current && !current.destroyed) current.destroy();
     this.setState('disconnected');
     this.stateListeners.clear();
+  }
+
+  private buildHeaders(
+    method: 'GET' | 'POST',
+    subPath: string,
+    extra?: http2.OutgoingHttpHeaders,
+  ): http2.OutgoingHttpHeaders {
+    return {
+      ':method': method,
+      ':path': this.resolvePath(subPath),
+      [h2ProtocolHeader]: String(h2ProtocolVersion),
+      ...(this.appVersion ? { [h2AppVersionHeader]: this.appVersion } : {}),
+      ...(this.authHeader ? { authorization: this.authHeader } : {}),
+      ...extra,
+    };
+  }
+
+  /** Stops automatic reconnect loops after a non-recoverable protocol mismatch until the user retries or reconfigures. */
+  private haltOnFatalError(message: string) {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
+    const current = this.session;
+    if (current) {
+      this.teardownSession(current, false, message);
+    } else {
+      this.setState('disconnected', message);
+    }
   }
 
   private resolvePath(subPath: string): string {
@@ -674,13 +768,10 @@ export class Http2CoreClient {
       ...(sub.resume ? { resume: sub.resume } : {}),
     } satisfies H2SubscribeRequest);
 
-    const headers: http2.OutgoingHttpHeaders = {
-      ':method': 'POST',
-      ':path': this.resolvePath(h2CoreSubscribePath),
+    const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreSubscribePath, {
       'content-type': h2CborContentType,
       'content-length': body.byteLength,
-      ...(this.authHeader ? { authorization: this.authHeader } : {}),
-    };
+    });
     const req = session.request(headers);
     sub.stream = req;
 
@@ -724,8 +815,14 @@ export class Http2CoreClient {
     req.on('response', (responseHeaders) => {
       status = Number(responseHeaders[':status'] ?? 0);
       if (status !== 200 && !sub.stopped && !terminal) {
-        const error = statusToTransportError(status);
-        if (error.code === 'UNAUTHORIZED' || error.code === 'BAD_REQUEST') {
+        const error = statusToTransportError(status, responseHeaders);
+        if (error.code === 'INCOMPATIBLE_PROTOCOL') {
+          terminal = true;
+          sub.stopped = true;
+          this.subscriptions.delete(sub);
+          this.haltOnFatalError(error.message);
+          sub.handlers.onError({ message: error.message, data: { code: 'PRECONDITION_FAILED' } });
+        } else if (error.code === 'UNAUTHORIZED' || error.code === 'BAD_REQUEST') {
           terminal = true;
           sub.stopped = true;
           this.subscriptions.delete(sub);
@@ -768,11 +865,7 @@ export class Http2CoreClient {
 
   private attachRawStream(session: http2.ClientHttp2Session, entry: ActiveRawStream) {
     if (entry.stopped || this.session !== session || session.closed || session.destroyed) return;
-    const headers: http2.OutgoingHttpHeaders = {
-      ':method': 'POST',
-      ':path': this.resolvePath(entry.subPath),
-      ...(this.authHeader ? { authorization: this.authHeader } : {}),
-    };
+    const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', entry.subPath);
     const req = session.request(headers);
     entry.stream = req;
     let status = 0;
@@ -783,7 +876,10 @@ export class Http2CoreClient {
         entry.handlers.onStart?.();
         return;
       }
-      const error = statusToTransportError(status);
+      const error = statusToTransportError(status, responseHeaders);
+      if (error.code === 'INCOMPATIBLE_PROTOCOL') {
+        this.haltOnFatalError(error.message);
+      }
       entry.handlers.onError?.(error);
       req.close(http2.constants.NGHTTP2_CANCEL);
     });

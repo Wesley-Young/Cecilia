@@ -28,8 +28,15 @@ export interface BackendState {
   insecure: boolean;
   /** Live connection state of the remote HTTP/2 session, or `'local'` in local mode. */
   connection: BackendConnectionState;
+  /** Remote daemon application version reported during handshake, when connected in remote mode. */
+  serverVersion?: string | undefined;
   /** Most recent connection or authentication failure message, cleared once connected. */
   error?: string | undefined;
+}
+
+export interface TestRemoteResult {
+  ok: true;
+  serverVersion: string;
 }
 
 export interface TestRemoteInput {
@@ -96,7 +103,7 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
 
   abstract getBackendState(): BackendState;
   abstract onBackendStateChange(listener: (state: BackendState | null) => void): () => void;
-  abstract testRemote(input: TestRemoteInput): Promise<{ ok: true }>;
+  abstract testRemote(input: TestRemoteInput): Promise<TestRemoteResult>;
   abstract applyBackend(input: ApplyBackendInput): Promise<BackendState>;
   abstract reconnectRemote(): Promise<void>;
 

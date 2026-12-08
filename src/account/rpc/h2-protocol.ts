@@ -5,6 +5,14 @@
 
 import { decodeCbor, encodeCbor } from './cbor.ts';
 
+/**
+ * Monotonic protocol version for Cecilia's HTTP/2 Core RPC + Daemon Control Plane.
+ * Increment ONLY on breaking changes to RPC procedures, control routes, or wire framing.
+ */
+export const h2ProtocolVersion = 1;
+export const h2ProtocolHeader = 'x-cecilia-protocol';
+export const h2AppVersionHeader = 'x-cecilia-version';
+
 export const h2CoreCallPath = '/api/core/call';
 export const h2CoreSubscribePath = '/api/core/subscribe';
 export const h2CoreHealthPath = '/api/core/health';
@@ -14,6 +22,45 @@ export const h2StreamContentType = 'application/vnd.cecilia.stream+cbor';
 
 /** Maximum payload size accepted in a single unary RPC request/response or stream frame (64 MiB). */
 export const maxH2FrameBytes = 64 * 1024 * 1024;
+
+export interface H2HealthResponse {
+  ok: true;
+  protocolVersion: number;
+  appVersion: string;
+}
+
+export interface H2IncompatiblePayload {
+  error: 'INCOMPATIBLE_PROTOCOL';
+  message: string;
+  serverProtocol: number;
+  clientProtocol: number | null;
+  serverVersion: string;
+}
+
+export function parseProtocolHeader(raw: string | string[] | undefined): number | null {
+  if (typeof raw !== 'string') return null;
+  if (!/^\d+$/.test(raw.trim())) return null;
+  const parsed = Number(raw.trim());
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+export function formatProtocolMismatchMessage(
+  serverProtocol: number,
+  clientProtocol: number | null,
+  serverVersion?: string,
+): string {
+  const versionTag = serverVersion ? `（v${serverVersion}）` : '';
+  if (clientProtocol === null) {
+    return `客户端未声明协议版本，请更新 Cecilia（服务端协议 v${serverProtocol}）`;
+  }
+  if (serverProtocol < clientProtocol) {
+    return `远端服务版本过旧${versionTag}，请升级服务端`;
+  }
+  if (serverProtocol > clientProtocol) {
+    return `当前客户端版本过旧，请更新 Cecilia${serverVersion ? `（服务端 v${serverVersion}）` : ''}`;
+  }
+  return '客户端与远端服务协议版本不兼容';
+}
 
 export interface H2CallRequest {
   type: 'query' | 'mutation';

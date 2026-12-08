@@ -1265,6 +1265,11 @@ function AboutSection() {
         <InfoRow label="运行模式">
           <span>{backend.data?.mode === 'remote' ? '远程服务 (HTTP/2)' : '本机'}</span>
         </InfoRow>
+        {backend.data?.mode === 'remote' && backend.data.serverVersion && (
+          <InfoRow label="远端服务版本">
+            <span className="font-mono">v{backend.data.serverVersion}</span>
+          </InfoRow>
+        )}
         <InfoRow label="Electron 版本">
           <span className="font-mono">{electron}</span>
         </InfoRow>

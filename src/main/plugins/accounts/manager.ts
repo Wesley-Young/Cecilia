@@ -21,12 +21,14 @@ import {
   type BackendState,
   type FileUploadTransport,
   type TestRemoteInput,
+  type TestRemoteResult,
 } from './service.ts';
 
 const remoteTokenSecretKey = 'remote-backend-token';
 const testTimeoutMs = 6_000;
 
 export interface AccountManagerOptions {
+  appVersion: string;
   entry: string;
   serverEntry: string;
   profilesDir: string;
@@ -63,6 +65,7 @@ export class AccountManager extends AccountBackend {
   private hasSavedToken = false;
   private connectionState: BackendConnectionState = 'local';
   private connectionError: string | undefined;
+  private serverVersion: string | undefined;
   private started = false;
   private switching = false;
   private stopping = false;
@@ -107,7 +110,7 @@ export class AccountManager extends AccountBackend {
         this.logger,
       );
       const runner = new RemoteAccountBackend(
-        { url: server.url, token: server.token, onDispose: server.stop },
+        { url: server.url, token: server.token, appVersion: this.options.appVersion, onDispose: server.stop },
         this.logger,
       );
       await runner.initialize();
@@ -122,6 +125,7 @@ export class AccountManager extends AccountBackend {
         {
           url: override.url,
           token: override.token,
+          appVersion: this.options.appVersion,
           rejectUnauthorized: override.rejectUnauthorized,
         },
         this.logger,
@@ -139,6 +143,7 @@ export class AccountManager extends AccountBackend {
         {
           url: saved.remoteUrl,
           token: savedToken,
+          appVersion: this.options.appVersion,
           rejectUnauthorized: saved.remoteInsecure ? false : undefined,
         },
         this.logger,
@@ -214,6 +219,7 @@ export class AccountManager extends AccountBackend {
       hasToken,
       insecure: this.activeInsecure,
       connection: mode === 'local' ? 'local' : this.connectionState,
+      ...(mode === 'remote' && this.serverVersion ? { serverVersion: this.serverVersion } : {}),
       ...(mode === 'remote' && this.connectionError ? { error: this.connectionError } : {}),
     };
   }
@@ -225,7 +231,7 @@ export class AccountManager extends AccountBackend {
     };
   }
 
-  async testRemote(input: TestRemoteInput): Promise<{ ok: true }> {
+  async testRemote(input: TestRemoteInput): Promise<TestRemoteResult> {
     const url = normalizeRemoteUrl(input.url);
     if (!url) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '请输入有效的 http:// 或 https:// 远端服务地址' });
@@ -238,6 +244,7 @@ export class AccountManager extends AccountBackend {
     const client = new Http2CoreClient({
       url,
       token,
+      appVersion: this.options.appVersion,
       rejectUnauthorized: input.insecure ? false : undefined,
       connectWaitMs: testTimeoutMs,
       logger: this.logger,
@@ -245,15 +252,16 @@ export class AccountManager extends AccountBackend {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), testTimeoutMs);
     try {
-      await client.health(controller.signal);
-      return { ok: true };
+      const health = await client.health(controller.signal);
+      return { ok: true, serverVersion: health.appVersion };
     } catch (error) {
       if (error instanceof Http2TransportError) {
+        const code = error.code === 'INCOMPATIBLE_PROTOCOL' ? 'PRECONDITION_FAILED' : error.code;
         const message =
-          error.code === 'UNAUTHORIZED'
+          error.code === 'UNAUTHORIZED' || error.code === 'INCOMPATIBLE_PROTOCOL'
             ? error.message
             : (client.lastError ?? (controller.signal.aborted ? '连接远端服务超时' : error.message));
-        throw new TRPCError({ code: error.code, message });
+        throw new TRPCError({ code, message });
       }
       throw new TRPCError({
         code: 'SERVICE_UNAVAILABLE',
@@ -318,6 +326,7 @@ export class AccountManager extends AccountBackend {
         {
           url,
           token: effectiveToken,
+          appVersion: this.options.appVersion,
           rejectUnauthorized: insecure ? false : undefined,
         },
         this.logger,
@@ -403,14 +412,17 @@ export class AccountManager extends AccountBackend {
       const info = runner.getConnectionInfo();
       this.connectionState = info.state;
       this.connectionError = info.error;
-      this.offRunnerConnection = runner.onConnectionChange((state, error) => {
+      this.serverVersion = info.serverVersion;
+      this.offRunnerConnection = runner.onConnectionChange((state, error, serverVersion) => {
         this.connectionState = state;
         this.connectionError = error;
+        this.serverVersion = serverVersion;
         this.emitBackendState();
       });
     } else {
       this.connectionState = 'local';
       this.connectionError = undefined;
+      this.serverVersion = undefined;
     }
   }
 

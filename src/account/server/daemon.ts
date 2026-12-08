@@ -7,7 +7,17 @@ import { createAccount } from '../app.ts';
 import type { AccountConfig, AccountStatus } from '../control.ts';
 import { type AccountsState, type AddAccountInput, ProfileStore, profileIdOf } from '../profiles.ts';
 import { decodeCbor, encodeCbor } from '../rpc/cbor.ts';
-import { h2CborContentType, h2StreamContentType, maxH2FrameBytes } from '../rpc/h2-protocol.ts';
+import {
+  formatProtocolMismatchMessage,
+  type H2IncompatiblePayload,
+  h2AppVersionHeader,
+  h2CborContentType,
+  h2ProtocolHeader,
+  h2ProtocolVersion,
+  h2StreamContentType,
+  maxH2FrameBytes,
+  parseProtocolHeader,
+} from '../rpc/h2-protocol.ts';
 import { createH2CoreHandler, type H2CoreHandler } from '../rpc/h2-server.ts';
 import { RpcServer } from '../rpc/service.ts';
 import { UpdatesBuffer } from '../rpc/updates-buffer.ts';
@@ -50,6 +60,8 @@ export interface CeciliaDaemonOptions {
   masterKey?: string | undefined;
   /** Optional TLS PEM cert + key; when omitted, listens using cleartext HTTP/2 (`h2c`). */
   tls?: { cert: Buffer | string; key: Buffer | string } | undefined;
+  /** Server application version advertised to clients during handshake. */
+  appVersion?: string | undefined;
   /** Run in mock mode instead of real QQ accounts. */
   mock: boolean;
 }
@@ -111,7 +123,12 @@ function createServerLogger(logsDir: string): { logger: Logger; writeKernelLog: 
   };
 }
 
-function sendCbor(stream: http2.ServerHttp2Stream, status: number, value: unknown) {
+function sendCbor(
+  stream: http2.ServerHttp2Stream,
+  status: number,
+  value: unknown,
+  extraHeaders?: Record<string, string>,
+) {
   if (stream.closed || stream.destroyed) return;
   const payload = encodeCbor(value);
   stream.respond({
@@ -119,11 +136,17 @@ function sendCbor(stream: http2.ServerHttp2Stream, status: number, value: unknow
     'content-type': h2CborContentType,
     'content-length': payload.byteLength,
     'cache-control': 'no-store',
+    ...extraHeaders,
   });
   stream.end(payload);
 }
 
-function sendJson(stream: http2.ServerHttp2Stream, status: number, body: Record<string, unknown>) {
+function sendJson(
+  stream: http2.ServerHttp2Stream,
+  status: number,
+  body: Record<string, unknown>,
+  extraHeaders?: Record<string, string>,
+) {
   if (stream.closed || stream.destroyed) return;
   const payload = Buffer.from(JSON.stringify(body), 'utf8');
   stream.respond({
@@ -131,6 +154,7 @@ function sendJson(stream: http2.ServerHttp2Stream, status: number, body: Record<
     'content-type': 'application/json; charset=utf-8',
     'content-length': payload.byteLength,
     'cache-control': 'no-store',
+    ...extraHeaders,
   });
   stream.end(payload);
 }
@@ -175,6 +199,8 @@ function readStreamBody(stream: http2.ServerHttp2Stream, maxBytes: number): Prom
  */
 export class CeciliaDaemon {
   private readonly options: CeciliaDaemonOptions;
+  private readonly appVersion: string;
+  private readonly metaHeaders: Record<string, string>;
   private readonly logger: Logger;
   private readonly writeKernelLog: (msg: LogMessage) => void;
   private readonly expectedTokenDigest: Buffer | undefined;
@@ -200,6 +226,11 @@ export class CeciliaDaemon {
 
   constructor(options: CeciliaDaemonOptions) {
     this.options = options;
+    this.appVersion = options.appVersion ?? '0.0.0';
+    this.metaHeaders = {
+      [h2ProtocolHeader]: String(h2ProtocolVersion),
+      [h2AppVersionHeader]: this.appVersion,
+    };
     const sink = createServerLogger(options.logsDir ?? join(options.dataDir, 'logs'));
     this.logger = sink.logger;
     this.writeKernelLog = sink.writeKernelLog;
@@ -221,6 +252,7 @@ export class CeciliaDaemon {
       },
       createContext: () => ({ logger: this.logger }),
       authToken: this.options.authToken,
+      appVersion: this.appVersion,
       onError: (error, path) => this.logger.error(`RPC ${path} failed`, error),
     });
 
@@ -451,22 +483,42 @@ export class CeciliaDaemon {
       return;
     }
 
+    const clientProtocol = parseProtocolHeader(headers[h2ProtocolHeader]);
+    if (clientProtocol !== h2ProtocolVersion) {
+      const incompatible: H2IncompatiblePayload = {
+        error: 'INCOMPATIBLE_PROTOCOL',
+        message: formatProtocolMismatchMessage(h2ProtocolVersion, clientProtocol, this.appVersion),
+        serverProtocol: h2ProtocolVersion,
+        clientProtocol,
+        serverVersion: this.appVersion,
+      };
+      sendJson(stream, 426, incompatible as unknown as Record<string, unknown>, this.metaHeaders);
+      return;
+    }
+
     const method = typeof headers[':method'] === 'string' ? headers[':method'].toUpperCase() : '';
     if (path === h2ControlStatePath) {
       if (method !== 'GET') {
-        sendJson(stream, 405, { error: 'Method Not Allowed' });
+        sendJson(stream, 405, { error: 'Method Not Allowed' }, this.metaHeaders);
         return;
       }
       const snapshot: ControlStateSnapshot = {
         accounts: this.getAccountsState(),
         status: this.status,
+        protocolVersion: h2ProtocolVersion,
+        serverVersion: this.appVersion,
       };
-      sendCbor(stream, 200, { ok: true, data: snapshot } satisfies ControlResponse<ControlStateSnapshot>);
+      sendCbor(
+        stream,
+        200,
+        { ok: true, data: snapshot } satisfies ControlResponse<ControlStateSnapshot>,
+        this.metaHeaders,
+      );
       return;
     }
 
     if (method !== 'POST') {
-      sendJson(stream, 405, { error: 'Method Not Allowed' });
+      sendJson(stream, 405, { error: 'Method Not Allowed' }, this.metaHeaders);
       return;
     }
 
@@ -516,6 +568,7 @@ export class CeciliaDaemon {
       ':status': 200,
       'content-type': h2StreamContentType,
       'cache-control': 'no-store',
+      ...this.metaHeaders,
     });
 
     const abort = new AbortController();
@@ -548,6 +601,8 @@ export class CeciliaDaemon {
       kind: 'snapshot',
       accounts: this.getAccountsState(),
       status: this.status,
+      protocolVersion: h2ProtocolVersion,
+      serverVersion: this.appVersion,
     });
   }
 }

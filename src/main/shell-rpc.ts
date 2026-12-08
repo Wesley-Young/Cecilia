@@ -6,7 +6,12 @@ import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type FileDownloadState, type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
-import type { ApplyBackendInput, BackendState, TestRemoteInput } from '#main/plugins/accounts/service.ts';
+import type {
+  ApplyBackendInput,
+  BackendState,
+  TestRemoteInput,
+  TestRemoteResult,
+} from '#main/plugins/accounts/service.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
 import type { DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import {
@@ -207,7 +212,7 @@ export interface BackendSession {
   getBackendState(): BackendState;
   /** Emits the latest backend configuration and transport state, or `null` on dispose. */
   onBackendStateChange(listener: (state: BackendState | null) => void): () => void;
-  testRemote(input: TestRemoteInput): Promise<{ ok: true }>;
+  testRemote(input: TestRemoteInput): Promise<TestRemoteResult>;
   applyBackend(input: ApplyBackendInput): Promise<BackendState>;
   reconnectRemote(): Promise<void>;
 }

@@ -26,6 +26,7 @@ import type { AccountRunner, FileUploadTransport } from './service.ts';
 export interface RemoteAccountOptions {
   url: string;
   token?: string | undefined;
+  appVersion?: string | undefined;
   rejectUnauthorized?: boolean | undefined;
   /** Optional cleanup hook invoked when this backend disposes (used by dev-mode managed remote server). */
   onDispose?: (() => Promise<void>) | undefined;
@@ -43,7 +44,8 @@ const controlTrpcCode = {
 function toControlError(error: unknown): TRPCError {
   if (error instanceof TRPCError) return error;
   if (error instanceof Http2TransportError) {
-    return new TRPCError({ code: error.code, message: error.message });
+    const code = error.code === 'INCOMPATIBLE_PROTOCOL' ? 'PRECONDITION_FAILED' : error.code;
+    return new TRPCError({ code, message: error.message });
   }
   return new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '无法连接远端服务' });
 }
@@ -67,12 +69,15 @@ export class RemoteAccountBackend implements AccountRunner {
   private readonly windowBridges = new Map<WebContents, () => void>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
-  private readonly connectionListeners = new Set<(state: Http2ConnectionState, error?: string) => void>();
+  private readonly connectionListeners = new Set<
+    (state: Http2ConnectionState, error?: string, serverVersion?: string) => void
+  >();
 
   private status: AccountStatus = { login: 'offline', unread: 0 };
   private accountsState: AccountsState = { activeId: null, profiles: [] };
   private connectionState: Http2ConnectionState = 'disconnected';
   private connectionError: string | undefined;
+  private serverVersion: string | undefined;
   private hasInitialSnapshot = false;
   private stopControlStream: (() => void) | undefined;
   private offClientState: (() => void) | undefined;
@@ -84,16 +89,23 @@ export class RemoteAccountBackend implements AccountRunner {
     this.client = new Http2CoreClient({
       url: options.url,
       token: options.token,
+      appVersion: options.appVersion,
       rejectUnauthorized: options.rejectUnauthorized,
       logger,
     });
   }
 
-  getConnectionInfo(): { state: Http2ConnectionState; error?: string | undefined } {
-    return { state: this.connectionState, error: this.connectionError };
+  getConnectionInfo(): {
+    state: Http2ConnectionState;
+    error?: string | undefined;
+    serverVersion?: string | undefined;
+  } {
+    return { state: this.connectionState, error: this.connectionError, serverVersion: this.serverVersion };
   }
 
-  onConnectionChange(listener: (state: Http2ConnectionState, error?: string) => void): () => void {
+  onConnectionChange(
+    listener: (state: Http2ConnectionState, error?: string, serverVersion?: string) => void,
+  ): () => void {
     this.connectionListeners.add(listener);
     return () => {
       this.connectionListeners.delete(listener);
@@ -115,6 +127,7 @@ export class RemoteAccountBackend implements AccountRunner {
       const snapshot = unwrapControlResponse(response);
       this.accountsState = snapshot.accounts;
       this.status = snapshot.status;
+      this.serverVersion = snapshot.serverVersion || undefined;
       this.connectionState = 'connected';
       this.connectionError = undefined;
       this.hasInitialSnapshot = true;
@@ -282,11 +295,14 @@ export class RemoteAccountBackend implements AccountRunner {
     });
   }
 
-  private emitConnection(state: Http2ConnectionState, error: string | undefined) {
-    if (this.connectionState === state && this.connectionError === error) return;
+  private emitConnection(state: Http2ConnectionState, error: string | undefined, serverVersion = this.serverVersion) {
+    if (this.connectionState === state && this.connectionError === error && this.serverVersion === serverVersion) {
+      return;
+    }
     this.connectionState = state;
     this.connectionError = error;
-    for (const listener of this.connectionListeners) listener(state, error);
+    this.serverVersion = serverVersion;
+    for (const listener of this.connectionListeners) listener(state, error, serverVersion);
   }
 
   private setStatus(status: AccountStatus) {
@@ -311,6 +327,9 @@ export class RemoteAccountBackend implements AccountRunner {
   private applyControlFrame(frame: ControlStreamFrame) {
     switch (frame.kind) {
       case 'snapshot':
+        if (frame.serverVersion) {
+          this.emitConnection(this.connectionState, this.connectionError, frame.serverVersion);
+        }
         this.updateAccountsState(frame.accounts);
         this.setStatus(frame.status);
         break;

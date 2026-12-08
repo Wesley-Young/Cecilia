@@ -9,16 +9,23 @@ import {
 import { decodeCbor, encodeCbor } from './cbor.ts';
 import {
   encodeStreamFrame,
+  formatProtocolMismatchMessage,
   type H2CallRequest,
   type H2CallResponse,
+  type H2HealthResponse,
+  type H2IncompatiblePayload,
   type H2StreamFrame,
   type H2SubscribeRequest,
+  h2AppVersionHeader,
   h2CborContentType,
   h2CoreCallPath,
   h2CoreHealthPath,
   h2CoreSubscribePath,
+  h2ProtocolHeader,
+  h2ProtocolVersion,
   h2StreamContentType,
   maxH2FrameBytes,
+  parseProtocolHeader,
 } from './h2-protocol.ts';
 import type { UpdatesBuffer } from './updates-buffer.ts';
 
@@ -34,6 +41,8 @@ export interface H2CoreServerOptions<TContext> {
   createContext: () => TContext;
   /** Optional bearer token required on every request (`Authorization: Bearer <token>`). */
   authToken?: string | undefined;
+  /** Server application version advertised in health and response headers for diagnostics. */
+  appVersion?: string | undefined;
   onError?: (error: unknown, path: string) => void;
 }
 
@@ -60,7 +69,19 @@ function isAuthorized(headers: IncomingHttpHeaders, expectedDigest: Buffer | und
   return timingSafeEqual(sha256(token), expectedDigest);
 }
 
-function sendJson(stream: ServerHttp2Stream, status: number, body: Record<string, unknown>) {
+function versionHeaders(appVersion: string): Record<string, string> {
+  return {
+    [h2ProtocolHeader]: String(h2ProtocolVersion),
+    [h2AppVersionHeader]: appVersion,
+  };
+}
+
+function sendJson(
+  stream: ServerHttp2Stream,
+  status: number,
+  body: Record<string, unknown>,
+  extraHeaders?: Record<string, string>,
+) {
   if (stream.closed || stream.destroyed) return;
   const payload = Buffer.from(JSON.stringify(body), 'utf8');
   stream.respond({
@@ -68,11 +89,12 @@ function sendJson(stream: ServerHttp2Stream, status: number, body: Record<string
     'content-type': 'application/json; charset=utf-8',
     'content-length': payload.byteLength,
     'cache-control': 'no-store',
+    ...extraHeaders,
   });
   stream.end(payload);
 }
 
-function sendCbor(stream: ServerHttp2Stream, status: number, value: unknown) {
+function sendCbor(stream: ServerHttp2Stream, status: number, value: unknown, extraHeaders?: Record<string, string>) {
   if (stream.closed || stream.destroyed) return;
   const payload = encodeCbor(value);
   stream.respond({
@@ -80,6 +102,7 @@ function sendCbor(stream: ServerHttp2Stream, status: number, value: unknown) {
     'content-type': h2CborContentType,
     'content-length': payload.byteLength,
     'cache-control': 'no-store',
+    ...extraHeaders,
   });
   stream.end(payload);
 }
@@ -148,6 +171,8 @@ async function writeFrame(stream: ServerHttp2Stream, frame: H2StreamFrame, signa
  */
 export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TContext>): H2CoreHandler {
   const expectedTokenDigest = options.authToken ? sha256(options.authToken) : undefined;
+  const appVersion = options.appVersion ?? '0.0.0';
+  const metaHeaders = versionHeaders(appVersion);
   const activeSubscriptions = new Set<AbortController>();
 
   const handleCall = async (stream: ServerHttp2Stream) => {
@@ -197,7 +222,7 @@ export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TCont
         batchIndex: 0,
       });
       if (abort.signal.aborted) return;
-      sendCbor(stream, 200, { ok: true, data } satisfies H2CallResponse);
+      sendCbor(stream, 200, { ok: true, data } satisfies H2CallResponse, metaHeaders);
     } catch (cause) {
       if (abort.signal.aborted) return;
       const error = getTRPCErrorFromUnknown(cause);
@@ -210,7 +235,7 @@ export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TCont
         input: request.input,
         ctx,
       });
-      sendCbor(stream, 200, { ok: false, error: shape } satisfies H2CallResponse);
+      sendCbor(stream, 200, { ok: false, error: shape } satisfies H2CallResponse, metaHeaders);
     } finally {
       stream.off('close', onClose);
     }
@@ -246,6 +271,7 @@ export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TCont
       ':status': 200,
       'content-type': h2StreamContentType,
       'cache-control': 'no-store',
+      ...metaHeaders,
     });
 
     const abort = new AbortController();
@@ -335,13 +361,34 @@ export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TCont
 
       const method = typeof headers[':method'] === 'string' ? headers[':method'].toUpperCase() : '';
       if (path === h2CoreHealthPath) {
-        if (method !== 'GET') sendJson(stream, 405, { error: 'Method Not Allowed' });
-        else sendJson(stream, 200, { ok: true });
+        if (method !== 'GET') {
+          sendJson(stream, 405, { error: 'Method Not Allowed' }, metaHeaders);
+        } else {
+          const payload: H2HealthResponse = {
+            ok: true,
+            protocolVersion: h2ProtocolVersion,
+            appVersion,
+          };
+          sendJson(stream, 200, payload as unknown as Record<string, unknown>, metaHeaders);
+        }
+        return true;
+      }
+
+      const clientProtocol = parseProtocolHeader(headers[h2ProtocolHeader]);
+      if (clientProtocol !== h2ProtocolVersion) {
+        const incompatible: H2IncompatiblePayload = {
+          error: 'INCOMPATIBLE_PROTOCOL',
+          message: formatProtocolMismatchMessage(h2ProtocolVersion, clientProtocol, appVersion),
+          serverProtocol: h2ProtocolVersion,
+          clientProtocol,
+          serverVersion: appVersion,
+        };
+        sendJson(stream, 426, incompatible as unknown as Record<string, unknown>, metaHeaders);
         return true;
       }
 
       if (method !== 'POST') {
-        sendJson(stream, 405, { error: 'Method Not Allowed' });
+        sendJson(stream, 405, { error: 'Method Not Allowed' }, metaHeaders);
         return true;
       }
 

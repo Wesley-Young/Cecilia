@@ -62,6 +62,7 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(UploadsPlugin);
   ctx.install(AccountsPlugin, {
+    appVersion: config.version,
     entry: config.accountEntry,
     serverEntry: config.serverEntry,
     profilesDir,

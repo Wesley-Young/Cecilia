@@ -23,16 +23,20 @@ const validErrorCodes = new Set<TRPCErrorCode>([
   'SERVICE_UNAVAILABLE',
 ]);
 
+function mapTransportCode(code: Http2TransportError['code']): TRPCErrorCode {
+  return code === 'INCOMPATIBLE_PROTOCOL' ? 'PRECONDITION_FAILED' : code;
+}
+
 function transportErrorShape(error: unknown): { message: string; data: { code: TRPCErrorCode } } {
   if (error instanceof Http2TransportError) {
-    return { message: error.message, data: { code: error.code } };
+    return { message: error.message, data: { code: mapTransportCode(error.code) } };
   }
   return { message: '远端连接异常', data: { code: 'SERVICE_UNAVAILABLE' } };
 }
 
 function toTrpcError(raw: unknown): TRPCError {
   if (raw instanceof Http2TransportError) {
-    return new TRPCError({ code: raw.code, message: raw.message });
+    return new TRPCError({ code: mapTransportCode(raw.code), message: raw.message });
   }
   if (raw && typeof raw === 'object') {
     const shape = raw as { message?: unknown; data?: { code?: unknown } };

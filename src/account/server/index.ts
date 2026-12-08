@@ -1,3 +1,4 @@
+import manifest from '../../../package.json' with { type: 'json' };
 import { CeciliaDaemon } from './daemon.ts';
 
 import { readFileSync } from 'node:fs';
@@ -40,6 +41,7 @@ const daemon = new CeciliaDaemon({
   authToken,
   masterKey,
   tls,
+  appVersion: manifest.version,
   mock,
 });
 
