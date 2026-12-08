@@ -108,31 +108,73 @@ export interface NudgeEvent {
 /** What the server returns, in history it fetches, in place of a message recalled before this device saw it. */
 const deletedText = '[已删除]';
 
-/** The notice shown in place of a recalled message; undefined for any other message. */
-export function recallNotice(
+/** One participant named in a recall grey-tip: clickable when `uin` is present, plain text for '你' or unknown. */
+export interface RecallNoticePerson {
+  /** Non-zero QQ uin when the participant is another user; null for '你' or an unknown sender. */
+  uin: number | null;
+  name: string;
+}
+
+/** Structured parts of a recall grey-tip notice; undefined for any other message. */
+export type RecallNoticeParts =
+  | { kind: 'other'; actor: RecallNoticePerson; target: RecallNoticePerson }
+  | { kind: 'single'; actor: RecallNoticePerson };
+
+/** Resolves the actor (and target, when recalled by someone else) of a recalled message; undefined for other messages. */
+export function recallNoticeParts(
   message: ChatMessage,
   resolveName?: (uin: number) => string | undefined,
-): string | undefined {
+): RecallNoticeParts | undefined {
   if (message.status === 'recalled') {
     const senderName = resolveName?.(message.sender.uin) || message.sender.name;
     const operator = message.recalledBy;
     if (operator && operator.uin !== message.sender.uin) {
-      const actor = operator.self ? '你' : resolveName?.(operator.uin) || operator.name;
-      const target = message.outgoing ? '你' : senderName;
-      return `${actor}撤回了${target}的消息`;
+      const actor: RecallNoticePerson = operator.self
+        ? { uin: null, name: '你' }
+        : {
+            uin: operator.uin > 0 ? operator.uin : null,
+            name: resolveName?.(operator.uin) || operator.name || String(operator.uin),
+          };
+      const target: RecallNoticePerson = message.outgoing
+        ? { uin: null, name: '你' }
+        : {
+            uin: message.sender.uin > 0 ? message.sender.uin : null,
+            name: senderName || (message.sender.uin > 0 ? String(message.sender.uin) : '有人'),
+          };
+      return { kind: 'other', actor, target };
     }
-    const actor =
-      message.outgoing || operator?.self
-        ? '你'
-        : (operator && resolveName?.(operator.uin)) || operator?.name || senderName;
-    return `${actor}撤回了一条消息`;
+    if (message.outgoing || operator?.self) {
+      return { kind: 'single', actor: { uin: null, name: '你' } };
+    }
+    const actorUin = operator?.uin ?? message.sender.uin;
+    const actorName =
+      (operator && resolveName?.(operator.uin)) ||
+      operator?.name ||
+      senderName ||
+      (actorUin > 0 ? String(actorUin) : '有人');
+    return {
+      kind: 'single',
+      actor: { uin: actorUin > 0 ? actorUin : null, name: actorName },
+    };
   }
   // The server no longer knows who sent it: it comes from uin 0 and reads `deletedText`.
   const [only] = message.segments;
   if (message.sender.uin === 0 && message.segments.length === 1 && only?.type === 'text' && only.text === deletedText) {
-    return '有人撤回了一条消息';
+    return { kind: 'single', actor: { uin: null, name: '有人' } };
   }
   return undefined;
+}
+
+/** Plain-text notice shown in place of a recalled message; undefined for any other message. */
+export function recallNotice(
+  message: ChatMessage,
+  resolveName?: (uin: number) => string | undefined,
+): string | undefined {
+  const parts = recallNoticeParts(message, resolveName);
+  if (!parts) return undefined;
+  return parts.kind === 'other'
+    ? `${parts.actor.name}撤回了${parts.target.name}的消息`
+    : `${parts.actor.name}撤回了一条消息`;
 }
 
 /** Returns the nudge segment when this row is a nudge grey-tip notice; undefined otherwise. */

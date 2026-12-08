@@ -4,7 +4,8 @@ import { type MouseEvent, useMemo, useRef, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { parseLightApp } from '#core/model/light-app.ts';
-import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, nudgeSegment, recallNoticeParts } from '#core/model/message.ts';
+import type { Peer } from '#core/model/peer.ts';
 import { reactionKey } from '#core/model/reaction.ts';
 import { nudgeParts } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
@@ -68,8 +69,18 @@ const corners = {
   out: { end: 'rounded-tr-md', joined: 'rounded-tr-md rounded-br-md' },
 };
 
-const nudgePersonClass =
+const greyTipPersonClass =
   'min-w-0 max-w-40 truncate rounded-sm font-medium text-foreground/75 no-underline transition-colors hover:text-foreground';
+
+/** Renders a participant inside a grey-tip notice: clickable when `uin` is known, plain text for '你' / '自己' / '有人'. */
+function GreyTipPerson({ chat, uin, name }: { chat: Peer; uin: number | null; name: string }) {
+  if (uin === null) return <span className="shrink-0">{name}</span>;
+  return (
+    <PersonButton chat={chat} uin={uin} name={name} title={name} placement="bottom" className={greyTipPersonClass}>
+      {name}
+    </PersonButton>
+  );
+}
 
 /** Renders a nudge's action image (when present and loadable) followed by its action text, falling back to '拍了拍'. */
 function NudgeAction({ action, imgUrl }: { action: string; imgUrl: string }) {
@@ -151,61 +162,47 @@ export default function MessageBubble(props: Props) {
     [message.reactions],
   );
   const enter = entering ? enterClass : '';
-  const notice = recallNotice(message, resolveSenderName);
-  if (notice !== undefined) {
+  const recall = recallNoticeParts(message, resolveSenderName);
+  if (recall !== undefined) {
     return (
       <GreyTip highlighted={highlighted} className={enter}>
-        {notice}
-        {onReedit && (
-          <button
-            type="button"
-            onClick={onReedit}
-            className="ml-1.5 cursor-pointer rounded-sm text-accent underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            重新编辑
-          </button>
-        )}
+        <span className="inline-flex max-w-[min(100%,34rem)] items-center align-middle whitespace-nowrap">
+          <GreyTipPerson chat={message.peer} uin={recall.actor.uin} name={recall.actor.name} />
+          {recall.kind === 'other' ? (
+            <>
+              <span className="shrink-0">撤回了</span>
+              <GreyTipPerson chat={message.peer} uin={recall.target.uin} name={recall.target.name} />
+              <span className="shrink-0">的消息</span>
+            </>
+          ) : (
+            <span className="shrink-0">撤回了一条消息</span>
+          )}
+          {onReedit && (
+            <button
+              type="button"
+              onClick={onReedit}
+              className="ml-1.5 shrink-0 cursor-pointer rounded-sm text-accent underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              重新编辑
+            </button>
+          )}
+        </span>
       </GreyTip>
     );
   }
   const nudge = nudgeSegment(message);
   if (nudge !== undefined) {
     const parts = nudgeParts(nudge, resolveSenderName);
-    const subjectNode = nudge.senderSelf ? (
-      <span className="shrink-0">{parts.subject}</span>
-    ) : (
-      <PersonButton
-        chat={message.peer}
-        uin={nudge.senderUin}
-        name={parts.subject}
-        title={parts.subject}
-        placement="bottom"
-        className={nudgePersonClass}
-      >
-        {parts.subject}
-      </PersonButton>
-    );
-    const objectNode =
-      nudge.receiverSelf || nudge.senderUin === nudge.receiverUin ? (
-        <span className="shrink-0">{parts.object}</span>
-      ) : (
-        <PersonButton
-          chat={message.peer}
-          uin={nudge.receiverUin}
-          name={parts.object}
-          title={parts.object}
-          placement="bottom"
-          className={nudgePersonClass}
-        >
-          {parts.object}
-        </PersonButton>
-      );
     return (
       <GreyTip highlighted={highlighted} className={enter}>
         <span className="inline-flex max-w-[min(100%,34rem)] items-center align-middle whitespace-nowrap">
-          {subjectNode}
+          <GreyTipPerson chat={message.peer} uin={nudge.senderSelf ? null : nudge.senderUin} name={parts.subject} />
           <NudgeAction action={parts.action} imgUrl={parts.actionImgUrl} />
-          {objectNode}
+          <GreyTipPerson
+            chat={message.peer}
+            uin={nudge.receiverSelf || nudge.senderUin === nudge.receiverUin ? null : nudge.receiverUin}
+            name={parts.object}
+          />
           {parts.suffix && (
             <span title={parts.suffix} className="min-w-0 truncate">
               {parts.suffix}
