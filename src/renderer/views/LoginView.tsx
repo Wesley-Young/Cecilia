@@ -1,5 +1,6 @@
-import { Button, Chip, Spinner } from '@heroui/react';
+import { Button, Chip, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { CircleAlert } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import type { LoginState, QrCodeState } from '#core/model/login.ts';
@@ -8,7 +9,7 @@ import AddAccountForm from '@/components/AddAccountForm';
 import AppLogo from '@/components/AppLogo';
 import PeerAvatar from '@/components/PeerAvatar';
 import SettingsForm from '@/components/SettingsForm';
-import { core, errorMessage, shell } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const qrCaptions = {
   waiting: '使用手机 QQ 扫码登录',
@@ -25,7 +26,16 @@ export default function LoginView({ state }: { state: LoginState }) {
   const settings = useQuery(core.settings.get.queryOptions());
   const start = useMutation(core.login.start.mutationOptions());
   const reset = useMutation(core.login.reset.mutationOptions());
+  const switchAccount = useMutation({
+    ...shell.accounts.switch.mutationOptions(),
+    onSuccess: (next) => {
+      queryClient.setQueryData(shell.accounts.state.queryKey(), next);
+      toast('已切换账号');
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
   const [mode, setMode] = useState<Mode>('login');
+  const [prefillUin, setPrefillUin] = useState<string>();
   const login = () => start.mutate();
   const error = start.error ?? reset.error;
   // The mock logs in by itself and ignores the settings.
@@ -54,10 +64,23 @@ export default function LoginView({ state }: { state: LoginState }) {
     );
     body = settings.data ? (
       <AddAccountForm
+        key={prefillUin ?? 'new'}
         settings={settings.data}
+        initialUin={prefillUin}
         sourceProfileId={profiles.length > 0 ? activeId : undefined}
-        onAdded={() => setMode('login')}
-        onCancel={profiles.length > 0 ? () => setMode('accounts') : undefined}
+        onAdded={() => {
+          setPrefillUin(undefined);
+          setMode('login');
+        }}
+        onCancel={
+          profiles.length > 0
+            ? () => {
+                const fromMismatch = prefillUin !== undefined;
+                setPrefillUin(undefined);
+                setMode(fromMismatch ? 'login' : 'accounts');
+              }
+            : undefined
+        }
       />
     ) : (
       <Spinner />
@@ -101,7 +124,13 @@ export default function LoginView({ state }: { state: LoginState }) {
           <Button variant="ghost" onPress={() => setMode('login')}>
             返回
           </Button>
-          <Button variant="primary" onPress={() => setMode('add')}>
+          <Button
+            variant="primary"
+            onPress={() => {
+              setPrefillUin(undefined);
+              setMode('add');
+            }}
+          >
             添加账号
           </Button>
         </div>
@@ -164,21 +193,89 @@ export default function LoginView({ state }: { state: LoginState }) {
         break;
       }
       case 'failed':
-        body = (
-          <div className="flex flex-col items-center gap-4">
-            <p className="text-center text-sm text-danger">{state.message}</p>
-            <div className="flex gap-2">
-              <Button variant="primary" onPress={login} isDisabled={reset.isPending}>
-                重新登录
-              </Button>
-              {state.withSession && (
-                <Button variant="ghost" onPress={() => reset.mutate()} isPending={reset.isPending}>
-                  扫码登录
+        if (state.mismatch) {
+          const { actualUin } = state.mismatch;
+          const matchedProfile = profiles.find((profile) => profile.uin === actualUin);
+          const scannedName = matchedProfile?.nickname || String(actualUin);
+          const busy = start.isPending || switchAccount.isPending;
+          body = (
+            <div className="flex w-full flex-col gap-4">
+              <div className="flex w-full flex-col gap-3 rounded-2xl border border-separator bg-surface p-4">
+                <div className="flex items-center gap-2 text-danger">
+                  <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="font-medium text-sm">扫码账号不一致</span>
+                </div>
+                <div className="flex items-center gap-3 rounded-xl bg-default/60 px-3 py-2.5">
+                  <PeerAvatar peer={{ scene: 'friend', uin: actualUin }} name={scannedName} size="sm" />
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className={`truncate font-medium text-sm ${matchedProfile?.nickname ? '' : 'font-mono'}`}>
+                      {scannedName}
+                    </span>
+                    <span className={`truncate text-muted text-xs ${matchedProfile?.nickname ? 'font-mono' : ''}`}>
+                      {matchedProfile?.nickname ? actualUin : '实际扫码账号'}
+                    </span>
+                  </div>
+                  {matchedProfile && (
+                    <Chip size="sm" variant="soft" color="accent" className="shrink-0">
+                      已添加
+                    </Chip>
+                  )}
+                </div>
+              </div>
+              <div className="flex w-full gap-2">
+                <Button
+                  variant="primary"
+                  className="flex-1"
+                  onPress={login}
+                  isPending={start.isPending}
+                  isDisabled={busy}
+                >
+                  重新扫码
                 </Button>
-              )}
+                {configurable &&
+                  (matchedProfile ? (
+                    <Button
+                      variant="secondary"
+                      className="flex-1"
+                      isPending={switchAccount.isPending}
+                      isDisabled={busy}
+                      onPress={() => switchAccount.mutate({ id: matchedProfile.id })}
+                    >
+                      切换到此账号
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      className="flex-1"
+                      isDisabled={busy}
+                      onPress={() => {
+                        setPrefillUin(String(actualUin));
+                        setMode('add');
+                      }}
+                    >
+                      添加此账号
+                    </Button>
+                  ))}
+              </div>
             </div>
-          </div>
-        );
+          );
+        } else {
+          body = (
+            <div className="flex flex-col items-center gap-4">
+              <p className="text-center text-sm text-danger">{state.message}</p>
+              <div className="flex gap-2">
+                <Button variant="primary" onPress={login} isDisabled={reset.isPending}>
+                  重新登录
+                </Button>
+                {state.withSession && (
+                  <Button variant="ghost" onPress={() => reset.mutate()} isPending={reset.isPending}>
+                    扫码登录
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        }
         break;
       case 'unconfigured':
         body = <p className="text-center text-sm text-muted">{state.message}</p>;

@@ -7,6 +7,8 @@ import { errorMessage, fieldErrors, queryClient, shell } from '@/lib/rpc';
 
 interface Props {
   settings: SettingsView;
+  /** Optional QQ number to prefill, e.g. when adding an account detected during a mismatched QR scan. */
+  initialUin?: string | undefined;
   /** Active profile id used to prefill sign settings; when set and the URL stays unchanged, its token can be reused. */
   sourceProfileId?: string | null | undefined;
   /** Use `secondary` when the form sits inside a `bg-surface` card or modal dialog. */
@@ -21,6 +23,7 @@ interface Props {
 /** Creates a new isolated account profile and switches to it without modifying any existing account's data. */
 export default function AddAccountForm({
   settings,
+  initialUin,
   sourceProfileId,
   variant = 'primary',
   cancelVariant = 'ghost',
@@ -28,7 +31,7 @@ export default function AddAccountForm({
   onAdded,
   onCancel,
 }: Props) {
-  const [uin, setUin] = useState('');
+  const [uin, setUin] = useState(initialUin ?? '');
   const [signUrl, setSignUrl] = useState(settings.signUrl);
   const [signToken, setSignToken] = useState('');
   const [appInfo, setAppInfo] = useState(settings.appInfo);

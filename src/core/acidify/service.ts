@@ -8,6 +8,7 @@ import {
   LogHandler,
   LogLevel,
   SessionStore,
+  UnexpectedUinException,
 } from '@acidify/core';
 import type { Logger } from '@fraqjs/kernel';
 
@@ -54,8 +55,13 @@ import {
 } from './mapper.ts';
 
 const sessionKey = 'session';
+/** Poll interval for QR code state queries (1s, the minimum accepted by acidify). */
+const qrQueryInterval = 1_000n;
 /** Delays between reconnect attempts after going offline; the last one repeats. */
 const retryDelays = [5_000, 15_000, 60_000, 300_000];
+
+const mismatchMessage = (actualUin: bigint, expectedUin: number | bigint) =>
+  `登录的账号 ${actualUin} 与设置的 ${expectedUin} 不一致`;
 
 function qua(appInfo: AppInfo): string {
   const os = appInfo.os === 'Mac' ? 'MAC' : appInfo.os === 'Windows' ? 'WIN' : 'LNX';
@@ -84,7 +90,15 @@ function logHandler(logger: Logger): LogHandler {
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** One bot and the coroutine scope it runs in, built from one set of settings and replaced as a whole. */
+/** Validated settings needed to construct a fresh single-use Bot for each login attempt. */
+interface BotConfig {
+  uin: number;
+  signUrl: string;
+  signToken: string;
+  appInfo: AppInfo;
+}
+
+/** One single-use bot and the coroutine scope it runs in; torn down whenever it goes offline or fails to log in. */
 interface Connection {
   bot: Bot;
   scope: CoroutineScope;
@@ -98,14 +112,16 @@ export interface AcidifyOptions {
 }
 
 /**
- * ChatClient backed by an acidify PC protocol bot. The bot is rebuilt whenever the settings change; callbacks from a
- * replaced bot are ignored.
+ * ChatClient backed by an acidify PC protocol bot. A fresh Bot is created for each login attempt and destroyed on
+ * logout, offline, failure, or settings change; callbacks from a replaced bot are ignored.
  */
 export class AcidifyClient extends ChatClient {
   private state: LoginState = { kind: 'unconfigured', message: '请先完成账号设置' };
+  private config: BotConfig | undefined;
   private connection: Connection | undefined;
   private hasSession = false;
   private loggingIn: Promise<void> | undefined;
+  private generation = 0;
   private retries = 0;
   private retryTimer: NodeJS.Timeout | undefined;
   private disposed = false;
@@ -125,50 +141,85 @@ export class AcidifyClient extends ChatClient {
   }
 
   async applySettings(settings: AccountSettings) {
+    this.generation += 1;
+    this.loggingIn = undefined;
+    const generation = this.generation;
     await this.disconnect();
+    if (this.disposed || this.generation !== generation) return;
+
     const appInfo = bundledAppInfo(settings.appInfo);
     if (!isComplete(settings) || settings.uin === null) {
+      this.config = undefined;
+      this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '请先完成账号设置' });
       return;
     }
     if (!appInfo) {
+      this.config = undefined;
+      this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '所选的协议版本已不可用，请重新选择' });
       return;
     }
 
+    this.config = {
+      uin: settings.uin,
+      signUrl: settings.signUrl,
+      signToken: settings.signToken,
+      appInfo,
+    };
+    const validSaved = await this.loadSavedSession(settings.uin);
+    if (this.disposed || this.generation !== generation) return;
+    this.hasSession = validSaved !== undefined;
+    this.retries = 0;
+    this.setState({ kind: 'idle' });
+    // A saved session logs in by itself, so the user does not have to.
+    if (this.hasSession) void this.login();
+  }
+
+  private async loadSavedSession(uin: number): Promise<SessionStore | undefined> {
     const saved = await this.secrets.get(sessionKey);
     const savedSession = saved ? SessionStore.fromJson(saved) : undefined;
-    const validSaved = savedSession && Number(savedSession.uin) === settings.uin ? savedSession : undefined;
+    const validSaved = savedSession && Number(savedSession.uin) === uin ? savedSession : undefined;
     if (saved && !validSaved) {
       await this.secrets.delete(sessionKey);
     }
-    this.hasSession = validSaved !== undefined;
-    this.retries = 0;
+    return validSaved;
+  }
+
+  private createConnection(config: BotConfig, sessionStore: SessionStore): Connection {
     const scope = new CoroutineScope(true);
-    const sessionStore = validSaved ?? SessionStore.empty();
     const guid = Buffer.from(sessionStore.guid.buffer, sessionStore.guid.byteOffset, sessionStore.guid.byteLength);
     const signUrl = this.signBridgeUrl
-      ? `${this.signBridgeUrl}/${Buffer.from(settings.signUrl, 'utf8').toString('base64url')}`
-      : settings.signUrl;
+      ? `${this.signBridgeUrl}/${Buffer.from(config.signUrl, 'utf8').toString('base64url')}`
+      : config.signUrl;
     const signProvider = new LagrangeUrlSignProvider(
       scope,
       signUrl,
-      settings.signToken,
-      BigInt(settings.uin),
+      config.signToken,
+      BigInt(config.uin),
       guid.toString('hex'),
-      qua(appInfo),
+      qua(config.appInfo),
     );
-    const bot = Bot.create(appInfo, sessionStore, signProvider, scope, LogLevel.INFO, logHandler(this.ctx.logger));
-    const connection: Connection = { bot, scope, sessionStore, uin: settings.uin };
-    this.connection = connection;
+    const bot = Bot.create(
+      config.appInfo,
+      sessionStore,
+      signProvider,
+      scope,
+      LogLevel.INFO,
+      logHandler(this.ctx.logger),
+    );
+    const connection: Connection = { bot, scope, sessionStore, uin: config.uin };
     const current = () => this.connection === connection;
 
     bot.onQRCodeGenerated((event) => {
       if (current()) this.setState({ kind: 'qrcode', image: toDataUrl(event.png), state: 'waiting' });
     });
     bot.onQRCodeStateQuery((event) => {
+      if (!current()) return;
+      // Do not advance to "scanned" if the scanning account already mismatches; acidify will abort the login next.
+      if (event.uin != null && event.uin > 0n && event.uin !== BigInt(connection.uin)) return;
       const qrState = toQrCodeState(event.state);
-      if (current() && qrState && this.state.kind === 'qrcode' && this.state.state !== qrState) {
+      if (qrState && this.state.kind === 'qrcode' && this.state.state !== qrState) {
         this.setState({ ...this.state, state: qrState });
       }
     });
@@ -180,7 +231,10 @@ export class AcidifyClient extends ChatClient {
         .catch((error: unknown) => this.ctx.logger.error('Cannot save the session', error));
     });
     bot.onBotOffline((event) => {
-      if (current() && this.state.kind === 'online') this.scheduleRetry(event.reason);
+      if (!current() || this.state.kind !== 'online') return;
+      // Tear down the single-use bot right away; the scheduled retry builds a fresh instance.
+      void this.destroyConnection(connection, false);
+      this.scheduleRetry(event.reason);
     });
     bot.onMessageReceive((event) => {
       const message = current() ? toRemoteMessage(event.message) : undefined;
@@ -289,19 +343,14 @@ export class AcidifyClient extends ChatClient {
       if (self) this.ctx.emit('client/nudge', toGroupNudgeEvent(event, self.uin));
     });
 
-    this.setState({ kind: 'idle' });
-    // A saved session logs in by itself, so the user does not have to.
-    if (this.hasSession) void this.login();
+    return connection;
   }
 
-  /** Goes offline and stops the current bot; nothing it does afterwards reaches the context. */
-  private async disconnect() {
-    const connection = this.connection;
-    if (!connection) return;
-    this.connection = undefined;
-    clearTimeout(this.retryTimer);
+  /** Goes offline (when requested) and cancels a bot's coroutine scope; nothing it does afterwards reaches the context. */
+  private async destroyConnection(connection: Connection, sendOffline = true) {
+    if (this.connection === connection) this.connection = undefined;
     try {
-      if (connection.bot.isLoggedIn) await connection.bot.offline();
+      if (sendOffline && connection.bot.isLoggedIn) await connection.bot.offline();
     } catch (error) {
       this.ctx.logger.warn('Cannot go offline cleanly', error);
     } finally {
@@ -309,43 +358,87 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
+  /** Detaches and stops the active bot connection, cancelling any scheduled reconnect. */
+  private async disconnect() {
+    clearTimeout(this.retryTimer);
+    const connection = this.connection;
+    if (!connection) return;
+    await this.destroyConnection(connection);
+  }
+
   login(): Promise<void> {
-    this.loggingIn ??= this.doLogin().finally(() => {
-      this.loggingIn = undefined;
-    });
+    if (this.disposed || !this.config || this.state.kind === 'online') return Promise.resolve();
+    if (!this.loggingIn) {
+      const attempt = this.doLogin().finally(() => {
+        if (this.loggingIn === attempt) this.loggingIn = undefined;
+      });
+      this.loggingIn = attempt;
+    }
     return this.loggingIn;
   }
 
   private async doLogin() {
-    const connection = this.connection;
-    if (!connection) return;
-    const { bot, uin } = connection;
+    const config = this.config;
+    if (!config || this.disposed) return;
+    const generation = this.generation;
     clearTimeout(this.retryTimer);
+    await this.disconnect();
+    if (this.disposed || this.generation !== generation) return;
+
+    const validSaved = this.hasSession ? await this.loadSavedSession(config.uin) : undefined;
+    if (this.disposed || this.generation !== generation) return;
+    this.hasSession = validSaved !== undefined;
     this.setState({ kind: 'logging-in', withSession: this.hasSession });
+
+    const connection = this.createConnection(config, validSaved ?? SessionStore.empty());
+    this.connection = connection;
+    const { bot, uin } = connection;
+
     try {
-      if (this.hasSession) await bot.login();
-      else await bot.qrCodeLogin();
+      const expectedUin = BigInt(uin);
+      if (this.hasSession) await bot.login(qrQueryInterval, false, expectedUin);
+      else await bot.qrCodeLogin(qrQueryInterval, false, expectedUin);
       if (Number(bot.uin) !== uin) {
         const actualUin = bot.uin;
-        try {
-          await bot.offline();
-        } catch (error) {
-          this.ctx.logger.warn('Cannot go offline cleanly after mismatched login', error);
-        }
-        connection.sessionStore.clear();
+        await this.destroyConnection(connection);
         this.hasSession = false;
         this.retries = 0;
         await this.secrets.delete(sessionKey);
-        throw new AppError('precondition_failed', `登录的账号 ${actualUin} 与设置的 ${uin} 不一致`);
+        if (this.disposed || this.generation !== generation) return;
+        this.setState({
+          kind: 'failed',
+          message: mismatchMessage(actualUin, uin),
+          withSession: false,
+          mismatch: { expectedUin: uin, actualUin: Number(actualUin) },
+        });
+        return;
       }
       const info = await bot.fetchUserInfoByUin(bot.uin);
-      if (this.connection !== connection) return;
+      if (this.disposed || this.connection !== connection) return;
       this.retries = 0;
       this.setState({ kind: 'online', self: { uin, nickname: info.nickname } });
     } catch (error) {
-      // The settings changed or the client stopped meanwhile; the new bot owns the state now.
-      if (this.disposed || this.connection !== connection) return;
+      // Tear down the single-use bot instance before reporting failure or scheduling a retry.
+      if (this.connection === connection) await this.destroyConnection(connection);
+      else connection.scope.cancel();
+      // The settings changed, logout ran, or the client stopped meanwhile; the newer flow owns the state now.
+      if (this.disposed || this.generation !== generation) return;
       this.ctx.logger.warn('Login failed', error);
+      if (error instanceof UnexpectedUinException) {
+        this.retries = 0;
+        if (this.hasSession && Number(connection.sessionStore.uin) !== uin) {
+          this.hasSession = false;
+          await this.secrets.delete(sessionKey);
+        }
+        if (this.disposed || this.generation !== generation) return;
+        this.setState({
+          kind: 'failed',
+          message: mismatchMessage(error.actualUin, error.expectedUin),
+          withSession: this.hasSession,
+          mismatch: { expectedUin: Number(error.expectedUin), actualUin: Number(error.actualUin) },
+        });
+        return;
+      }
       // A dropped connection with a valid session is worth retrying; anything else needs the user.
       if (this.hasSession && this.retries > 0) this.scheduleRetry(describe(error));
       else this.setState({ kind: 'failed', message: describe(error), withSession: this.hasSession });
@@ -362,13 +455,13 @@ export class AcidifyClient extends ChatClient {
   }
 
   async logout() {
-    clearTimeout(this.retryTimer);
-    const bot = this.connection?.bot;
-    if (bot?.isLoggedIn) await bot.offline();
+    this.generation += 1;
+    this.loggingIn = undefined;
+    await this.disconnect();
     await this.secrets.delete(sessionKey);
     this.hasSession = false;
     this.retries = 0;
-    if (this.connection) this.setState({ kind: 'idle' });
+    if (!this.disposed && this.config) this.setState({ kind: 'idle' });
   }
 
   private online(): Bot {
@@ -705,6 +798,8 @@ export class AcidifyClient extends ChatClient {
 
   async dispose() {
     this.disposed = true;
+    this.generation += 1;
+    this.loggingIn = undefined;
     await this.disconnect();
   }
 }
