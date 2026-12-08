@@ -2258,6 +2258,11 @@ export class MockClient extends ChatClient {
     return mockFaceDetails;
   }
 
+  async getFaceDetail(faceId: string): Promise<FaceDetail | null> {
+    this.ensureOnline();
+    return mockFaceDetails.find((detail) => detail.qSid === faceId) ?? null;
+  }
+
   async getCustomFaceUrls(): Promise<string[]> {
     this.ensureOnline();
     await delay(200);

@@ -909,6 +909,11 @@ export class AcidifyClient extends ChatClient {
     return entries.map(toFaceDetail);
   }
 
+  async getFaceDetail(faceId: string): Promise<FaceDetail | null> {
+    const detail = await this.online().getFaceDetail(faceId);
+    return detail ? toFaceDetail(detail) : null;
+  }
+
   async getCustomFaceUrls(): Promise<string[]> {
     return this.online().getCustomFaceUrl();
   }

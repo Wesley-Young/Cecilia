@@ -4,6 +4,7 @@ import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useStat
 import { Pressable } from 'react-aria-components';
 import { createPortal } from 'react-dom';
 
+import { faceLabel, faceSummary, isOnDemandFaceId } from '#core/model/face.ts';
 import {
   emojiFromReactionCode,
   isEmojiReactionCode,
@@ -29,6 +30,7 @@ import {
   recordRecentReaction,
   useRecentReactions,
 } from '@/lib/emoji-reactions';
+import { useFaceDetail } from '@/lib/faces';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -106,6 +108,29 @@ function EmojiReactionCell({
   );
 }
 
+function QuickOnDemandFaceReactionCell({
+  faceId,
+  added,
+  observe,
+  onPick,
+}: {
+  faceId: number;
+  added: boolean;
+  observe: ObserveVisibility;
+  onPick: (code: string, type: number) => void;
+}) {
+  const { detail, isPending } = useFaceDetail(faceId);
+  if (!detail && !isPending) return null;
+  const label = detail ? faceLabel(detail) : `表情 ${faceId}`;
+  const item: FaceItem = {
+    faceId,
+    label,
+    summary: detail ? faceSummary(detail) : '[表情]',
+    searchNames: [label],
+  };
+  return <FaceReactionCell item={item} added={added} observe={observe} onPick={onPick} />;
+}
+
 function QuickReactionCell({
   reaction,
   faceById,
@@ -121,9 +146,13 @@ function QuickReactionCell({
 }) {
   if (reaction.type === reactionTypeFace) {
     const faceId = Number(reaction.code);
-    const face = Number.isInteger(faceId) ? faceById.get(faceId) : undefined;
-    if (!face) return null;
-    return <FaceReactionCell item={face} added={added} observe={observe} onPick={onPick} />;
+    if (!Number.isInteger(faceId)) return null;
+    const face = faceById.get(faceId);
+    if (face) return <FaceReactionCell item={face} added={added} observe={observe} onPick={onPick} />;
+    if (isOnDemandFaceId(faceId)) {
+      return <QuickOnDemandFaceReactionCell faceId={faceId} added={added} observe={observe} onPick={onPick} />;
+    }
+    return null;
   }
   if (reaction.type === reactionTypeEmoji) {
     const emoji = emojiFromReactionCode(reaction.code);
@@ -191,7 +220,7 @@ export default function ReactionPicker({
       if (seen.has(key)) continue;
       if (item.type === reactionTypeFace) {
         const id = Number(item.code);
-        if (!Number.isInteger(id) || (faceItems.length > 0 && !faceById.has(id))) continue;
+        if (!Number.isInteger(id) || (faceItems.length > 0 && !faceById.has(id) && !isOnDemandFaceId(id))) continue;
       } else if (item.type === reactionTypeEmoji) {
         if (!isEmojiReactionCode(item.code)) continue;
       } else {

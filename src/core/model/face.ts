@@ -16,6 +16,14 @@ export interface FaceDetail {
   aniStickerHeight: number;
 }
 
+/** Upper bound (inclusive) of system face IDs eligible for on-demand single-face lookup (`0..260`). */
+export const maxOnDemandFaceId = 260;
+
+/** True when `faceId` is an integer inside the on-demand single-face lookup range (`0..260`). */
+export function isOnDemandFaceId(faceId: number): boolean {
+  return Number.isInteger(faceId) && faceId >= 0 && faceId <= maxOnDemandFaceId;
+}
+
 /** Display name of a system face without QQ's leading `/` prefix. */
 export function faceLabel(detail: Pick<FaceDetail, 'qSid' | 'qDes'>): string {
   const name = detail.qDes.replace(/^\/+/, '').trim();

@@ -14,7 +14,7 @@ import {
 
 import { type FaceDetail, faceLabel, faceSummary } from '#core/model/face.ts';
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
-import { faceAdvInput, faceBaseInput, findFaceDetail } from '@/lib/faces';
+import { faceAdvInput, faceBaseInput, findFaceDetail, useFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
@@ -159,10 +159,7 @@ export function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement 
 
 export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe: ObserveVisibility) {
   const elementRef = useRef<HTMLButtonElement>(null);
-  const catalogQuery = useQuery(
-    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
-  );
-  const detail = catalogQuery.data;
+  const { detail, isPending: detailPending } = useFaceDetail(faceId);
   const baseInput = faceBaseInput(detail);
   const [visible, setVisible] = useState(
     () => Boolean(detail?.baseUrl) && queryClient.getQueryData(shell.media.faceBase.queryKey(baseInput)) !== undefined,
@@ -187,7 +184,7 @@ export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe
       (candidate): candidate is string =>
         typeof candidate === 'string' && candidate.length > 0 && !brokenSrcs.includes(candidate),
     ) ?? null;
-  const loading = !src && (!visible || catalogQuery.isPending || (Boolean(detail?.baseUrl) && baseQuery.isPending));
+  const loading = !src && (!visible || detailPending || (Boolean(detail?.baseUrl) && baseQuery.isPending));
   const isBroken = (candidate: string | null | undefined): candidate is string =>
     typeof candidate === 'string' && brokenSrcs.includes(candidate);
   const markBroken = (broken: string) =>

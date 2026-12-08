@@ -13,14 +13,15 @@ import {
   useState,
 } from 'react';
 
+import { faceSummary } from '#core/model/face.ts';
 import { type Segment, summarize, visibleSegments } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
-import { faceAdvInput, faceBaseInput, findFaceDetail } from '@/lib/faces';
+import { faceAdvInput, faceBaseInput, useFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
 import { formatPanguText } from '@/lib/pangu';
-import { core, shell } from '@/lib/rpc';
+import { shell } from '@/lib/rpc';
 
 const inlineSizeClass = {
   sm: 'mx-px inline-block size-4 align-[-3px]',
@@ -166,10 +167,8 @@ export function SuperFaceView({
   const [inViewport, viewportRef] = useInViewport(animate);
   const shouldPlay = animate && windowActive && inViewport;
 
-  const catalogQuery = useQuery(
-    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
-  );
-  const detail = catalogQuery.data;
+  const { detail, isPending: detailPending } = useFaceDetail(faceId);
+  const resolvedSummary = detail && (!summary || summary === '[表情]') ? faceSummary(detail) : summary;
   const baseQuery = useQuery(
     shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
   );
@@ -205,7 +204,7 @@ export function SuperFaceView({
   const loading =
     !lottieData &&
     !fallbackSrc &&
-    (catalogQuery.isPending ||
+    (detailPending ||
       (Boolean(detail?.baseUrl) && baseQuery.isPending) ||
       (shouldPlay &&
         ((Boolean(detail?.advUrl) && advQuery.isPending) || (lottieUrl !== null && lottieQuery.isPending))));
@@ -213,16 +212,16 @@ export function SuperFaceView({
   const box = superFaceBox(baseQuery.data?.width ?? 0, baseQuery.data?.height ?? 0);
   const boxStyle = { width: box.width, aspectRatio: `${box.width} / ${box.height}` };
 
-  const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: summary };
-  const faceParts = [{ type: 'face' as const, faceId, summary }];
+  const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: resolvedSummary };
+  const faceParts = [{ type: 'face' as const, faceId, summary: resolvedSummary }];
 
   const copySummary = () => {
-    if (!summary) return;
+    if (!resolvedSummary) return;
     copyParts(faceParts).catch(() => toast.danger('复制失败'));
   };
 
   const onCopy = (event: ClipboardEvent<HTMLDivElement>) => {
-    if (!summary || !event.clipboardData) return;
+    if (!resolvedSummary || !event.clipboardData) return;
     if (writePartsToDataTransfer(event.clipboardData, faceParts)) {
       event.preventDefault();
     }
@@ -233,7 +232,7 @@ export function SuperFaceView({
     body = (
       <LottieAnimation
         data={lottieData}
-        label={summary}
+        label={resolvedSummary}
         playing={shouldPlay}
         replay={replay}
         onError={() => setBrokenLottieUrl(lottieUrl)}
@@ -243,8 +242,8 @@ export function SuperFaceView({
     body = (
       <img
         src={fallbackSrc}
-        alt={summary}
-        title={summary}
+        alt={resolvedSummary}
+        title={resolvedSummary}
         draggable={false}
         decoding="async"
         onError={() => markBroken(fallbackSrc)}
@@ -252,7 +251,7 @@ export function SuperFaceView({
       />
     );
   } else if (loading) {
-    body = <span className="block size-full rounded-2xl bg-current/10" role="img" aria-label={summary} />;
+    body = <span className="block size-full rounded-2xl bg-current/10" role="img" aria-label={resolvedSummary} />;
   } else {
     body = null;
   }
@@ -261,7 +260,7 @@ export function SuperFaceView({
     if (!body) {
       return (
         <span ref={animate ? viewportRef : undefined} {...faceAttrs}>
-          {summary}
+          {resolvedSummary}
         </span>
       );
     }
@@ -298,7 +297,7 @@ export function SuperFaceView({
         aria-label="表情操作"
         autoFocus="first"
         className="gap-0.5"
-        disabledKeys={summary ? undefined : ['copy']}
+        disabledKeys={resolvedSummary ? undefined : ['copy']}
         onAction={(key) => {
           setMenuAt(undefined);
           if (key === 'copy') copySummary();
@@ -338,7 +337,7 @@ export function SuperFaceView({
             menuAt ? 'ring-2 ring-focus' : ''
           } ${className}`}
         >
-          {summary}
+          {resolvedSummary}
         </div>
         {menu}
       </>
@@ -409,10 +408,8 @@ function NormalFaceView({
   const [inViewport, viewportRef] = useInViewport(animate);
   const shouldPlay = animate && windowActive && inViewport;
 
-  const catalogQuery = useQuery(
-    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
-  );
-  const detail = catalogQuery.data;
+  const { detail, isPending: detailPending } = useFaceDetail(faceId);
+  const resolvedSummary = detail && (!summary || summary === '[表情]') ? faceSummary(detail) : summary;
   const baseQuery = useQuery(
     shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
   );
@@ -436,13 +433,13 @@ function NormalFaceView({
   const src = candidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
   const loading =
     !src &&
-    (catalogQuery.isPending ||
+    (detailPending ||
       (Boolean(detail?.baseUrl) && baseQuery.isPending) ||
       (shouldPlay && Boolean(detail?.advUrl) && advQuery.isPending));
 
   const boxClass = inlineSizeClass[size];
   const ref = animate ? viewportRef : undefined;
-  const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: summary };
+  const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: resolvedSummary };
   if (loading) {
     return (
       <span
@@ -450,14 +447,14 @@ function NormalFaceView({
         {...faceAttrs}
         className={`${boxClass} rounded-full bg-current/10`}
         role="img"
-        aria-label={summary}
+        aria-label={resolvedSummary}
       />
     );
   }
   if (!src) {
     return (
       <span ref={ref} {...faceAttrs}>
-        {summary}
+        {resolvedSummary}
       </span>
     );
   }
@@ -466,8 +463,8 @@ function NormalFaceView({
       ref={ref}
       {...faceAttrs}
       src={src}
-      alt={summary}
-      title={summary}
+      alt={resolvedSummary}
+      title={resolvedSummary}
       draggable={false}
       decoding="async"
       onError={() => markBroken(src)}

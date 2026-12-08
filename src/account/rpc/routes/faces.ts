@@ -3,11 +3,13 @@ import { z } from 'zod';
 import type { FaceService } from '#core/faces/service.ts';
 import { publicProcedure } from '../procedures.ts';
 
+const faceDetailInput = z.object({ faceId: z.number().int().min(0) });
 const marketPackageInput = z.object({ emojiPackageId: z.number().int().positive() });
 
 export function faceRoutes(faces: FaceService) {
   return {
     catalog: publicProcedure.query(() => faces.catalog()),
+    detail: publicProcedure.input(faceDetailInput).query(({ input }) => faces.detail(input.faceId)),
     customList: publicProcedure.query(() => faces.customList()),
     customRefresh: publicProcedure.mutation(() => faces.refreshCustom(true)),
     marketPackages: publicProcedure.query(() => faces.marketPackages()),

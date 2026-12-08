@@ -15,7 +15,7 @@ import {
 } from 'react';
 import { Pressable } from 'react-aria-components';
 
-import { faceLabel } from '#core/model/face.ts';
+import { faceLabel, isOnDemandFaceId } from '#core/model/face.ts';
 import type { Peer } from '#core/model/peer.ts';
 import {
   emojiFromReactionCode,
@@ -34,7 +34,7 @@ import {
   type RecentReaction,
   useRecentReactions,
 } from '@/lib/emoji-reactions';
-import { faceAdvInput, faceBaseInput, findFaceDetail } from '@/lib/faces';
+import { faceAdvInput, faceBaseInput, useFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
@@ -103,10 +103,7 @@ function FaceReactionIcon({
   const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const catalogQuery = useQuery(
-    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
-  );
-  const detail = catalogQuery.data;
+  const { detail, isPending: detailPending } = useFaceDetail(faceId);
   const qSid = detail?.qSid ?? '';
   const advUrl = detail?.advUrl ?? '';
 
@@ -157,7 +154,7 @@ function FaceReactionIcon({
       />
     );
   }
-  if (catalogQuery.isPending || (Boolean(detail?.baseUrl) && baseQuery.isPending)) {
+  if (detailPending || (Boolean(detail?.baseUrl) && baseQuery.isPending)) {
     return <span aria-hidden="true" className={`${sizeClass} shrink-0 rounded-full bg-current/10`} />;
   }
   return <span className="max-w-12 truncate text-[11px]">{label}</span>;
@@ -214,11 +211,15 @@ function QuickReactionButton({
   onPick: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
+  const rawFaceId = item.type === reactionTypeFace && numericId.test(item.code) ? Number(item.code) : null;
+  const resolvedFaceId = rawFaceId !== null && Number.isSafeInteger(rawFaceId) ? rawFaceId : null;
+  const { detail: faceDetail } = useFaceDetail(resolvedFaceId);
+  const resolvedLabel = faceDetail ? faceLabel(faceDetail) : label;
   return (
     <button
       type="button"
-      title={label}
-      aria-label={label}
+      title={resolvedLabel}
+      aria-label={resolvedLabel}
       aria-pressed={added}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -230,7 +231,7 @@ function QuickReactionButton({
         added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >
-      <ReactionIcon code={item.code} type={item.type} label={label} hovered={hovered} size="md" />
+      <ReactionIcon code={item.code} type={item.type} label={resolvedLabel} hovered={hovered} size="md" />
     </button>
   );
 }
@@ -262,7 +263,7 @@ export function QuickReactionStrip({
       if (seen.has(key)) return;
       if (candidate.type === reactionTypeFace) {
         const id = Number(candidate.code);
-        if (!Number.isInteger(id) || (faceItems.length > 0 && !faceById.has(id))) return;
+        if (!Number.isInteger(id) || (faceItems.length > 0 && !faceById.has(id) && !isOnDemandFaceId(id))) return;
       } else if (candidate.type === reactionTypeEmoji) {
         if (!isEmojiReactionCode(candidate.code)) return;
       } else {
@@ -619,12 +620,17 @@ function ReactionPill({
     openUsers('pinned');
   };
 
+  const rawFaceId = reaction.type === reactionTypeFace && numericId.test(reaction.code) ? Number(reaction.code) : null;
+  const resolvedFaceId = rawFaceId !== null && Number.isSafeInteger(rawFaceId) ? rawFaceId : null;
+  const { detail: faceDetail } = useFaceDetail(resolvedFaceId);
+  const resolvedLabel = faceDetail ? faceLabel(faceDetail) : label;
+
   const knownNames = reaction.sampleUins.map((uin) => resolveSenderName?.(uin) || String(uin));
   const ariaLabel = exactKnown
-    ? `${label}，${knownNames.join('、')} 回应`
+    ? `${resolvedLabel}，${knownNames.join('、')} 回应`
     : knownNames.length > 0
-      ? `${label}，${knownNames.join('、')} 等 ${reaction.count} 人回应`
-      : `${label}，${reaction.count} 人回应`;
+      ? `${resolvedLabel}，${knownNames.join('、')} 等 ${reaction.count} 人回应`
+      : `${resolvedLabel}，${reaction.count} 人回应`;
   const pillPadding = previewUins.length === 0 ? 'px-2' : showCount ? 'pl-1.5 pr-2' : 'pl-1.5 pr-1';
 
   return (
@@ -654,7 +660,7 @@ function ReactionPill({
             : 'bg-default/65 text-foreground ring-1 ring-inset ring-separator hover:bg-default-hover'
         }`}
       >
-        <ReactionIcon code={reaction.code} type={reaction.type} label={label} hovered={hovered} />
+        <ReactionIcon code={reaction.code} type={reaction.type} label={resolvedLabel} hovered={hovered} />
         {previewUins.length > 0 && (
           <span aria-hidden="true" className="flex items-center -space-x-1">
             {previewUins.map((uin) => (
@@ -699,7 +705,7 @@ function ReactionPill({
             {/* Keep one stable subtree across hover -> pinned promotion so nested PersonButton cards never unmount mid-click. */}
             <div
               role="dialog"
-              aria-label={`${label} 回应成员`}
+              aria-label={`${resolvedLabel} 回应成员`}
               onMouseEnter={() => {
                 clearTimeout(closeTimerRef.current);
                 closeTimerRef.current = undefined;
@@ -749,15 +755,8 @@ export default function ReactionBar({
   onToggle,
   onOpenPicker,
 }: Props) {
-  const hasFaceReaction = reactions.some((item) => item.type === reactionTypeFace);
-  const catalogQuery = useQuery(core.faces.catalog.queryOptions(undefined, { enabled: hasFaceReaction }));
-  const faceNames = useMemo(
-    () => new Map((catalogQuery.data ?? []).map((detail) => [detail.qSid, faceLabel(detail)] as const)),
-    [catalogQuery.data],
-  );
-
   const labelOf = (reaction: MessageReaction): string => {
-    if (reaction.type === reactionTypeFace) return faceNames.get(reaction.code) ?? `表情 ${reaction.code}`;
+    if (reaction.type === reactionTypeFace) return `表情 ${reaction.code}`;
     if (reaction.type === reactionTypeEmoji) {
       return emojiReactionLabel(reaction.code) ?? emojiFromReactionCode(reaction.code) ?? reaction.code;
     }

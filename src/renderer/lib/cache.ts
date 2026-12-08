@@ -291,6 +291,7 @@ export function applyUpdate(update: ChatUpdate) {
         void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.essence.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.media.groupFiles.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.faces.detail.pathKey() });
       }
       break;
     case 'conversation':
@@ -379,6 +380,7 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.catalog.queryKey() });
+      void queryClient.invalidateQueries({ queryKey: core.faces.detail.pathKey() });
       break;
     case 'custom-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.customList.queryKey() });

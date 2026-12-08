@@ -157,6 +157,9 @@ export abstract class ChatClient {
   /** All system face metadata from the server (`getFaceDetails`). */
   abstract getFaceDetails(): Promise<FaceDetail[]>;
 
+  /** Metadata for a single system face by ID (`getFaceDetail`), used for legacy/hidden faces absent from the panel catalog. */
+  abstract getFaceDetail(faceId: string): Promise<FaceDetail | null>;
+
   /** Remote URLs of the account's favorited custom faces (`getCustomFaceUrl`). */
   abstract getCustomFaceUrls(): Promise<string[]>;
 
