@@ -164,7 +164,8 @@ function Picture(props: {
   const [broken, setBroken] = useState<string>();
   const failed = props.failed || (src !== undefined && src === broken);
   const ready = src !== undefined && src === loaded && !failed;
-  const showPlusOne = Boolean(onPlusOne) && !failed;
+  // Regular images need a readable image URL to `+1`, whereas market faces resend from stored protocol metadata.
+  const showPlusOne = Boolean(onPlusOne) && (!failed || !fileId);
   const box = `block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
   const style = { width, aspectRatio: `${width} / ${height}` };
   const imageAttrs = {
@@ -393,6 +394,7 @@ export function PictureView({
       className={className}
       onOpen={onOpen}
       onReply={onReply}
+      onPlusOne={onPlusOne}
       onRecall={onRecall}
       onRetry={onRetry}
       onDelete={onDelete}
@@ -479,7 +481,10 @@ export function SegmentView({
           id={pictureId}
           className="my-1 rounded-lg"
           onReply={onReply}
+          onPlusOne={onPlusOne}
           onRecall={onRecall}
+          onRetry={onRetry}
+          onDelete={onDelete}
         />
       );
     case 'record':

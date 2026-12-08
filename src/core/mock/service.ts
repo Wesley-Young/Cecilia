@@ -536,11 +536,21 @@ function mockImage(at: number): Segment {
   };
 }
 
+function mockMarketFaceUrl(emojiId: string): string {
+  const seed = Number.parseInt(emojiId.slice(-8), 16);
+  const hue = Number.isNaN(seed) ? 0 : (seed * 83) % 360;
+  return placeholderImage({ width: 300, height: 300, sticker: true, hue });
+}
+
 function mockMarketFace(at: number): Segment {
+  const emojiId = Math.max(1, at).toString(16).padStart(32, '0');
   return {
     type: 'market-face',
-    url: placeholderImage({ width: 300, height: 300, sticker: true, hue: (at * 83) % 360 }),
+    url: mockMarketFaceUrl(emojiId),
     summary: '[好耶]',
+    emojiId,
+    emojiPackageId: 10000 + (at % 10),
+    key: `mock-market-face-key-${at}`,
   };
 }
 
@@ -1274,6 +1284,18 @@ export class MockClient extends ChatClient {
             faceId: segment.faceId,
             summary: detail ? faceSummary(detail) : '[表情]',
             isLarge: segment.isLarge ?? false,
+          },
+        ];
+      }
+      if (segment.type === 'market-face') {
+        return [
+          {
+            type: 'market-face',
+            url: mockMarketFaceUrl(segment.emojiId),
+            summary: segment.summary?.trim() || '[商城表情]',
+            emojiId: segment.emojiId,
+            emojiPackageId: segment.emojiPackageId,
+            key: segment.key,
           },
         ];
       }

@@ -613,6 +613,14 @@ export class AcidifyClient extends ChatClient {
             );
             break;
           }
+          case 'market-face':
+            builder.marketFace(
+              segment.emojiId,
+              segment.emojiPackageId,
+              segment.key,
+              segment.summary?.trim() || undefined,
+            );
+            break;
         }
       }
     };

@@ -159,7 +159,14 @@ export function toSegment(segment: BotIncomingSegment): Segment {
     };
   }
   if (segment instanceof BotIncomingSegment.MarketFace) {
-    return { type: 'market-face', url: normalizeRemoteImageUrl(segment.url), summary: segment.summary };
+    return {
+      type: 'market-face',
+      url: normalizeRemoteImageUrl(segment.url),
+      summary: segment.summary,
+      emojiId: segment.emojiId,
+      emojiPackageId: segment.emojiPackageId,
+      key: segment.key,
+    };
   }
   if (segment instanceof BotIncomingSegment.LightApp) {
     return { type: 'light-app', appName: segment.appName, payload: segment.jsonPayload };

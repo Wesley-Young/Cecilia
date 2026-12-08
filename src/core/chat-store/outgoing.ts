@@ -8,6 +8,7 @@ import type { FaceService } from '#core/faces/service.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import {
+  hasMarketFaceMetadata,
   isRepeatableSegments,
   mergeAdjacentTextSegments,
   type OutgoingSegment,
@@ -40,6 +41,10 @@ function canRetrySegments(segments: readonly Segment[]): boolean {
       case 'mention':
       case 'face':
       case 'image':
+        hasContent = true;
+        break;
+      case 'market-face':
+        if (!hasMarketFaceMetadata(segment)) return false;
         hasContent = true;
         break;
       default:
@@ -143,7 +148,7 @@ export class OutgoingCoordinator {
     return message;
   }
 
-  /** Repeats a sent group message whose segments can all be composed (text, mentions, normal faces, and images). */
+  /** Repeats a sent group message whose segments can all be sent again (text, mentions, normal faces, images, and market faces). */
   async repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
     if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息 +1');
     const self = this.client.self;
@@ -309,6 +314,16 @@ export class OutgoingCoordinator {
         case 'image':
           body.push(await this.images.readForOutgoing(segment));
           break;
+        case 'market-face':
+          if (!hasMarketFaceMetadata(segment)) throw new AppError('bad_request', '该消息不支持重新发送');
+          body.push({
+            type: 'market-face',
+            emojiId: segment.emojiId,
+            emojiPackageId: segment.emojiPackageId,
+            key: segment.key,
+            summary: segment.summary,
+          });
+          break;
         default:
           throw new AppError('bad_request', '该消息不支持重新发送');
       }
@@ -336,6 +351,16 @@ export class OutgoingCoordinator {
           break;
         case 'image':
           resolved.push(await this.images.readForOutgoing(segment));
+          break;
+        case 'market-face':
+          if (!hasMarketFaceMetadata(segment)) throw new AppError('bad_request', '该消息不支持 +1');
+          resolved.push({
+            type: 'market-face',
+            emojiId: segment.emojiId,
+            emojiPackageId: segment.emojiPackageId,
+            key: segment.key,
+            summary: segment.summary,
+          });
           break;
         default:
           throw new AppError('bad_request', '该消息不支持 +1');

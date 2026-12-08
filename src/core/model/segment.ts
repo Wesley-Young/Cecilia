@@ -21,7 +21,15 @@ export type Segment =
   | { type: 'video'; fileId: string; duration: number; width: number; height: number }
   | { type: 'file'; fileId: string; name: string; size: number; hash: string | null }
   | { type: 'forward'; resId: string; title: string; preview: string[]; summary: string }
-  | { type: 'market-face'; url: string; summary: string }
+  | {
+      type: 'market-face';
+      url: string;
+      summary: string;
+      /** Protocol metadata needed to resend (`+1`) a market face; absent on rows stored before it was recorded. */
+      emojiId?: string;
+      emojiPackageId?: number;
+      key?: string;
+    }
   | { type: 'light-app'; appName: string; payload: string }
   | { type: 'markdown'; content: string }
   | {
@@ -40,6 +48,7 @@ export type Segment =
   | { type: 'unknown'; summary: string };
 
 export type SegmentType = Segment['type'];
+export type MarketFaceSegment = Extract<Segment, { type: 'market-face' }>;
 export type NudgeSegment = Extract<Segment, { type: 'nudge' }>;
 
 /** Resolves the subject, action text/image, object, and suffix of a nudge segment. */
@@ -120,9 +129,32 @@ export function defaultImageSummary(subType: ImageSubType = 'normal'): string {
 /** Maximum combined text length allowed in one outgoing message. */
 export const maxMessageTextLength = 5000;
 
+/** Canonical CDN image URL for a market face identified by its hex `emojiId`. */
+export function marketFaceUrl(emojiId: string): string {
+  return `https://gxh.vip.qq.com/club/item/parcel/item/${emojiId.slice(0, 2)}/${emojiId}/raw300.gif`;
+}
+
+/** Whether a market-face segment carries the protocol metadata required to send it again. */
+export function hasMarketFaceMetadata(
+  segment: MarketFaceSegment,
+): segment is MarketFaceSegment & { emojiId: string; emojiPackageId: number; key: string } {
+  return (
+    typeof segment.emojiId === 'string' &&
+    segment.emojiId.length > 0 &&
+    segment.emojiId.length % 2 === 0 &&
+    /^[0-9a-f]+$/i.test(segment.emojiId) &&
+    typeof segment.emojiPackageId === 'number' &&
+    Number.isInteger(segment.emojiPackageId) &&
+    segment.emojiPackageId > 0 &&
+    typeof segment.key === 'string' &&
+    segment.key.length > 0
+  );
+}
+
 /**
- * Whether every segment in a message is one the composer can hold (text, mentions, normal faces, and images —
- * excluding market faces, super faces, replies, and media/card segments) and carries non-empty sendable content.
+ * Whether every segment in a message can be repeated via `+1` (text, mentions, normal faces, images, and market faces
+ * with protocol metadata — excluding super faces, replies, and media/card segments) and carries non-empty sendable
+ * content.
  */
 export function isRepeatableSegments(segments: readonly Segment[]): boolean {
   if (segments.length === 0) return false;
@@ -140,6 +172,10 @@ export function isRepeatableSegments(segments: readonly Segment[]): boolean {
         break;
       case 'face':
         if (segment.isLarge) return false;
+        hasContent = true;
+        break;
+      case 'market-face':
+        if (!hasMarketFaceMetadata(segment)) return false;
         hasContent = true;
         break;
       default:
@@ -163,6 +199,13 @@ export type OutgoingSegment =
       width: number;
       height: number;
       subType?: ImageSubType;
+      summary?: string;
+    }
+  | {
+      type: 'market-face';
+      emojiId: string;
+      emojiPackageId: number;
+      key: string;
       summary?: string;
     };
 
@@ -280,6 +323,17 @@ export function toLocalSegments(segments: readonly OutgoingSegment[]): Segment[]
       case 'image':
         // Showing it needs a file the store saves first.
         return [];
+      case 'market-face':
+        return [
+          {
+            type: 'market-face',
+            url: marketFaceUrl(segment.emojiId),
+            summary: segment.summary?.trim() || '[商城表情]',
+            emojiId: segment.emojiId,
+            emojiPackageId: segment.emojiPackageId,
+            key: segment.key,
+          },
+        ];
       default:
         return unreachable(segment);
     }

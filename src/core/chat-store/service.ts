@@ -18,7 +18,13 @@ import {
 } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
-import { mergeAdjacentTextSegments, type NudgeSegment, type OutgoingSegment } from '#core/model/segment.ts';
+import {
+  hasMarketFaceMetadata,
+  mergeAdjacentTextSegments,
+  type NudgeSegment,
+  type OutgoingSegment,
+  type Segment,
+} from '#core/model/segment.ts';
 import { FileDownloadManager } from './downloads.ts';
 import { hasLocalImage, ImageTransfer } from './images.ts';
 import { OutgoingCoordinator } from './outgoing.ts';
@@ -46,6 +52,14 @@ export interface HistoryWindowPage {
   prevCursor: number | null;
   /** Cursor (`after`) for fetching the next newer page, or null when none. */
   nextCursor: number | null;
+}
+
+/** Whether an existing stored row holds a legacy market face without protocol metadata that the incoming copy supplies. */
+function needsMarketFaceBackfill(existingJson: string, incoming: readonly Segment[]): boolean {
+  if (!existingJson.includes('"market-face"')) return false;
+  if (!incoming.some((segment) => segment.type === 'market-face' && hasMarketFaceMetadata(segment))) return false;
+  const existing = JSON.parse(existingJson) as Segment[];
+  return existing.some((segment) => segment.type === 'market-face' && !hasMarketFaceMetadata(segment));
 }
 
 /**
@@ -108,8 +122,9 @@ export class ChatStore {
       .where('peer_uin', '=', peer.uin);
     const existing = await where.where('seq', '=', message.seq).executeTakeFirst();
     if (existing) {
-      // `deliver` may have filled `seq` before the server's copy arrived, leaving local image fileIds behind.
-      if (hasLocalImage(existing.segments)) {
+      // `deliver` may have filled `seq` before the server's copy arrived, leaving local image fileIds behind;
+      // rows stored before market-face metadata was recorded are also backfilled when fetched again.
+      if (hasLocalImage(existing.segments) || needsMarketFaceBackfill(existing.segments, segments)) {
         const updated = await this.db
           .updateTable('cecilia_messages')
           .set({ segments: JSON.stringify(segments) })
@@ -197,7 +212,7 @@ export class ChatStore {
     return this.outgoing.send(peer, segments);
   }
 
-  /** Repeats a sent group message whose segments can all be composed (text, mentions, normal faces, and images). */
+  /** Repeats a sent group message whose segments can all be sent again (text, mentions, normal faces, images, and market faces). */
   repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
     return this.outgoing.repeat(peer, messageId);
   }
