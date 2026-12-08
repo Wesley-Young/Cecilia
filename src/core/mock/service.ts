@@ -1,6 +1,12 @@
 import { encode as encodeSilk } from 'silk-wasm';
 
-import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult } from '#core/client/service.ts';
+import {
+  ChatClient,
+  type FileDownloadTarget,
+  type FileUploadTarget,
+  type PinnedPeers,
+  type SendResult,
+} from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
@@ -1109,6 +1115,9 @@ export class MockClient extends ChatClient {
   private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;
   private nudgeCounter = 0;
+  private uploadCounter = 0;
+  /** Group files uploaded during this mock session, keyed by `${group}:${folderId}`, newest first. */
+  private readonly uploadedGroupFiles = new Map<string, GroupFile[]>();
   private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
   private readonly friendNotificationsNormal: FriendNotification[];
   private readonly friendNotificationsFiltered: FriendNotification[];
@@ -1690,10 +1699,80 @@ export class MockClient extends ChatClient {
     return `data:application/octet-stream;base64,${Buffer.from(body, 'utf-8').toString('base64')}`;
   }
 
+  async uploadFile(target: FileUploadTarget): Promise<string> {
+    this.ensureOnline();
+    const fileName = target.fileName.trim();
+    if (!fileName) throw new AppError('bad_request', '文件名不能为空');
+    if (!Number.isSafeInteger(target.size) || target.size <= 0) {
+      throw new AppError('bad_request', '不能发送空文件');
+    }
+    let received = 0;
+    for await (const chunk of target.openStream()) {
+      received += chunk.byteLength;
+    }
+    if (received !== target.size) {
+      throw new AppError('bad_request', '文件数据不完整');
+    }
+    await delay(400);
+    if (fileName.includes('失败')) throw new AppError('bad_gateway', '模拟的文件上传失败');
+
+    const now = Math.floor(Date.now() / 1000);
+    const fileId = `/mock-upload-${now}-${++this.uploadCounter}`;
+    const seq = this.nextSeq(target.peer);
+    const selfMember =
+      target.peer.scene === 'group' ? members.find((candidate) => candidate.uin === self.uin) : undefined;
+    this.emitMessage({
+      peer: target.peer,
+      seq,
+      time: now,
+      sender: { uin: self.uin, name: selfMember ? memberName(selfMember) : self.nickname },
+      ...(selfMember ? { senderMember: this.toSenderMember(selfMember) } : {}),
+      segments: [
+        {
+          type: 'file',
+          fileId,
+          name: fileName,
+          size: target.size,
+          hash: target.peer.scene === 'friend' ? `mock-hash-${this.uploadCounter}` : null,
+        },
+      ],
+      reactions: [],
+      clientSeq: 0,
+      random: 0,
+    });
+
+    if (target.peer.scene === 'group') {
+      const folderId = target.folderId ?? '/';
+      const key = `${target.peer.uin}:${folderId}`;
+      const entry: GroupFile = {
+        fileId,
+        name: fileName,
+        parentFolderId: folderId,
+        size: target.size,
+        expireTime: 0,
+        modifiedTime: now,
+        uploaderUin: self.uin,
+        uploadedTime: now,
+        downloadCount: 0,
+      };
+      const bucket = this.uploadedGroupFiles.get(key) ?? [];
+      this.uploadedGroupFiles.set(key, [entry, ...bucket]);
+      this.ctx.emit('client/group-files', { group: target.peer.uin });
+    }
+    return fileId;
+  }
+
   async getGroupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
     this.ensureOnline();
     await delay(250);
-    if (group !== 20001) return { folderId, folders: [], files: [], isEnd: true };
+    const uploadedIn = (targetFolderId: string) => this.uploadedGroupFiles.get(`${group}:${targetFolderId}`) ?? [];
+    const uploadedHere = uploadedIn(folderId);
+    if (group !== 20001) {
+      const start = Math.max(0, startIndex);
+      const size = Math.max(1, limit);
+      const files = uploadedHere.slice(start, start + size);
+      return { folderId, folders: [], files, isEnd: start + size >= uploadedHere.length };
+    }
     const now = Math.floor(Date.now() / 1000);
     const day = 86_400;
     const makeFile = (
@@ -1742,7 +1821,7 @@ export class MockClient extends ChatClient {
           createdAt: now - 30 * day,
           modifiedAt: now - 2 * day,
           creatorUin: 10001,
-          fileCount: 4,
+          fileCount: 4 + uploadedIn('/design-specs').length,
         },
         {
           folderId: '/releases',
@@ -1751,7 +1830,7 @@ export class MockClient extends ChatClient {
           createdAt: now - 60 * day,
           modifiedAt: now - 5 * day,
           creatorUin: 10004,
-          fileCount: 3,
+          fileCount: 3 + uploadedIn('/releases').length,
         },
         {
           folderId: '/temp-empty',
@@ -1760,7 +1839,7 @@ export class MockClient extends ChatClient {
           createdAt: now - 10 * day,
           modifiedAt: now - 10 * day,
           creatorUin: 10003,
-          fileCount: 0,
+          fileCount: uploadedIn('/temp-empty').length,
         },
       ];
       const featured: GroupFile[] = [
@@ -1799,7 +1878,7 @@ export class MockClient extends ChatClient {
           (index * 3) % 29,
         );
       });
-      return paginate(folders, [...featured, ...generated]);
+      return paginate(folders, [...uploadedHere, ...featured, ...generated]);
     }
 
     if (folderId === '/design-specs') {
@@ -1809,7 +1888,7 @@ export class MockClient extends ChatClient {
         makeFile('/gf-tokens-json', 'theme-tokens.json', 8_640, 10001, 8 * day, 0, 12),
         makeFile('/gf-icon-png', 'app-icon-1024.png', 412_800, 10003, 12 * day, 0, 19),
       ];
-      return paginate([], files);
+      return paginate([], [...uploadedHere, ...files]);
     }
 
     if (folderId === '/releases') {
@@ -1818,10 +1897,10 @@ export class MockClient extends ChatClient {
         makeFile('/gf-dmg-030', 'Cecilia-0.3.0-arm64.dmg', 158_120_960, 10001, 35 * day, 0, 48),
         makeFile('/gf-checksum-txt', 'SHA256SUMS.txt', 1_240, 10004, 5 * day, 0, 10),
       ];
-      return paginate([], files);
+      return paginate([], [...uploadedHere, ...files]);
     }
 
-    return { folderId, folders: [], files: [], isEnd: true };
+    return paginate([], uploadedHere);
   }
 
   async getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage> {

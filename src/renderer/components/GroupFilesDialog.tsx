@@ -1,7 +1,7 @@
 import { Button, Chip, Dropdown, Modal, SearchField, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
-import { ChevronLeft, ChevronRight, Download, FolderOpen, RefreshCw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FolderOpen, RefreshCw, Upload, X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
@@ -49,37 +49,70 @@ function expiryOf(expireTime: number): ExpiryBadge | undefined {
 function FolderRow({
   folder,
   creator,
+  uploadDisabled,
   onOpen,
+  onUploadToFolder,
 }: {
   folder: GroupFolder;
   creator: string;
+  uploadDisabled: boolean;
   onOpen: (folder: GroupFolder) => void;
+  onUploadToFolder: (folder: GroupFolder) => void;
 }) {
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
   const time = folder.modifiedAt || folder.createdAt;
+
+  const onContextMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
+
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(folder)}
-      className="group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
-    >
-      <FolderIcon size="md" />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate font-medium text-sm leading-snug" title={folder.name}>
-          {folder.name}
-        </span>
-        {creator && <span className="truncate text-muted text-xs leading-4">{creator}</span>}
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
-        <span className="text-muted text-xs leading-4">{folder.fileCount} 个文件</span>
-        {time > 0 && <span className="text-[11px] text-muted/80 leading-4">{listTime(time)}</span>}
-      </span>
-      <span
-        aria-hidden="true"
-        className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
+    <>
+      <button
+        type="button"
+        onClick={() => onOpen(folder)}
+        onContextMenu={onContextMenu}
+        className={`group flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
+          menuAt ? 'bg-default-hover' : ''
+        }`}
       >
-        <ChevronRight className="size-4" />
-      </span>
-    </button>
+        <FolderIcon size="md" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate font-medium text-sm leading-snug" title={folder.name}>
+            {folder.name}
+          </span>
+          {creator && <span className="truncate text-muted text-xs leading-4">{creator}</span>}
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
+          <span className="text-muted text-xs leading-4">{folder.fileCount} 个文件</span>
+          {time > 0 && <span className="text-[11px] text-muted/80 leading-4">{listTime(time)}</span>}
+        </span>
+        <span
+          aria-hidden="true"
+          className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
+        >
+          <ChevronRight className="size-4" />
+        </span>
+      </button>
+      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+        <Dropdown.Menu
+          aria-label="文件夹操作"
+          autoFocus="first"
+          className="gap-0.5"
+          disabledKeys={uploadDisabled ? ['upload'] : undefined}
+          onAction={(key) => {
+            setMenuAt(undefined);
+            if (key === 'open') onOpen(folder);
+            if (key === 'upload') onUploadToFolder(folder);
+          }}
+        >
+          <ContextMenuItem id="open" icon={<FolderOpen className="size-3.5" />} label="打开" />
+          <ContextMenuItem id="upload" icon={<Upload className="size-3.5" />} label="上传到此文件夹" />
+        </Dropdown.Menu>
+      </ContextMenu>
+    </>
   );
 }
 
@@ -238,9 +271,27 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   const [path, setPath] = useState<Crumb[]>([rootCrumb]);
   const [query, setQuery] = useState('');
   const [resolving, setResolving] = useState<ReadonlySet<string>>(() => new Set());
+  const [uploading, setUploading] = useState<{
+    fileName: string;
+    folderId: string;
+    folderName: string;
+    index: number;
+    total: number;
+  }>();
+  const unmounted = useRef(false);
   const listRef = useRef<VListHandle>(null);
   const current = path.at(-1) ?? rootCrumb;
   const canGoBack = path.length > 1;
+
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+    };
+  }, []);
+
+  const login = useQuery(core.login.state.queryOptions());
+  const online = login.data?.kind === 'online';
 
   const listing = useInfiniteQuery(
     core.media.groupFiles.infiniteQueryOptions(
@@ -421,6 +472,69 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
     );
   };
 
+  const uploadToFolder = async (folderId: string, folderName: string) => {
+    if (!online || uploading) return;
+    let picked: Awaited<ReturnType<typeof shellClient.uploads.pickFiles.mutate>>;
+    try {
+      picked = await shellClient.uploads.pickFiles.mutate({
+        title: folderId === '/' ? '选择要上传的文件' : `上传文件到「${folderName}」`,
+      });
+    } catch (error) {
+      toast.danger(errorMessage(error));
+      return;
+    }
+    if (picked.length === 0) return;
+
+    const skippedTokens: string[] = [];
+    const valid = picked.filter((file) => {
+      if (file.size <= 0) {
+        skippedTokens.push(file.token);
+        toast.danger(`${file.name} 为空文件，无法上传`);
+        return false;
+      }
+      return true;
+    });
+    if (skippedTokens.length > 0) {
+      void shellClient.uploads.release.mutate({ tokens: skippedTokens }).catch(() => undefined);
+    }
+    if (valid.length === 0) return;
+
+    let succeeded = 0;
+    let lastSuccessName = '';
+    try {
+      for (const [index, file] of valid.entries()) {
+        if (!unmounted.current) {
+          setUploading({
+            fileName: file.name,
+            folderId,
+            folderName,
+            index: index + 1,
+            total: valid.length,
+          });
+        }
+        try {
+          await shellClient.uploads.start.mutate({
+            peer,
+            token: file.token,
+            fileName: file.name,
+            folderId,
+          });
+          succeeded += 1;
+          lastSuccessName = file.name;
+        } catch (error) {
+          toast.danger(`${file.name} 上传失败：${errorMessage(error)}`);
+        }
+      }
+      if (succeeded > 0) {
+        const destination = folderId === '/' ? '' : ` 到 ${folderName}`;
+        if (succeeded === 1) toast(`已上传 ${lastSuccessName}${destination}`);
+        else toast(`已上传 ${succeeded} 个文件${destination}`);
+      }
+    } finally {
+      if (!unmounted.current) setUploading(undefined);
+    }
+  };
+
   let body: ReactNode;
   if (listing.isPending) {
     body = (
@@ -501,7 +615,14 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
             );
           }
           return row.kind === 'folder' ? (
-            <FolderRow key={row.key} folder={row.folder} creator={nameOf(row.folder.creatorUin)} onOpen={openFolder} />
+            <FolderRow
+              key={row.key}
+              folder={row.folder}
+              creator={nameOf(row.folder.creatorUin)}
+              uploadDisabled={!online || uploading !== undefined}
+              onOpen={openFolder}
+              onUploadToFolder={(folder) => void uploadToFolder(folder.folderId, folder.name)}
+            />
           ) : (
             <FileRow
               key={row.key}
@@ -578,14 +699,47 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
             })}
           </nav>
         )}
-        <SearchField variant="secondary" aria-label="搜索文件" value={query} onChange={setQuery}>
-          <SearchField.Group>
-            <SearchField.SearchIcon />
-            <SearchField.Input placeholder="搜索当前目录" autoFocus />
-            <SearchField.ClearButton />
-          </SearchField.Group>
-        </SearchField>
+        <div className="flex items-center gap-2">
+          <SearchField
+            variant="secondary"
+            aria-label="搜索文件"
+            value={query}
+            onChange={setQuery}
+            className="min-w-0 flex-1"
+          >
+            <SearchField.Group>
+              <SearchField.SearchIcon />
+              <SearchField.Input placeholder="搜索当前目录" autoFocus />
+              <SearchField.ClearButton />
+            </SearchField.Group>
+          </SearchField>
+          <Button
+            variant="primary"
+            size="sm"
+            isDisabled={!online || uploading !== undefined}
+            isPending={uploading !== undefined}
+            onPress={() => void uploadToFolder(current.folderId, current.name)}
+            className="shrink-0"
+          >
+            {uploading ? (
+              <Spinner size="sm" color="current" className="size-3.5" />
+            ) : (
+              <Upload className="size-3.5" aria-hidden="true" />
+            )}
+            上传
+          </Button>
+        </div>
       </div>
+      {uploading && (
+        <div className="flex shrink-0 items-center gap-2 border-separator border-b bg-accent-soft/60 px-4 py-2 text-accent-soft-foreground text-xs">
+          <Spinner size="sm" color="current" className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate tabular-nums">
+            正在上传 {uploading.total > 1 ? `(${uploading.index}/${uploading.total}) ` : ''}
+            {uploading.fileName}
+            {uploading.folderId !== '/' ? ` 到 ${uploading.folderName}` : ''}
+          </span>
+        </div>
+      )}
       {body}
     </>
   );

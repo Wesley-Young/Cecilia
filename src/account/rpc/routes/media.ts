@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { maxUploadChunkSize } from '#core/chat-store/files.ts';
 import type { ChatStore } from '#core/chat-store/service.ts';
 import type { ChatClient } from '#core/client/service.ts';
 import { peerInput, publicProcedure } from '../procedures.ts';
@@ -37,5 +38,29 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
         const received = page.folders.length + page.files.length;
         return { ...page, nextCursor: page.isEnd || received === 0 ? null : startIndex + received };
       }),
+    beginFileUpload: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          fileName: z.string().trim().min(1, '文件名不能为空').max(255, '文件名过长'),
+          size: z.number().int().positive('不能发送空文件'),
+          folderId: z.string().min(1).optional(),
+        }),
+      )
+      .mutation(({ input }) => store.files.begin(input)),
+    appendFileChunk: publicProcedure
+      .input(
+        z.object({
+          uploadId: z.string().regex(/^[0-9a-f]{32}$/, '无效的上传任务'),
+          chunk: z.instanceof(Uint8Array).refine((data) => data.byteLength <= maxUploadChunkSize, '单个文件分片过大'),
+        }),
+      )
+      .mutation(({ input }) => store.files.append(input.uploadId, input.chunk)),
+    finishFileUpload: publicProcedure
+      .input(z.object({ uploadId: z.string().regex(/^[0-9a-f]{32}$/, '无效的上传任务') }))
+      .mutation(({ input }) => store.files.finish(input.uploadId)),
+    abortFileUpload: publicProcedure
+      .input(z.object({ uploadId: z.string().regex(/^[0-9a-f]{32}$/, '无效的上传任务') }))
+      .mutation(({ input }) => store.files.abort(input.uploadId)),
   };
 }

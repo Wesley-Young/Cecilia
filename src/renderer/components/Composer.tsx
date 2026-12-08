@@ -1,4 +1,4 @@
-import { Button } from '@heroui/react';
+import { Button, Spinner, toast } from '@heroui/react';
 import { HistoryExtension } from '@lexical/history';
 import { PlainTextExtension } from '@lexical/plain-text';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
@@ -31,7 +31,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { Reply, X } from 'lucide-react';
+import { Paperclip, Reply, X } from 'lucide-react';
 import {
   type DragEvent,
   type Ref,
@@ -519,6 +519,7 @@ function Editor({
   const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState<{ name: string; index: number; total: number }>();
   const unmounted = useRef(false);
   const urls = useRef(new Set<string>());
   const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
@@ -979,6 +980,67 @@ function Editor({
     }
   };
 
+  /** Picks one or more local files via the main process and streams them to the account process without exposing paths. */
+  const pickAndUploadFiles = async () => {
+    if (disabled || uploadingFile) return;
+    let picked: Awaited<ReturnType<typeof shellClient.uploads.pickFiles.mutate>>;
+    try {
+      picked = await shellClient.uploads.pickFiles.mutate({ title: '选择要发送的文件' });
+    } catch (error) {
+      toast.danger(errorMessage(error));
+      return;
+    }
+    if (picked.length === 0) return;
+
+    const skippedTokens: string[] = [];
+    const valid = picked.filter((file) => {
+      if (file.size <= 0) {
+        skippedTokens.push(file.token);
+        toast.danger(`${file.name} 为空文件，无法发送`);
+        return false;
+      }
+      return true;
+    });
+    if (skippedTokens.length > 0) {
+      void shellClient.uploads.release.mutate({ tokens: skippedTokens }).catch(() => undefined);
+    }
+    if (valid.length === 0) return;
+
+    let succeeded = 0;
+    let lastSuccessName = '';
+    try {
+      for (const [index, file] of valid.entries()) {
+        if (!unmounted.current) {
+          setUploadingFile({ name: file.name, index: index + 1, total: valid.length });
+        }
+        try {
+          await shellClient.uploads.start.mutate({
+            peer: { scene: peer.scene, uin: peer.uin },
+            token: file.token,
+            fileName: file.name,
+          });
+          succeeded += 1;
+          lastSuccessName = file.name;
+          if (!unmounted.current) onSend?.();
+        } catch (error) {
+          toast.danger(`${file.name} 上传失败：${errorMessage(error)}`);
+        }
+      }
+      if (succeeded === 1) {
+        toast(`已发送 ${lastSuccessName}`);
+      } else if (succeeded > 1) {
+        toast(`已发送 ${succeeded} 个文件`);
+      }
+    } finally {
+      if (!unmounted.current) {
+        setUploadingFile(undefined);
+        requestAnimationFrame(() => {
+          if (editor.getRootElement()?.isConnected) editor.focus();
+        });
+      }
+    }
+  };
+
   /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
   const insertImages = async (files: File[], subType?: ImageSubType) => {
     const results = await Promise.all(files.map((file) => toPastedImage(file, subType)));
@@ -1194,6 +1256,28 @@ function Editor({
           onSelectCustom={(picked) => void sendCustomFace(picked)}
           onSelectMarket={sendMarketFace}
         />
+        <Button
+          variant="ghost"
+          size="sm"
+          isIconOnly
+          isDisabled={disabled || uploadingFile !== undefined}
+          isPending={uploadingFile !== undefined}
+          aria-label="发送文件"
+          onPress={() => void pickAndUploadFiles()}
+          className="size-7 rounded-lg text-muted hover:text-foreground"
+        >
+          {uploadingFile ? (
+            <Spinner size="sm" color="current" className="size-3.5" />
+          ) : (
+            <Paperclip className="size-4" aria-hidden="true" />
+          )}
+        </Button>
+        {uploadingFile && (
+          <span className="ml-1 min-w-0 flex-1 truncate text-muted text-xs tabular-nums">
+            正在发送 {uploadingFile.total > 1 ? `(${uploadingFile.index}/${uploadingFile.total}) ` : ''}
+            {uploadingFile.name}
+          </span>
+        )}
       </div>
       <div className="flex h-[clamp(8rem,25vh,16rem)] flex-col">
         {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}

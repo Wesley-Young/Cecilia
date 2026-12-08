@@ -1,6 +1,8 @@
 // The control channel between the main process and an account process (`process.parentPort`). RPC from windows
 // does not go through here: each window gets its own MessagePort, handed over with a `connect` message.
 
+import type { AppErrorKind } from '#core/errors.ts';
+import type { Peer } from '#core/model/peer.ts';
 import type { AccountSettings, AppInfoOption } from '#core/model/settings.ts';
 
 /** How the main process starts an account. Everything about logging in is in the account's own settings. */
@@ -40,13 +42,32 @@ export interface AccountStatus {
   unread: number;
 }
 
+/**
+ * Local all-in-one fast-path payload sent ONLY by the trusted main process over `parentPort` (never exposed on the
+ * renderer-accessible core router). Lets a colocated account process stream a dialog-picked file directly from disk,
+ * avoiding IPC chunk copying and a duplicate `.tmp` file in `outgoing-files/`. Remote account deployments do not use
+ * this control message and fall back to the chunked `media.beginFileUpload`/`appendFileChunk`/`finishFileUpload` RPC.
+ */
+export interface LocalFileUploadRequest {
+  peer: Peer;
+  filePath: string;
+  fileName: string;
+  folderId?: string | undefined;
+}
+
+export interface LocalFileUploadError {
+  kind: AppErrorKind | 'internal';
+  message: string;
+}
+
 /** Main process → account process. */
 export type HostMessage =
   | { type: 'init'; config: AccountConfig }
   /** Carries a MessagePort for a new RPC connection. */
   | { type: 'connect' }
   | { type: 'stop' }
-  | { type: 'secret-result'; id: number; value?: string | undefined; error?: string };
+  | { type: 'secret-result'; id: number; value?: string | undefined; error?: string }
+  | { type: 'upload-local-file'; id: number; request: LocalFileUploadRequest };
 
 /** Account process → main process. */
 export type AccountMessage =
@@ -55,4 +76,5 @@ export type AccountMessage =
   | { type: 'log'; log: ForwardedLog }
   | { type: 'status'; status: AccountStatus }
   | ({ type: 'secret'; id: number } & SecretOperation)
+  | { type: 'upload-local-file-result'; id: number; fileId?: string; error?: LocalFileUploadError }
   | { type: 'stopped' };

@@ -1,8 +1,22 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-import { MessageChannelMain, type UtilityProcess, utilityProcess, type WebContents } from 'electron';
+import {
+  MessageChannelMain,
+  type MessagePortMain,
+  type UtilityProcess,
+  utilityProcess,
+  type WebContents,
+} from 'electron';
 
-import type { AccountConfig, AccountMessage, AccountStatus, HostMessage } from '#account/control.ts';
+import type {
+  AccountConfig,
+  AccountMessage,
+  AccountStatus,
+  HostMessage,
+  LocalFileUploadError,
+  LocalFileUploadRequest,
+} from '#account/control.ts';
+import type { AppErrorKind } from '#core/errors.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
 import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
@@ -28,6 +42,19 @@ const restartDelays = [1_000, 5_000, 30_000];
 const stopTimeout = 5_000;
 /** Maximum time to wait for a newly started account process to report ready during a switch. */
 const readyTimeout = 15_000;
+
+const trpcCodeByKind = {
+  bad_request: 'BAD_REQUEST',
+  not_found: 'NOT_FOUND',
+  conflict: 'CONFLICT',
+  precondition_failed: 'PRECONDITION_FAILED',
+  bad_gateway: 'BAD_GATEWAY',
+  internal: 'INTERNAL_SERVER_ERROR',
+} satisfies Record<AppErrorKind | 'internal', TRPCError['code']>;
+
+function toUploadTrpcError(error: LocalFileUploadError): TRPCError {
+  return new TRPCError({ code: trpcCodeByKind[error.kind], message: error.message });
+}
 
 export interface AccountHostOptions {
   entry: string;
@@ -61,6 +88,11 @@ export class AccountHost {
   private readonly windows = new Set<WebContents>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
+  private nextControlId = 1;
+  private readonly pendingLocalUploads = new Map<
+    number,
+    { child: UtilityProcess; resolve: (result: { fileId: string }) => void; reject: (error: TRPCError) => void }
+  >();
   private status: AccountStatus = { login: 'logged-out', unread: 0 };
   private validAppInfos = new Set<string>();
   private restarts = 0;
@@ -301,6 +333,7 @@ export class AccountHost {
     );
     child.once('exit', (code) => {
       settleReady?.(new Error(`Account process exited with code ${code}`));
+      this.rejectPendingLocalUploads(child);
       if (this.child === child) this.child = undefined;
       if (this.stopping || this.stoppedChildren.has(child)) return;
       this.setStatus({ login: 'offline', unread: 0 });
@@ -405,6 +438,15 @@ export class AccountHost {
           });
         break;
       }
+      case 'upload-local-file-result': {
+        const pending = this.pendingLocalUploads.get(message.id);
+        if (!pending || pending.child !== child) break;
+        this.pendingLocalUploads.delete(message.id);
+        if (message.error) pending.reject(toUploadTrpcError(message.error));
+        else if (message.fileId) pending.resolve({ fileId: message.fileId });
+        else pending.reject(new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '文件上传失败' }));
+        break;
+      }
       case 'stopped':
         this.stoppedChildren.add(child);
         break;
@@ -424,6 +466,47 @@ export class AccountHost {
     void this.persistRegistry().catch((error: unknown) => {
       this.logger.warn('Failed to persist updated profile nickname', error);
     });
+  }
+
+  private rejectPendingLocalUploads(child: UtilityProcess) {
+    const error = new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' });
+    for (const [id, pending] of this.pendingLocalUploads) {
+      if (pending.child !== child) continue;
+      this.pendingLocalUploads.delete(id);
+      pending.reject(error);
+    }
+  }
+
+  /**
+   * Whether the active account runs as a colocated local utilityProcess that can use the direct-path fast-path.
+   * Remote account deployments will return `false` here so `UploadService` falls back to chunked streaming RPC.
+   */
+  supportsLocalFileUpload(): boolean {
+    return this.child !== undefined;
+  }
+
+  /**
+   * Local all-in-one fast-path: asks the colocated account process over the trusted `parentPort` control channel to
+   * stream a dialog-picked file directly from disk without copying chunks across IPC or staging a `.tmp` duplicate.
+   */
+  uploadLocalFile(request: LocalFileUploadRequest): Promise<{ fileId: string }> {
+    const child = this.child;
+    if (!child) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
+    }
+    const id = this.nextControlId++;
+    return new Promise<{ fileId: string }>((resolve, reject) => {
+      this.pendingLocalUploads.set(id, { child, resolve, reject });
+      child.postMessage({ type: 'upload-local-file', id, request } satisfies HostMessage);
+    });
+  }
+
+  /** Opens a dedicated MessagePort to the active account process for main-process services, or undefined if stopped. */
+  openPort(): MessagePortMain | undefined {
+    if (!this.child) return undefined;
+    const { port1, port2 } = new MessageChannelMain();
+    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    return port2;
   }
 
   /** Gives the window a port to the account, now and after every restart or switch, until the window is destroyed. */

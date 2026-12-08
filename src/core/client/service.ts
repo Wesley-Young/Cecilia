@@ -31,6 +31,18 @@ export interface FileDownloadTarget {
   outgoing: boolean;
 }
 
+export interface FileUploadTarget {
+  peer: Peer;
+  /** Display file name sent to the peer. */
+  fileName: string;
+  /** Total file size in bytes. */
+  size: number;
+  /** Opens a fresh readable byte stream for each protocol pass (hash scan, then Highway upload). */
+  openStream: () => AsyncIterable<Uint8Array>;
+  /** Target folder ID for group uploads (defaults to `'/'`); ignored for friend uploads. */
+  folderId?: string;
+}
+
 /**
  * The connection to the IM service, in domain terms. The acidify plugin provides it for real accounts and the mock
  * plugin for development; exactly one of them is installed. Login state changes and incoming messages are reported
@@ -122,6 +134,9 @@ export abstract class ChatClient {
 
   /** A temporary download URL for a file segment; it expires after a while. */
   abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
+
+  /** Streams a local file to a friend or group chat (and broadcasts it), returning the server's file ID. */
+  abstract uploadFile(target: FileUploadTarget): Promise<string>;
 
   /** One page of folders and files directly inside `folderId` (defaults to `'/'`), starting at `startIndex`. */
   abstract getGroupFiles(group: number, folderId?: string, startIndex?: number, limit?: number): Promise<GroupFileList>;

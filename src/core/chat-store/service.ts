@@ -25,6 +25,7 @@ import {
   type OutgoingSegment,
   type Segment,
 } from '#core/model/segment.ts';
+import { FileUploadTransfer } from './files.ts';
 import { hasLocalImage, ImageTransfer } from './images.ts';
 import { OutgoingCoordinator } from './outgoing.ts';
 import { ReactionCoordinator } from './reactions.ts';
@@ -69,6 +70,7 @@ function needsMarketFaceBackfill(existingJson: string, incoming: readonly Segmen
 export class ChatStore {
   static readonly token = serviceToken<ChatStore>('cecilia/ChatStore');
   readonly images: ImageTransfer;
+  readonly files: FileUploadTransfer;
   private readonly ctx: ChatContext;
   private readonly kysely: KyselyService;
   private readonly client: ChatClient;
@@ -84,6 +86,7 @@ export class ChatStore {
     contacts: ContactService,
     faces: FaceService,
     mediaDir: string,
+    uploadsDir: string,
   ) {
     this.ctx = ctx;
     this.kysely = kysely;
@@ -91,6 +94,11 @@ export class ChatStore {
     this.contacts = contacts;
     this.faces = faces;
     this.images = new ImageTransfer(ctx, kysely, client, mediaDir);
+    this.files = new FileUploadTransfer(ctx, client, uploadsDir, (peer, fileId) => {
+      this.syncUploadedFileMessage(peer, fileId).catch((error: unknown) =>
+        this.ctx.logger.warn(`Cannot sync uploaded file message ${fileId} for ${peer.scene} ${peer.uin}`, error),
+      );
+    });
     this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
     this.outgoing = new OutgoingCoordinator(ctx, kysely, client, faces, this.images, this.reactions, {
       senderName: (peer, uin) => this.senderName(peer, uin),
@@ -236,6 +244,21 @@ export class ChatStore {
   /** Lists one page of folders and files in one directory of a group's shared file system. */
   groupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
     return this.client.getGroupFiles(group, folderId, startIndex, limit);
+  }
+
+  /**
+   * Pulls the server's authoritative message for an uploaded file when the push echo does not arrive (common for
+   * self-sent private files on PC protocol). Deduplicates via `receive` if the live echo already landed.
+   */
+  private async syncUploadedFileMessage(peer: Peer, fileId: string) {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    if (!this.client.self) return;
+    const recent = await this.client.getHistory(peer, 5);
+    for (const message of recent) {
+      if (message.segments.some((segment) => segment.type === 'file' && segment.fileId === fileId)) {
+        await this.receive(message, true);
+      }
+    }
   }
 
   /** Lists one 0-based page of a group's essence messages, filling in system face summaries from the local catalog. */
@@ -726,5 +749,9 @@ export class ChatStore {
     if (upper !== undefined) query = query.where('anchor_seq', '<', upper);
     const rows = await query.orderBy('anchor_seq', 'asc').orderBy('id', 'asc').execute();
     return rows.map(toChatMessage);
+  }
+
+  dispose(): Promise<void> {
+    return this.files.dispose();
   }
 }

@@ -233,6 +233,31 @@ export interface DownloadsSession {
   onUpdate(listener: (update: DownloadUpdate | null) => void): () => void;
 }
 
+export interface PickedFile {
+  /** Opaque authorization token scoped to one picked local file; raw host paths never leave the main process. */
+  token: string;
+  name: string;
+  size: number;
+}
+
+export interface PickFilesOptions {
+  title?: string;
+  multiple?: boolean;
+}
+
+export interface StartUploadRequest {
+  peer: Peer;
+  token: string;
+  fileName?: string;
+  folderId?: string;
+}
+
+export interface UploadsSession {
+  pickFiles(options?: PickFilesOptions): Promise<PickedFile[]>;
+  start(request: StartUploadRequest): Promise<{ fileId: string }>;
+  release(tokens: readonly string[]): void;
+}
+
 /** Streams events from a main-process session until the subscription aborts or the service disposes. */
 async function* listenEvents<T>(
   subscribe: (listener: (event: T | null) => void) => () => void,
@@ -302,6 +327,7 @@ export function createShellRouter(
   customCss: CustomCssSession,
   media: MediaCacheSession,
   downloads: DownloadsSession,
+  uploads: UploadsSession,
 ) {
   return t.router({
     system: {
@@ -446,6 +472,31 @@ export function createShellRouter(
       updates: t.procedure.subscription(({ signal }) =>
         listenEvents<DownloadUpdate>((listener) => downloads.onUpdate(listener), signal),
       ),
+    },
+    uploads: {
+      pickFiles: t.procedure
+        .input(
+          z
+            .object({
+              title: z.string().trim().min(1).max(100).optional(),
+              multiple: z.boolean().optional(),
+            })
+            .optional(),
+        )
+        .mutation(({ input }) => uploads.pickFiles(input)),
+      start: t.procedure
+        .input(
+          z.object({
+            peer: peerInput,
+            token: z.string().regex(/^[0-9a-f]{32}$/, '无效的文件授权'),
+            fileName: z.string().trim().min(1, '文件名不能为空').max(255, '文件名过长').optional(),
+            folderId: z.string().min(1).optional(),
+          }),
+        )
+        .mutation(({ input }) => uploads.start(input)),
+      release: t.procedure
+        .input(z.object({ tokens: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(200) }))
+        .mutation(({ input }) => uploads.release(input.tokens)),
     },
     github: {
       preview: t.procedure.input(githubTargetSchema).query(({ input }) => github.preview(input)),

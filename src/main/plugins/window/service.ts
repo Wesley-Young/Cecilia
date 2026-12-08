@@ -1,5 +1,5 @@
 import { serviceToken } from '@fraqjs/kernel';
-import { app, BrowserWindow, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
 import type { Peer } from '#core/model/peer.ts';
 import type { AccountHost } from '#main/plugins/accounts/service.ts';
@@ -140,6 +140,21 @@ export class WindowService {
     return () => {
       this.stateListeners.delete(listener);
     };
+  }
+
+  /** Opens the native file picker attached to the main window; returns selected local paths (main-process only). */
+  async openFileDialog(options?: { title?: string; multiple?: boolean }): Promise<string[]> {
+    const properties: ('openFile' | 'multiSelections')[] =
+      options?.multiple === false ? ['openFile'] : ['openFile', 'multiSelections'];
+    const dialogOptions = {
+      title: options?.title ?? '选择文件',
+      properties,
+    };
+    const result =
+      this.window && !this.window.isDestroyed()
+        ? await dialog.showOpenDialog(this.window, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+    return result.canceled ? [] : result.filePaths;
   }
 
   minimize() {

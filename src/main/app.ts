@@ -13,6 +13,7 @@ import { SecretsPlugin } from './plugins/secrets/index.ts';
 import { TrayPlugin } from './plugins/tray/index.ts';
 import { UpdaterPlugin } from './plugins/updater/index.ts';
 import { isPrereleaseVersion } from './plugins/updater/schema.ts';
+import { UploadsPlugin } from './plugins/uploads/index.ts';
 import { WindowPlugin } from './plugins/window/index.ts';
 
 import { join } from 'node:path';
@@ -59,6 +60,7 @@ export function createShell(config: AppConfig): ShellContext {
     downloadsDir: config.dirs.downloads,
     profilesDir,
   });
+  ctx.install(UploadsPlugin);
   ctx.install(AccountsPlugin, {
     entry: config.accountEntry,
     profilesDir,

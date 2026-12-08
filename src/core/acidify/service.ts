@@ -8,11 +8,18 @@ import {
   LogHandler,
   LogLevel,
   SessionStore,
+  StreamMediaSource,
   UnexpectedUinException,
 } from '@acidify/core';
 import type { Logger } from '@fraqjs/kernel';
 
-import { ChatClient, type FileDownloadTarget, type PinnedPeers, type SendResult } from '#core/client/service.ts';
+import {
+  ChatClient,
+  type FileDownloadTarget,
+  type FileUploadTarget,
+  type PinnedPeers,
+  type SendResult,
+} from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Friend, Group, GroupAnnouncement, GroupMember, UserProfile } from '#core/model/contact.ts';
@@ -335,6 +342,10 @@ export class AcidifyClient extends ChatClient {
         operatorUin: Number(event.operatorUin),
         isSet: event.isSet,
       });
+    });
+    bot.onGroupFileUpload((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-files', { group: Number(event.groupUin) });
     });
     bot.onFriendNudge((event) => {
       const self = current() ? this.self : undefined;
@@ -745,6 +756,28 @@ export class AcidifyClient extends ChatClient {
       // Fall through to the user-facing error below.
     }
     throw new AppError('bad_gateway', '无法获取文件下载地址，文件可能已过期');
+  }
+
+  async uploadFile(target: FileUploadTarget): Promise<string> {
+    const bot = this.online();
+    const fileName = target.fileName.trim();
+    if (!fileName) throw new AppError('bad_request', '文件名不能为空');
+    if (!Number.isSafeInteger(target.size) || target.size <= 0) {
+      throw new AppError('bad_request', '不能发送空文件');
+    }
+    const source = new StreamMediaSource(BigInt(target.size), () => target.openStream());
+    try {
+      if (target.peer.scene === 'friend') {
+        return await bot.uploadPrivateFileFromSource(BigInt(target.peer.uin), fileName, source);
+      }
+      return await bot.uploadGroupFileFromSource(BigInt(target.peer.uin), fileName, source, target.folderId ?? '/');
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot upload file "${fileName}" to ${target.peer.scene} ${target.peer.uin}`, error);
+      throw new AppError('bad_gateway', '文件上传失败');
+    } finally {
+      source.dispose();
+    }
   }
 
   async getGroupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {

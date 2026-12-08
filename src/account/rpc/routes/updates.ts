@@ -22,6 +22,8 @@ export type ChatUpdate =
   | { type: 'conversation-deleted'; peer: Peer }
   /** A group's essence list changed; cached pages for this group should refresh. */
   | { type: 'group-essence'; group: number }
+  /** A group's shared file list changed; cached folder pages for this group should refresh. */
+  | { type: 'group-files'; group: number }
   /** The friend and group lists were fetched again; contact queries are out of date. */
   | { type: 'contacts' }
   /** One friend's metadata changed (e.g. do-not-disturb). */
@@ -61,6 +63,7 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),
     ctx.on('store/conversation-deleted', ({ peer }) => push({ type: 'conversation-deleted', peer })),
     ctx.on('store/group-essence', ({ group }) => push({ type: 'group-essence', group })),
+    ctx.on('store/group-files', ({ group }) => push({ type: 'group-files', group })),
     ctx.on('contacts/updated', () => push({ type: 'contacts' })),
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),
     ctx.on('contacts/group', (group) => push({ type: 'group', group })),

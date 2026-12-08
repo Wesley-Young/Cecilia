@@ -11,20 +11,30 @@ export const ChatStorePlugin = definePlugin({
   name: 'chat-store',
   inject: { kysely: KyselyService, client: ChatClient, contacts: ContactService, faces: FaceService },
   provides: [ChatStore],
-  apply(ctx, options: { mediaDir: string }) {
+  apply(ctx, options: { mediaDir: string; uploadsDir: string }) {
     ctx.kysely.schemas.register(messageSchema);
-    const store = new ChatStore(ctx, ctx.kysely, ctx.client, ctx.contacts, ctx.faces, options.mediaDir);
+    const store = new ChatStore(
+      ctx,
+      ctx.kysely,
+      ctx.client,
+      ctx.contacts,
+      ctx.faces,
+      options.mediaDir,
+      options.uploadsDir,
+    );
     ctx.provide(ChatStore, store);
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));
     ctx.on('client/recall', ({ peer, seq, operatorUin }) => store.recall(peer, seq, operatorUin));
     ctx.on('client/nudge', (event) => store.recordNudge(event).then(() => undefined));
     ctx.on('client/group-reaction', (event) => store.applyReactionEvent(event));
     ctx.on('client/group-essence', ({ group }) => ctx.emit('store/group-essence', { group }));
+    ctx.on('client/group-files', ({ group }) => ctx.emit('store/group-files', { group }));
   },
   // The table is there once plugin-kysely has migrated, which its own `start` does before this one runs.
   async start(ctx) {
     const store = ctx.resolve(ChatStore);
     await store.failInterrupted();
     store.images.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete the images of sent messages', error));
+    store.files.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete leftover staged file uploads', error));
   },
 });

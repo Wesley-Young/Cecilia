@@ -290,6 +290,7 @@ export function applyUpdate(update: ChatUpdate) {
         void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.essence.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.media.groupFiles.pathKey() });
       }
       break;
     case 'conversation':
@@ -310,6 +311,15 @@ export function applyUpdate(update: ChatUpdate) {
     case 'group-essence':
       void queryClient.invalidateQueries({
         queryKey: core.messages.essence.pathKey(),
+        predicate: (query) => {
+          const meta = query.queryKey[1] as { input?: { group?: number } } | undefined;
+          return meta?.input?.group === update.group;
+        },
+      });
+      break;
+    case 'group-files':
+      void queryClient.invalidateQueries({
+        queryKey: core.media.groupFiles.pathKey(),
         predicate: (query) => {
           const meta = query.queryKey[1] as { input?: { group?: number } } | undefined;
           return meta?.input?.group === update.group;

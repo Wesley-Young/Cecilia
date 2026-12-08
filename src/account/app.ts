@@ -45,6 +45,7 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   ctx.install(ContactsPlugin);
   ctx.install(ChatStorePlugin, {
     mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
+    uploadsDir: config.profileDir ? join(config.profileDir, 'outgoing-files') : '',
   });
   ctx.install(ConversationsPlugin);
   ctx.install(AccountPlugin);
