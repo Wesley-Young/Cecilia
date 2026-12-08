@@ -109,6 +109,8 @@ jobs:
         run: pnpm typecheck
       - if: steps.version.outputs.should_build == 'true'
         run: pnpm lint
+      - if: steps.version.outputs.should_build == 'true'
+        run: pnpm build:server
 
   build:
     needs: verify
@@ -370,9 +372,22 @@ jobs:
           # Installers and nupkg archives are already compressed.
           compression-level: 0
 
+  docker:
+    needs: verify
+    if: needs.verify.outputs.should_build == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-docker.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+      prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
+      push: false
+      smoke_test: true
+
   release:
     if: needs.verify.outputs.should_release == 'true'
-    needs: [verify, build]
+    needs: [verify, build, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -396,3 +411,16 @@ jobs:
           prerelease: ${{ needs.verify.outputs.prerelease }}
           # A rerun after a partial upload should be able to replace an existing asset.
           overwrite_files: true
+
+  publish-docker:
+    if: needs.verify.outputs.should_release == 'true'
+    needs: [verify, build, docker]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-docker.yml
+    with:
+      version: ${{ needs.verify.outputs.version }}
+      prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
+      push: true
+      smoke_test: false

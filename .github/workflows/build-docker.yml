@@ -1,0 +1,226 @@
+# Manual runs build and smoke-test the Docker image by default; set push=true to publish to ghcr.io.
+# Also called by build-app.yml to build, smoke-test, and publish multi-arch images on releases.
+name: Build and publish Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      push:
+        description: Push multi-arch image to ghcr.io
+        type: boolean
+        default: false
+      tag:
+        description: Optional custom tag when pushing manually (defaults to package.json version)
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      version:
+        description: Release version (semver without leading v)
+        type: string
+        required: true
+      prerelease:
+        description: Whether this version is a prerelease
+        type: boolean
+        default: false
+      push:
+        description: Push multi-arch image to ghcr.io
+        type: boolean
+        default: false
+      smoke_test:
+        description: Run a native-arch container smoke test before building multi-arch
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !inputs.push }}
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve image metadata
+        id: info
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_PUSH: ${{ inputs.push }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_SMOKE_TEST: ${{ inputs.smoke_test }}
+        run: |
+          node <<'NODE'
+          const { appendFileSync } = require('node:fs');
+          const pkg = require('./package.json');
+
+          const eventName = process.env.EVENT_NAME;
+          const version = (process.env.INPUT_VERSION || '').trim() || pkg.version;
+          const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
+          const match = semver.exec(version);
+          if (!match) throw new Error(`Invalid release version: ${version}`);
+
+          const major = match[1];
+          const minor = match[2];
+          const prerelease = eventName === 'workflow_call' ? process.env.INPUT_PRERELEASE === 'true' : Boolean(match[4]);
+          const shouldPush = process.env.INPUT_PUSH === 'true';
+          const runSmokeTest = eventName === 'workflow_call' ? process.env.INPUT_SMOKE_TEST !== 'false' : true;
+          const customTag = (process.env.INPUT_TAG || '').trim();
+
+          const metaTags = [];
+          if (customTag) {
+            if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(customTag)) {
+              throw new Error(`Invalid Docker tag: ${customTag}`);
+            }
+            metaTags.push(`type=raw,value=${customTag}`);
+          } else {
+            metaTags.push(`type=raw,value=${version}`);
+            if (!prerelease) {
+              metaTags.push(`type=raw,value=${major}.${minor}`);
+              metaTags.push('type=raw,value=latest');
+            }
+          }
+
+          appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            [
+              `version=${version}`,
+              `should_push=${shouldPush}`,
+              `run_smoke_test=${runSmokeTest}`,
+              'meta_tags<<EOF',
+              ...metaTags,
+              'EOF',
+              '',
+            ].join('\n'),
+          );
+          NODE
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Generate Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/cecilia-server
+          tags: ${{ steps.info.outputs.meta_tags }}
+          labels: |
+            org.opencontainers.image.title=cecilia-server
+            org.opencontainers.image.description=Standalone headless HTTP/2 daemon for Cecilia
+            org.opencontainers.image.version=${{ steps.info.outputs.version }}
+            org.opencontainers.image.licenses=GPL-3.0-only
+
+      - name: Build native image for smoke test
+        if: steps.info.outputs.run_smoke_test == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: cecilia-server:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test container
+        if: steps.info.outputs.run_smoke_test == 'true'
+        env:
+          EXPECTED_VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          version_out="$(docker run --rm cecilia-server:smoke --version)"
+          echo "Container version: $version_out"
+          [[ "$version_out" == *"$EXPECTED_VERSION"* ]]
+
+          if docker run --rm cecilia-server:smoke >/dev/null 2>&1; then
+            echo "Expected container to refuse binding 0.0.0.0 without CECILIA_SERVER_TOKEN" >&2
+            exit 1
+          fi
+
+          cid="$(docker run -d --rm -p 127.0.0.1:14422:4422 -e CECILIA_SERVER_TOKEN=ci-smoke-token cecilia-server:smoke)"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+
+          node <<'NODE'
+          const http2 = require('node:http2');
+
+          const expectedVersion = process.env.EXPECTED_VERSION;
+          const deadline = Date.now() + 15_000;
+
+          async function probe() {
+            return new Promise((resolve, reject) => {
+              const client = http2.connect('http://127.0.0.1:14422');
+              client.on('error', reject);
+              const req = client.request({
+                ':path': '/api/core/health',
+                authorization: 'Bearer ci-smoke-token',
+              });
+              let status = 0;
+              let body = '';
+              req.on('response', (headers) => {
+                status = Number(headers[':status'] || 0);
+              });
+              req.setEncoding('utf8');
+              req.on('data', (chunk) => {
+                body += chunk;
+              });
+              req.on('end', () => {
+                client.close();
+                resolve({ status, body });
+              });
+              req.on('error', (err) => {
+                client.destroy();
+                reject(err);
+              });
+              req.end();
+            });
+          }
+
+          (async () => {
+            while (Date.now() < deadline) {
+              try {
+                const res = await probe();
+                if (res.status === 200) {
+                  const data = JSON.parse(res.body);
+                  if (!data.ok || data.appVersion !== expectedVersion) {
+                    throw new Error(`Unexpected health payload: ${res.body}`);
+                  }
+                  console.log('Health check passed:', res.body);
+                  return;
+                }
+              } catch {
+                // Retry until daemon finishes binding.
+              }
+              await new Promise((r) => setTimeout(r, 300));
+            }
+            throw new Error('Timed out waiting for container /api/core/health');
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
+
+          docker stop "$cid" >/dev/null
+
+      - name: Log in to GitHub Container Registry
+        if: steps.info.outputs.should_push == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ steps.info.outputs.should_push == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

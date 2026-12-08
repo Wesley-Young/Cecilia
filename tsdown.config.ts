@@ -6,6 +6,7 @@ export default defineConfig({
   format: 'esm',
   platform: 'node',
   target: 'node24',
+  tsconfig: 'tsconfig.node.json',
   clean: true,
   dts: false,
   minify: true,
