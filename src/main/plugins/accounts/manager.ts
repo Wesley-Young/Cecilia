@@ -1,0 +1,452 @@
+import type { Logger } from '@fraqjs/kernel';
+import { TRPCError } from '@trpc/server';
+import type { WebContents } from 'electron';
+
+import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
+import { type AccountsState, type AddAccountInput, ProfileStore } from '#account/profiles.ts';
+import { Http2CoreClient, Http2TransportError } from '#account/rpc/h2-client.ts';
+import type { RemoteAccountConfig } from '#main/config.ts';
+import type { NetworkService } from '#main/plugins/network/service.ts';
+import { normalizeRemoteUrl, type ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import type { SecretStore } from '#main/plugins/secrets/service.ts';
+import { spawnDevRemoteServer } from './dev-server.ts';
+import { LocalAccountBackend } from './local.ts';
+import { RemoteAccountBackend } from './remote.ts';
+import {
+  AccountBackend,
+  type AccountBackendMode,
+  type AccountRunner,
+  type ApplyBackendInput,
+  type BackendConnectionState,
+  type BackendState,
+  type FileUploadTransport,
+  type TestRemoteInput,
+} from './service.ts';
+
+const remoteTokenSecretKey = 'remote-backend-token';
+const testTimeoutMs = 6_000;
+
+export interface AccountManagerOptions {
+  entry: string;
+  serverEntry: string;
+  profilesDir: string;
+  devServerDataDir: string;
+  logsDir: string;
+  mock: boolean;
+  remoteOverride: RemoteAccountConfig;
+}
+
+/**
+ * Coordinates the active `AccountRunner` (`LocalAccountBackend` or `RemoteAccountBackend`), tracks live HTTP/2
+ * connection state, and supports hot-switching between local and remote endpoints at runtime without restarting
+ * Electron.
+ */
+export class AccountManager extends AccountBackend {
+  private readonly options: AccountManagerOptions;
+  private readonly prefs: ShellPrefsStore;
+  private readonly secrets: SecretStore;
+  private readonly network: NetworkService;
+  private readonly logger: Logger;
+
+  private active: AccountRunner | undefined;
+  private offRunnerStatus: (() => void) | undefined;
+  private offRunnerAccounts: (() => void) | undefined;
+  private offRunnerConnection: (() => void) | undefined;
+
+  private readonly windows = new Set<WebContents>();
+  private readonly statusListeners = new Set<(status: AccountStatus) => void>();
+  private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
+  private readonly backendListeners = new Set<(state: BackendState | null) => void>();
+
+  private activeUrl = '';
+  private activeInsecure = false;
+  private hasSavedToken = false;
+  private connectionState: BackendConnectionState = 'local';
+  private connectionError: string | undefined;
+  private started = false;
+  private switching = false;
+  private stopping = false;
+
+  constructor(
+    options: AccountManagerOptions,
+    prefs: ShellPrefsStore,
+    secrets: SecretStore,
+    network: NetworkService,
+    logger: Logger,
+  ) {
+    super();
+    this.options = options;
+    this.prefs = prefs;
+    this.secrets = secrets;
+    this.network = network;
+    this.logger = logger;
+  }
+
+  get mode(): AccountBackendMode {
+    return this.active?.mode ?? 'local';
+  }
+
+  private get overriddenByEnv(): boolean {
+    return this.options.remoteOverride.kind !== 'local';
+  }
+
+  /** Initializes the initial runner according to env override or saved shell preferences. */
+  async prepare(): Promise<void> {
+    const savedToken = await this.secrets.get(remoteTokenSecretKey);
+    this.hasSavedToken = Boolean(savedToken);
+
+    const override = this.options.remoteOverride;
+    if (override.kind === 'remote-dev') {
+      const server = await spawnDevRemoteServer(
+        {
+          serverEntry: this.options.serverEntry,
+          dataDir: this.options.devServerDataDir,
+          logsDir: this.options.logsDir,
+          mock: this.options.mock,
+        },
+        this.logger,
+      );
+      const runner = new RemoteAccountBackend(
+        { url: server.url, token: server.token, onDispose: server.stop },
+        this.logger,
+      );
+      await runner.initialize();
+      this.activeUrl = server.url;
+      this.activeInsecure = false;
+      this.attachRunner(runner);
+      return;
+    }
+
+    if (override.kind === 'remote') {
+      const runner = new RemoteAccountBackend(
+        {
+          url: override.url,
+          token: override.token,
+          rejectUnauthorized: override.rejectUnauthorized,
+        },
+        this.logger,
+      );
+      await runner.initialize();
+      this.activeUrl = override.url;
+      this.activeInsecure = override.rejectUnauthorized === false;
+      this.attachRunner(runner);
+      return;
+    }
+
+    const saved = this.prefs.get();
+    if (!this.options.mock && saved.backendMode === 'remote' && saved.remoteUrl) {
+      const runner = new RemoteAccountBackend(
+        {
+          url: saved.remoteUrl,
+          token: savedToken,
+          rejectUnauthorized: saved.remoteInsecure ? false : undefined,
+        },
+        this.logger,
+      );
+      await runner.initialize();
+      this.activeUrl = saved.remoteUrl;
+      this.activeInsecure = saved.remoteInsecure;
+      this.attachRunner(runner);
+      return;
+    }
+
+    const runner = await this.createLocalRunner();
+    this.activeUrl = saved.remoteUrl;
+    this.activeInsecure = saved.remoteInsecure;
+    this.attachRunner(runner);
+  }
+
+  start() {
+    this.started = true;
+    this.active?.start();
+  }
+
+  getStatus(): AccountStatus {
+    return this.active?.getStatus() ?? { login: 'logged-out', unread: 0 };
+  }
+
+  onStatusChange(listener: (status: AccountStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  getAccountsState(): AccountsState {
+    return this.active?.getAccountsState() ?? { activeId: null, profiles: [] };
+  }
+
+  onAccountsChange(listener: (state: AccountsState | null) => void): () => void {
+    this.accountsListeners.add(listener);
+    return () => {
+      this.accountsListeners.delete(listener);
+    };
+  }
+
+  addAccount(input: AddAccountInput): Promise<AccountsState> {
+    if (!this.active)
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' }));
+    return this.active.addAccount(input);
+  }
+
+  switchAccount(id: string): Promise<AccountsState> {
+    if (!this.active)
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' }));
+    return this.active.switchAccount(id);
+  }
+
+  removeAccount(id: string): Promise<AccountsState> {
+    if (!this.active)
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' }));
+    return this.active.removeAccount(id);
+  }
+
+  getBackendState(): BackendState {
+    const mode = this.mode;
+    const override = this.options.remoteOverride;
+    const hasToken =
+      override.kind === 'remote-dev' ? true : override.kind === 'remote' ? Boolean(override.token) : this.hasSavedToken;
+    return {
+      mode,
+      overriddenByEnv: this.overriddenByEnv,
+      mock: this.options.mock,
+      url: this.activeUrl,
+      hasToken,
+      insecure: this.activeInsecure,
+      connection: mode === 'local' ? 'local' : this.connectionState,
+      ...(mode === 'remote' && this.connectionError ? { error: this.connectionError } : {}),
+    };
+  }
+
+  onBackendStateChange(listener: (state: BackendState | null) => void): () => void {
+    this.backendListeners.add(listener);
+    return () => {
+      this.backendListeners.delete(listener);
+    };
+  }
+
+  async testRemote(input: TestRemoteInput): Promise<{ ok: true }> {
+    const url = normalizeRemoteUrl(input.url);
+    if (!url) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '请输入有效的 http:// 或 https:// 远端服务地址' });
+    }
+    let token = input.token?.trim() || undefined;
+    if (!token && input.useSavedToken) {
+      token = await this.secrets.get(remoteTokenSecretKey);
+    }
+
+    const client = new Http2CoreClient({
+      url,
+      token,
+      rejectUnauthorized: input.insecure ? false : undefined,
+      connectWaitMs: testTimeoutMs,
+      logger: this.logger,
+    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), testTimeoutMs);
+    try {
+      await client.health(controller.signal);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof Http2TransportError) {
+        const message =
+          error.code === 'UNAUTHORIZED'
+            ? error.message
+            : (client.lastError ?? (controller.signal.aborted ? '连接远端服务超时' : error.message));
+        throw new TRPCError({ code: error.code, message });
+      }
+      throw new TRPCError({
+        code: 'SERVICE_UNAVAILABLE',
+        message: client.lastError ?? '无法连接到远端服务',
+      });
+    } finally {
+      clearTimeout(timer);
+      client.dispose();
+    }
+  }
+
+  async applyBackend(input: ApplyBackendInput): Promise<BackendState> {
+    if (this.stopping) {
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '应用正在退出' });
+    }
+    if (this.options.mock) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '模拟模式不支持切换服务端连接' });
+    }
+    if (this.overriddenByEnv) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '当前会话由环境变量指定服务端连接，无法在界面中修改' });
+    }
+    if (this.switching) {
+      throw new TRPCError({ code: 'CONFLICT', message: '正在切换服务端连接，请稍候' });
+    }
+
+    this.switching = true;
+    try {
+      if (input.mode === 'local') {
+        await this.prefs.update({ backendMode: 'local' });
+        const nextRunner = await this.createLocalRunner();
+        await this.swapRunner(nextRunner, this.prefs.get().remoteUrl, this.prefs.get().remoteInsecure);
+        return this.getBackendState();
+      }
+
+      const url = normalizeRemoteUrl(input.url);
+      if (!url) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '请输入有效的 http:// 或 https:// 远端服务地址' });
+      }
+      const insecure = input.insecure ?? false;
+      const trimmedToken = input.token?.trim();
+      let effectiveToken: string | undefined;
+      if (input.clearToken) {
+        await this.secrets.delete(remoteTokenSecretKey);
+        this.hasSavedToken = false;
+        effectiveToken = undefined;
+      } else if (trimmedToken) {
+        await this.secrets.set(remoteTokenSecretKey, trimmedToken);
+        this.hasSavedToken = true;
+        effectiveToken = trimmedToken;
+      } else {
+        effectiveToken = await this.secrets.get(remoteTokenSecretKey);
+        this.hasSavedToken = Boolean(effectiveToken);
+      }
+
+      await this.prefs.update({
+        backendMode: 'remote',
+        remoteUrl: url,
+        remoteInsecure: insecure,
+      });
+
+      const nextRunner = new RemoteAccountBackend(
+        {
+          url,
+          token: effectiveToken,
+          rejectUnauthorized: insecure ? false : undefined,
+        },
+        this.logger,
+      );
+      await nextRunner.initialize();
+      await this.swapRunner(nextRunner, url, insecure);
+      return this.getBackendState();
+    } finally {
+      this.switching = false;
+    }
+  }
+
+  async reconnectRemote(): Promise<void> {
+    if (this.active instanceof RemoteAccountBackend) {
+      this.active.reconnectNow();
+    }
+  }
+
+  connect(window: WebContents) {
+    if (!this.windows.has(window)) {
+      this.windows.add(window);
+      window.once('destroyed', () => this.windows.delete(window));
+    }
+    this.active?.connect(window);
+  }
+
+  supportsLocalFileUpload(): boolean {
+    return this.active?.supportsLocalFileUpload() ?? false;
+  }
+
+  uploadLocalFile(request: LocalFileUploadRequest): Promise<{ fileId: string }> {
+    if (!this.active) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
+    }
+    return this.active.uploadLocalFile(request);
+  }
+
+  openFileUploadTransport(): FileUploadTransport | undefined {
+    return this.active?.openFileUploadTransport();
+  }
+
+  async dispose(): Promise<void> {
+    this.stopping = true;
+    this.detachRunnerListeners();
+    this.statusListeners.clear();
+    for (const listener of this.accountsListeners) listener(null);
+    this.accountsListeners.clear();
+    for (const listener of this.backendListeners) listener(null);
+    this.backendListeners.clear();
+    const runner = this.active;
+    this.active = undefined;
+    if (runner) await runner.dispose();
+  }
+
+  private async createLocalRunner(): Promise<LocalAccountBackend> {
+    const profiles = await ProfileStore.load(this.options.profilesDir, this.options.mock, this.logger);
+    return new LocalAccountBackend(
+      {
+        entry: this.options.entry,
+        profilesDir: this.options.profilesDir,
+        mock: this.options.mock,
+      },
+      profiles,
+      this.secrets,
+      this.network,
+      this.logger,
+    );
+  }
+
+  private attachRunner(runner: AccountRunner) {
+    this.detachRunnerListeners();
+    this.active = runner;
+
+    this.offRunnerStatus = runner.onStatusChange((status) => {
+      for (const listener of this.statusListeners) listener(status);
+    });
+    this.offRunnerAccounts = runner.onAccountsChange((state) => {
+      if (!state) return;
+      for (const listener of this.accountsListeners) listener(state);
+    });
+
+    if (runner instanceof RemoteAccountBackend) {
+      const info = runner.getConnectionInfo();
+      this.connectionState = info.state;
+      this.connectionError = info.error;
+      this.offRunnerConnection = runner.onConnectionChange((state, error) => {
+        this.connectionState = state;
+        this.connectionError = error;
+        this.emitBackendState();
+      });
+    } else {
+      this.connectionState = 'local';
+      this.connectionError = undefined;
+    }
+  }
+
+  private detachRunnerListeners() {
+    this.offRunnerStatus?.();
+    this.offRunnerStatus = undefined;
+    this.offRunnerAccounts?.();
+    this.offRunnerAccounts = undefined;
+    this.offRunnerConnection?.();
+    this.offRunnerConnection = undefined;
+  }
+
+  private async swapRunner(nextRunner: AccountRunner, url: string, insecure: boolean) {
+    const previous = this.active;
+    this.detachRunnerListeners();
+    this.active = undefined;
+    if (previous) await previous.dispose();
+
+    this.activeUrl = url;
+    this.activeInsecure = insecure;
+    this.attachRunner(nextRunner);
+    if (this.started) nextRunner.start();
+
+    this.emitBackendState();
+    const accountsSnapshot = this.getAccountsState();
+    for (const listener of this.accountsListeners) listener(accountsSnapshot);
+    const statusSnapshot = this.getStatus();
+    for (const listener of this.statusListeners) listener(statusSnapshot);
+
+    for (const window of this.windows) {
+      if (!window.isDestroyed()) nextRunner.connect(window);
+    }
+  }
+
+  private emitBackendState() {
+    const snapshot = this.getBackendState();
+    for (const listener of this.backendListeners) listener(snapshot);
+  }
+}

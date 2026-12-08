@@ -15,8 +15,12 @@ export default defineConfig({
       // bundle's own, silk-wasm loads its sibling `silk.wasm` binary relative to `import.meta.url`, and velopack loads
       // its native `.node` addon at runtime.
       rollupOptions: {
-        // The account process is a utilityProcess entry next to the main process.
-        input: { index: src('main/index.ts'), account: src('account/index.ts') },
+        // The account utilityProcess and standalone pure-Node HTTP/2 daemon build alongside the main process.
+        input: {
+          index: src('main/index.ts'),
+          account: src('account/index.ts'),
+          server: src('account/server/index.ts'),
+        },
       },
     },
   },

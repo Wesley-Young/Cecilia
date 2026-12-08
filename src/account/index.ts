@@ -3,16 +3,12 @@ import type { MessagePortMain } from 'electron';
 
 import { bundledAppInfoOptions } from '#core/acidify/app-info.ts';
 import { ChatStore } from '#core/chat-store/service.ts';
-import { ChatClient } from '#core/client/service.ts';
-import type { ChatContext } from '#core/context.ts';
-import { ConversationService } from '#core/conversations/service.ts';
 import { AppError } from '#core/errors.ts';
-import type { LoginState } from '#core/model/login.ts';
-import { peerKey } from '#core/model/peer.ts';
 import { createAccount } from './app.ts';
-import type { AccountMessage, AccountStatus, HostMessage, LocalFileUploadRequest } from './control.ts';
+import type { AccountMessage, HostMessage, LocalFileUploadRequest } from './control.ts';
 import { RpcServer } from './rpc/service.ts';
 import { HostSecrets } from './secrets/service.ts';
+import { trackAccountStatus } from './server/status.ts';
 
 import { createReadStream, mkdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -48,79 +44,25 @@ function forwardLog(message: LogMessage) {
   });
 }
 
-function toAccountStatus(state: LoginState, unread: number): AccountStatus {
-  switch (state.kind) {
-    case 'online':
-      return { login: 'online', nickname: state.self.nickname, uin: state.self.uin, unread };
-    case 'offline':
-      return { login: 'offline', unread };
-    case 'logging-in':
-      return { login: 'logging-in', unread: state.withSession ? unread : 0 };
-    default:
-      return { login: 'logged-out', unread: 0 };
-  }
-}
-
-/** Keeps the main process informed of login state and unmuted unread count, even with no window open. */
-async function trackStatus(ctx: ChatContext) {
-  const client = ctx.resolve(ChatClient);
-  const conversations = ctx.resolve(ConversationService);
-  const unreadByPeer = new Map<string, { unread: number; muted: boolean }>();
-  let lastKey = '';
-
-  const totalUnread = () => {
-    let total = 0;
-    for (const entry of unreadByPeer.values()) {
-      if (!entry.muted) total += entry.unread;
-    }
-    return total;
-  };
-
-  const publish = (state: LoginState) => {
-    if (stopping) return;
-    const status = toAccountStatus(state, totalUnread());
-    const key = `${status.login}|${status.nickname ?? ''}|${status.uin ?? ''}|${status.unread}`;
-    if (key === lastKey) return;
-    lastKey = key;
-    post({ type: 'status', status });
-  };
-
-  const reloadConversations = async () => {
-    const list = await conversations.list();
-    if (stopping) return;
-    unreadByPeer.clear();
-    for (const conversation of list) {
-      unreadByPeer.set(peerKey(conversation.peer), { unread: conversation.unread, muted: conversation.muted });
-    }
-    publish(client.loginState);
-  };
-
-  ctx.on('store/conversation', (conversation) => {
-    unreadByPeer.set(peerKey(conversation.peer), { unread: conversation.unread, muted: conversation.muted });
-    publish(client.loginState);
-  });
-
-  ctx.on('client/login', (state) => {
-    publish(state);
-    if (state.kind === 'online' || state.kind === 'logging-in' || state.kind === 'idle') {
-      void reloadConversations().catch(() => undefined);
-    }
-  });
-
-  await reloadConversations();
-}
+let stopStatus: (() => void) | undefined;
 
 async function start(message: Extract<HostMessage, { type: 'init' }>) {
   if (message.config.profileDir) mkdirSync(message.config.profileDir, { recursive: true });
   const ctx = createAccount(message.config, secrets);
   ctx.logBus.on('log', forwardLog);
-  stop = () => ctx.stop();
+  stop = async () => {
+    stopStatus?.();
+    stopStatus = undefined;
+    await ctx.stop();
+  };
   await ctx.start();
   if (stopping) return;
   rpc = ctx.resolve(RpcServer);
   store = ctx.resolve(ChatStore);
   for (const port of waitingPorts.splice(0)) rpc.connect(port);
-  await trackStatus(ctx);
+  stopStatus = await trackAccountStatus(ctx, (status) => {
+    if (!stopping) post({ type: 'status', status });
+  });
   if (stopping) return;
   post({ type: 'ready', appInfoOptions: bundledAppInfoOptions() });
 }

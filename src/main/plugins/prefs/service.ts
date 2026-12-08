@@ -9,7 +9,11 @@ export type ColorMode = 'system' | 'light' | 'dark';
 /** Proxy routing strategy shared by updates, Sign API requests, and GitHub link previews. */
 export type ProxyMode = 'system' | 'direct' | 'custom';
 
+/** Where the account core runs: colocated local process or a remote HTTP/2 daemon. */
+export type BackendMode = 'local' | 'remote';
+
 const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
+const allowedRemoteProtocols = new Set(['http:', 'https:']);
 
 function isColorMode(value: unknown): value is ColorMode {
   return value === 'system' || value === 'light' || value === 'dark';
@@ -17,6 +21,26 @@ function isColorMode(value: unknown): value is ColorMode {
 
 function isProxyMode(value: unknown): value is ProxyMode {
   return value === 'system' || value === 'direct' || value === 'custom';
+}
+
+function isBackendMode(value: unknown): value is BackendMode {
+  return value === 'local' || value === 'remote';
+}
+
+/** Validates and normalizes a remote Cecilia HTTP/2 daemon URL (`http://` or `https://`). */
+export function normalizeRemoteUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (!allowedRemoteProtocols.has(parsed.protocol)) return null;
+  if (!parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash) return null;
+  const normalizedPath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${normalizedPath}`;
 }
 
 /** Validates and normalizes a custom proxy URL (`http://`, `https://`, `socks4://`, or `socks5://`). */
@@ -54,6 +78,12 @@ export interface ShellPrefs {
   proxyUrl: string;
   /** Whether the user's `data/custom.css` override is enabled. */
   customCssEnabled: boolean;
+  /** Saved account backend mode (`local` colocated process or `remote` HTTP/2 daemon). */
+  backendMode: BackendMode;
+  /** Saved remote daemon URL used when `backendMode` is `'remote'`. */
+  remoteUrl: string;
+  /** Whether to accept self-signed TLS certificates for the remote daemon. */
+  remoteInsecure: boolean;
 }
 
 const defaultPrefs: ShellPrefs = {
@@ -65,6 +95,9 @@ const defaultPrefs: ShellPrefs = {
   proxyMode: 'system',
   proxyUrl: '',
   customCssEnabled: false,
+  backendMode: 'local',
+  remoteUrl: '',
+  remoteInsecure: false,
 };
 
 function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
@@ -72,6 +105,8 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
   const record = raw as Record<string, unknown>;
   const normalizedProxy = typeof record.proxyUrl === 'string' ? normalizeProxyUrl(record.proxyUrl) : null;
   const rawMode = isProxyMode(record.proxyMode) ? record.proxyMode : defaults.proxyMode;
+  const normalizedRemote = typeof record.remoteUrl === 'string' ? normalizeRemoteUrl(record.remoteUrl) : null;
+  const rawBackendMode = isBackendMode(record.backendMode) ? record.backendMode : defaults.backendMode;
   return {
     colorMode: isColorMode(record.colorMode) ? record.colorMode : defaults.colorMode,
     showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaults.showTrayIcon,
@@ -83,6 +118,9 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     proxyUrl: normalizedProxy ?? '',
     customCssEnabled:
       typeof record.customCssEnabled === 'boolean' ? record.customCssEnabled : defaults.customCssEnabled,
+    backendMode: rawBackendMode === 'remote' && !normalizedRemote ? 'local' : rawBackendMode,
+    remoteUrl: normalizedRemote ?? '',
+    remoteInsecure: typeof record.remoteInsecure === 'boolean' ? record.remoteInsecure : defaults.remoteInsecure,
   };
 }
 
@@ -131,6 +169,10 @@ export class ShellPrefsStore {
       patch.proxyUrl !== undefined ? (normalizeProxyUrl(patch.proxyUrl) ?? '') : this.current.proxyUrl;
     const requestedMode = patch.proxyMode ?? this.current.proxyMode;
     const nextProxyMode = requestedMode === 'custom' && !nextProxyUrl ? this.current.proxyMode : requestedMode;
+    const nextRemoteUrl =
+      patch.remoteUrl !== undefined ? (normalizeRemoteUrl(patch.remoteUrl) ?? '') : this.current.remoteUrl;
+    const requestedBackend = patch.backendMode ?? this.current.backendMode;
+    const nextBackendMode = requestedBackend === 'remote' && !nextRemoteUrl ? 'local' : requestedBackend;
     const next: ShellPrefs = {
       colorMode: patch.colorMode ?? this.current.colorMode,
       showTrayIcon: patch.showTrayIcon ?? this.current.showTrayIcon,
@@ -140,6 +182,9 @@ export class ShellPrefsStore {
       proxyMode: nextProxyMode,
       proxyUrl: nextProxyUrl,
       customCssEnabled: patch.customCssEnabled ?? this.current.customCssEnabled,
+      backendMode: nextBackendMode,
+      remoteUrl: nextRemoteUrl,
+      remoteInsecure: patch.remoteInsecure ?? this.current.remoteInsecure,
     };
     if (
       next.colorMode === this.current.colorMode &&
@@ -149,7 +194,10 @@ export class ShellPrefsStore {
       next.allowPrerelease === this.current.allowPrerelease &&
       next.proxyMode === this.current.proxyMode &&
       next.proxyUrl === this.current.proxyUrl &&
-      next.customCssEnabled === this.current.customCssEnabled
+      next.customCssEnabled === this.current.customCssEnabled &&
+      next.backendMode === this.current.backendMode &&
+      next.remoteUrl === this.current.remoteUrl &&
+      next.remoteInsecure === this.current.remoteInsecure
     ) {
       return this.get();
     }

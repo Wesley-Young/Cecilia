@@ -3,11 +3,52 @@ import type { WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
 import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
+import type { Http2ConnectionState } from '#account/rpc/h2-client.ts';
 import type { BeginFileUploadInput } from '#core/chat-store/files.ts';
-import type { AccountsSession } from '#main/shell-rpc.ts';
+import type { AccountsSession, BackendSession } from '#main/shell-rpc.ts';
 
 /** How the desktop shell connects to the active account backend. */
 export type AccountBackendMode = 'local' | 'remote';
+
+/** Live transport status of the active account backend (`'local'` when running colocated). */
+export type BackendConnectionState = 'local' | Http2ConnectionState;
+
+/** Snapshot of the desktop shell's account backend configuration and live transport state. */
+export interface BackendState {
+  mode: AccountBackendMode;
+  /** Whether `CECILIA_REMOTE_URL` or `CECILIA_REMOTE_DEV` overrides saved settings for this session. */
+  overriddenByEnv: boolean;
+  /** Whether running in mock mode (backend switching is disabled in mock mode). */
+  mock: boolean;
+  /** Active or saved remote HTTP/2 daemon URL. */
+  url: string;
+  /** Whether a bearer token is currently stored for remote mode (the token itself is never returned). */
+  hasToken: boolean;
+  /** Whether self-signed TLS certificates are accepted for the remote endpoint. */
+  insecure: boolean;
+  /** Live connection state of the remote HTTP/2 session, or `'local'` in local mode. */
+  connection: BackendConnectionState;
+  /** Most recent connection or authentication failure message, cleared once connected. */
+  error?: string | undefined;
+}
+
+export interface TestRemoteInput {
+  url: string;
+  token?: string | undefined;
+  /** Reuse the saved bearer token when `token` is omitted. */
+  useSavedToken?: boolean | undefined;
+  insecure?: boolean | undefined;
+}
+
+export type ApplyBackendInput =
+  | { mode: 'local' }
+  | {
+      mode: 'remote';
+      url: string;
+      token?: string | undefined;
+      clearToken?: boolean | undefined;
+      insecure?: boolean | undefined;
+    };
 
 /**
  * Transport-agnostic chunked file upload channel to the active account backend (the slow path used when a colocated
@@ -21,15 +62,27 @@ export interface FileUploadTransport {
   close(): void;
 }
 
+/** Concrete local or remote backend runner managed internally by `AccountManager`. */
+export interface AccountRunner extends AccountsSession {
+  readonly mode: AccountBackendMode;
+  start(): void;
+  getStatus(): AccountStatus;
+  onStatusChange(listener: (status: AccountStatus) => void): () => void;
+  connect(window: WebContents): void;
+  supportsLocalFileUpload(): boolean;
+  uploadLocalFile(request: LocalFileUploadRequest): Promise<{ fileId: string }>;
+  openFileUploadTransport(): FileUploadTransport | undefined;
+  dispose(): Promise<void>;
+}
+
 /**
- * Host-agnostic control plane for account lifecycle, live tray/Dock status, window attachment, and file upload
- * transport. Local all-in-one deployments provide `LocalAccountBackend` (fast path over `utilityProcess` +
- * `MessagePort`); future remote deployments provide a network-backed implementation under the same token.
+ * Host-agnostic control plane for account lifecycle, live tray/Dock status, window attachment, file upload transport,
+ * and runtime switching between local (`utilityProcess`) and remote (HTTP/2 daemon) backends.
  */
-export abstract class AccountBackend implements AccountsSession {
+export abstract class AccountBackend implements AccountRunner, BackendSession {
   static readonly token = serviceToken<AccountBackend>('cecilia/AccountBackend');
 
-  abstract readonly mode: AccountBackendMode;
+  abstract get mode(): AccountBackendMode;
 
   abstract start(): void;
   abstract getStatus(): AccountStatus;
@@ -41,7 +94,13 @@ export abstract class AccountBackend implements AccountsSession {
   abstract switchAccount(id: string): Promise<AccountsState>;
   abstract removeAccount(id: string): Promise<AccountsState>;
 
-  /** Attaches a renderer window to the active account backend (and re-attaches on account switch or reconnect). */
+  abstract getBackendState(): BackendState;
+  abstract onBackendStateChange(listener: (state: BackendState | null) => void): () => void;
+  abstract testRemote(input: TestRemoteInput): Promise<{ ok: true }>;
+  abstract applyBackend(input: ApplyBackendInput): Promise<BackendState>;
+  abstract reconnectRemote(): Promise<void>;
+
+  /** Attaches a renderer window to the active account backend (and re-attaches on account or backend switch). */
   abstract connect(window: WebContents): void;
 
   /** Whether the active account runs colocated on this machine and accepts the zero-copy local file upload fast path. */

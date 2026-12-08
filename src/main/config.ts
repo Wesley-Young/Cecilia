@@ -4,6 +4,11 @@ import type { AccountConfig } from '#account/control.ts';
 
 import { join } from 'node:path';
 
+export type RemoteAccountConfig =
+  | { kind: 'local' }
+  | { kind: 'remote'; url: string; token?: string | undefined; rejectUnauthorized?: boolean | undefined }
+  | { kind: 'remote-dev' };
+
 export interface AppConfig {
   version: string;
   /** Whether running from a packaged Electron app rather than a dev checkout. */
@@ -16,7 +21,11 @@ export interface AppConfig {
   rendererDevUrl: string | undefined;
   /** The built account process entry. */
   accountEntry: string;
+  /** The built standalone pure-Node HTTP/2 server entry (used by dev remote mode). */
+  serverEntry: string;
   account: Pick<AccountConfig, 'mock'>;
+  /** Account backend selection read once from environment switches (`CECILIA_REMOTE_URL` / `CECILIA_REMOTE_DEV`). */
+  remote: RemoteAccountConfig;
   /** Whether `--no-custom-css` was passed on the command line to bypass custom CSS for this session. */
   noCustomCss: boolean;
 }
@@ -49,6 +58,22 @@ export function ensureLoopbackNoProxy() {
   if (env.no_proxy !== undefined) env.no_proxy = append(env.no_proxy);
 }
 
+function loadRemoteConfig(): RemoteAccountConfig {
+  const remoteUrl = env.CECILIA_REMOTE_URL?.trim();
+  if (remoteUrl) {
+    return {
+      kind: 'remote',
+      url: remoteUrl,
+      token: env.CECILIA_REMOTE_TOKEN?.trim() || undefined,
+      rejectUnauthorized: env.CECILIA_REMOTE_INSECURE === '1' ? false : undefined,
+    };
+  }
+  if (!app.isPackaged && env.CECILIA_REMOTE_DEV === '1') {
+    return { kind: 'remote-dev' };
+  }
+  return { kind: 'local' };
+}
+
 /**
  * Read once at startup; `app.ts` hands each plugin its part, and plugins never read `process.env` directly. Only
  * development switches come from the environment; how the account logs in is set in the app.
@@ -62,7 +87,9 @@ export function loadConfig(): AppConfig {
     rendererDir: join(import.meta.dirname, '../renderer'),
     rendererDevUrl: app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL,
     accountEntry: join(import.meta.dirname, 'account.js'),
+    serverEntry: join(import.meta.dirname, 'server.js'),
     account: { mock: env.CECILIA_MOCK === '1' },
+    remote: loadRemoteConfig(),
     noCustomCss: process.argv.includes('--no-custom-css'),
   };
 }

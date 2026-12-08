@@ -6,6 +6,7 @@ import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type FileDownloadState, type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
+import type { ApplyBackendInput, BackendState, TestRemoteInput } from '#main/plugins/accounts/service.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
 import type { DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import {
@@ -202,6 +203,15 @@ export interface AccountsSession {
   removeAccount(id: string): Promise<AccountsState>;
 }
 
+export interface BackendSession {
+  getBackendState(): BackendState;
+  /** Emits the latest backend configuration and transport state, or `null` on dispose. */
+  onBackendStateChange(listener: (state: BackendState | null) => void): () => void;
+  testRemote(input: TestRemoteInput): Promise<{ ok: true }>;
+  applyBackend(input: ApplyBackendInput): Promise<BackendState>;
+  reconnectRemote(): Promise<void>;
+}
+
 export interface CustomCssSession {
   getState(): CustomCssState;
   /** Emits the latest custom CSS state whenever it changes, or `null` on dispose. */
@@ -322,7 +332,7 @@ export function createShellRouter(
   prefs: ShellPrefsSession,
   github: GitHubPreviewSession,
   updater: UpdaterSession,
-  accounts: AccountsSession,
+  accounts: AccountsSession & BackendSession,
   customCss: CustomCssSession,
   media: MediaCacheSession,
   downloads: DownloadsSession,
@@ -347,6 +357,41 @@ export function createShellRouter(
       add: t.procedure.input(addAccountInput).mutation(({ input }) => accounts.addAccount(input)),
       switch: t.procedure.input(profileIdInput).mutation(({ input }) => accounts.switchAccount(input.id)),
       remove: t.procedure.input(profileIdInput).mutation(({ input }) => accounts.removeAccount(input.id)),
+    },
+    backend: {
+      state: t.procedure.query(() => accounts.getBackendState()),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => accounts.getBackendState(),
+          (listener) => accounts.onBackendStateChange(listener),
+          signal,
+        ),
+      ),
+      test: t.procedure
+        .input(
+          z.object({
+            url: z.string().trim().min(1, '请填写远端服务地址').max(500),
+            token: z.string().max(500).optional(),
+            useSavedToken: z.boolean().optional(),
+            insecure: z.boolean().optional(),
+          }),
+        )
+        .mutation(({ input }) => accounts.testRemote(input)),
+      apply: t.procedure
+        .input(
+          z.discriminatedUnion('mode', [
+            z.object({ mode: z.literal('local') }),
+            z.object({
+              mode: z.literal('remote'),
+              url: z.string().trim().min(1, '请填写远端服务地址').max(500),
+              token: z.string().max(500).optional(),
+              clearToken: z.boolean().optional(),
+              insecure: z.boolean().optional(),
+            }),
+          ]),
+        )
+        .mutation(({ input }) => accounts.applyBackend(input)),
+      reconnect: t.procedure.mutation(() => accounts.reconnectRemote()),
     },
     prefs: {
       get: t.procedure.query(() => prefs.get()),

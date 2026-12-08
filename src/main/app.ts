@@ -63,8 +63,12 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(UploadsPlugin);
   ctx.install(AccountsPlugin, {
     entry: config.accountEntry,
+    serverEntry: config.serverEntry,
     profilesDir,
+    devServerDataDir: join(config.dirs.data, 'remote-dev-server'),
+    logsDir: config.dirs.logs,
     mock: config.account.mock,
+    remoteOverride: config.remote,
   });
   ctx.install(ProtocolPlugin, {
     rendererDir: config.rendererDir,

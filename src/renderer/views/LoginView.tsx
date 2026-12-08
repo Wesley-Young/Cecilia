@@ -1,14 +1,16 @@
-import { Button, Chip, Spinner, toast } from '@heroui/react';
+import { Button, Chip, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, Laptop, RotateCw, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import type { LoginState, QrCodeState } from '#core/model/login.ts';
 import AccountList from '@/components/AccountList';
 import AddAccountForm from '@/components/AddAccountForm';
 import AppLogo from '@/components/AppLogo';
+import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
 import PeerAvatar from '@/components/PeerAvatar';
 import SettingsForm from '@/components/SettingsForm';
+import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const qrCaptions = {
@@ -18,10 +20,13 @@ const qrCaptions = {
   canceled: '已在手机上取消登录',
 } satisfies Record<QrCodeState, string>;
 
-type Mode = 'login' | 'settings' | 'accounts' | 'add';
+type BodyMode = 'login' | 'settings' | 'accounts' | 'add';
 
-export default function LoginView({ state }: { state: LoginState }) {
-  const info = useQuery(shell.system.info.queryOptions());
+/**
+ * Account-scoped login/setup body, keyed by `profileKey` so switching accounts or backends resets form drafts and
+ * mutation errors cleanly without remounting the outer window header and corner backend switcher.
+ */
+function LoginBody({ state, configurable }: { state: LoginState; configurable: boolean }) {
   const accounts = useQuery(shell.accounts.state.queryOptions());
   const settings = useQuery(core.settings.get.queryOptions());
   const start = useMutation(core.login.start.mutationOptions());
@@ -34,17 +39,15 @@ export default function LoginView({ state }: { state: LoginState }) {
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
-  const [mode, setMode] = useState<Mode>('login');
+  const [mode, setMode] = useState<BodyMode>('login');
   const [prefillUin, setPrefillUin] = useState<string>();
   const login = () => start.mutate();
   const error = start.error ?? reset.error;
-  // The mock logs in by itself and ignores the settings.
-  const configurable = info.data !== undefined && !info.data.mock;
   const profiles = accounts.data?.profiles ?? [];
   const activeId = accounts.data?.activeId ?? null;
   const activeProfile = profiles.find((profile) => profile.id === activeId);
 
-  const effectiveMode: Mode = !configurable
+  const effectiveMode: BodyMode = !configurable
     ? 'login'
     : profiles.length === 0
       ? 'add'
@@ -288,38 +291,174 @@ export default function LoginView({ state }: { state: LoginState }) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-sidebar">
-      {/* Leaves room for the macOS traffic lights and drags the window without capturing the scrollable form. */}
-      <div className="app-drag h-10 shrink-0" />
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6">
-        <div className="my-auto flex w-80 flex-col items-center gap-6 py-4">
-          <div className="flex w-full flex-col items-center gap-3">{heading}</div>
-          {body}
-          {effectiveMode === 'login' && error && (
-            <p className="text-center text-sm text-danger">{errorMessage(error)}</p>
-          )}
-          {configurable && effectiveMode === 'login' && (state.kind === 'idle' || state.kind === 'failed') && (
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onPress={() => setMode('settings')}>
-                账号设置
-              </Button>
-              <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
-                切换账号
-              </Button>
-            </div>
-          )}
+    <>
+      <div className="flex w-full flex-col items-center gap-3">{heading}</div>
+      {body}
+      {effectiveMode === 'login' && error && <p className="text-center text-sm text-danger">{errorMessage(error)}</p>}
+      {configurable && effectiveMode === 'login' && (state.kind === 'idle' || state.kind === 'failed') && (
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onPress={() => setMode('settings')}>
+            账号设置
+          </Button>
+          <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
+            切换账号
+          </Button>
         </div>
-        {info.data && (
-          <div className="flex shrink-0 items-center gap-2 pt-2 text-muted text-xs">
-            {info.data.mock && (
-              <Chip size="sm" variant="soft" color="warning" className="h-5 px-2 text-[11px]">
-                模拟账号
-              </Chip>
-            )}
-            <span className="font-mono">v{info.data.version}</span>
-          </div>
+      )}
+    </>
+  );
+}
+
+function formatRemoteHost(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.pathname && parsed.pathname !== '/' ? `${parsed.host}${parsed.pathname}` : parsed.host;
+  } catch {
+    return rawUrl;
+  }
+}
+
+export default function LoginView({ state, profileKey }: { state: LoginState | undefined; profileKey: string }) {
+  const info = useQuery(shell.system.info.queryOptions());
+  const backend = useQuery(shell.backend.state.queryOptions());
+  const [remoteDialogOpen, setRemoteDialogOpen] = useState(false);
+
+  const reconnect = useMutation({
+    ...shell.backend.reconnect.mutationOptions(),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const applyBackend = useMutation({
+    ...shell.backend.apply.mutationOptions(),
+    onSuccess: (next) => {
+      queryClient.setQueryData(shell.backend.state.queryKey(), next);
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  // The mock logs in by itself and ignores settings.
+  const configurable = info.data !== undefined && !info.data.mock;
+  const backendState = backend.data;
+  const remoteDisconnected = backendState?.mode === 'remote' && backendState.connection !== 'connected';
+  const optimisticMode = applyBackend.isPending ? applyBackend.variables?.mode : undefined;
+  const backendTab: 'local' | 'remote' = optimisticMode ?? backendState?.mode ?? 'local';
+  const backendSwitchLocked = Boolean(!backendState || backendState.overriddenByEnv || backendState.mock);
+
+  const handleBackendTabChange = (next: 'local' | 'remote') => {
+    if (!backendState || backendSwitchLocked || applyBackend.isPending) return;
+    if (next === 'local') {
+      if (backendState.mode !== 'local') {
+        applyBackend.mutate({ mode: 'local' });
+      }
+      return;
+    }
+    if (backendState.mode === 'remote') return;
+    if (backendState.url) {
+      applyBackend.mutate({
+        mode: 'remote',
+        url: backendState.url,
+        insecure: backendState.insecure,
+      });
+    } else {
+      setRemoteDialogOpen(true);
+    }
+  };
+
+  const remoteDotClass =
+    backendState?.connection === 'connected'
+      ? 'bg-success'
+      : backendState?.connection === 'disconnected'
+        ? 'bg-danger'
+        : 'bg-warning';
+
+  return (
+    <div className="flex h-full flex-col bg-sidebar">
+      {/* Persistent top drag bar: stays mounted across backend switches so the Tabs indicator slides smoothly. */}
+      <div
+        className={`app-drag flex h-14 shrink-0 items-center px-4 ${
+          hasCustomWindowControls ? 'justify-start pr-[152px]' : 'justify-end pl-24'
+        }`}
+      >
+        {configurable && backendState && (
+          <Tabs
+            selectedKey={backendTab}
+            isDisabled={backendSwitchLocked}
+            onSelectionChange={(key) => {
+              if (key === 'local' || key === 'remote') handleBackendTabChange(key);
+            }}
+            className="app-no-drag gap-0"
+          >
+            <Tabs.ListContainer>
+              <Tabs.List aria-label="运行模式">
+                <Tabs.Tab id="local" className="h-7 gap-1.5 px-2.5 text-xs">
+                  <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>本机</span>
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="remote" className="h-7 gap-1.5 px-2.5 text-xs">
+                  <Server className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>远程</span>
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
         )}
       </div>
+      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6">
+        <div className="my-auto flex w-80 flex-col items-center gap-6 py-4">
+          {remoteDisconnected && backendState && (
+            <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2">
+              <span className="min-w-0 truncate text-warning-soft-foreground text-xs">
+                {backendState.error ?? backendConnectionLabels[backendState.connection]}
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                {!backendState.overriddenByEnv && (
+                  <Button variant="ghost" size="sm" onPress={() => setRemoteDialogOpen(true)}>
+                    配置
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" isPending={reconnect.isPending} onPress={() => reconnect.mutate()}>
+                  <RotateCw className="size-3.5" aria-hidden="true" />
+                  重试
+                </Button>
+              </div>
+            </div>
+          )}
+          {state === undefined || applyBackend.isPending ? (
+            <div className="flex flex-col items-center gap-3 py-12">
+              <Spinner />
+            </div>
+          ) : (
+            <LoginBody key={profileKey} state={state} configurable={configurable} />
+          )}
+        </div>
+        <div className="flex min-h-6 shrink-0 flex-wrap items-center justify-center gap-2 pt-2 text-muted text-xs">
+          {info.data?.mock && (
+            <Chip size="sm" variant="soft" color="warning" className="h-5 px-2 text-[11px]">
+              模拟账号
+            </Chip>
+          )}
+          {info.data && <span className="font-mono leading-6">v{info.data.version}</span>}
+          {backendState?.mode === 'remote' &&
+            backendState.url &&
+            (backendState.overriddenByEnv ? (
+              <div className="flex h-6 max-w-xs items-center gap-1.5 rounded-full border border-separator bg-surface px-2.5 text-muted text-xs">
+                <span className={`size-1.5 shrink-0 rounded-full ${remoteDotClass}`} aria-hidden="true" />
+                <span className="truncate font-mono">{formatRemoteHost(backendState.url)}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setRemoteDialogOpen(true)}
+                className="flex h-6 max-w-xs cursor-pointer items-center gap-1.5 rounded-full border border-separator bg-surface px-2.5 text-muted text-xs outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <span className={`size-1.5 shrink-0 rounded-full ${remoteDotClass}`} aria-hidden="true" />
+                <span className="truncate font-mono">{formatRemoteHost(backendState.url)}</span>
+              </button>
+            ))}
+        </div>
+      </div>
+      <RemoteBackendDialog isOpen={remoteDialogOpen} onClose={() => setRemoteDialogOpen(false)} />
     </div>
   );
 }

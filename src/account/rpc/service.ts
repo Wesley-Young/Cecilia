@@ -7,8 +7,8 @@ import type { CoreRouter } from './router.ts';
 /** Accepts RPC connections, one MessagePort per window. */
 export class RpcServer {
   static readonly token = serviceToken<RpcServer>('cecilia/RpcServer');
+  readonly router: CoreRouter;
   private readonly connections = new Set<() => void>();
-  private readonly router: CoreRouter;
   private readonly logger: Logger;
 
   constructor(router: CoreRouter, logger: Logger) {

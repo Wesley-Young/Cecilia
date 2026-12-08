@@ -17,7 +17,7 @@ import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';
 import { PortFileUploadTransport } from './port-upload.ts';
-import { AccountBackend, type FileUploadTransport } from './service.ts';
+import type { AccountRunner, FileUploadTransport } from './service.ts';
 
 import { join } from 'node:path';
 
@@ -55,7 +55,7 @@ export interface LocalAccountOptions {
  * accounts stops the current process cleanly, starts the target profile without touching the old profile's files, and
  * hands every open window a fresh `MessagePort`.
  */
-export class LocalAccountBackend extends AccountBackend {
+export class LocalAccountBackend implements AccountRunner {
   readonly mode = 'local' as const;
   private readonly options: LocalAccountOptions;
   private readonly profiles: ProfileStore;
@@ -86,7 +86,6 @@ export class LocalAccountBackend extends AccountBackend {
     network: NetworkService,
     logger: Logger,
   ) {
-    super();
     this.options = options;
     this.profiles = profiles;
     this.secrets = secrets;

@@ -39,6 +39,7 @@ import type { LoginState } from '#core/model/login.ts';
 import AccountList from '@/components/AccountList';
 import AddAccountDialog from '@/components/AddAccountDialog';
 import AppLogo from '@/components/AppLogo';
+import BackendCard from '@/components/BackendCard';
 import { ContextMenuItem } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
@@ -379,6 +380,8 @@ function GeneralSection() {
           </Description>
         </Switch>
       </div>
+
+      <BackendCard />
 
       <NetworkProxyCard />
     </div>
@@ -1186,6 +1189,7 @@ function UpdateCard() {
 
 function AboutSection() {
   const info = useQuery(shell.system.info.queryOptions());
+  const backend = useQuery(shell.backend.state.queryOptions());
   if (info.isPending) {
     return (
       <div className="flex justify-center py-12">
@@ -1258,6 +1262,9 @@ function AboutSection() {
       </div>
 
       <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-5 text-sm">
+        <InfoRow label="运行模式">
+          <span>{backend.data?.mode === 'remote' ? '远程服务 (HTTP/2)' : '本机'}</span>
+        </InfoRow>
         <InfoRow label="Electron 版本">
           <span className="font-mono">{electron}</span>
         </InfoRow>

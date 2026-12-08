@@ -9,11 +9,11 @@ import { ConversationsPlugin } from '#core/conversations/index.ts';
 import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
 import { MockPlugin } from '#core/mock/index.ts';
+import type { Secrets } from '#core/secrets/service.ts';
 import { SettingsPlugin } from '#core/settings/index.ts';
 import type { AccountConfig } from './control.ts';
 import { RpcPlugin } from './rpc/index.ts';
 import { HostSecretsPlugin } from './secrets/index.ts';
-import type { HostSecrets } from './secrets/service.ts';
 
 import { join } from 'node:path';
 
@@ -27,7 +27,7 @@ function parseProfileUin(profileId: string | null): number | null {
  * The composition root of an account process: every plugin gets exactly the configuration it needs here. The kernel
  * orders them by what they inject, so the order below does not matter.
  */
-export function createAccount(config: AccountConfig, secrets: HostSecrets): ChatContext {
+export function createAccount(config: AccountConfig, secrets: Secrets): ChatContext {
   const ctx = ChatContext.create(undefined);
   ctx.install(HostSecretsPlugin, secrets);
   ctx.install(KyselyPlugin, {

@@ -47,14 +47,8 @@ export type ChatUpdate =
   /** The account's owned market face package list was refreshed. */
   | { type: 'market-faces' };
 
-/** Buffers context events into an async iterable until `signal` aborts. */
-async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): AsyncGenerator<ChatUpdate> {
-  const queue: ChatUpdate[] = [];
-  let wake: (() => void) | undefined;
-  const push = (update: ChatUpdate) => {
-    queue.push(update);
-    wake?.();
-  };
+/** Subscribes a listener to every UI-facing update emitted on `ctx`; returns an unsubscribe function. */
+export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate) => void): () => void {
   const unsubscribe = [
     ctx.on('client/login', (state) => push({ type: 'login', state })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
@@ -76,6 +70,19 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('faces/custom-updated', () => push({ type: 'custom-faces' })),
     ctx.on('faces/market-packages-updated', () => push({ type: 'market-faces' })),
   ];
+  return () => {
+    for (const off of unsubscribe) off();
+  };
+}
+
+/** Buffers context events into an async iterable until `signal` aborts. */
+async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): AsyncGenerator<ChatUpdate> {
+  const queue: ChatUpdate[] = [];
+  let wake: (() => void) | undefined;
+  const off = subscribeChatUpdates(ctx, (update) => {
+    queue.push(update);
+    wake?.();
+  });
   const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
   try {
     while (!signal?.aborted) {
@@ -88,7 +95,7 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
       wake = undefined;
     }
   } finally {
-    for (const off of unsubscribe) off();
+    off();
   }
 }
 

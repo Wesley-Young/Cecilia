@@ -1,0 +1,341 @@
+import type { Logger } from '@fraqjs/kernel';
+import { TRPCError } from '@trpc/server';
+import { MessageChannelMain, type WebContents } from 'electron';
+
+import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
+import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
+import { type Http2ConnectionState, Http2CoreClient, Http2TransportError } from '#account/rpc/h2-client.ts';
+import {
+  type ControlAccountIdPayload,
+  type ControlAddAccountPayload,
+  type ControlErrorCode,
+  ControlFrameDecoder,
+  type ControlResponse,
+  type ControlStateSnapshot,
+  type ControlStreamFrame,
+  h2ControlAddAccountPath,
+  h2ControlEventsPath,
+  h2ControlRemoveAccountPath,
+  h2ControlStatePath,
+  h2ControlSwitchAccountPath,
+} from '#account/server/control-protocol.ts';
+import { bridgePortToHttp2, Http2FileUploadTransport } from './h2-bridge.ts';
+import { corePortChannel } from './local.ts';
+import type { AccountRunner, FileUploadTransport } from './service.ts';
+
+export interface RemoteAccountOptions {
+  url: string;
+  token?: string | undefined;
+  rejectUnauthorized?: boolean | undefined;
+  /** Optional cleanup hook invoked when this backend disposes (used by dev-mode managed remote server). */
+  onDispose?: (() => Promise<void>) | undefined;
+}
+
+const controlTrpcCode = {
+  BAD_REQUEST: 'BAD_REQUEST',
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  NOT_FOUND: 'NOT_FOUND',
+  CONFLICT: 'CONFLICT',
+  PRECONDITION_FAILED: 'PRECONDITION_FAILED',
+  INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
+} satisfies Record<ControlErrorCode, TRPCError['code']>;
+
+function toControlError(error: unknown): TRPCError {
+  if (error instanceof TRPCError) return error;
+  if (error instanceof Http2TransportError) {
+    return new TRPCError({ code: error.code, message: error.message });
+  }
+  return new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '无法连接远端服务' });
+}
+
+function unwrapControlResponse<T>(response: ControlResponse<T>): T {
+  if (response.ok) return response.data;
+  throw new TRPCError({ code: controlTrpcCode[response.code], message: response.message });
+}
+
+/**
+ * Remote `AccountBackend` connecting Electron Main to a standalone HTTP/2 `CeciliaDaemon` over a single multiplexed
+ * `ClientHttp2Session`. Renderers keep using `MessagePort` unchanged via `bridgePortToHttp2`, while file uploads
+ * automatically fall back to `Http2FileUploadTransport` (`supportsLocalFileUpload() === false`).
+ */
+export class RemoteAccountBackend implements AccountRunner {
+  readonly mode = 'remote' as const;
+  private readonly client: Http2CoreClient;
+  private readonly logger: Logger;
+  private readonly onDisposeHook: (() => Promise<void>) | undefined;
+
+  private readonly windowBridges = new Map<WebContents, () => void>();
+  private readonly statusListeners = new Set<(status: AccountStatus) => void>();
+  private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
+  private readonly connectionListeners = new Set<(state: Http2ConnectionState, error?: string) => void>();
+
+  private status: AccountStatus = { login: 'offline', unread: 0 };
+  private accountsState: AccountsState = { activeId: null, profiles: [] };
+  private connectionState: Http2ConnectionState = 'disconnected';
+  private connectionError: string | undefined;
+  private hasInitialSnapshot = false;
+  private stopControlStream: (() => void) | undefined;
+  private offClientState: (() => void) | undefined;
+  private stopping = false;
+
+  constructor(options: RemoteAccountOptions, logger: Logger) {
+    this.logger = logger;
+    this.onDisposeHook = options.onDispose;
+    this.client = new Http2CoreClient({
+      url: options.url,
+      token: options.token,
+      rejectUnauthorized: options.rejectUnauthorized,
+      logger,
+    });
+  }
+
+  getConnectionInfo(): { state: Http2ConnectionState; error?: string | undefined } {
+    return { state: this.connectionState, error: this.connectionError };
+  }
+
+  onConnectionChange(listener: (state: Http2ConnectionState, error?: string) => void): () => void {
+    this.connectionListeners.add(listener);
+    return () => {
+      this.connectionListeners.delete(listener);
+    };
+  }
+
+  reconnectNow() {
+    if (this.stopping) return;
+    this.connectionError = undefined;
+    this.client.reconnectNow();
+  }
+
+  /** Fetches the initial control snapshot once so windows open with the active remote profile already known. */
+  async initialize(): Promise<void> {
+    this.client.start();
+    this.connectionState = this.client.state;
+    try {
+      const response = await this.client.requestCbor<ControlResponse<ControlStateSnapshot>>('GET', h2ControlStatePath);
+      const snapshot = unwrapControlResponse(response);
+      this.accountsState = snapshot.accounts;
+      this.status = snapshot.status;
+      this.connectionState = 'connected';
+      this.connectionError = undefined;
+      this.hasInitialSnapshot = true;
+    } catch (error) {
+      if (error instanceof Http2TransportError) {
+        this.connectionError = error.message;
+      } else if (error instanceof TRPCError) {
+        this.connectionError = error.message;
+      } else {
+        this.connectionError = this.client.lastError ?? '无法连接到远端服务';
+      }
+      this.connectionState = this.client.state;
+      this.logger.warn('Initial remote daemon snapshot failed; will sync once connected', error);
+    }
+  }
+
+  start() {
+    this.client.start();
+    this.offClientState = this.client.onStateChange((state, error) => {
+      const nextError = state === 'connected' ? undefined : (error ?? this.connectionError);
+      this.emitConnection(state, nextError);
+      if (state === 'reconnecting' || state === 'disconnected') {
+        this.setStatus({ login: 'offline', unread: 0 });
+      }
+    });
+
+    let decoder = new ControlFrameDecoder();
+    this.stopControlStream = this.client.openRawStream(h2ControlEventsPath, {
+      onStart: () => {
+        decoder = new ControlFrameDecoder();
+        this.emitConnection('connected', undefined);
+      },
+      onChunk: (chunk) => {
+        try {
+          for (const frame of decoder.push(chunk)) {
+            this.applyControlFrame(frame);
+          }
+        } catch (error) {
+          this.logger.warn('Malformed control stream frame from remote daemon', error);
+        }
+      },
+      onError: (error) => {
+        this.emitConnection(this.client.state, error.message);
+        this.logger.warn(`Remote control stream error (${error.code}): ${error.message}`);
+      },
+    });
+  }
+
+  getStatus(): AccountStatus {
+    return this.status;
+  }
+
+  onStatusChange(listener: (status: AccountStatus) => void): () => void {
+    this.statusListeners.add(listener);
+    return () => {
+      this.statusListeners.delete(listener);
+    };
+  }
+
+  getAccountsState(): AccountsState {
+    return {
+      activeId: this.accountsState.activeId,
+      profiles: this.accountsState.profiles.map((profile) => ({ ...profile })),
+    };
+  }
+
+  onAccountsChange(listener: (state: AccountsState | null) => void): () => void {
+    this.accountsListeners.add(listener);
+    return () => {
+      this.accountsListeners.delete(listener);
+    };
+  }
+
+  async addAccount(input: AddAccountInput): Promise<AccountsState> {
+    try {
+      const response = await this.client.requestCbor<ControlResponse<AccountsState>>(
+        'POST',
+        h2ControlAddAccountPath,
+        input satisfies ControlAddAccountPayload,
+      );
+      const state = unwrapControlResponse(response);
+      this.updateAccountsState(state);
+      return this.getAccountsState();
+    } catch (error) {
+      throw toControlError(error);
+    }
+  }
+
+  async switchAccount(id: string): Promise<AccountsState> {
+    try {
+      const response = await this.client.requestCbor<ControlResponse<AccountsState>>(
+        'POST',
+        h2ControlSwitchAccountPath,
+        { id } satisfies ControlAccountIdPayload,
+      );
+      const state = unwrapControlResponse(response);
+      this.updateAccountsState(state);
+      return this.getAccountsState();
+    } catch (error) {
+      throw toControlError(error);
+    }
+  }
+
+  /**
+   * Deletes the profile on the remote daemon only; intentionally leaves local `data/profiles/<id>/` untouched so any
+   * local SQLite profile for the same QQ number is never accidentally removed.
+   */
+  async removeAccount(id: string): Promise<AccountsState> {
+    try {
+      const response = await this.client.requestCbor<ControlResponse<AccountsState>>(
+        'POST',
+        h2ControlRemoveAccountPath,
+        { id } satisfies ControlAccountIdPayload,
+      );
+      const state = unwrapControlResponse(response);
+      this.updateAccountsState(state);
+      return this.getAccountsState();
+    } catch (error) {
+      throw toControlError(error);
+    }
+  }
+
+  connect(window: WebContents) {
+    if (!this.windowBridges.has(window)) {
+      window.once('destroyed', () => {
+        const close = this.windowBridges.get(window);
+        this.windowBridges.delete(window);
+        close?.();
+      });
+    }
+    this.connectTo(window);
+  }
+
+  supportsLocalFileUpload(): boolean {
+    return false;
+  }
+
+  uploadLocalFile(_request: LocalFileUploadRequest): Promise<{ fileId: string }> {
+    return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '远端模式不支持本地直传' }));
+  }
+
+  openFileUploadTransport(): FileUploadTransport | undefined {
+    if (this.stopping) return undefined;
+    return new Http2FileUploadTransport(this.client);
+  }
+
+  async dispose(): Promise<void> {
+    this.stopping = true;
+    this.offClientState?.();
+    this.offClientState = undefined;
+    this.stopControlStream?.();
+    this.stopControlStream = undefined;
+
+    for (const close of this.windowBridges.values()) close();
+    this.windowBridges.clear();
+
+    this.statusListeners.clear();
+    for (const listener of this.accountsListeners) listener(null);
+    this.accountsListeners.clear();
+    this.connectionListeners.clear();
+
+    this.client.dispose();
+    await this.onDisposeHook?.().catch((error: unknown) => {
+      this.logger.warn('Failed to stop managed dev remote server', error);
+    });
+  }
+
+  private emitConnection(state: Http2ConnectionState, error: string | undefined) {
+    if (this.connectionState === state && this.connectionError === error) return;
+    this.connectionState = state;
+    this.connectionError = error;
+    for (const listener of this.connectionListeners) listener(state, error);
+  }
+
+  private setStatus(status: AccountStatus) {
+    this.status = status;
+    for (const listener of this.statusListeners) listener(status);
+  }
+
+  private updateAccountsState(next: AccountsState) {
+    const previousActiveId = this.accountsState.activeId;
+    const hadSnapshot = this.hasInitialSnapshot;
+    this.accountsState = next;
+    this.hasInitialSnapshot = true;
+
+    const snapshot = this.getAccountsState();
+    for (const listener of this.accountsListeners) listener(snapshot);
+
+    if (hadSnapshot && previousActiveId !== next.activeId) {
+      for (const window of this.windowBridges.keys()) this.connectTo(window);
+    }
+  }
+
+  private applyControlFrame(frame: ControlStreamFrame) {
+    switch (frame.kind) {
+      case 'snapshot':
+        this.updateAccountsState(frame.accounts);
+        this.setStatus(frame.status);
+        break;
+      case 'accounts':
+        this.updateAccountsState(frame.state);
+        break;
+      case 'status':
+        this.setStatus(frame.status);
+        break;
+      case 'ping':
+        break;
+    }
+  }
+
+  private connectTo(window: WebContents) {
+    if (this.stopping || window.isDestroyed()) return;
+    this.windowBridges.get(window)?.();
+
+    const { port1, port2 } = new MessageChannelMain();
+    const close = bridgePortToHttp2(port1, this.client, {
+      onReset: () => {
+        if (!this.stopping && !window.isDestroyed()) this.connectTo(window);
+      },
+    });
+    this.windowBridges.set(window, close);
+    window.postMessage(corePortChannel, null, [port2]);
+  }
+}

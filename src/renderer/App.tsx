@@ -1,14 +1,17 @@
-import { Spinner, Toast, toast } from '@heroui/react';
+import { Button, Spinner, Toast, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { useEffect, useRef } from 'react';
+import { RotateCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
+import AppLogo from '@/components/AppLogo';
+import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
-import { core, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
+import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import { clearVoiceCache } from '@/lib/voice-player';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
@@ -23,6 +26,7 @@ const customCssNoticeLabels = {
 
 export default function App() {
   const seenCustomCssNotice = useRef<number | null>(null);
+  const [editingRemoteRecovery, setEditingRemoteRecovery] = useState(false);
   useEffect(() => onCorePortReconnect(resetAccountCache), []);
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
   useSubscription(shell.downloads.updates.subscriptionOptions(undefined, { onData: applyDownloadUpdate }));
@@ -34,6 +38,11 @@ export default function App() {
   useSubscription(
     shell.accounts.stateUpdates.subscriptionOptions(undefined, {
       onData: (next) => queryClient.setQueryData(shell.accounts.state.queryKey(), next),
+    }),
+  );
+  useSubscription(
+    shell.backend.stateUpdates.subscriptionOptions(undefined, {
+      onData: (next) => queryClient.setQueryData(shell.backend.state.queryKey(), next),
     }),
   );
   useSubscription(
@@ -51,18 +60,54 @@ export default function App() {
       },
     }),
   );
+  const backend = useQuery(shell.backend.state.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());
   const login = useQuery(core.login.state.queryOptions());
   const conversations = useQuery(core.conversations.list.queryOptions());
   const restored = useQuery({ ...shell.window.restoredChat.queryOptions(), enabled: isMac });
   const setActiveChat = useMutation(shell.window.setActiveChat.mutationOptions());
+  const reconnectRemote = useMutation({
+    ...shell.backend.reconnect.mutationOptions(),
+    onSuccess: () => {
+      void login.refetch();
+      void conversations.refetch();
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const switchToLocal = useMutation({
+    ...shell.backend.apply.mutationOptions(),
+    onSuccess: (next) => {
+      queryClient.setQueryData(shell.backend.state.queryKey(), next);
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const hadLoginScreen = useRef(false);
   const { mutate: syncActiveChat } = setActiveChat;
+  const { refetch: refetchLogin } = login;
+  const { refetch: refetchConversations } = conversations;
 
+  const backendState = backend.data;
   const state = login.data;
   const list = conversations.data;
   const accountState = accounts.data;
   const restoredReady = !isMac || restored.data !== undefined;
   const ready = state !== undefined && list !== undefined && accountState !== undefined && restoredReady;
+  const remoteColdStartFailed = !ready && backendState?.mode === 'remote' && (login.isError || conversations.isError);
+
+  // When the remote HTTP/2 session recovers after a cold-start failure, re-query initial state automatically.
+  useEffect(() => {
+    if (backendState?.mode !== 'remote' || backendState.connection !== 'connected') return;
+    if (login.isError) void refetchLogin();
+    if (conversations.isError) void refetchConversations();
+  }, [
+    backendState?.mode,
+    backendState?.connection,
+    login.isError,
+    conversations.isError,
+    refetchLogin,
+    refetchConversations,
+  ]);
+
   // While a saved session logs in, what the store already has is worth showing.
   const showMain =
     ready &&
@@ -70,7 +115,11 @@ export default function App() {
       state.kind === 'offline' ||
       (state.kind === 'logging-in' && state.withSession && list.length > 0));
   const showLogin = ready && !showMain;
-  const profileKey = accountState?.activeId ?? 'none';
+  if (showLogin) hadLoginScreen.current = true;
+  else if (showMain) hadLoginScreen.current = false;
+  // Keep LoginView's shell mounted while switching backends or accounts so the corner Tabs animation never remounts.
+  const keepLoginShell = !ready && !remoteColdStartFailed && hadLoginScreen.current;
+  const profileKey = `${backendState?.mode ?? 'local'}:${accountState?.activeId ?? 'none'}`;
 
   // Reaching the login screen invalidates any remembered conversation and releases cached voice audio.
   useEffect(() => {
@@ -84,14 +133,66 @@ export default function App() {
   return (
     <ExternalLinkProvider>
       <ImageViewerProvider items={[]}>
-        {!ready ? (
+        {remoteColdStartFailed ? (
+          <div className="app-drag flex h-full items-center justify-center bg-sidebar px-6">
+            <div className="app-no-drag flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl border border-separator bg-surface p-6 text-center">
+              <AppLogo size="lg" className="shadow-sm" />
+              <div className="flex w-full flex-col gap-1.5">
+                <h1 className="font-semibold text-lg">无法连接远端服务</h1>
+                {backendState.url && (
+                  <p className="selectable truncate font-mono text-muted text-xs">{backendState.url}</p>
+                )}
+                <p className="pt-1 text-danger text-sm">
+                  {backendState.error ??
+                    (login.error || conversations.error
+                      ? errorMessage(login.error ?? conversations.error)
+                      : backendConnectionLabels[backendState.connection])}
+                </p>
+              </div>
+              <div className="flex w-full flex-col gap-2">
+                <Button
+                  variant="primary"
+                  fullWidth
+                  isPending={reconnectRemote.isPending || login.isFetching || conversations.isFetching}
+                  onPress={() => reconnectRemote.mutate()}
+                >
+                  <RotateCw className="size-4" aria-hidden="true" />
+                  重试连接
+                </Button>
+                {!backendState.overriddenByEnv && !backendState.mock && (
+                  <div className="flex w-full gap-2">
+                    <Button variant="secondary" className="flex-1" onPress={() => setEditingRemoteRecovery(true)}>
+                      修改配置
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      className="flex-1"
+                      isPending={switchToLocal.isPending}
+                      onPress={() => switchToLocal.mutate({ mode: 'local' })}
+                    >
+                      切回本机
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+            <RemoteBackendDialog
+              isOpen={editingRemoteRecovery}
+              onClose={() => setEditingRemoteRecovery(false)}
+              onApplied={() => {
+                void refetchLogin();
+                void refetchConversations();
+              }}
+            />
+          </div>
+        ) : !ready && !keepLoginShell ? (
           <div className="app-drag flex h-full items-center justify-center">
             <Spinner />
           </div>
         ) : showMain ? (
           <MainView key={profileKey} state={state} conversations={list} initialChat={restored.data ?? undefined} />
         ) : (
-          <LoginView key={profileKey} state={state} />
+          <LoginView state={state} profileKey={profileKey} />
         )}
         {hasCustomWindowControls && <WindowControls />}
         {/* Says what an action with no other visible result did, such as copying. */}

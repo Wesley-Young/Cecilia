@@ -1,6 +1,6 @@
-import { Chip, Spinner, toast } from '@heroui/react';
+import { Button, Chip, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Users, WifiOff } from 'lucide-react';
+import { RotateCw, Users, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName, isGroupAssistant, isGroupMuted } from '#core/model/contact.ts';
@@ -8,6 +8,7 @@ import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import AppLogo from '@/components/AppLogo';
+import { backendConnectionLabels } from '@/components/BackendCard';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerDraft, type ComposerHandle, draftSummary } from '@/components/Composer';
@@ -40,6 +41,38 @@ const sidebarHeaderClass = hasCustomWindowControls
  */
 function SidebarHeader({ state }: { state: LoginState }) {
   const mode = useSidebarHeaderMode();
+  const backend = useQuery(shell.backend.state.queryOptions());
+  const reconnect = useMutation({
+    ...shell.backend.reconnect.mutationOptions(),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const remoteDisconnected = backend.data?.mode === 'remote' && backend.data.connection !== 'connected';
+  if (remoteDisconnected && backend.data) {
+    const busy = backend.data.connection === 'connecting' || backend.data.connection === 'reconnecting';
+    return (
+      <div className={sidebarHeaderClass}>
+        <AppLogo size="sm" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium text-sm leading-5">Cecilia</span>
+          <span className="flex items-center gap-1.5 text-[11px] text-warning-soft-foreground leading-4">
+            {busy ? <Spinner size="sm" color="current" className="size-3" /> : <WifiOff className="size-3 shrink-0" />}
+            <span className="truncate">{backend.data.error ?? backendConnectionLabels[backend.data.connection]}</span>
+          </span>
+        </div>
+        <Button
+          isIconOnly
+          size="sm"
+          variant="ghost"
+          aria-label="重新连接远端服务"
+          isPending={reconnect.isPending}
+          onPress={() => reconnect.mutate()}
+          className="app-no-drag size-7 shrink-0"
+        >
+          <RotateCw className="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+    );
+  }
   if (state.kind === 'online') {
     if (mode === 'brand') {
       return (

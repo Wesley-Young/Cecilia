@@ -21,6 +21,10 @@
   "scripts": {
     "dev": "node --import ./scripts/dev-runtime.mjs ./node_modules/electron-vite/bin/electron-vite.js dev",
     "dev:mock": "CECILIA_MOCK=1 pnpm run dev",
+    "dev:remote": "CECILIA_REMOTE_DEV=1 pnpm run dev",
+    "dev:remote:mock": "CECILIA_MOCK=1 CECILIA_REMOTE_DEV=1 pnpm run dev",
+    "server": "node out/main/server.js",
+    "server:mock": "CECILIA_MOCK=1 node out/main/server.js",
     "build": "electron-vite build",
     "preview": "node --import ./scripts/dev-runtime.mjs ./node_modules/electron-vite/bin/electron-vite.js preview",
     "package": "electron-vite build && electron-builder --dir",
