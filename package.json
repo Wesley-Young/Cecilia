@@ -3,7 +3,7 @@
   "productName": "Cecilia",
   "private": true,
   "version": "0.11.0",
-  "description": "Desktop IM client built on @acidify/core",
+  "description": "Your favorite desktop IM, optimized.",
   "author": "Wei FeiYang",
   "license": "GPL-3.0-only",
   "type": "module",

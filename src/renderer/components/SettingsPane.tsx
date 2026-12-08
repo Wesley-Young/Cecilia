@@ -1010,7 +1010,8 @@ function AboutSection() {
             )}
           </div>
           <span className="selectable font-mono text-muted text-xs">v{version}</span>
-          <p className="mt-1 text-muted text-sm">
+          <p className="mt-1.5 text-foreground text-sm">Your favorite desktop IM, optimized.</p>
+          <p className="text-muted text-xs">
             基于{' '}
             <a
               href={acidifyUrl}
@@ -1020,7 +1021,7 @@ function AboutSection() {
             >
               @acidify/core
             </a>{' '}
-            的桌面 IM 客户端
+            构建
           </p>
         </div>
       </div>

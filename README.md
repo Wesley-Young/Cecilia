@@ -4,9 +4,17 @@
 
 <h1>Cecilia</h1>
 
-Desktop IM client built on [@acidify/core](https://acidify.ntqqrev.org/core/nodejs) and :electron:
+**Your favorite desktop IM, optimized.**
+
+Built on [@acidify/core](https://github.com/LagrangeDev/acidify) and :electron:
 
 [QQ 群](https://qm.qq.com/q/C04kPQzayk) | [Telegram](https://t.me/WeavingStar)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/preview-dark.webp" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/preview-light.webp" />
+  <img alt="Cecilia" src="./docs/preview-light.webp" width="880" />
+</picture>
 
 </div>
 
