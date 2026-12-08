@@ -52,7 +52,7 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   if (message.config.profileDir) mkdirSync(message.config.profileDir, { recursive: true });
   const installClient = message.config.mock
     ? await import('#core/mock/index.ts').then(({ MockPlugin }) => (ctx: ChatContext) => {
-        ctx.install(MockPlugin);
+        ctx.install(MockPlugin, { quiet: message.config.mockQuiet });
       })
     : undefined;
   const ctx = createAccount(message.config, secrets, installClient);

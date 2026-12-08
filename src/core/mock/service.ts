@@ -54,18 +54,18 @@ import { deflateSync } from 'node:zlib';
 const self: SelfInfo = { uin: 10000, nickname: 'Cecilia' };
 
 const mockStrangers: ReadonlyMap<number, { nickname: string; bio: string }> = new Map([
-  [30001, { nickname: '林清欢', bio: '写代码，听爵士，偶尔画插画。' }],
-  [30002, { nickname: 'Kuro', bio: 'Rust / Electron 爱好者' }],
+  [30001, { nickname: 'メル', bio: '占卜、写代码，偶尔画插画。' }],
+  [30002, { nickname: 'kurokawa', bio: 'Rust / Electron 爱好者' }],
   [30003, { nickname: '一只很长很长很长很长很长昵称的测试用户', bio: '测试长昵称与长验证消息的折行效果。' }],
-  [30004, { nickname: '江月白', bio: '' }],
-  [30005, { nickname: 'Mika', bio: '周末去爬山' }],
-  [30006, { nickname: '陈默', bio: '全栈开发，常驻前端交流群' }],
-  [30007, { nickname: '苏打水', bio: '' }],
-  [30008, { nickname: 'Yuki', bio: '在学日语中' }],
-  [30009, { nickname: '阿哲', bio: '摄影 / 咖啡' }],
+  [30004, { nickname: 'みるく', bio: 'maimai 每日打卡中' }],
+  [30005, { nickname: 'ソルト', bio: '周末去爬山' }],
+  [30006, { nickname: 'nyaa_dev', bio: '全栈开发，常驻前端交流群' }],
+  [30007, { nickname: '白桃乌龙', bio: '' }],
+  [30008, { nickname: 'shiroha', bio: '在学日语中' }],
+  [30009, { nickname: '半糖去冰', bio: '摄影 / 咖啡' }],
   [30010, { nickname: '广告推广号', bio: '' }],
   [30011, { nickname: '未知来客', bio: '' }],
-  [30012, { nickname: '白茶', bio: '安静看书' }],
+  [30012, { nickname: '青柠苏打', bio: '安静看书' }],
 ]);
 
 function createMockFriendNotifications(now: number): FriendNotification[] {
@@ -125,7 +125,7 @@ function createMockFriendNotifications(now: number): FriendNotification[] {
       targetUin: self.uin,
       targetUid: 'u_mock_self',
       state: 'accepted',
-      comment: '星野来加你啦',
+      comment: '劳伦斯来加你啦',
       via: '来自群聊 Cecilia 开发组',
       isFiltered: false,
     },
@@ -333,20 +333,20 @@ function createMockGroupNotifications(now: number): { normal: GroupNotification[
 const friends: Friend[] = [
   {
     uin: 10001,
-    nickname: '星野',
+    nickname: '劳伦斯',
     remark: '',
-    bio: '今天也要好好写代码。',
-    qid: 'hoshino',
+    bio: '今天也在帮塞西莉亚修内存泄漏。',
+    qid: 'lawrence_dev',
     age: 22,
-    gender: 'female',
+    gender: 'male',
     categoryId: 1,
-    category: '同学',
+    category: '教堂',
     doNotDisturb: false,
   },
   {
     uin: 10002,
-    nickname: 'kobayashi',
-    remark: '小林',
+    nickname: 'Abel',
+    remark: '阿贝尔',
     bio: '',
     qid: '',
     age: 0,
@@ -357,14 +357,62 @@ const friends: Friend[] = [
   },
   {
     uin: 10003,
-    nickname: 'Aria',
+    nickname: 'Hazelita',
     remark: '',
     bio: '在写一个很长很长的签名，用来看看悬浮窗里的签名会不会好好地换行，以及超过三行之后会不会被截断成省略号，再多写几个字凑够长度。',
-    qid: 'aria_dev',
-    age: 25,
-    gender: 'male',
+    qid: 'hazelita',
+    age: 20,
+    gender: 'female',
+    categoryId: 1,
+    category: '教堂',
+    doNotDisturb: false,
+  },
+  {
+    uin: 10004,
+    nickname: 'Ras',
+    remark: '拉兹',
+    bio: '打完这把就去修样式细节。',
+    qid: 'ras_dx',
+    age: 21,
+    gender: 'female',
     categoryId: 2,
-    category: '同事',
+    category: '同好',
+    doNotDisturb: false,
+  },
+  {
+    uin: 10006,
+    nickname: 'しゃま',
+    remark: '',
+    bio: '舞萌 DX、胶片与城市漫游。',
+    qid: 'shama_dx',
+    age: 19,
+    gender: 'female',
+    categoryId: 2,
+    category: '同好',
+    doNotDisturb: false,
+  },
+  {
+    uin: 10007,
+    nickname: '乙姬',
+    remark: '',
+    bio: '循环歌单里全是音游收录曲。',
+    qid: 'otohime_fm',
+    age: 21,
+    gender: 'female',
+    categoryId: 2,
+    category: '同好',
+    doNotDisturb: false,
+  },
+  {
+    uin: 10008,
+    nickname: 'シフォン',
+    remark: '戚风',
+    bio: '排版与交互强迫症。',
+    qid: 'chiffon_ui',
+    age: 20,
+    gender: 'female',
+    categoryId: 2,
+    category: '同好',
     doNotDisturb: false,
   },
 ];
@@ -384,33 +432,87 @@ const member = (uin: number, nickname: string, extra: Partial<GroupMember> = {})
 /** The first few speak in the mock's groups; the rest fill the member list. */
 const speakers = 5;
 
-const names = [
-  '阿木',
-  'Leo',
-  '小鱼干',
-  'Nana',
-  '柚子',
-  'Kai',
-  '米粒',
-  'Sora',
-  '一只路过的猫',
-  'Mint',
-  '橘子汽水',
-  'Rin',
+const communityHandles: readonly { nickname: string; card?: string; title?: string }[] = [
+  // Characters from Saint Cecilia and Pastor Lawrence
+  { nickname: 'メル', card: 'メル | 测试', title: '占卜师' },
+  { nickname: '丽贝卡' },
+  { nickname: 'エリック' },
+  { nickname: '吉赛尔伯特' },
+  { nickname: 'フレデリカ', title: '初代圣女' },
+  // Mascots and characters from maimai
+  { nickname: 'みるく', card: 'みるく | 音游' },
+  { nickname: 'ソルト' },
+  { nickname: 'らいむ' },
+  { nickname: 'れもん' },
+  { nickname: 'でらっくま', title: 'DX' },
+  { nickname: '黒姫' },
+  { nickname: '理子' },
+  // Realistic open-source / ACG community handles
+  { nickname: 'kurokawa', card: 'kurokawa | Rust' },
+  { nickname: 'nyaa_dev', card: 'nyaa_dev | 协议' },
+  { nickname: 'しろは', card: 'しろは | 打包' },
+  { nickname: 'かなで', title: '活跃' },
+  { nickname: 'misaka0x' },
+  { nickname: 'rin_chan' },
+  { nickname: 'nanami' },
+  { nickname: 'kurisu' },
+  { nickname: 'tsukasa' },
+  { nickname: 'hikari' },
+  { nickname: 'aoi_rs' },
+  { nickname: 'chiyo' },
+  { nickname: 'kanna' },
+  { nickname: 'こはる' },
+  { nickname: 'minato' },
+  { nickname: 'mayoi' },
+  { nickname: 'しのぶ' },
+  { nickname: 'yotsuba' },
+  { nickname: 'みかん' },
+  { nickname: 'akari' },
+  { nickname: 'ゆめ' },
+  { nickname: 'sora_io' },
+  { nickname: 'kaze' },
+  { nickname: 'frieren' },
+  { nickname: '白桃乌龙', card: '白桃乌龙 | 摸鱼' },
+  { nickname: '半糖去冰' },
+  { nickname: '冰美式续命' },
+  { nickname: '猫耳调试器', title: '活跃' },
+  { nickname: '雪见大福' },
+  { nickname: '红茶拿铁' },
+  { nickname: '青柠苏打' },
+  { nickname: '十六夜' },
+  { nickname: '夜宵吃什么' },
+  { nickname: '焦糖布丁' },
+  { nickname: '海盐芝士' },
+  { nickname: '深夜编译' },
+  { nickname: '纸飞机' },
+  { nickname: '云吞面' },
+  { nickname: '薄荷糖' },
+  { nickname: '抹茶拿铁' },
+  { nickname: '星屑' },
+  { nickname: '风铃草' },
+  { nickname: '糯米团子' },
+  { nickname: '摸鱼学家' },
+  { nickname: '秋刀鱼' },
+  { nickname: '铃兰' },
+  { nickname: '银杏' },
+  { nickname: '折纸' },
 ];
 
 const members: GroupMember[] = [
-  member(10001, '星野', { card: '星野 | 前端', role: 'owner', title: '鸽王' }),
-  member(10002, 'kobayashi'),
-  member(10003, 'Aria', { title: '摸鱼' }),
-  member(10004, 'Momo', { card: '桃桃', role: 'admin' }),
+  member(10001, '劳伦斯', { card: '劳伦斯 | 协议栈', role: 'owner', title: '黑牧师' }),
+  member(10002, 'Abel'),
+  member(10003, 'Hazelita', { title: '摸鱼' }),
+  member(10004, 'ラス', { card: '拉兹 | UI', role: 'admin' }),
   member(3_889_000_001, '构建助手', { level: 0 }),
   member(self.uin, self.nickname, { role: 'admin' }),
+  member(10006, 'しゃま'),
+  member(10007, '乙姬', { title: '音游' }),
+  member(10008, 'シフォン', { card: '戚风' }),
   member(10005, '一个名字特别特别特别长的群成员，长到要截断'),
-  ...Array.from({ length: 60 }, (_, index) =>
-    member(10100 + index, `${names[index % names.length]}${index >= names.length ? index : ''}`, {
-      card: index % 7 === 0 ? `${names[index % names.length]}（${index}号）` : '',
-      title: index % 13 === 5 ? '活跃' : '',
+  ...communityHandles.map((entry, index) =>
+    member(10100 + index, entry.nickname, {
+      ...(entry.card ? { card: entry.card } : {}),
+      ...(entry.title ? { title: entry.title } : {}),
     }),
   ),
 ];
@@ -427,6 +529,16 @@ const groups: Group[] = [
     msgMask: 'notify',
   },
   {
+    uin: 20005,
+    name: '设计评审',
+    memberCount: 28,
+    capacity: 200,
+    createdAt: 1_696_000_000,
+    description: '主题配色、图标规范与交互细节走查。',
+    announcement: '',
+    msgMask: 'notify',
+  },
+  {
     uin: 20002,
     name: '摸鱼小队',
     memberCount: members.length,
@@ -435,6 +547,16 @@ const groups: Group[] = [
     description: '',
     announcement: '',
     msgMask: 'receive',
+  },
+  {
+    uin: 20006,
+    name: '周末摄影小分队',
+    memberCount: 42,
+    capacity: 500,
+    createdAt: 1_704_000_000,
+    description: '周末扫街、日落机位分享与修图交流。',
+    announcement: '',
+    msgMask: 'notify',
   },
   {
     uin: 20003,
@@ -506,24 +628,105 @@ interface Picture {
   /** Animated: its dot spins. */
   sticker: boolean;
   hue: number;
+  /** Optional rich SVG illustration preset for showcased conversations. */
+  scene?: 'terminal' | 'sunset';
+}
+
+function terminalIllustration(width: number, height: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="${width}" height="${height}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e2230"/>
+      <stop offset="100%" stop-color="#141722"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="560" fill="url(#bg)"/>
+  <rect x="44" y="38" width="872" height="484" rx="20" fill="#181c28" stroke="#2c3347" stroke-width="2"/>
+  <rect x="44" y="38" width="872" height="48" rx="20" fill="#202536"/>
+  <rect x="44" y="66" width="872" height="20" fill="#202536"/>
+  <circle cx="80" cy="62" r="7" fill="#f87171"/>
+  <circle cx="104" cy="62" r="7" fill="#fbbf24"/>
+  <circle cx="128" cy="62" r="7" fill="#4ade80"/>
+  <text x="480" y="67" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">cecilia — pnpm typecheck &amp;&amp; pnpm build</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21">
+    <text x="84" y="142" fill="#60a5fa">$</text>
+    <text x="110" y="142" fill="#e2e8f0">pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm build</text>
+    <text x="84" y="192" fill="#4ade80">✓</text>
+    <text x="112" y="192" fill="#cbd5e1">tsc --noEmit (node + web)</text>
+    <text x="874" y="192" text-anchor="end" fill="#64748b">1.14s</text>
+    <text x="84" y="236" fill="#4ade80">✓</text>
+    <text x="112" y="236" fill="#cbd5e1">biome check — 0 errors, 0 warnings</text>
+    <text x="874" y="236" text-anchor="end" fill="#64748b">0.28s</text>
+    <text x="84" y="280" fill="#4ade80">✓</text>
+    <text x="112" y="280" fill="#cbd5e1">electron-vite build (main / preload / renderer)</text>
+    <text x="874" y="280" text-anchor="end" fill="#64748b">2.65s</text>
+    <text x="84" y="324" fill="#4ade80">✓</text>
+    <text x="112" y="324" fill="#cbd5e1">tsdown server bundle (out/server/index.mjs)</text>
+    <text x="874" y="324" text-anchor="end" fill="#64748b">0.72s</text>
+  </g>
+  <rect x="84" y="370" width="792" height="110" rx="14" fill="#1e2436" stroke="#2c3550" stroke-width="1.5"/>
+  <text x="116" y="410" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="16">常驻内存占用（空闲 7 天）</text>
+  <text x="844" y="410" text-anchor="end" fill="#60a5fa" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="600">88.4 MB</text>
+  <rect x="116" y="432" width="728" height="14" rx="7" fill="#2a3249"/>
+  <rect x="116" y="432" width="218" height="14" rx="7" fill="url(#accent)"/>
+</svg>`;
+  return svgUrl(svg);
+}
+
+function sunsetIllustration(width: number, height: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="${width}" height="${height}">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#314174"/>
+      <stop offset="48%" stop-color="#7c6c9c"/>
+      <stop offset="78%" stop-color="#e59a7d"/>
+      <stop offset="100%" stop-color="#f6c78e"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="68%" cy="62%" r="28%">
+      <stop offset="0%" stop-color="#fff4d6" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#ffd29d" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#ffd29d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6b5c82"/>
+      <stop offset="100%" stop-color="#222742"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="420" fill="url(#sky)"/>
+  <rect width="960" height="420" fill="url(#sun)"/>
+  <circle cx="652" cy="272" r="46" fill="#fff3d1" fill-opacity="0.92"/>
+  <path d="M0 368 Q170 255 345 316 T720 296 T960 330 L960 420 L0 420 Z" fill="#595079" fill-opacity="0.72"/>
+  <path d="M0 392 Q210 300 440 358 T840 326 T960 360 L960 420 L0 420 Z" fill="#3a375c" fill-opacity="0.88"/>
+  <rect y="418" width="960" height="182" fill="url(#water)"/>
+  <ellipse cx="652" cy="444" rx="112" ry="8" fill="#ffd9a8" fill-opacity="0.45"/>
+  <ellipse cx="648" cy="472" rx="76" ry="5" fill="#ffd9a8" fill-opacity="0.32"/>
+  <ellipse cx="654" cy="498" rx="44" ry="3.5" fill="#ffd9a8" fill-opacity="0.22"/>
+  <path d="M0 418 Q240 432 480 416 T960 424 L960 434 L0 434 Z" fill="#252742" fill-opacity="0.55"/>
+</svg>`;
+  return svgUrl(svg);
 }
 
 /** A gradient picture; its file id is its JSON, so `getImageUrl` can draw it again. */
-function placeholderImage({ width, height, sticker, hue }: Picture): string {
+function placeholderImage({ width, height, sticker, hue, scene }: Picture): string {
+  if (scene === 'terminal') return terminalIllustration(width, height);
+  if (scene === 'sunset') return sunsetIllustration(width, height);
   const [x, y, r] = [width / 2, height / 3, Math.min(width, height) / 8];
-  const spin = sticker
-    ? `<animateTransform attributeName="transform" type="rotate" from="0 ${x} ${height / 2}" to="360 ${x} ${height / 2}" dur="2s" repeatCount="indefinite"/>`
-    : '';
   // Tall pictures get evenly spaced section markers so scrolling is easy to inspect in mock mode.
-  const bands =
+  const detail =
     height / width >= 2.5
       ? Array.from({ length: Math.floor(height / 400) }, (_, index) => {
           const top = index * 400;
           return `<rect x="48" y="${top + 48}" width="${width - 96}" height="304" rx="24" fill="#fff" fill-opacity=".18"/><text x="${width / 2}" y="${top + 220}" text-anchor="middle" fill="#fff" fill-opacity=".85" font-family="sans-serif" font-size="64">${index + 1}</text>`;
         }).join('')
-      : `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".8">${spin}</circle>`;
+      : sticker
+        ? `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".8"><animateTransform attributeName="transform" type="rotate" from="0 ${x} ${height / 2}" to="360 ${x} ${height / 2}" dur="2s" repeatCount="indefinite"/></circle>`
+        : `<circle cx="${width * 0.78}" cy="${height * 0.24}" r="${Math.min(width, height) * 0.32}" fill="#fff" fill-opacity=".14"/><path d="M0 ${height * 0.76} Q${width * 0.35} ${height * 0.54} ${width * 0.65} ${height * 0.7} T${width} ${height * 0.62} L${width} ${height} L0 ${height} Z" fill="#fff" fill-opacity=".16"/>`;
   return svgUrl(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 65%)"/><stop offset="1" stop-color="hsl(${hue + 60} 70% 45%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>${bands}</svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 62% 62%)"/><stop offset="1" stop-color="hsl(${hue + 48} 60% 44%)"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>${detail}</svg>`,
   );
 }
 
@@ -972,10 +1175,10 @@ function mockForward(at: number): Segment {
       resId: 'mock-forward-main',
       title: '群聊的聊天记录',
       preview: [
-        '星野: 构建总算过了',
-        '星野: 刚刚还顺手把图片预览的缩放修了一下',
-        'Aria: 效率这么高？截图发来看看',
-        '桃桃: [图片]',
+        '劳伦斯: 构建总算过了',
+        '劳伦斯: 刚刚还顺手把图片预览的缩放修了一下',
+        'Hazelita: 效率这么高？截图发来看看',
+        '拉兹: [图片]',
       ],
       summary: '查看5条转发消息',
     };
@@ -985,10 +1188,10 @@ function mockForward(at: number): Segment {
     resId: 'mock-forward-long',
     title: 'Cecilia 开发组的聊天记录',
     preview: [
-      'kobayashi: 有人知道签名服务怎么配置吗？',
-      '星野: 在设置里的账号页填地址就行',
+      'Abel: 有人知道签名服务怎么配置吗？',
+      '劳伦斯: 在设置里的账号页填地址就行',
       '一个名字特别特别特别长的群成员，长到要截断: 顺便记得把 Token 也填上，不然接口会返回 401',
-      'Aria: [动画表情]',
+      'Hazelita: [动画表情]',
     ],
     summary: '查看8条转发消息',
   };
@@ -1101,6 +1304,325 @@ function mockLightApp(at: number): Segment {
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Fixed local wall-clock timestamp relative to today, so mock screenshots show realistic, deterministic times. */
+function showcaseClock(hour: number, minute: number, dayOffset = 0): number {
+  const date = new Date();
+  date.setHours(hour, minute, 0, 0);
+  if (dayOffset !== 0) date.setDate(date.getDate() + dayOffset);
+  return Math.floor(date.getTime() / 1000);
+}
+
+interface ScriptedTailEntry {
+  /** Offset back from `base` (`0` is the newest message). */
+  offset: number;
+  senderUin: number;
+  /** Local wall-clock hour (0–23). */
+  hour: number;
+  /** Local wall-clock minute (0–59). */
+  minute: number;
+  /** Day offset relative to today (`-1` for yesterday). */
+  dayOffset?: number;
+  segments: Segment[];
+  /** Optional `offset` of an earlier scripted entry in the same peer to quote. */
+  replyOffset?: number;
+}
+
+const showcaseTerminalImage: Segment = {
+  type: 'image',
+  fileId: JSON.stringify({ width: 960, height: 560, sticker: false, hue: 220, scene: 'terminal' } satisfies Picture),
+  width: 960,
+  height: 560,
+  summary: '[图片]',
+  subType: 'normal',
+};
+
+const showcaseSunsetImage: Segment = {
+  type: 'image',
+  fileId: JSON.stringify({ width: 960, height: 600, sticker: false, hue: 28, scene: 'sunset' } satisfies Picture),
+  width: 960,
+  height: 600,
+  summary: '[图片]',
+  subType: 'normal',
+};
+
+/** Hand-crafted recent tails so the showcase group and conversation list read like real, natural chats. */
+const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map([
+  [
+    'group:20001',
+    [
+      {
+        offset: 8,
+        senderUin: 10001,
+        hour: 19,
+        minute: 56,
+        segments: [
+          { type: 'text', text: '远程无头服务端刚在 NAS 上跑了一周，常驻内存一直稳在 90 MB 左右，省心太多了' },
+        ],
+      },
+      {
+        offset: 7,
+        senderUin: 10004,
+        hour: 20,
+        minute: 1,
+        segments: [
+          {
+            type: 'file',
+            fileId: 'mock-file-arch-v24',
+            name: 'Cecilia 架构设计与协议说明_v2.4.pdf',
+            size: 4_620_288,
+            hash: 'mock-hash-arch-v24',
+          },
+        ],
+      },
+      {
+        offset: 6,
+        senderUin: 10003,
+        hour: 20,
+        minute: 8,
+        segments: [
+          {
+            type: 'text',
+            text: '刚看了下最新提交，几个主题色的对比度都调顺了 https://github.com/Wesley-Young/Cecilia',
+          },
+        ],
+      },
+      {
+        offset: 5,
+        senderUin: self.uin,
+        hour: 20,
+        minute: 13,
+        replyOffset: 6,
+        segments: [{ type: 'text', text: '嗯，黄色主题的文字和焦点环也一起对齐了，深浅色下都能看清' }],
+      },
+      {
+        offset: 4,
+        senderUin: 10002,
+        hour: 20,
+        minute: 17,
+        segments: [{ type: 'record', fileId: 'mock-record:8:1', duration: 8 }],
+      },
+      {
+        offset: 3,
+        senderUin: 10001,
+        hour: 20,
+        minute: 21,
+        segments: [showcaseTerminalImage],
+      },
+      {
+        offset: 2,
+        senderUin: self.uin,
+        hour: 20,
+        minute: 25,
+        segments: [{ type: 'text', text: '类型检查和构建全过了，等会儿把安装包传到 Releases' }],
+      },
+      {
+        offset: 1,
+        senderUin: 10004,
+        hour: 20,
+        minute: 27,
+        segments: [{ type: 'text', text: '好耶，辛苦啦！这版打磨得真舒服' }],
+      },
+      {
+        offset: 0,
+        senderUin: 10001,
+        hour: 20,
+        minute: 28,
+        segments: [{ type: 'text', text: '今晚发版前我再把深浅色模式和最小窗口过一遍' }],
+      },
+    ],
+  ],
+  [
+    'friend:10001',
+    [
+      {
+        offset: 1,
+        senderUin: 10001,
+        hour: 20,
+        minute: 21,
+        segments: [{ type: 'text', text: '对了，新的应用图标配色你觉得怎么样？' }],
+      },
+      {
+        offset: 0,
+        senderUin: 10001,
+        hour: 20,
+        minute: 22,
+        segments: [{ type: 'text', text: '我把导出的 PNG 放共享目录里了' }],
+      },
+    ],
+  ],
+  [
+    'group:20005',
+    [
+      {
+        offset: 1,
+        senderUin: 10004,
+        hour: 19,
+        minute: 59,
+        segments: [{ type: 'text', text: '圆角和阴影层级统一之后，设置页看起来清爽很多' }],
+      },
+      {
+        offset: 0,
+        senderUin: 10003,
+        hour: 20,
+        minute: 6,
+        segments: [{ type: 'text', text: '暗色模式的分割线透明度调成现在的刚好' }],
+      },
+    ],
+  ],
+  [
+    'friend:10004',
+    [
+      {
+        offset: 1,
+        senderUin: 10004,
+        hour: 19,
+        minute: 38,
+        segments: [{ type: 'text', text: '周末要不要去新开的那家手冲咖啡店坐坐？' }],
+      },
+      {
+        offset: 0,
+        senderUin: self.uin,
+        hour: 19,
+        minute: 43,
+        segments: [{ type: 'text', text: '没问题，周六下午有空一起去' }],
+      },
+    ],
+  ],
+  [
+    'group:20002',
+    [
+      {
+        offset: 0,
+        senderUin: 10001,
+        hour: 18,
+        minute: 45,
+        segments: [{ type: 'text', text: '晚上吃什么，楼下新开了家拉面' }],
+      },
+    ],
+  ],
+  [
+    'friend:10003',
+    [
+      {
+        offset: 1,
+        senderUin: 10003,
+        hour: 17,
+        minute: 40,
+        segments: [{ type: 'text', text: '那个虚拟列表滚动跳动的 PR 我更新了一版' }],
+      },
+      {
+        offset: 0,
+        senderUin: self.uin,
+        hour: 17,
+        minute: 50,
+        segments: [{ type: 'text', text: '收到，我看完 PR 给你留言' }],
+      },
+    ],
+  ],
+  [
+    'group:20006',
+    [
+      {
+        offset: 1,
+        senderUin: 10006,
+        hour: 15,
+        minute: 10,
+        segments: [showcaseSunsetImage],
+      },
+      {
+        offset: 0,
+        senderUin: self.uin,
+        hour: 15,
+        minute: 20,
+        segments: [{ type: 'text', text: '这周日天气不错，可以去滨江拍日落' }],
+      },
+    ],
+  ],
+  [
+    'friend:10002',
+    [
+      {
+        offset: 0,
+        senderUin: 10002,
+        hour: 11,
+        minute: 30,
+        segments: [{ type: 'text', text: '明早的同步会改到十点半啦' }],
+      },
+    ],
+  ],
+  [
+    'friend:10006',
+    [
+      {
+        offset: 0,
+        senderUin: self.uin,
+        hour: 21,
+        minute: 15,
+        dayOffset: -1,
+        segments: [{ type: 'text', text: '那卷柯达 200 洗出来色调很赞' }],
+      },
+    ],
+  ],
+  [
+    'friend:10007',
+    [
+      {
+        offset: 0,
+        senderUin: self.uin,
+        hour: 19,
+        minute: 40,
+        dayOffset: -1,
+        segments: [{ type: 'text', text: '好嘞，回头把歌单链接发你' }],
+      },
+    ],
+  ],
+  [
+    'group:20003',
+    [
+      {
+        offset: 0,
+        senderUin: 10002,
+        hour: 20,
+        minute: 12,
+        segments: [{ type: 'text', text: 'Tailwind v4 的主题变量用起来顺手多了' }],
+      },
+    ],
+  ],
+  [
+    'group:20004',
+    [
+      {
+        offset: 0,
+        senderUin: 10004,
+        hour: 17,
+        minute: 10,
+        segments: [{ type: 'text', text: '出一条九五新雷电 4 数据线，同城自提' }],
+      },
+    ],
+  ],
+]);
+
+/** Peers and tail offsets emitted once after login so a fresh mock profile opens with a populated conversation list. */
+const initialConversationSeeds: readonly { peer: Peer; offsets: readonly number[] }[] = [
+  { peer: { scene: 'group', uin: 20001 }, offsets: [0] },
+  { peer: { scene: 'friend', uin: 10001 }, offsets: [1, 0] },
+  { peer: { scene: 'group', uin: 20005 }, offsets: [0] },
+  { peer: { scene: 'friend', uin: 10004 }, offsets: [0] },
+  { peer: { scene: 'group', uin: 20002 }, offsets: [0] },
+  { peer: { scene: 'friend', uin: 10003 }, offsets: [0] },
+  { peer: { scene: 'group', uin: 20006 }, offsets: [0] },
+  { peer: { scene: 'friend', uin: 10002 }, offsets: [0] },
+  { peer: { scene: 'friend', uin: 10006 }, offsets: [0] },
+  { peer: { scene: 'friend', uin: 10007 }, offsets: [0] },
+  { peer: { scene: 'group', uin: 20003 }, offsets: [0] },
+  { peer: { scene: 'group', uin: 20004 }, offsets: [0] },
+];
+
+export interface MockOptions {
+  /** Suppress periodic random group chatter (useful for capturing stable screenshots). */
+  quiet?: boolean | undefined;
+}
+
 /** ChatClient with made-up contacts and replies, for developing the interface without an account. */
 export class MockClient extends ChatClient {
   private state: LoginState = { kind: 'idle', withSession: true };
@@ -1112,6 +1634,10 @@ export class MockClient extends ChatClient {
    * in the database (the store would take the new message for one it already has).
    */
   private readonly base = Math.floor(Date.now() / 1000) - 1_700_000_000;
+  /** Fixed evening wall-clock anchor (20:30 today) so mock timelines are realistic and deterministic at any hour. */
+  private readonly baseTime = showcaseClock(20, 30);
+  private readonly quiet: boolean;
+  private seeded = false;
   private readonly timers = new Set<NodeJS.Timeout>();
   /** Messages sent and received this run, by `peerKey:seq`; the others are made up from their seq. */
   private readonly recent = new Map<string, RemoteMessage>();
@@ -1133,10 +1659,11 @@ export class MockClient extends ChatClient {
   private readonly groupNotificationsFiltered: GroupNotification[];
   private readonly ctx: ChatContext;
 
-  constructor(ctx: ChatContext) {
+  constructor(ctx: ChatContext, options: MockOptions = {}) {
     super();
     this.ctx = ctx;
-    const now = Math.floor(Date.now() / 1000);
+    this.quiet = options.quiet === true;
+    const now = this.baseTime;
     this.friendNotificationsNormal = createMockFriendNotifications(now);
     this.friendNotificationsFiltered = createMockFilteredFriendNotifications(now);
     const groupNotifications = createMockGroupNotifications(now);
@@ -1164,6 +1691,13 @@ export class MockClient extends ChatClient {
     if (this.generation !== generation) return;
     this.loggedInBefore = true;
     this.setState({ kind: 'online', self });
+    if (!this.seeded) {
+      this.later(250, () => {
+        if (this.state.kind !== 'online' || this.seeded) return;
+        this.seeded = true;
+        this.seedInitialConversations();
+      });
+    }
   }
 
   async logout(options: LogoutOptions = {}) {
@@ -1388,7 +1922,7 @@ export class MockClient extends ChatClient {
       throw new AppError('bad_gateway', '模拟的发送失败');
     }
     const seq = this.nextSeq(peer);
-    const time = Math.floor(Date.now() / 1000);
+    const time = this.mockNow();
     // Like the server, it sends the quoted message along with a reply.
     const echoed = segments.flatMap((segment): Segment[] => {
       if (segment.type === 'reply') return [this.quote(peer, segment.seq)];
@@ -1467,10 +2001,71 @@ export class MockClient extends ChatClient {
     return messages;
   }
 
+  /** Emits the latest scripted message(s) for each showcase peer once after login to populate the sidebar. */
+  private seedInitialConversations() {
+    for (const seed of initialConversationSeeds) {
+      for (const offset of seed.offsets) {
+        const message = this.scriptedMessage(seed.peer, this.base - offset);
+        if (message) this.emitMessage(message);
+      }
+    }
+  }
+
+  /** Builds a hand-crafted tail message if the peer and seq match `scriptedTails`. */
+  private scriptedMessage(peer: Peer, seq: number): RemoteMessage | undefined {
+    const offset = this.base - seq;
+    if (offset < 0) return undefined;
+    const entries = scriptedTails.get(peerKey(peer));
+    const entry = entries?.find((candidate) => candidate.offset === offset);
+    if (!entry) return undefined;
+    const segments: Segment[] = entry.segments.map((segment) => ({ ...segment }));
+    if (entry.replyOffset !== undefined) {
+      const quoted = entries?.find((candidate) => candidate.offset === entry.replyOffset);
+      if (quoted) {
+        const quotedSeq = this.base - quoted.offset;
+        segments.unshift({
+          type: 'reply',
+          seq: quotedSeq,
+          senderUin: quoted.senderUin,
+          senderName: this.displayNameFor(peer, quoted.senderUin),
+          time: showcaseClock(quoted.hour, quoted.minute, quoted.dayOffset),
+          segments: quoted.segments.map((segment) => ({ ...segment })),
+        });
+      }
+    }
+    const senderMember =
+      peer.scene === 'group'
+        ? this.groupMembersOf(peer.uin).find((candidate) => candidate.uin === entry.senderUin)
+        : undefined;
+    return {
+      peer,
+      seq,
+      time: showcaseClock(entry.hour, entry.minute, entry.dayOffset),
+      sender: { uin: entry.senderUin, name: this.displayNameFor(peer, entry.senderUin) },
+      ...(senderMember ? { senderMember: this.toSenderMember(senderMember) } : {}),
+      segments,
+      reactions: peer.scene === 'group' ? this.snapshotReactions(peer.uin, seq) : [],
+      clientSeq: 0,
+      random: 0,
+    };
+  }
+
+  private displayNameFor(peer: Peer, uin: number): string {
+    if (peer.scene === 'group') {
+      const found = this.groupMembersOf(peer.uin).find((candidate) => candidate.uin === uin);
+      if (found) return memberName(found);
+    }
+    if (uin === self.uin) return self.nickname;
+    const friend = this.friendList.find((candidate) => candidate.uin === uin);
+    return friend ? friend.remark || friend.nickname : `用户 ${uin}`;
+  }
+
   /** A message from before this run, made up from its seq, so asking twice gives the same one. */
   private generated(peer: Peer, seq: number): RemoteMessage {
+    const scripted = this.scriptedMessage(peer, seq);
+    if (scripted) return scripted;
     const sender = this.senderOf(peer, seq);
-    const time = (at: number) => Math.floor(Date.now() / 1000) - (this.latestSeq(peer) - at + 1) * 300;
+    const time = (at: number) => this.baseTime - (this.latestSeq(peer) - at + 1) * 300;
     const text = (at: number): Segment => ({ type: 'text', text: lines[at % lines.length] ?? '' });
     // A few messages are a picture, face, light-app card, forward card, market face, file, or mixed text and media.
     const content = (at: number): Segment[] => {
@@ -1616,69 +2211,112 @@ export class MockClient extends ChatClient {
     if (existing) return existing;
     const map = new Map<string, { code: string; type: number; uins: number[] }>();
     // Pre-populate realistic reactions on several recent messages (skipping deleted messages and messages sent this run).
-    if (seq <= this.base && seq % 17 !== 0) {
+    if (seq <= this.base) {
       const offset = this.base - seq;
-      if (offset === 0) {
-        map.set(reactionKey('128077', reactionTypeEmoji), {
-          code: '128077',
-          type: reactionTypeEmoji,
-          uins: [10001, 10002, 10004, self.uin],
-        });
-        map.set(reactionKey('178', reactionTypeFace), {
-          code: '178',
-          type: reactionTypeFace,
-          uins: [10003, 10005, 99999],
-        });
-        map.set(reactionKey('10084', reactionTypeEmoji), {
-          code: '10084',
-          type: reactionTypeEmoji,
-          uins: [10001, 10004],
-        });
-      } else if (offset === 2) {
-        map.set(reactionKey('66', reactionTypeFace), {
-          code: '66',
-          type: reactionTypeFace,
-          uins: [
-            10001,
-            10002,
-            10003,
-            10004,
-            10005,
-            self.uin,
-            10100,
-            10101,
-            10102,
-            10103,
-            10104,
-            10105,
-            10106,
-            10107,
-            10108,
-            99999,
-          ],
-        });
-        map.set(reactionKey('128293', reactionTypeEmoji), {
-          code: '128293',
-          type: reactionTypeEmoji,
-          uins: [10001, 10003],
-        });
-      } else if (offset % 7 === 4) {
-        map.set(reactionKey('277', reactionTypeFace), {
-          code: '277',
-          type: reactionTypeFace,
-          uins: [10002, 10004],
-        });
-      } else if (offset % 9 === 5) {
-        map.set(reactionKey('14', reactionTypeFace), {
-          code: '14',
-          type: reactionTypeFace,
-          uins: [10001],
-        });
-        map.set(reactionKey('128514', reactionTypeEmoji), {
-          code: '128514',
-          type: reactionTypeEmoji,
-          uins: [10003, self.uin],
-        });
+      if (group === 20001 && offset <= 8) {
+        if (offset === 1) {
+          map.set(reactionKey('127881', reactionTypeEmoji), {
+            code: '127881',
+            type: reactionTypeEmoji,
+            uins: [10001, 10003],
+          });
+        } else if (offset === 2) {
+          map.set(reactionKey('128077', reactionTypeEmoji), {
+            code: '128077',
+            type: reactionTypeEmoji,
+            uins: [10001, 10002, 10004],
+          });
+          map.set(reactionKey('10084', reactionTypeEmoji), {
+            code: '10084',
+            type: reactionTypeEmoji,
+            uins: [10001, 10004],
+          });
+        } else if (offset === 3) {
+          map.set(reactionKey('128293', reactionTypeEmoji), {
+            code: '128293',
+            type: reactionTypeEmoji,
+            uins: [10002, 10003, 10004, self.uin],
+          });
+          map.set(reactionKey('128077', reactionTypeEmoji), {
+            code: '128077',
+            type: reactionTypeEmoji,
+            uins: [10003, 10004, self.uin],
+          });
+        } else if (offset === 6) {
+          map.set(reactionKey('10084', reactionTypeEmoji), {
+            code: '10084',
+            type: reactionTypeEmoji,
+            uins: [10001, 10002, 10004, self.uin],
+          });
+          map.set(reactionKey('128293', reactionTypeEmoji), {
+            code: '128293',
+            type: reactionTypeEmoji,
+            uins: [10001, 10004],
+          });
+        }
+      } else if (seq % 17 !== 0) {
+        if (offset === 0) {
+          map.set(reactionKey('128077', reactionTypeEmoji), {
+            code: '128077',
+            type: reactionTypeEmoji,
+            uins: [10001, 10002, 10004, self.uin],
+          });
+          map.set(reactionKey('178', reactionTypeFace), {
+            code: '178',
+            type: reactionTypeFace,
+            uins: [10003, 10005, 99999],
+          });
+          map.set(reactionKey('10084', reactionTypeEmoji), {
+            code: '10084',
+            type: reactionTypeEmoji,
+            uins: [10001, 10004],
+          });
+        } else if (offset === 2) {
+          map.set(reactionKey('66', reactionTypeFace), {
+            code: '66',
+            type: reactionTypeFace,
+            uins: [
+              10001,
+              10002,
+              10003,
+              10004,
+              10005,
+              self.uin,
+              10100,
+              10101,
+              10102,
+              10103,
+              10104,
+              10105,
+              10106,
+              10107,
+              10108,
+              99999,
+            ],
+          });
+          map.set(reactionKey('128293', reactionTypeEmoji), {
+            code: '128293',
+            type: reactionTypeEmoji,
+            uins: [10001, 10003],
+          });
+        } else if (offset % 7 === 4) {
+          map.set(reactionKey('277', reactionTypeFace), {
+            code: '277',
+            type: reactionTypeFace,
+            uins: [10002, 10004],
+          });
+        } else if (offset % 9 === 5) {
+          map.set(reactionKey('14', reactionTypeFace), {
+            code: '14',
+            type: reactionTypeFace,
+            uins: [10001],
+          });
+          map.set(reactionKey('128514', reactionTypeEmoji), {
+            code: '128514',
+            type: reactionTypeEmoji,
+            uins: [10003, self.uin],
+          });
+        }
       }
     }
     this.reactionUsers.set(msgKey, map);
@@ -1980,17 +2618,17 @@ export class MockClient extends ChatClient {
 
     if (group === 20003) {
       const singlePage: GroupEssenceMessage[] = [
-        makeItem(0, 10001, '星野', 10004, '桃桃', 6 * hour, 4 * hour, [
+        makeItem(0, 10001, '劳伦斯', 10004, '拉兹', 6 * hour, 4 * hour, [
           {
             type: 'text',
             text: 'HeroUI v3 样式变量和 Tailwind v4 的主题配置整理好了：https://github.com/Wesley-Young/Cecilia',
           },
         ]),
-        makeItem(1, 10002, 'kobayashi', 10001, '星野', 3 * day, 2 * day, [
+        makeItem(1, 10002, 'Abel', 10001, '劳伦斯', 3 * day, 2 * day, [
           { type: 'text', text: '遇到虚拟列表高度抖动时，给图片容器固定宽高比可以彻底避免重排 ' },
           { type: 'face', faceId: 178, summary: '[斜眼笑]' },
         ]),
-        makeItem(2, 10003, 'Aria', 10001, '星野', 10 * day, 9 * day, [
+        makeItem(2, 10003, 'Hazelita', 10001, '劳伦斯', 10 * day, 9 * day, [
           { type: 'text', text: '前端构建性能优化记录（附火焰图）：' },
           { type: 'image', url: placeholderImage({ width: 1200, height: 675, sticker: false, hue: 190 }) },
         ]),
@@ -2003,23 +2641,23 @@ export class MockClient extends ChatClient {
     if (group !== 20001) return { messages: [], isEnd: true };
 
     const featured: GroupEssenceMessage[] = [
-      makeItem(0, 10001, '星野', 10004, '桃桃', 2 * hour, hour, [
+      makeItem(0, 10001, '劳伦斯', 10004, '拉兹', 2 * hour, hour, [
         {
           type: 'text',
           text: 'Cecilia 架构总览与日常排查清单已更新，新人入群先看这一条：\n1. 协议层源码以 https://github.com/LagrangeDev/acidify 为准\n2. 仓库主地址：https://github.com/Wesley-Young/Cecilia\n3. 本地调试直接跑 pnpm dev:mock，不影响已安装账号 ',
         },
         { type: 'face', faceId: 66, summary: '[爱心]' },
       ]),
-      makeItem(1, 10004, '桃桃', 10001, '星野', 8 * hour, 6 * hour, [
+      makeItem(1, 10004, '拉兹', 10001, '劳伦斯', 8 * hour, 6 * hour, [
         { type: 'text', text: '新版群资料卡与弹窗视觉规范定稿，大家按这两张图对齐边距和字号：' },
         { type: 'image', url: placeholderImage({ width: 1200, height: 800, sticker: false, hue: 220 }) },
         { type: 'image', url: placeholderImage({ width: 900, height: 1200, sticker: false, hue: 315 }) },
       ]),
-      makeItem(2, 10003, 'Aria', 10001, '星野', day + 3 * hour, day, [
+      makeItem(2, 10003, 'Hazelita', 10001, '劳伦斯', day + 3 * hour, day, [
         { type: 'text', text: '刚才录了一段长图模式与窗口拖动流畅度的演示视频，放精华里方便后面对比：' },
         { type: 'video', thumbnailUrl: placeholderImage({ width: 1280, height: 720, sticker: false, hue: 150 }) },
       ]),
-      makeItem(3, 3_889_000_001, '构建助手', 10004, '桃桃', 2 * day, 2 * day - 1800, [
+      makeItem(3, 3_889_000_001, '构建助手', 10004, '拉兹', 2 * day, 2 * day - 1800, [
         {
           type: 'text',
           text: 'v0.7.1 构建通过：macOS arm64 / Windows x64 / Linux AppImage 产物校验全部一致，详情见 https://github.com/electron/electron/releases/latest',
@@ -2038,7 +2676,7 @@ export class MockClient extends ChatClient {
           { type: 'image', url: placeholderImage({ width: 800, height: 3200, sticker: false, hue: 35 }) },
         ],
       ),
-      makeItem(5, 99999, '已退群的老群友', 10001, '星野', 14 * day, 12 * day, [
+      makeItem(5, 99999, '已退群的老群友', 10001, '劳伦斯', 14 * day, 12 * day, [
         { type: 'text', text: '留个纪念，最早那版 SQLite 迁移脚本的坑都在这里了，大家记得新增迁移不要改旧迁移 ' },
         { type: 'face', faceId: 14, summary: '[微笑]' },
         { type: 'face', faceId: 277, summary: '[汪汪]' },
@@ -2105,21 +2743,21 @@ export class MockClient extends ChatClient {
       return [
         {
           seq: 1,
-          senderName: 'kobayashi',
+          senderName: 'Abel',
           avatarUrl: '',
           time: now - 7200,
           segments: [{ type: 'text', text: '这是嵌套在里面的聊天记录' }],
         },
         {
           seq: 2,
-          senderName: '星野',
+          senderName: '劳伦斯',
           avatarUrl: '',
           time: now - 7180,
           segments: [mockMarketFace(2)],
         },
         {
           seq: 3,
-          senderName: 'Aria',
+          senderName: 'Hazelita',
           avatarUrl: '',
           time: now - 7160,
           segments: [{ type: 'face', faceId: 5, summary: '[流泪]', isLarge: true }],
@@ -2130,7 +2768,7 @@ export class MockClient extends ChatClient {
       return [
         {
           seq: 1,
-          senderName: '星野',
+          senderName: '劳伦斯',
           avatarUrl: '',
           time: now - 3600,
           segments: [
@@ -2140,35 +2778,35 @@ export class MockClient extends ChatClient {
         },
         {
           seq: 2,
-          senderName: '星野',
+          senderName: '劳伦斯',
           avatarUrl: '',
           time: now - 3580,
           segments: [{ type: 'text', text: '刚刚还顺手把图片预览的缩放修了一下' }],
         },
         {
           seq: 3,
-          senderName: 'Aria',
+          senderName: 'Hazelita',
           avatarUrl: '',
           time: now - 1800,
           segments: [{ type: 'text', text: '效率这么高？截图发来看看' }],
         },
         {
           seq: 4,
-          senderName: '桃桃',
+          senderName: '拉兹',
           avatarUrl: '',
           time: now - 1770,
           segments: [mockImage(3)],
         },
         {
           seq: 5,
-          senderName: '桃桃',
+          senderName: '拉兹',
           avatarUrl: '',
           time: now - 1760,
           segments: [{ type: 'record', fileId: 'mock-record:5:2', duration: 5 }],
         },
         {
           seq: 6,
-          senderName: '桃桃',
+          senderName: '拉兹',
           avatarUrl: '',
           time: now - 1750,
           segments: [
@@ -2176,7 +2814,7 @@ export class MockClient extends ChatClient {
               type: 'forward',
               resId: 'mock-forward-nested',
               title: '嵌套的聊天记录',
-              preview: ['kobayashi: 这是嵌套在里面的聊天记录', '星野: [好耶]'],
+              preview: ['Abel: 这是嵌套在里面的聊天记录', '劳伦斯: [好耶]'],
               summary: '查看2条转发消息',
             },
           ],
@@ -2186,14 +2824,14 @@ export class MockClient extends ChatClient {
     return [
       {
         seq: 1,
-        senderName: 'kobayashi',
+        senderName: 'Abel',
         avatarUrl: '',
         time: now - 86_400 - 600,
         segments: [{ type: 'text', text: '有人知道签名服务怎么配置吗？' }],
       },
       {
         seq: 2,
-        senderName: '星野',
+        senderName: '劳伦斯',
         avatarUrl: '',
         time: now - 86_400 - 540,
         segments: [{ type: 'text', text: '在设置里的账号页填地址就行，记得带上协议头 https://' }],
@@ -2208,7 +2846,7 @@ export class MockClient extends ChatClient {
             type: 'reply',
             seq: 2,
             senderUin: 10001,
-            senderName: '星野',
+            senderName: '劳伦斯',
             time: now - 86_400 - 540,
             segments: [{ type: 'text', text: '在设置里的账号页填地址就行，记得带上协议头 https://' }],
           },
@@ -2217,35 +2855,35 @@ export class MockClient extends ChatClient {
       },
       {
         seq: 4,
-        senderName: 'Aria',
+        senderName: 'Hazelita',
         avatarUrl: '',
         time: now - 86_400 - 480,
         segments: [mockMarketFace(5)],
       },
       {
         seq: 5,
-        senderName: 'kobayashi',
+        senderName: 'Abel',
         avatarUrl: '',
         time: now - 7200,
         segments: [{ type: 'text', text: '配好了，已经正常上线！' }],
       },
       {
         seq: 6,
-        senderName: '桃桃',
+        senderName: '拉兹',
         avatarUrl: '',
         time: now - 7150,
         segments: [mockImage(4)],
       },
       {
         seq: 7,
-        senderName: '星野',
+        senderName: '劳伦斯',
         avatarUrl: '',
         time: now - 7100,
         segments: [{ type: 'text', text: '太棒了，有什么问题随时在群里说。' }],
       },
       {
         seq: 8,
-        senderName: 'Aria',
+        senderName: 'Hazelita',
         avatarUrl: '',
         time: now - 7080,
         segments: [{ type: 'text', text: '那我先去写合并转发的展示页面了，写完推上来大家 review。' }],
@@ -2283,6 +2921,7 @@ export class MockClient extends ChatClient {
 
   /** Some group chatter now and then, so there is something to receive. */
   startChatter() {
+    if (this.quiet) return;
     this.later(
       4000,
       () => {
@@ -2310,7 +2949,7 @@ export class MockClient extends ChatClient {
     this.emitMessage({
       peer,
       seq,
-      time: Math.floor(Date.now() / 1000),
+      time: this.mockNow(),
       sender,
       ...(member ? { senderMember: this.toSenderMember(member) } : {}),
       segments,
@@ -2354,6 +2993,10 @@ export class MockClient extends ChatClient {
     const seq = this.latestSeq(peer) + 1;
     this.latest.set(peerKey(peer), seq);
     return seq;
+  }
+
+  private mockNow(): number {
+    return Math.max(Math.floor(Date.now() / 1000), this.baseTime + 60);
   }
 
   private ensureOnline() {

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Peer } from '#core/model/peer.ts';
 import { useImageViewer } from '@/components/ImageViewer';
 import { avatarUrl, initial } from '@/lib/format';
+import { mockAvatarUrl } from '@/lib/mock-avatar';
 import { shell } from '@/lib/rpc';
 
 export default function PeerAvatar({
@@ -24,8 +25,10 @@ export default function PeerAvatar({
   // The mock's made-up uins belong to real accounts, whose avatars it should not show.
   const info = useQuery(shell.system.info.queryOptions());
   const openViewer = useImageViewer();
-  const remote = info.data !== undefined && !info.data.mock;
+  const isMock = info.data?.mock === true;
+  const remote = info.data !== undefined && !isMock;
   const canPreview = previewable && remote && openViewer !== undefined;
+  const src = remote ? avatarUrl(peer) : isMock ? mockAvatarUrl(peer, name) : undefined;
   const heroSize = size === '2xs' || size === 'xs' ? 'sm' : size === 'xl' ? 'lg' : size;
   const extraClass =
     size === '2xs'
@@ -42,7 +45,7 @@ export default function PeerAvatar({
       variant="soft"
       className={`shrink-0 ${extraClass} ${canPreview ? '' : className}`}
     >
-      {remote && <Avatar.Image src={avatarUrl(peer)} alt="" loading="lazy" />}
+      {src && <Avatar.Image src={src} alt="" loading="lazy" />}
       <Avatar.Fallback>{initial(name)}</Avatar.Fallback>
     </Avatar>
   );

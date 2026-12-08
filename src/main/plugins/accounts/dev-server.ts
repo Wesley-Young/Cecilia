@@ -15,6 +15,7 @@ export interface DevRemoteServerOptions {
   dataDir: string;
   logsDir: string;
   mock: boolean;
+  mockQuiet?: boolean | undefined;
 }
 
 export interface ManagedDevRemoteServer {
@@ -44,6 +45,7 @@ export async function spawnDevRemoteServer(
       CECILIA_DATA_DIR: options.dataDir,
       CECILIA_LOGS_DIR: options.logsDir,
       CECILIA_MOCK: options.mock ? '1' : '0',
+      CECILIA_MOCK_QUIET: options.mockQuiet ? '1' : '0',
       CECILIA_SERVER_PRINT_READY: '1',
     },
   });

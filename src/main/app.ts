@@ -74,6 +74,7 @@ export function createShell(config: AppConfig): ShellContext {
     devServerDataDir: join(config.dirs.data, 'remote-dev-server'),
     logsDir: config.dirs.logs,
     mock: config.account.mock,
+    mockQuiet: config.account.mockQuiet,
     remoteOverride: config.remote,
   });
   ctx.install(ProtocolPlugin, {

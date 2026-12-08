@@ -23,7 +23,7 @@ export interface AppConfig {
   accountEntry: string;
   /** The built standalone pure-Node HTTP/2 server entry (used by dev remote mode). */
   serverEntry: string;
-  account: Pick<AccountConfig, 'mock'>;
+  account: Pick<AccountConfig, 'mock' | 'mockQuiet'>;
   /** Account backend selection read once from environment switches (`CECILIA_REMOTE_URL` / `CECILIA_REMOTE_DEV`). */
   remote: RemoteAccountConfig;
   /** Whether `--no-custom-css` was passed on the command line to bypass custom CSS for this session. */
@@ -88,7 +88,7 @@ export function loadConfig(): AppConfig {
     rendererDevUrl: app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL,
     accountEntry: join(import.meta.dirname, 'account.js'),
     serverEntry: join(import.meta.dirname, 'server.js'),
-    account: { mock: env.CECILIA_MOCK === '1' },
+    account: { mock: env.CECILIA_MOCK === '1', mockQuiet: env.CECILIA_MOCK_QUIET === '1' },
     remote: loadRemoteConfig(),
     noCustomCss: process.argv.includes('--no-custom-css'),
   };

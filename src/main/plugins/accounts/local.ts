@@ -48,6 +48,7 @@ export interface LocalAccountOptions {
   entry: string;
   profilesDir: string;
   mock: boolean;
+  mockQuiet?: boolean | undefined;
 }
 
 /**
@@ -272,6 +273,7 @@ export class LocalAccountBackend implements AccountRunner {
       profileDir,
       signBridgeUrl: this.network.signBridgeUrl,
       mock: this.options.mock,
+      mockQuiet: this.options.mockQuiet,
       ...(initialSettings ? { initialSettings } : {}),
     };
     child.postMessage({ type: 'init', config } satisfies HostMessage);

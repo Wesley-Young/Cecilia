@@ -7,10 +7,10 @@ import { VList } from 'virtua';
 import { type Friend, friendName, type Group } from '#core/model/contact.ts';
 import { type Peer, type Scene, samePeer } from '#core/model/peer.ts';
 import PeerAvatar from '@/components/PeerAvatar';
+import { compareNames } from '@/lib/collate';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
-const collator = new Intl.Collator('zh-Hans-CN', { numeric: true });
 const kindLabels = { friend: '好友', group: '群聊' } satisfies Record<Scene, string>;
 const emptyLabels = { friend: '还没有好友', group: '还没有群聊' } satisfies Record<Scene, string>;
 const notificationEntries: readonly { scene: Scene; label: string; icon: typeof UserPlus }[] = [
@@ -63,7 +63,7 @@ function buildFriendRows(friends: readonly Friend[], expanded: ReadonlySet<numbe
     const label = name || (id === 0 ? '未分组' : `分组 ${id}`);
     rows.push({ kind: 'category', key: `category:${id}`, id, name: label, count: members.length, open });
     if (!open) continue;
-    for (const friend of members.toSorted((a, b) => collator.compare(friendName(a), friendName(b)))) {
+    for (const friend of members.toSorted((a, b) => compareNames(friendName(a), friendName(b)))) {
       rows.push(friendRow(friend));
     }
   }
@@ -83,7 +83,7 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
   const friends = useQuery(core.contacts.friends.queryOptions());
   const groups = useQuery(core.contacts.groups.queryOptions());
 
-  const sortedGroups = useMemo(() => groups.data?.toSorted((a, b) => collator.compare(a.name, b.name)), [groups.data]);
+  const sortedGroups = useMemo(() => groups.data?.toSorted((a, b) => compareNames(a.name, b.name)), [groups.data]);
 
   const searchIndex = useMemo(() => {
     const entries: SearchEntry[] = [
@@ -97,7 +97,7 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
         names: [group.name],
         number: group.uin,
       })),
-    ].sort((a, b) => collator.compare(a.row.name, b.row.name));
+    ].sort((a, b) => compareNames(a.row.name, b.row.name));
     return new SearchIndex(entries, ({ names, number }) => ({ names, number }));
   }, [friends.data, groups.data]);
 

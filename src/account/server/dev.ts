@@ -25,6 +25,7 @@ const logsDir = env.CECILIA_LOGS_DIR?.trim() ? resolve(env.CECILIA_LOGS_DIR.trim
 const authToken = env.CECILIA_SERVER_TOKEN?.trim() || undefined;
 const masterKey = env.CECILIA_MASTER_KEY?.trim() || undefined;
 const mock = env.CECILIA_MOCK === '1';
+const mockQuiet = env.CECILIA_MOCK_QUIET === '1';
 
 const certPath = env.CECILIA_TLS_CERT?.trim();
 const keyPath = env.CECILIA_TLS_KEY?.trim();
@@ -46,7 +47,7 @@ const daemon = new CeciliaDaemon({
   loadMockClient: async () => {
     const { MockPlugin } = await import('#core/mock/index.ts');
     return (ctx) => {
-      ctx.install(MockPlugin);
+      ctx.install(MockPlugin, { quiet: mockQuiet });
     };
   },
 });

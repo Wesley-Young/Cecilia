@@ -35,6 +35,7 @@ export interface AccountManagerOptions {
   devServerDataDir: string;
   logsDir: string;
   mock: boolean;
+  mockQuiet?: boolean | undefined;
   remoteOverride: RemoteAccountConfig;
 }
 
@@ -106,6 +107,7 @@ export class AccountManager extends AccountBackend {
           dataDir: this.options.devServerDataDir,
           logsDir: this.options.logsDir,
           mock: this.options.mock,
+          mockQuiet: this.options.mockQuiet,
         },
         this.logger,
       );
@@ -388,6 +390,7 @@ export class AccountManager extends AccountBackend {
         entry: this.options.entry,
         profilesDir: this.options.profilesDir,
         mock: this.options.mock,
+        mockQuiet: this.options.mockQuiet,
       },
       profiles,
       this.secrets,

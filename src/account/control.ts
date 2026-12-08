@@ -15,6 +15,8 @@ export interface AccountConfig {
   signBridgeUrl?: string;
   /** Use the mock client instead of logging in. */
   mock: boolean;
+  /** Suppress periodic random mock chatter when running in mock mode. */
+  mockQuiet?: boolean | undefined;
   /** Seed settings written once when starting a freshly added account profile. */
   initialSettings?: AccountSettings | undefined;
 }
