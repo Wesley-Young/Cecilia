@@ -39,7 +39,7 @@ export default function MemberBadge({ member, showLevel = true, fallbackRole = t
     <Chip
       size="sm"
       variant="soft"
-      className={`h-4 shrink-0 gap-1 rounded px-1 text-[11px] leading-none ${memberToneClasses[tone]} ${className}`}
+      className={`h-4 shrink-0 gap-1 rounded-full px-1.5 text-[11px] leading-none ${memberToneClasses[tone]} ${className}`}
     >
       {level && <span className="shrink-0 tabular-nums">{level}</span>}
       {label && <span className="min-w-0 truncate">{label}</span>}
