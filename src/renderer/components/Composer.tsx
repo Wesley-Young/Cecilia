@@ -76,7 +76,7 @@ import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib
 import { formatPanguText } from '@/lib/pangu';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
 import { type CoreInputs, core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
-import { shouldPanguOutgoing, usePanguIncoming } from '@/lib/toolbox';
+import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguIncoming } from '@/lib/toolbox';
 
 type Content = CoreInputs['messages']['send']['content'];
 
@@ -792,6 +792,7 @@ function Editor({
     onCancelReply();
     onDraftChangeRef.current?.(undefined);
     setPasteError(undefined);
+    const imageSummary = getOutgoingImageSummary();
     const content: Content = await Promise.all(
       parts.map(async (part) => {
         if (part.type === 'face') return { type: 'face' as const, faceId: part.faceId };
@@ -805,6 +806,7 @@ function Editor({
           width: image.width,
           height: image.height,
           ...(image.subType ? { subType: image.subType } : {}),
+          ...(imageSummary ? { summary: imageSummary } : {}),
         };
       }),
     );
@@ -892,11 +894,22 @@ function Editor({
       const draft: ComposerDraft | null = image
         ? { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) }
         : null;
+      const imageSummary = getOutgoingImageSummary();
       onCancelReply();
       send.mutate(
         {
           peer,
-          content: [{ type: 'image', data, format: asset.format, width, height, subType: 'sticker' }],
+          content: [
+            {
+              type: 'image',
+              data,
+              format: asset.format,
+              width,
+              height,
+              subType: 'sticker',
+              ...(imageSummary ? { summary: imageSummary } : {}),
+            },
+          ],
           reply,
         },
         {

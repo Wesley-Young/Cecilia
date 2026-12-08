@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
-/** Identifiers of optional features toggled in the Toolbox settings section. */
-export type ToolboxFeatureId = 'github-preview' | 'auto-pangu';
+import { maxImageSummaryLength } from '#core/model/segment.ts';
 
-export const toolboxFeatures: readonly ToolboxFeatureId[] = ['github-preview', 'auto-pangu'];
+/** Identifiers of optional features toggled in the Toolbox settings section. */
+export type ToolboxFeatureId = 'github-preview' | 'auto-pangu' | 'image-summary';
+
+export const toolboxFeatures: readonly ToolboxFeatureId[] = ['github-preview', 'auto-pangu', 'image-summary'];
 
 export interface ToolboxFeatureMeta {
   label: string;
@@ -22,6 +24,11 @@ export const toolboxFeatureMeta = {
     description: '在中文和西文、数字间自动插入空格',
     defaultEnabled: false,
   },
+  'image-summary': {
+    label: '自定义图片外显',
+    description: '发送图片或动画表情时自动覆盖 summary',
+    defaultEnabled: false,
+  },
 } satisfies Record<ToolboxFeatureId, ToolboxFeatureMeta>;
 
 const storageKey = 'cecilia:toolbox';
@@ -35,6 +42,7 @@ function readState(): Record<ToolboxFeatureId, boolean> {
   const result: Record<ToolboxFeatureId, boolean> = {
     'github-preview': toolboxFeatureMeta['github-preview'].defaultEnabled,
     'auto-pangu': toolboxFeatureMeta['auto-pangu'].defaultEnabled,
+    'image-summary': toolboxFeatureMeta['image-summary'].defaultEnabled,
   };
   try {
     const raw = localStorage.getItem(storageKey);
@@ -160,4 +168,61 @@ export function usePanguIncoming(): boolean {
   const enabled = useToolboxFeature('auto-pangu');
   const options = useAutoPanguOptions();
   return enabled && options.incoming;
+}
+
+/** Default custom summary text used when the image summary override feature is enabled. */
+export const defaultCustomImageSummary = '[发自我的 Cecilia]';
+
+const imageSummaryStorageKey = 'cecilia:toolbox:image-summary';
+const imageSummaryListeners = new Set<() => void>();
+
+function readCustomImageSummary(): string {
+  try {
+    const raw = localStorage.getItem(imageSummaryStorageKey);
+    if (raw === null) return defaultCustomImageSummary;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > maxImageSummaryLength) return defaultCustomImageSummary;
+    return trimmed;
+  } catch {
+    return defaultCustomImageSummary;
+  }
+}
+
+let currentCustomImageSummary: string = readCustomImageSummary();
+
+function subscribeImageSummary(listener: () => void): () => void {
+  imageSummaryListeners.add(listener);
+  return () => {
+    imageSummaryListeners.delete(listener);
+  };
+}
+
+/** Reads the configured custom summary text for outgoing images and stickers. */
+export function getCustomImageSummary(): string {
+  return currentCustomImageSummary;
+}
+
+/** Updates the custom image summary text and persists it in localStorage; empty values restore the default. */
+export function setCustomImageSummary(value: string): void {
+  const trimmed = value.trim().slice(0, maxImageSummaryLength);
+  const next = trimmed || defaultCustomImageSummary;
+  if (next === currentCustomImageSummary) return;
+  currentCustomImageSummary = next;
+  try {
+    localStorage.setItem(imageSummaryStorageKey, currentCustomImageSummary);
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of imageSummaryListeners) listener();
+}
+
+/** Subscribes to the configured custom image summary text. */
+export function useCustomImageSummary(): string {
+  return useSyncExternalStore(subscribeImageSummary, () => currentCustomImageSummary);
+}
+
+/** Returns the custom summary override for outgoing images and stickers, or undefined when disabled. */
+export function getOutgoingImageSummary(): string | undefined {
+  if (!currentState['image-summary']) return undefined;
+  return currentCustomImageSummary;
 }

@@ -1,22 +1,27 @@
-import { Button, Checkbox, Description, Input, Label, Switch, TextField, toast } from '@heroui/react';
+import { Button, Checkbox, Description, FieldError, Input, Label, Switch, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { FolderGit2, SeparatorVertical } from 'lucide-react';
+import { Captions, FolderGit2, SeparatorVertical } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 
+import { maxImageSummaryLength } from '#core/model/segment.ts';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 import {
+  defaultCustomImageSummary,
   setAutoPanguOptions,
+  setCustomImageSummary,
   setToolboxFeature,
   type ToolboxFeatureId,
   toolboxFeatureMeta,
   toolboxFeatures,
   useAutoPanguOptions,
+  useCustomImageSummary,
   useToolboxFeature,
 } from '@/lib/toolbox';
 
 const featureIcons = {
   'github-preview': FolderGit2,
   'auto-pangu': SeparatorVertical,
+  'image-summary': Captions,
 } satisfies Record<ToolboxFeatureId, typeof FolderGit2>;
 
 function formatResetTime(timestampMs: number): string {
@@ -122,6 +127,67 @@ function AutoPanguConfig() {
   );
 }
 
+function ImageSummaryConfig() {
+  const saved = useCustomImageSummary();
+  const [draft, setDraft] = useState(saved);
+  const [error, setError] = useState<string>();
+
+  const trimmed = draft.trim();
+  const dirty = trimmed !== saved;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!dirty) return;
+    if (!trimmed) {
+      setError('请输入外显文字');
+      return;
+    }
+    if (trimmed.length > maxImageSummaryLength) {
+      setError(`外显文字不能超过 ${maxImageSummaryLength} 个字符`);
+      return;
+    }
+    setError(undefined);
+    setCustomImageSummary(trimmed);
+    setDraft(trimmed);
+    toast('自定义图片外显已保存');
+  };
+
+  const reset = () => {
+    setError(undefined);
+    setCustomImageSummary(defaultCustomImageSummary);
+    setDraft(defaultCustomImageSummary);
+    toast('已恢复默认图片外显');
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-4 flex flex-col gap-3 border-separator border-t pt-4" noValidate>
+      <TextField
+        variant="secondary"
+        value={draft}
+        onChange={(value) => {
+          setDraft(value);
+          if (error) setError(undefined);
+        }}
+        isInvalid={error !== undefined}
+      >
+        <Label className="font-medium text-xs">外显文字</Label>
+        <Input placeholder={defaultCustomImageSummary} />
+        <FieldError>{error}</FieldError>
+      </TextField>
+      <div className="flex justify-end gap-2">
+        {saved !== defaultCustomImageSummary && (
+          <Button variant="ghost" size="sm" onPress={reset}>
+            恢复默认
+          </Button>
+        )}
+        <Button type="submit" variant="primary" size="sm" isDisabled={!dirty || !trimmed}>
+          保存
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function ToolboxFeatureCard({ id }: { id: ToolboxFeatureId }) {
   const enabled = useToolboxFeature(id);
   const meta = toolboxFeatureMeta[id];
@@ -143,6 +209,7 @@ function ToolboxFeatureCard({ id }: { id: ToolboxFeatureId }) {
       </Switch>
       {id === 'github-preview' && enabled && <GitHubPreviewConfig />}
       {id === 'auto-pangu' && enabled && <AutoPanguConfig />}
+      {id === 'image-summary' && enabled && <ImageSummaryConfig />}
     </div>
   );
 }

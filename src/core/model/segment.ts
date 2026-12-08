@@ -109,6 +109,14 @@ export function sniffImageFormat(data: Uint8Array): ImageFormat | undefined {
 /** The largest image that can be sent, in bytes. */
 export const maxImageSize = 30 * 1024 * 1024;
 
+/** Maximum length of a custom summary attached to an outgoing image. */
+export const maxImageSummaryLength = 100;
+
+/** Default summary text for an image when no custom override is provided. */
+export function defaultImageSummary(subType: ImageSubType = 'normal'): string {
+  return subType === 'sticker' ? '[动画表情]' : '[图片]';
+}
+
 /** Maximum combined text length allowed in one outgoing message. */
 export const maxMessageTextLength = 5000;
 
@@ -155,6 +163,7 @@ export type OutgoingSegment =
       width: number;
       height: number;
       subType?: ImageSubType;
+      summary?: string;
     };
 
 const unreachable = (value: never): never => {

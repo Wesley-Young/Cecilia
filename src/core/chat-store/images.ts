@@ -4,6 +4,7 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
+  defaultImageSummary,
   type ImageFormat,
   maxImageSize,
   type OutgoingSegment,
@@ -88,12 +89,13 @@ export class ImageTransfer {
     await writeFile(join(this.mediaDir, name), segment.data);
     const { width, height } = segment;
     const subType = segment.subType ?? 'normal';
+    const summary = segment.summary?.trim() || defaultImageSummary(subType);
     return {
       type: 'image',
       fileId: `${localImage}${name}`,
       width,
       height,
-      summary: subType === 'sticker' ? '[动画表情]' : '[图片]',
+      summary,
       subType,
     };
   }
@@ -155,6 +157,7 @@ export class ImageTransfer {
       width: Math.max(1, Math.round(segment.width)),
       height: Math.max(1, Math.round(segment.height)),
       ...(segment.subType ? { subType: segment.subType } : {}),
+      ...(segment.summary ? { summary: segment.summary } : {}),
     };
   }
 

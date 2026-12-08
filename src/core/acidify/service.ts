@@ -24,7 +24,7 @@ import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
-import type { OutgoingSegment } from '#core/model/segment.ts';
+import { defaultImageSummary, type OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import { bundledAppInfo } from './app-info.ts';
@@ -602,7 +602,7 @@ export class AcidifyClient extends ChatClient {
             const { data } = segment;
             const raw = new Int8Array(data.buffer, data.byteOffset, data.byteLength);
             const subType = segment.subType ?? 'normal';
-            const summary = subType === 'sticker' ? '[动画表情]' : '[图片]';
+            const summary = segment.summary?.trim() || defaultImageSummary(subType);
             builder.image(
               raw,
               fromImageFormat(segment.format),

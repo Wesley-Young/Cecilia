@@ -32,7 +32,13 @@ import {
   reactionTypeEmoji,
   reactionTypeFace,
 } from '#core/model/reaction.ts';
-import { type OutgoingSegment, type Segment, summarize, toLocalSegments } from '#core/model/segment.ts';
+import {
+  defaultImageSummary,
+  type OutgoingSegment,
+  type Segment,
+  summarize,
+  toLocalSegments,
+} from '#core/model/segment.ts';
 
 import { deflateSync } from 'node:zlib';
 
@@ -1281,7 +1287,7 @@ export class MockClient extends ChatClient {
           fileId,
           width: segment.width,
           height: segment.height,
-          summary: subType === 'sticker' ? '[动画表情]' : '[图片]',
+          summary: segment.summary?.trim() || defaultImageSummary(subType),
           subType,
         },
       ];

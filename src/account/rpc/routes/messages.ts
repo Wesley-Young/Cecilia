@@ -1,7 +1,13 @@
 import { z } from 'zod';
 
 import type { ChatStore } from '#core/chat-store/service.ts';
-import { imageFormats, maxImageSize, maxMessageTextLength, type OutgoingSegment } from '#core/model/segment.ts';
+import {
+  imageFormats,
+  maxImageSize,
+  maxImageSummaryLength,
+  maxMessageTextLength,
+  type OutgoingSegment,
+} from '#core/model/segment.ts';
 import { peerInput, publicProcedure } from '../procedures.ts';
 
 /** What the composer sends, in order: text, and the mentions, faces, and images among it. */
@@ -19,6 +25,7 @@ const contentInput = z
         width: z.number().int().positive(),
         height: z.number().int().positive(),
         subType: z.enum(['normal', 'sticker']).optional(),
+        summary: z.string().trim().min(1).max(maxImageSummaryLength).optional(),
       }),
     ]),
   )
