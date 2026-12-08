@@ -1,6 +1,6 @@
 import { Dropdown, Popover, Separator } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { BellRing, MessageCircle, PenLine, Pointer } from 'lucide-react';
+import { Award, BellRing, MessageCircle, PenLine, Pointer } from 'lucide-react';
 import { type Key, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { type GroupMember, memberName } from '#core/model/contact.ts';
@@ -8,6 +8,7 @@ import type { Peer } from '#core/model/peer.ts';
 import { useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import EditCardDialog from '@/components/EditCardDialog';
+import EditTitleDialog from '@/components/EditTitleDialog';
 import { FriendCard, MemberCard, UserCard, useFriend, useProfilePopover } from '@/components/ProfileCard';
 import { core } from '@/lib/rpc';
 
@@ -15,6 +16,11 @@ import { core } from '@/lib/rpc';
 function canEditCard(me: GroupMember | undefined, target: GroupMember | undefined): boolean {
   if (!me || !target) return false;
   return me.uin === target.uin || me.role === 'owner' || (me.role === 'admin' && target.role === 'member');
+}
+
+/** Only the group owner can grant or clear a member's special title. */
+function canEditTitle(me: GroupMember | undefined, target: GroupMember | undefined): boolean {
+  return Boolean(me && target && me.role === 'owner');
 }
 
 /** What the card and the menu need to know about the person, looked up only while either is open. */
@@ -76,7 +82,7 @@ function PersonCard({ chat, uin, name, onDone }: Target & { onDone: () => void }
   );
 }
 
-type Action = 'mention' | 'nudge' | 'chat' | 'edit-card';
+type Action = 'mention' | 'nudge' | 'chat' | 'edit-card' | 'edit-title';
 
 /** Wait window to tell a single click (open card) from a double click (nudge) on message avatars. */
 const doubleClickDelay = 250;
@@ -93,8 +99,10 @@ function PersonMenu({
   const { group, isSelf, me, member, friend } = usePerson(chat, uin);
   const inGroup = group !== undefined;
   const editable = inGroup && canEditCard(me, member);
+  const titleEditable = inGroup && canEditTitle(me, member);
   const canNudge = Boolean(actions?.nudge);
   const hasPrimary = Boolean((inGroup && actions) || canNudge);
+  const hasManage = editable || titleEditable;
   return (
     // Opened without a trigger, the menu takes focus itself so the arrow keys and Enter work at once.
     <Dropdown.Menu
@@ -110,7 +118,7 @@ function PersonMenu({
       {inGroup && actions && friend && !isSelf && (
         <ContextMenuItem id="chat" icon={<MessageCircle className="size-3.5" />} label="发消息" />
       )}
-      {hasPrimary && editable && <Separator />}
+      {hasPrimary && hasManage && <Separator />}
       {editable && (
         <ContextMenuItem
           id="edit-card"
@@ -118,6 +126,7 @@ function PersonMenu({
           label={isSelf ? '修改我的群名片…' : '修改群名片…'}
         />
       )}
+      {titleEditable && <ContextMenuItem id="edit-title" icon={<Award className="size-3.5" />} label="授予群头衔…" />}
     </Dropdown.Menu>
   );
 }
@@ -151,7 +160,7 @@ export default function PersonButton({
   const trigger = useRef<HTMLDivElement>(null);
   const cardPopover = useProfilePopover(uin, trigger);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
-  const [editing, setEditing] = useState<GroupMember>();
+  const [dialog, setDialog] = useState<{ kind: 'card' | 'title'; member: GroupMember }>();
   const [shaking, setShaking] = useState(false);
   const card = useRef<HTMLElement>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -269,7 +278,10 @@ export default function PersonButton({
         actions?.openChat(uin);
         break;
       case 'edit-card':
-        setEditing(member);
+        if (member) setDialog({ kind: 'card', member });
+        break;
+      case 'edit-title':
+        if (member) setDialog({ kind: 'title', member });
         break;
     }
   };
@@ -312,8 +324,11 @@ export default function PersonButton({
           <PersonMenu chat={chat} uin={uin} name={name} onAction={act} />
         </ContextMenu>
       )}
-      {editing && chat.scene === 'group' && (
-        <EditCardDialog group={chat.uin} member={editing} onClose={() => setEditing(undefined)} />
+      {dialog?.kind === 'card' && chat.scene === 'group' && (
+        <EditCardDialog group={chat.uin} member={dialog.member} onClose={() => setDialog(undefined)} />
+      )}
+      {dialog?.kind === 'title' && chat.scene === 'group' && (
+        <EditTitleDialog group={chat.uin} member={dialog.member} onClose={() => setDialog(undefined)} />
       )}
     </>
   );

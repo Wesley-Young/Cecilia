@@ -207,8 +207,8 @@ export default function App() {
           <LoginView state={state} profileKey={profileKey} />
         )}
         {hasCustomWindowControls && <WindowControls />}
-        {/* Says what an action with no other visible result did, such as copying. */}
-        <Toast.Provider placement="bottom" />
+        {/* Says what an action with no other visible result did, such as copying. Offset clears the 56px top bar. */}
+        <Toast.Provider placement="top end" width={320} className="top-18" />
       </ImageViewerProvider>
     </ExternalLinkProvider>
   );

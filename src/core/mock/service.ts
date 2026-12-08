@@ -15,9 +15,11 @@ import {
   type Group,
   type GroupAnnouncement,
   type GroupMember,
+  maxMemberTitleBytes,
   memberName,
   type SelfInfo,
   type UserProfile,
+  utf8ByteLength,
 } from '#core/model/contact.ts';
 import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
 import { type FaceDetail, faceSummary, type MarketFace, type MarketFacePackage } from '#core/model/face.ts';
@@ -1121,6 +1123,8 @@ export class MockClient extends ChatClient {
   /** Group files uploaded during this mock session, keyed by `${group}:${folderId}`, newest first. */
   private readonly uploadedGroupFiles = new Map<string, GroupFile[]>();
   private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
+  /** Per-group member lists; this account owns group 20002 so owner-only features can be exercised in mock mode. */
+  private readonly membersByGroup = new Map<number, GroupMember[]>();
   private readonly friendNotificationsNormal: FriendNotification[];
   private readonly friendNotificationsFiltered: FriendNotification[];
   private readonly groupNotificationsNormal: GroupNotification[];
@@ -1176,9 +1180,23 @@ export class MockClient extends ChatClient {
     return groups;
   }
 
-  async getGroupMembers(): Promise<GroupMember[]> {
+  private groupMembersOf(group: number): GroupMember[] {
+    let list = this.membersByGroup.get(group);
+    if (!list) {
+      list = members.map((entry) => {
+        if (group !== 20002) return { ...entry };
+        if (entry.uin === self.uin) return { ...entry, role: 'owner', title: '群主大人' };
+        if (entry.uin === 10001) return { ...entry, role: 'admin' };
+        return { ...entry };
+      });
+      this.membersByGroup.set(group, list);
+    }
+    return list;
+  }
+
+  async getGroupMembers(group: number): Promise<GroupMember[]> {
     await delay(300);
-    return members;
+    return this.groupMembersOf(group).map((entry) => ({ ...entry }));
   }
 
   async getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]> {
@@ -1324,13 +1342,29 @@ export class MockClient extends ChatClient {
     };
   }
 
-  async setMemberCard(_group: number, uin: number, card: string) {
+  async setMemberCard(group: number, uin: number, card: string) {
     this.ensureOnline();
     await delay(300);
     if (card.includes('失败')) throw new AppError('bad_gateway', '模拟的修改失败');
-    const index = members.findIndex((member) => member.uin === uin);
-    const member = members[index];
-    if (member) members[index] = { ...member, card };
+    const list = this.groupMembersOf(group);
+    const index = list.findIndex((member) => member.uin === uin);
+    const member = list[index];
+    if (member) list[index] = { ...member, card };
+  }
+
+  async setMemberTitle(group: number, uin: number, title: string) {
+    this.ensureOnline();
+    await delay(300);
+    if (utf8ByteLength(title) > maxMemberTitleBytes) {
+      throw new AppError('bad_request', `群头衔不能超过 ${maxMemberTitleBytes} 个字节`);
+    }
+    if (title.includes('失败')) throw new AppError('bad_gateway', '模拟的设置失败');
+    const list = this.groupMembersOf(group);
+    const me = list.find((candidate) => candidate.uin === self.uin);
+    if (me?.role !== 'owner') throw new AppError('precondition_failed', '只有群主才能授予群头衔');
+    const index = list.findIndex((member) => member.uin === uin);
+    const member = list[index];
+    if (member) list[index] = { ...member, title };
   }
 
   async getPinned(): Promise<PinnedPeers> {
@@ -1395,7 +1429,10 @@ export class MockClient extends ChatClient {
       ];
     });
     // The server echoes messages sent from this account back to every device, this one included.
-    const selfMember = peer.scene === 'group' ? members.find((candidate) => candidate.uin === self.uin) : undefined;
+    const selfMember =
+      peer.scene === 'group'
+        ? this.groupMembersOf(peer.uin).find((candidate) => candidate.uin === self.uin)
+        : undefined;
     this.emitMessage({
       peer,
       seq,
@@ -1726,7 +1763,9 @@ export class MockClient extends ChatClient {
     const fileId = `/mock-upload-${now}-${++this.uploadCounter}`;
     const seq = this.nextSeq(target.peer);
     const selfMember =
-      target.peer.scene === 'group' ? members.find((candidate) => candidate.uin === self.uin) : undefined;
+      target.peer.scene === 'group'
+        ? this.groupMembersOf(target.peer.uin).find((candidate) => candidate.uin === self.uin)
+        : undefined;
     this.emitMessage({
       peer: target.peer,
       seq,
@@ -2258,7 +2297,9 @@ export class MockClient extends ChatClient {
     const seq = this.nextSeq(peer);
     const sender = this.senderOf(peer, seq);
     const member =
-      peer.scene === 'group' && seq % 3 !== 0 ? members.find((item) => item.uin === sender.uin) : undefined;
+      peer.scene === 'group' && seq % 3 !== 0
+        ? this.groupMembersOf(peer.uin).find((item) => item.uin === sender.uin)
+        : undefined;
     this.emitMessage({
       peer,
       seq,

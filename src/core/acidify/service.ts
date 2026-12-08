@@ -23,7 +23,15 @@ import {
 } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import type { Friend, Group, GroupAnnouncement, GroupMember, UserProfile } from '#core/model/contact.ts';
+import {
+  type Friend,
+  type Group,
+  type GroupAnnouncement,
+  type GroupMember,
+  maxMemberTitleBytes,
+  type UserProfile,
+  utf8ByteLength,
+} from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
@@ -636,6 +644,20 @@ export class AcidifyClient extends ChatClient {
 
   async setMemberCard(group: number, uin: number, card: string) {
     await this.online().setGroupMemberCard(BigInt(group), BigInt(uin), card);
+  }
+
+  async setMemberTitle(group: number, uin: number, title: string) {
+    const bot = this.online();
+    if (utf8ByteLength(title) > maxMemberTitleBytes) {
+      throw new AppError('bad_request', `群头衔不能超过 ${maxMemberTitleBytes} 个字节`);
+    }
+    try {
+      await bot.setGroupMemberSpecialTitle(BigInt(group), BigInt(uin), title);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot set special title of ${uin} in group ${group}`, error);
+      throw new AppError('bad_gateway', '无法设置群头衔');
+    }
   }
 
   async getPinned(): Promise<PinnedPeers> {

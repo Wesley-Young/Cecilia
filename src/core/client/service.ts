@@ -99,6 +99,8 @@ export abstract class ChatClient {
   abstract getUserProfile(uin: number): Promise<UserProfile>;
   /** An empty `card` clears it, so the member shows under their nickname. */
   abstract setMemberCard(group: number, uin: number, card: string): Promise<void>;
+  /** An empty `title` clears the member's special title; QQ limits titles to 18 UTF-8 bytes. */
+  abstract setMemberTitle(group: number, uin: number, title: string): Promise<void>;
   abstract getPinned(): Promise<PinnedPeers>;
 
   /** `clientSeq` and `random` come back on the echoed message, so the caller can match it to its pending copy. */

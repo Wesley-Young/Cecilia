@@ -14,10 +14,12 @@ import {
   isGroupMuted,
   isRobotUin,
   type MemberRole,
+  maxMemberTitleBytes,
   memberName,
   robotCategoryId,
   robotCategoryName,
   type UserProfile,
+  utf8ByteLength,
 } from '#core/model/contact.ts';
 import type { RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
@@ -400,6 +402,28 @@ export class ContactService {
     const member = members?.get(uin);
     if (members && member) {
       const next: GroupMember = { ...member, card };
+      members.set(uin, next);
+      this.ctx.emit('contacts/member', { group, member: next });
+      return;
+    }
+    this.ctx.emit('contacts/members', { group });
+  }
+
+  /** Grants or clears a member's special title, here as well as on the server, and announces the change. */
+  async setMemberTitle(group: number, uin: number, title: string) {
+    if (utf8ByteLength(title) > maxMemberTitleBytes) {
+      throw new AppError('bad_request', `群头衔不能超过 ${maxMemberTitleBytes} 个字节`);
+    }
+    const selfUin = this.client.self?.uin;
+    const me = selfUin === undefined ? undefined : this.members.get(group)?.get(selfUin);
+    if (me && me.role !== 'owner') {
+      throw new AppError('precondition_failed', '只有群主才能授予群头衔');
+    }
+    await this.client.setMemberTitle(group, uin, title);
+    const members = this.members.get(group);
+    const member = members?.get(uin);
+    if (members && member) {
+      const next: GroupMember = { ...member, title };
       members.set(uin, next);
       this.ctx.emit('contacts/member', { group, member: next });
       return;

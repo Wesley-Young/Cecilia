@@ -119,6 +119,16 @@ export function memberName(member: GroupMember): string {
   return member.card || member.nickname || String(member.uin);
 }
 
+/** Maximum UTF-8 byte length of a QQ group special title (enforced by QQ / acidify). */
+export const maxMemberTitleBytes = 18;
+
+const utf8Encoder = new TextEncoder();
+
+/** UTF-8 byte length of a string, used for QQ protocol limits such as group special titles. */
+export function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).length;
+}
+
 /** Synthetic category id outside 32-bit integer range so it never collides with server category ids. */
 export const robotCategoryId = 0x1_0000_0000;
 export const robotCategoryName = '机器人';

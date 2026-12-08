@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { ContactService } from '#core/contacts/service.ts';
+import { maxMemberTitleBytes, utf8ByteLength } from '#core/model/contact.ts';
 import { publicProcedure } from '../procedures.ts';
 
 const uin = z.number().int().positive();
@@ -75,5 +76,20 @@ export function contactRoutes(contacts: ContactService) {
     setMemberCard: publicProcedure
       .input(z.object({ group: uin, uin, card: z.string().trim() }))
       .mutation(({ input }) => contacts.setMemberCard(input.group, input.uin, input.card)),
+    /** An empty title clears it; QQ limits special titles to 18 UTF-8 bytes. */
+    setMemberTitle: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          uin,
+          title: z
+            .string()
+            .trim()
+            .refine((value) => utf8ByteLength(value) <= maxMemberTitleBytes, {
+              message: `群头衔不能超过 ${maxMemberTitleBytes} 个字节`,
+            }),
+        }),
+      )
+      .mutation(({ input }) => contacts.setMemberTitle(input.group, input.uin, input.title)),
   };
 }
