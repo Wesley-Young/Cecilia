@@ -164,7 +164,28 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
 
     switch (state.kind) {
       case 'idle':
-        body = (
+        body = state.withSession ? (
+          <div className="flex w-full flex-col gap-2">
+            <Button
+              variant="primary"
+              fullWidth
+              onPress={login}
+              isPending={start.isPending}
+              isDisabled={reset.isPending}
+            >
+              登录
+            </Button>
+            <Button
+              variant="secondary"
+              fullWidth
+              onPress={() => reset.mutate()}
+              isPending={reset.isPending}
+              isDisabled={start.isPending}
+            >
+              扫码登录
+            </Button>
+          </div>
+        ) : (
           <Button variant="primary" fullWidth onPress={login} isPending={start.isPending}>
             扫码登录
           </Button>

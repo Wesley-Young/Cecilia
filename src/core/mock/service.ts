@@ -4,6 +4,7 @@ import {
   ChatClient,
   type FileDownloadTarget,
   type FileUploadTarget,
+  type LogoutOptions,
   type PinnedPeers,
   type SendResult,
 } from '#core/client/service.ts';
@@ -1098,7 +1099,8 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** ChatClient with made-up contacts and replies, for developing the interface without an account. */
 export class MockClient extends ChatClient {
-  private state: LoginState = { kind: 'idle' };
+  private state: LoginState = { kind: 'idle', withSession: true };
+  private generation = 0;
   /** The newest seq per conversation. */
   private readonly latest = new Map<string, number>();
   /**
@@ -1142,22 +1144,26 @@ export class MockClient extends ChatClient {
 
   async login() {
     if (this.state.kind === 'online' || this.state.kind === 'logging-in' || this.state.kind === 'qrcode') return;
+    const generation = this.generation;
     if (this.loggedInBefore) {
       this.setState({ kind: 'logging-in', withSession: true });
       await delay(400);
     } else {
       this.setState({ kind: 'qrcode', image: placeholderQrCode(), state: 'waiting' });
       await delay(1500);
+      if (this.generation !== generation) return;
       this.setState({ kind: 'qrcode', image: placeholderQrCode(), state: 'scanned' });
       await delay(1000);
     }
+    if (this.generation !== generation) return;
     this.loggedInBefore = true;
     this.setState({ kind: 'online', self });
   }
 
-  async logout() {
-    this.loggedInBefore = false;
-    this.setState({ kind: 'idle' });
+  async logout(options: LogoutOptions = {}) {
+    this.generation += 1;
+    if (options.clearCredentials) this.loggedInBefore = false;
+    this.setState({ kind: 'idle', withSession: this.loggedInBefore });
   }
 
   async applySettings() {}

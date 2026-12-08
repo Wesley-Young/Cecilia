@@ -870,7 +870,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
             <Button
               variant="danger-soft"
               size="sm"
-              isDisabled={state.kind !== 'online'}
+              isDisabled={state.kind !== 'online' && state.kind !== 'offline' && state.kind !== 'logging-in'}
               onPress={onLogout}
               className="shrink-0"
             >

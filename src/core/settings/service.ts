@@ -56,4 +56,27 @@ export class SettingsStore {
       }
     });
   }
+
+  /** Whether saved credentials should log in automatically on startup; defaults to true until the user logs out. */
+  async isAutoLogin(): Promise<boolean> {
+    const row = await this.kysely.db
+      .selectFrom('cecilia_settings')
+      .select('value')
+      .where('key', '=', 'autoLogin')
+      .executeTakeFirst();
+    if (!row) return true;
+    try {
+      return JSON.parse(row.value) !== false;
+    } catch {
+      return true;
+    }
+  }
+
+  async setAutoLogin(enabled: boolean): Promise<void> {
+    await this.kysely.db
+      .insertInto('cecilia_settings')
+      .values({ key: 'autoLogin', value: JSON.stringify(enabled) })
+      .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: JSON.stringify(enabled) }))
+      .execute();
+  }
 }

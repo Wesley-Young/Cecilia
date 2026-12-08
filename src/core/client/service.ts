@@ -12,6 +12,11 @@ import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
 
+export interface LogoutOptions {
+  /** Also clears saved login credentials (while preserving the device identity), requiring a QR scan next time. */
+  clearCredentials?: boolean | undefined;
+}
+
 export interface SendResult {
   seq: number;
   time: number;
@@ -62,8 +67,8 @@ export abstract class ChatClient {
   /** Logs in with the saved session, or shows a QR code when there is none. */
   abstract login(): Promise<void>;
 
-  /** Goes offline and forgets the saved session, so the next login needs a QR code. */
-  abstract logout(): Promise<void>;
+  /** Goes offline and pauses auto-login; clears saved login credentials only when `clearCredentials` is true. */
+  abstract logout(options?: LogoutOptions): Promise<void>;
 
   /** Reconnects with new account settings, going offline first. The mock has nothing to configure. */
   abstract applySettings(settings: AccountSettings): Promise<void>;

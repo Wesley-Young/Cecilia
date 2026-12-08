@@ -17,6 +17,7 @@ import {
   ChatClient,
   type FileDownloadTarget,
   type FileUploadTarget,
+  type LogoutOptions,
   type PinnedPeers,
   type SendResult,
 } from '#core/client/service.ts';
@@ -34,6 +35,7 @@ import type { ReactionUser } from '#core/model/reaction.ts';
 import { defaultImageSummary, type OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
 import type { Secrets } from '#core/secrets/service.ts';
+import type { SettingsStore } from '#core/settings/service.ts';
 import { bundledAppInfo } from './app-info.ts';
 import {
   fromGroupRequestType,
@@ -99,6 +101,14 @@ function logHandler(logger: Logger): LogHandler {
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+function hasCredentials(session: SessionStore): boolean {
+  return session.a2.length > 0 || session.encryptedA1.length > 0;
+}
+
+function hasUsableSession(session: SessionStore | undefined, uin: number): boolean {
+  return session !== undefined && Number(session.uin) === uin && hasCredentials(session);
+}
+
 /** Validated settings needed to construct a fresh single-use Bot for each login attempt. */
 interface BotConfig {
   uin: number;
@@ -136,12 +146,14 @@ export class AcidifyClient extends ChatClient {
   private disposed = false;
   private readonly ctx: ChatContext;
   private readonly secrets: Secrets;
+  private readonly settings: SettingsStore;
   private readonly signBridgeUrl: string | undefined;
 
-  constructor(ctx: ChatContext, secrets: Secrets, options: AcidifyOptions = {}) {
+  constructor(ctx: ChatContext, secrets: Secrets, settings: SettingsStore, options: AcidifyOptions = {}) {
     super();
     this.ctx = ctx;
     this.secrets = secrets;
+    this.settings = settings;
     this.signBridgeUrl = options.signBridgeUrl;
   }
 
@@ -176,23 +188,49 @@ export class AcidifyClient extends ChatClient {
       signToken: settings.signToken,
       appInfo,
     };
-    const validSaved = await this.loadSavedSession(settings.uin);
+    const saved = await this.loadSessionStore(settings.uin);
+    const autoLogin = await this.settings.isAutoLogin();
     if (this.disposed || this.generation !== generation) return;
-    this.hasSession = validSaved !== undefined;
+    this.hasSession = hasUsableSession(saved, settings.uin);
     this.retries = 0;
-    this.setState({ kind: 'idle' });
-    // A saved session logs in by itself, so the user does not have to.
-    if (this.hasSession) void this.login();
+    this.setState({ kind: 'idle', withSession: this.hasSession });
+    // A saved session logs in by itself unless the user explicitly logged out.
+    if (this.hasSession && autoLogin) void this.login();
   }
 
-  private async loadSavedSession(uin: number): Promise<SessionStore | undefined> {
+  private async readRawSession(): Promise<SessionStore | undefined> {
     const saved = await this.secrets.get(sessionKey);
-    const savedSession = saved ? SessionStore.fromJson(saved) : undefined;
-    const validSaved = savedSession && Number(savedSession.uin) === uin ? savedSession : undefined;
-    if (saved && !validSaved) {
+    if (!saved) return undefined;
+    try {
+      return SessionStore.fromJson(saved);
+    } catch (error) {
+      this.ctx.logger.warn('Cannot parse the saved session; dropping it', error);
       await this.secrets.delete(sessionKey);
+      return undefined;
     }
-    return validSaved;
+  }
+
+  /**
+   * Loads the profile's stored SessionStore, preserving its device identity (`guid` and `deviceName`). If saved
+   * credentials belong to another UIN, clears only the credentials so the device identity remains stable.
+   */
+  private async loadSessionStore(uin: number): Promise<SessionStore | undefined> {
+    const session = await this.readRawSession();
+    if (!session) return undefined;
+    if (session.uin !== 0n && Number(session.uin) !== uin) {
+      await this.clearSavedCredentials(session);
+    }
+    return session;
+  }
+
+  /** Clears login tickets from the stored SessionStore while keeping the profile's device `guid` and `deviceName`. */
+  private async clearSavedCredentials(existing?: SessionStore): Promise<void> {
+    const session = existing ?? (await this.readRawSession());
+    if (!session) return;
+    session.clear();
+    session.uin = 0n;
+    session.uid = '';
+    await this.secrets.set(sessionKey, session.toJson());
   }
 
   private createConnection(config: BotConfig, sessionStore: SessionStore): Connection {
@@ -234,7 +272,7 @@ export class AcidifyClient extends ChatClient {
     });
     bot.onSessionStoreUpdated((event) => {
       if (!current() || Number(event.sessionStore.uin) !== connection.uin) return;
-      this.hasSession = true;
+      this.hasSession = hasCredentials(event.sessionStore);
       this.secrets
         .set(sessionKey, event.sessionStore.toJson())
         .catch((error: unknown) => this.ctx.logger.error('Cannot save the session', error));
@@ -398,12 +436,12 @@ export class AcidifyClient extends ChatClient {
     await this.disconnect();
     if (this.disposed || this.generation !== generation) return;
 
-    const validSaved = this.hasSession ? await this.loadSavedSession(config.uin) : undefined;
+    const saved = await this.loadSessionStore(config.uin);
     if (this.disposed || this.generation !== generation) return;
-    this.hasSession = validSaved !== undefined;
+    this.hasSession = hasUsableSession(saved, config.uin);
     this.setState({ kind: 'logging-in', withSession: this.hasSession });
 
-    const connection = this.createConnection(config, validSaved ?? SessionStore.empty());
+    const connection = this.createConnection(config, saved ?? SessionStore.empty());
     this.connection = connection;
     const { bot, uin } = connection;
 
@@ -416,7 +454,7 @@ export class AcidifyClient extends ChatClient {
         await this.destroyConnection(connection);
         this.hasSession = false;
         this.retries = 0;
-        await this.secrets.delete(sessionKey);
+        await this.clearSavedCredentials(connection.sessionStore);
         if (this.disposed || this.generation !== generation) return;
         this.setState({
           kind: 'failed',
@@ -427,6 +465,8 @@ export class AcidifyClient extends ChatClient {
         return;
       }
       const info = await bot.fetchUserInfoByUin(bot.uin);
+      if (this.disposed || this.connection !== connection) return;
+      await this.settings.setAutoLogin(true);
       if (this.disposed || this.connection !== connection) return;
       this.retries = 0;
       this.setState({ kind: 'online', self: { uin, nickname: info.nickname } });
@@ -441,7 +481,7 @@ export class AcidifyClient extends ChatClient {
         this.retries = 0;
         if (this.hasSession && Number(connection.sessionStore.uin) !== uin) {
           this.hasSession = false;
-          await this.secrets.delete(sessionKey);
+          await this.clearSavedCredentials(connection.sessionStore);
         }
         if (this.disposed || this.generation !== generation) return;
         this.setState({
@@ -467,14 +507,24 @@ export class AcidifyClient extends ChatClient {
     this.retryTimer = setTimeout(() => void this.login(), delay);
   }
 
-  async logout() {
+  async logout(options: LogoutOptions = {}) {
     this.generation += 1;
+    const generation = this.generation;
     this.loggingIn = undefined;
+    const activeSession = this.connection?.sessionStore;
     await this.disconnect();
-    await this.secrets.delete(sessionKey);
-    this.hasSession = false;
+    await this.settings.setAutoLogin(false);
+    if (options.clearCredentials) {
+      await this.clearSavedCredentials(activeSession);
+      this.hasSession = false;
+    } else if (this.config) {
+      const saved = await this.loadSessionStore(this.config.uin);
+      this.hasSession = hasUsableSession(saved, this.config.uin);
+    }
     this.retries = 0;
-    if (!this.disposed && this.config) this.setState({ kind: 'idle' });
+    if (!this.disposed && this.generation === generation && this.config) {
+      this.setState({ kind: 'idle', withSession: this.hasSession });
+    }
   }
 
   private online(): Bot {

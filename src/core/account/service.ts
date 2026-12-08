@@ -52,11 +52,11 @@ export class AccountService {
   }
 
   /**
-   * Forgets the saved session and rebuilds the connection with a fresh one, for when logging in with it keeps
-   * failing. The next login shows a QR code; local messages stay.
+   * Clears saved login credentials (keeping the profile's device identity) and prepares a fresh QR login, for when
+   * logging in with saved credentials keeps failing. Local messages stay.
    */
   async resetSession() {
-    await this.client.logout();
+    await this.client.logout({ clearCredentials: true });
     await this.client.applySettings(await this.settings.load());
   }
 }

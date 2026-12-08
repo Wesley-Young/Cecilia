@@ -10,7 +10,7 @@ export const AcidifyPlugin = definePlugin({
   inject: { secrets: Secrets, settings: SettingsStore },
   provides: [ChatClient],
   apply(ctx, options: AcidifyOptions = {}) {
-    ctx.provide(ChatClient, new AcidifyClient(ctx, ctx.secrets, options));
+    ctx.provide(ChatClient, new AcidifyClient(ctx, ctx.secrets, ctx.settings, options));
   },
   // Settings can be read once plugin-kysely has migrated, which its own `start` does before this one runs.
   async start(ctx) {

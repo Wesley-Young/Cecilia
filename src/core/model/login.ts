@@ -10,8 +10,8 @@ export interface UinMismatch {
 
 /** Where the account is in logging in; drives the login screen and the online status. */
 export type LoginState =
-  /** Nothing is happening; logging in needs the user to start it. */
-  | { kind: 'idle' }
+  /** Nothing is happening; logging in needs the user to start it. `withSession` is whether saved credentials exist. */
+  | { kind: 'idle'; withSession: boolean }
   /** The client cannot log in until it is configured, for example without a sign service. */
   | { kind: 'unconfigured'; message: string }
   /** `withSession` is whether the attempt uses a saved session; without one, a QR code is on the way. */
