@@ -1,0 +1,163 @@
+import { serviceToken } from '@fraqjs/kernel';
+import { app, Menu, type MenuItemConstructorOptions, shell } from 'electron';
+
+import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import type { UpdaterService } from '#main/plugins/updater/service.ts';
+
+export interface MenuOptions {
+  /** Whether the app is running from a packaged bundle rather than a dev checkout. */
+  packaged: boolean;
+  /** Directory containing main and account process log files. */
+  logsDir: string;
+  /** GitHub repository URL for external help links. */
+  repoUrl: string;
+}
+
+/** Installs and maintains the cross-platform application menu without any keyboard shortcut for quitting. */
+export class MenuService {
+  static readonly token = serviceToken<MenuService>('cecilia/MenuService');
+  private readonly options: MenuOptions;
+  private readonly updater: UpdaterService;
+  private readonly customCss: CustomCssService;
+  private lastMenuKey = '';
+  private offUpdater: (() => void) | undefined;
+  private offCustomCss: (() => void) | undefined;
+
+  constructor(options: MenuOptions, updater: UpdaterService, customCss: CustomCssService) {
+    this.options = options;
+    this.updater = updater;
+    this.customCss = customCss;
+  }
+
+  start() {
+    this.offUpdater = this.updater.onStateChange(() => this.sync());
+    this.offCustomCss = this.customCss.onStateChange(() => this.sync());
+    this.sync();
+  }
+
+  private sync() {
+    const updateState = this.updater.getState();
+    const readyVersion = updateState.kind === 'ready' ? updateState.version : '';
+    const customCssActive = this.customCss.isActive();
+    const menuKey = `${readyVersion}\0${customCssActive ? '1' : '0'}`;
+    if (menuKey === this.lastMenuKey) return;
+    this.lastMenuKey = menuKey;
+
+    const mac = process.platform === 'darwin';
+    const dynamicActions: MenuItemConstructorOptions[] = [
+      ...(readyVersion
+        ? [{ label: `重启并更新到 v${readyVersion}`, click: () => void this.updater.installAndRestart() }]
+        : []),
+      ...(customCssActive ? [{ label: '停用自定义 CSS', click: () => void this.customCss.disable(true) }] : []),
+    ];
+    // Never use `role: 'quit'` or bind an accelerator so Ctrl+Q / Cmd+Q cannot trigger an accidental exit.
+    const quitItem: MenuItemConstructorOptions = {
+      label: `退出 ${app.name}`,
+      click: () => app.quit(),
+    };
+
+    const template: MenuItemConstructorOptions[] = [
+      ...(mac
+        ? [
+            {
+              label: app.name,
+              submenu: [
+                { label: `关于 ${app.name}`, role: 'about' as const },
+                ...(dynamicActions.length > 0 ? [{ type: 'separator' as const }, ...dynamicActions] : []),
+                { type: 'separator' as const },
+                { label: '服务', role: 'services' as const },
+                { type: 'separator' as const },
+                { label: `隐藏 ${app.name}`, role: 'hide' as const },
+                { label: '隐藏其他', role: 'hideOthers' as const },
+                { label: '全部显示', role: 'unhide' as const },
+                { type: 'separator' as const },
+                quitItem,
+              ],
+            },
+          ]
+        : []),
+      {
+        label: '文件',
+        submenu: [
+          { label: '关闭窗口', role: 'close' },
+          ...(!mac
+            ? [
+                { type: 'separator' as const },
+                ...dynamicActions,
+                ...(dynamicActions.length > 0 ? [{ type: 'separator' as const }] : []),
+                quitItem,
+              ]
+            : []),
+        ],
+      },
+      {
+        label: '编辑',
+        submenu: [
+          { label: '撤销', role: 'undo' },
+          { label: '重做', role: 'redo' },
+          { type: 'separator' },
+          { label: '剪切', role: 'cut' },
+          { label: '复制', role: 'copy' },
+          { label: '粘贴', role: 'paste' },
+          { label: '粘贴并匹配样式', role: 'pasteAndMatchStyle' },
+          { label: '删除', role: 'delete' },
+          { type: 'separator' },
+          { label: '全选', role: 'selectAll' },
+        ],
+      },
+      {
+        label: '视图',
+        submenu: [
+          ...(!this.options.packaged
+            ? [
+                { label: '重新加载', role: 'reload' as const },
+                { label: '强制重新加载', role: 'forceReload' as const },
+                { type: 'separator' as const },
+              ]
+            : []),
+          { label: '开发者工具', role: 'toggleDevTools' },
+          { type: 'separator' },
+          { label: '实际大小', role: 'resetZoom' },
+          { label: '放大', role: 'zoomIn' },
+          { label: '缩小', role: 'zoomOut' },
+          { type: 'separator' },
+          { label: '切换全屏', role: 'togglefullscreen' },
+        ],
+      },
+      {
+        label: '窗口',
+        ...(mac ? { role: 'window' as const } : {}),
+        submenu: [
+          { label: '最小化', role: 'minimize' },
+          ...(mac
+            ? [
+                { label: '缩放', role: 'zoom' as const },
+                { type: 'separator' as const },
+                { label: '前置全部窗口', role: 'front' as const },
+              ]
+            : []),
+        ],
+      },
+      {
+        label: '帮助',
+        role: 'help',
+        submenu: [
+          { label: '打开日志目录', click: () => void shell.openPath(this.options.logsDir) },
+          { type: 'separator' },
+          { label: 'GitHub 仓库', click: () => void shell.openExternal(this.options.repoUrl) },
+          { label: '问题反馈', click: () => void shell.openExternal(`${this.options.repoUrl}/issues`) },
+        ],
+      },
+    ];
+
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  }
+
+  dispose() {
+    this.offUpdater?.();
+    this.offUpdater = undefined;
+    this.offCustomCss?.();
+    this.offCustomCss = undefined;
+    this.lastMenuKey = '';
+  }
+}

@@ -3,6 +3,7 @@ import { ShellContext } from './context.ts';
 import { AccountsPlugin } from './plugins/accounts/index.ts';
 import { CustomCssPlugin } from './plugins/custom-css/index.ts';
 import { GitHubPreviewPlugin } from './plugins/github/index.ts';
+import { MenuPlugin } from './plugins/menu/index.ts';
 import { NetworkPlugin } from './plugins/network/index.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
 import { ProtocolPlugin } from './plugins/protocol/index.ts';
@@ -70,6 +71,11 @@ export function createShell(config: AppConfig): ShellContext {
     },
   });
   ctx.install(WindowPlugin);
+  ctx.install(MenuPlugin, {
+    packaged: config.packaged,
+    logsDir: config.dirs.logs,
+    repoUrl: releaseRepoUrl,
+  });
   ctx.install(TrayPlugin);
   return ctx;
 }
