@@ -1261,7 +1261,7 @@ function AboutSection() {
         ))}
       </div>
 
-      <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-5 text-sm">
+      <dl className="rounded-2xl border border-separator bg-surface px-5 py-1 text-sm">
         <InfoRow label="运行模式">
           <span>{backend.data?.mode === 'remote' ? '远程服务 (HTTP/2)' : '本机'}</span>
         </InfoRow>
