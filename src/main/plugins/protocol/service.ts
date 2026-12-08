@@ -7,9 +7,9 @@ import { appOrigin, appScheme } from './scheme.ts';
 
 export interface ProtocolOptions extends AssetOptions {
   info: ShellInfo;
-  /** Shared cache directory for downloaded system face packages. */
+  /** Local cache directory for downloaded system face packages. */
   facesDir: string;
-  /** Root directory containing per-account profile folders (`<profileId>/custom-faces/`). */
+  /** Root directory containing per-profile client cache folders (`<profileId>/custom-faces/`, `<profileId>/voice-cache/`). */
   profilesDir: string;
 }
 

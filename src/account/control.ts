@@ -7,12 +7,8 @@ import type { AccountSettings, AppInfoOption } from '#core/model/settings.ts';
 export interface AccountConfig {
   /** Stable identifier of the active profile (`mock` or `uin-<qq>`), or null before any real account exists. */
   profileId: string | null;
-  /** Holds the database and media cache of this account, or null for an unconfigured in-memory process. */
+  /** Holds the database and private metadata/outgoing cache of this account, or null for an unconfigured process. */
   profileDir: string | null;
-  /** Shared cache directory for downloaded system face packages. */
-  facesDir: string;
-  /** Default destination for downloaded chat files (the OS Downloads folder). */
-  downloadsDir: string;
   /** Local authenticated bridge URL forwarding Sign API requests through the main process's proxy session. */
   signBridgeUrl?: string;
   /** Use the mock client instead of logging in. */

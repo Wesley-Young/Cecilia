@@ -14,8 +14,9 @@ import {
 
 import { type FaceDetail, faceLabel, faceSummary } from '#core/model/face.ts';
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
+import { faceAdvInput, faceBaseInput, findFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
-import { core, errorMessage, queryClient } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
 const numericId = /^\d+$/;
@@ -158,8 +159,13 @@ export function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement 
 
 export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe: ObserveVisibility) {
   const elementRef = useRef<HTMLButtonElement>(null);
+  const catalogQuery = useQuery(
+    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
+  );
+  const detail = catalogQuery.data;
+  const baseInput = faceBaseInput(detail);
   const [visible, setVisible] = useState(
-    () => queryClient.getQueryData(core.faces.base.queryKey({ faceId })) !== undefined,
+    () => Boolean(detail?.baseUrl) && queryClient.getQueryData(shell.media.faceBase.queryKey(baseInput)) !== undefined,
   );
   const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
 
@@ -170,7 +176,9 @@ export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe
     return observe(element, () => setVisible(true));
   }, [visible, observe]);
 
-  const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }, { enabled: visible }));
+  const baseQuery = useQuery(
+    shell.media.faceBase.queryOptions(baseInput, { enabled: visible && Boolean(detail?.baseUrl) }),
+  );
   const candidates = preferLarge
     ? [baseQuery.data?.largePng, baseQuery.data?.png]
     : [baseQuery.data?.png, baseQuery.data?.largePng];
@@ -179,7 +187,7 @@ export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe
       (candidate): candidate is string =>
         typeof candidate === 'string' && candidate.length > 0 && !brokenSrcs.includes(candidate),
     ) ?? null;
-  const loading = !src && (!visible || baseQuery.isPending);
+  const loading = !src && (!visible || catalogQuery.isPending || (Boolean(detail?.baseUrl) && baseQuery.isPending));
   const isBroken = (candidate: string | null | undefined): candidate is string =>
     typeof candidate === 'string' && brokenSrcs.includes(candidate);
   const markBroken = (broken: string) =>
@@ -244,8 +252,14 @@ function SuperFaceCell({
 
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
+  const detail = useQuery(
+    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
+  ).data;
+  const advInput = faceAdvInput(detail);
   const animate = hovered && !reducedMotion;
-  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: animate }));
+  const advQuery = useQuery(
+    shell.media.faceAdv.queryOptions(advInput, { enabled: animate && Boolean(detail?.advUrl) }),
+  );
   const lottieUrl = animate ? (advQuery.data?.lottie ?? null) : null;
   const lottieQuery = useQuery(faceLottieQueryOptions(lottieUrl, animate));
   const lottieData =
@@ -255,7 +269,7 @@ function SuperFaceCell({
 
   const onMouseEnter = () => {
     clearTimeout(hoverTimer.current);
-    if (queryClient.getQueryData(core.faces.adv.queryKey({ faceId })) !== undefined) {
+    if (detail?.advUrl && queryClient.getQueryData(shell.media.faceAdv.queryKey(advInput)) !== undefined) {
       setHovered(true);
       return;
     }

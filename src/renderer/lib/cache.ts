@@ -2,8 +2,10 @@ import type { InfiniteData } from '@tanstack/react-query';
 
 import type { Conversation } from '#core/model/contact.ts';
 import { type ChatMessage, compareMessages, nudgeSegment } from '#core/model/message.ts';
-import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
+import type { Peer } from '#core/model/peer.ts';
+import { peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
+import type { FileDownloadState } from '#core/model/segment.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearVoiceCache } from './voice-player.ts';
 
@@ -55,6 +57,7 @@ export function resetAccountCache() {
   void queryClient.resetQueries({ queryKey: core.conversations.pathKey() });
   void queryClient.resetQueries({ queryKey: core.settings.pathKey() });
   void queryClient.invalidateQueries({ queryKey: shell.accounts.state.queryKey() });
+  void queryClient.invalidateQueries({ queryKey: shell.downloads.list.pathKey() });
   void queryClient.invalidateQueries({ queryKey: shell.window.restoredChat.queryKey() });
 }
 
@@ -262,6 +265,19 @@ function applyReactions(
   }
 }
 
+/** Applies a local file download update pushed by the main process to the active account's download query cache. */
+export function applyDownloadUpdate(update: { accountId: string; key: string; state: FileDownloadState | null }) {
+  queryClient.setQueryData(shell.downloads.list.queryKey({ accountId: update.accountId }), (current) => {
+    if (!current) return current;
+    if (update.state === null) {
+      if (!(update.key in current)) return current;
+      const { [update.key]: _, ...rest } = current;
+      return rest;
+    }
+    return { ...current, [update.key]: update.state };
+  });
+}
+
 export function applyUpdate(update: ChatUpdate) {
   switch (update.type) {
     case 'login':
@@ -274,7 +290,6 @@ export function applyUpdate(update: ChatUpdate) {
         void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.essence.pathKey() });
-        void queryClient.invalidateQueries({ queryKey: core.media.downloads.queryKey() });
       }
       break;
     case 'conversation':
@@ -291,17 +306,6 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'reactions':
       applyReactions(update.peer, update.seq, update.reactions, update.invalidateUsers);
-      break;
-    case 'download':
-      queryClient.setQueryData(core.media.downloads.queryKey(), (current) => {
-        if (!current) return current;
-        if (update.state === null) {
-          if (!(update.key in current)) return current;
-          const { [update.key]: _, ...rest } = current;
-          return rest;
-        }
-        return { ...current, [update.key]: update.state };
-      });
       break;
     case 'group-essence':
       void queryClient.invalidateQueries({
@@ -365,12 +369,9 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.catalog.queryKey() });
-      void queryClient.invalidateQueries({ queryKey: core.faces.base.pathKey() });
-      void queryClient.invalidateQueries({ queryKey: core.faces.adv.pathKey() });
       break;
     case 'custom-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.customList.queryKey() });
-      void queryClient.invalidateQueries({ queryKey: core.faces.customAsset.pathKey() });
       break;
     case 'market-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.marketPackages.queryKey() });

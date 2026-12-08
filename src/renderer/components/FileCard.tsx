@@ -9,7 +9,7 @@ import { fileDownloadKey, type Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon } from '@/components/FileIcon';
 import { fileSize } from '@/lib/format';
-import { core, errorMessage, shell } from '@/lib/rpc';
+import { coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
 
 export type FileSegment = Extract<Segment, { type: 'file' }>;
 
@@ -39,30 +39,56 @@ export function FileCard({
 }) {
   const key = context ? fileDownloadKey(context.peer, segment.fileId) : undefined;
   const info = useQuery(shell.system.info.queryOptions());
+  const accounts = useQuery(shell.accounts.state.queryOptions());
+  const accountId = accounts.data?.activeId ?? null;
   const stateQuery = useQuery({
-    ...core.media.downloads.queryOptions(),
-    enabled: context !== undefined,
+    ...shell.downloads.list.queryOptions({ accountId: accountId ?? '' }),
+    enabled: context !== undefined && accountId !== null,
     select: (downloads) => (key ? downloads[key] : undefined),
   });
   const state = stateQuery.data;
-  const downloading = state?.status === 'downloading';
-  const saved = state?.status === 'downloaded' ? state : undefined;
   const [menuAt, setMenuAt] = useState<MenuPosition>();
 
-  const download = useMutation(
-    core.media.downloadFile.mutationOptions({
-      onSuccess: (result) => toast(`已下载 ${result.fileName}`),
-      onError: (error) => toast.danger(errorMessage(error)),
-    }),
-  );
+  const download = useMutation({
+    mutationFn: async (input: {
+      accountId: string;
+      peer: Peer;
+      fileId: string;
+      hash: string | null;
+      outgoing: boolean;
+      name: string;
+      size: number;
+    }) => {
+      const url = await coreClient.media.fileUrl.query({
+        peer: input.peer,
+        fileId: input.fileId,
+        hash: input.hash,
+        outgoing: input.outgoing,
+      });
+      return shellClient.downloads.start.mutate({
+        accountId: input.accountId,
+        peer: input.peer,
+        fileId: input.fileId,
+        name: input.name,
+        size: input.size,
+        url,
+      });
+    },
+    onSuccess: (result) => toast(`已下载 ${result.fileName}`),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
 
-  const forget = useMutation(core.media.forgetDownload.mutationOptions());
+  const downloading = state?.status === 'downloading' || download.isPending;
+  const activeState = state?.status === 'downloading' ? state : undefined;
+  const saved = !downloading && state?.status === 'downloaded' ? state : undefined;
+
+  const forget = useMutation(shell.downloads.forget.mutationOptions());
 
   const reveal = useMutation(
-    shell.files.reveal.mutationOptions({
+    shell.downloads.reveal.mutationOptions({
       onError: (error) => {
-        if (context && error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
-          forget.mutate({ peer: context.peer, fileId: segment.fileId });
+        if (context && accountId && error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
+          forget.mutate({ accountId, peer: context.peer, fileId: segment.fileId });
         }
         toast.danger(errorMessage(error));
       },
@@ -72,22 +98,25 @@ export function FileCard({
   const sizeLabel = segment.size > 0 ? fileSize(segment.size) : '';
   const revealLabel = info.data?.platform === 'darwin' ? '在访达中显示' : '打开所在文件夹';
   const percent =
-    downloading && state.total > 0 ? Math.min(100, Math.round((state.received / state.total) * 100)) : undefined;
+    activeState && activeState.total > 0
+      ? Math.min(100, Math.round((activeState.received / activeState.total) * 100))
+      : undefined;
 
   let transferDetail: string | undefined;
   if (downloading) {
-    if (percent !== undefined) {
-      transferDetail = `${fileSize(state.received)} / ${fileSize(state.total)}`;
-    } else if (state.received > 0) {
-      transferDetail = `已接收 ${fileSize(state.received)}`;
+    if (percent !== undefined && activeState) {
+      transferDetail = `${fileSize(activeState.received)} / ${fileSize(activeState.total)}`;
+    } else if (activeState && activeState.received > 0) {
+      transferDetail = `已接收 ${fileSize(activeState.received)}`;
     } else {
       transferDetail = '准备下载…';
     }
   }
 
   const startDownload = () => {
-    if (!context || downloading) return;
+    if (!context || !accountId || downloading) return;
     download.mutate({
+      accountId,
       peer: context.peer,
       fileId: segment.fileId,
       hash: segment.hash,

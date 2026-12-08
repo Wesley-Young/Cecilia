@@ -1,0 +1,70 @@
+import { type Logger, serviceToken } from '@fraqjs/kernel';
+
+import { CustomFaceAssetCache } from './custom-faces.ts';
+import { type FaceAdvRequest, FaceAssetCache, type FaceBaseRequest } from './faces.ts';
+import { type ImageDownloadEvent, ImageDownloader, type StagedImage } from './images.ts';
+import { type CachedVoice, VoiceCache } from './voice.ts';
+
+export interface MediaCacheOptions {
+  facesDir: string;
+  profilesDir: string;
+}
+
+/**
+ * Local client-side media asset cache owned by the main process: global system face packages, per-profile custom
+ * face images and decoded SILK V3 voice WAVs, and staged remote image downloads. All fetches connect directly to
+ * CDN without routing through the proxy session.
+ */
+export class MediaCacheService {
+  static readonly token = serviceToken<MediaCacheService>('cecilia/MediaCacheService');
+  private readonly faces: FaceAssetCache;
+  private readonly customFaces: CustomFaceAssetCache;
+  private readonly voice: VoiceCache;
+  private readonly images: ImageDownloader;
+
+  constructor(options: MediaCacheOptions, logger: Logger) {
+    this.faces = new FaceAssetCache(options.facesDir, logger);
+    this.customFaces = new CustomFaceAssetCache(options.profilesDir, logger);
+    this.voice = new VoiceCache(options.profilesDir, logger);
+    this.images = new ImageDownloader(logger);
+  }
+
+  getFaceBase(request: FaceBaseRequest) {
+    return this.faces.getBase(request);
+  }
+
+  getFaceAdv(request: FaceAdvRequest) {
+    return this.faces.getAdv(request);
+  }
+
+  getCustomFace(accountId: string, url: string) {
+    return this.customFaces.getAsset(accountId, url);
+  }
+
+  reloadCustomFace(accountId: string, url: string) {
+    return this.customFaces.reloadAsset(accountId, url);
+  }
+
+  getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null> {
+    return this.voice.getCached(accountId, fileId);
+  }
+
+  cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice> {
+    return this.voice.cache(accountId, fileId, url);
+  }
+
+  downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent> {
+    return this.images.download(src, signal);
+  }
+
+  takeStagedImage(token: string): StagedImage | undefined {
+    return this.images.takeStaged(token);
+  }
+
+  dispose() {
+    this.faces.dispose();
+    this.customFaces.dispose();
+    this.voice.dispose();
+    this.images.dispose();
+  }
+}

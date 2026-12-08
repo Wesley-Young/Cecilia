@@ -1,0 +1,478 @@
+import { type Logger, serviceToken } from '@fraqjs/kernel';
+import { TRPCError } from '@trpc/server';
+import { shell } from 'electron';
+
+import type { Peer } from '#core/model/peer.ts';
+import { type FileDownloadState, fileDownloadKey } from '#core/model/segment.ts';
+
+import { randomBytes } from 'node:crypto';
+import { access, type FileHandle, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { extname, join, relative, resolve, sep } from 'node:path';
+
+/** Minimum interval between progress events for a single download, in ms. */
+const progressIntervalMs = 80;
+const storeFileName = 'downloads.json';
+const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const reservedDeviceName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
+function assertProfileId(accountId: string): string {
+  if (!safeProfile.test(accountId)) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
+  }
+  return accountId;
+}
+
+/** Strips directory separators and unsafe characters so a remote file name stays a single file in Downloads. */
+function sanitizeFileName(raw: string): string {
+  const cleaned = raw
+    .replace(/[/\\]+/g, ' ')
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ASCII control characters from remote file names
+    .replace(/[\x00-\x1f\x7f<>:"|?*]/g, '_')
+    .replace(/^\.+/, '')
+    .trim();
+  if (!cleaned) return 'file';
+  const safe = reservedDeviceName.test(cleaned) ? `_${cleaned}` : cleaned;
+  if (safe.length <= 200) return safe;
+  const ext = extname(safe);
+  if (ext && ext.length < 24) return `${safe.slice(0, 200 - ext.length)}${ext}`;
+  return safe.slice(0, 200);
+}
+
+/** Atomically creates a new file in `dir`, appending ` (1)`, ` (2)`, ... when the name is already taken. */
+async function reserveFile(dir: string, fileName: string) {
+  await mkdir(dir, { recursive: true });
+  const ext = extname(fileName);
+  const stem = ext ? fileName.slice(0, -ext.length) : fileName;
+  for (let index = 0; index < 1000; index++) {
+    const candidateName = index === 0 ? fileName : `${stem} (${index})${ext}`;
+    const candidatePath = join(dir, candidateName);
+    try {
+      const handle = await open(candidatePath, 'wx');
+      return { handle, path: candidatePath, fileName: candidateName };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  throw new TRPCError({ code: 'CONFLICT', message: '下载目录中存在过多同名文件' });
+}
+
+async function writeAll(handle: FileHandle, chunk: Uint8Array) {
+  let offset = 0;
+  while (offset < chunk.byteLength) {
+    const { bytesWritten } = await handle.write(chunk, offset, chunk.byteLength - offset);
+    if (bytesWritten <= 0) throw new Error('Short write');
+    offset += bytesWritten;
+  }
+}
+
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('Aborted'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('Aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+interface PersistedDownload {
+  path: string;
+  fileName: string;
+  size: number;
+  downloadedAt: number;
+}
+
+type ProfileDownloads = Record<string, PersistedDownload>;
+
+interface ActiveDownload {
+  promise: Promise<{ path: string; fileName: string }>;
+  state: Extract<FileDownloadState, { status: 'downloading' }>;
+  controller: AbortController;
+}
+
+export interface DownloadServiceOptions {
+  downloadsDir: string;
+  profilesDir: string;
+}
+
+export interface LocalDownloadRequest {
+  accountId: string;
+  peer: Peer;
+  fileId: string;
+  name: string;
+  size: number;
+  url: string;
+}
+
+export interface DownloadUpdate {
+  accountId: string;
+  key: string;
+  state: FileDownloadState | null;
+}
+
+function parseProfileDownloads(raw: unknown): ProfileDownloads {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: ProfileDownloads = {};
+  for (const [key, item] of Object.entries(raw as Record<string, unknown>)) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Partial<PersistedDownload>;
+    if (
+      typeof candidate.path === 'string' &&
+      candidate.path &&
+      typeof candidate.fileName === 'string' &&
+      candidate.fileName &&
+      typeof candidate.size === 'number' &&
+      Number.isFinite(candidate.size) &&
+      typeof candidate.downloadedAt === 'number' &&
+      Number.isFinite(candidate.downloadedAt)
+    ) {
+      result[key] = {
+        path: candidate.path,
+        fileName: candidate.fileName,
+        size: candidate.size,
+        downloadedAt: candidate.downloadedAt,
+      };
+    }
+  }
+  return result;
+}
+
+/**
+ * Local client-side file download manager owned by the main process. Streams files directly into the OS Downloads
+ * directory without routing through the proxy session, stores per-profile records under
+ * `profilesDir/<accountId>/downloads.json`, emits progress updates, and reveals saved files in the file manager.
+ */
+export class DownloadService {
+  static readonly token = serviceToken<DownloadService>('cecilia/DownloadService');
+  private readonly downloadsDir: string;
+  private readonly profilesDir: string;
+  private readonly logger: Logger;
+  private readonly recordsByProfile = new Map<string, ProfileDownloads>();
+  private readonly writeChains = new Map<string, Promise<void>>();
+  private readonly activeDownloads = new Map<string, ActiveDownload>();
+  private readonly listeners = new Set<(update: DownloadUpdate | null) => void>();
+
+  constructor(options: DownloadServiceOptions, logger: Logger) {
+    this.downloadsDir = resolve(options.downloadsDir);
+    this.profilesDir = resolve(options.profilesDir);
+    this.logger = logger;
+  }
+
+  onUpdate(listener: (update: DownloadUpdate | null) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(update: DownloadUpdate) {
+    for (const listener of this.listeners) listener(update);
+  }
+
+  private activeKey(profileId: string, key: string): string {
+    return `${profileId}\0${key}`;
+  }
+
+  private profileDirOf(profileId: string): string {
+    return join(this.profilesDir, profileId);
+  }
+
+  private storeFileOf(profileId: string): string {
+    return join(this.profileDirOf(profileId), storeFileName);
+  }
+
+  private async readProfileFromDisk(profileId: string): Promise<ProfileDownloads> {
+    await (this.writeChains.get(profileId) ?? Promise.resolve()).catch(() => undefined);
+    try {
+      const raw = await readFile(this.storeFileOf(profileId), 'utf8');
+      const parsed = parseProfileDownloads(JSON.parse(raw));
+      this.recordsByProfile.set(profileId, parsed);
+      return parsed;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.logger.warn(`Failed to read downloads index for ${profileId}; starting fresh`, error);
+      }
+      const empty: ProfileDownloads = {};
+      this.recordsByProfile.set(profileId, empty);
+      return empty;
+    }
+  }
+
+  private async ensureProfileLoaded(profileId: string): Promise<ProfileDownloads> {
+    const cached = this.recordsByProfile.get(profileId);
+    if (cached) return cached;
+    return this.readProfileFromDisk(profileId);
+  }
+
+  private persistProfile(profileId: string, records: ProfileDownloads): Promise<void> {
+    const snapshot = JSON.stringify(records, null, 2);
+    const previous = this.writeChains.get(profileId) ?? Promise.resolve();
+    const next = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const dir = this.profileDirOf(profileId);
+        await mkdir(dir, { recursive: true });
+        const tmp = join(dir, `.${storeFileName}.${randomBytes(6).toString('hex')}.tmp`);
+        await writeFile(tmp, `${snapshot}\n`, 'utf8');
+        await rename(tmp, this.storeFileOf(profileId));
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(`Failed to persist downloads index for ${profileId}`, error);
+      });
+    this.writeChains.set(profileId, next);
+    return next;
+  }
+
+  /**
+   * All known downloaded files for `accountId` plus any in-flight downloads. Persisted records whose files are no
+   * longer on disk are pruned right away.
+   */
+  async list(accountId: string): Promise<Record<string, FileDownloadState>> {
+    const profileId = assertProfileId(accountId);
+    const saved = await this.readProfileFromDisk(profileId);
+    const result: Record<string, FileDownloadState> = {};
+    const entries = Object.entries(saved);
+    if (entries.length > 0) {
+      const checks = await Promise.all(
+        entries.map(async ([key, record]) => ({ key, record, exists: await fileExists(record.path) })),
+      );
+      let pruned = false;
+      for (const { key, record, exists } of checks) {
+        if (!exists) {
+          delete saved[key];
+          pruned = true;
+          continue;
+        }
+        result[key] = { status: 'downloaded', path: record.path, fileName: record.fileName };
+      }
+      if (pruned) void this.persistProfile(profileId, saved);
+    }
+    const prefix = `${profileId}\0`;
+    for (const [compoundKey, active] of this.activeDownloads) {
+      if (compoundKey.startsWith(prefix)) {
+        result[compoundKey.slice(prefix.length)] = active.state;
+      }
+    }
+    return result;
+  }
+
+  /** Drops a persisted download record when the file is missing on disk, reverting the UI to undownloaded. */
+  async forget(accountId: string, peer: Peer, fileId: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    const key = fileDownloadKey(peer, fileId);
+    const saved = await this.ensureProfileLoaded(profileId);
+    if (key in saved) {
+      delete saved[key];
+      await this.persistProfile(profileId, saved);
+    }
+    if (!this.activeDownloads.has(this.activeKey(profileId, key))) {
+      this.emit({ accountId: profileId, key, state: null });
+    }
+  }
+
+  /** Reveals a downloaded file in the system file manager; only direct children of Downloads are accepted. */
+  async reveal(targetPath: string): Promise<void> {
+    const resolved = resolve(targetPath);
+    const rel = relative(this.downloadsDir, resolved);
+    if (!rel || rel.startsWith('..') || rel.includes(sep) || resolved === this.downloadsDir) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的文件路径' });
+    }
+    try {
+      await access(resolved);
+    } catch {
+      throw new TRPCError({ code: 'NOT_FOUND', message: '文件已不存在，请重新下载' });
+    }
+    shell.showItemInFolder(resolved);
+  }
+
+  /** Downloads a file from `request.url` directly into `downloadsDir`, emitting progress and persisting its path. */
+  start(request: LocalDownloadRequest): Promise<{ path: string; fileName: string }> {
+    const profileId = assertProfileId(request.accountId);
+    const key = fileDownloadKey(request.peer, request.fileId);
+    const compoundKey = this.activeKey(profileId, key);
+    const existing = this.activeDownloads.get(compoundKey);
+    if (existing) return existing.promise;
+
+    const controller = new AbortController();
+    const initial: Extract<FileDownloadState, { status: 'downloading' }> = {
+      status: 'downloading',
+      received: 0,
+      total: Math.max(0, request.size),
+    };
+    const active: ActiveDownload = {
+      promise: Promise.resolve({ path: '', fileName: '' }),
+      state: initial,
+      controller,
+    };
+    this.activeDownloads.set(compoundKey, active);
+    this.emit({ accountId: profileId, key, state: initial });
+
+    const promise = this.runDownload({ ...request, accountId: profileId }, key, compoundKey, active);
+    active.promise = promise;
+    return promise;
+  }
+
+  async dispose() {
+    for (const active of this.activeDownloads.values()) active.controller.abort();
+    this.activeDownloads.clear();
+    for (const listener of this.listeners) listener(null);
+    this.listeners.clear();
+    await Promise.all([...this.writeChains.values()].map((chain) => chain.catch(() => undefined)));
+  }
+
+  private async runDownload(
+    request: LocalDownloadRequest,
+    key: string,
+    compoundKey: string,
+    active: ActiveDownload,
+  ): Promise<{ path: string; fileName: string }> {
+    const profileId = request.accountId;
+    let lastEmitted = Date.now();
+    const report = (received: number, total: number, force = false) => {
+      const now = Date.now();
+      if (!force && now - lastEmitted < progressIntervalMs) return;
+      lastEmitted = now;
+      const next: Extract<FileDownloadState, { status: 'downloading' }> = { status: 'downloading', received, total };
+      active.state = next;
+      this.emit({ accountId: profileId, key, state: next });
+    };
+
+    let handle: FileHandle | undefined;
+    let savedPath: string | undefined;
+    try {
+      const safeName = sanitizeFileName(request.name);
+      let fileName: string;
+      let received = 0;
+
+      if (request.url.startsWith('data:')) {
+        const match = /^data:[^;,]*;base64,([A-Za-z0-9+/=]*)$/.exec(request.url);
+        if (!match) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的下载地址' });
+        const bytes = Buffer.from(match[1] ?? '', 'base64');
+        const reserved = await reserveFile(this.downloadsDir, safeName);
+        handle = reserved.handle;
+        savedPath = reserved.path;
+        fileName = reserved.fileName;
+        // Simulate progressive transfer for mock files so the progress UI can be exercised.
+        const total = Math.max(bytes.byteLength, request.size);
+        const steps = 12;
+        for (let step = 1; step <= steps; step++) {
+          await sleep(110, active.controller.signal);
+          report(Math.round((total * step) / steps), total, true);
+        }
+        await writeAll(handle, bytes);
+        received = total;
+      } else {
+        let parsed: URL;
+        try {
+          parsed = new URL(request.url);
+        } catch {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的下载地址' });
+        }
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的下载地址' });
+        }
+
+        let response: Response;
+        try {
+          response = await fetch(parsed.href, { signal: active.controller.signal });
+        } catch {
+          throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件下载失败，请检查网络连接' });
+        }
+        if (!response.ok || !response.body) {
+          throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件下载失败，文件可能已过期' });
+        }
+
+        const headerLength = Number(response.headers.get('content-length'));
+        const contentLength = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : undefined;
+        const total = contentLength ?? Math.max(0, request.size);
+        if (total !== active.state.total) report(0, total, true);
+
+        const reserved = await reserveFile(this.downloadsDir, safeName);
+        handle = reserved.handle;
+        savedPath = reserved.path;
+        fileName = reserved.fileName;
+
+        const reader = response.body.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value.byteLength === 0) continue;
+            await writeAll(handle, value);
+            received += value.byteLength;
+            report(received, total);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+
+        if (contentLength !== undefined && received !== contentLength) {
+          throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件下载不完整，请重试' });
+        }
+      }
+
+      await handle.close();
+      handle = undefined;
+
+      const downloadedAt = Math.floor(Date.now() / 1000);
+      const saved = await this.ensureProfileLoaded(profileId);
+      saved[key] = {
+        path: savedPath,
+        fileName,
+        size: received || request.size,
+        downloadedAt,
+      };
+      await this.persistProfile(profileId, saved);
+
+      this.activeDownloads.delete(compoundKey);
+      this.emit({ accountId: profileId, key, state: { status: 'downloaded', path: savedPath, fileName } });
+      return { path: savedPath, fileName };
+    } catch (error) {
+      if (handle) await handle.close().catch(() => undefined);
+      if (savedPath) await rm(savedPath, { force: true }).catch(() => undefined);
+      this.activeDownloads.delete(compoundKey);
+      if (!active.controller.signal.aborted) {
+        await this.restoreState(profileId, key).catch(() => undefined);
+      }
+      if (error instanceof TRPCError) throw error;
+      this.logger.warn(`Cannot download file ${request.fileId}`, error);
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件下载失败，请稍后重试' });
+    }
+  }
+
+  /** Restores any still-valid persisted record after a failed re-download, or rolls back to null. */
+  private async restoreState(profileId: string, key: string) {
+    const saved = await this.ensureProfileLoaded(profileId);
+    const record = saved[key];
+    if (record && (await fileExists(record.path))) {
+      this.emit({
+        accountId: profileId,
+        key,
+        state: { status: 'downloaded', path: record.path, fileName: record.fileName },
+      });
+      return;
+    }
+    if (record) {
+      delete saved[key];
+      await this.persistProfile(profileId, saved);
+    }
+    this.emit({ accountId: profileId, key, state: null });
+  }
+}

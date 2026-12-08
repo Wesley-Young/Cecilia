@@ -4,7 +4,9 @@ import { protocol } from 'electron';
 import { definePlugin } from '#main/context.ts';
 import { AccountHost } from '#main/plugins/accounts/service.ts';
 import { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import { DownloadService } from '#main/plugins/downloads/service.ts';
 import { GitHubPreviewService } from '#main/plugins/github/service.ts';
+import { MediaCacheService } from '#main/plugins/media/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
@@ -12,8 +14,18 @@ import { createShellRouter } from '#main/shell-rpc.ts';
 import { createAssetHandler } from './assets.ts';
 import { createCustomFaceHandler } from './custom-faces.ts';
 import { createFaceHandler } from './faces.ts';
-import { appHost, appScheme, customFacesPrefix, facesPrefix, rpcEndpoint } from './scheme.ts';
+import {
+  appHost,
+  appScheme,
+  customFacesPrefix,
+  facesPrefix,
+  rpcEndpoint,
+  stagedPrefix,
+  voicePrefix,
+} from './scheme.ts';
 import { AppProtocol, type ProtocolOptions } from './service.ts';
+import { createStagedHandler } from './staged.ts';
+import { createVoiceHandler } from './voice.ts';
 
 export const ProtocolPlugin = definePlugin({
   name: 'protocol',
@@ -24,6 +36,8 @@ export const ProtocolPlugin = definePlugin({
     updater: UpdaterService,
     accounts: AccountHost,
     customCss: CustomCssService,
+    media: MediaCacheService,
+    downloads: DownloadService,
   },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
@@ -35,9 +49,13 @@ export const ProtocolPlugin = definePlugin({
       ctx.updater,
       ctx.accounts,
       ctx.customCss,
+      ctx.media,
+      ctx.downloads,
     );
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);
+    const serveVoice = createVoiceHandler(options.profilesDir, voicePrefix);
+    const serveStaged = createStagedHandler((token) => ctx.media.takeStagedImage(token), stagedPrefix);
     const serveAsset = createAssetHandler(options);
     protocol.handle(appScheme, async (request) => {
       const url = new URL(request.url);
@@ -54,6 +72,8 @@ export const ProtocolPlugin = definePlugin({
       }
       if (url.pathname.startsWith(facesPrefix)) return serveFace(request, url);
       if (url.pathname.startsWith(customFacesPrefix)) return serveCustomFace(request, url);
+      if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
+      if (url.pathname.startsWith(stagedPrefix)) return serveStaged(request, url);
       return serveAsset(request, url);
     });
     ctx.provide(AppProtocol, new AppProtocol());

@@ -25,7 +25,6 @@ import {
   type OutgoingSegment,
   type Segment,
 } from '#core/model/segment.ts';
-import { FileDownloadManager } from './downloads.ts';
 import { hasLocalImage, ImageTransfer } from './images.ts';
 import { OutgoingCoordinator } from './outgoing.ts';
 import { ReactionCoordinator } from './reactions.ts';
@@ -70,7 +69,6 @@ function needsMarketFaceBackfill(existingJson: string, incoming: readonly Segmen
 export class ChatStore {
   static readonly token = serviceToken<ChatStore>('cecilia/ChatStore');
   readonly images: ImageTransfer;
-  readonly downloads: FileDownloadManager;
   private readonly ctx: ChatContext;
   private readonly kysely: KyselyService;
   private readonly client: ChatClient;
@@ -86,7 +84,6 @@ export class ChatStore {
     contacts: ContactService,
     faces: FaceService,
     mediaDir: string,
-    downloadsDir: string,
   ) {
     this.ctx = ctx;
     this.kysely = kysely;
@@ -94,7 +91,6 @@ export class ChatStore {
     this.contacts = contacts;
     this.faces = faces;
     this.images = new ImageTransfer(ctx, kysely, client, mediaDir);
-    this.downloads = new FileDownloadManager(ctx, kysely, client, downloadsDir);
     this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
     this.outgoing = new OutgoingCoordinator(ctx, kysely, client, faces, this.images, this.reactions, {
       senderName: (peer, uin) => this.senderName(peer, uin),
@@ -365,10 +361,6 @@ export class ChatStore {
   reactionUsers(peer: Peer, seq: number, code: string, type: number): Promise<ReactionUser[]> {
     if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息表情回应');
     return this.reactions.getReactionUsers(peer.uin, seq, code, type);
-  }
-
-  dispose() {
-    this.downloads.dispose();
   }
 
   /**

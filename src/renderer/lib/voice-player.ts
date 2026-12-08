@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { coreClient } from '@/lib/rpc';
+import { coreClient, queryClient, shell, shellClient } from '@/lib/rpc';
 
 export type VoiceStatus = 'idle' | 'loading' | 'playing' | 'paused';
 
@@ -21,14 +21,10 @@ const idleState: VoicePlaybackState = {
   duration: 0,
 };
 
-const maxCachedUrls = 24;
-
-interface CachedAudio {
-  url: string;
-}
+const maxCachedUrls = 64;
 
 const listeners = new Set<() => void>();
-const urlCache = new Map<string, CachedAudio>();
+const urlCache = new Map<string, string>();
 let state: VoicePlaybackState = idleState;
 let audio: HTMLAudioElement | undefined;
 let rafId: number | undefined;
@@ -110,40 +106,45 @@ function getAudio(): HTMLAudioElement {
 }
 
 function getCachedUrl(fileId: string): string | undefined {
-  const entry = urlCache.get(fileId);
-  if (!entry) return undefined;
+  const url = urlCache.get(fileId);
+  if (!url) return undefined;
   // Refresh LRU order.
   urlCache.delete(fileId);
-  urlCache.set(fileId, entry);
-  return entry.url;
+  urlCache.set(fileId, url);
+  return url;
 }
 
 function rememberUrl(fileId: string, url: string) {
-  const existing = urlCache.get(fileId);
-  if (existing) {
-    if (existing.url !== url) URL.revokeObjectURL(existing.url);
-    urlCache.delete(fileId);
-  }
-  urlCache.set(fileId, { url });
+  urlCache.delete(fileId);
+  urlCache.set(fileId, url);
   while (urlCache.size > maxCachedUrls) {
     const oldestKey = urlCache.keys().next().value;
     if (oldestKey === undefined) break;
-    const oldest = urlCache.get(oldestKey);
     urlCache.delete(oldestKey);
-    if (oldest && oldest.url !== audio?.src) {
-      URL.revokeObjectURL(oldest.url);
-    }
   }
 }
 
-async function resolveBlobUrl(fileId: string): Promise<string> {
-  const cached = getCachedUrl(fileId);
+async function activeAccountId(): Promise<string> {
+  const cached = queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId;
   if (cached) return cached;
-  const wav = await coreClient.media.recordAudio.query({ fileId });
-  const blob = new Blob([new Uint8Array(wav)], { type: 'audio/wav' });
-  const url = URL.createObjectURL(blob);
-  rememberUrl(fileId, url);
-  return url;
+  const fresh = (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
+  if (!fresh) throw new Error('尚未选择账号');
+  return fresh;
+}
+
+async function resolveAudioUrl(fileId: string): Promise<string> {
+  const inMemory = getCachedUrl(fileId);
+  if (inMemory) return inMemory;
+  const accountId = await activeAccountId();
+  const cached = await shellClient.media.voiceCached.query({ accountId, fileId });
+  if (cached) {
+    rememberUrl(fileId, cached.src);
+    return cached.src;
+  }
+  const remoteUrl = await coreClient.media.recordUrl.query({ fileId });
+  const stored = await shellClient.media.cacheVoice.mutate({ accountId, fileId, url: remoteUrl });
+  rememberUrl(fileId, stored.src);
+  return stored.src;
 }
 
 function waitForMetadata(element: HTMLAudioElement): Promise<void> {
@@ -179,7 +180,7 @@ async function startTrack(id: string, fileId: string, hintDuration: number): Pro
 
   let url: string;
   try {
-    url = await resolveBlobUrl(fileId);
+    url = await resolveAudioUrl(fileId);
   } catch (error) {
     if (token === generation) emit(idleState);
     throw error;
@@ -219,14 +220,13 @@ export function stopVoicePlayback() {
   emit(idleState);
 }
 
-/** Stops playback and releases all cached Blob URLs (for logout or account switches). */
+/** Stops playback and clears the in-memory voice URL map (for logout or account switches). */
 export function clearVoiceCache() {
   stopVoicePlayback();
   if (audio) {
     audio.removeAttribute('src');
     audio.load();
   }
-  for (const entry of urlCache.values()) URL.revokeObjectURL(entry.url);
   urlCache.clear();
 }
 

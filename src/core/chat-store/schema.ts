@@ -29,16 +29,6 @@ export interface MessageTable {
   recall_by_self: number | null;
 }
 
-export interface DownloadedFileTable {
-  scene: Scene;
-  peer_uin: number;
-  file_id: string;
-  path: string;
-  file_name: string;
-  size: number;
-  downloaded_at: number;
-}
-
 export interface MessageReactionTable {
   group_uin: number;
   seq: number;
@@ -54,7 +44,6 @@ export interface MessageReactionTable {
 declare module '@fraqjs/plugin-kysely' {
   interface FraqDatabase {
     cecilia_messages: MessageTable;
-    cecilia_downloaded_files: DownloadedFileTable;
     cecilia_message_reactions: MessageReactionTable;
   }
 }
@@ -195,6 +184,11 @@ export const messageSchema: SchemaDefinition = {
           .alterTable('cecilia_message_reactions')
           .addColumn('sample_uins', 'text', (column) => column.notNull().defaultTo('[]'))
           .execute();
+      },
+    },
+    '007_drop_downloaded_files': {
+      async up(db) {
+        await db.schema.dropTable('cecilia_downloaded_files').ifExists().execute();
       },
     },
   },

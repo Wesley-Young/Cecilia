@@ -10,7 +10,6 @@ import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
 import { MockPlugin } from '#core/mock/index.ts';
 import { SettingsPlugin } from '#core/settings/index.ts';
-import { VoicePlugin } from '#core/voice/index.ts';
 import type { AccountConfig } from './control.ts';
 import { RpcPlugin } from './rpc/index.ts';
 import { HostSecretsPlugin } from './secrets/index.ts';
@@ -42,17 +41,10 @@ export function createAccount(config: AccountConfig, secrets: HostSecrets): Chat
   });
   if (config.mock) ctx.install(MockPlugin);
   else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl });
-  ctx.install(FacesPlugin, {
-    facesDir: config.facesDir,
-    customFacesDir: config.profileDir ? join(config.profileDir, 'custom-faces') : null,
-    marketFacesDir: config.profileDir ? join(config.profileDir, 'market-faces') : null,
-    profileId: config.profileId,
-  });
-  ctx.install(VoicePlugin, { cacheDir: config.profileDir ? join(config.profileDir, 'voice-cache') : '' });
+  ctx.install(FacesPlugin, { cacheDir: config.profileDir });
   ctx.install(ContactsPlugin);
   ctx.install(ChatStorePlugin, {
     mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
-    downloadsDir: config.downloadsDir,
   });
   ctx.install(ConversationsPlugin);
   ctx.install(AccountPlugin);

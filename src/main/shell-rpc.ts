@@ -1,23 +1,25 @@
 import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
-import { app, ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
+import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
 import { z } from 'zod';
 
+import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import type { Peer } from '#core/model/peer.ts';
-import { type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
+import { type FileDownloadState, type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 import type { AccountsState } from '#main/plugins/accounts/profiles.ts';
 import type { AddAccountInput } from '#main/plugins/accounts/service.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
+import type { DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import {
   type GitHubPreviewResult,
   type GitHubStatus,
   type GitHubTarget,
   githubTargetSchema,
 } from '#main/plugins/github/schema.ts';
+import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
+import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
+import type { CachedVoice } from '#main/plugins/media/voice.ts';
 import { normalizeProxyUrl, type ShellPrefs } from '#main/plugins/prefs/service.ts';
 import type { UpdateState } from '#main/plugins/updater/schema.ts';
-
-import { access } from 'node:fs/promises';
-import { relative, resolve, sep } from 'node:path';
 
 const t = initTRPC.create({
   isServer: true,
@@ -60,6 +62,8 @@ const addAccountInput = z.object({
 
 const profileIdInput = z.object({ id: z.string().regex(/^uin-[1-9]\d{4,10}$/, '无效的账号标识') });
 
+const accountIdSchema = z.string().regex(/^(mock|uin-[1-9]\d{4,10})$/, '无效的账号标识');
+
 const peerInput = z.object({
   scene: z.enum(['friend', 'group']),
   uin: z.number().int().positive(),
@@ -87,22 +91,6 @@ async function openExternalUrl(raw: string) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '仅支持打开 http 或 https 链接' });
   }
   await shell.openExternal(parsed.href);
-}
-
-/** Reveals a downloaded file in the system file manager; only direct children of Downloads are accepted. */
-async function revealDownload(targetPath: string) {
-  const downloadsDir = resolve(app.getPath('downloads'));
-  const resolved = resolve(targetPath);
-  const rel = relative(downloadsDir, resolved);
-  if (!rel || rel.startsWith('..') || rel.includes(sep) || resolved === downloadsDir) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的文件路径' });
-  }
-  try {
-    await access(resolved);
-  } catch {
-    throw new TRPCError({ code: 'NOT_FOUND', message: '文件已不存在，请重新下载' });
-  }
-  shell.showItemInFolder(resolved);
 }
 
 const imageMimeTypes = {
@@ -226,6 +214,53 @@ export interface CustomCssSession {
   revealFile(): Promise<void>;
 }
 
+export interface MediaCacheSession {
+  getFaceBase(request: FaceBaseRequest): Promise<FaceBaseAsset>;
+  getFaceAdv(request: FaceAdvRequest): Promise<FaceAdvAsset>;
+  getCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
+  reloadCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
+  getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
+  cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
+  downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent>;
+}
+
+export interface DownloadsSession {
+  list(accountId: string): Promise<Record<string, FileDownloadState>>;
+  start(request: LocalDownloadRequest): Promise<{ path: string; fileName: string }>;
+  forget(accountId: string, peer: Peer, fileId: string): Promise<void>;
+  reveal(targetPath: string): Promise<void>;
+  /** Emits file download progress/completion events, or `null` when the service disposes. */
+  onUpdate(listener: (update: DownloadUpdate | null) => void): () => void;
+}
+
+/** Streams events from a main-process session until the subscription aborts or the service disposes. */
+async function* listenEvents<T>(
+  subscribe: (listener: (event: T | null) => void) => () => void,
+  signal: AbortSignal | undefined,
+): AsyncGenerator<T> {
+  const queue: (T | null)[] = [];
+  let wake: (() => void) | undefined;
+  const off = subscribe((event) => {
+    queue.push(event);
+    wake?.();
+  });
+  const stopped = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }));
+  try {
+    while (!signal?.aborted) {
+      if (queue.length > 0) {
+        const next = queue.shift();
+        if (next === null) break;
+        if (next !== undefined) yield next;
+        continue;
+      }
+      await Promise.race([new Promise<void>((resolve) => (wake = resolve)), stopped]);
+      wake = undefined;
+    }
+  } finally {
+    off();
+  }
+}
+
 /** Streams state changes from a main-process session until the subscription aborts or the service disposes. */
 async function* listenState<T>(
   getState: () => T,
@@ -265,6 +300,8 @@ export function createShellRouter(
   updater: UpdaterSession,
   accounts: AccountsSession,
   customCss: CustomCssSession,
+  media: MediaCacheSession,
+  downloads: DownloadsSession,
 ) {
   return t.router({
     system: {
@@ -354,10 +391,61 @@ export function createShellRouter(
         .input(z.object({ src: z.string().regex(/^(https:|data:image\/)/), html: z.string().optional() }))
         .mutation(({ input }) => copyImage(input.src, input.html)),
     },
-    files: {
+    media: {
+      faceBase: t.procedure
+        .input(
+          z.object({
+            qSid: z.string().min(1),
+            url: z.string().min(1),
+            width: z.number().int().nonnegative(),
+            height: z.number().int().nonnegative(),
+          }),
+        )
+        .query(({ input }) => media.getFaceBase(input)),
+      faceAdv: t.procedure
+        .input(z.object({ qSid: z.string().min(1), url: z.string().min(1) }))
+        .query(({ input }) => media.getFaceAdv(input)),
+      customFace: t.procedure
+        .input(z.object({ accountId: accountIdSchema, url: z.string().min(1) }))
+        .query(({ input }) => media.getCustomFace(input.accountId, input.url)),
+      reloadCustomFace: t.procedure
+        .input(z.object({ accountId: accountIdSchema, url: z.string().min(1) }))
+        .mutation(({ input }) => media.reloadCustomFace(input.accountId, input.url)),
+      voiceCached: t.procedure
+        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
+        .query(({ input }) => media.getVoiceCached(input.accountId, input.fileId)),
+      cacheVoice: t.procedure
+        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
+        .mutation(({ input }) => media.cacheVoice(input.accountId, input.fileId, input.url)),
+      downloadImage: t.procedure
+        .input(z.object({ src: z.string().regex(/^https?:\/\//) }))
+        .subscription(({ input, signal }) => media.downloadImage(input.src, signal)),
+    },
+    downloads: {
+      list: t.procedure
+        .input(z.object({ accountId: accountIdSchema }))
+        .query(({ input }) => downloads.list(input.accountId)),
+      start: t.procedure
+        .input(
+          z.object({
+            accountId: accountIdSchema,
+            peer: peerInput,
+            fileId: z.string().min(1),
+            name: z.string().min(1),
+            size: z.number().nonnegative(),
+            url: z.string().min(1),
+          }),
+        )
+        .mutation(({ input }) => downloads.start(input)),
+      forget: t.procedure
+        .input(z.object({ accountId: accountIdSchema, peer: peerInput, fileId: z.string().min(1) }))
+        .mutation(({ input }) => downloads.forget(input.accountId, input.peer, input.fileId)),
       reveal: t.procedure
         .input(z.object({ path: z.string().min(1) }))
-        .mutation(({ input }) => revealDownload(input.path)),
+        .mutation(({ input }) => downloads.reveal(input.path)),
+      updates: t.procedure.subscription(({ signal }) =>
+        listenEvents<DownloadUpdate>((listener) => downloads.onUpdate(listener), signal),
+      ),
     },
     github: {
       preview: t.procedure.input(githubTargetSchema).query(({ input }) => github.preview(input)),

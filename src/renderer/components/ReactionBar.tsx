@@ -34,8 +34,9 @@ import {
   type RecentReaction,
   useRecentReactions,
 } from '@/lib/emoji-reactions';
+import { faceAdvInput, faceBaseInput, findFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
-import { core, errorMessage, queryClient } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const numericId = /^\d+$/;
 /** Brief delay before fetching uncached APNG assets on pointer sweep. */
@@ -102,6 +103,13 @@ function FaceReactionIcon({
   const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const catalogQuery = useQuery(
+    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
+  );
+  const detail = catalogQuery.data;
+  const qSid = detail?.qSid ?? '';
+  const advUrl = detail?.advUrl ?? '';
+
   useEffect(() => {
     clearTimeout(timerRef.current);
     timerRef.current = undefined;
@@ -109,16 +117,20 @@ function FaceReactionIcon({
       setAnimate(false);
       return;
     }
-    if (queryClient.getQueryData(core.faces.adv.queryKey({ faceId })) !== undefined) {
+    if (advUrl && queryClient.getQueryData(shell.media.faceAdv.queryKey({ qSid, url: advUrl })) !== undefined) {
       setAnimate(true);
       return;
     }
     timerRef.current = setTimeout(() => setAnimate(true), hoverApngDelayMs);
     return () => clearTimeout(timerRef.current);
-  }, [hovered, reducedMotion, faceId]);
+  }, [hovered, reducedMotion, qSid, advUrl]);
 
-  const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }));
-  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: animate }));
+  const baseQuery = useQuery(
+    shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
+  );
+  const advQuery = useQuery(
+    shell.media.faceAdv.queryOptions(faceAdvInput(detail), { enabled: animate && Boolean(advUrl) }),
+  );
 
   const isBroken = (src: string | null | undefined): src is string =>
     typeof src === 'string' && brokenSrcs.includes(src);
@@ -145,7 +157,7 @@ function FaceReactionIcon({
       />
     );
   }
-  if (baseQuery.isPending) {
+  if (catalogQuery.isPending || (Boolean(detail?.baseUrl) && baseQuery.isPending)) {
     return <span aria-hidden="true" className={`${sizeClass} shrink-0 rounded-full bg-current/10`} />;
   }
   return <span className="max-w-12 truncate text-[11px]">{label}</span>;

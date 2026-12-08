@@ -2,26 +2,19 @@ import { ChatClient } from '#core/client/service.ts';
 import { definePlugin } from '#core/context.ts';
 import { FaceService } from './service.ts';
 
+import { join } from 'node:path';
+
 export const FacesPlugin = definePlugin({
   name: 'faces',
   inject: { client: ChatClient },
   provides: [FaceService],
-  async apply(
-    ctx,
-    options: {
-      facesDir: string;
-      customFacesDir: string | null;
-      marketFacesDir: string | null;
-      profileId: string | null;
-    },
-  ) {
+  async apply(ctx, options: { cacheDir: string | null }) {
     const faces = new FaceService(
       ctx,
       ctx.client,
-      options.facesDir,
-      options.customFacesDir,
-      options.marketFacesDir,
-      options.profileId,
+      options.cacheDir ? join(options.cacheDir, 'faces') : null,
+      options.cacheDir ? join(options.cacheDir, 'custom-faces') : null,
+      options.cacheDir ? join(options.cacheDir, 'market-faces') : null,
     );
     await faces.loadCachedCatalog();
     ctx.provide(FaceService, faces);

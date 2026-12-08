@@ -12,7 +12,7 @@ import { type FileDownloadState, fileDownloadKey } from '#core/model/segment.ts'
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon, FolderIcon } from '@/components/FileIcon';
 import { fileSize, listTime } from '@/lib/format';
-import { core, errorMessage, shell } from '@/lib/rpc';
+import { core, coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
 interface Crumb {
@@ -237,6 +237,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
   const [path, setPath] = useState<Crumb[]>([rootCrumb]);
   const [query, setQuery] = useState('');
+  const [resolving, setResolving] = useState<ReadonlySet<string>>(() => new Set());
   const listRef = useRef<VListHandle>(null);
   const current = path.at(-1) ?? rootCrumb;
   const canGoBack = path.length > 1;
@@ -251,17 +252,54 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
     ),
   );
   const members = useQuery(core.contacts.members.queryOptions({ group }));
-  const downloads = useQuery(core.media.downloads.queryOptions());
+  const accounts = useQuery(shell.accounts.state.queryOptions());
+  const accountId = accounts.data?.activeId ?? null;
+  const downloads = useQuery(
+    shell.downloads.list.queryOptions({ accountId: accountId ?? '' }, { enabled: accountId !== null }),
+  );
   const info = useQuery(shell.system.info.queryOptions());
 
-  const download = useMutation(
-    core.media.downloadFile.mutationOptions({
-      onSuccess: (result) => toast(`已下载 ${result.fileName}`),
-      onError: (error) => toast.danger(errorMessage(error)),
-    }),
-  );
-  const forget = useMutation(core.media.forgetDownload.mutationOptions());
-  const reveal = useMutation(shell.files.reveal.mutationOptions());
+  const download = useMutation({
+    mutationFn: async (input: {
+      accountId: string;
+      peer: Peer;
+      fileId: string;
+      hash: string | null;
+      outgoing: boolean;
+      name: string;
+      size: number;
+    }) => {
+      setResolving((previous) => new Set(previous).add(input.fileId));
+      let url: string;
+      try {
+        url = await coreClient.media.fileUrl.query({
+          peer: input.peer,
+          fileId: input.fileId,
+          hash: input.hash,
+          outgoing: input.outgoing,
+        });
+      } finally {
+        setResolving((previous) => {
+          if (!previous.has(input.fileId)) return previous;
+          const next = new Set(previous);
+          next.delete(input.fileId);
+          return next;
+        });
+      }
+      return shellClient.downloads.start.mutate({
+        accountId: input.accountId,
+        peer: input.peer,
+        fileId: input.fileId,
+        name: input.name,
+        size: input.size,
+        url,
+      });
+    },
+    onSuccess: (result) => toast(`已下载 ${result.fileName}`),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const forget = useMutation(shell.downloads.forget.mutationOptions());
+  const reveal = useMutation(shell.downloads.reveal.mutationOptions());
 
   const revealLabel = info.data?.platform === 'darwin' ? '在访达中显示' : '打开所在文件夹';
 
@@ -357,7 +395,9 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   };
 
   const startDownload = (file: GroupFile) => {
+    if (!accountId) return;
     download.mutate({
+      accountId,
       peer,
       fileId: file.fileId,
       hash: null,
@@ -372,8 +412,8 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
       { path: savedPath },
       {
         onError: (error) => {
-          if (error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
-            forget.mutate({ peer, fileId: file.fileId });
+          if (accountId && error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
+            forget.mutate({ accountId, peer, fileId: file.fileId });
           }
           toast.danger(errorMessage(error));
         },
@@ -467,7 +507,14 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
               key={row.key}
               file={row.file}
               uploader={nameOf(row.file.uploaderUin)}
-              state={downloads.data?.[fileDownloadKey(peer, row.file.fileId)]}
+              state={(() => {
+                const currentState = downloads.data?.[fileDownloadKey(peer, row.file.fileId)];
+                if (currentState?.status === 'downloading') return currentState;
+                if (resolving.has(row.file.fileId)) {
+                  return { status: 'downloading', received: 0, total: Math.max(0, row.file.size) };
+                }
+                return currentState;
+              })()}
               revealLabel={revealLabel}
               onDownload={startDownload}
               onReveal={revealSaved}

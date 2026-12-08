@@ -76,7 +76,7 @@ import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/comp
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { formatPanguText } from '@/lib/pangu';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
-import { type CoreInputs, core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
+import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
 import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguIncoming } from '@/lib/toolbox';
 
 type Content = CoreInputs['messages']['send']['content'];
@@ -376,6 +376,17 @@ function downloadImageFile(
       return new File([blob], 'image', { type: blob.type });
     })();
   }
+  if (src.startsWith('data:')) {
+    return (async () => {
+      if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      const match = /^data:([^;,]*);base64,([A-Za-z0-9+/=]*)$/.exec(src);
+      if (!match) throw new Error('无效的图片地址');
+      const binary = atob(match[2] ?? '');
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+      return new File([bytes], 'image', { type: match[1] || 'application/octet-stream' });
+    })();
+  }
   return new Promise<File>((resolve, reject) => {
     if (signal.aborted) {
       reject(new DOMException('Aborted', 'AbortError'));
@@ -390,7 +401,7 @@ function downloadImageFile(
       reject(new DOMException('Aborted', 'AbortError'));
     };
     signal.addEventListener('abort', onAbort, { once: true });
-    subscription = coreClient.media.download.subscribe(
+    subscription = shellClient.media.downloadImage.subscribe(
       { src },
       {
         onData(event) {
@@ -401,8 +412,14 @@ function downloadImageFile(
           }
           settled = true;
           signal.removeEventListener('abort', onAbort);
-          // tRPC types its output as JSON would come back, but the port uses structured clone, which keeps the bytes.
-          resolve(new File([event.data as unknown as Uint8Array<ArrayBuffer>], 'image', { type: event.mimeType }));
+          subscription?.unsubscribe();
+          fetch(event.src, { signal })
+            .then(async (response) => {
+              if (!response.ok) throw new Error('图片下载失败');
+              const blob = await response.blob();
+              resolve(new File([blob], 'image', { type: event.mimeType }));
+            })
+            .catch(reject);
         },
         onError(error) {
           if (settled) return;
@@ -899,11 +916,15 @@ function Editor({
       if (editor.getRootElement()?.isConnected) editor.focus();
     });
     try {
-      let asset = preloaded ?? (await queryClient.fetchQuery(core.faces.customAsset.queryOptions({ url })));
+      const accountId =
+        queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId ??
+        (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
+      if (!accountId) throw new Error('尚未选择账号');
+      let asset = preloaded ?? (await queryClient.fetchQuery(shell.media.customFace.queryOptions({ accountId, url })));
       let response = await fetch(asset.src);
       if (!response.ok) {
-        asset = await coreClient.faces.customReload.mutate({ url });
-        queryClient.setQueryData(core.faces.customAsset.queryKey({ url }), asset);
+        asset = await shellClient.media.reloadCustomFace.mutate({ accountId, url });
+        queryClient.setQueryData(shell.media.customFace.queryKey({ accountId, url }), asset);
         response = await fetch(`${asset.src}?r=${Date.now()}`);
       }
       if (!response.ok) throw new Error('无法读取表情包缓存');

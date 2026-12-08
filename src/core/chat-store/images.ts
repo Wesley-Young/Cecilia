@@ -17,11 +17,6 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
-/** Live byte progress and final bytes of an image streamed for the composer. */
-export type ImageDownloadEvent =
-  | { type: 'progress'; received: number; total: number }
-  | { type: 'done'; data: Uint8Array; mimeType: string };
-
 /** Starts the file id of an image sent from here, which is a file in the store's media directory. */
 const localImage = 'local:';
 
@@ -34,10 +29,7 @@ const mimeTypes = {
   tiff: 'image/tiff',
 } satisfies Record<ImageFormat, string>;
 
-/** Minimum interval between progress events for a single download, in ms. */
-const progressIntervalMs = 80;
-
-/** Maximum idle time waiting for response headers or incoming bytes during an image download, in ms. */
+/** Maximum idle time waiting for response headers or incoming bytes during a remote image read, in ms. */
 const imageDownloadTimeoutMs = 20_000;
 
 /** Whether a serialized `Segment[]` JSON column still references any locally stored outgoing image. */
@@ -57,7 +49,7 @@ function collectLocalImages(segments: readonly Segment[], kept: Set<string>) {
 
 /**
  * Manages locally stored outgoing images (`local:` fileIds), resolves image URLs, reads images for resend/+1,
- * streams remote images for the composer, and prunes unreferenced local image files.
+ * and prunes unreferenced local image files.
  */
 export class ImageTransfer {
   private readonly ctx: ChatContext;
@@ -143,10 +135,7 @@ export class ImageTransfer {
       fallbackFormat = ext as ImageFormat;
     } else {
       const src = await this.client.getImageUrl(segment.fileId);
-      for await (const event of this.download(src)) {
-        if (event.type === 'done') data = event.data;
-      }
-      if (!data) throw new AppError('bad_gateway', '图片下载失败');
+      data = await this.fetchBytes(src);
     }
     const format = sniffImageFormat(data) ?? fallbackFormat;
     if (!format) throw new AppError('bad_request', '不支持这种图片格式');
@@ -161,32 +150,25 @@ export class ImageTransfer {
     };
   }
 
-  /**
-   * Streams the bytes of an image the window shows, by the address it shows it from (from `imageUrl`, or a market
-   * face's), so it can be sent again. Yields throttled byte progress before the final payload; the type is read from
-   * the bytes, as the server's label is not always right.
-   */
-  async *download(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent> {
-    if (signal?.aborted) return;
-    const timeoutController = new AbortController();
+  /** Downloads remote image bytes for server-side `+1` repeat without routing through the client. */
+  private async fetchBytes(src: string): Promise<Uint8Array> {
+    const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const armTimeout = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         timedOut = true;
-        timeoutController.abort();
+        controller.abort();
       }, imageDownloadTimeoutMs);
     };
-    const fetchSignal = signal ? AbortSignal.any([signal, timeoutController.signal]) : timeoutController.signal;
 
     try {
       let response: Response;
       armTimeout();
       try {
-        response = await fetch(src, { signal: fetchSignal });
+        response = await fetch(src, { signal: controller.signal });
       } catch (error) {
-        if (signal?.aborted) return;
         if (timedOut) {
           this.ctx.logger.warn('Image download timed out while waiting for headers');
           throw new AppError('bad_gateway', '图片下载超时，请重试');
@@ -203,91 +185,27 @@ export class ImageTransfer {
 
       const compressed = response.headers.has('content-encoding');
       const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
-      const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
-      if (total > maxImageSize) {
+      if (Number.isFinite(headerLength) && headerLength > maxImageSize) {
         await response.body?.cancel().catch(() => undefined);
         throw new AppError('bad_request', '图片不能超过 30 MB');
       }
 
-      let data: Uint8Array;
-      if (!response.body || src.startsWith('data:')) {
-        let buffer: ArrayBuffer;
-        armTimeout();
-        try {
-          buffer = await response.arrayBuffer();
-        } catch (error) {
-          if (signal?.aborted) return;
-          if (timedOut) {
-            this.ctx.logger.warn('Image download timed out while reading body');
-            throw new AppError('bad_gateway', '图片下载超时，请重试');
-          }
-          this.ctx.logger.warn('Cannot read downloaded image', error);
-          throw new AppError('bad_gateway', '图片下载失败');
-        } finally {
-          clearTimeout(timer);
+      let buffer: ArrayBuffer;
+      armTimeout();
+      try {
+        buffer = await response.arrayBuffer();
+      } catch (error) {
+        if (timedOut) {
+          this.ctx.logger.warn('Image download timed out while reading body');
+          throw new AppError('bad_gateway', '图片下载超时，请重试');
         }
-        if (signal?.aborted) return;
-        if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
-        data = new Uint8Array(buffer);
-      } else {
-        let lastEmitted = Date.now();
-        let received = 0;
-        const chunks: Uint8Array[] = [];
-        if (total > 0) yield { type: 'progress', received: 0, total };
-
-        const reader = response.body.getReader();
-        try {
-          while (true) {
-            let read: ReadableStreamReadResult<Uint8Array>;
-            armTimeout();
-            try {
-              read = await reader.read();
-            } catch (error) {
-              if (signal?.aborted) return;
-              if (timedOut) {
-                this.ctx.logger.warn(`Image download timed out after ${received} bytes`);
-                throw new AppError('bad_gateway', '图片下载超时，请重试');
-              }
-              this.ctx.logger.warn('Cannot read downloaded image stream', error);
-              throw new AppError('bad_gateway', '图片下载失败');
-            } finally {
-              clearTimeout(timer);
-            }
-            if (read.done) break;
-            const chunk = read.value;
-            if (chunk.byteLength === 0) continue;
-            received += chunk.byteLength;
-            if (received > maxImageSize) {
-              await reader.cancel().catch(() => undefined);
-              throw new AppError('bad_request', '图片不能超过 30 MB');
-            }
-            chunks.push(chunk);
-            const now = Date.now();
-            if (now - lastEmitted >= progressIntervalMs) {
-              lastEmitted = now;
-              yield { type: 'progress', received, total };
-            }
-          }
-        } finally {
-          reader.releaseLock();
-        }
-        if (signal?.aborted) return;
-
-        if (chunks.length === 1 && chunks[0]) {
-          data = chunks[0];
-        } else {
-          data = new Uint8Array(received);
-          let offset = 0;
-          for (const chunk of chunks) {
-            data.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-        }
+        this.ctx.logger.warn('Cannot read downloaded image', error);
+        throw new AppError('bad_gateway', '图片下载失败');
+      } finally {
+        clearTimeout(timer);
       }
-
-      const format = sniffImageFormat(data);
-      const mimeType = format ? mimeTypes[format] : (response.headers.get('content-type') ?? '');
-      yield { type: 'done', data, mimeType };
+      if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
+      return new Uint8Array(buffer);
     } finally {
       clearTimeout(timer);
     }

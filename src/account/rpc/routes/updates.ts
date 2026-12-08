@@ -4,7 +4,6 @@ import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
-import type { FileDownloadState } from '#core/model/segment.ts';
 import { publicProcedure } from '../procedures.ts';
 
 /** What the interface follows to stay current without polling. */
@@ -21,7 +20,6 @@ export type ChatUpdate =
     }
   | { type: 'conversation'; conversation: Conversation }
   | { type: 'conversation-deleted'; peer: Peer }
-  | { type: 'download'; key: string; state: FileDownloadState | null }
   /** A group's essence list changed; cached pages for this group should refresh. */
   | { type: 'group-essence'; group: number }
   /** The friend and group lists were fetched again; contact queries are out of date. */
@@ -62,7 +60,6 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
     ctx.on('store/reactions', (payload) => push({ type: 'reactions', ...payload })),
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),
     ctx.on('store/conversation-deleted', ({ peer }) => push({ type: 'conversation-deleted', peer })),
-    ctx.on('store/download', ({ key, state }) => push({ type: 'download', key, state })),
     ctx.on('store/group-essence', ({ group }) => push({ type: 'group-essence', group })),
     ctx.on('contacts/updated', () => push({ type: 'contacts' })),
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),

@@ -3,7 +3,6 @@ import type { LoginState } from './login.ts';
 import type { ChatMessage, NudgeEvent, RemoteMessage } from './message.ts';
 import type { Peer } from './peer.ts';
 import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
-import type { FileDownloadState } from './segment.ts';
 
 /**
  * Every event on a ChatContext. `client/*` come from the ChatClient, as the server reports them; `contacts/*` and
@@ -56,8 +55,6 @@ export type ChatEvents = {
   'store/conversation': Conversation;
   /** An empty unpinned conversation row was removed after its only failed message was deleted. */
   'store/conversation-deleted': { peer: Peer };
-  /** File download progress, completion, or removal (null when rolled back). */
-  'store/download': { key: string; state: FileDownloadState | null };
   /** A group's essence list changed on the server; cached pages for this group are out of date. */
   'store/group-essence': { group: number };
   /** The system face catalog was refreshed from the server. */

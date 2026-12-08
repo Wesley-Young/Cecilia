@@ -9,9 +9,10 @@
 
 ## 进程与目录
 
-- 主进程（`src/main/`）只做外壳：窗口、`app://` 协议、账号进程、safeStorage。`app.ts` 是唯一的组装入口，插件在 `plugins/` 中。
+- 主进程（`src/main/`）负责桌面外壳与本机资源：窗口、`app://` 协议、账号进程管理、safeStorage，以及客户端本地的媒体缓存与解码（系统表情包、收藏表情图片、语音解码缓存、远端图片暂存）和文件下载。`app.ts` 是唯一的组装入口，插件在 `plugins/` 中。
 - 每个账号一个 utilityProcess（`src/account/`）。`app.ts` 是它的组装入口；`control.ts` 定义它与主进程之间的控制消息。
 - `src/core/`：与 Electron 无关的业务插件，运行在账号进程的 `ChatContext` 中。
+- 账号进程（`src/account/` + `src/core/`）只持有协议与权威状态：QQ 连接、会话与设置、SQLite 数据库、轻量元数据索引、发送中临时媒体，以及签发临时 CDN URL；不做客户端媒体二进制缓存、语音解码、表情包解压或系统目录文件下载。主进程的媒体与文件下载直连 CDN，不走 `NetworkService` 代理。
 - `src/renderer/`：沙箱中的页面，不使用 Electron 和 Node API。`views/` 只放页面，页面之间不互相导入；共享界面在 `components/`；`lib/` 只放数据和工具函数，不依赖界面。
 - 依赖只能单向：renderer →（仅类型）account / main → core。离开当前目录时用 subpath imports（`#core/*`、`#main/*`、`#account/*`，写 `.ts` 后缀）；渲染进程内部用 `@/`，不写后缀。
 - Cecilia 的文件放在 Electron 的 userData 下，不在 home 下建点目录。本地运行时把 `CECILIA_HOME` 设为另一个目录，就不影响已安装的应用。
@@ -25,7 +26,7 @@
 - kernel 不支持热插拔：插件在启动前装好，Context 停止后不能重启。
 - 不使用构造函数参数属性（`erasableSyntaxOnly`），字段在类中声明后在构造函数里赋值。
 - 进程级的配置（数据目录、是否使用 mock）在启动时由主进程读取一次，经组装入口作为插件参数传入；插件不读 `process.env`。需要 Electron 能力的服务在 core 中定义为抽象类，由宿主实现（如 `Secrets`）。
-- 每个真实 QQ 号独立存放于 `data/profiles/uin-<qq>/`（数据库、登录态与缓存各自隔离），账号的添加、切换与删除由主进程的 `AccountHost` 通过停止并重拉账号进程完成，不清空其他账号的数据；单个账号的登录参数存在其数据库的 `cecilia_settings` 中，签名服务与 AppInfo 通过 `AccountService.update` 修改并由 `ChatClient.applySettings` 重建连接（不改 QQ 号、不重启进程）。
+- 每个真实 QQ 号独立存放于 `data/profiles/uin-<qq>/`（账号侧的数据库、登录态、元数据索引与发送缓存，以及主进程侧的收藏表情图片、语音解码缓存与 `downloads.json` 均按 profile 隔离；仅系统表情包共享于 `data/faces/`），账号的添加、切换与删除由主进程的 `AccountHost` 通过停止并重拉账号进程完成，不清空其他账号的数据；单个账号的登录参数存在其数据库的 `cecilia_settings` 中，签名服务与 AppInfo 通过 `AccountService.update` 修改并由 `ChatClient.applySettings` 重建连接（不改 QQ 号、不重启进程）。
 - 签名服务 Token 不写入日志；接口只返回是否已设置，不返回它的值。
 
 ## 数据边界
@@ -39,10 +40,10 @@
 
 ## RPC
 
-- 账号功能是 core router（`src/account/rpc/`），走主进程转交给窗口的 MessagePort；主进程自己的功能是 shell router（`src/main/shell-rpc.ts`），走 `app://`。
+- 账号与协议功能走 core router（`src/account/rpc/`，经主进程转交给窗口的 MessagePort），涉及外部资源时只提供元数据与临时 URL；桌面外壳、本机媒体缓存/解码与文件下载走 shell router（`src/main/shell-rpc.ts`，走 `app://`）。
 - preload 只负责转交 port，不暴露任何 API。不使用 `ipcMain`，新增能力一律写成 tRPC 过程；主动通知界面用 subscription。
 - 路由只把校验后的输入交给服务；用户可见的错误抛 `AppError`。
-- 渲染进程只通过 `@/lib/rpc` 访问后端；账号进程推送的变化统一在 `@/lib/cache.ts` 写入查询缓存。
+- 渲染进程只通过 `@/lib/rpc` 访问后端；账号进程与主进程推送的变化统一在 `@/lib/cache.ts` 写入查询缓存。
 
 ## 渲染进程
 

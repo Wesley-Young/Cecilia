@@ -32,8 +32,6 @@ const readyTimeout = 15_000;
 export interface AccountHostOptions {
   entry: string;
   profilesDir: string;
-  facesDir: string;
-  downloadsDir: string;
   mock: boolean;
 }
 
@@ -319,8 +317,6 @@ export class AccountHost {
     const config: AccountConfig = {
       profileId,
       profileDir,
-      facesDir: this.options.facesDir,
-      downloadsDir: this.options.downloadsDir,
       signBridgeUrl: this.network.signBridgeUrl,
       mock: this.options.mock,
       ...(initialSettings ? { initialSettings } : {}),

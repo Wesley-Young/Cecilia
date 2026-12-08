@@ -14,7 +14,7 @@ import {
 
 import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import { useMediaQuery } from '@/lib/media';
-import { core, errorMessage, queryClient } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const customColumns = 5;
 const marketColumns = 4;
@@ -131,12 +131,14 @@ export interface PickedCustomFace {
 }
 
 function CustomFaceCell({
+  accountId,
   url,
   index,
   refreshGeneration,
   observe,
   onPick,
 }: {
+  accountId: string | null;
   url: string;
   index: number;
   refreshGeneration: number;
@@ -145,7 +147,8 @@ function CustomFaceCell({
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(
-    () => queryClient.getQueryData(core.faces.customAsset.queryKey({ url })) !== undefined,
+    () =>
+      accountId !== null && queryClient.getQueryData(shell.media.customFace.queryKey({ accountId, url })) !== undefined,
   );
   const [brokenSrc, setBrokenSrc] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -157,11 +160,16 @@ function CustomFaceCell({
     return observe(element, () => setVisible(true));
   }, [visible, observe]);
 
-  const assetQuery = useQuery(core.faces.customAsset.queryOptions({ url }, { enabled: visible }));
+  const assetQuery = useQuery(
+    shell.media.customFace.queryOptions(
+      { accountId: accountId ?? '', url },
+      { enabled: visible && accountId !== null },
+    ),
+  );
   const reload = useMutation(
-    core.faces.customReload.mutationOptions({
-      onSuccess: (next) => {
-        queryClient.setQueryData(core.faces.customAsset.queryKey({ url }), next);
+    shell.media.reloadCustomFace.mutationOptions({
+      onSuccess: (next, variables) => {
+        queryClient.setQueryData(shell.media.customFace.queryKey({ accountId: variables.accountId, url }), next);
         setBrokenSrc(undefined);
         setAttempt((count) => count + 1);
       },
@@ -173,11 +181,11 @@ function CustomFaceCell({
   const imgBroken = imgSrc !== undefined && brokenSrc === imgSrc;
   const reloading = reload.isPending || (assetQuery.isFetching && (!asset || imgBroken));
   const broken = !reloading && (reload.isError || assetQuery.isError || imgBroken);
-  const loading = !broken && (reloading || !visible || assetQuery.isPending);
+  const loading = !broken && (reloading || !visible || accountId === null || assetQuery.isPending);
 
   const onRefresh = useEffectEvent(() => {
-    if ((brokenSrc !== undefined || reload.isError) && !reload.isPending) {
-      reload.mutate({ url });
+    if (accountId && (brokenSrc !== undefined || reload.isError) && !reload.isPending) {
+      reload.mutate({ accountId, url });
     }
   });
 
@@ -189,7 +197,7 @@ function CustomFaceCell({
   const onClick = () => {
     if (reloading) return;
     if (broken) {
-      reload.mutate({ url });
+      if (accountId) reload.mutate({ accountId, url });
       return;
     }
     onPick({ url, asset });
@@ -408,6 +416,8 @@ export default function CustomFacePicker({ disabled, onSelectCustom, onSelectMar
   }, [open, tabList]);
 
   const observe = useVisibilityObserver(open, scrollRoot);
+  const accountsQuery = useQuery(shell.accounts.state.queryOptions());
+  const accountId = accountsQuery.data?.activeId ?? null;
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
   const marketPackagesQuery = useQuery(core.faces.marketPackages.queryOptions(undefined, { enabled: open }));
   const recentPackageIds = recentMarketPackages.useRecent();
@@ -625,6 +635,7 @@ export default function CustomFacePicker({ disabled, onSelectCustom, onSelectMar
                 {urls.map((url, index) => (
                   <CustomFaceCell
                     key={url}
+                    accountId={accountId}
                     url={url}
                     index={index}
                     refreshGeneration={refreshGeneration}

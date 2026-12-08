@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import WindowControls from '@/components/WindowControls';
-import { applyUpdate, resetAccountCache } from '@/lib/cache';
+import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import { clearVoiceCache } from '@/lib/voice-player';
@@ -25,6 +25,7 @@ export default function App() {
   const seenCustomCssNotice = useRef<number | null>(null);
   useEffect(() => onCorePortReconnect(resetAccountCache), []);
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
+  useSubscription(shell.downloads.updates.subscriptionOptions(undefined, { onData: applyDownloadUpdate }));
   useSubscription(
     shell.updater.stateUpdates.subscriptionOptions(undefined, {
       onData: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),

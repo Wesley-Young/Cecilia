@@ -17,9 +17,10 @@ import { type Segment, summarize, visibleSegments } from '#core/model/segment.ts
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
+import { faceAdvInput, faceBaseInput, findFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
 import { formatPanguText } from '@/lib/pangu';
-import { core } from '@/lib/rpc';
+import { core, shell } from '@/lib/rpc';
 
 const inlineSizeClass = {
   sm: 'mx-px inline-block size-4 align-[-3px]',
@@ -163,9 +164,17 @@ export function SuperFaceView({
   const [inViewport, viewportRef] = useInViewport(animate);
   const shouldPlay = animate && windowActive && inViewport;
 
-  const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }));
+  const catalogQuery = useQuery(
+    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
+  );
+  const detail = catalogQuery.data;
+  const baseQuery = useQuery(
+    shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
+  );
   // Defer fetching the heavier adv package and Lottie JSON until the face is actually visible in an active window.
-  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: shouldPlay }));
+  const advQuery = useQuery(
+    shell.media.faceAdv.queryOptions(faceAdvInput(detail), { enabled: shouldPlay && Boolean(detail?.advUrl) }),
+  );
   const lottieUrl = animate ? (advQuery.data?.lottie ?? null) : null;
   const lottieQuery = useQuery(faceLottieQueryOptions(lottieUrl, shouldPlay));
 
@@ -194,7 +203,10 @@ export function SuperFaceView({
   const loading =
     !lottieData &&
     !fallbackSrc &&
-    (baseQuery.isPending || (shouldPlay && (advQuery.isPending || (lottieUrl !== null && lottieQuery.isPending))));
+    (catalogQuery.isPending ||
+      (Boolean(detail?.baseUrl) && baseQuery.isPending) ||
+      (shouldPlay &&
+        ((Boolean(detail?.advUrl) && advQuery.isPending) || (lottieUrl !== null && lottieQuery.isPending))));
 
   const box = superFaceBox(baseQuery.data?.width ?? 0, baseQuery.data?.height ?? 0);
   const boxStyle = { width: box.width, aspectRatio: `${box.width} / ${box.height}` };
@@ -393,8 +405,16 @@ function NormalFaceView({
   const [inViewport, viewportRef] = useInViewport(animate);
   const shouldPlay = animate && windowActive && inViewport;
 
-  const baseQuery = useQuery(core.faces.base.queryOptions({ faceId }));
-  const advQuery = useQuery(core.faces.adv.queryOptions({ faceId }, { enabled: shouldPlay }));
+  const catalogQuery = useQuery(
+    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
+  );
+  const detail = catalogQuery.data;
+  const baseQuery = useQuery(
+    shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
+  );
+  const advQuery = useQuery(
+    shell.media.faceAdv.queryOptions(faceAdvInput(detail), { enabled: shouldPlay && Boolean(detail?.advUrl) }),
+  );
 
   const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
   const isBroken = (src: string | null | undefined): src is string =>
@@ -410,7 +430,11 @@ function NormalFaceView({
   // Swap APNG back to static PNG whenever offscreen or unfocused to halt Chromium's animated image repainting.
   const candidates = shouldPlay ? [advApng, basePng, baseLargePng] : [basePng, baseLargePng, advApng];
   const src = candidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
-  const loading = !src && (baseQuery.isPending || (shouldPlay && advQuery.isPending));
+  const loading =
+    !src &&
+    (catalogQuery.isPending ||
+      (Boolean(detail?.baseUrl) && baseQuery.isPending) ||
+      (shouldPlay && Boolean(detail?.advUrl) && advQuery.isPending));
 
   const boxClass = inlineSizeClass[size];
   const ref = animate ? viewportRef : undefined;

@@ -2,7 +2,9 @@ import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
 import { AccountsPlugin } from './plugins/accounts/index.ts';
 import { CustomCssPlugin } from './plugins/custom-css/index.ts';
+import { DownloadsPlugin } from './plugins/downloads/index.ts';
 import { GitHubPreviewPlugin } from './plugins/github/index.ts';
+import { MediaCachePlugin } from './plugins/media/index.ts';
 import { MenuPlugin } from './plugins/menu/index.ts';
 import { NetworkPlugin } from './plugins/network/index.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
@@ -49,11 +51,17 @@ export function createShell(config: AppConfig): ShellContext {
     cacheFile: join(config.dirs.data, 'cache', 'github-previews.json'),
     userAgent: `Cecilia/${config.version}`,
   });
+  ctx.install(MediaCachePlugin, {
+    facesDir,
+    profilesDir,
+  });
+  ctx.install(DownloadsPlugin, {
+    downloadsDir: config.dirs.downloads,
+    profilesDir,
+  });
   ctx.install(AccountsPlugin, {
     entry: config.accountEntry,
     profilesDir,
-    facesDir,
-    downloadsDir: config.dirs.downloads,
     mock: config.account.mock,
   });
   ctx.install(ProtocolPlugin, {
