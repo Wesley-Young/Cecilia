@@ -16,8 +16,8 @@ export type LoginState =
   | { kind: 'unconfigured'; message: string }
   /** `withSession` is whether the attempt uses a saved session; without one, a QR code is on the way. */
   | { kind: 'logging-in'; withSession: boolean }
-  /** `image` is a data URL. */
-  | { kind: 'qrcode'; image: string; state: QrCodeState }
+  /** `image` is a fallback data URL; `url` is the raw QR code payload when provided by the client. */
+  | { kind: 'qrcode'; image: string; url?: string; state: QrCodeState }
   | { kind: 'online'; self: SelfInfo }
   /** Lost the connection after being online; `retryAt` is when the next attempt starts, in epoch milliseconds. */
   | { kind: 'offline'; reason: string; retryAt: number | null }

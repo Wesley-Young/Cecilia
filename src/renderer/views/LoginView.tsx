@@ -9,6 +9,7 @@ import AddAccountForm from '@/components/AddAccountForm';
 import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
 import PeerAvatar from '@/components/PeerAvatar';
+import QrCode from '@/components/QrCode';
 import SettingsForm from '@/components/SettingsForm';
 import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { hasCustomWindowControls } from '@/lib/preferences';
@@ -204,8 +205,20 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
         const ended = state.state === 'expired' || state.state === 'canceled';
         body = (
           <div className="flex flex-col items-center gap-4">
-            <div className="relative rounded-2xl bg-white p-3 shadow-sm">
-              <img src={state.image} alt="登录二维码" className={`size-48 ${ended ? 'opacity-20' : ''}`} />
+            <div className="relative rounded-2xl bg-white p-3.5 shadow-sm">
+              {state.url ? (
+                <QrCode
+                  value={state.url}
+                  label="登录二维码"
+                  className={`size-48 transition-opacity ${ended ? 'opacity-20' : ''}`}
+                />
+              ) : (
+                <img
+                  src={state.image}
+                  alt="登录二维码"
+                  className={`size-48 transition-opacity ${ended ? 'opacity-20' : ''}`}
+                />
+              )}
             </div>
             <p className="text-sm text-muted">{qrCaptions[state.state]}</p>
             {ended && (

@@ -8,6 +8,7 @@ import { DownloadService } from '#main/plugins/downloads/service.ts';
 import { GitHubPreviewService } from '#main/plugins/github/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { QmPreviewService } from '#main/plugins/qm/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
 import { UploadService } from '#main/plugins/uploads/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
@@ -34,6 +35,7 @@ export const ProtocolPlugin = definePlugin({
     window: WindowService,
     prefs: ShellPrefsStore,
     github: GitHubPreviewService,
+    qm: QmPreviewService,
     updater: UpdaterService,
     accounts: AccountBackend,
     customCss: CustomCssService,
@@ -48,6 +50,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.window,
       ctx.prefs,
       ctx.github,
+      ctx.qm,
       ctx.updater,
       ctx.accounts,
       ctx.customCss,

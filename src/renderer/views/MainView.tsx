@@ -15,6 +15,7 @@ import Composer, { type ComposerDraft, type ComposerHandle, draftSummary } from 
 import ContactDetail from '@/components/ContactDetail';
 import ContactList, { type ContactSelection } from '@/components/ContactList';
 import ConversationList, { type ConversationListHandle, type PromotedPeer } from '@/components/ConversationList';
+import { useRegisterPeerOpener } from '@/components/ExternalLinkDialog';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import GroupEssenceDialog from '@/components/GroupEssenceDialog';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
@@ -368,6 +369,7 @@ export default function MainView({
     setSelectedChat(peer);
     setTab('chats');
   }, []);
+  useRegisterPeerOpener(openChat);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const listed = selectedChat && conversations.find((conversation) => samePeer(conversation.peer, selectedChat));
   // A friend or group opened from Contacts or a card may have no conversation yet; sending the first message starts one.

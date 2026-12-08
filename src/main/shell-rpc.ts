@@ -24,6 +24,7 @@ import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
 import { normalizeProxyUrl, type ShellPrefs } from '#main/plugins/prefs/service.ts';
+import { type QmPreviewResult, type QmTarget, qmTargetSchema } from '#main/plugins/qm/schema.ts';
 import type { UpdateState } from '#main/plugins/updater/schema.ts';
 
 const t = initTRPC.create({
@@ -84,7 +85,7 @@ export interface ShellInfo {
   mock: boolean;
 }
 
-/** Opens an http(s) URL in the system browser. */
+/** Opens an http(s) URL in the system browser, blocking QQ share links that cannot complete in a desktop browser. */
 async function openExternalUrl(raw: string) {
   let parsed: URL;
   try {
@@ -94,6 +95,10 @@ async function openExternalUrl(raw: string) {
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '仅支持打开 http 或 https 链接' });
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'qm.qq.com' || (host === 'qun.qq.com' && parsed.pathname.startsWith('/universal-share/share'))) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持在浏览器中打开 QQ 分享链接，请使用手机 QQ 扫码' });
   }
   await shell.openExternal(parsed.href);
 }
@@ -188,6 +193,10 @@ export interface GitHubPreviewSession {
   preview(target: GitHubTarget): Promise<GitHubPreviewResult>;
   getStatus(): GitHubStatus;
   setToken(token: string): Promise<GitHubStatus>;
+}
+
+export interface QmPreviewSession {
+  preview(target: QmTarget): Promise<QmPreviewResult>;
 }
 
 export interface UpdaterSession {
@@ -336,6 +345,7 @@ export function createShellRouter(
   window: WindowSession,
   prefs: ShellPrefsSession,
   github: GitHubPreviewSession,
+  qm: QmPreviewSession,
   updater: UpdaterSession,
   accounts: AccountsSession & BackendSession,
   customCss: CustomCssSession,
@@ -553,6 +563,9 @@ export function createShellRouter(
       setToken: t.procedure
         .input(z.object({ token: z.string().max(500) }))
         .mutation(({ input }) => github.setToken(input.token)),
+    },
+    qm: {
+      preview: t.procedure.input(qmTargetSchema).query(({ input }) => qm.preview(input)),
     },
     customCss: {
       state: t.procedure.query(() => customCss.getState()),

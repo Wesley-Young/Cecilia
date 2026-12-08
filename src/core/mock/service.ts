@@ -487,6 +487,8 @@ const mockNudgeTemplates = [
   { action: '', suffix: '的头', actionImgUrl: mockNudgeStarImg },
 ] as const;
 
+const mockQrCodeUrl = 'https://xui.ptlogin2.qq.com/ssl/ptqrlogin?qrsig=cecilia-mock-session-preview-qrcode';
+
 function placeholderQrCode(): string {
   const cells: string[] = [];
   for (let y = 0; y < 21; y++) {
@@ -1153,10 +1155,10 @@ export class MockClient extends ChatClient {
       this.setState({ kind: 'logging-in', withSession: true });
       await delay(400);
     } else {
-      this.setState({ kind: 'qrcode', image: placeholderQrCode(), state: 'waiting' });
+      this.setState({ kind: 'qrcode', image: placeholderQrCode(), url: mockQrCodeUrl, state: 'waiting' });
       await delay(1500);
       if (this.generation !== generation) return;
-      this.setState({ kind: 'qrcode', image: placeholderQrCode(), state: 'scanned' });
+      this.setState({ kind: 'qrcode', image: placeholderQrCode(), url: mockQrCodeUrl, state: 'scanned' });
       await delay(1000);
     }
     if (this.generation !== generation) return;

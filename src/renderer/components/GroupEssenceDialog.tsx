@@ -1,6 +1,6 @@
 import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, RefreshCw, Sparkles, Video, X } from 'lucide-react';
+import { Copy, ExternalLink, ImageOff, Link2, QrCode, RefreshCw, Sparkles, Video, X } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -27,6 +27,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { type ClipboardPart, copyParts, selectedPartsIn } from '@/lib/clipboard';
 import { messageTime } from '@/lib/format';
+import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
 import { usePanguIncoming } from '@/lib/toolbox';
 
@@ -373,9 +374,14 @@ function EssenceCard({
                 }
               }}
             >
-              {menu?.linkHref && (
-                <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
-              )}
+              {menu?.linkHref &&
+                (parseQmUrl(menu.linkHref) ? (
+                  <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+                ) : (
+                  !isQmShareUrl(menu.linkHref) && (
+                    <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
+                  )
+                ))}
               {menu?.linkHref && (
                 <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />
               )}

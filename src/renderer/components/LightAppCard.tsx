@@ -7,6 +7,7 @@ import {
   Link2,
   type LucideIcon,
   Music,
+  QrCode,
   Reply,
   Rss,
   Undo2,
@@ -19,6 +20,7 @@ import type { LightAppCardData, LightAppSourceKind } from '#core/model/light-app
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { copyParts } from '@/lib/clipboard';
+import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 
 const sourceIcons = {
   link: Globe,
@@ -186,9 +188,14 @@ export function LightAppCard({
             if (key === 'recall') onRecall?.();
           }}
         >
-          {clickable && (
-            <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
-          )}
+          {clickable &&
+            (parseQmUrl(targetUrl) ? (
+              <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+            ) : (
+              !isQmShareUrl(targetUrl) && (
+                <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
+              )
+            ))}
           {targetUrl && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
           {targetUrl && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />

@@ -9,6 +9,7 @@ import { MenuPlugin } from './plugins/menu/index.ts';
 import { NetworkPlugin } from './plugins/network/index.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
 import { ProtocolPlugin } from './plugins/protocol/index.ts';
+import { QmPreviewPlugin } from './plugins/qm/index.ts';
 import { SecretsPlugin } from './plugins/secrets/index.ts';
 import { TrayPlugin } from './plugins/tray/index.ts';
 import { UpdaterPlugin } from './plugins/updater/index.ts';
@@ -50,6 +51,10 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(GitHubPreviewPlugin, {
     cacheFile: join(config.dirs.data, 'cache', 'github-previews.json'),
+    userAgent: `Cecilia/${config.version}`,
+  });
+  ctx.install(QmPreviewPlugin, {
+    cacheFile: join(config.dirs.data, 'cache', 'qm-previews.json'),
     userAgent: `Cecilia/${config.version}`,
   });
   ctx.install(MediaCachePlugin, {

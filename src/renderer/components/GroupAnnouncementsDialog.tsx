@@ -1,6 +1,6 @@
 import { Button, Chip, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, RefreshCw, X } from 'lucide-react';
+import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, QrCode, RefreshCw, X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type GroupAnnouncement, isRobotUin, memberName } from '#core/model/contact.ts';
@@ -14,6 +14,7 @@ import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { messageTime } from '@/lib/format';
+import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** Announcement lists stay fresh briefly so reopening does not flash a spinner. */
@@ -184,9 +185,14 @@ function AnnouncementCard({
                 }
               }}
             >
-              {menu?.linkHref && (
-                <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
-              )}
+              {menu?.linkHref &&
+                (parseQmUrl(menu.linkHref) ? (
+                  <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+                ) : (
+                  !isQmShareUrl(menu.linkHref) && (
+                    <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
+                  )
+                ))}
               {menu?.linkHref && (
                 <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />
               )}

@@ -6,6 +6,7 @@ import {
   ImageOff,
   Link2,
   MessageCirclePlus,
+  QrCode,
   Reply,
   RotateCw,
   Trash2,
@@ -49,6 +50,7 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
+import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
 import { usePanguIncoming } from '@/lib/toolbox';
 
@@ -744,9 +746,14 @@ export function ContentBubble({
             if (key === 'delete') onDelete?.();
           }}
         >
-          {menu?.linkHref && (
-            <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
-          )}
+          {menu?.linkHref &&
+            (parseQmUrl(menu.linkHref) ? (
+              <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+            ) : (
+              !isQmShareUrl(menu.linkHref) && (
+                <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
+              )
+            ))}
           {menu?.linkHref && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
           {menu?.linkHref && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />

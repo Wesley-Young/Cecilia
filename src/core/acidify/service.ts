@@ -267,7 +267,14 @@ export class AcidifyClient extends ChatClient {
     const current = () => this.connection === connection;
 
     bot.onQRCodeGenerated((event) => {
-      if (current()) this.setState({ kind: 'qrcode', image: toDataUrl(event.png), state: 'waiting' });
+      if (current()) {
+        this.setState({
+          kind: 'qrcode',
+          image: toDataUrl(event.png),
+          url: event.url || undefined,
+          state: 'waiting',
+        });
+      }
     });
     bot.onQRCodeStateQuery((event) => {
       if (!current()) return;
