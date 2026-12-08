@@ -94,6 +94,29 @@ function NudgeAction({ action, imgUrl }: { action: string; imgUrl: string }) {
   );
 }
 
+const interactiveTargetSelector = 'button, a, [role="button"], [role="slider"]';
+
+function targetElement(target: EventTarget | null): Element | null {
+  if (target instanceof Element) return target;
+  if (target instanceof Node) return target.parentElement;
+  return null;
+}
+
+/** Whether the element sits inside selectable message text (and not a non-selectable island nested in it). */
+function isSelectableElement(element: Element | null): boolean {
+  if (!element) return false;
+  const selectable = element.closest('.selectable');
+  if (!selectable) return false;
+  const nonSelectable = element.closest('.select-none');
+  return !nonSelectable || !selectable.contains(nonSelectable);
+}
+
+/** Whether a double click on this target belongs to text selection or a control rather than replying to the row. */
+function ignoresRowReply(target: EventTarget | null): boolean {
+  const element = targetElement(target);
+  return element !== null && (Boolean(element.closest(interactiveTargetSelector)) || isSelectableElement(element));
+}
+
 /** Rises into place; also used for the time separators above new messages. */
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
@@ -208,9 +231,14 @@ export default function MessageBubble(props: Props) {
   const fileContext = { peer: message.peer, outgoing };
   const sending = message.status === 'sending' ? 'opacity-70' : '';
   const showName = !continued && message.peer.scene === 'group';
-  // A double click anywhere on the row replies, except on the quote and other controls, which act on single clicks.
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.button === 0 && event.detail > 1 && !ignoresRowReply(event.target)) {
+      event.preventDefault();
+    }
+  };
+  // A double click on the row replies, except on selectable text (which selects a word) and interactive controls.
   const onDoubleClick = (event: MouseEvent) => {
-    if (event.target instanceof Element && event.target.closest('button, a, [role="button"], [role="slider"]')) return;
+    if (ignoresRowReply(event.target)) return;
     onReply?.();
   };
   const pickReaction = (code: string, type: number) => {
@@ -228,8 +256,7 @@ export default function MessageBubble(props: Props) {
     : undefined;
   return (
     <div
-      // The second press would select a word as well.
-      onMouseDown={onReply && ((event) => event.detail > 1 && event.preventDefault())}
+      onMouseDown={onReply && onMouseDown}
       onDoubleClick={onReply && onDoubleClick}
       className={`relative isolate flex gap-2.5 px-5 ${continued ? 'pt-1' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
     >
