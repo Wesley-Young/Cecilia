@@ -81,3 +81,24 @@ export function servePort<TContext>(port: MessagePortMain, options: PortServerOp
     port.close();
   };
 }
+
+/** Tracks active Electron `MessagePortMain` connections serving one `CoreRouter` inside an account utilityProcess. */
+export class PortRpcServer<TContext> {
+  private readonly connections = new Set<() => void>();
+  private readonly options: PortServerOptions<TContext>;
+
+  constructor(options: PortServerOptions<TContext>) {
+    this.options = options;
+  }
+
+  connect(port: MessagePortMain) {
+    const close = servePort(port, this.options);
+    this.connections.add(close);
+    port.on('close', () => this.connections.delete(close));
+  }
+
+  dispose() {
+    for (const close of this.connections) close();
+    this.connections.clear();
+  }
+}

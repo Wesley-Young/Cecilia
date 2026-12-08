@@ -8,7 +8,6 @@ import { ChatContext } from '#core/context.ts';
 import { ConversationsPlugin } from '#core/conversations/index.ts';
 import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
-import { MockPlugin } from '#core/mock/index.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import { SettingsPlugin } from '#core/settings/index.ts';
 import type { AccountConfig } from './control.ts';
@@ -24,10 +23,17 @@ function parseProfileUin(profileId: string | null): number | null {
 }
 
 /**
- * The composition root of an account process: every plugin gets exactly the configuration it needs here. The kernel
+ * The composition root of an account context: every plugin gets exactly the configuration it needs here. The kernel
  * orders them by what they inject, so the order below does not matter.
+ *
+ * Defaults to `AcidifyPlugin` so standalone server bundles do not statically pull in `MockPlugin` or `silk-wasm`;
+ * dev callers running in mock mode pass a custom `installClient` callback.
  */
-export function createAccount(config: AccountConfig, secrets: Secrets): ChatContext {
+export function createAccount(
+  config: AccountConfig,
+  secrets: Secrets,
+  installClient?: (ctx: ChatContext) => void,
+): ChatContext {
   const ctx = ChatContext.create(undefined);
   ctx.install(HostSecretsPlugin, secrets);
   ctx.install(KyselyPlugin, {
@@ -39,7 +45,7 @@ export function createAccount(config: AccountConfig, secrets: Secrets): ChatCont
     initialSettings: config.initialSettings,
     profileUin: parseProfileUin(config.profileId),
   });
-  if (config.mock) ctx.install(MockPlugin);
+  if (installClient) installClient(ctx);
   else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl });
   ctx.install(FacesPlugin, { cacheDir: config.profileDir });
   ctx.install(ContactsPlugin);

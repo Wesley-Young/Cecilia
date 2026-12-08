@@ -1,12 +1,14 @@
-import type { LogMessage } from '@fraqjs/kernel';
+import type { Logger, LogMessage } from '@fraqjs/kernel';
 import type { MessagePortMain } from 'electron';
 
 import { bundledAppInfoOptions } from '#core/acidify/app-info.ts';
 import { ChatStore } from '#core/chat-store/service.ts';
+import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import { createAccount } from './app.ts';
 import type { AccountMessage, HostMessage, LocalFileUploadRequest } from './control.ts';
-import { RpcServer } from './rpc/service.ts';
+import { PortRpcServer } from './rpc/port-server.ts';
+import { CoreRpc } from './rpc/service.ts';
 import { HostSecrets } from './secrets/service.ts';
 import { trackAccountStatus } from './server/status.ts';
 
@@ -23,7 +25,7 @@ const describe = (value: unknown) =>
   value instanceof Error ? (value.stack ?? value.message) : inspect(value, { depth: 4, breakLength: Infinity });
 
 const secrets = new HostSecrets();
-let rpc: RpcServer | undefined;
+let rpc: PortRpcServer<{ logger: Logger }> | undefined;
 let store: ChatStore | undefined;
 /** Windows that connect before the context has started wait here. */
 const waitingPorts: MessagePortMain[] = [];
@@ -48,16 +50,28 @@ let stopStatus: (() => void) | undefined;
 
 async function start(message: Extract<HostMessage, { type: 'init' }>) {
   if (message.config.profileDir) mkdirSync(message.config.profileDir, { recursive: true });
-  const ctx = createAccount(message.config, secrets);
+  const installClient = message.config.mock
+    ? await import('#core/mock/index.ts').then(({ MockPlugin }) => (ctx: ChatContext) => {
+        ctx.install(MockPlugin);
+      })
+    : undefined;
+  const ctx = createAccount(message.config, secrets, installClient);
   ctx.logBus.on('log', forwardLog);
   stop = async () => {
+    rpc?.dispose();
+    rpc = undefined;
     stopStatus?.();
     stopStatus = undefined;
     await ctx.stop();
   };
   await ctx.start();
   if (stopping) return;
-  rpc = ctx.resolve(RpcServer);
+  const coreRpc = ctx.resolve(CoreRpc);
+  rpc = new PortRpcServer({
+    router: coreRpc.router,
+    createContext: () => ({ logger: coreRpc.logger }),
+    onError: (error, path) => coreRpc.logger.error(`RPC ${path} failed`, error),
+  });
   store = ctx.resolve(ChatStore);
   for (const port of waitingPorts.splice(0)) rpc.connect(port);
   stopStatus = await trackAccountStatus(ctx, (status) => {

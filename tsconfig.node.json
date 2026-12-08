@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/core", "src/main", "src/account", "src/preload", "electron.vite.config.ts"]
+  "include": ["src/core", "src/main", "src/account", "src/preload", "electron.vite.config.ts", "tsdown.config.ts"]
 }

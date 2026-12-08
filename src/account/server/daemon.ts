@@ -19,7 +19,7 @@ import {
   parseProtocolHeader,
 } from '../rpc/h2-protocol.ts';
 import { createH2CoreHandler, type H2CoreHandler } from '../rpc/h2-server.ts';
-import { RpcServer } from '../rpc/service.ts';
+import { CoreRpc } from '../rpc/service.ts';
 import { UpdatesBuffer } from '../rpc/updates-buffer.ts';
 import {
   type ControlAccountIdPayload,
@@ -62,8 +62,10 @@ export interface CeciliaDaemonOptions {
   tls?: { cert: Buffer | string; key: Buffer | string } | undefined;
   /** Server application version advertised to clients during handshake. */
   appVersion?: string | undefined;
-  /** Run in mock mode instead of real QQ accounts. */
+  /** Run in mock mode instead of real QQ accounts (requires `loadMockClient` in dev builds). */
   mock: boolean;
+  /** Optional lazy loader for `MockPlugin` so standalone production bundles never import `mock` or `silk-wasm`. */
+  loadMockClient?: (() => Promise<(ctx: ChatContext) => void>) | undefined;
 }
 
 class ControlError extends Error {
@@ -246,7 +248,7 @@ export class CeciliaDaemon {
       getTarget: () => {
         if (!this.activeContext) return null;
         return {
-          router: this.activeContext.resolve(RpcServer).router,
+          router: this.activeContext.resolve(CoreRpc).router,
           updates: this.activeUpdates,
         };
       },
@@ -360,7 +362,15 @@ export class CeciliaDaemon {
       ...(initialSettings ? { initialSettings } : {}),
     };
 
-    const ctx = createAccount(config, secrets);
+    let installClient: ((ctx: ChatContext) => void) | undefined;
+    if (this.options.mock) {
+      if (!this.options.loadMockClient) {
+        throw new Error('Mock mode is not bundled in standalone server builds');
+      }
+      installClient = await this.options.loadMockClient();
+    }
+
+    const ctx = createAccount(config, secrets, installClient);
     ctx.logBus.on('log', (msg) => this.writeKernelLog(msg));
     await ctx.start();
     if (this.stopping) {

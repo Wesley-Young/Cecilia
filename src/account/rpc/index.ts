@@ -6,7 +6,7 @@ import { definePlugin } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
 import { FaceService } from '#core/faces/service.ts';
 import { createCoreRouter } from './router.ts';
-import { RpcServer } from './service.ts';
+import { CoreRpc } from './service.ts';
 
 export const RpcPlugin = definePlugin({
   name: 'rpc',
@@ -18,7 +18,7 @@ export const RpcPlugin = definePlugin({
     faces: FaceService,
     account: AccountService,
   },
-  provides: [RpcServer],
+  provides: [CoreRpc],
   apply(ctx) {
     const router = createCoreRouter({
       ctx,
@@ -29,6 +29,6 @@ export const RpcPlugin = definePlugin({
       faces: ctx.faces,
       account: ctx.account,
     });
-    ctx.provide(RpcServer, new RpcServer(router, ctx.logger));
+    ctx.provide(CoreRpc, new CoreRpc(router, ctx.logger));
   },
 });
