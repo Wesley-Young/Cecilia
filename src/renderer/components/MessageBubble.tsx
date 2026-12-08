@@ -348,6 +348,7 @@ export default function MessageBubble(props: Props) {
                 standalone
                 className={sending}
                 onReply={onReply}
+                onPlusOne={onPlusOne}
                 onRecall={onRecall}
                 onRetry={onRetry}
                 onDelete={onDelete}

@@ -148,7 +148,7 @@ export class OutgoingCoordinator {
     return message;
   }
 
-  /** Repeats a sent group message whose segments can all be sent again (text, mentions, normal faces, images, and market faces). */
+  /** Repeats a sent group message whose segments can all be sent again (text, mentions, faces, images, and market faces). */
   async repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
     if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息 +1');
     const self = this.client.self;
@@ -346,8 +346,7 @@ export class OutgoingCoordinator {
           });
           break;
         case 'face':
-          if (segment.isLarge) throw new AppError('bad_request', '该消息不支持 +1');
-          resolved.push({ type: 'face', faceId: segment.faceId, isLarge: false });
+          resolved.push({ type: 'face', faceId: segment.faceId, isLarge: segment.isLarge });
           break;
         case 'image':
           resolved.push(await this.images.readForOutgoing(segment));

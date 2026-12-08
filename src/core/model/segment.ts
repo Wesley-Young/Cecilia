@@ -152,8 +152,8 @@ export function hasMarketFaceMetadata(
 }
 
 /**
- * Whether every segment in a message can be repeated via `+1` (text, mentions, normal faces, images, and market faces
- * with protocol metadata — excluding super faces, replies, and media/card segments) and carries non-empty sendable
+ * Whether every segment in a message can be repeated via `+1` (text, mentions, normal and super faces, images, and
+ * market faces with protocol metadata — excluding replies and media/card segments) and carries non-empty sendable
  * content.
  */
 export function isRepeatableSegments(segments: readonly Segment[]): boolean {
@@ -167,11 +167,8 @@ export function isRepeatableSegments(segments: readonly Segment[]): boolean {
         if (segment.text.trim()) hasContent = true;
         break;
       case 'mention':
-      case 'image':
-        hasContent = true;
-        break;
       case 'face':
-        if (segment.isLarge) return false;
+      case 'image':
         hasContent = true;
         break;
       case 'market-face':
