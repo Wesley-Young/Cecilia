@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@acidify/core':
-        specifier: 1.8.4-rc.73
-        version: 1.8.4-rc.73
+        specifier: 1.8.4-rc.74
+        version: 1.8.4-rc.74
       silk-wasm:
         specifier: ^3.7.1
         version: 3.7.1
@@ -333,8 +333,8 @@ importers:
 
 packages:
 
-  '@acidify/core@1.8.4-rc.73':
-    resolution: {integrity: sha512-t84P0TR43BLS7TUTApvwaLQC7H9oYx5yjwW6siuCQeDrxKz2XfxhZv6cMNMsw/hqpiy4V6GcOjQYoptU68tMjw==}
+  '@acidify/core@1.8.4-rc.74':
+    resolution: {integrity: sha512-0e+G/eHmN9qO0o1Bv8MTuvUZ0mrC5r08tdN7jM8nVwT5fD53bVDkAR4F/39DYn5VQTM/kWtz941ApfrD5ez21A==}
 
   '@adobe/react-spectrum-ui@1.2.1':
     resolution: {integrity: sha512-wcrbEE2O/9WnEn6avBnaVRRx88S5PLFsPLr4wffzlbMfXeQsy+RMQwaJd3cbzrn18/j04Isit7f7Emfn0dhrJA==}
@@ -3103,7 +3103,7 @@ packages:
 
 snapshots:
 
-  '@acidify/core@1.8.4-rc.73':
+  '@acidify/core@1.8.4-rc.74':
     dependencies:
       fflate: 0.8.3
       ws: 8.22.1
