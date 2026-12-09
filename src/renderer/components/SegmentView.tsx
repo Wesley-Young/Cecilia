@@ -547,36 +547,77 @@ export function SegmentView({
   }
 }
 
-/** The quoted message above a reply; with `onJump`, it scrolls to that message. */
+/** A small square preview of the first picture in a quoted message. */
+function QuoteThumbnail({ segment }: { segment: PictureSegment }) {
+  const url = useQuery({
+    ...core.media.imageUrl.queryOptions(
+      { fileId: segment.type === 'image' ? segment.fileId : '' },
+      {
+        staleTime: imageUrlLifetime,
+      },
+    ),
+    enabled: segment.type === 'image',
+  });
+  const src = segment.type === 'image' ? url.data : segment.url;
+  const [broken, setBroken] = useState<string>();
+  return (
+    <span className="block size-8 shrink-0 overflow-hidden rounded-md bg-current/10">
+      {src && src !== broken && (
+        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full object-cover" />
+      )}
+    </span>
+  );
+}
+
+/**
+ * The quoted message above a reply, inset `--bubble-inset` from the bubble's edges like an inline picture. It never
+ * widens the bubble: its own width is zero and it stretches to the bubble's, so a long quote truncates instead. With
+ * `onJump`, it scrolls to that message.
+ */
 export function ReplyQuote({
   segment,
   senderName,
+  outgoing,
   pangu,
   onJump,
 }: {
   segment: Extract<Segment, { type: 'reply' }>;
   /** Live sender name when known; overrides the name saved with the reply. */
   senderName?: string | null;
+  outgoing?: boolean;
   pangu?: boolean;
   onJump?: () => void;
 }) {
-  const quote = 'mb-1.5 block border-current/40 border-l-2 pl-2 text-xs opacity-75';
   const displayName = senderName || segment.senderName;
+  const missing = summarize(segment.segments) === '';
+  const thumbnail = segment.segments.find(isPicture);
+  // The corner under the bubble's tail stays tight, matching the tail.
+  const quote = `relative mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))] mb-(--bubble-gap) flex w-0 min-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))] items-center gap-2 rounded-[calc(var(--bubble-radius)-var(--bubble-inset))] py-2 pr-2.5 pl-4 text-left whitespace-normal ${
+    outgoing ? 'rounded-tr-[2px] bg-current/12' : 'rounded-tl-[2px] bg-default'
+  }`;
   // Spans, since a button only holds phrasing content.
   const content = (
     <>
-      {displayName && <span className="block truncate font-medium">{displayName}</span>}
-      <span className="line-clamp-2">
-        <InlineSummary segments={segment.segments} pangu={pangu} />
+      <span
+        className={`absolute inset-y-2 left-1.5 w-[3px] rounded-full ${outgoing ? 'bg-current/60' : 'bg-accent'} ${
+          missing ? 'opacity-40' : ''
+        }`}
+      />
+      <span className="block min-w-0 flex-1 text-[0.857em] leading-[1.45]">
+        {displayName && <span className="block truncate font-medium">{displayName}</span>}
+        <span className={`block truncate ${outgoing ? 'opacity-80' : 'text-muted'} ${missing ? 'italic' : ''}`}>
+          {missing ? '原消息不可用' : <InlineSummary segments={segment.segments} pangu={pangu} />}
+        </span>
       </span>
+      {thumbnail && <QuoteThumbnail segment={thumbnail} />}
     </>
   );
-  if (!onJump) return <div className={quote}>{content}</div>;
+  if (!onJump || missing) return <div className={quote}>{content}</div>;
   return (
     <button
       type="button"
       onClick={onJump}
-      className={`${quote} w-full cursor-pointer text-left outline-none transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current/60`}
+      className={`${quote} cursor-pointer outline-none transition-[filter] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus dark:hover:brightness-110`}
     >
       {content}
     </button>
@@ -711,7 +752,7 @@ export function ContentBubble({
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
         // Long links and other unbroken runs wrap anywhere instead of widening the bubble.
-        className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere min-w-(--bubble-min-w) rounded-(--bubble-radius) px-(--bubble-pad-x) py-(--bubble-pad-y) text-message leading-(--bubble-line) shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
+        className={`selectable whitespace-pre-wrap wrap-anywhere ${reply ? 'min-w-[10em]' : 'min-w-(--bubble-min-w)'} rounded-(--bubble-radius) px-(--bubble-pad-x) py-(--bubble-pad-y) text-message leading-(--bubble-line) shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
           menu ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''
         } ${className}`}
       >
@@ -719,6 +760,7 @@ export function ContentBubble({
           <ReplyQuote
             segment={reply}
             senderName={resolveSenderName?.(reply.senderUin)}
+            outgoing={outgoing}
             pangu={applyReplyPangu}
             onJump={onJumpToReply}
           />
