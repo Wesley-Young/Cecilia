@@ -577,6 +577,7 @@ export function ReplyQuote({
   segment,
   senderName,
   outgoing,
+  overPicture,
   pangu,
   onJump,
 }: {
@@ -584,13 +585,19 @@ export function ReplyQuote({
   /** Live sender name when known; overrides the name saved with the reply. */
   senderName?: string | null;
   outgoing?: boolean;
+  /** The body starts with an inset picture; the quote takes the picture's edges instead of the text's. */
+  overPicture?: boolean;
   pangu?: boolean;
   onJump?: () => void;
 }) {
   const displayName = senderName || segment.senderName;
   const missing = summarize(segment.segments) === '';
   const thumbnail = segment.segments.find(isPicture);
-  const quote = `relative mb-(--bubble-gap) flex w-0 min-w-full items-center gap-2 overflow-hidden rounded-(--bubble-tail-radius) py-1 pr-1 pl-2.5 text-left whitespace-normal ${
+  // Full class names, so Tailwind finds them in the source.
+  const edges = overPicture
+    ? 'mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))] min-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))] rounded-[calc(var(--bubble-radius)-var(--bubble-inset))]'
+    : 'min-w-full rounded-(--bubble-tail-radius)';
+  const quote = `relative mb-(--bubble-gap) flex w-0 ${edges} items-center gap-2 overflow-hidden py-1 pr-1 pl-2.5 text-left whitespace-normal ${
     outgoing ? 'bg-current/12' : 'bg-accent-soft'
   }`;
   // Spans, since a button only holds phrasing content.
@@ -707,6 +714,7 @@ export function ContentBubble({
       !(segment.type === 'text' && segment.text === ''),
   );
   const firstVisible = reply ? -1 : visible.indexOf(true);
+  const bodyStartsWithPicture = shown[visible.indexOf(true)]?.type === 'image';
   const lastVisible = visible.lastIndexOf(true);
 
   const partsForCopy = (container: HTMLElement) => {
@@ -761,6 +769,7 @@ export function ContentBubble({
             segment={reply}
             senderName={resolveSenderName?.(reply.senderUin)}
             outgoing={outgoing}
+            overPicture={bodyStartsWithPicture}
             pangu={applyReplyPangu}
             onJump={onJumpToReply}
           />
