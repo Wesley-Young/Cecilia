@@ -11,6 +11,14 @@ import type { Peer } from '#core/model/peer.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
+import type {
+  FriendSyncRange,
+  GroupSyncRange,
+  InfoSyncSnapshot,
+  SyncCursor,
+  SyncFriendMessages,
+  SyncGroupMessages,
+} from '#core/model/sync.ts';
 
 export interface LogoutOptions {
   /** Also clears saved login credentials (while preserving the device identity), requiring a QR scan next time. */
@@ -103,6 +111,15 @@ export abstract class ChatClient {
   abstract setMemberTitle(group: number, uin: number, title: string): Promise<void>;
   abstract getPinned(): Promise<PinnedPeers>;
   abstract setPinned(peer: Peer, pinned: boolean): Promise<void>;
+
+  /** Runs a RegisterProxy info sync (`SsoInfoSync` / `InfoSyncPush`), returning conversations, messages, and updated cursor. */
+  abstract syncInfo(cursor?: SyncCursor): Promise<InfoSyncSnapshot>;
+
+  /** Batch-fetches missing sequence ranges for multiple groups (`SsoSyncGroupMsg` / `GroupMsgPush`). */
+  abstract batchSyncGroupMessages(ranges: GroupSyncRange[]): Promise<SyncGroupMessages[]>;
+
+  /** Batch-fetches missing sequence ranges for multiple friends (`SsoBatchGetC2cMsg` / `C2cMsgPush`). */
+  abstract batchSyncFriendMessages(ranges: FriendSyncRange[]): Promise<SyncFriendMessages[]>;
 
   /** `clientSeq` and `random` come back on the echoed message, so the caller can match it to its pending copy. */
   abstract sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult>;

@@ -21,8 +21,5 @@ export const ConversationsPlugin = definePlugin({
     ctx.on('contacts/friend', (friend) => conversations.syncContact({ scene: 'friend', uin: friend.uin }));
     ctx.on('contacts/group', (group) => conversations.syncContact({ scene: 'group', uin: group.uin }));
     ctx.on('client/pin', ({ peer, pinned }) => conversations.setPinned(peer, pinned));
-    ctx.on('client/login', async (state) => {
-      if (state.kind === 'online') await conversations.syncPinned();
-    });
   },
 });

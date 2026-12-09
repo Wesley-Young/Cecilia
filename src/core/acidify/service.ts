@@ -2,6 +2,8 @@ import {
   type AppInfo,
   Bot,
   type BotFaceDetail,
+  BotFriendSyncRange,
+  BotGroupSyncRange,
   type BotOutgoingMessageBuilder,
   CoroutineScope,
   LagrangeUrlSignProvider,
@@ -42,6 +44,14 @@ import type { Peer } from '#core/model/peer.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import { defaultImageSummary, type OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
+import type {
+  FriendSyncRange,
+  GroupSyncRange,
+  InfoSyncSnapshot,
+  SyncCursor,
+  SyncFriendMessages,
+  SyncGroupMessages,
+} from '#core/model/sync.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 import { bundledAppInfo } from './app-info.ts';
@@ -49,6 +59,7 @@ import {
   fromGroupRequestType,
   fromImageFormat,
   fromImageSubType,
+  fromSyncCursor,
   toDataUrl,
   toFaceDetail,
   toForwardedMessage,
@@ -63,12 +74,15 @@ import {
   toGroupMsgMask,
   toGroupNotificationPage,
   toGroupNudgeEvent,
+  toInfoSyncSnapshot,
   toMarketFace,
   toMarketFacePackage,
   toPeer,
   toQrCodeState,
   toReactionUser,
   toRemoteMessage,
+  toSyncFriendMessages,
+  toSyncGroupMessages,
   toUinList,
   toUserProfile,
 } from './mapper.ts';
@@ -681,6 +695,27 @@ export class AcidifyClient extends ChatClient {
       this.ctx.logger.warn(`Cannot set pin=${pinned} for ${peer.scene} ${peer.uin}`, error);
       throw new AppError('bad_gateway', pinned ? '无法置顶会话' : '无法取消置顶');
     }
+  }
+
+  async syncInfo(cursor?: SyncCursor): Promise<InfoSyncSnapshot> {
+    const result = await this.online().syncInfo(cursor ? fromSyncCursor(cursor) : undefined);
+    return toInfoSyncSnapshot(result);
+  }
+
+  async batchSyncGroupMessages(ranges: GroupSyncRange[]): Promise<SyncGroupMessages[]> {
+    if (ranges.length === 0) return [];
+    const items = ranges.map(
+      (range) => new BotGroupSyncRange(BigInt(range.groupUin), BigInt(range.beginSeq), BigInt(range.endSeq)),
+    );
+    return (await this.online().batchSyncGroupMessages(items)).map(toSyncGroupMessages);
+  }
+
+  async batchSyncFriendMessages(ranges: FriendSyncRange[]): Promise<SyncFriendMessages[]> {
+    if (ranges.length === 0) return [];
+    const items = ranges.map(
+      (range) => new BotFriendSyncRange(BigInt(range.friendUin), BigInt(range.beginSeq), BigInt(range.endSeq)),
+    );
+    return (await this.online().batchSyncFriendMessages(items)).map(toSyncFriendMessages);
   }
 
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {

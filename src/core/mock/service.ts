@@ -48,6 +48,14 @@ import {
   summarize,
   toLocalSegments,
 } from '#core/model/segment.ts';
+import type {
+  FriendSyncRange,
+  GroupSyncRange,
+  InfoSyncSnapshot,
+  SyncCursor,
+  SyncFriendMessages,
+  SyncGroupMessages,
+} from '#core/model/sync.ts';
 
 import { deflateSync } from 'node:zlib';
 
@@ -1914,6 +1922,33 @@ export class MockClient extends ChatClient {
     const target = peer.scene === 'friend' ? this.pinnedFriends : this.pinnedGroups;
     if (pinned) target.add(peer.uin);
     else target.delete(peer.uin);
+  }
+
+  async syncInfo(cursor?: SyncCursor): Promise<InfoSyncSnapshot> {
+    this.ensureOnline();
+    return {
+      cursor: cursor ?? { c2cCookie: null, lastC2cCookie: null, c2cLastMsgTime: 0, groupLastMsgTime: 0 },
+      groupNodes: [],
+      groupMessages: [],
+      friendSessions: [],
+      pinnedChats: await this.getPinned(),
+      onlineDevices: [],
+      suggestSyncInterval: 0,
+      groupReplenishLimit: 0,
+      friendListSmallSeq: 0,
+      friendListBigSeq: 0,
+      groupMsgStorageTime: 0,
+    };
+  }
+
+  async batchSyncGroupMessages(_ranges: GroupSyncRange[]): Promise<SyncGroupMessages[]> {
+    this.ensureOnline();
+    return [];
+  }
+
+  async batchSyncFriendMessages(_ranges: FriendSyncRange[]): Promise<SyncFriendMessages[]> {
+    this.ensureOnline();
+    return [];
   }
 
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {

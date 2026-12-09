@@ -10,6 +10,7 @@ import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import { SettingsPlugin } from '#core/settings/index.ts';
+import { SyncPlugin } from '#core/sync/index.ts';
 import type { AccountConfig } from './control.ts';
 import { RpcPlugin } from './rpc/index.ts';
 import { HostSecretsPlugin } from './secrets/index.ts';
@@ -54,6 +55,7 @@ export function createAccount(
     uploadsDir: config.profileDir ? join(config.profileDir, 'outgoing-files') : '',
   });
   ctx.install(ConversationsPlugin);
+  ctx.install(SyncPlugin);
   ctx.install(AccountPlugin);
   ctx.install(RpcPlugin);
   return ctx;

@@ -14,6 +14,8 @@ export interface ConversationTable {
   pinned: number;
   muted: number;
   assistant: number;
+  /** Seq of the newest message reflected in `summary`; 0 when empty or unknown. */
+  summary_seq: number;
   /** The newest seq seen; unread counts only messages past it, so a message is never counted twice. */
   last_seq: number;
   /** Time of the message at `last_seq`, needed to mark friend messages as read. */
@@ -99,6 +101,14 @@ export const conversationSchema: SchemaDefinition = {
         await db.schema
           .alterTable('cecilia_conversations')
           .addColumn('at_all_seq', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+      },
+    },
+    '005_summary_seq': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('summary_seq', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
       },
     },

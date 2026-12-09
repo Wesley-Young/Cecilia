@@ -3,6 +3,7 @@ import type { KyselyService } from '@fraqjs/plugin-kysely';
 
 import { defaultAppInfo } from '#core/acidify/app-info.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
+import type { SyncCursor } from '#core/model/sync.ts';
 // Declares the table on FraqDatabase; without it, programs that reach this file only through types lose it.
 import type {} from './schema.ts';
 
@@ -77,6 +78,36 @@ export class SettingsStore {
       .insertInto('cecilia_settings')
       .values({ key: 'autoLogin', value: JSON.stringify(enabled) })
       .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: JSON.stringify(enabled) }))
+      .execute();
+  }
+
+  async loadSyncCursor(): Promise<SyncCursor | undefined> {
+    const row = await this.kysely.db
+      .selectFrom('cecilia_settings')
+      .select('value')
+      .where('key', '=', 'syncCursor')
+      .executeTakeFirst();
+    if (!row) return undefined;
+    try {
+      const parsed = JSON.parse(row.value) as Partial<SyncCursor> | null;
+      if (!parsed || typeof parsed !== 'object') return undefined;
+      return {
+        c2cCookie: typeof parsed.c2cCookie === 'string' ? parsed.c2cCookie : null,
+        lastC2cCookie: typeof parsed.lastC2cCookie === 'string' ? parsed.lastC2cCookie : null,
+        c2cLastMsgTime: typeof parsed.c2cLastMsgTime === 'number' ? parsed.c2cLastMsgTime : 0,
+        groupLastMsgTime: typeof parsed.groupLastMsgTime === 'number' ? parsed.groupLastMsgTime : 0,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  async saveSyncCursor(cursor: SyncCursor): Promise<void> {
+    const serialized = JSON.stringify(cursor);
+    await this.kysely.db
+      .insertInto('cecilia_settings')
+      .values({ key: 'syncCursor', value: serialized })
+      .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: serialized }))
       .execute();
   }
 }

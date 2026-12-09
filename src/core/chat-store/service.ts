@@ -211,6 +211,42 @@ export class ChatStore {
     return saved;
   }
 
+  /**
+   * Saves a batch of synced server messages without emitting live-push events. Returns the hydrated messages
+   * corresponding to the batch (oldest first, including rows already in SQLite) along with the peer's latest message.
+   */
+  async ingestSynced(
+    peer: Peer,
+    messages: RemoteMessage[],
+  ): Promise<{ messages: ChatMessage[]; latest: ChatMessage | undefined }> {
+    const savedBySeq = new Map<number, ChatMessage>();
+    if (messages.length > 0) {
+      const snapshotRev = peer.scene === 'group' ? this.reactions.beginSnapshot() : undefined;
+      for (const message of messages) {
+        const saved = await this.receive(message, false, snapshotRev);
+        if (saved && saved.seq !== null) savedBySeq.set(saved.seq, saved);
+      }
+      const missingSeqs = messages.map((message) => message.seq).filter((seq) => !savedBySeq.has(seq));
+      if (missingSeqs.length > 0) {
+        const rows = await this.db
+          .selectFrom('cecilia_messages')
+          .selectAll()
+          .where('scene', '=', peer.scene)
+          .where('peer_uin', '=', peer.uin)
+          .where('seq', 'in', missingSeqs)
+          .execute();
+        const hydrated = await this.reactions.hydrate(peer, rows.map(toChatMessage));
+        for (const msg of hydrated) {
+          if (msg.seq !== null) savedBySeq.set(msg.seq, msg);
+        }
+      }
+    }
+    const ordered = [...savedBySeq.values()].sort(compareMessages);
+    const named = ordered.length > 0 ? await this.withSenderNames(peer, ordered) : [];
+    const latest = await this.latestSentMessage(peer);
+    return { messages: named, latest };
+  }
+
   /** Saves the message as sending and returns it right away; the outcome follows as a `store/message` event. */
   send(peer: Peer, segments: OutgoingSegment[]): Promise<ChatMessage> {
     return this.outgoing.send(peer, segments);
@@ -670,7 +706,7 @@ export class ChatStore {
     return (sent.length < historyPageSize && last < latest) || (sent.length > 0 && last - after > historyPageSize * 2);
   }
 
-  private async latestSeq(peer: Peer): Promise<number> {
+  async latestSeq(peer: Peer): Promise<number> {
     const row = await this.db
       .selectFrom('cecilia_messages')
       .select('seq')
@@ -681,6 +717,21 @@ export class ChatStore {
       .limit(1)
       .executeTakeFirst();
     return row?.seq ?? 0;
+  }
+
+  private async latestSentMessage(peer: Peer): Promise<ChatMessage | undefined> {
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null)
+      .orderBy('seq', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const [named] = await this.withSenderNames(peer, [toChatMessage(row)]);
+    return named ?? toChatMessage(row);
   }
 
   private async latestMessage(peer: Peer): Promise<ChatMessage | undefined> {

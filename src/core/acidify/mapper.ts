@@ -18,8 +18,15 @@ import {
   BotGroupNotification,
   type BotIncomingMessage,
   BotIncomingSegment,
+  type BotInfoSyncResult,
   type BotMarketFace,
   type BotMarketFacePackage,
+  type BotOnlineDevice,
+  BotSyncCursor,
+  type BotSyncFriendMessages,
+  type BotSyncFriendSession,
+  type BotSyncGroupMessages,
+  type BotSyncGroupNode,
   type BotUserInfo,
   type FriendNudgeEvent,
   type GroupMemberRole,
@@ -70,6 +77,15 @@ import {
   type Segment,
   type ImageSubType as SubType,
 } from '#core/model/segment.ts';
+import type {
+  InfoSyncSnapshot,
+  OnlineDevice,
+  SyncCursor,
+  SyncFriendMessages,
+  SyncFriendSession,
+  SyncGroupMessages,
+  SyncGroupNode,
+} from '#core/model/sync.ts';
 
 // The only module that reads acidify's Kotlin objects; everything past it sees plain data.
 
@@ -624,6 +640,117 @@ export function toMarketFace(face: BotMarketFace): MarketFace {
 
 export function toUinList(uins: KtList<bigint>): number[] {
   return list(uins).map(Number);
+}
+
+export function fromSyncCursor(cursor: SyncCursor): BotSyncCursor {
+  return new BotSyncCursor(
+    cursor.c2cCookie,
+    cursor.lastC2cCookie,
+    BigInt(cursor.c2cLastMsgTime),
+    BigInt(cursor.groupLastMsgTime),
+  );
+}
+
+function toSyncCursor(cursor: BotSyncCursor): SyncCursor {
+  return {
+    c2cCookie: cursor.c2cCookie ?? null,
+    lastC2cCookie: cursor.lastC2cCookie ?? null,
+    c2cLastMsgTime: Number(cursor.c2cLastMsgTime),
+    groupLastMsgTime: Number(cursor.groupLastMsgTime),
+  };
+}
+
+function toSyncGroupNode(node: BotSyncGroupNode): SyncGroupNode {
+  return {
+    groupUin: Number(node.groupUin),
+    groupName: node.groupName,
+    lastMsgSeq: Number(node.lastMsgSeq),
+    totalSeq: Number(node.totalSeq),
+    lastMsgTime: Number(node.lastMsgTime),
+    readSeq: Number(node.readSeq),
+    msgMask: toGroupMsgMask(node.msgMask),
+    allMsgExpired: node.allMsgExpired,
+    noFurtherMsgs: node.noFurtherMsgs,
+    serviceMaxEventSeq: Number(node.serviceMaxEventSeq),
+    needCheckSeqOnOpen: node.needCheckSeqOnOpen,
+  };
+}
+
+export function toSyncGroupMessages(batch: BotSyncGroupMessages): SyncGroupMessages {
+  const messages: RemoteMessage[] = [];
+  for (const raw of list(batch.messages)) {
+    const mapped = toRemoteMessage(raw);
+    if (mapped) messages.push(mapped);
+  }
+  return {
+    groupUin: Number(batch.groupUin),
+    beginSeq: Number(batch.beginSeq),
+    endSeq: Number(batch.endSeq),
+    messages,
+  };
+}
+
+function toSyncFriendSession(session: BotSyncFriendSession): SyncFriendSession {
+  const messages: RemoteMessage[] = [];
+  for (const raw of list(session.messages)) {
+    const mapped = toRemoteMessage(raw);
+    if (mapped) messages.push(mapped);
+  }
+  return {
+    peerUin: Number(session.peerUin),
+    peerUid: session.peerUid,
+    lastMsgSeq: Number(session.lastMsgSeq),
+    lastMsgTime: Number(session.lastMsgTime),
+    lastReadSeq: Number(session.lastReadSeq),
+    lastReadTime: Number(session.lastReadTime),
+    isComplete: session.isComplete,
+    c2cType: session.c2cType,
+    serviceType: session.serviceType,
+    messages,
+  };
+}
+
+export function toSyncFriendMessages(batch: BotSyncFriendMessages): SyncFriendMessages {
+  const messages: RemoteMessage[] = [];
+  for (const raw of list(batch.messages)) {
+    const mapped = toRemoteMessage(raw);
+    if (mapped) messages.push(mapped);
+  }
+  return {
+    peerUin: Number(batch.peerUin),
+    peerUid: batch.peerUid,
+    messages,
+  };
+}
+
+function toOnlineDevice(device: BotOnlineDevice): OnlineDevice {
+  return {
+    instanceId: device.instanceId,
+    clientType: device.clientType,
+    newClientType: device.newClientType,
+    platformId: device.platformId,
+    state: device.state,
+    lockStatus: device.lockStatus,
+    deviceName: device.deviceName,
+    subInfo: device.subInfo,
+  };
+}
+
+export function toInfoSyncSnapshot(result: BotInfoSyncResult): InfoSyncSnapshot {
+  const pinned = result.pinnedChats;
+  return {
+    cursor: toSyncCursor(result.cursor),
+    groupNodes: list(result.groupNodes).map(toSyncGroupNode),
+    groupMessages: list(result.groupMessages).map(toSyncGroupMessages),
+    friendSessions: list(result.friendSessions).map(toSyncFriendSession),
+    pinnedChats: pinned ? { friends: toUinList(pinned.friendUins), groups: toUinList(pinned.groupUins) } : null,
+    onlineDevices: list(result.onlineDevices).map(toOnlineDevice),
+    suggestSyncInterval: result.suggestSyncInterval,
+    groupReplenishLimit: result.groupReplenishLimit,
+    friendListSmallSeq: result.friendListSmallSeq,
+    friendListBigSeq: result.friendListBigSeq,
+    groupMsgStorageTime: Number(result.groupMsgStorageTime),
+  };
 }
 
 /** Null for states that need no change on screen (the code was confirmed, or the state is unknown). */

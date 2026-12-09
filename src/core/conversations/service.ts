@@ -1,13 +1,14 @@
 import { serviceToken } from '@fraqjs/kernel';
 import type { KyselyService } from '@fraqjs/plugin-kysely';
 
-import type { ChatClient } from '#core/client/service.ts';
+import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
-import type { Conversation } from '#core/model/contact.ts';
+import { type Conversation, isGroupAssistant, isGroupMuted } from '#core/model/contact.ts';
 import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { formatNudgeText, summarize } from '#core/model/segment.ts';
+import type { SyncFriendSession, SyncGroupNode } from '#core/model/sync.ts';
 import { type ConversationRow, toConversation } from './schema.ts';
 
 function preview(message: ChatMessage): string {
@@ -37,6 +38,14 @@ function detectMentions(
     if (atMe && replyMe && atAll) break;
   }
   return { atMe, replyMe, atAll };
+}
+
+function maxSeq(messages: readonly ChatMessage[]): number {
+  let max = 0;
+  for (const message of messages) {
+    if (message.seq !== null && message.seq > max) max = message.seq;
+  }
+  return max;
 }
 
 /** The conversation list: one row per peer, updated from the messages the store saves. */
@@ -116,7 +125,10 @@ export class ConversationService {
           const clearedAtMe = message.seq !== null && message.seq === existing.at_me_seq;
           const clearedReplyMe = message.seq !== null && message.seq === existing.reply_me_seq;
           const clearedAtAll = message.seq !== null && message.seq === existing.at_all_seq;
-          if (message.seq !== existing.last_seq) {
+          const matchesDisplayed =
+            message.seq !== null &&
+            (message.seq === existing.last_seq || (existing.summary_seq > 0 && message.seq === existing.summary_seq));
+          if (!matchesDisplayed) {
             if (!clearedAtMe && !clearedReplyMe && !clearedAtAll) return;
             await this.save({
               ...existing,
@@ -142,11 +154,16 @@ export class ConversationService {
       const existingAtMe = existing && recalledSeq === existing.at_me_seq ? 0 : (existing?.at_me_seq ?? 0);
       const existingReplyMe = existing && recalledSeq === existing.reply_me_seq ? 0 : (existing?.reply_me_seq ?? 0);
       const existingAtAll = existing && recalledSeq === existing.at_all_seq ? 0 : (existing?.at_all_seq ?? 0);
+      const nextSummarySeq =
+        message.seq !== null
+          ? Math.max(existing?.summary_seq ?? 0, message.seq)
+          : Math.max(existing?.summary_seq ?? 0, message.anchorSeq ?? existing?.last_seq ?? 0);
       const row: ConversationRow = {
         scene: peer.scene,
         peer_uin: peer.uin,
         name: this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin),
         summary: preview(message),
+        summary_seq: nextSummarySeq,
         time: Math.max(message.time, existing?.time ?? 0),
         unread: (existing?.unread ?? 0) + (counts ? 1 : 0),
         pinned: existing?.pinned ?? 0,
@@ -170,8 +187,9 @@ export class ConversationService {
       if (latest) {
         const summary = preview(latest);
         const time = latest.time;
-        if (summary !== existing.summary || time !== existing.time) {
-          await this.save({ ...existing, summary, time });
+        const summarySeq = latest.seq ?? latest.anchorSeq ?? existing.summary_seq;
+        if (summary !== existing.summary || time !== existing.time || summarySeq !== existing.summary_seq) {
+          await this.save({ ...existing, summary, summary_seq: summarySeq, time });
         }
         return;
       }
@@ -184,8 +202,8 @@ export class ConversationService {
         this.ctx.emit('store/conversation-deleted', { peer });
         return;
       }
-      if (existing.summary !== '' || existing.time !== existing.last_seq_time) {
-        await this.save({ ...existing, summary: '', time: existing.last_seq_time });
+      if (existing.summary !== '' || existing.time !== existing.last_seq_time || existing.summary_seq !== 0) {
+        await this.save({ ...existing, summary: '', summary_seq: 0, time: existing.last_seq_time });
       }
     });
   }
@@ -197,19 +215,35 @@ export class ConversationService {
     const seq = message.seq;
     return this.enqueue(peer, async () => {
       const existing = await this.find(peer);
-      if (existing && seq <= existing.last_seq) return;
+      const nextSummary = preview(message);
+      if (
+        existing &&
+        seq <= existing.last_seq &&
+        seq <= existing.summary_seq &&
+        (existing.summary !== '' || nextSummary === '')
+      ) {
+        return;
+      }
+      const advancesLastSeq = seq > (existing?.last_seq ?? 0);
+      const nextLastSeq = advancesLastSeq ? seq : (existing?.last_seq ?? 0);
+      const nextLastSeqTime = advancesLastSeq
+        ? message.time
+        : seq === existing?.last_seq
+          ? Math.max(message.time, existing.last_seq_time)
+          : (existing?.last_seq_time ?? 0);
       const row: ConversationRow = {
         scene: peer.scene,
         peer_uin: peer.uin,
         name: this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin),
-        summary: preview(message),
+        summary: nextSummary,
+        summary_seq: Math.max(existing?.summary_seq ?? 0, seq),
         time: Math.max(message.time, existing?.time ?? 0),
         unread: existing?.unread ?? 0,
         pinned: existing?.pinned ?? 0,
         muted: this.mutedFlag(peer, existing?.muted ?? 0),
         assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
-        last_seq: seq,
-        last_seq_time: message.time,
+        last_seq: nextLastSeq,
+        last_seq_time: nextLastSeqTime,
         at_me_seq: existing?.at_me_seq ?? 0,
         reply_me_seq: existing?.reply_me_seq ?? 0,
         at_all_seq: existing?.at_all_seq ?? 0,
@@ -295,6 +329,7 @@ export class ConversationService {
         peer_uin: peer.uin,
         name: this.contacts.nameOf(peer) ?? String(peer.uin),
         summary: '',
+        summary_seq: 0,
         time: 0,
         unread: 0,
         pinned: 1,
@@ -311,7 +346,11 @@ export class ConversationService {
 
   /** Takes in which conversations are pinned on the server. */
   async syncPinned() {
-    const pinned = await this.client.getPinned();
+    await this.applyPinned(await this.client.getPinned());
+  }
+
+  /** Reconciles local conversation pin flags against a server-supplied pinned list. */
+  async applyPinned(pinned: PinnedPeers) {
     const isPinned = (peer: Peer) => (peer.scene === 'friend' ? pinned.friends : pinned.groups).includes(peer.uin);
     const rows = await this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin', 'pinned']).execute();
     for (const row of rows) {
@@ -330,6 +369,200 @@ export class ConversationService {
     }
   }
 
+  /** Reconciles one group conversation row with a RegisterProxy `GroupNode` and its synced messages. */
+  applySyncGroup(node: SyncGroupNode, latest: ChatMessage | undefined, batchMessages: ChatMessage[]) {
+    const peer: Peer = { scene: 'group', uin: node.groupUin };
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      const syncLastSeq = Math.max(node.lastMsgSeq, maxSeq(batchMessages));
+      if (!existing && syncLastSeq === 0 && node.lastMsgTime === 0 && batchMessages.length === 0) return;
+
+      const name = this.contacts.nameOf(peer) ?? (node.groupName || existing?.name || String(peer.uin));
+      const muted = this.mutedFlag(peer, isGroupMuted({ msgMask: node.msgMask }) ? 1 : 0);
+      const assistant = this.assistantFlag(peer, isGroupAssistant({ msgMask: node.msgMask }) ? 1 : 0);
+
+      // A newer live message already landed while sync was in flight; only refresh metadata.
+      if (existing && existing.last_seq > syncLastSeq) {
+        if (name !== existing.name || muted !== existing.muted || assistant !== existing.assistant) {
+          await this.save({ ...existing, name, muted, assistant });
+        }
+        return;
+      }
+
+      const latestSent = latest && latest.seq !== null ? latest : undefined;
+      const nextLastSeq = Math.max(existing?.last_seq ?? 0, syncLastSeq, latestSent?.seq ?? 0);
+      const nextLastSeqTime =
+        latestSent && latestSent.seq === nextLastSeq
+          ? latestSent.time
+          : Math.max(existing?.last_seq_time ?? 0, node.lastMsgTime);
+      const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);
+      const nextPreview = latestSent ? preview(latestSent) : undefined;
+      const shouldUpdateSummary =
+        latestSent !== undefined &&
+        latestSent.seq !== null &&
+        (existing === undefined ||
+          latestSent.seq > existing.summary_seq ||
+          (existing.summary === '' && nextPreview !== ''));
+      const nextSummary = shouldUpdateSummary && nextPreview !== undefined ? nextPreview : (existing?.summary ?? '');
+      const nextSummarySeq = shouldUpdateSummary
+        ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
+        : (existing?.summary_seq ?? 0);
+
+      const readSeq = node.readSeq;
+      const rawGap = Math.max(0, nextLastSeq - readSeq);
+      const incomingAfterRead = batchMessages.filter(
+        (message) => message.seq !== null && message.seq > readSeq && !message.outgoing && message.status === 'sent',
+      );
+
+      let unread: number;
+      if (rawGap === 0 || node.allMsgExpired) {
+        unread = 0;
+      } else if (batchMessages.length > 0 && (batchMessages[0]?.seq ?? nextLastSeq) <= readSeq + 1) {
+        unread = incomingAfterRead.length;
+      } else if (existing && existing.last_seq > 0 && existing.last_seq >= readSeq) {
+        const incomingPastLocal = batchMessages.filter(
+          (message) =>
+            message.seq !== null && message.seq > existing.last_seq && !message.outgoing && message.status === 'sent',
+        ).length;
+        const delta = batchMessages.length > 0 ? incomingPastLocal : Math.max(0, nextLastSeq - existing.last_seq);
+        unread = Math.min(rawGap, existing.unread + delta);
+      } else if (latestSent?.outgoing && latestSent.seq === nextLastSeq && rawGap === 1) {
+        unread = 0;
+      } else {
+        unread = Math.max(incomingAfterRead.length, rawGap);
+      }
+
+      let atMeSeq = existing && existing.at_me_seq > readSeq ? existing.at_me_seq : 0;
+      let replyMeSeq = existing && existing.reply_me_seq > readSeq ? existing.reply_me_seq : 0;
+      let atAllSeq = existing && existing.at_all_seq > readSeq ? existing.at_all_seq : 0;
+      if (unread === 0) {
+        atMeSeq = 0;
+        replyMeSeq = 0;
+        atAllSeq = 0;
+      } else {
+        const selfUin = this.client.self?.uin;
+        for (const message of incomingAfterRead) {
+          if (message.seq === null) continue;
+          const { atMe, replyMe, atAll } = detectMentions(message, selfUin);
+          if (atMe && message.seq > atMeSeq) atMeSeq = message.seq;
+          if (replyMe && message.seq > replyMeSeq) replyMeSeq = message.seq;
+          if (atAll && message.seq > atAllSeq) atAllSeq = message.seq;
+        }
+      }
+
+      const row: ConversationRow = {
+        scene: peer.scene,
+        peer_uin: peer.uin,
+        name,
+        summary: nextSummary,
+        summary_seq: nextSummarySeq,
+        time: nextTime,
+        unread,
+        pinned: existing?.pinned ?? 0,
+        muted,
+        assistant,
+        last_seq: nextLastSeq,
+        last_seq_time: nextLastSeqTime,
+        at_me_seq: atMeSeq,
+        reply_me_seq: replyMeSeq,
+        at_all_seq: atAllSeq,
+      };
+      await this.save(row);
+    });
+  }
+
+  /** Reconciles one friend conversation row with a RegisterProxy `C2CUinPair` and its synced messages. */
+  applySyncFriend(session: SyncFriendSession, latest: ChatMessage | undefined, batchMessages: ChatMessage[]) {
+    const peer: Peer = { scene: 'friend', uin: session.peerUin };
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      const syncLastSeq = Math.max(session.lastMsgSeq, maxSeq(batchMessages));
+      if (!existing && syncLastSeq === 0 && session.lastMsgTime === 0 && batchMessages.length === 0) return;
+
+      const name = this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin);
+      const muted = this.mutedFlag(peer, existing?.muted ?? 0);
+
+      // A newer live message already landed while sync was in flight; only refresh metadata.
+      if (existing && existing.last_seq > syncLastSeq) {
+        if (name !== existing.name || muted !== existing.muted) {
+          await this.save({ ...existing, name, muted });
+        }
+        return;
+      }
+
+      const latestSent = latest && latest.seq !== null ? latest : undefined;
+      const nextLastSeq = Math.max(existing?.last_seq ?? 0, syncLastSeq, latestSent?.seq ?? 0);
+      const nextLastSeqTime =
+        latestSent && latestSent.seq === nextLastSeq
+          ? latestSent.time
+          : Math.max(existing?.last_seq_time ?? 0, session.lastMsgTime);
+      const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);
+      const nextPreview = latestSent ? preview(latestSent) : undefined;
+      const shouldUpdateSummary =
+        latestSent !== undefined &&
+        latestSent.seq !== null &&
+        (existing === undefined ||
+          latestSent.seq > existing.summary_seq ||
+          (existing.summary === '' && nextPreview !== ''));
+      const nextSummary = shouldUpdateSummary && nextPreview !== undefined ? nextPreview : (existing?.summary ?? '');
+      const nextSummarySeq = shouldUpdateSummary
+        ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
+        : (existing?.summary_seq ?? 0);
+
+      const isReadBySeq = session.lastReadSeq > 0 && session.lastReadSeq >= nextLastSeq;
+      const isReadByTime = session.lastReadTime > 0 && nextLastSeqTime > 0 && session.lastReadTime >= nextLastSeqTime;
+
+      let unread: number;
+      if (isReadBySeq || isReadByTime) {
+        unread = 0;
+      } else {
+        const incomingAfterRead = batchMessages.filter(
+          (message) =>
+            message.seq !== null &&
+            !message.outgoing &&
+            message.status === 'sent' &&
+            (session.lastReadSeq > 0 ? message.seq > session.lastReadSeq : message.time > session.lastReadTime),
+        );
+        if (session.isComplete && batchMessages.length > 0) {
+          unread = incomingAfterRead.length;
+        } else if (existing && existing.last_seq > 0 && existing.last_seq >= session.lastReadSeq) {
+          const incomingPastLocal = batchMessages.filter(
+            (message) =>
+              message.seq !== null && message.seq > existing.last_seq && !message.outgoing && message.status === 'sent',
+          ).length;
+          unread = existing.unread + incomingPastLocal;
+        } else if (incomingAfterRead.length > 0) {
+          unread = incomingAfterRead.length;
+        } else if (latestSent?.outgoing && latestSent.seq === nextLastSeq) {
+          unread = 0;
+        } else if (session.lastReadSeq > 0 && nextLastSeq > session.lastReadSeq) {
+          unread = nextLastSeq - session.lastReadSeq;
+        } else {
+          unread = existing?.unread ?? 0;
+        }
+      }
+
+      const row: ConversationRow = {
+        scene: peer.scene,
+        peer_uin: peer.uin,
+        name,
+        summary: nextSummary,
+        summary_seq: nextSummarySeq,
+        time: nextTime,
+        unread,
+        pinned: existing?.pinned ?? 0,
+        muted,
+        assistant: 0,
+        last_seq: nextLastSeq,
+        last_seq_time: nextLastSeqTime,
+        at_me_seq: 0,
+        reply_me_seq: 0,
+        at_all_seq: 0,
+      };
+      await this.save(row);
+    });
+  }
+
   private async save(row: ConversationRow) {
     await this.db
       .insertInto('cecilia_conversations')
@@ -338,6 +571,7 @@ export class ConversationService {
         conflict.columns(['scene', 'peer_uin']).doUpdateSet({
           name: row.name,
           summary: row.summary,
+          summary_seq: row.summary_seq,
           time: row.time,
           unread: row.unread,
           pinned: row.pinned,
