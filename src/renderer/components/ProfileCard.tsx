@@ -1,6 +1,6 @@
 import { Button, Chip, Skeleton } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { BellRing, Cake, Check, Copy, Mars, MessageCircle, Venus } from 'lucide-react';
+import { BellRing, Cake, Check, Copy, Crown, Mars, MessageCircle, Moon, Star, Sun, Venus } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import { friendName, type Gender, isRobotUin, memberName, type UserProfile } from '#core/model/contact.ts';
@@ -300,6 +300,57 @@ export function GenderAgeChip({ gender, age }: { gender: Gender; age: number }) 
 /** Stands in for a chip that is still loading. */
 const PendingChip = () => <Skeleton className="h-5 w-12 rounded-full" />;
 
+type AccountLevelTier = 'crown' | 'sun' | 'moon' | 'star';
+
+const accountLevelIcons = {
+  crown: Crown,
+  sun: Sun,
+  moon: Moon,
+  star: Star,
+} satisfies Record<AccountLevelTier, typeof Crown>;
+
+const accountLevelUnits: readonly { tier: AccountLevelTier; value: number }[] = [
+  { tier: 'crown', value: 64 },
+  { tier: 'sun', value: 16 },
+  { tier: 'moon', value: 4 },
+  { tier: 'star', value: 1 },
+];
+
+/** Breaks a QQ account level into base-4 icons: crown (64), sun (16), moon (4), star (1). */
+function accountLevelSymbols(level: number): { tier: AccountLevelTier; key: string }[] {
+  let remaining = level;
+  const symbols: { tier: AccountLevelTier; key: string }[] = [];
+  for (const { tier, value } of accountLevelUnits) {
+    const count = Math.floor(remaining / value);
+    remaining %= value;
+    for (let ordinal = 1; ordinal <= count; ordinal++) {
+      symbols.push({ tier, key: `${tier}-${ordinal}` });
+    }
+  }
+  return symbols;
+}
+
+/** QQ account level displayed as outlined base-4 icons (crown, sun, moon, star), with the number on hover. */
+export function AccountLevel({ level }: { level: number }) {
+  const n = Math.floor(level);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const symbols = accountLevelSymbols(n);
+  const label = `${n} 级`;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="flex min-h-5 flex-wrap items-center justify-end gap-0.5 whitespace-normal py-0.5 text-muted"
+    >
+      {symbols.map(({ tier, key }) => {
+        const Icon = accountLevelIcons[tier];
+        return <Icon key={key} className="-translate-y-px size-3.5 shrink-0" aria-hidden="true" />;
+      })}
+    </span>
+  );
+}
+
 export function FriendCard({ uin, name }: { uin: number; name: string }) {
   const friend = useFriend(uin).data ?? undefined;
   const profile = useProfile(uin);
@@ -323,7 +374,7 @@ export function FriendCard({ uin, name }: { uin: number; name: string }) {
           </Field>
         )}
         {(loading || location) && <Field label="所在地">{loading ? <Pending /> : location}</Field>}
-        {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : level}</Field>}
+        {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
         {friend?.category && <Field label="分组">{friend.category}</Field>}
       </Fields>
     </>
@@ -336,6 +387,7 @@ export function UserCard({ uin, name }: { uin: number; name: string }) {
   const { data } = profile;
   const loading = profile.isPending;
   const location = locationOf(data);
+  const level = data?.level ?? 0;
   return (
     <>
       <CardHeader
@@ -356,7 +408,7 @@ export function UserCard({ uin, name }: { uin: number; name: string }) {
           </Field>
         )}
         {(loading || location) && <Field label="所在地">{loading ? <Pending /> : location}</Field>}
-        {(loading || (data?.level ?? 0) > 0) && <Field label="等级">{loading ? <Pending /> : data?.level}</Field>}
+        {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
       </Fields>
     </>
   );

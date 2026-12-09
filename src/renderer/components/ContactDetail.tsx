@@ -7,7 +7,7 @@ import { type Friend, friendName, type Group } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
-import { CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
+import { AccountLevel, CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
 import { fullDate } from '@/lib/format';
 import { core } from '@/lib/rpc';
 
@@ -86,7 +86,9 @@ function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (pee
               <DetailRow label="所在地">{loading ? <Skeleton className="h-4 w-20 rounded-md" /> : location}</DetailRow>
             )}
             {(loading || level > 0) && (
-              <DetailRow label="等级">{loading ? <Skeleton className="h-4 w-10 rounded-md" /> : level}</DetailRow>
+              <DetailRow label="等级">
+                {loading ? <Skeleton className="h-4 w-20 rounded-md" /> : <AccountLevel level={level} />}
+              </DetailRow>
             )}
             {friend.category && <DetailRow label="分组">{friend.category}</DetailRow>}
           </dl>

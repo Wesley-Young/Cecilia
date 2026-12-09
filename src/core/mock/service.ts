@@ -1874,7 +1874,7 @@ export class MockClient extends ChatClient {
       gender: friend?.gender ?? (['male', 'female', 'unknown'] as const)[uin % 3] ?? 'unknown',
       age: friend?.age ?? 18 + (uin % 20),
       qid: friend?.qid ?? '',
-      level: 1 + (uin % 64),
+      level: 1 + ((uin * 37) % 160),
       country: '中国',
       city: ['上海', '杭州', '成都'][uin % 3] ?? '',
     };
