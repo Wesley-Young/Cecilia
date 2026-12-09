@@ -450,7 +450,7 @@ export function SegmentView({
 }) {
   switch (segment.type) {
     case 'text':
-      return <LinkedText text={segment.text} outgoing={outgoing} pangu={pangu} />;
+      return <LinkedText text={segment.text} pangu={pangu} />;
     case 'mention':
       return (
         <span
@@ -576,7 +576,6 @@ function QuoteThumbnail({ segment }: { segment: PictureSegment }) {
 export function ReplyQuote({
   segment,
   senderName,
-  outgoing,
   overPicture,
   pangu,
   onJump,
@@ -584,7 +583,6 @@ export function ReplyQuote({
   segment: Extract<Segment, { type: 'reply' }>;
   /** Live sender name when known; overrides the name saved with the reply. */
   senderName?: string | null;
-  outgoing?: boolean;
   /** The body starts with an inset picture; the quote takes the picture's edges instead of the text's. */
   overPicture?: boolean;
   pangu?: boolean;
@@ -597,21 +595,13 @@ export function ReplyQuote({
   const edges = overPicture
     ? 'mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))] min-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))] rounded-[calc(var(--bubble-radius)-var(--bubble-inset))]'
     : 'min-w-full rounded-(--bubble-tail-radius)';
-  const quote = `relative mb-(--bubble-gap) flex w-0 ${edges} items-center gap-2 overflow-hidden py-1 pr-1 pl-2.5 text-left whitespace-normal ${
-    outgoing ? 'bg-current/12' : 'bg-accent-soft'
-  }`;
+  const quote = `relative mb-(--bubble-gap) flex w-0 ${edges} items-center gap-2 overflow-hidden bg-accent-soft py-1 pr-1 pl-2.5 text-left whitespace-normal`;
   // Spans, since a button only holds phrasing content.
   const content = (
     <>
-      <span
-        className={`absolute inset-y-0 left-0 w-[3px] ${outgoing ? 'bg-current' : 'bg-accent'} ${missing ? 'opacity-40' : ''}`}
-      />
+      <span className={`absolute inset-y-0 left-0 w-[3px] bg-accent ${missing ? 'opacity-40' : ''}`} />
       <span className="block min-w-0 flex-1 py-px text-[0.857em] leading-[1.45]">
-        {displayName && (
-          <span className={`block truncate font-medium ${outgoing ? '' : 'text-accent-soft-foreground'}`}>
-            {displayName}
-          </span>
-        )}
+        {displayName && <span className="block truncate font-medium text-accent-soft-foreground">{displayName}</span>}
         <span className={`block truncate ${missing ? 'italic opacity-70' : ''}`}>
           {missing ? '原消息不可用' : <InlineSummary segments={segment.segments} pangu={pangu} />}
         </span>
@@ -768,7 +758,6 @@ export function ContentBubble({
           <ReplyQuote
             segment={reply}
             senderName={resolveSenderName?.(reply.senderUin)}
-            outgoing={outgoing}
             overPicture={bodyStartsWithPicture}
             pangu={applyReplyPangu}
             onJump={onJumpToReply}

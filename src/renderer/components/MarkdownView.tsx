@@ -507,9 +507,8 @@ const tableAlignClass = {
 
 function renderInline(tokens: readonly Token[] | undefined, ctx: RenderContext): ReactNode {
   if (!tokens || tokens.length === 0) return null;
-  const linkClass = ctx.outgoing
-    ? 'cursor-pointer rounded-xs underline decoration-current/60 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-current/60'
-    : 'cursor-pointer rounded-xs text-accent underline decoration-current/45 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-focus';
+  const linkClass =
+    'cursor-pointer rounded-xs text-accent underline decoration-current/45 underline-offset-2 outline-none hover:decoration-current focus-visible:ring-2 focus-visible:ring-focus';
 
   return tokens.map((token, index) => {
     switch (token.type) {

@@ -99,8 +99,8 @@
 }
 
 /*
- * Cecilia's palette on top of HeroUI's: a vivid accent carries the conversation (your own bubbles, the selection,
- * unread counts); everything else stays quiet so it stands out.
+ * Cecilia's palette on top of HeroUI's: a vivid accent carries the conversation (the selection, unread counts, your
+ * own bubbles' tint); everything else stays quiet so it stands out.
  *
  * The accent, message font size, interface font, HDR limit and any background tint come from `/appearance.css`, which
  * the main process generates from the appearance settings. Nothing here declares those, so stylesheet order is moot.
@@ -127,8 +127,9 @@
   --bubble-max-w: min(70%, calc(var(--message-font-size) * 41));
   --bubble-in: var(--surface);
   --bubble-in-foreground: var(--surface-foreground);
-  --bubble-out: var(--accent);
-  --bubble-out-foreground: var(--accent-foreground);
+  /* Your own messages: the incoming bubble tinted with the accent, so text keeps its usual color with any accent. */
+  --bubble-out: color-mix(in oklab, var(--accent) 16%, var(--bubble-in));
+  --bubble-out-foreground: var(--foreground);
   --sidebar: color-mix(in oklab, var(--background) 70%, var(--surface) 30%);
   /* The image viewer dims the whole window, in either mode. */
   --viewer: oklch(0 0 0 / 0.85);
@@ -182,6 +183,7 @@
 
 .dark {
   --bubble-in: var(--surface-secondary);
+  --bubble-out: color-mix(in oklab, var(--accent) 28%, var(--bubble-in));
   --sidebar: color-mix(in oklab, var(--background) 85%, black 15%);
   --badge-owner: oklch(0.78 0.15 84 / 0.18);
   --badge-owner-foreground: oklch(0.84 0.14 85);
