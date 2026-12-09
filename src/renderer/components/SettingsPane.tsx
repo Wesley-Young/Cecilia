@@ -61,15 +61,19 @@ import {
   sendShortcutNewlineLabels,
   sendShortcuts,
   setConfirmExternalLinks,
+  setFocusComposerOnOpen,
   setSendShortcut,
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
+  setTypeToFocusComposer,
   sidebarHeaderModeLabels,
   sidebarHeaderModes,
   useConfirmExternalLinks,
+  useFocusComposerOnOpen,
   useSendShortcut,
   useSidebarHeaderMode,
   useSlashFaceMenuEnabled,
+  useTypeToFocusComposer,
 } from '@/lib/preferences';
 import { core, errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import {
@@ -316,6 +320,8 @@ function GeneralSection() {
   const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const confirmExternalLinks = useConfirmExternalLinks();
+  const focusOnOpen = useFocusComposerOnOpen();
+  const typeToFocus = useTypeToFocusComposer();
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -347,6 +353,26 @@ function GeneralSection() {
             </Radio>
           ))}
         </RadioGroup>
+      </div>
+
+      <div className="flex flex-col gap-5 rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={focusOnOpen} onChange={setFocusComposerOnOpen} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">打开聊天时聚焦输入框</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+        <Switch isSelected={typeToFocus} onChange={setTypeToFocusComposer} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">打字时自动聚焦输入框</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">焦点不在输入框时，直接打字也会输入到当前聊天</Description>
+        </Switch>
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">

@@ -76,7 +76,15 @@ import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/comp
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { formatPanguText } from '@/lib/pangu';
-import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
+import {
+  isMac,
+  isSendKeyEvent,
+  sendShortcutHints,
+  useFocusComposerOnOpen,
+  useSendShortcut,
+  useSlashFaceMenuEnabled,
+  useTypeToFocusComposer,
+} from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
 import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguIncoming } from '@/lib/toolbox';
 import { type UploadProgress, uploadPickedFile } from '@/lib/upload';
@@ -364,6 +372,35 @@ interface Props {
   ref?: Ref<ComposerHandle>;
 }
 
+/** A keystroke that types text: a printable character or the start of an IME composition, without shortcuts. */
+function isTypingKey(event: globalThis.KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return false;
+  return event.key.length === 1 || event.key === 'Process' || event.isComposing;
+}
+
+/**
+ * Whether a keystroke may be taken from what has focus: not while a dialog, menu or popover is open, not from anything
+ * editable, and not a Space that would press a focused control.
+ */
+function canTakeKeystrokeFrom(active: Element | null, key: string): boolean {
+  // An open dialog or popover owns the keyboard even when focus has fallen back to the page.
+  if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')) return false;
+  if (!(active instanceof HTMLElement) || active === document.body) return true;
+  if (active.isContentEditable || active.closest('input, textarea, select, [contenteditable]')) return false;
+  if (active.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot="popover"]')) {
+    return false;
+  }
+  if (
+    key === ' ' &&
+    active.matches(
+      'button, a[href], summary, [role="button"], [role="radio"], [role="checkbox"], [role="switch"], [role="option"], [role="tab"], [role="slider"], [tabindex]',
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /** Downloads one image URL (blob, data, or remote) into a File, streaming byte progress and supporting abort. */
 function downloadImageFile(
   src: string,
@@ -517,6 +554,8 @@ function Editor({
   const send = useMutation(core.messages.send.mutationOptions());
   const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
+  const focusOnOpen = useFocusComposerOnOpen();
+  const typeToFocus = useTypeToFocusComposer();
   const [hasContent, setHasContent] = useState(false);
   const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
@@ -795,6 +834,30 @@ function Editor({
       created.clear();
     };
   }, []);
+  // Opening a conversation goes straight on to typing in it. Read once on mount: each conversation mounts its own.
+  const focusOnOpenRef = useRef(focusOnOpen);
+  useEffect(() => {
+    if (focusOnOpenRef.current && editor.isEditable()) editor.focus(undefined, { defaultSelection: 'rootEnd' });
+  }, [editor]);
+  // Typing while nothing editable has focus sends the keystroke into the composer.
+  useEffect(() => {
+    if (!typeToFocus) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const root = editor.getRootElement();
+      if (!root?.isConnected || !editor.isEditable() || !isTypingKey(event)) return;
+      if (!canTakeKeystrokeFrom(document.activeElement, event.key)) return;
+      // Focus synchronously with the caret at the end, so this very keystroke (or IME composition) lands in the editor.
+      root.focus({ preventScroll: true });
+      const range = document.createRange();
+      range.selectNodeContents(root);
+      range.collapse(false);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editor, typeToFocus]);
   // Choosing a message to reply to goes straight on to typing the reply.
   useEffect(() => {
     if (replyTo) editor.focus();
