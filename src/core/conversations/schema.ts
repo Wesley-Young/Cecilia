@@ -18,6 +18,12 @@ export interface ConversationTable {
   last_seq: number;
   /** Time of the message at `last_seq`, needed to mark friend messages as read. */
   last_seq_time: number;
+  /** Seq of the latest unread message mentioning the signed-in user; 0 when none. */
+  at_me_seq: number;
+  /** Seq of the latest unread message replying to the signed-in user; 0 when none. */
+  reply_me_seq: number;
+  /** Seq of the latest unread message mentioning everyone (@all); 0 when none. */
+  at_all_seq: number;
 }
 
 declare module '@fraqjs/plugin-kysely' {
@@ -38,6 +44,9 @@ export function toConversation(row: ConversationRow): Conversation {
     pinned: row.pinned === 1,
     muted: row.muted === 1,
     assistant: row.assistant === 1,
+    atMeSeq: row.at_me_seq,
+    replyMeSeq: row.reply_me_seq,
+    atAllSeq: row.at_all_seq,
   };
 }
 
@@ -74,6 +83,22 @@ export const conversationSchema: SchemaDefinition = {
         await db.schema
           .alterTable('cecilia_conversations')
           .addColumn('assistant', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+      },
+    },
+    '004_mention': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('at_me_seq', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('reply_me_seq', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('at_all_seq', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
       },
     },

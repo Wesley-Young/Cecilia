@@ -44,6 +44,14 @@ function sameOrder(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((key, index) => key === b[index]);
 }
 
+function mentionPrefix(conversation: Pick<Conversation, 'atMeSeq' | 'replyMeSeq' | 'atAllSeq'>): string | undefined {
+  if (conversation.atMeSeq > 0 || conversation.replyMeSeq > 0) {
+    return conversation.atMeSeq >= conversation.replyMeSeq ? '[有人@我]' : '[有人回复我]';
+  }
+  if (conversation.atAllSeq > 0) return '[@全体成员]';
+  return undefined;
+}
+
 interface AssistantSummary {
   count: number;
   time: number;
@@ -94,6 +102,7 @@ function ConversationRow({
   onSelect: (peer: Peer) => void;
 }) {
   const key = peerKey(conversation.peer);
+  const mention = mentionPrefix(conversation);
   return (
     <li data-peer={key} className="relative isolate">
       {highlighted && !active && <Flash key={highlightSeq} className="inset-y-0 rounded-xl" />}
@@ -127,6 +136,11 @@ function ConversationRow({
               {draft ? (
                 <>
                   <span className="text-danger">[草稿]</span> {draft}
+                </>
+              ) : mention ? (
+                <>
+                  <span className={active ? 'font-medium text-accent-foreground' : 'text-danger'}>{mention}</span>{' '}
+                  {conversation.summary}
                 </>
               ) : (
                 conversation.summary || '\u00a0'
@@ -164,6 +178,7 @@ function AssistantRow({
   onMarkAllRead: () => void;
 }) {
   const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const mention = mentionPrefix(summary.featured);
   const preview = summary.featured.summary
     ? `${summary.featured.name}: ${summary.featured.summary}`
     : summary.featured.name;
@@ -198,6 +213,10 @@ function AssistantRow({
               {summary.draft ? (
                 <>
                   <span className="text-danger">[草稿]</span> {summary.draft.conversation.name}: {summary.draft.text}
+                </>
+              ) : mention ? (
+                <>
+                  <span className="text-danger">{mention}</span> {preview}
                 </>
               ) : summary.unreadGroups > 0 ? (
                 <>
@@ -274,9 +293,13 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     if (!latest) return undefined;
     let unreadGroups = 0;
     let unreadTotal = 0;
+    let newestAtMe: Conversation | undefined;
+    let newestAtAll: Conversation | undefined;
     let newestUnread: Conversation | undefined;
     let draft: { conversation: Conversation; text: string } | undefined;
     for (const conversation of assistantConversations) {
+      if (conversation.atMeSeq > 0 || conversation.replyMeSeq > 0) newestAtMe ??= conversation;
+      if (conversation.atAllSeq > 0) newestAtAll ??= conversation;
       if (conversation.unread > 0) {
         unreadGroups += 1;
         unreadTotal += conversation.unread;
@@ -295,7 +318,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       time: latest.time,
       unreadGroups,
       unreadTotal,
-      featured: newestUnread ?? latest,
+      featured: newestAtMe ?? newestAtAll ?? newestUnread ?? latest,
       draft,
     };
   }, [assistantConversations, draftPreviews, selectedKey]);

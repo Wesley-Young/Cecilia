@@ -19,6 +19,26 @@ function preview(message: ChatMessage): string {
   return message.peer.scene === 'group' && !message.outgoing ? `${message.sender.name}: ${text}` : text;
 }
 
+function detectMentions(
+  message: ChatMessage,
+  selfUin: number | undefined,
+): { atMe: boolean; replyMe: boolean; atAll: boolean } {
+  if (message.peer.scene !== 'group') return { atMe: false, replyMe: false, atAll: false };
+  let atMe = false;
+  let replyMe = false;
+  let atAll = false;
+  for (const segment of message.segments) {
+    if (segment.type === 'mention') {
+      if (segment.uin === null) atAll = true;
+      else if (selfUin !== undefined && segment.uin === selfUin) atMe = true;
+    } else if (segment.type === 'reply') {
+      if (selfUin !== undefined && segment.senderUin === selfUin) replyMe = true;
+    }
+    if (atMe && replyMe && atAll) break;
+  }
+  return { atMe, replyMe, atAll };
+}
+
 /** The conversation list: one row per peer, updated from the messages the store saves. */
 export class ConversationService {
   static readonly token = serviceToken<ConversationService>('cecilia/ConversationService');
@@ -93,7 +113,19 @@ export class ConversationService {
       // Only the newest message shows in the list; prefer server seq over timestamps so clock skew never drops messages.
       if (existing) {
         if (message.status === 'recalled') {
-          if (message.seq !== existing.last_seq) return;
+          const clearedAtMe = message.seq !== null && message.seq === existing.at_me_seq;
+          const clearedReplyMe = message.seq !== null && message.seq === existing.reply_me_seq;
+          const clearedAtAll = message.seq !== null && message.seq === existing.at_all_seq;
+          if (message.seq !== existing.last_seq) {
+            if (!clearedAtMe && !clearedReplyMe && !clearedAtAll) return;
+            await this.save({
+              ...existing,
+              at_me_seq: clearedAtMe ? 0 : existing.at_me_seq,
+              reply_me_seq: clearedReplyMe ? 0 : existing.reply_me_seq,
+              at_all_seq: clearedAtAll ? 0 : existing.at_all_seq,
+            });
+            return;
+          }
         } else if (message.seq !== null) {
           if (message.seq < existing.last_seq) return;
         } else {
@@ -103,6 +135,13 @@ export class ConversationService {
       }
       const isNew = message.seq !== null && message.seq > (existing?.last_seq ?? 0);
       const counts = isNew && !message.outgoing && message.status === 'sent';
+      const { atMe, replyMe, atAll } = counts
+        ? detectMentions(message, this.client.self?.uin)
+        : { atMe: false, replyMe: false, atAll: false };
+      const recalledSeq = message.status === 'recalled' ? message.seq : null;
+      const existingAtMe = existing && recalledSeq === existing.at_me_seq ? 0 : (existing?.at_me_seq ?? 0);
+      const existingReplyMe = existing && recalledSeq === existing.reply_me_seq ? 0 : (existing?.reply_me_seq ?? 0);
+      const existingAtAll = existing && recalledSeq === existing.at_all_seq ? 0 : (existing?.at_all_seq ?? 0);
       const row: ConversationRow = {
         scene: peer.scene,
         peer_uin: peer.uin,
@@ -115,6 +154,9 @@ export class ConversationService {
         assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
         last_seq: isNew ? (message.seq ?? 0) : (existing?.last_seq ?? 0),
         last_seq_time: isNew ? message.time : (existing?.last_seq_time ?? 0),
+        at_me_seq: counts && atMe ? (message.seq ?? 0) : existingAtMe,
+        reply_me_seq: counts && replyMe ? (message.seq ?? 0) : existingReplyMe,
+        at_all_seq: counts && atAll ? (message.seq ?? 0) : existingAtAll,
       };
       await this.save(row);
     });
@@ -168,6 +210,9 @@ export class ConversationService {
         assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
         last_seq: seq,
         last_seq_time: message.time,
+        at_me_seq: existing?.at_me_seq ?? 0,
+        reply_me_seq: existing?.reply_me_seq ?? 0,
+        at_all_seq: existing?.at_all_seq ?? 0,
       };
       await this.save(row);
     });
@@ -176,11 +221,16 @@ export class ConversationService {
   async markRead(peer: Peer) {
     const marked = await this.enqueue(peer, async () => {
       const existing = await this.find(peer);
-      if (!existing || existing.unread === 0) return undefined;
-      await this.save({ ...existing, unread: 0 });
+      if (
+        !existing ||
+        (existing.unread === 0 && existing.at_me_seq === 0 && existing.reply_me_seq === 0 && existing.at_all_seq === 0)
+      ) {
+        return undefined;
+      }
+      await this.save({ ...existing, unread: 0, at_me_seq: 0, reply_me_seq: 0, at_all_seq: 0 });
       return existing;
     });
-    if (marked && this.client.loginState.kind === 'online' && marked.last_seq > 0) {
+    if (marked && marked.unread > 0 && this.client.loginState.kind === 'online' && marked.last_seq > 0) {
       try {
         await this.client.markRead(peer, marked.last_seq, marked.last_seq_time);
       } catch (error) {
@@ -246,6 +296,9 @@ export class ConversationService {
         assistant: this.assistantFlag(peer),
         last_seq: 0,
         last_seq_time: 0,
+        at_me_seq: 0,
+        reply_me_seq: 0,
+        at_all_seq: 0,
       });
     });
   }
@@ -286,6 +339,9 @@ export class ConversationService {
           assistant: row.assistant,
           last_seq: row.last_seq,
           last_seq_time: row.last_seq_time,
+          at_me_seq: row.at_me_seq,
+          reply_me_seq: row.reply_me_seq,
+          at_all_seq: row.at_all_seq,
         }),
       )
       .execute();

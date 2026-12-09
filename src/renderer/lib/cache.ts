@@ -90,7 +90,12 @@ function applyConversation(conversation: Conversation) {
   const cached = queryClient.getQueryData(core.conversations.list.queryKey());
   const existing = cached?.find((item) => samePeer(item.peer, conversation.peer));
   // Marking a conversation read, pin/mute/assistant/rename changes, and sending a message bypass the batch window so changes feel immediate.
-  const markedRead = existing !== undefined && existing.unread > 0 && conversation.unread === 0;
+  const markedRead =
+    existing !== undefined &&
+    ((existing.unread > 0 && conversation.unread === 0) ||
+      (existing.atMeSeq > 0 && conversation.atMeSeq === 0) ||
+      (existing.replyMeSeq > 0 && conversation.replyMeSeq === 0) ||
+      (existing.atAllSeq > 0 && conversation.atAllSeq === 0));
   const metaChanged =
     existing !== undefined &&
     (existing.pinned !== conversation.pinned ||

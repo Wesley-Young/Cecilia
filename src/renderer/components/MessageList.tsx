@@ -1,6 +1,6 @@
 import { Button, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowDown, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Undo2, X } from 'lucide-react';
 import {
   type Ref,
   useCallback,
@@ -118,6 +118,17 @@ function toRows(messages: ChatMessage[]): Row[] {
   return rows;
 }
 
+export interface MentionTarget {
+  kind: 'me' | 'reply' | 'all';
+  seq: number;
+}
+
+const mentionLabels = {
+  me: '有人@我',
+  reply: '有人回复我',
+  all: '@全体成员',
+} satisfies Record<MentionTarget['kind'], string>;
+
 export interface MessageListHandle {
   /** Exits any anchored context window and jumps straight to the newest message. */
   jumpToBottom: () => void;
@@ -127,6 +138,8 @@ interface Props {
   ref?: Ref<MessageListHandle>;
   peer: Peer;
   unread?: number;
+  mentionTarget?: MentionTarget;
+  onDismissMention?: () => void;
   onReachEnd: () => void;
   /** Starts a reply to a message, on a double click on its row. */
   onReply: (message: ChatMessage) => void;
@@ -143,6 +156,8 @@ export default function MessageList({
   ref,
   peer,
   unread = 0,
+  mentionTarget,
+  onDismissMention,
   onReachEnd,
   onReply,
   onSend,
@@ -328,6 +343,8 @@ export default function MessageList({
   const enterTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [highlighted, setHighlighted] = useState<number>();
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [revealedMentionSeq, setRevealedMentionSeq] = useState<number>();
+  const checkedMentionSeq = useRef<number | undefined>(undefined);
   const [jumpStack, setJumpStack] = useState<JumpOrigin[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
   const jumpToken = useRef(0);
@@ -534,6 +551,46 @@ export default function MessageList({
     return top >= handle.scrollOffset && top + size <= handle.scrollOffset + handle.viewportSize;
   }, []);
 
+  const dismissVisibleMention = useCallback(
+    (seq: number): boolean => {
+      const index = rowIndexBySeqRef.current.get(seq);
+      if (index === undefined || !isRowVisible(index)) return false;
+      const targetRow = rowsRef.current[index];
+      if (targetRow?.kind === 'message') flashMessage(targetRow.message.id);
+      onDismissMention?.();
+      return true;
+    },
+    [flashMessage, isRowVisible, onDismissMention],
+  );
+
+  // If the target @ message is already visible when entering the chat, flash it and skip the jump pill.
+  useEffect(() => {
+    if (!mentionTarget) {
+      checkedMentionSeq.current = undefined;
+      setRevealedMentionSeq(undefined);
+      return;
+    }
+    if (!loaded || checkedMentionSeq.current === mentionTarget.seq) return;
+    let rafId: number | undefined;
+    let tries = 0;
+    const check = () => {
+      rafId = undefined;
+      const handle = list.current;
+      if ((!handle || handle.viewportSize === 0) && tries < 3) {
+        tries += 1;
+        rafId = requestAnimationFrame(check);
+        return;
+      }
+      checkedMentionSeq.current = mentionTarget.seq;
+      if (dismissVisibleMention(mentionTarget.seq)) return;
+      setRevealedMentionSeq(mentionTarget.seq);
+    };
+    rafId = requestAnimationFrame(check);
+    return () => {
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+    };
+  }, [dismissVisibleMention, loaded, mentionTarget]);
+
   const viewportCenterRow = useCallback(() => {
     const handle = list.current;
     if (!handle) return undefined;
@@ -590,13 +647,11 @@ export default function MessageList({
     [contextOptions, online, peer],
   );
 
-  const jumpToReply = useCallback(
-    async (from: MessageRow, fromRowIndex: number) => {
-      const targetSeq = from.replySeq;
-      if (targetSeq === undefined) return;
+  const jumpToSeq = useCallback(
+    async (targetSeq: number, origin?: JumpOrigin, originRowIndex?: number) => {
       const token = ++jumpToken.current;
       const pushOrigin = () => {
-        const origin: JumpOrigin = { seq: from.message.seq ?? 0, id: from.message.id };
+        if (!origin) return;
         if (origin.seq === 0 && inContextMode) return;
         setJumpStack((prev) => {
           const top = prev.at(-1);
@@ -610,11 +665,12 @@ export default function MessageList({
       if (existingIndex !== undefined) {
         const targetRow = rowsRef.current[existingIndex];
         if (targetRow?.kind === 'message') {
-          if (!isRowVisible(existingIndex)) {
+          if (origin && !isRowVisible(existingIndex)) {
             pushOrigin();
             ignoreBottomClearUntil.current = Date.now() + 400;
           }
-          const smooth = Math.abs(fromRowIndex - existingIndex) <= smoothJumpThreshold;
+          const center = originRowIndex ?? viewportCenterRow();
+          const smooth = center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
           atBottom.current = false;
           list.current?.scrollToIndex(existingIndex, { align: 'center', smooth });
           flashMessage(targetRow.message.id);
@@ -663,9 +719,18 @@ export default function MessageList({
       }
 
       // 3. Far jump (or outside the current context window): open a bidirectional window around `targetSeq`.
-      await openContextAt(targetSeq, token, pushOrigin);
+      await openContextAt(targetSeq, token, origin ? pushOrigin : undefined);
     },
-    [flashMessage, history, inContextMode, isRowVisible, liveMessages, online, openContextAt],
+    [flashMessage, history, inContextMode, isRowVisible, liveMessages, online, openContextAt, viewportCenterRow],
+  );
+
+  const jumpToReply = useCallback(
+    async (from: MessageRow, fromRowIndex: number) => {
+      const targetSeq = from.replySeq;
+      if (targetSeq === undefined) return;
+      await jumpToSeq(targetSeq, { seq: from.message.seq ?? 0, id: from.message.id }, fromRowIndex);
+    },
+    [jumpToSeq],
   );
 
   const returnToOrigin = useCallback(async () => {
@@ -734,6 +799,9 @@ export default function MessageList({
       const farThreshold = Math.max(handle.viewportSize * 0.6, scrollBottomButtonThreshold);
       if (distanceFromBottom > farThreshold) setScrolledUp(true);
       else if (bottom) setScrolledUp(false);
+    }
+    if (mentionTarget && revealedMentionSeq === mentionTarget.seq) {
+      dismissVisibleMention(mentionTarget.seq);
     }
     if (offset < loadThreshold) {
       if (inContextMode) {
@@ -854,6 +922,31 @@ export default function MessageList({
               )
             }
           </VList>
+          {mentionTarget && revealedMentionSeq === mentionTarget.seq && (
+            <div className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">
+              <div className="pointer-events-auto flex items-center overflow-hidden rounded-full border border-separator bg-surface shadow-overlay">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void jumpToSeq(mentionTarget.seq);
+                    onDismissMention?.();
+                  }}
+                  className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-danger text-xs transition-colors hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <ArrowUp className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{mentionLabels[mentionTarget.kind]}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="关闭提醒"
+                  onClick={() => onDismissMention?.()}
+                  className="flex cursor-pointer items-center justify-center border-separator border-l px-2 py-1.5 text-muted transition-colors hover:bg-default-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
           {(showReturnButton || showBottomButton) && (
             <div className="pointer-events-none absolute right-4 bottom-3 z-10 flex items-center gap-2">
               {showReturnButton && (

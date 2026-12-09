@@ -21,7 +21,7 @@ import GroupEssenceDialog from '@/components/GroupEssenceDialog';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
-import MessageList, { type MessageListHandle } from '@/components/MessageList';
+import MessageList, { type MentionTarget, type MessageListHandle } from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
 import PeerAvatar from '@/components/PeerAvatar';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
@@ -161,6 +161,18 @@ interface ChatPaneProps {
   onSendMessage: (peer: Peer) => void;
 }
 
+function pickMentionTarget(
+  conversation: Pick<Conversation, 'atMeSeq' | 'replyMeSeq' | 'atAllSeq'>,
+): MentionTarget | undefined {
+  if (conversation.atMeSeq > 0 || conversation.replyMeSeq > 0) {
+    return conversation.atMeSeq >= conversation.replyMeSeq
+      ? { kind: 'me', seq: conversation.atMeSeq }
+      : { kind: 'reply', seq: conversation.replyMeSeq };
+  }
+  if (conversation.atAllSeq > 0) return { kind: 'all', seq: conversation.atAllSeq };
+  return undefined;
+}
+
 function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenChat, onSendMessage }: ChatPaneProps) {
   const markRead = useMutation(core.conversations.markRead.mutationOptions());
   const sendNudge = useMutation(core.messages.nudge.mutationOptions());
@@ -190,17 +202,29 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
       return next;
     });
   }, []);
-  const { peer, unread } = conversation;
+  const { peer, unread, atMeSeq, replyMeSeq, atAllSeq } = conversation;
   const { scene, uin } = peer;
   const saveDraft = useCallback(
     (draft: ComposerDraft | undefined) => onDraftChange({ scene, uin }, draft),
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
+  const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
+    pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }),
+  );
+  useEffect(() => {
+    const incoming = pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq });
+    if (!incoming) return;
+    setMentionTarget((prev) => {
+      if (!prev || incoming.kind !== 'all') return incoming;
+      return prev.kind === 'all' ? incoming : prev;
+    });
+  }, [atAllSeq, atMeSeq, replyMeSeq]);
+  const dismissMention = useCallback(() => setMentionTarget(undefined), []);
   const { mutate } = markRead;
   const onReachEnd = useCallback(() => {
-    if (unread > 0) mutate({ peer });
-  }, [mutate, peer, unread]);
+    if (unread > 0 || atMeSeq > 0 || replyMeSeq > 0 || atAllSeq > 0) mutate({ peer });
+  }, [atAllSeq, atMeSeq, mutate, peer, replyMeSeq, unread]);
   const composer = useRef<ComposerHandle>(null);
   const messageList = useRef<MessageListHandle>(null);
   const handleSend = useCallback(() => {
@@ -285,6 +309,8 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
               ref={messageList}
               peer={peer}
               unread={unread}
+              mentionTarget={mentionTarget}
+              onDismissMention={dismissMention}
               onReachEnd={onReachEnd}
               onReply={setReplyTo}
               onSend={handleSend}
@@ -410,6 +436,9 @@ export default function MainView({
           pinned: false,
           muted: unlistedMuted,
           assistant: unlistedAssistant,
+          atMeSeq: 0,
+          replyMeSeq: 0,
+          atAllSeq: 0,
         }
       : fallbackConversation);
   return (

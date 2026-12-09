@@ -96,6 +96,12 @@ export interface Conversation {
   muted: boolean;
   /** Whether this group is set to fold into the group assistant (`msgMask === 'assistant'`). */
   assistant: boolean;
+  /** Seq of the latest unread message mentioning the signed-in user; 0 when none. */
+  atMeSeq: number;
+  /** Seq of the latest unread message replying to the signed-in user; 0 when none. */
+  replyMeSeq: number;
+  /** Seq of the latest unread message mentioning everyone (@all); 0 when none. */
+  atAllSeq: number;
 }
 
 export function isGroupMuted(group: Pick<Group, 'msgMask'>): boolean {
