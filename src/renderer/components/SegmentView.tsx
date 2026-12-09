@@ -561,7 +561,7 @@ function QuoteThumbnail({ segment }: { segment: PictureSegment }) {
   const src = segment.type === 'image' ? url.data : segment.url;
   const [broken, setBroken] = useState<string>();
   return (
-    <span className="block size-8 shrink-0 overflow-hidden rounded-md bg-current/10">
+    <span className="block size-8 shrink-0 overflow-hidden rounded-[3px] bg-current/10">
       {src && src !== broken && (
         <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full object-cover" />
       )}
@@ -570,9 +570,8 @@ function QuoteThumbnail({ segment }: { segment: PictureSegment }) {
 }
 
 /**
- * The quoted message above a reply, inset `--bubble-inset` from the bubble's edges like an inline picture. It never
- * widens the bubble: its own width is zero and it stretches to the bubble's, so a long quote truncates instead. With
- * `onJump`, it scrolls to that message.
+ * The quoted message above a reply, lined up with the text like Telegram's. It never widens the bubble: its own width
+ * is zero and it stretches to the text's, so a long quote truncates instead. With `onJump`, it scrolls to that message.
  */
 export function ReplyQuote({
   segment,
@@ -591,21 +590,22 @@ export function ReplyQuote({
   const displayName = senderName || segment.senderName;
   const missing = summarize(segment.segments) === '';
   const thumbnail = segment.segments.find(isPicture);
-  // The corner under the bubble's tail stays tight, matching the tail.
-  const quote = `relative mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))] mb-(--bubble-gap) flex w-0 min-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))] items-center gap-2 rounded-[calc(var(--bubble-radius)-var(--bubble-inset))] py-2 pr-2.5 pl-4 text-left whitespace-normal ${
-    outgoing ? 'rounded-tr-[2px] bg-current/12' : 'rounded-tl-[2px] bg-default'
+  const quote = `relative mb-(--bubble-gap) flex w-0 min-w-full items-center gap-2 overflow-hidden rounded-(--bubble-tail-radius) py-1 pr-1 pl-2.5 text-left whitespace-normal ${
+    outgoing ? 'bg-current/12' : 'bg-accent-soft'
   }`;
   // Spans, since a button only holds phrasing content.
   const content = (
     <>
       <span
-        className={`absolute inset-y-2 left-1.5 w-[3px] rounded-full ${outgoing ? 'bg-current/60' : 'bg-accent'} ${
-          missing ? 'opacity-40' : ''
-        }`}
+        className={`absolute inset-y-0 left-0 w-[3px] ${outgoing ? 'bg-current' : 'bg-accent'} ${missing ? 'opacity-40' : ''}`}
       />
-      <span className="block min-w-0 flex-1 text-[0.857em] leading-[1.45]">
-        {displayName && <span className="block truncate font-medium">{displayName}</span>}
-        <span className={`block truncate ${outgoing ? 'opacity-80' : 'text-muted'} ${missing ? 'italic' : ''}`}>
+      <span className="block min-w-0 flex-1 py-px text-[0.857em] leading-[1.45]">
+        {displayName && (
+          <span className={`block truncate font-medium ${outgoing ? '' : 'text-accent-soft-foreground'}`}>
+            {displayName}
+          </span>
+        )}
+        <span className={`block truncate ${missing ? 'italic opacity-70' : ''}`}>
           {missing ? '原消息不可用' : <InlineSummary segments={segment.segments} pangu={pangu} />}
         </span>
       </span>
