@@ -672,6 +672,17 @@ export class AcidifyClient extends ChatClient {
     return { friends: toUinList(pins.friendUins), groups: toUinList(pins.groupUins) };
   }
 
+  async setPinned(peer: Peer, pinned: boolean): Promise<void> {
+    const bot = this.online();
+    try {
+      if (peer.scene === 'friend') await bot.setFriendPin(BigInt(peer.uin), pinned);
+      else await bot.setGroupPin(BigInt(peer.uin), pinned);
+    } catch (error) {
+      this.ctx.logger.warn(`Cannot set pin=${pinned} for ${peer.scene} ${peer.uin}`, error);
+      throw new AppError('bad_gateway', pinned ? '无法置顶会话' : '无法取消置顶');
+    }
+  }
+
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {
     const bot = this.online();
     const uin = BigInt(peer.uin);

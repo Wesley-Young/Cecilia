@@ -1643,6 +1643,8 @@ export class MockClient extends ChatClient {
   private readonly recent = new Map<string, RemoteMessage>();
   /** Tracks `"失败一次"` messages that already failed once, so retrying them succeeds. */
   private readonly failedOnce = new Set<string>();
+  private readonly pinnedFriends = new Set<number>();
+  private readonly pinnedGroups = new Set<number>([20001]);
   /** Authoritative mock reaction user lists, keyed by `group:seq` -> `type:code` -> ordered UIN list. */
   private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;
@@ -1904,7 +1906,14 @@ export class MockClient extends ChatClient {
   }
 
   async getPinned(): Promise<PinnedPeers> {
-    return { friends: [], groups: [20001] };
+    return { friends: [...this.pinnedFriends], groups: [...this.pinnedGroups] };
+  }
+
+  async setPinned(peer: Peer, pinned: boolean): Promise<void> {
+    this.ensureOnline();
+    const target = peer.scene === 'friend' ? this.pinnedFriends : this.pinnedGroups;
+    if (pinned) target.add(peer.uin);
+    else target.delete(peer.uin);
   }
 
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {

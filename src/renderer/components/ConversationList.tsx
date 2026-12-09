@@ -1,6 +1,6 @@
 import { Avatar, Button, Dropdown, SearchField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCheck, ChevronLeft, ChevronRight, Inbox, Pin } from 'lucide-react';
+import { CheckCheck, ChevronLeft, ChevronRight, Inbox, Pin, PinOff } from 'lucide-react';
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -93,6 +93,7 @@ function ConversationRow({
   highlightSeq,
   draft,
   onSelect,
+  onTogglePin,
 }: {
   conversation: Conversation;
   active: boolean;
@@ -100,15 +101,22 @@ function ConversationRow({
   highlightSeq: number;
   draft: string | undefined;
   onSelect: (peer: Peer) => void;
+  onTogglePin: () => void;
 }) {
   const key = peerKey(conversation.peer);
   const mention = mentionPrefix(conversation);
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
   return (
     <li data-peer={key} className="relative isolate">
       {highlighted && !active && <Flash key={highlightSeq} className="inset-y-0 rounded-xl" />}
       <button
         type="button"
         onClick={() => onSelect(conversation.peer)}
+        onContextMenu={onContextMenu}
         className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
           active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
         }`}
@@ -164,6 +172,23 @@ function ConversationRow({
           </div>
         </div>
       </button>
+      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+        <Dropdown.Menu
+          aria-label="会话操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(action) => {
+            setMenuAt(undefined);
+            if (action === 'toggle-pin') onTogglePin();
+          }}
+        >
+          <ContextMenuItem
+            id="toggle-pin"
+            icon={conversation.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+            label={conversation.pinned ? '取消置顶' : '置顶会话'}
+          />
+        </Dropdown.Menu>
+      </ContextMenu>
     </li>
   );
 }
@@ -372,6 +397,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   );
   const markAssistantRead = useMutation(
     core.conversations.markAssistantRead.mutationOptions({
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const setPinned = useMutation(
+    core.conversations.setPinned.mutationOptions({
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
@@ -796,6 +826,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
                   highlightSeq={highlight?.seq ?? 0}
                   draft={draft}
                   onSelect={selectConversation}
+                  onTogglePin={() => setPinned.mutate({ peer: conversation.peer, pinned: !conversation.pinned })}
                 />
               );
             })}

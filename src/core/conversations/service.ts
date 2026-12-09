@@ -274,6 +274,12 @@ export class ConversationService {
     });
   }
 
+  /** Pins or unpins a conversation on the server and updates local state. */
+  async updatePinned(peer: Peer, pinned: boolean): Promise<void> {
+    await this.client.setPinned(peer, pinned);
+    await this.setPinned(peer, pinned);
+  }
+
   /** Updates a conversation's pinned state from a server push. */
   setPinned(peer: Peer, pinned: boolean) {
     return this.enqueue(peer, async () => {

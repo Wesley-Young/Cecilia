@@ -10,5 +10,8 @@ export function conversationRoutes(conversations: ConversationService) {
       .input(z.object({ peer: peerInput }))
       .mutation(({ input }) => conversations.markRead(input.peer)),
     markAssistantRead: publicProcedure.mutation(() => conversations.markAssistantRead()),
+    setPinned: publicProcedure
+      .input(z.object({ peer: peerInput, pinned: z.boolean() }))
+      .mutation(({ input }) => conversations.updatePinned(input.peer, input.pinned)),
   };
 }

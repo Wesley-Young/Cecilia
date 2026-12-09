@@ -102,6 +102,7 @@ export abstract class ChatClient {
   /** An empty `title` clears the member's special title; QQ limits titles to 18 UTF-8 bytes. */
   abstract setMemberTitle(group: number, uin: number, title: string): Promise<void>;
   abstract getPinned(): Promise<PinnedPeers>;
+  abstract setPinned(peer: Peer, pinned: boolean): Promise<void>;
 
   /** `clientSeq` and `random` come back on the echoed message, so the caller can match it to its pending copy. */
   abstract sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult>;
