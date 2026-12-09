@@ -121,9 +121,10 @@
   --bubble-pad-x: 1em;
   --bubble-pad-y: 0.643em;
   --bubble-line: 1.6;
-  --bubble-gap: 0.714em;
+  --bubble-gap: 0.357em;
   --bubble-inset: 6px;
-  --bubble-radius: 18px;
+  --bubble-radius: 14px;
+  --bubble-tail-radius: 4px;
   --bubble-min-w: 2.857em;
   /* Bubble column: about 41 characters wide at any message size (36rem at the default 14px). */
   --bubble-max-w: min(70%, calc(var(--message-font-size) * 41));

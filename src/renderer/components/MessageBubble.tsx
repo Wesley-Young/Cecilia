@@ -67,8 +67,14 @@ interface Props {
 // A run from one sender reads as one column: the corner toward the avatar is the tail, and the corners between
 // bubbles of the run are tightened.
 const corners = {
-  in: { end: 'rounded-tl-md', joined: 'rounded-tl-md rounded-bl-md' },
-  out: { end: 'rounded-tr-md', joined: 'rounded-tr-md rounded-br-md' },
+  in: {
+    end: 'rounded-tl-(--bubble-tail-radius)',
+    joined: 'rounded-tl-(--bubble-tail-radius) rounded-bl-(--bubble-tail-radius)',
+  },
+  out: {
+    end: 'rounded-tr-(--bubble-tail-radius)',
+    joined: 'rounded-tr-(--bubble-tail-radius) rounded-br-(--bubble-tail-radius)',
+  },
 };
 
 const greyTipPersonClass =
