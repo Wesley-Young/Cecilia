@@ -1,6 +1,7 @@
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
 import { AccountsPlugin } from './plugins/accounts/index.ts';
+import { AppearancePlugin } from './plugins/appearance/index.ts';
 import { CustomCssPlugin } from './plugins/custom-css/index.ts';
 import { DownloadsPlugin } from './plugins/downloads/index.ts';
 import { GitHubPreviewPlugin } from './plugins/github/index.ts';
@@ -91,6 +92,7 @@ export function createShell(config: AppConfig): ShellContext {
       mock: config.account.mock,
     },
   });
+  ctx.install(AppearancePlugin);
   ctx.install(WindowPlugin);
   ctx.install(MenuPlugin, {
     packaged: config.packaged,

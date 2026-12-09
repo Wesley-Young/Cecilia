@@ -101,19 +101,16 @@
 /*
  * Cecilia's palette on top of HeroUI's: a vivid accent carries the conversation (your own bubbles, the selection,
  * unread counts); everything else stays quiet so it stands out.
+ *
+ * The accent, message font size, interface font, HDR limit and any background tint come from `/appearance.css`, which
+ * the main process generates from the appearance settings. Nothing here declares those, so stylesheet order is moot.
  */
 :root {
-  /* Clamp HDR media to SDR brightness by default; opt in via [data-hdr="on"]. */
-  dynamic-range-limit: standard;
-  /* System fonts by default: Apple > Windows > other sans-serif > emoji. */
-  --font-ui:
+  /* System fonts: Apple > Windows > other sans-serif > emoji. `--font-ui` falls back to this. */
+  --font-system:
     -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
     "Microsoft YaHei", system-ui, "Noto Sans", "Noto Sans CJK SC", "Helvetica Neue", Arial, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji";
-  --accent: oklch(0.62 0.2 262);
-  --accent-foreground: oklch(0.99 0 0);
-  /* Message body text; adjustable in appearance settings. */
-  --message-font-size: 0.875rem;
   /*
    * Bubble geometry. Lengths in em follow the message font size, so a larger text size keeps the same proportions;
    * the inset (where embedded media and quotes sit from the bubble's edge) stays fixed.
@@ -128,10 +125,10 @@
   --bubble-min-w: 2.857em;
   /* Bubble column: about 41 characters wide at any message size (36rem at the default 14px). */
   --bubble-max-w: min(70%, calc(var(--message-font-size) * 41));
-  --bubble-out: var(--accent);
-  --bubble-out-foreground: var(--accent-foreground);
   --bubble-in: var(--surface);
   --bubble-in-foreground: var(--surface-foreground);
+  --bubble-out: var(--accent);
+  --bubble-out-foreground: var(--accent-foreground);
   --sidebar: color-mix(in oklab, var(--background) 70%, var(--surface) 30%);
   /* The image viewer dims the whole window, in either mode. */
   --viewer: oklch(0 0 0 / 0.85);
@@ -183,12 +180,7 @@
   --github-del: oklch(0.52 0.2 25);
 }
 
-:root[data-hdr="on"] {
-  dynamic-range-limit: no-limit;
-}
-
 .dark {
-  --accent: oklch(0.66 0.19 262);
   --bubble-in: var(--surface-secondary);
   --sidebar: color-mix(in oklab, var(--background) 85%, black 15%);
   --badge-owner: oklch(0.78 0.15 84 / 0.18);
@@ -233,8 +225,8 @@
 }
 
 /*
- * Accent palettes: default blue plus Apple's recommended accents. Applied to `<html>` for the app and to individual
- * swatch buttons so previews stay in sync with light and dark modes.
+ * Accent palettes for the settings swatches, so each previews its own color in light and dark modes. The app's own
+ * accent comes from `/appearance.css`, which uses the same values.
  */
 [data-accent="blue"] {
   --accent: oklch(0.62 0.2 262);
@@ -271,45 +263,35 @@
   --accent-foreground: oklch(0.99 0 0);
 }
 
-.dark[data-accent="blue"],
 .dark [data-accent="blue"] {
   --accent: oklch(0.66 0.19 262);
 }
 
-.dark[data-accent="purple"],
 .dark [data-accent="purple"] {
   --accent: oklch(0.63 0.17 327);
 }
 
-.dark[data-accent="pink"],
 .dark [data-accent="pink"] {
   --accent: oklch(0.67 0.2 355);
 }
 
-.dark[data-accent="red"],
 .dark [data-accent="red"] {
   --accent: oklch(0.64 0.2 25);
 }
 
-.dark[data-accent="orange"],
 .dark [data-accent="orange"] {
   --accent: oklch(0.69 0.17 53);
 }
 
-.dark[data-accent="yellow"],
 .dark [data-accent="yellow"] {
   --accent: oklch(0.82 0.16 86);
 }
 
-.dark[data-accent="green"],
 .dark [data-accent="green"] {
   --accent: oklch(0.66 0.16 140);
 }
 
-/*
- * The custom and system accents are derived from a picked or OS color in `lib/theme.ts`, which writes the light and
- * dark tokens onto `<html>`.
- */
+/* The custom and system accents are derived in the main process; `/appearance.css` declares their tokens. */
 [data-accent="custom"] {
   --accent: var(--accent-custom);
   --accent-foreground: var(--accent-custom-foreground);
@@ -320,13 +302,11 @@
   --accent-foreground: var(--accent-system-foreground);
 }
 
-.dark[data-accent="custom"],
 .dark [data-accent="custom"] {
   --accent: var(--accent-custom-dark);
   --accent-foreground: var(--accent-custom-dark-foreground);
 }
 
-.dark[data-accent="system"],
 .dark [data-accent="system"] {
   --accent: var(--accent-system-dark);
   --accent-foreground: var(--accent-system-dark-foreground);

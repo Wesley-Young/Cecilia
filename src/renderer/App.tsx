@@ -13,7 +13,7 @@ import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
-import { setSystemAccent } from '@/lib/theme';
+import { reloadAppearanceStylesheet } from '@/lib/theme';
 import { clearVoiceCache } from '@/lib/voice-player';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
@@ -65,11 +65,15 @@ export default function App() {
   );
   useSubscription(
     shell.system.accentColorUpdates.subscriptionOptions(undefined, {
-      onData: (next) => queryClient.setQueryData(shell.system.accentColor.queryKey(), next),
+      onData: (next) => {
+        const key = shell.system.accentColor.queryKey();
+        const previous = queryClient.getQueryData(key);
+        queryClient.setQueryData(key, next);
+        // The stylesheet derives the system accent; the first report only confirms what it already used.
+        if (previous !== undefined && previous.color !== next.color) reloadAppearanceStylesheet();
+      },
     }),
   );
-  const systemAccent = useQuery(shell.system.accentColor.queryOptions());
-  useEffect(() => setSystemAccent(systemAccent.data?.color ?? null), [systemAccent.data]);
   const info = useQuery(shell.system.info.queryOptions());
   const backend = useQuery(shell.backend.state.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());

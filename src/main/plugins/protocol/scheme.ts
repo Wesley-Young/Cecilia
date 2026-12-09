@@ -9,6 +9,8 @@ export const facesPrefix = '/faces/';
 export const customFacesPrefix = '/custom-faces/';
 export const voicePrefix = '/voice/';
 export const stagedPrefix = '/staged/';
+/** Generated from the appearance preferences; linked from `index.html` so it blocks the first paint. */
+export const appearancePath = '/appearance.css';
 
 /** Must run before the app is ready. */
 export function registerAppScheme() {

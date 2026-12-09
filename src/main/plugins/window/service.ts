@@ -1,33 +1,18 @@
 import { serviceToken } from '@fraqjs/kernel';
-import { app, BrowserWindow, dialog, nativeTheme, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
 import type { Peer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
+import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import type { SystemAccentState, WindowState } from '#main/shell-rpc.ts';
+import type { WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
 import { join } from 'node:path';
 
 function openExternal(url: string) {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
-}
-
-/** Reads the OS accent color as `#rrggbb`; `null` where the platform has none or reports something unusable. */
-function readSystemAccent(): string | null {
-  try {
-    const raw = systemPreferences.getAccentColor();
-    if (typeof raw !== 'string') return null;
-    const hex = raw.replace(/^#/, '');
-    return /^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex) ? `#${hex.slice(0, 6).toLowerCase()}` : null;
-  } catch {
-    return null;
-  }
-}
-
-function windowBackgroundColor(): string {
-  return nativeTheme.shouldUseDarkColors ? '#18181b' : '#f5f5f5';
 }
 
 /** The main window. There is at most one; it is created on demand and kept hidden or recreated as needed. */
@@ -37,6 +22,7 @@ export class WindowService {
   private readonly accounts: AccountBackend;
   private readonly prefs: ShellPrefsStore;
   private readonly customCss: CustomCssService;
+  private readonly appearance: AppearanceService;
   private window: BrowserWindow | undefined;
   /** The conversation currently open in the window, kept so closing on macOS can remember it. */
   private activeChat: Peer | null = null;
@@ -49,24 +35,28 @@ export class WindowService {
   private offPrefs: (() => void) | undefined;
   private offAccounts: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
+  private offAppearance: (() => void) | undefined;
   private insertedCssKey: string | undefined;
   private insertedCssText = '';
   private cssGeneration = 0;
   private cssSync: Promise<void> = Promise.resolve();
-  private readonly accentListeners = new Set<(state: SystemAccentState | null) => void>();
-  private systemAccent: string | null = null;
-  private macAccentSubscription: number | undefined;
-  private readonly onSystemAccentChanged = () => this.syncSystemAccent();
   private readonly onNativeThemeUpdated = () => {
     this.syncBackgroundColor();
-    this.syncSystemAccent();
+    this.appearance.syncSystemAccent();
   };
 
-  constructor(origin: string, accounts: AccountBackend, prefs: ShellPrefsStore, customCss: CustomCssService) {
+  constructor(
+    origin: string,
+    accounts: AccountBackend,
+    prefs: ShellPrefsStore,
+    customCss: CustomCssService,
+    appearance: AppearanceService,
+  ) {
     this.origin = origin;
     this.accounts = accounts;
     this.prefs = prefs;
     this.customCss = customCss;
+    this.appearance = appearance;
   }
 
   /** Applies the saved color scheme, tracks future changes, and opens the main window. */
@@ -83,16 +73,8 @@ export class WindowService {
     this.offCustomCss = this.customCss.onStateChange((state) => {
       if (state) this.syncCustomCss();
     });
+    this.offAppearance = this.appearance.onChange(() => this.syncBackgroundColor());
     nativeTheme.on('updated', this.onNativeThemeUpdated);
-    this.systemAccent = readSystemAccent();
-    if (process.platform === 'darwin') {
-      this.macAccentSubscription = systemPreferences.subscribeNotification(
-        'AppleColorPreferencesChangedNotification',
-        this.onSystemAccentChanged,
-      );
-    } else {
-      systemPreferences.on('accent-color-changed', this.onSystemAccentChanged);
-    }
     this.show();
   }
 
@@ -102,7 +84,11 @@ export class WindowService {
   }
 
   private syncBackgroundColor() {
-    this.window?.setBackgroundColor(windowBackgroundColor());
+    this.window?.setBackgroundColor(this.windowBackgroundColor());
+  }
+
+  private windowBackgroundColor(): string {
+    return this.appearance.windowBackground(nativeTheme.shouldUseDarkColors);
   }
 
   private resetInsertedCss() {
@@ -168,24 +154,6 @@ export class WindowService {
     return () => {
       this.stateListeners.delete(listener);
     };
-  }
-
-  getSystemAccent(): SystemAccentState {
-    return { color: this.systemAccent };
-  }
-
-  onSystemAccentChange(listener: (state: SystemAccentState | null) => void): () => void {
-    this.accentListeners.add(listener);
-    return () => {
-      this.accentListeners.delete(listener);
-    };
-  }
-
-  private syncSystemAccent() {
-    const next = readSystemAccent();
-    if (next === this.systemAccent) return;
-    this.systemAccent = next;
-    for (const listener of this.accentListeners) listener({ color: next });
   }
 
   /** Opens the native file picker attached to the main window; returns selected local paths (main-process only). */
@@ -272,7 +240,7 @@ export class WindowService {
       minHeight: 520,
       show: false,
       title: app.name,
-      backgroundColor: windowBackgroundColor(),
+      backgroundColor: this.windowBackgroundColor(),
       ...(mac
         ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
         : { frame: false, autoHideMenuBar: true, icon: windowIcon }),
@@ -361,17 +329,12 @@ export class WindowService {
     this.offAccounts = undefined;
     this.offCustomCss?.();
     this.offCustomCss = undefined;
+    this.offAppearance?.();
+    this.offAppearance = undefined;
     this.resetInsertedCss();
     nativeTheme.off('updated', this.onNativeThemeUpdated);
-    if (this.macAccentSubscription !== undefined) {
-      systemPreferences.unsubscribeNotification(this.macAccentSubscription);
-      this.macAccentSubscription = undefined;
-    }
-    systemPreferences.off('accent-color-changed', this.onSystemAccentChanged);
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
-    for (const listener of this.accentListeners) listener(null);
-    this.accentListeners.clear();
     this.window?.destroy();
   }
 }

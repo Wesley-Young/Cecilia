@@ -3,6 +3,7 @@ import { protocol } from 'electron';
 
 import { definePlugin } from '#main/context.ts';
 import { AccountBackend } from '#main/plugins/accounts/service.ts';
+import { AppearanceService } from '#main/plugins/appearance/service.ts';
 import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { DownloadService } from '#main/plugins/downloads/service.ts';
 import { GitHubPreviewService } from '#main/plugins/github/service.ts';
@@ -17,6 +18,7 @@ import { createAssetHandler } from './assets.ts';
 import { createCustomFaceHandler } from './custom-faces.ts';
 import { createFaceHandler } from './faces.ts';
 import {
+  appearancePath,
   appHost,
   appScheme,
   customFacesPrefix,
@@ -42,6 +44,7 @@ export const ProtocolPlugin = definePlugin({
     media: MediaCacheService,
     downloads: DownloadService,
     uploads: UploadService,
+    appearance: AppearanceService,
   },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
@@ -57,6 +60,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.media,
       ctx.downloads,
       ctx.uploads,
+      ctx.appearance,
     );
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);
@@ -74,6 +78,11 @@ export const ProtocolPlugin = definePlugin({
           onError: ({ error, path }) => {
             if (error.code === 'INTERNAL_SERVER_ERROR') ctx.logger.error(`RPC ${path ?? '<unknown>'} failed`, error);
           },
+        });
+      }
+      if (url.pathname === appearancePath) {
+        return new Response(ctx.appearance.css(), {
+          headers: { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' },
         });
       }
       if (url.pathname.startsWith(facesPrefix)) return serveFace(request, url);
