@@ -1831,6 +1831,24 @@ export class MockClient extends ChatClient {
     }
   }
 
+  async setFriendRemark(uin: number, remark: string): Promise<void> {
+    this.ensureOnline();
+    await delay(200);
+    const friend = this.friendList.find((item) => item.uin === uin);
+    if (!friend) throw new AppError('not_found', '好友不存在');
+    friend.remark = remark;
+  }
+
+  async setFriendCategory(uin: number, categoryId: number): Promise<void> {
+    this.ensureOnline();
+    await delay(200);
+    const friend = this.friendList.find((item) => item.uin === uin);
+    if (!friend) throw new AppError('not_found', '好友不存在');
+    const existingName = this.friendList.find((item) => item.categoryId === categoryId && item.category)?.category;
+    friend.categoryId = categoryId;
+    friend.category = existingName ?? (categoryId === 0 ? '我的好友' : `分组 ${categoryId}`);
+  }
+
   async getGroupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
     this.ensureOnline();
     await delay(260);

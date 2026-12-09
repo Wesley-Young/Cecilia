@@ -13,6 +13,7 @@ import {
   type RequestState,
 } from '#core/model/notification.ts';
 import type { Scene } from '#core/model/peer.ts';
+import AcceptFriendDialog from '@/components/AcceptFriendDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { FriendCard, UserCard, useProfilePopover } from '@/components/ProfileCard';
 import { messageTime } from '@/lib/format';
@@ -246,23 +247,23 @@ function FriendNotificationRow({
   itemKey,
   resolve,
   online,
-  pendingAction,
-  onHandle,
+  rejectingKey,
+  onAccept,
+  onReject,
 }: {
   item: FriendNotification;
   itemKey: string;
   resolve: ResolveContext;
   online: boolean;
-  pendingAction: { key: string; accept: boolean } | undefined;
-  onHandle: (key: string, item: FriendNotification, accept: boolean) => void;
+  rejectingKey: string | undefined;
+  onAccept: (item: FriendNotification, name: string) => void;
+  onReject: (key: string, item: FriendNotification) => void;
 }) {
   const isOutgoing = resolve.selfUin !== undefined && item.initiatorUin === resolve.selfUin;
   const peerUin = isOutgoing ? item.targetUin : item.initiatorUin;
   const { name, friend } = useResolvedUserName(peerUin, resolve);
   const canHandle = !isOutgoing && item.state === 'pending' && item.initiatorUid.length > 0;
-  const rowBusy = pendingAction?.key === itemKey;
-  const accepting = rowBusy && pendingAction.accept;
-  const rejecting = rowBusy && !pendingAction.accept;
+  const rejecting = rejectingKey === itemKey;
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-1.5">
@@ -322,9 +323,9 @@ function FriendNotificationRow({
                     <Button
                       size="sm"
                       variant="ghost"
-                      isDisabled={!online || pendingAction !== undefined}
+                      isDisabled={!online || rejectingKey !== undefined}
                       isPending={rejecting}
-                      onPress={() => onHandle(itemKey, item, false)}
+                      onPress={() => onReject(itemKey, item)}
                     >
                       拒绝
                     </Button>
@@ -332,9 +333,8 @@ function FriendNotificationRow({
                   <Button
                     size="sm"
                     variant="secondary"
-                    isDisabled={!online || pendingAction !== undefined}
-                    isPending={accepting}
-                    onPress={() => onHandle(itemKey, item, true)}
+                    isDisabled={!online || rejectingKey !== undefined}
+                    onPress={() => onAccept(item, name)}
                   >
                     同意
                   </Button>
@@ -351,22 +351,25 @@ function FriendNotificationRow({
 function FriendNotificationsBody({
   isFiltered,
   online,
+  friends,
   resolve,
   onSyncHeader,
 }: {
   isFiltered: boolean;
   online: boolean;
+  friends: readonly Friend[];
   resolve: ResolveContext;
   onSyncHeader: (state: { isFetching: boolean; refreshing: boolean; refetch: () => void }) => void;
 }) {
-  const [pendingAction, setPendingAction] = useState<{ key: string; accept: boolean }>();
+  const [rejectingKey, setRejectingKey] = useState<string>();
+  const [acceptTarget, setAcceptTarget] = useState<{ item: FriendNotification; name: string }>();
   const query = useQuery(
     core.contacts.friendNotifications.queryOptions(
       { isFiltered, limit: friendNotificationLimit },
       { staleTime: listStaleTime },
     ),
   );
-  const handleMutation = useMutation(core.contacts.handleFriendRequest.mutationOptions());
+  const rejectMutation = useMutation(core.contacts.handleFriendRequest.mutationOptions());
 
   const refreshing = query.isFetching && !query.isPending;
   const { refetch } = query;
@@ -374,19 +377,19 @@ function FriendNotificationsBody({
     onSyncHeader({ isFetching: query.isFetching, refreshing, refetch: () => void refetch() });
   }, [onSyncHeader, query.isFetching, refreshing, refetch]);
 
-  const onHandle = (key: string, item: FriendNotification, accept: boolean) => {
-    setPendingAction({ key, accept });
-    handleMutation.mutate(
-      { initiatorUid: item.initiatorUid, accept, isFiltered: item.isFiltered },
+  const onReject = (key: string, item: FriendNotification) => {
+    setRejectingKey(key);
+    rejectMutation.mutate(
+      { initiatorUid: item.initiatorUid, accept: false, isFiltered: item.isFiltered },
       {
         onSuccess: () => {
-          toast(accept ? '已同意好友申请' : '已拒绝好友申请');
+          toast('已拒绝好友申请');
         },
         onError: (error) => {
           toast.danger(errorMessage(error));
         },
         onSettled: () => {
-          setPendingAction(undefined);
+          setRejectingKey(undefined);
         },
       },
     );
@@ -422,22 +425,34 @@ function FriendNotificationsBody({
   }
 
   return (
-    <VList data={items} className="min-h-0 flex-1 py-3">
-      {(item, index) => {
-        const key = friendNotificationKey(item, index);
-        return (
-          <FriendNotificationRow
-            key={key}
-            item={item}
-            itemKey={key}
-            resolve={resolve}
-            online={online}
-            pendingAction={pendingAction}
-            onHandle={onHandle}
-          />
-        );
-      }}
-    </VList>
+    <>
+      <VList data={items} className="min-h-0 flex-1 py-3">
+        {(item, index) => {
+          const key = friendNotificationKey(item, index);
+          return (
+            <FriendNotificationRow
+              key={key}
+              item={item}
+              itemKey={key}
+              resolve={resolve}
+              online={online}
+              rejectingKey={rejectingKey}
+              onAccept={(target, name) => setAcceptTarget({ item: target, name })}
+              onReject={onReject}
+            />
+          );
+        }}
+      </VList>
+      {acceptTarget && (
+        <AcceptFriendDialog
+          request={acceptTarget.item}
+          name={acceptTarget.name}
+          friends={friends}
+          online={online}
+          onClose={() => setAcceptTarget(undefined)}
+        />
+      )}
+    </>
   );
 }
 
@@ -948,6 +963,7 @@ export default function NotificationsPane({ scene, online, onSelectGroup }: Prop
           key={`friend:${isFiltered}`}
           isFiltered={isFiltered}
           online={online}
+          friends={friends.data ?? []}
           resolve={resolve}
           onSyncHeader={setHeaderState}
         />

@@ -91,6 +91,10 @@ export abstract class ChatClient {
   abstract getFriendRequests(isFiltered?: boolean, limit?: number): Promise<FriendNotification[]>;
   /** Accepts or rejects a pending friend request; filtered requests only support accepting. */
   abstract setFriendRequest(initiatorUid: string, accept: boolean, isFiltered?: boolean): Promise<void>;
+  /** An empty `remark` clears the friend's remark. */
+  abstract setFriendRemark(uin: number, remark: string): Promise<void>;
+  /** Moves a friend into the given server friend category (`categoryId`). */
+  abstract setFriendCategory(uin: number, categoryId: number): Promise<void>;
   /** One page of group notifications starting from `startSequence` (the latest when omitted). */
   abstract getGroupNotifications(
     startSequence?: string,

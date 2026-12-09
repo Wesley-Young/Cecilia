@@ -35,9 +35,18 @@ export function contactRoutes(contacts: ContactService) {
           initiatorUid: z.string().min(1),
           accept: z.boolean(),
           isFiltered: z.boolean().default(false),
+          initiatorUin: uin.optional(),
+          remark: z.string().trim().optional(),
+          categoryId: z.number().int().min(0).max(0x7fffffff).optional(),
         }),
       )
-      .mutation(({ input }) => contacts.handleFriendRequest(input.initiatorUid, input.accept, input.isFiltered)),
+      .mutation(({ input }) =>
+        contacts.handleFriendRequest(input.initiatorUid, input.accept, input.isFiltered, {
+          initiatorUin: input.initiatorUin,
+          remark: input.remark,
+          categoryId: input.categoryId,
+        }),
+      ),
     /** Cursor-paginated group notifications; `cursor` is the sequence returned by the previous page. */
     groupNotifications: publicProcedure
       .input(

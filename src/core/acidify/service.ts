@@ -619,6 +619,28 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
+  async setFriendRemark(uin: number, remark: string): Promise<void> {
+    const bot = this.online();
+    try {
+      await bot.setFriendRemark(BigInt(uin), remark);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot set remark for friend ${uin}`, error);
+      throw new AppError('bad_gateway', '无法设置好友备注');
+    }
+  }
+
+  async setFriendCategory(uin: number, categoryId: number): Promise<void> {
+    const bot = this.online();
+    try {
+      await bot.setFriendCategory(BigInt(uin), categoryId);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot set category ${categoryId} for friend ${uin}`, error);
+      throw new AppError('bad_gateway', '无法设置好友分组');
+    }
+  }
+
   async getGroupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
     const bot = this.online();
     const start = startSequence ? BigInt(startSequence) : null;

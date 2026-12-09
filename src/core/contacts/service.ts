@@ -33,6 +33,17 @@ interface MemberFetch {
   done: Promise<void>;
 }
 
+export interface AcceptFriendOptions {
+  initiatorUin?: number;
+  remark?: string;
+  categoryId?: number;
+}
+
+export interface HandleFriendRequestResult {
+  remarkFailed?: boolean;
+  categoryFailed?: boolean;
+}
+
 /**
  * The friend and group lists, kept in memory and refreshed each time the account comes online. Group member lists
  * are large, so each is fetched only once its group has been opened.
@@ -370,11 +381,52 @@ export class ContactService {
     return items.toSorted((a, b) => b.time - a.time);
   }
 
-  /** Accepts or rejects a pending friend request, refreshing notifications and the friend list when accepted. */
-  async handleFriendRequest(initiatorUid: string, accept: boolean, isFiltered = false): Promise<void> {
+  /**
+   * Accepts or rejects a pending friend request, optionally applying remark and category after acceptance, then
+   * refreshes notifications and the friend list.
+   */
+  async handleFriendRequest(
+    initiatorUid: string,
+    accept: boolean,
+    isFiltered = false,
+    options?: AcceptFriendOptions,
+  ): Promise<HandleFriendRequestResult> {
+    const categoryId = options?.categoryId;
+    if (
+      accept &&
+      categoryId !== undefined &&
+      (!Number.isInteger(categoryId) || categoryId < 0 || categoryId > 0x7fffffff)
+    ) {
+      throw new AppError('bad_request', '无效的好友分组');
+    }
     await this.client.setFriendRequest(initiatorUid, accept, isFiltered);
     this.ctx.emit('contacts/friend-notifications', undefined);
-    if (accept && this.loaded) void this.refreshFriends();
+    if (!accept) return {};
+
+    const result: HandleFriendRequestResult = {};
+    const uin = options?.initiatorUin;
+    const remark = options?.remark?.trim() ?? '';
+    if (uin !== undefined && uin > 0) {
+      if (remark) {
+        try {
+          await this.client.setFriendRemark(uin, remark);
+        } catch (error) {
+          this.ctx.logger.warn(`Cannot set remark after accepting friend ${uin}`, error);
+          result.remarkFailed = true;
+        }
+      }
+      if (categoryId !== undefined && categoryId !== 0) {
+        try {
+          await this.client.setFriendCategory(uin, categoryId);
+        } catch (error) {
+          this.ctx.logger.warn(`Cannot set category ${categoryId} after accepting friend ${uin}`, error);
+          result.categoryFailed = true;
+        }
+      }
+    }
+
+    if (this.loaded) void this.refreshFriends();
+    return result;
   }
 
   /** One page of group notifications starting from `startSequence` (the latest when omitted). */
