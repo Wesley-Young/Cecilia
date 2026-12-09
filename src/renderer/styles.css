@@ -114,6 +114,19 @@
   --accent-foreground: oklch(0.99 0 0);
   /* Message body text; adjustable in appearance settings. */
   --message-font-size: 0.875rem;
+  /*
+   * Bubble geometry. Lengths in em follow the message font size, so a larger text size keeps the same proportions;
+   * the inset (where embedded media and quotes sit from the bubble's edge) stays fixed.
+   */
+  --bubble-pad-x: 1em;
+  --bubble-pad-y: 0.643em;
+  --bubble-line: 1.6;
+  --bubble-gap: 0.714em;
+  --bubble-inset: 6px;
+  --bubble-radius: 18px;
+  --bubble-min-w: 2.857em;
+  /* Bubble column: about 41 characters wide at any message size (36rem at the default 14px). */
+  --bubble-max-w: min(70%, calc(var(--message-font-size) * 41));
   --bubble-out: var(--accent);
   --bubble-out-foreground: var(--accent-foreground);
   --bubble-in: var(--surface);

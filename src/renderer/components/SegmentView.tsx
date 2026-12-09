@@ -503,7 +503,7 @@ export function SegmentView({
           context={fileContext}
           onReply={onReply}
           onRecall={onRecall}
-          className="my-1 rounded-xl border border-separator"
+          className="my-(--bubble-gap) rounded-xl border border-separator"
         />
       );
     case 'forward':
@@ -512,7 +512,7 @@ export function SegmentView({
           segment={segment}
           onReply={onReply}
           onRecall={onRecall}
-          className="my-1 rounded-xl border border-separator"
+          className="my-(--bubble-gap) rounded-xl border border-separator"
         />
       );
     case 'light-app': {
@@ -523,7 +523,7 @@ export function SegmentView({
             card={card}
             onReply={onReply}
             onRecall={onRecall}
-            className="my-1 rounded-xl border border-separator"
+            className="my-(--bubble-gap) rounded-xl border border-separator"
           />
         );
       }
@@ -599,11 +599,14 @@ function isFacesOnly(segments: readonly Segment[]): boolean {
 }
 
 /**
- * An image among text sits 4px inside the bubble's edge, with corners following the bubble's, instead of floating in
- * the text padding. The negative margins cancel the bubble's `px-3.5 py-2` down to that inset.
+ * An image among text sits `--bubble-inset` inside the bubble's edge, with corners concentric to the bubble's, instead
+ * of floating in the text padding. The negative margins cancel the bubble's padding down to that inset.
  */
 function insetPictureClass(first: boolean, last: boolean): string {
-  return `-mx-2.5 max-w-[calc(100%+1.25rem)]! rounded-xl ${first ? '-mt-1' : 'mt-1'} ${last ? '-mb-1' : 'mb-1.5'}`;
+  // Full class names, so Tailwind finds them in the source.
+  const top = first ? 'mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))]' : 'mt-(--bubble-gap)';
+  const bottom = last ? 'mb-[calc(var(--bubble-inset)-var(--bubble-pad-y))]' : 'mb-(--bubble-gap)';
+  return `mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] max-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))]! rounded-[calc(var(--bubble-radius)-var(--bubble-inset))] ${top} ${bottom}`;
 }
 
 /**
@@ -708,7 +711,7 @@ export function ContentBubble({
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
         // Long links and other unbroken runs wrap anywhere instead of widening the bubble.
-        className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl px-3.5 py-2 text-message leading-relaxed shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
+        className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere min-w-(--bubble-min-w) rounded-(--bubble-radius) px-(--bubble-pad-x) py-(--bubble-pad-y) text-message leading-(--bubble-line) shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
           menu ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''
         } ${className}`}
       >
