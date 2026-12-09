@@ -96,6 +96,8 @@ export interface Conversation {
   muted: boolean;
   /** Whether this group is set to fold into the group assistant (`msgMask === 'assistant'`). */
   assistant: boolean;
+  /** Whether this group is set to shield messages (`msgMask === 'shield'`). */
+  shielded: boolean;
   /** Seq of the latest unread message mentioning the signed-in user; 0 when none. */
   atMeSeq: number;
   /** Seq of the latest unread message replying to the signed-in user; 0 when none. */
@@ -112,9 +114,18 @@ export function isGroupAssistant(group: Pick<Group, 'msgMask'>): boolean {
   return group.msgMask === 'assistant';
 }
 
+export function isGroupShielded(group: Pick<Group, 'msgMask'>): boolean {
+  return group.msgMask === 'shield';
+}
+
 /** Pinned conversations stay in the main list even if the group's mask is set to assistant. */
 export function isFoldedInAssistant(conversation: Pick<Conversation, 'assistant' | 'pinned'>): boolean {
   return conversation.assistant && !conversation.pinned;
+}
+
+/** Pinned conversations stay in the main list even if the group's mask is set to shield. */
+export function isFoldedInShielded(conversation: Pick<Conversation, 'shielded' | 'pinned'>): boolean {
+  return Boolean(conversation.shielded) && !conversation.pinned;
 }
 
 export function friendName(friend: Friend): string {

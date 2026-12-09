@@ -4,7 +4,7 @@ import type { KyselyService } from '@fraqjs/plugin-kysely';
 import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
-import { type Conversation, isGroupAssistant, isGroupMuted } from '#core/model/contact.ts';
+import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { formatNudgeText, summarize } from '#core/model/segment.ts';
@@ -114,6 +114,11 @@ export class ConversationService {
     return assistant === undefined ? fallback : assistant ? 1 : 0;
   }
 
+  private shieldedFlag(peer: Peer, fallback = 0): number {
+    const shielded = this.contacts.isShielded(peer);
+    return shielded === undefined ? fallback : shielded ? 1 : 0;
+  }
+
   /** Takes in a message the store saved live: a new one, or one whose status changed. */
   update(message: ChatMessage) {
     const { peer } = message;
@@ -145,15 +150,19 @@ export class ConversationService {
           if (message.time < existing.time) return;
         }
       }
+      const shielded = this.shieldedFlag(peer, existing?.shielded ?? 0);
       const isNew = message.seq !== null && message.seq > (existing?.last_seq ?? 0);
-      const counts = isNew && !message.outgoing && message.status === 'sent';
+      const counts = isNew && !message.outgoing && message.status === 'sent' && shielded === 0;
       const { atMe, replyMe, atAll } = counts
         ? detectMentions(message, this.client.self?.uin)
         : { atMe: false, replyMe: false, atAll: false };
       const recalledSeq = message.status === 'recalled' ? message.seq : null;
-      const existingAtMe = existing && recalledSeq === existing.at_me_seq ? 0 : (existing?.at_me_seq ?? 0);
-      const existingReplyMe = existing && recalledSeq === existing.reply_me_seq ? 0 : (existing?.reply_me_seq ?? 0);
-      const existingAtAll = existing && recalledSeq === existing.at_all_seq ? 0 : (existing?.at_all_seq ?? 0);
+      const existingAtMe =
+        shielded === 1 || (existing && recalledSeq === existing.at_me_seq) ? 0 : (existing?.at_me_seq ?? 0);
+      const existingReplyMe =
+        shielded === 1 || (existing && recalledSeq === existing.reply_me_seq) ? 0 : (existing?.reply_me_seq ?? 0);
+      const existingAtAll =
+        shielded === 1 || (existing && recalledSeq === existing.at_all_seq) ? 0 : (existing?.at_all_seq ?? 0);
       const nextSummarySeq =
         message.seq !== null
           ? Math.max(existing?.summary_seq ?? 0, message.seq)
@@ -165,10 +174,11 @@ export class ConversationService {
         summary: preview(message),
         summary_seq: nextSummarySeq,
         time: Math.max(message.time, existing?.time ?? 0),
-        unread: (existing?.unread ?? 0) + (counts ? 1 : 0),
+        unread: shielded === 1 ? 0 : (existing?.unread ?? 0) + (counts ? 1 : 0),
         pinned: existing?.pinned ?? 0,
         muted: this.mutedFlag(peer, existing?.muted ?? 0),
         assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
+        shielded,
         last_seq: isNew ? (message.seq ?? 0) : (existing?.last_seq ?? 0),
         last_seq_time: isNew ? message.time : (existing?.last_seq_time ?? 0),
         at_me_seq: counts && atMe ? (message.seq ?? 0) : existingAtMe,
@@ -242,6 +252,7 @@ export class ConversationService {
         pinned: existing?.pinned ?? 0,
         muted: this.mutedFlag(peer, existing?.muted ?? 0),
         assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
+        shielded: this.shieldedFlag(peer, existing?.shielded ?? 0),
         last_seq: nextLastSeq,
         last_seq_time: nextLastSeqTime,
         at_me_seq: existing?.at_me_seq ?? 0,
@@ -286,7 +297,7 @@ export class ConversationService {
     await Promise.all(rows.map((row) => this.markRead({ scene: row.scene, uin: row.peer_uin })));
   }
 
-  /** Updates conversation names, mute states, and assistant flags after the contact list changed. */
+  /** Updates conversation names, mute states, and group mask flags after the contact list changed. */
   async syncContacts(scope?: 'friends' | 'groups') {
     let query = this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin']);
     if (scope === 'friends') query = query.where('scene', '=', 'friend');
@@ -297,7 +308,7 @@ export class ConversationService {
     }
   }
 
-  /** Updates one conversation's name, mute state, and assistant flag after its contact changed. */
+  /** Updates one conversation's name, mute state, and group mask flags after its contact changed. */
   syncContact(peer: Peer) {
     return this.enqueue(peer, async () => {
       const existing = await this.find(peer);
@@ -305,8 +316,32 @@ export class ConversationService {
       const name = this.contacts.nameOf(peer) || existing.name;
       const muted = this.mutedFlag(peer, existing.muted);
       const assistant = this.assistantFlag(peer, existing.assistant);
-      if (name !== existing.name || muted !== existing.muted || assistant !== existing.assistant) {
-        await this.save({ ...existing, name, muted, assistant });
+      const shielded = this.shieldedFlag(peer, existing.shielded);
+      const unread = shielded === 1 ? 0 : existing.unread;
+      const at_me_seq = shielded === 1 ? 0 : existing.at_me_seq;
+      const reply_me_seq = shielded === 1 ? 0 : existing.reply_me_seq;
+      const at_all_seq = shielded === 1 ? 0 : existing.at_all_seq;
+      if (
+        name !== existing.name ||
+        muted !== existing.muted ||
+        assistant !== existing.assistant ||
+        shielded !== existing.shielded ||
+        unread !== existing.unread ||
+        at_me_seq !== existing.at_me_seq ||
+        reply_me_seq !== existing.reply_me_seq ||
+        at_all_seq !== existing.at_all_seq
+      ) {
+        await this.save({
+          ...existing,
+          name,
+          muted,
+          assistant,
+          shielded,
+          unread,
+          at_me_seq,
+          reply_me_seq,
+          at_all_seq,
+        });
       }
     });
   }
@@ -338,6 +373,7 @@ export class ConversationService {
         pinned: 1,
         muted: this.mutedFlag(peer),
         assistant: this.assistantFlag(peer),
+        shielded: this.shieldedFlag(peer),
         last_seq: 0,
         last_seq_time: 0,
         at_me_seq: 0,
@@ -383,11 +419,35 @@ export class ConversationService {
       const name = this.contacts.nameOf(peer) ?? (node.groupName || existing?.name || String(peer.uin));
       const muted = this.mutedFlag(peer, isGroupMuted({ msgMask: node.msgMask }) ? 1 : 0);
       const assistant = this.assistantFlag(peer, isGroupAssistant({ msgMask: node.msgMask }) ? 1 : 0);
+      const shielded = this.shieldedFlag(peer, isGroupShielded({ msgMask: node.msgMask }) ? 1 : 0);
 
       // A newer live message already landed while sync was in flight; only refresh metadata.
       if (existing && existing.last_seq > syncLastSeq) {
-        if (name !== existing.name || muted !== existing.muted || assistant !== existing.assistant) {
-          await this.save({ ...existing, name, muted, assistant });
+        const unread = shielded === 1 ? 0 : existing.unread;
+        const at_me_seq = shielded === 1 ? 0 : existing.at_me_seq;
+        const reply_me_seq = shielded === 1 ? 0 : existing.reply_me_seq;
+        const at_all_seq = shielded === 1 ? 0 : existing.at_all_seq;
+        if (
+          name !== existing.name ||
+          muted !== existing.muted ||
+          assistant !== existing.assistant ||
+          shielded !== existing.shielded ||
+          unread !== existing.unread ||
+          at_me_seq !== existing.at_me_seq ||
+          reply_me_seq !== existing.reply_me_seq ||
+          at_all_seq !== existing.at_all_seq
+        ) {
+          await this.save({
+            ...existing,
+            name,
+            muted,
+            assistant,
+            shielded,
+            unread,
+            at_me_seq,
+            reply_me_seq,
+            at_all_seq,
+          });
         }
         return;
       }
@@ -418,7 +478,7 @@ export class ConversationService {
       );
 
       let unread: number;
-      if (rawGap === 0 || node.allMsgExpired) {
+      if (rawGap === 0 || node.allMsgExpired || shielded === 1) {
         unread = 0;
       } else if (batchMessages.length > 0 && (batchMessages[0]?.seq ?? nextLastSeq) <= readSeq + 1) {
         unread = incomingAfterRead.length;
@@ -464,6 +524,7 @@ export class ConversationService {
         pinned: existing?.pinned ?? 0,
         muted,
         assistant,
+        shielded,
         last_seq: nextLastSeq,
         last_seq_time: nextLastSeqTime,
         at_me_seq: atMeSeq,
@@ -556,6 +617,7 @@ export class ConversationService {
         pinned: existing?.pinned ?? 0,
         muted,
         assistant: 0,
+        shielded: 0,
         last_seq: nextLastSeq,
         last_seq_time: nextLastSeqTime,
         at_me_seq: 0,
@@ -580,6 +642,7 @@ export class ConversationService {
           pinned: row.pinned,
           muted: row.muted,
           assistant: row.assistant,
+          shielded: row.shielded,
           last_seq: row.last_seq,
           last_seq_time: row.last_seq_time,
           at_me_seq: row.at_me_seq,

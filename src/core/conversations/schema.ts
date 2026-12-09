@@ -14,6 +14,7 @@ export interface ConversationTable {
   pinned: number;
   muted: number;
   assistant: number;
+  shielded: number;
   /** Seq of the newest message reflected in `summary`; 0 when empty or unknown. */
   summary_seq: number;
   /** The newest seq seen; unread counts only messages past it, so a message is never counted twice. */
@@ -46,6 +47,7 @@ export function toConversation(row: ConversationRow): Conversation {
     pinned: row.pinned === 1,
     muted: row.muted === 1,
     assistant: row.assistant === 1,
+    shielded: row.shielded === 1,
     atMeSeq: row.at_me_seq,
     replyMeSeq: row.reply_me_seq,
     atAllSeq: row.at_all_seq,
@@ -109,6 +111,14 @@ export const conversationSchema: SchemaDefinition = {
         await db.schema
           .alterTable('cecilia_conversations')
           .addColumn('summary_seq', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+      },
+    },
+    '006_shielded': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('shielded', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
       },
     },

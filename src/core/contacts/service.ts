@@ -12,6 +12,7 @@ import {
   type GroupMsgMask,
   isGroupAssistant,
   isGroupMuted,
+  isGroupShielded,
   isRobotUin,
   type MemberRole,
   maxMemberTitleBytes,
@@ -221,6 +222,13 @@ export class ContactService {
     if (peer.scene !== 'group') return false;
     const group = this.groups.get(peer.uin);
     return group ? isGroupAssistant(group) : undefined;
+  }
+
+  /** Whether a conversation is set to shield messages, when the contact is known. */
+  isShielded(peer: Peer): boolean | undefined {
+    if (peer.scene !== 'group') return false;
+    const group = this.groups.get(peer.uin);
+    return group ? isGroupShielded(group) : undefined;
   }
 
   /**

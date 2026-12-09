@@ -586,6 +586,16 @@ const groups: Group[] = [
     announcement: '',
     msgMask: 'assistant',
   },
+  {
+    uin: 20007,
+    name: '往届校友通知群',
+    memberCount: 318,
+    capacity: 500,
+    createdAt: 1_650_000_000,
+    description: '校友会活动与周边通知。',
+    announcement: '',
+    msgMask: 'shield',
+  },
 ];
 
 const lines = [
@@ -1608,6 +1618,18 @@ const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map
       },
     ],
   ],
+  [
+    'group:20007',
+    [
+      {
+        offset: 0,
+        senderUin: 10003,
+        hour: 21,
+        minute: 30,
+        segments: [{ type: 'text', text: '本周末校友会聚餐报名截止到周五晚' }],
+      },
+    ],
+  ],
 ]);
 
 /** Peers and tail offsets emitted once after login so a fresh mock profile opens with a populated conversation list. */
@@ -1624,6 +1646,7 @@ const initialConversationSeeds: readonly { peer: Peer; offsets: readonly number[
   { peer: { scene: 'friend', uin: 10007 }, offsets: [0] },
   { peer: { scene: 'group', uin: 20003 }, offsets: [0] },
   { peer: { scene: 'group', uin: 20004 }, offsets: [0] },
+  { peer: { scene: 'group', uin: 20007 }, offsets: [0] },
 ];
 
 export interface MockOptions {
@@ -2994,7 +3017,8 @@ export class MockClient extends ChatClient {
       4000,
       () => {
         if (this.state.kind === 'online') {
-          const group = groups[Math.floor(Math.random() * groups.length)];
+          const activeGroups = groups.filter((candidate) => candidate.msgMask !== 'shield');
+          const group = activeGroups[Math.floor(Math.random() * activeGroups.length)];
           if (group) {
             const text = lines[Math.floor(Math.random() * lines.length)] ?? '';
             this.receive({ scene: 'group', uin: group.uin }, [{ type: 'text', text }]);
