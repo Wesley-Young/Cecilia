@@ -99,6 +99,9 @@ function shutdown() {
 process.on('SIGINT', () => {});
 process.on('SIGTERM', shutdown);
 
+/** Minimum interval between forwarded upload progress IPC messages, in ms. */
+const uploadProgressIntervalMs = 80;
+
 /**
  * Local all-in-one fast-path handler: streams a main-process-authorized local file straight into `ChatStore.files`
  * without copying chunks over IPC or staging a duplicate `.tmp` file. Kept outside `src/core/` so core stays agnostic
@@ -120,12 +123,21 @@ async function handleLocalFileUpload(id: number, request: LocalFileUploadRequest
       throw new AppError('bad_request', '无法读取所选文件');
     }
     if (size <= 0) throw new AppError('bad_request', '不能发送空文件');
+    let lastProgressAt = 0;
     const result = await store.files.uploadStream({
       peer: request.peer,
       fileName: request.fileName,
       size,
       openStream: () => createReadStream(request.filePath),
       ...(request.folderId !== undefined ? { folderId: request.folderId } : {}),
+      onProgress: (uploaded, total) => {
+        if (stopping) return;
+        const now = Date.now();
+        const final = total > 0 && uploaded >= total;
+        if (!final && lastProgressAt > 0 && now - lastProgressAt < uploadProgressIntervalMs) return;
+        lastProgressAt = now;
+        post({ type: 'upload-local-file-progress', id, uploaded, total });
+      },
     });
     post({ type: 'upload-local-file-result', id, fileId: result.fileId });
   } catch (error) {

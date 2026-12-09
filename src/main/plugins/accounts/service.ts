@@ -57,6 +57,8 @@ export type ApplyBackendInput =
       insecure?: boolean | undefined;
     };
 
+export type FileUploadProgressCallback = (uploaded: number, total: number) => void;
+
 /**
  * Transport-agnostic chunked file upload channel to the active account backend (the slow path used when a colocated
  * direct-path upload is not available).
@@ -64,7 +66,7 @@ export type ApplyBackendInput =
 export interface FileUploadTransport {
   begin(input: BeginFileUploadInput): Promise<{ uploadId: string }>;
   append(uploadId: string, chunk: Uint8Array): Promise<{ received: number }>;
-  finish(uploadId: string): Promise<{ fileId: string }>;
+  finish(uploadId: string, onProgress?: FileUploadProgressCallback): Promise<{ fileId: string }>;
   abort(uploadId: string): Promise<void>;
   close(): void;
 }
@@ -77,7 +79,10 @@ export interface AccountRunner extends AccountsSession {
   onStatusChange(listener: (status: AccountStatus) => void): () => void;
   connect(window: WebContents): void;
   supportsLocalFileUpload(): boolean;
-  uploadLocalFile(request: LocalFileUploadRequest): Promise<{ fileId: string }>;
+  uploadLocalFile(
+    request: LocalFileUploadRequest,
+    onProgress?: FileUploadProgressCallback,
+  ): Promise<{ fileId: string }>;
   openFileUploadTransport(): FileUploadTransport | undefined;
   dispose(): Promise<void>;
 }
@@ -114,7 +119,10 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
   abstract supportsLocalFileUpload(): boolean;
 
   /** Local all-in-one fast path: hands a dialog-authorized host path directly to a colocated account process. */
-  abstract uploadLocalFile(request: LocalFileUploadRequest): Promise<{ fileId: string }>;
+  abstract uploadLocalFile(
+    request: LocalFileUploadRequest,
+    onProgress?: FileUploadProgressCallback,
+  ): Promise<{ fileId: string }>;
 
   /** Opens a dedicated chunked upload transport to the active account backend, or undefined when unavailable. */
   abstract openFileUploadTransport(): FileUploadTransport | undefined;

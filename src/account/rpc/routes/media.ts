@@ -5,6 +5,13 @@ import type { ChatStore } from '#core/chat-store/service.ts';
 import type { ChatClient } from '#core/client/service.ts';
 import { peerInput, publicProcedure } from '../procedures.ts';
 
+/** Minimum interval between streamed file upload progress frames, in ms. */
+const uploadProgressIntervalMs = 80;
+
+export type FileUploadFinishEvent =
+  | { type: 'progress'; uploaded: number; total: number }
+  | { type: 'done'; fileId: string };
+
 export function mediaRoutes(store: ChatStore, client: ChatClient) {
   return {
     imageUrl: publicProcedure
@@ -58,7 +65,69 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
       .mutation(({ input }) => store.files.append(input.uploadId, input.chunk)),
     finishFileUpload: publicProcedure
       .input(z.object({ uploadId: z.string().regex(/^[0-9a-f]{32}$/, '无效的上传任务') }))
-      .mutation(({ input }) => store.files.finish(input.uploadId)),
+      .subscription(async function* ({ input, signal }): AsyncGenerator<FileUploadFinishEvent> {
+        const queue: FileUploadFinishEvent[] = [];
+        let wake: (() => void) | undefined;
+        let done = false;
+        let failure: unknown;
+        let hasFailure = false;
+        let lastEmitted = 0;
+
+        const notify = () => {
+          wake?.();
+          wake = undefined;
+        };
+
+        const pushProgress = (uploaded: number, total: number) => {
+          const now = Date.now();
+          const final = total > 0 && uploaded >= total;
+          if (!final && lastEmitted > 0 && now - lastEmitted < uploadProgressIntervalMs) return;
+          lastEmitted = now;
+          const tail = queue.at(-1);
+          if (tail?.type === 'progress') {
+            tail.uploaded = uploaded;
+            tail.total = total;
+          } else {
+            queue.push({ type: 'progress', uploaded, total });
+          }
+          notify();
+        };
+
+        const task = store.files
+          .finish(input.uploadId, pushProgress)
+          .then(({ fileId }) => {
+            queue.push({ type: 'done', fileId });
+            done = true;
+            notify();
+          })
+          .catch((error: unknown) => {
+            failure = error;
+            hasFailure = true;
+            done = true;
+            notify();
+          });
+
+        const aborted = new Promise<void>((resolve) => {
+          if (signal?.aborted) resolve();
+          else signal?.addEventListener('abort', () => resolve(), { once: true });
+        });
+
+        try {
+          while (!signal?.aborted) {
+            if (queue.length > 0) {
+              const next = queue.shift();
+              if (next) yield next;
+              continue;
+            }
+            if (done) break;
+            await Promise.race([new Promise<void>((resolve) => (wake = resolve)), aborted]);
+            wake = undefined;
+          }
+          if (!signal?.aborted && hasFailure) throw failure;
+        } finally {
+          void task;
+        }
+      }),
     abortFileUpload: publicProcedure
       .input(z.object({ uploadId: z.string().regex(/^[0-9a-f]{32}$/, '无效的上传任务') }))
       .mutation(({ input }) => store.files.abort(input.uploadId)),

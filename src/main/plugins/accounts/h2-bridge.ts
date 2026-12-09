@@ -3,8 +3,9 @@ import type { MessagePortMain } from 'electron';
 
 import { type Http2CoreClient, Http2TransportError } from '#account/rpc/h2-client.ts';
 import type { PortClientMessage, PortServerMessage } from '#account/rpc/port-protocol.ts';
+import type { FileUploadFinishEvent } from '#account/rpc/routes/media.ts';
 import type { BeginFileUploadInput } from '#core/chat-store/files.ts';
-import type { FileUploadTransport } from './service.ts';
+import type { FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 type TRPCErrorCode = TRPCError['code'];
 
@@ -158,8 +159,27 @@ export class Http2FileUploadTransport implements FileUploadTransport {
     return this.mutate<{ received: number }>('media.appendFileChunk', { uploadId, chunk });
   }
 
-  finish(uploadId: string): Promise<{ fileId: string }> {
-    return this.mutate<{ fileId: string }>('media.finishFileUpload', { uploadId });
+  async finish(uploadId: string, onProgress?: FileUploadProgressCallback): Promise<{ fileId: string }> {
+    let fileId: string | undefined;
+    try {
+      await this.client.subscribeOnce(
+        'media.finishFileUpload',
+        { uploadId },
+        (raw) => {
+          const event = raw as FileUploadFinishEvent;
+          if (event.type === 'progress') onProgress?.(event.uploaded, event.total);
+          else if (event.type === 'done') fileId = event.fileId;
+        },
+        this.abortController.signal,
+      );
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      throw toTrpcError(error);
+    }
+    if (!fileId) {
+      throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '文件上传失败' });
+    }
+    return { fileId };
   }
 
   async abort(uploadId: string): Promise<void> {

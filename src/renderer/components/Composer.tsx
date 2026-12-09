@@ -73,11 +73,13 @@ import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/components/SegmentView';
+import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { formatPanguText } from '@/lib/pangu';
 import { isMac, isSendKeyEvent, sendShortcutHints, useSendShortcut, useSlashFaceMenuEnabled } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
 import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguIncoming } from '@/lib/toolbox';
+import { type UploadProgress, uploadPickedFile } from '@/lib/upload';
 
 type Content = CoreInputs['messages']['send']['content'];
 
@@ -519,7 +521,12 @@ function Editor({
   const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
-  const [uploadingFile, setUploadingFile] = useState<{ name: string; index: number; total: number }>();
+  const [uploadingFile, setUploadingFile] = useState<{
+    name: string;
+    index: number;
+    total: number;
+    progress: UploadProgress;
+  }>();
   const unmounted = useRef(false);
   const urls = useRef(new Set<string>());
   const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
@@ -1011,14 +1018,26 @@ function Editor({
     try {
       for (const [index, file] of valid.entries()) {
         if (!unmounted.current) {
-          setUploadingFile({ name: file.name, index: index + 1, total: valid.length });
+          setUploadingFile({
+            name: file.name,
+            index: index + 1,
+            total: valid.length,
+            progress: { phase: 'uploading', uploaded: 0, total: file.size, bytesPerSecond: undefined },
+          });
         }
         try {
-          await shellClient.uploads.start.mutate({
-            peer: { scene: peer.scene, uin: peer.uin },
-            token: file.token,
-            fileName: file.name,
-          });
+          await uploadPickedFile(
+            {
+              peer: { scene: peer.scene, uin: peer.uin },
+              token: file.token,
+              fileName: file.name,
+            },
+            (progress) => {
+              if (!unmounted.current) {
+                setUploadingFile((current) => (current ? { ...current, progress } : current));
+              }
+            },
+          );
           succeeded += 1;
           lastSuccessName = file.name;
           if (!unmounted.current) onSend?.();
@@ -1248,6 +1267,15 @@ function Editor({
         dropping ? 'ring-2 ring-accent ring-inset' : ''
       }`}
     >
+      {uploadingFile && (
+        <UploadProgressBanner
+          verb="正在发送"
+          fileName={uploadingFile.name}
+          index={uploadingFile.index}
+          totalFiles={uploadingFile.total}
+          progress={uploadingFile.progress}
+        />
+      )}
       <div className="flex shrink-0 items-center gap-1 px-3.5 pt-1.5 pb-0.5">
         <FacePicker disabled={disabled} onSelect={insertFace} />
         <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />
@@ -1272,12 +1300,6 @@ function Editor({
             <Paperclip className="size-4" aria-hidden="true" />
           )}
         </Button>
-        {uploadingFile && (
-          <span className="ml-1 min-w-0 flex-1 truncate text-muted text-xs tabular-nums">
-            正在发送 {uploadingFile.total > 1 ? `(${uploadingFile.index}/${uploadingFile.total}) ` : ''}
-            {uploadingFile.name}
-          </span>
-        )}
       </div>
       <div className="flex h-[clamp(8rem,25vh,16rem)] flex-col">
         {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}

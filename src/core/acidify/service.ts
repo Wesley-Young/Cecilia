@@ -891,11 +891,26 @@ export class AcidifyClient extends ChatClient {
       throw new AppError('bad_request', '不能发送空文件');
     }
     const source = new StreamMediaSource(BigInt(target.size), () => target.openStream());
+    const onProgress = target.onProgress
+      ? (uploadedBytes: bigint, totalBytes: bigint) => {
+          const parsedTotal = Number(totalBytes);
+          const total = Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : target.size;
+          const parsedUploaded = Number(uploadedBytes);
+          const uploaded = Number.isFinite(parsedUploaded) ? Math.min(total, Math.max(0, parsedUploaded)) : 0;
+          target.onProgress?.(uploaded, total);
+        }
+      : undefined;
     try {
       if (target.peer.scene === 'friend') {
-        return await bot.uploadPrivateFileFromSource(BigInt(target.peer.uin), fileName, source);
+        return await bot.uploadPrivateFileFromSource(BigInt(target.peer.uin), fileName, source, onProgress);
       }
-      return await bot.uploadGroupFileFromSource(BigInt(target.peer.uin), fileName, source, target.folderId ?? '/');
+      return await bot.uploadGroupFileFromSource(
+        BigInt(target.peer.uin),
+        fileName,
+        source,
+        target.folderId ?? '/',
+        onProgress,
+      );
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot upload file "${fileName}" to ${target.peer.scene} ${target.peer.uin}`, error);

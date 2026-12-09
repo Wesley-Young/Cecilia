@@ -8,7 +8,13 @@ import type { ShellRouter } from '#main/shell-rpc.ts';
 import { PortConnection, portLink } from './port-link.ts';
 
 export type { ChatUpdate, CoreInputs, CoreOutputs } from '#account/rpc/router.ts';
-export type { ShellInputs, ShellOutputs } from '#main/shell-rpc.ts';
+export type {
+  ShellInputs,
+  ShellOutputs,
+  StartUploadRequest,
+  UploadEvent,
+  UploadPhase,
+} from '#main/shell-rpc.ts';
 
 /** The account process, over the MessagePort the preload hands over (again after every restart or switch). */
 const connection = new PortConnection();

@@ -58,6 +58,12 @@ export function fileSize(bytes: number): string {
   return `${formatted.replace(/\.?0+$/, '')} ${units[index]}`;
 }
 
+/** Human-readable transfer speed in binary units per second (e.g. `4.2 MB/s`). */
+export function transferSpeed(bytesPerSecond: number): string {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return '';
+  return `${fileSize(bytesPerSecond)}/s`;
+}
+
 /** Compact `M:SS` clock for voice durations and playback positions (e.g. `0:08`, `1:05`). */
 export function voiceDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '--:--';

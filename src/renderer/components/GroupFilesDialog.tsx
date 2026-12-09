@@ -11,9 +11,11 @@ import type { Peer } from '#core/model/peer.ts';
 import { type FileDownloadState, fileDownloadKey } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon, FolderIcon } from '@/components/FileIcon';
+import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { fileSize, listTime } from '@/lib/format';
 import { core, coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
+import { type UploadProgress, uploadPickedFile } from '@/lib/upload';
 
 interface Crumb {
   folderId: string;
@@ -277,6 +279,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
     folderName: string;
     index: number;
     total: number;
+    progress: UploadProgress;
   }>();
   const unmounted = useRef(false);
   const listRef = useRef<VListHandle>(null);
@@ -510,15 +513,23 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
             folderName,
             index: index + 1,
             total: valid.length,
+            progress: { phase: 'uploading', uploaded: 0, total: file.size, bytesPerSecond: undefined },
           });
         }
         try {
-          await shellClient.uploads.start.mutate({
-            peer,
-            token: file.token,
-            fileName: file.name,
-            folderId,
-          });
+          await uploadPickedFile(
+            {
+              peer,
+              token: file.token,
+              fileName: file.name,
+              folderId,
+            },
+            (progress) => {
+              if (!unmounted.current) {
+                setUploading((current) => (current ? { ...current, progress } : current));
+              }
+            },
+          );
           succeeded += 1;
           lastSuccessName = file.name;
         } catch (error) {
@@ -731,14 +742,14 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
         </div>
       </div>
       {uploading && (
-        <div className="flex shrink-0 items-center gap-2 border-separator border-b bg-accent-soft/60 px-4 py-2 text-accent-soft-foreground text-xs">
-          <Spinner size="sm" color="current" className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate tabular-nums">
-            正在上传 {uploading.total > 1 ? `(${uploading.index}/${uploading.total}) ` : ''}
-            {uploading.fileName}
-            {uploading.folderId !== '/' ? ` 到 ${uploading.folderName}` : ''}
-          </span>
-        </div>
+        <UploadProgressBanner
+          verb="正在上传"
+          fileName={uploading.fileName}
+          destination={uploading.folderId !== '/' ? uploading.folderName : undefined}
+          index={uploading.index}
+          totalFiles={uploading.total}
+          progress={uploading.progress}
+        />
       )}
       {body}
     </>

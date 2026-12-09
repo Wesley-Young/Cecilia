@@ -17,7 +17,7 @@ import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';
 import { PortFileUploadTransport } from './port-upload.ts';
-import type { AccountRunner, FileUploadTransport } from './service.ts';
+import type { AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 import { join } from 'node:path';
 
@@ -71,7 +71,12 @@ export class LocalAccountBackend implements AccountRunner {
   private nextControlId = 1;
   private readonly pendingLocalUploads = new Map<
     number,
-    { child: UtilityProcess; resolve: (result: { fileId: string }) => void; reject: (error: TRPCError) => void }
+    {
+      child: UtilityProcess;
+      onProgress?: FileUploadProgressCallback | undefined;
+      resolve: (result: { fileId: string }) => void;
+      reject: (error: TRPCError) => void;
+    }
   >();
   private status: AccountStatus = { login: 'logged-out', unread: 0 };
   private validAppInfos = new Set<string>();
@@ -361,6 +366,12 @@ export class LocalAccountBackend implements AccountRunner {
           });
         break;
       }
+      case 'upload-local-file-progress': {
+        const pending = this.pendingLocalUploads.get(message.id);
+        if (!pending || pending.child !== child) break;
+        pending.onProgress?.(message.uploaded, message.total);
+        break;
+      }
       case 'upload-local-file-result': {
         const pending = this.pendingLocalUploads.get(message.id);
         if (!pending || pending.child !== child) break;
@@ -389,14 +400,17 @@ export class LocalAccountBackend implements AccountRunner {
     return this.child !== undefined;
   }
 
-  uploadLocalFile(request: LocalFileUploadRequest): Promise<{ fileId: string }> {
+  uploadLocalFile(
+    request: LocalFileUploadRequest,
+    onProgress?: FileUploadProgressCallback,
+  ): Promise<{ fileId: string }> {
     const child = this.child;
     if (!child) {
       return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
     }
     const id = this.nextControlId++;
     return new Promise<{ fileId: string }>((resolve, reject) => {
-      this.pendingLocalUploads.set(id, { child, resolve, reject });
+      this.pendingLocalUploads.set(id, { child, onProgress, resolve, reject });
       child.postMessage({ type: 'upload-local-file', id, request } satisfies HostMessage);
     });
   }

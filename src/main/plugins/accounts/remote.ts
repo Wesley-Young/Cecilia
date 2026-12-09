@@ -21,7 +21,7 @@ import {
 } from '#account/server/control-protocol.ts';
 import { bridgePortToHttp2, Http2FileUploadTransport } from './h2-bridge.ts';
 import { corePortChannel } from './local.ts';
-import type { AccountRunner, FileUploadTransport } from './service.ts';
+import type { AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 export interface RemoteAccountOptions {
   url: string;
@@ -265,7 +265,10 @@ export class RemoteAccountBackend implements AccountRunner {
     return false;
   }
 
-  uploadLocalFile(_request: LocalFileUploadRequest): Promise<{ fileId: string }> {
+  uploadLocalFile(
+    _request: LocalFileUploadRequest,
+    _onProgress?: FileUploadProgressCallback,
+  ): Promise<{ fileId: string }> {
     return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '远端模式不支持本地直传' }));
   }
 

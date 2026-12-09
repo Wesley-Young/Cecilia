@@ -2,8 +2,9 @@ import { TRPCError } from '@trpc/server';
 import type { MessagePortMain } from 'electron';
 
 import type { PortClientMessage, PortServerMessage } from '#account/rpc/port-protocol.ts';
+import type { FileUploadFinishEvent } from '#account/rpc/routes/media.ts';
 import type { BeginFileUploadInput } from '#core/chat-store/files.ts';
-import type { FileUploadTransport } from './service.ts';
+import type { FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 type TRPCErrorCode = TRPCError['code'];
 
@@ -44,11 +45,27 @@ export class PortFileUploadTransport implements FileUploadTransport {
   private nextId = 1;
   private closed = false;
   private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  private readonly streams = new Map<
+    number,
+    { onData: (data: unknown) => void; resolve: () => void; reject: (error: Error) => void }
+  >();
 
   constructor(port: MessagePortMain) {
     this.port = port;
     port.on('message', (event) => {
       const message = event.data as PortServerMessage;
+      const stream = this.streams.get(message.id);
+      if (stream) {
+        if (message.kind === 'data') {
+          stream.onData(message.data);
+          return;
+        }
+        this.streams.delete(message.id);
+        if (message.kind === 'stopped') stream.resolve();
+        else if (message.kind === 'error') stream.reject(toTrpcError(message.error));
+        else stream.reject(new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '账号进程响应异常' }));
+        return;
+      }
       const entry = this.pending.get(message.id);
       if (!entry) return;
       this.pending.delete(message.id);
@@ -61,6 +78,8 @@ export class PortFileUploadTransport implements FileUploadTransport {
       const error = new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' });
       for (const entry of this.pending.values()) entry.reject(error);
       this.pending.clear();
+      for (const stream of this.streams.values()) stream.reject(error);
+      this.streams.clear();
     });
     port.start();
   }
@@ -73,8 +92,17 @@ export class PortFileUploadTransport implements FileUploadTransport {
     return this.mutate<{ received: number }>('media.appendFileChunk', { uploadId, chunk });
   }
 
-  finish(uploadId: string): Promise<{ fileId: string }> {
-    return this.mutate<{ fileId: string }>('media.finishFileUpload', { uploadId });
+  async finish(uploadId: string, onProgress?: FileUploadProgressCallback): Promise<{ fileId: string }> {
+    let fileId: string | undefined;
+    await this.subscribeOnce('media.finishFileUpload', { uploadId }, (raw) => {
+      const event = raw as FileUploadFinishEvent;
+      if (event.type === 'progress') onProgress?.(event.uploaded, event.total);
+      else if (event.type === 'done') fileId = event.fileId;
+    });
+    if (!fileId) {
+      throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '文件上传失败' });
+    }
+    return { fileId };
   }
 
   async abort(uploadId: string): Promise<void> {
@@ -87,7 +115,23 @@ export class PortFileUploadTransport implements FileUploadTransport {
     const error = new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: '上传已取消' });
     for (const entry of this.pending.values()) entry.reject(error);
     this.pending.clear();
+    for (const [id, stream] of this.streams) {
+      this.port.postMessage({ kind: 'stop', id } satisfies PortClientMessage);
+      stream.reject(error);
+    }
+    this.streams.clear();
     this.port.close();
+  }
+
+  private subscribeOnce(path: string, input: unknown, onData: (data: unknown) => void): Promise<void> {
+    if (this.closed) {
+      return Promise.reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' }));
+    }
+    const id = this.nextId++;
+    return new Promise<void>((resolve, reject) => {
+      this.streams.set(id, { onData, resolve, reject });
+      this.port.postMessage({ kind: 'request', id, type: 'subscription', path, input } satisfies PortClientMessage);
+    });
   }
 
   private mutate<T>(path: string, input: unknown): Promise<T> {

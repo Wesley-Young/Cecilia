@@ -275,9 +275,16 @@ export interface StartUploadRequest {
   folderId?: string;
 }
 
+export type UploadPhase = 'staging' | 'uploading';
+
+export type UploadEvent =
+  | { type: 'progress'; phase: UploadPhase; uploaded: number; total: number }
+  | { type: 'done'; fileId: string }
+  | { type: 'error'; message: string };
+
 export interface UploadsSession {
   pickFiles(options?: PickFilesOptions): Promise<PickedFile[]>;
-  start(request: StartUploadRequest): Promise<{ fileId: string }>;
+  start(request: StartUploadRequest, signal?: AbortSignal): AsyncGenerator<UploadEvent>;
   release(tokens: readonly string[]): void;
 }
 
@@ -552,7 +559,7 @@ export function createShellRouter(
             folderId: z.string().min(1).optional(),
           }),
         )
-        .mutation(({ input }) => uploads.start(input)),
+        .subscription(({ input, signal }) => uploads.start(input, signal)),
       release: t.procedure
         .input(z.object({ tokens: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(200) }))
         .mutation(({ input }) => uploads.release(input.tokens)),

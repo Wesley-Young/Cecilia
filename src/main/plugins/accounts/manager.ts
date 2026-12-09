@@ -19,6 +19,7 @@ import {
   type ApplyBackendInput,
   type BackendConnectionState,
   type BackendState,
+  type FileUploadProgressCallback,
   type FileUploadTransport,
   type TestRemoteInput,
   type TestRemoteResult,
@@ -359,11 +360,14 @@ export class AccountManager extends AccountBackend {
     return this.active?.supportsLocalFileUpload() ?? false;
   }
 
-  uploadLocalFile(request: LocalFileUploadRequest): Promise<{ fileId: string }> {
+  uploadLocalFile(
+    request: LocalFileUploadRequest,
+    onProgress?: FileUploadProgressCallback,
+  ): Promise<{ fileId: string }> {
     if (!this.active) {
       return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
     }
-    return this.active.uploadLocalFile(request);
+    return this.active.uploadLocalFile(request, onProgress);
   }
 
   openFileUploadTransport(): FileUploadTransport | undefined {

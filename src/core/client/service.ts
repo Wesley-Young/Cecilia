@@ -54,6 +54,8 @@ export interface FileUploadTarget {
   openStream: () => AsyncIterable<Uint8Array>;
   /** Target folder ID for group uploads (defaults to `'/'`); ignored for friend uploads. */
   folderId?: string;
+  /** Optional byte-level progress callback invoked during transfer (or once at completion on instant upload). */
+  onProgress?: (uploaded: number, total: number) => void;
 }
 
 /**

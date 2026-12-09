@@ -393,6 +393,101 @@ export class Http2CoreClient {
     });
   }
 
+  /**
+   * Runs a one-shot subscription RPC on a dedicated HTTP/2 stream without automatic reconnect re-attachment.
+   * Rejects with the raw tRPC error shape if the server emits an `error` frame, or `Http2TransportError` on transport failure.
+   */
+  async subscribeOnce(
+    path: string,
+    input: unknown,
+    onData: (data: unknown) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const session = await this.acquireSession(signal);
+    const body = encodeCbor({ path, input } satisfies H2SubscribeRequest);
+
+    return new Promise<void>((resolve, reject) => {
+      const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreSubscribePath, {
+        'content-type': h2CborContentType,
+        'content-length': body.byteLength,
+      });
+      const req = session.request(headers);
+      const decoder = new StreamFrameDecoder();
+      const errorChunks: Buffer[] = [];
+      let errorTotal = 0;
+      let status = 0;
+      let responseHeaders: http2.IncomingHttpHeaders | undefined;
+      let settled = false;
+
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        fn();
+      };
+
+      const onAbort = () => {
+        req.close(http2.constants.NGHTTP2_CANCEL);
+        finish(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '请求已取消')));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      req.on('response', (headersIn) => {
+        status = Number(headersIn[':status'] ?? 0);
+        responseHeaders = headersIn;
+      });
+      req.on('data', (chunk: Buffer | Uint8Array) => {
+        if (settled) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (status !== 200) {
+          if (errorTotal < maxH2FrameBytes) {
+            errorChunks.push(buf);
+            errorTotal += buf.byteLength;
+          }
+          return;
+        }
+        try {
+          const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+          for (const frame of decoder.push(bytes)) {
+            if (settled) break;
+            if (frame.kind === 'data') {
+              onData(frame.data);
+            } else if (frame.kind === 'stopped') {
+              finish(() => resolve());
+              break;
+            } else if (frame.kind === 'error') {
+              finish(() => reject(frame.error));
+              break;
+            }
+          }
+        } catch {
+          req.close(http2.constants.NGHTTP2_CANCEL);
+          finish(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端响应解码失败')));
+        }
+      });
+      req.on('end', () => {
+        if (settled) return;
+        if (status !== 200) {
+          const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(errorChunks, errorTotal));
+          if (err.code === 'INCOMPATIBLE_PROTOCOL') this.haltOnFatalError(err.message);
+          finish(() => reject(err));
+          return;
+        }
+        finish(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开')));
+      });
+      req.on('error', () => {
+        finish(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开')));
+      });
+      req.on('close', () => {
+        if (!settled) {
+          finish(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开')));
+        }
+      });
+
+      req.end(body);
+    });
+  }
+
   /** Performs a generic CBOR request on a multiplexed HTTP/2 stream (used by the daemon control plane). */
   async requestCbor<T>(method: 'GET' | 'POST', subPath: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const session = await this.acquireSession(signal);

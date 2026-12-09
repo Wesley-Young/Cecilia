@@ -135,7 +135,7 @@ export class FileUploadTransfer {
     return { fileId };
   }
 
-  async finish(uploadId: string): Promise<{ fileId: string }> {
+  async finish(uploadId: string, onProgress?: (uploaded: number, total: number) => void): Promise<{ fileId: string }> {
     const session = this.sessions.get(uploadId);
     if (!session || session.finishing) {
       throw new AppError('not_found', '上传任务不存在或已结束');
@@ -157,6 +157,7 @@ export class FileUploadTransfer {
         size: session.size,
         openStream: () => createReadStream(session.tempPath),
         ...(session.folderId !== undefined ? { folderId: session.folderId } : {}),
+        ...(onProgress ? { onProgress } : {}),
       });
     } finally {
       this.sessions.delete(uploadId);

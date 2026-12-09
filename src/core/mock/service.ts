@@ -2440,8 +2440,14 @@ export class MockClient extends ChatClient {
     if (received !== target.size) {
       throw new AppError('bad_request', '文件数据不完整');
     }
-    await delay(400);
-    if (fileName.includes('失败')) throw new AppError('bad_gateway', '模拟的文件上传失败');
+    // Simulate progressive transfer for mock uploads so the progress and speed UI can be exercised.
+    const steps = 12;
+    const shouldFail = fileName.includes('失败');
+    for (let step = 1; step <= steps; step++) {
+      await delay(90 + (step % 3) * 35);
+      if (shouldFail && step === 4) throw new AppError('bad_gateway', '模拟的文件上传失败');
+      target.onProgress?.(Math.round((target.size * step) / steps), target.size);
+    }
 
     const now = Math.floor(Date.now() / 1000);
     const fileId = `/mock-upload-${now}-${++this.uploadCounter}`;

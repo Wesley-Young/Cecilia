@@ -78,5 +78,6 @@ export type AccountMessage =
   | { type: 'log'; log: ForwardedLog }
   | { type: 'status'; status: AccountStatus }
   | ({ type: 'secret'; id: number } & SecretOperation)
+  | { type: 'upload-local-file-progress'; id: number; uploaded: number; total: number }
   | { type: 'upload-local-file-result'; id: number; fileId?: string; error?: LocalFileUploadError }
   | { type: 'stopped' };
