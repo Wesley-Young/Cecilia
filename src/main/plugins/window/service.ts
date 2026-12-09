@@ -1,17 +1,29 @@
 import { serviceToken } from '@fraqjs/kernel';
-import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, shell, systemPreferences } from 'electron';
 
 import type { Peer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import type { WindowState } from '#main/shell-rpc.ts';
+import type { SystemAccentState, WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
 import { join } from 'node:path';
 
 function openExternal(url: string) {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+}
+
+/** Reads the OS accent color as `#rrggbb`; `null` where the platform has none or reports something unusable. */
+function readSystemAccent(): string | null {
+  try {
+    const raw = systemPreferences.getAccentColor();
+    if (typeof raw !== 'string') return null;
+    const hex = raw.replace(/^#/, '');
+    return /^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex) ? `#${hex.slice(0, 6).toLowerCase()}` : null;
+  } catch {
+    return null;
+  }
 }
 
 function windowBackgroundColor(): string {
@@ -41,7 +53,14 @@ export class WindowService {
   private insertedCssText = '';
   private cssGeneration = 0;
   private cssSync: Promise<void> = Promise.resolve();
-  private readonly onNativeThemeUpdated = () => this.syncBackgroundColor();
+  private readonly accentListeners = new Set<(state: SystemAccentState | null) => void>();
+  private systemAccent: string | null = null;
+  private macAccentSubscription: number | undefined;
+  private readonly onSystemAccentChanged = () => this.syncSystemAccent();
+  private readonly onNativeThemeUpdated = () => {
+    this.syncBackgroundColor();
+    this.syncSystemAccent();
+  };
 
   constructor(origin: string, accounts: AccountBackend, prefs: ShellPrefsStore, customCss: CustomCssService) {
     this.origin = origin;
@@ -65,6 +84,15 @@ export class WindowService {
       if (state) this.syncCustomCss();
     });
     nativeTheme.on('updated', this.onNativeThemeUpdated);
+    this.systemAccent = readSystemAccent();
+    if (process.platform === 'darwin') {
+      this.macAccentSubscription = systemPreferences.subscribeNotification(
+        'AppleColorPreferencesChangedNotification',
+        this.onSystemAccentChanged,
+      );
+    } else {
+      systemPreferences.on('accent-color-changed', this.onSystemAccentChanged);
+    }
     this.show();
   }
 
@@ -140,6 +168,24 @@ export class WindowService {
     return () => {
       this.stateListeners.delete(listener);
     };
+  }
+
+  getSystemAccent(): SystemAccentState {
+    return { color: this.systemAccent };
+  }
+
+  onSystemAccentChange(listener: (state: SystemAccentState | null) => void): () => void {
+    this.accentListeners.add(listener);
+    return () => {
+      this.accentListeners.delete(listener);
+    };
+  }
+
+  private syncSystemAccent() {
+    const next = readSystemAccent();
+    if (next === this.systemAccent) return;
+    this.systemAccent = next;
+    for (const listener of this.accentListeners) listener({ color: next });
   }
 
   /** Opens the native file picker attached to the main window; returns selected local paths (main-process only). */
@@ -317,8 +363,15 @@ export class WindowService {
     this.offCustomCss = undefined;
     this.resetInsertedCss();
     nativeTheme.off('updated', this.onNativeThemeUpdated);
+    if (this.macAccentSubscription !== undefined) {
+      systemPreferences.unsubscribeNotification(this.macAccentSubscription);
+      this.macAccentSubscription = undefined;
+    }
+    systemPreferences.off('accent-color-changed', this.onSystemAccentChanged);
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
+    for (const listener of this.accentListeners) listener(null);
+    this.accentListeners.clear();
     this.window?.destroy();
   }
 }

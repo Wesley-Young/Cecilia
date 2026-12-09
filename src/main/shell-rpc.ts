@@ -173,12 +173,20 @@ export interface WindowState {
   maximized: boolean;
 }
 
+/** The OS accent color as `#rrggbb`, or `null` where the platform does not report one. */
+export interface SystemAccentState {
+  color: string | null;
+}
+
 export interface WindowSession {
   getRestoredChat(): Peer | null;
   setActiveChat(peer: Peer | null): void;
   getState(): WindowState;
   /** Emits the latest state whenever it changes, or `null` when the service disposes. */
   onStateChange(listener: (state: WindowState | null) => void): () => void;
+  getSystemAccent(): SystemAccentState;
+  /** Emits the latest OS accent color whenever it changes, or `null` when the service disposes. */
+  onSystemAccentChange(listener: (state: SystemAccentState | null) => void): () => void;
   minimize(): void;
   toggleMaximize(): void;
   close(): void;
@@ -366,6 +374,14 @@ export function createShellRouter(
       openExternal: t.procedure
         .input(z.object({ url: z.string().min(1) }))
         .mutation(({ input }) => openExternalUrl(input.url)),
+      accentColor: t.procedure.query(() => window.getSystemAccent()),
+      accentColorUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => window.getSystemAccent(),
+          (listener) => window.onSystemAccentChange(listener),
+          signal,
+        ),
+      ),
     },
     accounts: {
       state: t.procedure.query(() => accounts.getAccountsState()),

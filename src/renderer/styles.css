@@ -5,6 +5,7 @@
 
 @theme inline {
   --font-sans: var(--font-ui);
+  --text-message: var(--message-font-size);
   --color-bubble-out: var(--bubble-out);
   --color-bubble-out-foreground: var(--bubble-out-foreground);
   --color-bubble-in: var(--bubble-in);
@@ -111,6 +112,8 @@
     "Apple Color Emoji", "Segoe UI Emoji";
   --accent: oklch(0.62 0.2 262);
   --accent-foreground: oklch(0.99 0 0);
+  /* Message body text; adjustable in appearance settings. */
+  --message-font-size: 0.875rem;
   --bubble-out: var(--accent);
   --bubble-out-foreground: var(--accent-foreground);
   --bubble-in: var(--surface);
@@ -287,6 +290,32 @@
 .dark[data-accent="green"],
 .dark [data-accent="green"] {
   --accent: oklch(0.66 0.16 140);
+}
+
+/*
+ * The custom and system accents are derived from a picked or OS color in `lib/theme.ts`, which writes the light and
+ * dark tokens onto `<html>`.
+ */
+[data-accent="custom"] {
+  --accent: var(--accent-custom);
+  --accent-foreground: var(--accent-custom-foreground);
+}
+
+[data-accent="system"] {
+  --accent: var(--accent-system);
+  --accent-foreground: var(--accent-system-foreground);
+}
+
+.dark[data-accent="custom"],
+.dark [data-accent="custom"] {
+  --accent: var(--accent-custom-dark);
+  --accent-foreground: var(--accent-custom-dark-foreground);
+}
+
+.dark[data-accent="system"],
+.dark [data-accent="system"] {
+  --accent: var(--accent-system-dark);
+  --accent-foreground: var(--accent-system-dark-foreground);
 }
 
 html,

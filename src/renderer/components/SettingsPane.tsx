@@ -1,13 +1,18 @@
 import {
   Button,
   Chip,
+  ColorField,
+  ColorSlider,
+  ColorSwatch,
   Description,
   Dropdown,
   FieldError,
   Input,
   Label,
+  parseColor,
   Radio,
   RadioGroup,
+  Slider,
   Spinner,
   Switch,
   TextArea,
@@ -26,12 +31,13 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Pipette,
   Plus,
   Sun,
   Tag,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
 import AccountList from '@/components/AccountList';
@@ -69,17 +75,25 @@ import { core, errorMessage, queryClient, type ShellOutputs, shell } from '@/lib
 import {
   type AccentColor,
   accentColorLabels,
-  accentColors,
+  accentPresets,
   type ColorMode,
   colorModeLabels,
   colorModes,
+  defaultMessageFontSize,
   isColorMode,
   isValidCssFontFamily,
+  maxMessageFontSize,
+  minMessageFontSize,
   setAccentColor,
+  setCustomAccent,
   setHdrEnabled,
+  setMessageFontSize,
   setUiFont,
   useAccentColor,
+  useCustomAccent,
   useHdrEnabled,
+  useMessageFontSize,
+  useSystemAccent,
   useUiFont,
 } from '@/lib/theme';
 
@@ -395,6 +409,9 @@ function AppearanceSection() {
       ? updatePrefs.variables.colorMode
       : (prefs.data?.colorMode ?? 'system');
   const accent = useAccentColor();
+  const customAccent = useCustomAccent();
+  const systemAccent = useSystemAccent();
+  const messageFontSize = useMessageFontSize();
   const uiFont = useUiFont();
   const hdrEnabled = useHdrEnabled();
   const sidebarHeader = useSidebarHeaderMode();
@@ -402,6 +419,12 @@ function AppearanceSection() {
   const [fontDraft, setFontDraft] = useState(uiFont);
   const [fontError, setFontError] = useState<string>();
   const swatchRefs = useRef<Partial<Record<AccentColor, HTMLButtonElement | null>>>({});
+  // The system swatch is offered only where the OS reports an accent color, or while it is still the saved choice.
+  const accentColors: readonly AccentColor[] = [
+    ...accentPresets,
+    ...(systemAccent !== null || accent === 'system' ? (['system'] as const) : []),
+    'custom',
+  ];
 
   const moveAccent = (next: AccentColor) => {
     setAccentColor(next);
@@ -505,32 +528,76 @@ function AppearanceSection() {
         >
           {accentColors.map((id) => {
             const selected = id === accent;
+            const Icon = id === 'system' ? Monitor : id === 'custom' ? Pipette : undefined;
             return (
-              <button
-                key={id}
-                ref={(element) => {
-                  swatchRefs.current[id] = element;
-                }}
-                type="button"
-                role="radio"
-                data-accent={id}
-                aria-checked={selected}
-                aria-label={accentColorLabels[id]}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => setAccentColor(id)}
-                onMouseEnter={() => setHoveredAccent(id)}
-                onMouseLeave={() => setHoveredAccent(undefined)}
-                onFocus={() => setHoveredAccent(id)}
-                onBlur={() => setHoveredAccent(undefined)}
-                className={`size-7 shrink-0 cursor-pointer rounded-full bg-accent inset-ring inset-ring-foreground/10 outline-none transition-transform ${
-                  selected
-                    ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
-                    : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
-                }`}
-              />
+              <Fragment key={id}>
+                {/* The system and custom choices sit apart from the presets. */}
+                {id === accentColors[accentPresets.length] && (
+                  <span aria-hidden="true" className="h-5 w-px shrink-0 bg-separator" />
+                )}
+                <button
+                  ref={(element) => {
+                    swatchRefs.current[id] = element;
+                  }}
+                  type="button"
+                  role="radio"
+                  data-accent={id}
+                  aria-checked={selected}
+                  aria-label={accentColorLabels[id]}
+                  title={accentColorLabels[id]}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => (id === 'custom' ? setCustomAccent(customAccent) : setAccentColor(id))}
+                  onMouseEnter={() => setHoveredAccent(id)}
+                  onMouseLeave={() => setHoveredAccent(undefined)}
+                  onFocus={() => setHoveredAccent(id)}
+                  onBlur={() => setHoveredAccent(undefined)}
+                  className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-foreground inset-ring inset-ring-foreground/10 outline-none transition-transform ${
+                    selected
+                      ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
+                      : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
+                  }`}
+                >
+                  {Icon && <Icon aria-hidden="true" className="size-3.5" />}
+                </button>
+              </Fragment>
             );
           })}
         </div>
+        {accent === 'custom' && <CustomAccentEditor value={customAccent} />}
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Slider
+          value={messageFontSize}
+          minValue={minMessageFontSize}
+          maxValue={maxMessageFontSize}
+          step={1}
+          onChange={(value) => {
+            if (typeof value === 'number') setMessageFontSize(value);
+          }}
+          className="w-full gap-3"
+        >
+          <div className="flex items-baseline justify-between gap-4">
+            <Label className="font-semibold text-sm">消息字号</Label>
+            <div className="flex items-baseline gap-3">
+              {messageFontSize !== defaultMessageFontSize && (
+                <Button variant="ghost" size="sm" onPress={() => setMessageFontSize(defaultMessageFontSize)}>
+                  恢复默认
+                </Button>
+              )}
+              <Slider.Output className="text-muted text-xs tabular-nums">
+                {({ state }) => `${state.values[0]} px`}
+              </Slider.Output>
+            </div>
+          </div>
+          <Slider.Track>
+            <Slider.Fill />
+            <Slider.Thumb />
+          </Slider.Track>
+        </Slider>
+        <p className="mt-4 rounded-2xl bg-bubble-in px-3.5 py-2 text-bubble-in-foreground text-message leading-relaxed shadow-xs">
+          你好，这是一条消息预览
+        </p>
       </div>
 
       <form
@@ -599,6 +666,42 @@ function AppearanceSection() {
       </div>
 
       <CustomCssCard />
+    </div>
+  );
+}
+
+/** Hue slider and hex field for the custom accent; any picked color is tuned for contrast in `lib/theme.ts`. */
+function CustomAccentEditor({ value }: { value: string }) {
+  const color = parseColor(value).toFormat('hsb');
+  return (
+    <div className="mt-5 flex flex-wrap items-end gap-4">
+      <ColorSlider
+        channel="hue"
+        colorSpace="hsb"
+        value={color}
+        onChange={(next) => setCustomAccent(next.toString('hex'))}
+        className="min-w-48 flex-1"
+      >
+        <Label className="text-sm">色相</Label>
+        <ColorSlider.Track>
+          <ColorSlider.Thumb />
+        </ColorSlider.Track>
+      </ColorSlider>
+      <ColorField
+        aria-label="颜色值"
+        value={color}
+        onChange={(next) => {
+          if (next) setCustomAccent(next.toString('hex'));
+        }}
+        className="w-32"
+      >
+        <ColorField.Group variant="secondary">
+          <ColorField.Prefix>
+            <ColorSwatch size="xs" color={value} />
+          </ColorField.Prefix>
+          <ColorField.Input className="font-mono" />
+        </ColorField.Group>
+      </ColorField>
     </div>
   );
 }
