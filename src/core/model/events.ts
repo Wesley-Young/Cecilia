@@ -26,9 +26,11 @@ export type ChatEvents = {
   'client/group-reaction': GroupReactionEvent;
   'client/group-essence': { group: number; seq: number; operatorUin: number; isSet: boolean };
   'client/group-files': { group: number };
-  'contacts/updated': { friends: Friend[]; groups: Group[] };
+  'contacts/updated': { friends: Friend[]; groups: Group[]; scope?: 'friends' | 'groups' };
   /** One friend's metadata changed (e.g. do-not-disturb). */
   'contacts/friend': Friend;
+  /** One non-friend peer's fallback display name was resolved from their profile. */
+  'contacts/peer-name': { peer: Peer; name: string };
   /** One group's metadata changed (name, member count, or message mask). */
   'contacts/group': Group;
   /** A group's member list was fetched again. */

@@ -349,7 +349,15 @@ export function applyUpdate(update: ChatUpdate) {
       });
       break;
     case 'contacts':
-      void queryClient.invalidateQueries({ queryKey: core.contacts.pathKey() });
+      if (update.scope === 'friends') {
+        void queryClient.invalidateQueries({ queryKey: core.contacts.friends.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.contacts.friend.pathKey() });
+      } else if (update.scope === 'groups') {
+        void queryClient.invalidateQueries({ queryKey: core.contacts.groups.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.contacts.group.pathKey() });
+      } else {
+        void queryClient.invalidateQueries({ queryKey: core.contacts.pathKey() });
+      }
       break;
     case 'friend':
       queryClient.setQueryData(core.contacts.friend.queryKey({ uin: update.friend.uin }), (current) =>

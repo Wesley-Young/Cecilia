@@ -10,6 +10,17 @@ export function contactRoutes(contacts: ContactService) {
   return {
     friends: publicProcedure.query(() => contacts.listFriends()),
     groups: publicProcedure.query(() => contacts.listGroups()),
+    /** Forces a fresh fetch from the server, or silently refreshes stale lists when `ifStale` is true. */
+    refresh: publicProcedure
+      .input(
+        z
+          .object({
+            scope: z.enum(['friends', 'groups']).optional(),
+            ifStale: z.boolean().default(false),
+          })
+          .default({ ifStale: false }),
+      )
+      .mutation(({ input }) => contacts.sync({ scope: input.scope, ifStale: input.ifStale })),
     /** Null until the friend list has loaded, or for someone who is no longer a friend. */
     friend: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.friend(input.uin) ?? null),
     profile: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.profile(input.uin)),

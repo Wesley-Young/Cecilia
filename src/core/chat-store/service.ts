@@ -430,7 +430,10 @@ export class ChatStore {
   async history(peer: Peer, before?: number): Promise<HistoryPage> {
     const online = this.client.loginState.kind === 'online';
     // Fetched alongside the history; the names looked up below wait for it.
-    if (online && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    if (online) {
+      if (before === undefined) void this.contacts.ensurePeer(peer);
+      if (peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    }
     let sent = await this.localSentPage(peer, before);
     let remoteCount: number | undefined;
     if (online && (before === undefined || this.incomplete(peer, sent, before))) {
@@ -472,7 +475,10 @@ export class ChatStore {
    */
   async historyAround(peer: Peer, targetSeq: number): Promise<HistoryWindowPage> {
     const online = this.client.loginState.kind === 'online';
-    if (online && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    if (online) {
+      void this.contacts.ensurePeer(peer);
+      if (peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    }
     const half = Math.floor(historyPageSize / 2);
     let latest = await this.latestSeq(peer);
     const readLocal = async () => {
@@ -620,6 +626,13 @@ export class ChatStore {
         if (name) sender = { ...sender, name };
         if (recalledBy) {
           const operatorName = await nameOf(recalledBy.uin);
+          if (operatorName) recalledBy = { ...recalledBy, name: operatorName };
+        }
+      } else {
+        const name = message.outgoing ? self?.nickname : await nameOf(sender.uin);
+        if (name) sender = { ...sender, name };
+        if (recalledBy) {
+          const operatorName = recalledBy.self ? self?.nickname : await nameOf(recalledBy.uin);
           if (operatorName) recalledBy = { ...recalledBy, name: operatorName };
         }
       }

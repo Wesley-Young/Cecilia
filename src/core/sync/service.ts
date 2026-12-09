@@ -113,11 +113,19 @@ export class SyncService {
   }
 
   private async applyFirstView(snapshot: InfoSyncSnapshot, generation: number) {
+    const unknownPeers = new Map<string, Peer>();
+    const trackUnknown = (peer: Peer) => {
+      if (peer.uin <= 0) return;
+      const known = peer.scene === 'friend' ? this.contacts.friend(peer.uin) : this.contacts.group(peer.uin);
+      if (!known) unknownPeers.set(`${peer.scene}:${peer.uin}`, peer);
+    };
+
     const groupBatches = new Map<number, { messages: ChatMessage[]; latest: ChatMessage | undefined }>();
     for (const batch of snapshot.groupMessages) {
       if (this.isStale(generation)) return;
       if (batch.groupUin <= 0) continue;
       const peer: Peer = { scene: 'group', uin: batch.groupUin };
+      trackUnknown(peer);
       const ingested = await this.store.ingestSynced(peer, batch.messages);
       groupBatches.set(batch.groupUin, ingested);
     }
@@ -126,6 +134,7 @@ export class SyncService {
     for (const node of snapshot.groupNodes) {
       if (this.isStale(generation)) return;
       if (node.groupUin <= 0) continue;
+      trackUnknown({ scene: 'group', uin: node.groupUin });
       handledGroups.add(node.groupUin);
       const batch = groupBatches.get(node.groupUin);
       const latest = batch
@@ -145,12 +154,15 @@ export class SyncService {
       // Temporary sessions (c2cType !== 0) are not shown in Cecilia.
       if (session.c2cType !== 0 || session.peerUin <= 0) continue;
       const peer: Peer = { scene: 'friend', uin: session.peerUin };
+      trackUnknown(peer);
       const ingested = await this.store.ingestSynced(peer, session.messages);
       await this.conversations.applySyncFriend(session, ingested.latest, ingested.messages);
     }
 
     if (this.isStale(generation)) return;
     if (snapshot.pinnedChats !== null) {
+      for (const uin of snapshot.pinnedChats.friends) trackUnknown({ scene: 'friend', uin });
+      for (const uin of snapshot.pinnedChats.groups) trackUnknown({ scene: 'group', uin });
       await this.conversations.applyPinned(snapshot.pinnedChats);
     } else {
       try {
@@ -158,6 +170,10 @@ export class SyncService {
       } catch (error) {
         this.ctx.logger.warn('Cannot sync pinned conversations', error);
       }
+    }
+
+    for (const peer of unknownPeers.values()) {
+      void this.contacts.ensurePeer(peer);
     }
   }
 

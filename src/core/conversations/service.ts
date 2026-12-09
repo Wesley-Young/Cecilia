@@ -287,8 +287,11 @@ export class ConversationService {
   }
 
   /** Updates conversation names, mute states, and assistant flags after the contact list changed. */
-  async syncContacts() {
-    const rows = await this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin']).execute();
+  async syncContacts(scope?: 'friends' | 'groups') {
+    let query = this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin']);
+    if (scope === 'friends') query = query.where('scene', '=', 'friend');
+    else if (scope === 'groups') query = query.where('scene', '=', 'group');
+    const rows = await query.execute();
     for (const row of rows) {
       await this.syncContact({ scene: row.scene, uin: row.peer_uin });
     }

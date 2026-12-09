@@ -35,6 +35,8 @@ import { stopVoicePlayback } from '@/lib/voice-player';
 const sidebarHeaderClass = hasCustomWindowControls
   ? 'app-drag flex h-14 shrink-0 items-center gap-3 px-4'
   : 'flex h-12 shrink-0 items-center gap-3 px-4 pb-3';
+/** Minimum gap between window-focus staleness checks so rapid app switching does not send redundant RPCs. */
+const focusContactCheckInterval = 60_000;
 
 /**
  * Top-left header of the sidebar: shows either the signed-in account or the Cecilia logo while online. Before login
@@ -308,6 +310,7 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
             <MessageList
               ref={messageList}
               peer={peer}
+              peerName={conversation.name}
               unread={unread}
               mentionTarget={mentionTarget}
               onDismissMention={dismissMention}
@@ -388,6 +391,28 @@ export default function MainView({
     if (!isMac) return;
     syncActiveChat({ peer: selectedChat ?? null });
   }, [selectedChat, syncActiveChat]);
+  const { mutate: refreshContactsIfStale } = useMutation(core.contacts.refresh.mutationOptions());
+  const lastFocusContactCheck = useRef(0);
+  const online = state.kind === 'online';
+  useEffect(() => {
+    if (!online) {
+      lastFocusContactCheck.current = 0;
+      return;
+    }
+    const checkStale = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastFocusContactCheck.current < focusContactCheckInterval) return;
+      lastFocusContactCheck.current = now;
+      refreshContactsIfStale({ ifStale: true });
+    };
+    window.addEventListener('focus', checkStale);
+    document.addEventListener('visibilitychange', checkStale);
+    return () => {
+      window.removeEventListener('focus', checkStale);
+      document.removeEventListener('visibilitychange', checkStale);
+    };
+  }, [online, refreshContactsIfStale]);
   const promotePeer = useCallback((peer: Peer) => {
     setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));
   }, []);
@@ -457,7 +482,7 @@ export default function MainView({
             onSelect={setSelectedChat}
           />
         ) : tab === 'contacts' ? (
-          <ContactList selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />
+          <ContactList online={online} selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />
         ) : (
           <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
         )}

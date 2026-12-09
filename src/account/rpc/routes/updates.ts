@@ -24,8 +24,8 @@ export type ChatUpdate =
   | { type: 'group-essence'; group: number }
   /** A group's shared file list changed; cached folder pages for this group should refresh. */
   | { type: 'group-files'; group: number }
-  /** The friend and group lists were fetched again; contact queries are out of date. */
-  | { type: 'contacts' }
+  /** The friend and/or group lists were fetched again; contact queries are out of date. */
+  | { type: 'contacts'; scope?: 'friends' | 'groups' }
   /** One friend's metadata changed (e.g. do-not-disturb). */
   | { type: 'friend'; friend: Friend }
   /** One group's metadata changed (name, member count, or message mask). */
@@ -58,7 +58,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('store/conversation-deleted', ({ peer }) => push({ type: 'conversation-deleted', peer })),
     ctx.on('store/group-essence', ({ group }) => push({ type: 'group-essence', group })),
     ctx.on('store/group-files', ({ group }) => push({ type: 'group-files', group })),
-    ctx.on('contacts/updated', () => push({ type: 'contacts' })),
+    ctx.on('contacts/updated', ({ scope }) => push(scope ? { type: 'contacts', scope } : { type: 'contacts' })),
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),
     ctx.on('contacts/group', (group) => push({ type: 'group', group })),
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),

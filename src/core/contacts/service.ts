@@ -27,10 +27,22 @@ import type { Peer } from '#core/model/peer.ts';
 
 /** A member list is fetched again for an unknown member at most this often. */
 const memberRefreshInterval = 60_000;
+/** Minimum gap between automatic friend or group list refreshes triggered by unknown peers. */
+const contactRefreshMinGap = 5_000;
+/** How long an unknown peer stays on cooldown after a refresh or fallback lookup still could not find it. */
+const missingPeerCooldown = 5 * 60_000;
+/** Contacts older than this are silently refreshed in the background when the user returns to them. */
+const contactStaleInterval = 10 * 60_000;
 
 interface MemberFetch {
   at: number;
   done: Promise<void>;
+}
+
+interface ScheduledRefresh {
+  timer: NodeJS.Timeout;
+  done: Promise<boolean>;
+  cancel: () => void;
 }
 
 export interface AcceptFriendOptions {
@@ -54,8 +66,27 @@ export class ContactService {
   private groups = new Map<number, Group>();
   private members = new Map<number, Map<number, GroupMember>>();
   private memberFetches = new Map<number, MemberFetch>();
+  /** Fallback display names from user profiles for non-friend conversations (e.g. deleted friends). */
+  private fallbackFriendNames = new Map<number, string>();
+  private fallbackNameFetches = new Map<number, Promise<void>>();
+  private fallbackNameMisses = new Map<number, number>();
+  private ensuringFriends = new Map<number, Promise<void>>();
+  private ensuringGroups = new Map<number, Promise<void>>();
+  private missingFriends = new Map<number, number>();
+  private missingGroups = new Map<number, number>();
+  private friendsLastAttemptAt = 0;
+  private groupsLastAttemptAt = 0;
+  private friendsSyncedAt = 0;
+  private groupsSyncedAt = 0;
+  private friendsRefresh: Promise<boolean> | undefined;
+  private groupsRefresh: Promise<boolean> | undefined;
+  private friendsRefreshStartedAt = 0;
+  private groupsRefreshStartedAt = 0;
+  private friendsScheduled: ScheduledRefresh | undefined;
+  private groupsScheduled: ScheduledRefresh | undefined;
   private loaded = false;
   private refreshing: Promise<void> | undefined;
+  private sessionGeneration = 0;
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
 
@@ -64,19 +95,38 @@ export class ContactService {
     this.client = client;
   }
 
+  private normalizeFriends(rawFriends: readonly Friend[]): Friend[] {
+    return rawFriends.map((friend) =>
+      isRobotUin(friend.uin) ? { ...friend, categoryId: robotCategoryId, category: robotCategoryName } : friend,
+    );
+  }
+
   async refresh(forceUpdate = false) {
+    const generation = this.sessionGeneration;
     const task = (async () => {
       const [rawFriends, groups] = await Promise.all([
         this.client.getFriends(forceUpdate),
         this.client.getGroups(forceUpdate),
       ]);
-      const friends = rawFriends.map((friend) =>
-        isRobotUin(friend.uin) ? { ...friend, categoryId: robotCategoryId, category: robotCategoryName } : friend,
-      );
+      if (this.sessionGeneration !== generation) return;
+      const friends = this.normalizeFriends(rawFriends);
+      const now = Date.now();
       this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
       this.groups = new Map(groups.map((group) => [group.uin, group]));
       this.members = new Map();
       this.memberFetches = new Map();
+      for (const friend of friends) {
+        this.fallbackFriendNames.delete(friend.uin);
+        this.fallbackNameMisses.delete(friend.uin);
+        this.missingFriends.delete(friend.uin);
+      }
+      for (const group of groups) {
+        this.missingGroups.delete(group.uin);
+      }
+      this.friendsLastAttemptAt = now;
+      this.groupsLastAttemptAt = now;
+      this.friendsSyncedAt = now;
+      this.groupsSyncedAt = now;
       this.loaded = true;
       this.ctx.emit('contacts/updated', { friends, groups });
     })();
@@ -90,12 +140,36 @@ export class ContactService {
 
   /** Drops cached contacts when the account logs out, so another account never sees them. */
   clear() {
+    this.sessionGeneration += 1;
+    this.friendsScheduled?.cancel();
+    this.groupsScheduled?.cancel();
+    this.friendsScheduled = undefined;
+    this.groupsScheduled = undefined;
+    this.friendsRefresh = undefined;
+    this.groupsRefresh = undefined;
+    this.friendsRefreshStartedAt = 0;
+    this.groupsRefreshStartedAt = 0;
+    this.friendsLastAttemptAt = 0;
+    this.groupsLastAttemptAt = 0;
+    this.friendsSyncedAt = 0;
+    this.groupsSyncedAt = 0;
     this.friends = new Map();
     this.groups = new Map();
     this.members = new Map();
     this.memberFetches = new Map();
+    this.fallbackFriendNames = new Map();
+    this.fallbackNameFetches = new Map();
+    this.fallbackNameMisses = new Map();
+    this.ensuringFriends = new Map();
+    this.ensuringGroups = new Map();
+    this.missingFriends = new Map();
+    this.missingGroups = new Map();
     this.loaded = false;
     this.refreshing = undefined;
+  }
+
+  dispose() {
+    this.clear();
   }
 
   private async ensureLoaded() {
@@ -126,11 +200,11 @@ export class ContactService {
     return this.groups.get(uin);
   }
 
-  /** The display name of a conversation, when the contact is known. */
+  /** The display name of a conversation, when the contact or fallback profile is known. */
   nameOf(peer: Peer): string | undefined {
     if (peer.scene === 'group') return this.groups.get(peer.uin)?.name;
     const friend = this.friends.get(peer.uin);
-    return friend ? friendName(friend) : undefined;
+    return friend ? friendName(friend) : this.fallbackFriendNames.get(peer.uin);
   }
 
   /** Whether notifications are muted for a conversation, when the contact is known. */
@@ -189,28 +263,305 @@ export class ContactService {
     return done;
   }
 
-  private async refreshFriends() {
+  /**
+   * Refreshes the friend and/or group lists from the server without wiping loaded group members.
+   * When `ifStale` is true, runs silently in the background only for lists older than `contactStaleInterval`.
+   */
+  async sync(options: { scope?: 'friends' | 'groups'; ifStale?: boolean } = {}): Promise<boolean> {
+    const { scope, ifStale = false } = options;
+    if (ifStale) {
+      if (this.client.loginState.kind !== 'online' || !this.loaded) return false;
+      const now = Date.now();
+      const wantFriends =
+        (scope === undefined || scope === 'friends') &&
+        now - this.friendsSyncedAt >= contactStaleInterval &&
+        now - this.friendsLastAttemptAt >= contactRefreshMinGap;
+      const wantGroups =
+        (scope === undefined || scope === 'groups') &&
+        now - this.groupsSyncedAt >= contactStaleInterval &&
+        now - this.groupsLastAttemptAt >= contactRefreshMinGap;
+      if (!wantFriends && !wantGroups) return false;
+      const results = await Promise.all([
+        wantFriends ? this.refreshFriends(false) : Promise.resolve(false),
+        wantGroups ? this.refreshGroups(false) : Promise.resolve(false),
+      ]);
+      return results.some(Boolean);
+    }
+
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
+    }
+    const generation = this.sessionGeneration;
+    if (!this.loaded) {
+      try {
+        await this.refresh(true);
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        this.ctx.logger.warn('Cannot refresh contacts', error);
+        throw new AppError('bad_gateway', '无法刷新联系人');
+      }
+      return this.sessionGeneration === generation && this.loaded;
+    }
+
+    const wantFriends = scope === undefined || scope === 'friends';
+    const wantGroups = scope === undefined || scope === 'groups';
+    const [friendsOk, groupsOk] = await Promise.all([
+      wantFriends ? this.refreshFriends(true) : Promise.resolve(true),
+      wantGroups ? this.refreshGroups(true) : Promise.resolve(true),
+    ]);
+    if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') return false;
+    if (wantFriends && wantGroups && !friendsOk && !groupsOk) {
+      throw new AppError('bad_gateway', '无法刷新联系人');
+    }
+    if (wantFriends && !friendsOk) throw new AppError('bad_gateway', '无法刷新好友列表');
+    if (wantGroups && !groupsOk) throw new AppError('bad_gateway', '无法刷新群列表');
+    return true;
+  }
+
+  /**
+   * Ensures an unknown conversation peer is refreshed from the server, with in-flight deduplication and cooldown.
+   * Friends still absent after a refresh (e.g. deleted friends) fall back to a profile lookup for display naming.
+   */
+  ensurePeer(peer: Peer): Promise<void> {
+    if (peer.uin <= 0) return Promise.resolve();
+    return peer.scene === 'friend' ? this.ensureFriend(peer.uin) : this.ensureGroup(peer.uin);
+  }
+
+  private ensureFriend(uin: number): Promise<void> {
+    if (this.friends.has(uin)) return Promise.resolve();
+    if (this.client.loginState.kind !== 'online') return Promise.resolve();
+    const existing = this.ensuringFriends.get(uin);
+    if (existing) return existing;
+    const generation = this.sessionGeneration;
+    const task = (async () => {
+      if (!this.loaded) {
+        if (!this.refreshing) return;
+        await this.refreshing;
+        if (!this.loaded || this.sessionGeneration !== generation || this.friends.has(uin)) return;
+      }
+      const missedAt = this.missingFriends.get(uin);
+      if (missedAt !== undefined && Date.now() - missedAt < missingPeerCooldown) {
+        await this.ensureFallbackFriendName(uin);
+        return;
+      }
+      const requestedAt = Date.now();
+      const startedBefore = this.friendsRefresh !== undefined && this.friendsRefreshStartedAt < requestedAt;
+      let refreshed = await this.scheduleFriendsRefresh();
+      if (!this.loaded || this.sessionGeneration !== generation || this.friends.has(uin)) return;
+      if (startedBefore) {
+        refreshed = await this.scheduleFriendsRefresh();
+        if (!this.loaded || this.sessionGeneration !== generation || this.friends.has(uin)) return;
+      }
+      if (refreshed) {
+        this.missingFriends.set(uin, Date.now());
+        await this.ensureFallbackFriendName(uin);
+      }
+    })();
+    const tracked = task.finally(() => {
+      if (this.ensuringFriends.get(uin) === tracked) this.ensuringFriends.delete(uin);
+    });
+    this.ensuringFriends.set(uin, tracked);
+    return tracked;
+  }
+
+  private ensureGroup(uin: number): Promise<void> {
+    if (this.groups.has(uin)) return Promise.resolve();
+    if (this.client.loginState.kind !== 'online') return Promise.resolve();
+    const existing = this.ensuringGroups.get(uin);
+    if (existing) return existing;
+    const generation = this.sessionGeneration;
+    const task = (async () => {
+      if (!this.loaded) {
+        if (!this.refreshing) return;
+        await this.refreshing;
+        if (!this.loaded || this.sessionGeneration !== generation || this.groups.has(uin)) return;
+      }
+      const missedAt = this.missingGroups.get(uin);
+      if (missedAt !== undefined && Date.now() - missedAt < missingPeerCooldown) return;
+      const requestedAt = Date.now();
+      const startedBefore = this.groupsRefresh !== undefined && this.groupsRefreshStartedAt < requestedAt;
+      let refreshed = await this.scheduleGroupsRefresh();
+      if (!this.loaded || this.sessionGeneration !== generation || this.groups.has(uin)) return;
+      if (startedBefore) {
+        refreshed = await this.scheduleGroupsRefresh();
+        if (!this.loaded || this.sessionGeneration !== generation || this.groups.has(uin)) return;
+      }
+      if (refreshed) this.missingGroups.set(uin, Date.now());
+    })();
+    const tracked = task.finally(() => {
+      if (this.ensuringGroups.get(uin) === tracked) this.ensuringGroups.delete(uin);
+    });
+    this.ensuringGroups.set(uin, tracked);
+    return tracked;
+  }
+
+  private ensureFallbackFriendName(uin: number): Promise<void> {
+    if (this.friends.has(uin) || this.fallbackFriendNames.has(uin)) return Promise.resolve();
+    if (this.client.loginState.kind !== 'online') return Promise.resolve();
+    const existing = this.fallbackNameFetches.get(uin);
+    if (existing) return existing;
+    const missedAt = this.fallbackNameMisses.get(uin);
+    if (missedAt !== undefined && Date.now() - missedAt < missingPeerCooldown) return Promise.resolve();
+    const generation = this.sessionGeneration;
+    const task = (async () => {
+      try {
+        const profile = await this.client.getUserProfile(uin);
+        if (this.sessionGeneration !== generation || this.friends.has(uin)) return;
+        const nickname = profile.nickname.trim();
+        if (!nickname) {
+          this.fallbackNameMisses.set(uin, Date.now());
+          return;
+        }
+        if (this.fallbackFriendNames.get(uin) !== nickname) {
+          this.fallbackFriendNames.set(uin, nickname);
+          this.ctx.emit('contacts/peer-name', { peer: { scene: 'friend', uin }, name: nickname });
+        }
+      } catch (error) {
+        if (this.sessionGeneration === generation) this.fallbackNameMisses.set(uin, Date.now());
+        this.ctx.logger.warn(`Cannot fetch fallback profile for user ${uin}`, error);
+      }
+    })();
+    const tracked = task.finally(() => {
+      if (this.fallbackNameFetches.get(uin) === tracked) this.fallbackNameFetches.delete(uin);
+    });
+    this.fallbackNameFetches.set(uin, tracked);
+    return tracked;
+  }
+
+  private scheduleFriendsRefresh(): Promise<boolean> {
+    if (this.friendsRefresh) return this.friendsRefresh;
+    if (this.friendsScheduled) return this.friendsScheduled.done;
+    const wait = contactRefreshMinGap - (Date.now() - this.friendsLastAttemptAt);
+    if (wait <= 0) return this.refreshFriends();
+    const generation = this.sessionGeneration;
+    let resolveDone!: (refreshed: boolean) => void;
+    const done = new Promise<boolean>((resolve) => {
+      resolveDone = resolve;
+    });
+    const timer = setTimeout(() => {
+      if (this.friendsScheduled?.timer === timer) this.friendsScheduled = undefined;
+      if (!this.loaded || this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') {
+        resolveDone(false);
+        return;
+      }
+      void this.refreshFriends().then(resolveDone);
+    }, wait);
+    this.friendsScheduled = {
+      timer,
+      done,
+      cancel: () => {
+        clearTimeout(timer);
+        resolveDone(false);
+      },
+    };
+    return done;
+  }
+
+  private scheduleGroupsRefresh(): Promise<boolean> {
+    if (this.groupsRefresh) return this.groupsRefresh;
+    if (this.groupsScheduled) return this.groupsScheduled.done;
+    const wait = contactRefreshMinGap - (Date.now() - this.groupsLastAttemptAt);
+    if (wait <= 0) return this.refreshGroups();
+    const generation = this.sessionGeneration;
+    let resolveDone!: (refreshed: boolean) => void;
+    const done = new Promise<boolean>((resolve) => {
+      resolveDone = resolve;
+    });
+    const timer = setTimeout(() => {
+      if (this.groupsScheduled?.timer === timer) this.groupsScheduled = undefined;
+      if (!this.loaded || this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') {
+        resolveDone(false);
+        return;
+      }
+      void this.refreshGroups().then(resolveDone);
+    }, wait);
+    this.groupsScheduled = {
+      timer,
+      done,
+      cancel: () => {
+        clearTimeout(timer);
+        resolveDone(false);
+      },
+    };
+    return done;
+  }
+
+  private async refreshFriends(force = false): Promise<boolean> {
+    const generation = this.sessionGeneration;
+    if (this.friendsRefresh) {
+      if (!force) return this.friendsRefresh;
+      await this.friendsRefresh;
+      if (!this.loaded || this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') {
+        return false;
+      }
+    }
+    this.friendsScheduled?.cancel();
+    this.friendsScheduled = undefined;
+    this.friendsRefreshStartedAt = Date.now();
+    const task = (async () => {
+      try {
+        const rawFriends = await this.client.getFriends(true);
+        if (!this.loaded || this.sessionGeneration !== generation) return false;
+        const friends = this.normalizeFriends(rawFriends);
+        this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
+        for (const friend of friends) {
+          this.fallbackFriendNames.delete(friend.uin);
+          this.fallbackNameMisses.delete(friend.uin);
+          this.missingFriends.delete(friend.uin);
+        }
+        this.friendsSyncedAt = Date.now();
+        this.ctx.emit('contacts/updated', { friends, groups: [...this.groups.values()], scope: 'friends' });
+        return true;
+      } catch (error) {
+        this.ctx.logger.warn('Cannot refresh friends', error);
+        return false;
+      } finally {
+        if (this.sessionGeneration === generation) this.friendsLastAttemptAt = Date.now();
+      }
+    })();
+    this.friendsRefresh = task;
     try {
-      const rawFriends = await this.client.getFriends(true);
-      if (!this.loaded) return;
-      const friends = rawFriends.map((friend) =>
-        isRobotUin(friend.uin) ? { ...friend, categoryId: robotCategoryId, category: robotCategoryName } : friend,
-      );
-      this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
-      this.ctx.emit('contacts/updated', { friends, groups: [...this.groups.values()] });
-    } catch (error) {
-      this.ctx.logger.warn('Cannot refresh friends', error);
+      return await task;
+    } finally {
+      if (this.friendsRefresh === task) this.friendsRefresh = undefined;
     }
   }
 
-  private async refreshGroups() {
+  private async refreshGroups(force = false): Promise<boolean> {
+    const generation = this.sessionGeneration;
+    if (this.groupsRefresh) {
+      if (!force) return this.groupsRefresh;
+      await this.groupsRefresh;
+      if (!this.loaded || this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') {
+        return false;
+      }
+    }
+    this.groupsScheduled?.cancel();
+    this.groupsScheduled = undefined;
+    this.groupsRefreshStartedAt = Date.now();
+    const task = (async () => {
+      try {
+        const groups = await this.client.getGroups(true);
+        if (!this.loaded || this.sessionGeneration !== generation) return false;
+        this.groups = new Map(groups.map((group) => [group.uin, group]));
+        for (const group of groups) {
+          this.missingGroups.delete(group.uin);
+        }
+        this.groupsSyncedAt = Date.now();
+        this.ctx.emit('contacts/updated', { friends: [...this.friends.values()], groups, scope: 'groups' });
+        return true;
+      } catch (error) {
+        this.ctx.logger.warn('Cannot refresh groups', error);
+        return false;
+      } finally {
+        if (this.sessionGeneration === generation) this.groupsLastAttemptAt = Date.now();
+      }
+    })();
+    this.groupsRefresh = task;
     try {
-      const groups = await this.client.getGroups(true);
-      if (!this.loaded) return;
-      this.groups = new Map(groups.map((group) => [group.uin, group]));
-      this.ctx.emit('contacts/updated', { friends: [...this.friends.values()], groups });
-    } catch (error) {
-      this.ctx.logger.warn('Cannot refresh groups', error);
+      return await task;
+    } finally {
+      if (this.groupsRefresh === task) this.groupsRefresh = undefined;
     }
   }
 
@@ -274,7 +625,11 @@ export class ContactService {
   /** Updates a friend's do-not-disturb flag after a server push. */
   applyFriendDoNotDisturb(uin: number, doNotDisturb: boolean) {
     const current = this.friends.get(uin);
-    if (!current || current.doNotDisturb === doNotDisturb) return;
+    if (!current) {
+      void this.ensureFriend(uin);
+      return;
+    }
+    if (current.doNotDisturb === doNotDisturb) return;
     const next: Friend = { ...current, doNotDisturb };
     this.friends.set(uin, next);
     this.ctx.emit('contacts/friend', next);
@@ -283,7 +638,11 @@ export class ContactService {
   /** Updates a group's cached name after a group name change push. */
   applyGroupName(group: number, name: string) {
     const current = this.groups.get(group);
-    if (!current || current.name === name) return;
+    if (!current) {
+      void this.ensureGroup(group);
+      return;
+    }
+    if (current.name === name) return;
     const next: Group = { ...current, name };
     this.groups.set(group, next);
     this.ctx.emit('contacts/group', next);
@@ -292,7 +651,11 @@ export class ContactService {
   /** Updates a group's message mask after a server push. */
   applyGroupMsgMask(group: number, msgMask: GroupMsgMask) {
     const current = this.groups.get(group);
-    if (!current || current.msgMask === msgMask) return;
+    if (!current) {
+      void this.ensureGroup(group);
+      return;
+    }
+    if (current.msgMask === msgMask) return;
     const next: Group = { ...current, msgMask };
     this.groups.set(group, next);
     this.ctx.emit('contacts/group', next);
@@ -302,7 +665,7 @@ export class ContactService {
   async applyGroupMemberIncrease(group: number) {
     const current = this.groups.get(group);
     if (!current) {
-      if (this.loaded) await this.refreshGroups();
+      if (this.loaded) await this.refreshGroups(true);
       return;
     }
     const nextGroup: Group = { ...current, memberCount: current.memberCount + 1 };
@@ -318,7 +681,11 @@ export class ContactService {
       if (!this.groups.delete(group)) return;
       this.members.delete(group);
       this.memberFetches.delete(group);
-      this.ctx.emit('contacts/updated', { friends: [...this.friends.values()], groups: [...this.groups.values()] });
+      this.ctx.emit('contacts/updated', {
+        friends: [...this.friends.values()],
+        groups: [...this.groups.values()],
+        scope: 'groups',
+      });
       return;
     }
     const members = this.members.get(group);
@@ -425,7 +792,7 @@ export class ContactService {
       }
     }
 
-    if (this.loaded) void this.refreshFriends();
+    if (this.loaded) void this.refreshFriends(true);
     return result;
   }
 

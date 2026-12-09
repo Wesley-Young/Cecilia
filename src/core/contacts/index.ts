@@ -13,7 +13,19 @@ export const ContactsPlugin = definePlugin({
       if (state.kind === 'online') await contacts.refresh();
       else if (state.kind === 'idle') contacts.clear();
     });
-    ctx.on('client/message', (message) => contacts.applyMessageSender(message));
+    ctx.on('client/message', (message) => {
+      contacts.applyMessageSender(message);
+      void contacts.ensurePeer(message.peer);
+    });
+    ctx.on('client/pin', ({ peer }) => {
+      void contacts.ensurePeer(peer);
+    });
+    ctx.on('client/nudge', ({ peer }) => {
+      void contacts.ensurePeer(peer);
+    });
+    ctx.on('client/recall', ({ peer }) => {
+      void contacts.ensurePeer(peer);
+    });
     ctx.on('client/friend-dnd', ({ uin, doNotDisturb }) => contacts.applyFriendDoNotDisturb(uin, doNotDisturb));
     ctx.on('client/friend-request', () => ctx.emit('contacts/friend-notifications', undefined));
     ctx.on('client/group-notification', () => ctx.emit('contacts/group-notifications', undefined));

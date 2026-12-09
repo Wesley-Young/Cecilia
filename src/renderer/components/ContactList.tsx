@@ -1,7 +1,7 @@
-import { Button, SearchField, Spinner, Tabs } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { Bell, ChevronRight, UserPlus } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { Button, SearchField, Spinner, Tabs, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Bell, ChevronRight, RefreshCw, UserPlus } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
 import { type Friend, friendName, type Group } from '#core/model/contact.ts';
@@ -71,17 +71,29 @@ function buildFriendRows(friends: readonly Friend[], expanded: ReadonlySet<numbe
 }
 
 interface Props {
+  online: boolean;
   selected: ContactSelection | undefined;
   onSelect: (selection: ContactSelection) => void;
   onOpenChat: (peer: Peer) => void;
 }
 
-export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
+export default function ContactList({ online, selected, onSelect, onOpenChat }: Props) {
   const [kind, setKind] = useState<Scene>(() => (selected?.kind === 'peer' ? selected.peer.scene : 'friend'));
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set([0]));
   const friends = useQuery(core.contacts.friends.queryOptions());
   const groups = useQuery(core.contacts.groups.queryOptions());
+  const manualRefresh = useMutation({
+    ...core.contacts.refresh.mutationOptions(),
+    onSuccess: (refreshed) => {
+      if (refreshed) toast('联系人已刷新');
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const { mutate: refreshIfStale } = useMutation(core.contacts.refresh.mutationOptions());
+  useEffect(() => {
+    if (online) refreshIfStale({ ifStale: true });
+  }, [online, refreshIfStale]);
 
   const sortedGroups = useMemo(() => groups.data?.toSorted((a, b) => compareNames(a.name, b.name)), [groups.data]);
 
@@ -238,8 +250,8 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
             onSelectionChange={(key) => setKind(key as Scene)}
             className="flex min-h-0 flex-1 flex-col gap-0"
           >
-            <div className="shrink-0 px-2 pb-1.5">
-              <Tabs.ListContainer>
+            <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1.5">
+              <Tabs.ListContainer className="min-w-0 flex-1">
                 <Tabs.List aria-label="联系人分类" className="w-full">
                   <Tabs.Tab id="friend" className="h-7 gap-1.5 px-2 text-xs">
                     {kindLabels.friend}
@@ -253,6 +265,17 @@ export default function ContactList({ selected, onSelect, onOpenChat }: Props) {
                   </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                aria-label="刷新联系人"
+                isDisabled={!online || manualRefresh.isPending}
+                onPress={() => manualRefresh.mutate({})}
+                className="shrink-0 text-muted hover:text-foreground"
+              >
+                <RefreshCw className={`size-4 ${manualRefresh.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
+              </Button>
             </div>
             <Tabs.Panel id="friend" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
               {body}

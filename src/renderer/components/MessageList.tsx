@@ -137,6 +137,8 @@ export interface MessageListHandle {
 interface Props {
   ref?: Ref<MessageListHandle>;
   peer: Peer;
+  /** Current display name of the conversation peer, used to keep friend names fresh in live messages. */
+  peerName?: string;
   unread?: number;
   mentionTarget?: MentionTarget;
   onDismissMention?: () => void;
@@ -155,6 +157,7 @@ interface Props {
 export default function MessageList({
   ref,
   peer,
+  peerName,
   unread = 0,
   mentionTarget,
   onDismissMention,
@@ -176,6 +179,7 @@ export default function MessageList({
   const deleteFailed = useMutation(core.messages.deleteFailed.mutationOptions());
   const react = useMutation(core.messages.setReaction.mutationOptions());
   const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
+  const selfNickname = login.data?.kind === 'online' ? login.data.self.nickname : undefined;
   const online = selfUin !== undefined;
   const membersByUin = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.uin, member] as const)),
@@ -188,7 +192,15 @@ export default function MessageList({
     },
     [membersByUin],
   );
-  const resolveSenderName = peer.scene === 'group' ? resolveMemberName : undefined;
+  const resolveFriendName = useCallback(
+    (uin: number) => {
+      if (uin === peer.uin && peerName && peerName !== String(peer.uin)) return peerName;
+      if (uin === selfUin && selfNickname) return selfNickname;
+      return undefined;
+    },
+    [peer.uin, peerName, selfUin, selfNickname],
+  );
+  const resolveSenderName = peer.scene === 'group' ? resolveMemberName : resolveFriendName;
   const [, setRecallTick] = useState(0);
   const now = Date.now();
   const selfRole = selfUin === undefined ? undefined : membersByUin.get(selfUin)?.role;
