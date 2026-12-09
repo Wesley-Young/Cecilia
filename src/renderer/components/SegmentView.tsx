@@ -424,6 +424,7 @@ export function SegmentView({
   faceSize = 'md',
   fileContext,
   markdownSource,
+  pictureClassName = 'my-1 rounded-lg',
   onReply,
   onPlusOne,
   onRecall,
@@ -439,6 +440,8 @@ export function SegmentView({
   faceSize?: InlineFaceSize;
   fileContext?: FileContext;
   markdownSource?: MarkdownSource;
+  /** Spacing and corners of an inline image, so the bubble around it can inset it evenly. */
+  pictureClassName?: string;
   onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
@@ -468,7 +471,7 @@ export function SegmentView({
         <PictureView
           segment={segment}
           id={pictureId}
-          className="my-1 rounded-lg"
+          className={pictureClassName}
           onReply={onReply}
           onPlusOne={onPlusOne}
           onRecall={onRecall}
@@ -596,6 +599,14 @@ function isFacesOnly(segments: readonly Segment[]): boolean {
 }
 
 /**
+ * An image among text sits 4px inside the bubble's edge, with corners following the bubble's, instead of floating in
+ * the text padding. The negative margins cancel the bubble's `px-3.5 py-2` down to that inset.
+ */
+function insetPictureClass(first: boolean, last: boolean): string {
+  return `-mx-2.5 max-w-[calc(100%+1.25rem)]! rounded-xl ${first ? '-mt-1' : 'mt-1'} ${last ? '-mb-1' : 'mb-1.5'}`;
+}
+
+/**
  * A selectable message bubble: clicking focuses it so Ctrl+C (Cmd+C on macOS) copies its full text (or the selected
  * text when a range is highlighted inside it), and right-clicking opens a context menu.
  */
@@ -644,6 +655,15 @@ export function ContentBubble({
     panguIncoming && reply !== undefined && (selfUin === undefined || reply.senderUin !== selfUin);
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
   const peer = fileContext ? peerKey(fileContext.peer) : undefined;
+  const shown = spaceAfterMentions(trimAroundPictures(segments));
+  const visible = shown.map(
+    (segment) =>
+      segment.type !== 'reply' &&
+      !isMarkdownFallbackSegment(segment, hasMarkdown) &&
+      !(segment.type === 'text' && segment.text === ''),
+  );
+  const firstVisible = reply ? -1 : visible.indexOf(true);
+  const lastVisible = visible.lastIndexOf(true);
 
   const partsForCopy = (container: HTMLElement) => {
     const selected = selectedPartsIn(container);
@@ -700,7 +720,7 @@ export function ContentBubble({
             onJump={onJumpToReply}
           />
         )}
-        {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) =>
+        {shown.map((segment, index) =>
           isMarkdownFallbackSegment(segment, hasMarkdown) ? null : (
             // Segments never reorder within a message; keeping the original index keeps gallery ids aligned.
             <SegmentView
@@ -715,6 +735,7 @@ export function ContentBubble({
               faceSize={faceSize}
               fileContext={fileContext}
               markdownSource={markdownSource}
+              pictureClassName={insetPictureClass(index === firstVisible, index === lastVisible)}
               onReply={onReply}
               onPlusOne={onPlusOne}
               onRecall={onRecall}
