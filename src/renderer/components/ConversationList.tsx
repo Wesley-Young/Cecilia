@@ -477,6 +477,21 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     const selectedAdded =
       selectedEntryKey !== undefined && entryByKey.has(selectedEntryKey) && !current.includes(selectedEntryKey);
 
+    const urgentReorder = [...conversationByKey.entries()].some(([key, row]) => {
+      const before = prev.get(key);
+      if (
+        row.atMeSeq > (before?.atMeSeq ?? 0) ||
+        row.replyMeSeq > (before?.replyMeSeq ?? 0) ||
+        row.atAllSeq > (before?.atAllSeq ?? 0)
+      ) {
+        return true;
+      }
+      if (row.peer.scene !== 'friend') return false;
+      return before === undefined
+        ? row.time > 0
+        : row.time > before.time || row.unread > before.unread || row.summary !== before.summary;
+    });
+
     if (
       viewChanged ||
       current.length === 0 ||
@@ -484,7 +499,8 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       removed ||
       structureChanged ||
       selectedAdded ||
-      (promotedLanded && !scrolled.current)
+      urgentReorder ||
+      promotedLanded
     ) {
       commitOrder();
       return;

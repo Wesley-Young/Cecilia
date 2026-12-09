@@ -102,8 +102,24 @@ function applyConversation(conversation: Conversation) {
       existing.name !== conversation.name ||
       existing.muted !== conversation.muted ||
       existing.assistant !== conversation.assistant);
+  const urgentAttention =
+    (conversation.peer.scene === 'friend' &&
+      (existing === undefined
+        ? conversation.time > 0
+        : conversation.time > existing.time ||
+          conversation.unread > existing.unread ||
+          conversation.summary !== existing.summary)) ||
+    conversation.atMeSeq > (existing?.atMeSeq ?? 0) ||
+    conversation.replyMeSeq > (existing?.replyMeSeq ?? 0) ||
+    conversation.atAllSeq > (existing?.atAllSeq ?? 0);
   const remaining = conversationBatchMs - (Date.now() - lastConversationFlush);
-  if (wasUrgent || markedRead || metaChanged || (conversationTimer === undefined && remaining <= 0)) {
+  if (
+    wasUrgent ||
+    markedRead ||
+    metaChanged ||
+    urgentAttention ||
+    (conversationTimer === undefined && remaining <= 0)
+  ) {
     flushConversations();
     return;
   }
