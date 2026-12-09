@@ -698,14 +698,20 @@ function AppearanceSection() {
 
 /** Hue slider and hex field for the custom accent; any picked color is tuned for contrast in `lib/theme.ts`. */
 function CustomAccentEditor({ value }: { value: string }) {
-  const color = parseColor(value).toFormat('hsb');
+  // Hue 360 and hue 0 are the same hex, so a color parsed back from the hex would snap the thumb from the right end
+  // to the left. Keep the slider's own color while it still matches the stored value.
+  const [local, setLocal] = useState(() => parseColor(value).toFormat('hsb'));
+  const color = local.toString('hex').toLowerCase() === value.toLowerCase() ? local : parseColor(value).toFormat('hsb');
   return (
     <div className="mt-5 flex flex-wrap items-end gap-4">
       <ColorSlider
         channel="hue"
         colorSpace="hsb"
         value={color}
-        onChange={(next) => setCustomAccent(next.toString('hex'))}
+        onChange={(next) => {
+          setLocal(next);
+          setCustomAccent(next.toString('hex'));
+        }}
         className="min-w-48 flex-1"
       >
         <Label className="text-sm">色相</Label>
