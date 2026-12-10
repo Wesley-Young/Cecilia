@@ -46,6 +46,7 @@ import {
 import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
+import type { Segment } from '#core/model/segment.ts';
 import AccountList from '@/components/AccountList';
 import AddAccountDialog from '@/components/AddAccountDialog';
 import AppLogo from '@/components/AppLogo';
@@ -54,6 +55,7 @@ import { ContextMenuItem } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
 import RemoveAccountDialog from '@/components/RemoveAccountDialog';
+import { ReplyQuote } from '@/components/SegmentView';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
 import ToolboxSection from '@/components/ToolboxSection';
@@ -462,6 +464,17 @@ function GeneralSection() {
   );
 }
 
+const previewIncomingText = '晚上有空吗？楼下新开了家拉面馆，听说味道不错';
+
+const previewReply: Extract<Segment, { type: 'reply' }> = {
+  type: 'reply',
+  seq: 1,
+  senderUin: 0,
+  senderName: 'Cecilia',
+  time: 0,
+  segments: [{ type: 'text', text: previewIncomingText }],
+};
+
 function AppearanceSection() {
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
@@ -688,43 +701,52 @@ function AppearanceSection() {
         )}
       </div>
 
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <Slider
-          value={messageFontSize}
-          minValue={minMessageFontSize}
-          maxValue={maxMessageFontSize}
-          step={1}
-          onChange={(value) => {
-            if (typeof value === 'number' && value !== messageFontSize)
-              save({ messageFontSize: value }).catch(() => {});
-          }}
-          className="w-full gap-3"
-        >
-          <div className="flex items-baseline justify-between gap-4">
-            <Label className="font-semibold text-sm">消息字号</Label>
-            <div className="flex items-baseline gap-3">
-              {messageFontSize !== defaultMessageFontSize && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => save({ messageFontSize: defaultMessageFontSize }).catch(() => {})}
-                >
-                  恢复默认
-                </Button>
-              )}
-              <Slider.Output className="text-muted text-xs tabular-nums">
-                {({ state }) => `${state.values[0]} px`}
-              </Slider.Output>
+      <div className="overflow-hidden rounded-2xl border border-separator bg-surface">
+        <div className="px-5 pt-4 pb-5">
+          <Slider
+            value={messageFontSize}
+            minValue={minMessageFontSize}
+            maxValue={maxMessageFontSize}
+            step={1}
+            onChange={(value) => {
+              if (typeof value === 'number' && value !== messageFontSize)
+                save({ messageFontSize: value }).catch(() => {});
+            }}
+            className="w-full gap-3"
+          >
+            {/* Fixed to the button's height so showing or hiding "恢复默认" never shifts the track. */}
+            <div className="col-span-full flex min-h-9 items-center justify-between gap-4 md:min-h-8">
+              <Label className="font-semibold text-sm">消息字号</Label>
+              <div className="flex items-center gap-3">
+                {messageFontSize !== defaultMessageFontSize && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onPress={() => save({ messageFontSize: defaultMessageFontSize }).catch(() => {})}
+                  >
+                    恢复默认
+                  </Button>
+                )}
+                <Slider.Output className="text-muted text-xs tabular-nums">
+                  {({ state }) => `${state.values[0]} px`}
+                </Slider.Output>
+              </div>
             </div>
+            <Slider.Track>
+              <Slider.Fill />
+              <Slider.Thumb />
+            </Slider.Track>
+          </Slider>
+        </div>
+        <div className="flex flex-col gap-3 border-separator border-t bg-background p-5">
+          <div className="max-w-[82%] self-start rounded-(--bubble-radius) rounded-tl-(--bubble-tail-radius) bg-bubble-in px-(--bubble-pad-x) py-(--bubble-pad-y) text-bubble-in-foreground text-message leading-(--bubble-line) shadow-xs">
+            {previewIncomingText}
           </div>
-          <Slider.Track>
-            <Slider.Fill />
-            <Slider.Thumb />
-          </Slider.Track>
-        </Slider>
-        <p className="mt-4 rounded-2xl bg-bubble-in px-3.5 py-2 text-bubble-in-foreground text-message leading-relaxed shadow-xs">
-          你好，这是一条消息预览
-        </p>
+          <div className="min-w-[10em] max-w-[82%] self-end rounded-(--bubble-radius) rounded-tr-(--bubble-tail-radius) bg-bubble-out px-(--bubble-pad-x) py-(--bubble-pad-y) text-bubble-out-foreground text-message leading-(--bubble-line) shadow-xs">
+            <ReplyQuote segment={previewReply} />
+            好呀，七点左右在门口碰头吧
+          </div>
+        </div>
       </div>
 
       <form
