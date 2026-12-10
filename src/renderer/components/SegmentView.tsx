@@ -609,7 +609,7 @@ export function ReplyQuote({
       {thumbnail && <QuoteThumbnail segment={thumbnail} />}
     </>
   );
-  if (!onJump || missing) return <div className={quote}>{content}</div>;
+  if (!onJump) return <div className={quote}>{content}</div>;
   return (
     <button
       type="button"
