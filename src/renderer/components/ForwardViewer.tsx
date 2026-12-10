@@ -11,7 +11,7 @@ import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/compone
 import { collectPictures, ImageViewerProvider, pictureItemId } from '@/components/ImageViewer';
 import { LightAppCard } from '@/components/LightAppCard';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
-import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
+import { ContentBubble, isPicture, PictureView, VideoView } from '@/components/SegmentView';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import { initial, messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
@@ -37,9 +37,10 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 }
 
 function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; messageKey: string }) {
-  // A lone picture, super face, nested forward card, file card, light-app card, or voice stands with its own layout.
+  // A lone picture, video, super face, nested forward card, file card, light-app card, or voice stands with its own layout.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
+  const video = message.segments.length === 1 && only?.type === 'video' ? only : undefined;
   const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
@@ -56,6 +57,8 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
         <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>
         {picture ? (
           <PictureView segment={picture} id={pictureItemId(messageKey, 0)} className="rounded-2xl" />
+        ) : video ? (
+          <VideoView segment={video} className="rounded-2xl" />
         ) : superFace ? (
           <SuperFaceView segment={superFace} standalone />
         ) : forward ? (

@@ -17,6 +17,9 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
     imageUrl: publicProcedure
       .input(z.object({ fileId: z.string().min(1) }))
       .query(({ input }) => store.images.imageUrl(input.fileId)),
+    videoThumbnailUrl: publicProcedure
+      .input(z.object({ fileId: z.string().min(1), thumbFileId: z.string().min(1).optional() }))
+      .query(({ input }) => client.getVideoThumbnailUrl(input.fileId, input.thumbFileId)),
     recordUrl: publicProcedure
       .input(z.object({ fileId: z.string().min(1) }))
       .query(({ input }) => client.getRecordUrl(input.fileId)),

@@ -6,18 +6,24 @@ import {
   ImageOff,
   Link2,
   MessageCirclePlus,
+  Play,
   QrCode,
   Reply,
   RotateCw,
   Trash2,
   Undo2,
-  Video,
 } from 'lucide-react';
-import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
+import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { parseLightApp } from '#core/model/light-app.ts';
 import { peerKey } from '#core/model/peer.ts';
-import { type ImageSubType, isMarkdownFallbackSegment, type Segment, summarize } from '#core/model/segment.ts';
+import {
+  type ImageSubType,
+  isMarkdownFallbackSegment,
+  type Segment,
+  summarize,
+  type VideoSegment,
+} from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
@@ -50,6 +56,7 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
+import { videoDuration } from '@/lib/format';
 import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
 import { usePanguRender } from '@/lib/toolbox';
@@ -64,6 +71,10 @@ const stickerScale = 3 / 4;
 const maxAspect = 3;
 /** Market faces are square. */
 const marketFaceSize = 120;
+/** Videos without known dimensions default to a 16:9 preview box. */
+const defaultVideoSize = { width: imageBox, height: Math.round((imageBox * 9) / 16) };
+/** Minimum short side so the centered play icon and duration badge never clip on tiny videos. */
+const minVideoSide = 88;
 /** Carries the address of a picture dragged out of a message, so the composer can insert the picture itself. */
 export const imageDragType = 'application/x-cecilia-image';
 /** Carries the `fileId` of a picture dragged out of a message so an expired URL can be refreshed on drop. */
@@ -79,15 +90,17 @@ function copySelection(parts: readonly ClipboardPart[]) {
   copyParts(parts).catch(() => toast.danger('复制失败'));
 }
 
-/** Pictures take lines of their own, so the line breaks next to them would only leave blank lines. */
+const isBlockMedia = (segment: Segment): boolean => isPicture(segment) || segment.type === 'video';
+
+/** Pictures and videos take lines of their own, so the line breaks next to them would only leave blank lines. */
 export function trimAroundPictures(segments: readonly Segment[]): Segment[] {
   return segments.map((segment, index) => {
     if (segment.type !== 'text') return segment;
     const before = segments[index - 1];
     const after = segments[index + 1];
     let { text } = segment;
-    if (before && isPicture(before)) text = text.replace(/^\r?\n/, '');
-    if (after && isPicture(after)) text = text.replace(/\r?\n$/, '');
+    if (before && isBlockMedia(before)) text = text.replace(/^\r?\n/, '');
+    if (after && isBlockMedia(after)) text = text.replace(/\r?\n$/, '');
     return { ...segment, text };
   });
 }
@@ -120,6 +133,21 @@ function fit(width: number, height: number, sticker: boolean) {
   return {
     width: Math.max(1, Math.round(size.width * stickerScale)),
     height: Math.max(1, Math.round(size.height * stickerScale)),
+  };
+}
+
+function fitVideo(width: number, height: number) {
+  if (width <= 0 || height <= 0) return defaultVideoSize;
+  const size = fitImage(width, height);
+  const scale = Math.max(1, minVideoSide / Math.min(size.width, size.height));
+  const scaledWidth = Math.round(size.width * scale);
+  const scaledHeight = Math.round(size.height * scale);
+  if (Math.max(scaledWidth, scaledHeight) <= imageBox) {
+    return { width: scaledWidth, height: scaledHeight };
+  }
+  return {
+    width: Math.min(imageBox, Math.max(minVideoSide, size.width)),
+    height: Math.min(imageBox, Math.max(minVideoSide, size.height)),
   };
 }
 
@@ -404,13 +432,117 @@ export function PictureView({
   );
 }
 
-/** A placeholder for media the skeleton does not load yet. */
-function Placeholder({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+/** A video cover preview with a centered play icon; clicking notifies that playback is not yet supported. */
+export function VideoView({
+  segment,
+  className,
+  onReply,
+  onRecall,
+}: {
+  segment: VideoSegment;
+  className: string;
+  onReply?: () => void;
+  onRecall?: () => void;
+}) {
+  const url = useQuery(
+    core.media.videoThumbnailUrl.queryOptions(
+      { fileId: segment.fileId, ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}) },
+      { staleTime: imageUrlLifetime },
+    ),
+  );
+  const reactionMenu = useMessageReactionMenu();
+  const imageRef = useRef<HTMLImageElement>(null);
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const [loaded, setLoaded] = useState<string>();
+  const [broken, setBroken] = useState<string>();
+  const src = url.data;
+  const failed = url.isError || (src !== undefined && src === broken);
+  const ready = src !== undefined && src === loaded && !failed;
+  const { width, height } = fitVideo(segment.width, segment.height);
+  const duration = videoDuration(segment.duration);
+
+  useLayoutEffect(() => {
+    const element = imageRef.current;
+    if (src && element?.complete && element.naturalWidth > 0) setLoaded(src);
+  }, [src]);
+
+  const openMenu = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
+
+  const hasItems = Boolean(onReply || onRecall);
+  const hasMenu = hasItems || Boolean(reactionMenu);
+
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md bg-current/10 px-1.5 py-0.5 align-middle text-[13px]">
-      {icon}
-      {children}
-    </span>
+    <>
+      <button
+        type="button"
+        aria-label={duration ? `视频，时长 ${duration}` : '视频'}
+        onClick={(event) => {
+          event.stopPropagation();
+          toast('暂不支持播放视频');
+        }}
+        onContextMenu={hasMenu ? openMenu : undefined}
+        className={`group relative block max-w-full cursor-pointer overflow-hidden ${ready ? '' : 'bg-current/10'} outline-none focus-visible:ring-2 focus-visible:ring-focus ${menuAt ? 'ring-2 ring-focus' : ''} ${className}`}
+        style={{ width, aspectRatio: `${width} / ${height}` }}
+      >
+        {src && !failed && (
+          <img
+            ref={imageRef}
+            src={src}
+            alt="视频封面"
+            draggable={false}
+            onLoad={() => setLoaded(src)}
+            onError={() => setBroken(src)}
+            className={`size-full object-cover transition-opacity duration-150 ${ready ? 'opacity-100' : 'opacity-0'}`}
+          />
+        )}
+        {ready && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-viewer/15 transition-colors group-hover:bg-viewer/25"
+          />
+        )}
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span className="flex size-12 items-center justify-center rounded-full bg-viewer/65 text-viewer-foreground shadow-sm backdrop-blur-xs transition-transform duration-150 group-hover:scale-105 group-active:scale-95">
+            <Play className="size-6 translate-x-0.5 fill-current" />
+          </span>
+        </span>
+        {duration && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 bottom-2 rounded-full bg-viewer/70 px-1.5 py-0.5 font-medium text-[11px] text-viewer-foreground/95 leading-tight tabular-nums backdrop-blur-xs"
+          >
+            {duration}
+          </span>
+        )}
+      </button>
+      {hasMenu && (
+        <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+          {hasItems && (
+            <Dropdown.Menu
+              aria-label="视频操作"
+              autoFocus="first"
+              className="gap-0.5"
+              onAction={(key) => {
+                setMenuAt(undefined);
+                if (key === 'reply') onReply?.();
+                if (key === 'recall') onRecall?.();
+              }}
+            >
+              {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+              {onReply && onRecall && <Separator />}
+              {onRecall && (
+                <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+              )}
+            </Dropdown.Menu>
+          )}
+        </ContextMenu>
+      )}
+    </>
   );
 }
 
@@ -495,7 +627,7 @@ export function SegmentView({
     case 'record':
       return <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />;
     case 'video':
-      return <Placeholder icon={<Video className="size-3.5" />}>视频</Placeholder>;
+      return <VideoView segment={segment} className={pictureClassName} onReply={onReply} onRecall={onRecall} />;
     case 'file':
       return (
         <FileCard
@@ -547,9 +679,14 @@ export function SegmentView({
   }
 }
 
-/** A small square preview of the first picture in a quoted message. */
-function QuoteThumbnail({ segment }: { segment: PictureSegment }) {
-  const url = useQuery({
+type QuoteThumbnailSegment = PictureSegment | VideoSegment;
+
+const isQuoteThumbnail = (segment: Segment): segment is QuoteThumbnailSegment =>
+  isPicture(segment) || segment.type === 'video';
+
+/** A small square preview of the first picture or video in a quoted message. */
+function QuoteThumbnail({ segment }: { segment: QuoteThumbnailSegment }) {
+  const imageUrl = useQuery({
     ...core.media.imageUrl.queryOptions(
       { fileId: segment.type === 'image' ? segment.fileId : '' },
       {
@@ -558,12 +695,32 @@ function QuoteThumbnail({ segment }: { segment: PictureSegment }) {
     ),
     enabled: segment.type === 'image',
   });
-  const src = segment.type === 'image' ? url.data : segment.url;
+  const videoUrl = useQuery({
+    ...core.media.videoThumbnailUrl.queryOptions(
+      {
+        fileId: segment.type === 'video' ? segment.fileId : '',
+        ...(segment.type === 'video' && segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}),
+      },
+      {
+        staleTime: imageUrlLifetime,
+      },
+    ),
+    enabled: segment.type === 'video',
+  });
+  const src = segment.type === 'image' ? imageUrl.data : segment.type === 'video' ? videoUrl.data : segment.url;
   const [broken, setBroken] = useState<string>();
   return (
-    <span className="block size-8 shrink-0 overflow-hidden rounded-[3px] bg-current/10">
+    <span className="relative block size-8 shrink-0 overflow-hidden rounded-[3px] bg-current/10">
       {src && src !== broken && (
         <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full object-cover" />
+      )}
+      {segment.type === 'video' && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center bg-viewer/30 text-viewer-foreground"
+        >
+          <Play className="size-3 translate-x-px fill-current" />
+        </span>
       )}
     </span>
   );
@@ -590,7 +747,7 @@ export function ReplyQuote({
 }) {
   const displayName = senderName || segment.senderName;
   const missing = summarize(segment.segments) === '';
-  const thumbnail = segment.segments.find(isPicture);
+  const thumbnail = segment.segments.find(isQuoteThumbnail);
   // Full class names, so Tailwind finds them in the source.
   const edges = overPicture
     ? 'mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))] min-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))] rounded-[calc(var(--bubble-radius)-var(--bubble-inset))]'
@@ -698,7 +855,8 @@ export function ContentBubble({
       !(segment.type === 'text' && segment.text === ''),
   );
   const firstVisible = reply ? -1 : visible.indexOf(true);
-  const bodyStartsWithPicture = shown[visible.indexOf(true)]?.type === 'image';
+  const firstVisibleSegment = shown[visible.indexOf(true)];
+  const bodyStartsWithPicture = firstVisibleSegment?.type === 'image' || firstVisibleSegment?.type === 'video';
   const lastVisible = visible.lastIndexOf(true);
 
   const partsForCopy = (container: HTMLElement) => {

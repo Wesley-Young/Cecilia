@@ -74,6 +74,16 @@ export function voiceDuration(seconds: number): string {
   return `${mins}:${pad(secs)}`;
 }
 
+/** Compact clock for video durations (`M:SS` under an hour, `H:MM:SS` at or above an hour). */
+export function videoDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return hours > 0 ? `${hours}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
+}
+
 /** Target unmute timestamp in seconds, relative to today/tomorrow when close. */
 export function muteUntilTime(seconds: number, nowMs = Date.now()): string {
   const date = new Date(seconds * 1000);

@@ -912,6 +912,18 @@ export class AcidifyClient extends ChatClient {
     return this.online().getDownloadUrl(fileId);
   }
 
+  async getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
+    const bot = this.online();
+    if (thumbFileId && thumbFileId !== fileId) {
+      try {
+        return await bot.getVideoThumbnailDownloadUrl(thumbFileId);
+      } catch (error) {
+        this.ctx.logger.warn('Cannot fetch video thumbnail via thumbFileId, falling back to fileId', error);
+      }
+    }
+    return bot.getVideoThumbnailDownloadUrl(fileId);
+  }
+
   async getRecordUrl(fileId: string): Promise<string> {
     const url = await this.online().getDownloadUrl(fileId);
     try {

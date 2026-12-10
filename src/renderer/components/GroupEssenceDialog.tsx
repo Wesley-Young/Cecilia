@@ -1,6 +1,6 @@
 import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, QrCode, RefreshCw, Sparkles, Video, X } from 'lucide-react';
+import { Copy, ExternalLink, ImageOff, Link2, Play, QrCode, RefreshCw, Sparkles, Video, X } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -200,16 +200,23 @@ function EssenceVideoThumbnail({ url, grouped }: { url: string; grouped: boolean
 
   if (failed) {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-xl border border-separator/60 bg-default px-3 py-2 text-muted text-xs">
+      <button
+        type="button"
+        onClick={() => toast('暂不支持播放视频')}
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-separator/60 bg-default px-3 py-2 text-muted text-xs outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+      >
         <Video className="size-4 shrink-0 opacity-75" aria-hidden="true" />
         视频
-      </div>
+      </button>
     );
   }
 
   return (
-    <div
-      className={`relative inline-block max-w-full overflow-hidden rounded-xl border border-separator/60 bg-default ${
+    <button
+      type="button"
+      aria-label="视频"
+      onClick={() => toast('暂不支持播放视频')}
+      className={`group relative inline-block max-w-full cursor-pointer overflow-hidden rounded-xl border border-separator/60 bg-default outline-none focus-visible:ring-2 focus-visible:ring-focus ${
         ready ? '' : 'min-h-28 min-w-40'
       }`}
     >
@@ -222,11 +229,18 @@ function EssenceVideoThumbnail({ url, grouped }: { url: string; grouped: boolean
         onError={() => setBroken(url)}
         className={`block max-w-full object-contain ${grouped ? 'max-h-44' : 'max-h-56'} ${ready ? '' : 'opacity-0'}`}
       />
-      <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-viewer/75 px-2 py-0.5 text-[11px] text-viewer-foreground/95 backdrop-blur-xs">
-        <Video className="size-3 shrink-0" aria-hidden="true" />
-        视频
+      {ready && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-viewer/15 transition-colors group-hover:bg-viewer/25"
+        />
+      )}
+      <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <span className="flex size-12 items-center justify-center rounded-full bg-viewer/65 text-viewer-foreground shadow-sm backdrop-blur-xs transition-transform duration-150 group-hover:scale-105 group-active:scale-95">
+          <Play className="size-6 translate-x-0.5 fill-current" />
+        </span>
       </span>
-    </div>
+    </button>
   );
 }
 

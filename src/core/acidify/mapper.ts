@@ -160,6 +160,7 @@ export function toSegment(segment: BotIncomingSegment): Segment {
     return {
       type: 'video',
       fileId: segment.fileId,
+      ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}),
       duration: segment.duration,
       width: segment.width,
       height: segment.height,

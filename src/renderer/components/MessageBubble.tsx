@@ -29,7 +29,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import ReactionBar, { type MessageReactionMenu, MessageReactionMenuContext } from '@/components/ReactionBar';
 import ReactionPicker from '@/components/ReactionPicker';
-import { ContentBubble, isPicture, PictureView } from '@/components/SegmentView';
+import { ContentBubble, isPicture, PictureView, VideoView } from '@/components/SegmentView';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import { recordRecentReaction } from '@/lib/emoji-reactions';
 
@@ -389,16 +389,17 @@ export default function MessageBubble(props: Props) {
 
   const { outgoing } = message;
   const senderName = senderMember ? memberName(senderMember) : message.sender.name;
-  // A lone picture, super face, forward card, file card, light-app card, or voice stands with its own layout.
+  // A lone picture, video, super face, forward card, file card, light-app card, or voice stands with its own layout.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
+  const video = message.segments.length === 1 && only?.type === 'video' ? only : undefined;
   const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
   const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
   const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
   const lightApp =
     message.segments.length === 1 && only?.type === 'light-app' ? parseLightApp(only.appName, only.payload) : null;
   const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
-  const standalone = Boolean(picture || superFace || forward || file || lightApp || record);
+  const standalone = Boolean(picture || video || superFace || forward || file || lightApp || record);
   const fileContext = { peer: message.peer, outgoing };
   const sending = message.status === 'sending' ? 'opacity-70' : '';
   const showName = !continued && message.peer.scene === 'group';
@@ -515,6 +516,13 @@ export default function MessageBubble(props: Props) {
                 onRecall={onRecall}
                 onRetry={onRetry}
                 onDelete={onDelete}
+              />
+            ) : video ? (
+              <VideoView
+                segment={video}
+                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                onReply={onReply}
+                onRecall={onRecall}
               />
             ) : superFace ? (
               <SuperFaceView

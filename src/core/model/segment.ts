@@ -18,7 +18,7 @@ export type Segment =
     }
   | { type: 'image'; fileId: string; width: number; height: number; summary: string; subType?: ImageSubType }
   | { type: 'record'; fileId: string; duration: number }
-  | { type: 'video'; fileId: string; duration: number; width: number; height: number }
+  | { type: 'video'; fileId: string; thumbFileId?: string; duration: number; width: number; height: number }
   | { type: 'file'; fileId: string; name: string; size: number; hash: string | null }
   | { type: 'forward'; resId: string; title: string; preview: string[]; summary: string }
   | {
@@ -93,6 +93,7 @@ export type Segment =
   | { type: 'unknown'; summary: string };
 
 export type SegmentType = Segment['type'];
+export type VideoSegment = Extract<Segment, { type: 'video' }>;
 export type MarketFaceSegment = Extract<Segment, { type: 'market-face' }>;
 export type NudgeSegment = Extract<Segment, { type: 'nudge' }>;
 export type GroupMemberIncreaseSegment = Extract<Segment, { type: 'group-member-increase' }>;

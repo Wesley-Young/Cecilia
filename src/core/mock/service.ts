@@ -1165,6 +1165,25 @@ function mockRecord(at: number): Segment {
   };
 }
 
+const mockVideoDurations = [14, 42, 75, 198] as const;
+
+/** A landscape or portrait video whose `thumbFileId` encodes the mock cover artwork. */
+function mockVideo(at: number): Segment {
+  const index = Math.floor(Math.abs(at) / 10) % mockVideoDurations.length;
+  const portrait = index % 2 === 1;
+  const [width, height] = portrait ? [720, 1280] : [1280, 720];
+  const hue = (at * 61 + 190) % 360;
+  const thumb: Picture = { width, height, sticker: false, hue };
+  return {
+    type: 'video',
+    fileId: `mock-video:${at}`,
+    thumbFileId: JSON.stringify(thumb),
+    duration: mockVideoDurations[index] ?? 18,
+    width,
+    height,
+  };
+}
+
 /** Synthesizes a soft pentatonic chime in 24 kHz mono s16le PCM and encodes it as Tencent SILK V3. */
 async function synthesizeMockSilk(durationSec: number, variant: number): Promise<Uint8Array> {
   const sampleRate = 24_000;
@@ -1366,6 +1385,15 @@ const showcaseSunsetImage: Segment = {
   subType: 'normal',
 };
 
+const showcaseSunsetVideo: Segment = {
+  type: 'video',
+  fileId: 'mock-video:showcase-sunset',
+  thumbFileId: JSON.stringify({ width: 1280, height: 720, sticker: false, hue: 24, scene: 'sunset' } satisfies Picture),
+  duration: 24,
+  width: 1280,
+  height: 720,
+};
+
 /** Hand-crafted recent tails so the showcase group and conversation list read like real, natural chats. */
 const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map([
   [
@@ -1544,18 +1572,26 @@ const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map
     'group:20006',
     [
       {
-        offset: 1,
+        offset: 2,
         senderUin: 10006,
         hour: 15,
         minute: 10,
         segments: [showcaseSunsetImage],
       },
       {
+        offset: 1,
+        senderUin: 10006,
+        hour: 15,
+        minute: 12,
+        segments: [showcaseSunsetVideo],
+      },
+      {
         offset: 0,
         senderUin: self.uin,
         hour: 15,
         minute: 20,
-        segments: [{ type: 'text', text: '这周日天气不错，可以去滨江拍日落' }],
+        replyOffset: 1,
+        segments: [{ type: 'text', text: '这段延时拍得真稳，周日天气不错可以再去滨江拍一次' }],
       },
     ],
   ],
@@ -2275,6 +2311,7 @@ export class MockClient extends ChatClient {
     const text = (at: number): Segment => ({ type: 'text', text: lines[at % lines.length] ?? '' });
     // A few messages are a picture, face, light-app card, forward card, market face, file, or mixed text and media.
     const content = (at: number): Segment[] => {
+      if (at % 20 === 11) return [mockVideo(at)];
       if (at % 10 === 1) return [mockImage(at)];
       if (at % 10 === 2) return mockFaceMessage(at);
       if (at % 10 === 3) return [mockLightApp(at)];
@@ -2596,6 +2633,16 @@ export class MockClient extends ChatClient {
     await delay(300);
     if (fileId.startsWith('data:')) return fileId;
     return placeholderImage(JSON.parse(fileId) as Picture);
+  }
+
+  async getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
+    this.ensureOnline();
+    await delay(260);
+    const resourceId = thumbFileId ?? fileId;
+    if (resourceId.includes('fail')) throw new AppError('bad_gateway', '模拟的视频封面加载失败');
+    if (resourceId.startsWith('data:')) return resourceId;
+    if (resourceId.startsWith('{')) return placeholderImage(JSON.parse(resourceId) as Picture);
+    return placeholderImage({ width: 1280, height: 720, sticker: false, hue: 205 });
   }
 
   async getRecordUrl(fileId: string): Promise<string> {
@@ -3047,6 +3094,13 @@ export class MockClient extends ChatClient {
         },
         {
           seq: 6,
+          senderName: 'Hazelita',
+          avatarUrl: '',
+          time: now - 1755,
+          segments: [showcaseSunsetVideo],
+        },
+        {
+          seq: 7,
           senderName: '拉兹',
           avatarUrl: '',
           time: now - 1750,
