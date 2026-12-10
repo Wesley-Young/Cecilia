@@ -22,6 +22,7 @@ import {
   defineExtension,
   HISTORY_MERGE_TAG,
   INSERT_LINE_BREAK_COMMAND,
+  KEY_ARROW_UP_COMMAND,
   KEY_BACKSPACE_COMMAND,
   KEY_ENTER_COMMAND,
   KEY_ESCAPE_COMMAND,
@@ -88,7 +89,7 @@ import {
   useTypeToFocusComposer,
 } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
-import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender } from '@/lib/toolbox';
+import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender, useToolboxFeature } from '@/lib/toolbox';
 import { type UploadProgress, uploadPickedFile } from '@/lib/upload';
 
 type Content = CoreInputs['messages']['send']['content'];
@@ -359,6 +360,23 @@ function $caretAtStart(): boolean {
   return node === first || ($isElementNode(first) && node === first.getFirstDescendant());
 }
 
+/** Whether the editor contains no text, line breaks, or inline media/mention/face nodes. */
+function $isEditorEmpty(): boolean {
+  const root = $getRoot();
+  if (root.getChildrenSize() > 1) return false;
+  for (const block of root.getChildren()) {
+    if (!$isElementNode(block)) {
+      if (block.getTextContent().length > 0) return false;
+      continue;
+    }
+    for (const node of block.getChildren()) {
+      if ($isImageNode(node) || $isMentionNode(node) || $isFaceNode(node)) return false;
+      if (node.getTextContent().length > 0) return false;
+    }
+  }
+  return true;
+}
+
 /** What the rest of the chat can do to the composer. */
 export interface ComposerHandle {
   /** Puts a mention at the caret and focuses the composer; `name` is without the '@'. */
@@ -381,6 +399,8 @@ interface Props {
   onSend?: () => void;
   /** Records a sent message (or null when non-editable, like a super face) into the conversation's recent-sent cache. */
   onRecordSent?: (messageId: number, draft: ComposerDraft | null) => void;
+  /** Called when ArrowUp is pressed in an empty composer with the Up-to-reedit Toolbox feature enabled. */
+  onUpToReedit?: () => boolean;
   /** Reports the floating overlay's total height so the message list can keep its tail clear of it. */
   onHeightChange?: (height: number) => void;
   ref?: Ref<ComposerHandle>;
@@ -562,6 +582,7 @@ function Editor({
   onCancelReply,
   onSend,
   onRecordSent,
+  onUpToReedit,
   onHeightChange,
   ref,
 }: Props) {
@@ -572,6 +593,7 @@ function Editor({
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
   const buttons = useComposerButtonsVisibility();
+  const upToReedit = useToolboxFeature('up-to-reedit');
   const [hasContent, setHasContent] = useState(false);
   const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
@@ -1294,6 +1316,16 @@ function Editor({
     onCancelReply();
     return true;
   });
+  const onArrowUp = useEffectEvent((event: KeyboardEvent) => {
+    if (!upToReedit || !onUpToReedit || disabled) return false;
+    if (event.repeat || event.isComposing || event.key === 'Process') return false;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+    if (mentioning.current || pickingFace.current || replyTo || activeLoads.current.size > 0) return false;
+    if (!$isEditorEmpty()) return false;
+    if (!onUpToReedit()) return false;
+    event.preventDefault();
+    return true;
+  });
   const onPaste = useEffectEvent((event: ClipboardEvent | InputEvent | KeyboardEvent) => {
     if (!(event instanceof ClipboardEvent) || !event.clipboardData) return false;
     // Restore inline faces, mentions, and images when pasting messages copied from bubbles or the composer itself.
@@ -1315,6 +1347,7 @@ function Editor({
   useEffect(() => {
     const unregister = [
       editor.registerCommand(KEY_ENTER_COMMAND, (event) => onEnter(event), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(KEY_ARROW_UP_COMMAND, (event) => onArrowUp(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, (event) => onBackspace(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => onEscape(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, (event) => onPaste(event), COMMAND_PRIORITY_HIGH),

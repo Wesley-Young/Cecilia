@@ -29,6 +29,8 @@ import { core, errorMessage, queryClient } from '@/lib/rpc';
 const separatorGap = 5 * 60;
 /** Own messages in friend chats or as an ordinary group member can only be recalled within this window. */
 const recallWindow = 2 * 60;
+/** Maximum number of other non-notice trailing messages allowed after the candidate when pressing Up to re-edit. */
+const upToReeditMaxTailDistance = 10;
 /** Load older or newer messages when an edge is this close. */
 const loadThreshold = 400;
 /** Counts as "at the bottom", where new messages keep the view pinned to the end. */
@@ -184,6 +186,11 @@ const mentionLabels = {
 export interface MessageListHandle {
   /** Exits any anchored context window and jumps straight to the newest message. */
   jumpToBottom: () => void;
+  /**
+   * Recalls the latest restorable outgoing message sent by this client near the live tail and restores it into the
+   * composer in parallel. Returns true when the key press was handled (including reminding while still sending).
+   */
+  recallLatestForReedit: () => boolean;
 }
 
 interface Props {
@@ -267,9 +274,18 @@ export default function MessageList({
     const senderRole = membersByUin.get(message.sender.uin)?.role;
     return senderRole !== undefined && roleRank[selfRole] > roleRank[senderRole];
   };
+  const recallingIds = useRef(new Set<number>());
+  const recallMutate = recall.mutate;
   const recallMessage = (message: ChatMessage) => {
-    if (message.seq === null) return;
-    recall.mutate({ peer: message.peer, seq: message.seq }, { onError: (error) => toast.danger(errorMessage(error)) });
+    if (message.seq === null || recallingIds.current.has(message.id)) return;
+    recallingIds.current.add(message.id);
+    recallMutate(
+      { peer: message.peer, seq: message.seq },
+      {
+        onError: (error) => toast.danger(errorMessage(error)),
+        onSettled: () => recallingIds.current.delete(message.id),
+      },
+    );
   };
   const canPlusOne = (message: ChatMessage) =>
     online &&
@@ -780,7 +796,62 @@ export default function MessageList({
     onReachEnd();
   }, [inContextMode, onReachEnd]);
 
-  useImperativeHandle(ref, () => ({ jumpToBottom }), [jumpToBottom]);
+  const resolveReeditDraft = useCallback(
+    (draft: ComposerDraft): ComposerDraft => {
+      const quoted = draft.replyTo;
+      const liveQuoted =
+        quoted &&
+        messages.find(
+          (candidate) => candidate.id === quoted.id || (quoted.seq !== null && candidate.seq === quoted.seq),
+        );
+      const replyTo = quoted && !(liveQuoted && recallNotice(liveQuoted) !== undefined) ? quoted : undefined;
+      return replyTo ? { ...draft, replyTo } : { parts: draft.parts };
+    },
+    [messages],
+  );
+
+  const recallLatestForReedit = useCallback((): boolean => {
+    if (!online || inContextMode || !recentSent || !onReedit) return false;
+    let trailingOthers = 0;
+    let candidate: ChatMessage | undefined;
+    for (let index = liveMessages.length - 1; index >= 0; index -= 1) {
+      const message = liveMessages[index];
+      if (!message || noticeSegment(message) !== undefined) continue;
+      if (message.outgoing) {
+        candidate = message;
+        break;
+      }
+      trailingOthers += 1;
+      if (trailingOthers >= upToReeditMaxTailDistance) break;
+    }
+    if (!candidate) return false;
+    if (candidate.status === 'sending') {
+      const cached = recentSent.get(candidate.id);
+      if (cached === null) return false;
+      if (cached !== undefined || draftFromSegments(candidate.segments) !== null) {
+        toast('消息仍在发送中，请发送后再按 ↑ 键');
+        return true;
+      }
+      return false;
+    }
+    if (candidate.status !== 'sent' || candidate.seq === null) return false;
+    if (Date.now() >= (candidate.time + recallWindow) * 1000) return false;
+    const draft = recentSent.get(candidate.id);
+    if (!draft || recallingIds.current.has(candidate.id)) return false;
+    const { id, peer: targetPeer, seq } = candidate;
+    recallingIds.current.add(id);
+    recallMutate(
+      { peer: targetPeer, seq },
+      {
+        onError: (error) => toast.danger(errorMessage(error)),
+        onSettled: () => recallingIds.current.delete(id),
+      },
+    );
+    onReedit(resolveReeditDraft(draft));
+    return true;
+  }, [inContextMode, liveMessages, onReedit, online, recallMutate, recentSent, resolveReeditDraft]);
+
+  useImperativeHandle(ref, () => ({ jumpToBottom, recallLatestForReedit }), [jumpToBottom, recallLatestForReedit]);
 
   const openContextAt = useCallback(
     async (targetSeq: number, token: number, onBeforeSwitch?: () => void): Promise<boolean> => {
@@ -1136,22 +1207,7 @@ export default function MessageList({
                       onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
                       onRetry={canRetry(row.message) ? () => retryMessage(row.message) : undefined}
                       onDelete={isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined}
-                      onReedit={
-                        reeditDraft && onReedit
-                          ? () => {
-                              const quoted = reeditDraft.replyTo;
-                              const liveQuoted =
-                                quoted &&
-                                messages.find(
-                                  (candidate) =>
-                                    candidate.id === quoted.id || (quoted.seq !== null && candidate.seq === quoted.seq),
-                                );
-                              const replyTo =
-                                quoted && !(liveQuoted && recallNotice(liveQuoted) !== undefined) ? quoted : undefined;
-                              onReedit(replyTo ? { ...reeditDraft, replyTo } : { parts: reeditDraft.parts });
-                            }
-                          : undefined
-                      }
+                      onReedit={reeditDraft && onReedit ? () => onReedit(resolveReeditDraft(reeditDraft)) : undefined}
                       onPreviewResize={onPreviewResize}
                     />
                   );

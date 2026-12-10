@@ -3,9 +3,14 @@ import { useSyncExternalStore } from 'react';
 import { maxImageSummaryLength } from '#core/model/segment.ts';
 
 /** Identifiers of optional features toggled in the Toolbox settings section. */
-export type ToolboxFeatureId = 'github-preview' | 'auto-pangu' | 'image-summary';
+export type ToolboxFeatureId = 'github-preview' | 'auto-pangu' | 'image-summary' | 'up-to-reedit';
 
-export const toolboxFeatures: readonly ToolboxFeatureId[] = ['github-preview', 'auto-pangu', 'image-summary'];
+export const toolboxFeatures: readonly ToolboxFeatureId[] = [
+  'github-preview',
+  'auto-pangu',
+  'image-summary',
+  'up-to-reedit',
+];
 
 export interface ToolboxFeatureMeta {
   label: string;
@@ -29,6 +34,11 @@ export const toolboxFeatureMeta = {
     description: '发送图片或动画表情时自动覆盖 summary',
     defaultEnabled: false,
   },
+  'up-to-reedit': {
+    label: '消息快速撤回',
+    description: '输入框为空时，按 ↑ 键撤回刚发送的上一条消息并重新编辑',
+    defaultEnabled: false,
+  },
 } satisfies Record<ToolboxFeatureId, ToolboxFeatureMeta>;
 
 const storageKey = 'cecilia:toolbox';
@@ -43,6 +53,7 @@ function readState(): Record<ToolboxFeatureId, boolean> {
     'github-preview': toolboxFeatureMeta['github-preview'].defaultEnabled,
     'auto-pangu': toolboxFeatureMeta['auto-pangu'].defaultEnabled,
     'image-summary': toolboxFeatureMeta['image-summary'].defaultEnabled,
+    'up-to-reedit': toolboxFeatureMeta['up-to-reedit'].defaultEnabled,
   };
   try {
     const raw = localStorage.getItem(storageKey);

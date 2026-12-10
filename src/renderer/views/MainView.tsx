@@ -249,6 +249,7 @@ function ChatPane({
     setReplyTo(draft.replyTo);
     composer.current?.restore(draft);
   }, []);
+  const upToReedit = useCallback(() => messageList.current?.recallLatestForReedit() ?? false, []);
   const nudgeMutate = sendNudge.mutate;
   const sendBotCommandMutate = sendBotCommand.mutate;
   const actions = useMemo<ChatActions>(
@@ -344,6 +345,7 @@ function ChatPane({
               onCancelReply={cancelReply}
               onSend={handleSend}
               onRecordSent={recordSent}
+              onUpToReedit={upToReedit}
               onHeightChange={setComposerHeight}
             />
           </div>

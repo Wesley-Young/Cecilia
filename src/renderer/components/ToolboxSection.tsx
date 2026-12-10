@@ -1,6 +1,6 @@
 import { Button, Checkbox, Description, FieldError, Input, Label, Switch, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Captions, FolderGit2, SeparatorVertical } from 'lucide-react';
+import { Captions, CornerUpLeft, FolderGit2, SeparatorVertical } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 
 import { maxImageSummaryLength } from '#core/model/segment.ts';
@@ -24,6 +24,7 @@ const featureIcons = {
   'github-preview': FolderGit2,
   'auto-pangu': SeparatorVertical,
   'image-summary': Captions,
+  'up-to-reedit': CornerUpLeft,
 } satisfies Record<ToolboxFeatureId, typeof FolderGit2>;
 
 function formatResetTime(timestampMs: number): string {
