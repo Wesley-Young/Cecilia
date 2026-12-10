@@ -173,6 +173,8 @@ export interface MentionTarget {
   seq: number;
 }
 
+type MentionDirection = 'above' | 'below';
+
 const mentionLabels = {
   me: '有人@我',
   reply: '有人回复我',
@@ -373,15 +375,21 @@ export default function MessageList({
   }, [nextRecallExpiry]);
   const rows = useMemo(() => toRows(messages), [messages]);
   const listRows = useMemo<readonly ListRow[]>(() => (rows.length > 0 ? [...rows, bottomSpacerRow] : rows), [rows]);
-  const { rowIndexBySeq, rowIndexById } = useMemo(() => {
+  const { rowIndexBySeq, rowIndexById, oldestSeq, newestSeq } = useMemo(() => {
     const bySeq = new Map<number, number>();
     const byId = new Map<number, number>();
+    let oldest: number | undefined;
+    let newest: number | undefined;
     for (const [index, row] of rows.entries()) {
       if (row.kind !== 'message') continue;
       byId.set(row.message.id, index);
-      if (row.message.seq !== null) bySeq.set(row.message.seq, index);
+      if (row.message.seq !== null) {
+        bySeq.set(row.message.seq, index);
+        if (oldest === undefined) oldest = row.message.seq;
+        newest = row.message.seq;
+      }
     }
-    return { rowIndexBySeq: bySeq, rowIndexById: byId };
+    return { rowIndexBySeq: bySeq, rowIndexById: byId, oldestSeq: oldest, newestSeq: newest };
   }, [rows]);
   const pictures = useMemo(
     () =>
@@ -412,7 +420,7 @@ export default function MessageList({
   const enterTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [highlighted, setHighlighted] = useState<number>();
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [revealedMentionSeq, setRevealedMentionSeq] = useState<number>();
+  const [revealedMention, setRevealedMention] = useState<{ seq: number; direction: MentionDirection }>();
   const checkedMentionSeq = useRef<number | undefined>(undefined);
   const [jumpStack, setJumpStack] = useState<JumpOrigin[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
@@ -641,6 +649,12 @@ export default function MessageList({
     });
   }, []);
 
+  const viewportCenterRow = useCallback(() => {
+    const handle = list.current;
+    if (!handle) return undefined;
+    return handle.findItemIndex(handle.scrollOffset + Math.max(0, handle.viewportSize - bottomInset) / 2);
+  }, [bottomInset]);
+
   const isRowVisible = useCallback(
     (index: number) => {
       const handle = list.current;
@@ -653,23 +667,67 @@ export default function MessageList({
     [bottomInset],
   );
 
-  const dismissVisibleMention = useCallback(
-    (seq: number): boolean => {
-      const index = rowIndexBySeqRef.current.get(seq);
-      if (index === undefined || !isRowVisible(index)) return false;
-      const targetRow = rowsRef.current[index];
-      if (targetRow?.kind === 'message') flashMessage(targetRow.message.id);
-      onDismissMention?.();
-      return true;
+  const mentionPosition = useCallback(
+    (seq: number): 'visible' | MentionDirection => {
+      const handle = list.current;
+      const index = rowIndexBySeq.get(seq);
+      if (index !== undefined && handle) {
+        const top = handle.getItemOffset(index);
+        const size = handle.getItemSize(index);
+        const bottom = top + size;
+        const viewportTop = handle.scrollOffset;
+        const visibleBottom = viewportTop + Math.max(0, handle.viewportSize - bottomInset);
+        if (visibleBottom > viewportTop) {
+          if ((top >= viewportTop && bottom <= visibleBottom) || (top <= viewportTop && bottom >= visibleBottom)) {
+            return 'visible';
+          }
+          if (bottom > visibleBottom && top >= viewportTop) return 'below';
+          if (top < viewportTop && bottom <= visibleBottom) return 'above';
+        }
+        return top + size / 2 > (viewportTop + visibleBottom) / 2 ? 'below' : 'above';
+      }
+      if (newestSeq !== undefined && seq > newestSeq) return 'below';
+      if (oldestSeq !== undefined && seq < oldestSeq) return 'above';
+      const center = viewportCenterRow();
+      if (center !== undefined) {
+        for (let offset = 0; offset < rows.length; offset += 1) {
+          const candidates = offset === 0 ? [center] : [center + offset, center - offset];
+          for (const candidate of candidates) {
+            const row = rows[candidate];
+            if (row?.kind === 'message' && row.message.seq !== null) {
+              return seq > row.message.seq ? 'below' : 'above';
+            }
+          }
+        }
+      }
+      return 'above';
     },
-    [flashMessage, isRowVisible, onDismissMention],
+    [bottomInset, newestSeq, oldestSeq, rowIndexBySeq, rows, viewportCenterRow],
   );
 
-  // If the target @ message is already visible when entering the chat, flash it and skip the jump pill.
+  const syncMention = useCallback(
+    (seq: number) => {
+      const position = mentionPosition(seq);
+      if (position === 'visible') {
+        const index = rowIndexBySeq.get(seq);
+        const targetRow = index === undefined ? undefined : rows[index];
+        if (targetRow?.kind === 'message') flashMessage(targetRow.message.id);
+        onDismissMention?.();
+        return;
+      }
+      setRevealedMention((prev) =>
+        prev?.seq === seq && prev.direction === position ? prev : { seq, direction: position },
+      );
+    },
+    [flashMessage, mentionPosition, onDismissMention, rowIndexBySeq, rows],
+  );
+
+  // If the target @ message is already visible when entering the chat, flash it and skip the jump pill;
+  // otherwise reveal the pill at the top or bottom depending on where the message sits relative to the viewport.
   useEffect(() => {
     if (!mentionTarget) {
       checkedMentionSeq.current = undefined;
-      setRevealedMentionSeq(undefined);
+      setRevealedMention(undefined);
       return;
     }
     if (!loaded || checkedMentionSeq.current === mentionTarget.seq) return;
@@ -684,20 +742,22 @@ export default function MessageList({
         return;
       }
       checkedMentionSeq.current = mentionTarget.seq;
-      if (dismissVisibleMention(mentionTarget.seq)) return;
-      setRevealedMentionSeq(mentionTarget.seq);
+      syncMention(mentionTarget.seq);
     };
     rafId = requestAnimationFrame(check);
     return () => {
       if (rafId !== undefined) cancelAnimationFrame(rafId);
     };
-  }, [dismissVisibleMention, loaded, mentionTarget]);
+  }, [loaded, mentionTarget, syncMention]);
 
-  const viewportCenterRow = useCallback(() => {
-    const handle = list.current;
-    if (!handle) return undefined;
-    return handle.findItemIndex(handle.scrollOffset + Math.max(0, handle.viewportSize - bottomInset) / 2);
-  }, [bottomInset]);
+  // Keep a revealed mention pill's direction and visibility in sync when rows load, views switch, or the composer resizes.
+  useEffect(() => {
+    if (!mentionTarget || !loaded || revealedMention?.seq !== mentionTarget.seq) return;
+    const rafId = requestAnimationFrame(() => {
+      if (list.current && list.current.viewportSize > 0) syncMention(mentionTarget.seq);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [loaded, mentionTarget, revealedMention?.seq, syncMention]);
 
   const jumpToBottom = useCallback(() => {
     jumpToken.current += 1;
@@ -820,6 +880,18 @@ export default function MessageList({
         }
       }
 
+      // 2b. In context mode, if the target is already in the cached live history, switch back to live mode directly.
+      if (inContextMode && liveMessages.some((message) => message.seq === targetSeq)) {
+        if (origin) {
+          pushOrigin();
+          ignoreBottomClearUntil.current = Date.now() + 400;
+        }
+        pendingJump.current = { seq: targetSeq, smooth: false, highlight: true };
+        setScrolledUp(false);
+        setAnchorSeq(undefined);
+        return;
+      }
+
       // 3. Far jump (or outside the current context window): open a bidirectional window around `targetSeq`.
       await openContextAt(targetSeq, token, origin ? pushOrigin : undefined);
     },
@@ -921,8 +993,8 @@ export default function MessageList({
       if (distanceFromBottom > farThreshold) setScrolledUp(true);
       else if (bottom) setScrolledUp(false);
     }
-    if (mentionTarget && revealedMentionSeq === mentionTarget.seq) {
-      dismissVisibleMention(mentionTarget.seq);
+    if (mentionTarget && revealedMention?.seq === mentionTarget.seq) {
+      syncMention(mentionTarget.seq);
     }
     if (offset < loadThreshold) {
       if (inContextMode) {
@@ -971,6 +1043,37 @@ export default function MessageList({
 
   const showReturnButton = jumpStack.length > 0;
   const showBottomButton = contextHasNewer || scrolledUp;
+  const activeMentionDirection =
+    mentionTarget && revealedMention?.seq === mentionTarget.seq ? revealedMention.direction : undefined;
+  const mentionPill =
+    mentionTarget && activeMentionDirection ? (
+      <div className="pointer-events-auto flex items-center overflow-hidden rounded-full border border-separator bg-surface shadow-overlay">
+        <button
+          type="button"
+          onClick={() => {
+            void jumpToSeq(mentionTarget.seq);
+            onDismissMention?.();
+          }}
+          className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-danger text-xs transition-colors hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {activeMentionDirection === 'below' ? (
+            <ArrowDown className="size-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <ArrowUp className="size-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span>{mentionLabels[mentionTarget.kind]}</span>
+        </button>
+        <button
+          type="button"
+          aria-label="关闭提醒"
+          onClick={() => onDismissMention?.()}
+          className="flex cursor-pointer items-center justify-center border-separator border-l px-2 py-1.5 text-muted transition-colors hover:bg-default-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    ) : null;
+  const showBottomMention = activeMentionDirection === 'below';
 
   return (
     <ForwardViewerProvider>
@@ -1056,36 +1159,15 @@ export default function MessageList({
               )
             }
           </VList>
-          {mentionTarget && revealedMentionSeq === mentionTarget.seq && (
-            <div className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">
-              <div className="pointer-events-auto flex items-center overflow-hidden rounded-full border border-separator bg-surface shadow-overlay">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void jumpToSeq(mentionTarget.seq);
-                    onDismissMention?.();
-                  }}
-                  className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-danger text-xs transition-colors hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  <ArrowUp className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>{mentionLabels[mentionTarget.kind]}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="关闭提醒"
-                  onClick={() => onDismissMention?.()}
-                  className="flex cursor-pointer items-center justify-center border-separator border-l px-2 py-1.5 text-muted transition-colors hover:bg-default-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  <X className="size-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+          {activeMentionDirection === 'above' && (
+            <div className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">{mentionPill}</div>
           )}
-          {(showReturnButton || showBottomButton) && (
+          {(showBottomMention || showReturnButton || showBottomButton) && (
             <div
               style={{ bottom: bottomInset + bottomGap }}
               className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
             >
+              {showBottomMention && mentionPill}
               {showReturnButton && (
                 <Button
                   size="sm"
