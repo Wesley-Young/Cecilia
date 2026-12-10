@@ -824,42 +824,49 @@ function AppearanceSection() {
   );
 }
 
-/** Hue slider and hex field for the custom accent; the main process tunes any picked color for contrast. */
+const customAccentChannels = [
+  { channel: 'hue', label: '色相' },
+  { channel: 'saturation', label: '饱和度' },
+  { channel: 'brightness', label: '明度' },
+] as const;
+
+/** HSB sliders and hex field for the custom accent; the main process tunes any picked color for contrast. */
 function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
-  // Hue 360 and hue 0 are the same hex, so a color parsed back from the hex would snap the thumb from the right end
-  // to the left. Keep the slider's own color while it still matches the stored value.
+  // Multiple HSB values map to the same hex (hue 0 and 360, or any hue at 0% saturation or 0% brightness).
+  // Keep the editor's own HSB color while its hex still matches the stored value so thumbs do not snap.
   const [local, setLocal] = useState(() => parseColor(value).toFormat('hsb'));
   const color = local.toString('hex').toLowerCase() === value.toLowerCase() ? local : parseColor(value).toFormat('hsb');
+
+  const updateColor = (next: typeof color) => {
+    setLocal(next);
+    const hex = next.toString('hex').toLowerCase();
+    if (hex !== value.toLowerCase()) onChange(hex);
+  };
+
   return (
-    <div className="mt-5 flex flex-wrap items-end gap-4">
-      <ColorSlider
-        channel="hue"
-        colorSpace="hsb"
-        value={color}
-        onChange={(next) => {
-          setLocal(next);
-          onChange(next.toString('hex').toLowerCase());
-        }}
-        className="min-w-48 flex-1"
-      >
-        <Label className="text-sm">色相</Label>
-        <ColorSlider.Track>
-          <ColorSlider.Thumb />
-        </ColorSlider.Track>
-      </ColorSlider>
+    <div className="mt-5 flex flex-col gap-3.5">
+      {customAccentChannels.map(({ channel, label }) => (
+        <ColorSlider key={channel} channel={channel} colorSpace="hsb" value={color} onChange={updateColor}>
+          <Label className="text-sm">{label}</Label>
+          <ColorSlider.Output className="text-muted text-xs" />
+          <ColorSlider.Track>
+            <ColorSlider.Thumb />
+          </ColorSlider.Track>
+        </ColorSlider>
+      ))}
       <ColorField
-        aria-label="颜色值"
         value={color}
         onChange={(next) => {
-          if (next) onChange(next.toString('hex').toLowerCase());
+          if (next) updateColor(next.toFormat('hsb'));
         }}
-        className="w-32"
+        className="flex-row items-center justify-between gap-4 pt-1"
       >
-        <ColorField.Group variant="secondary">
+        <Label className="text-sm">颜色值</Label>
+        <ColorField.Group variant="secondary" className="w-32">
           <ColorField.Prefix>
             <ColorSwatch size="xs" color={value} />
           </ColorField.Prefix>
-          <ColorField.Input className="font-mono" />
+          <ColorField.Input className="min-w-0 font-mono" />
         </ColorField.Group>
       </ColorField>
     </div>
@@ -884,6 +891,7 @@ function BackgroundHueSlider({ value, onChange }: { value: number; onChange: (hu
       className="mt-5"
     >
       <Label className="text-sm">色相</Label>
+      <ColorSlider.Output className="text-muted text-xs" />
       <ColorSlider.Track>
         <ColorSlider.Thumb />
       </ColorSlider.Track>
