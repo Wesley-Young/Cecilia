@@ -88,6 +88,12 @@ interface MessageRow {
 }
 
 type Row = { kind: 'time'; key: string; time: number } | MessageRow;
+type ListRow = Row | { kind: 'spacer'; key: 'bottom-spacer' };
+
+/** Trailing spacer keeping the newest message clear of the floating composer. */
+const bottomSpacerRow: ListRow = { kind: 'spacer', key: 'bottom-spacer' };
+/** Breathing room between the newest message (or bottom controls) and the top edge of the floating composer. */
+const bottomGap = 12;
 
 interface JumpOrigin {
   /** Server seq of the origin message, or 0 if it was still unsent. */
@@ -150,6 +156,8 @@ interface Props {
   /** Current display name of the conversation peer, used to keep friend names fresh in live messages. */
   peerName?: string;
   unread?: number;
+  /** Height reserved at the bottom of the list for the floating composer overlay, in pixels. */
+  bottomInset?: number;
   mentionTarget?: MentionTarget;
   onDismissMention?: () => void;
   onReachEnd: () => void;
@@ -169,6 +177,7 @@ export default function MessageList({
   peer,
   peerName,
   unread = 0,
+  bottomInset = 0,
   mentionTarget,
   onDismissMention,
   onReachEnd,
@@ -257,7 +266,7 @@ export default function MessageList({
             if (draft) onRecordSent?.(sent.id, draft);
           }
           atBottom.current = true;
-          if (rowsCountRef.current > 0) list.current?.scrollToIndex(rowsCountRef.current - 1, { align: 'end' });
+          if (listRowsCountRef.current > 0) list.current?.scrollToIndex(listRowsCountRef.current - 1, { align: 'end' });
           onSend?.();
         },
         onError: (error) => toast.danger(errorMessage(error)),
@@ -326,6 +335,7 @@ export default function MessageList({
     return () => clearTimeout(timer);
   }, [nextRecallExpiry]);
   const rows = useMemo(() => toRows(messages), [messages]);
+  const listRows = useMemo<readonly ListRow[]>(() => (rows.length > 0 ? [...rows, bottomSpacerRow] : rows), [rows]);
   const { rowIndexBySeq, rowIndexById } = useMemo(() => {
     const bySeq = new Map<number, number>();
     const byId = new Map<number, number>();
@@ -374,6 +384,7 @@ export default function MessageList({
   const ignoreBottomClearUntil = useRef(0);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const centerOffset = bottomInset > 0 ? Math.round(bottomInset / 2) : 0;
   const rowIndexBySeqRef = useRef(rowIndexBySeq);
   rowIndexBySeqRef.current = rowIndexBySeq;
   const rowIndexByIdRef = useRef(rowIndexById);
@@ -436,7 +447,7 @@ export default function MessageList({
         const targetRow = rows[targetIndex];
         pendingJump.current = undefined;
         atBottom.current = false;
-        list.current?.scrollToIndex(targetIndex, { align: 'center', smooth: jump.smooth });
+        list.current?.scrollToIndex(targetIndex, { align: 'center', offset: centerOffset, smooth: jump.smooth });
         if (jump.highlight && targetRow?.kind === 'message') flashMessage(targetRow.message.id);
         return;
       }
@@ -447,7 +458,7 @@ export default function MessageList({
     const grewReactions: Array<{ index: number; beforeSize: number }> = [];
     const handle = list.current;
     const viewportTop = handle?.scrollOffset ?? 0;
-    const viewportBottom = viewportTop + (handle?.viewportSize ?? 0);
+    const viewportBottom = viewportTop + Math.max(0, (handle?.viewportSize ?? 0) - bottomInset);
     for (const [index, row] of rows.entries()) {
       if (row.kind !== 'message') continue;
       const count = row.message.reactions.length;
@@ -496,7 +507,7 @@ export default function MessageList({
     if (rows.length > 0 && (!before || arrived.length > 0 || tailChanged) && (atBottom.current || justSent)) {
       atBottom.current = true;
       setScrolledUp(false);
-      list.current?.scrollToIndex(rows.length - 1, { align: 'end' });
+      list.current?.scrollToIndex(listRows.length - 1, { align: 'end' });
       return;
     }
 
@@ -504,7 +515,7 @@ export default function MessageList({
     // scroll the list up by that exact height so the reaction pills below reveal smoothly.
     if (grewReactions.length > 0) {
       const wasAtBottom = atBottom.current;
-      const tailIndex = rows.length - 1;
+      const tailIndex = listRows.length - 1;
       if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
       let tries = 0;
       const reveal = () => {
@@ -533,12 +544,15 @@ export default function MessageList({
       revealRaf.current = requestAnimationFrame(reveal);
     }
   }, [
+    bottomInset,
+    centerOffset,
     contextHasNewer,
     first,
     flashMessage,
     inContextMode,
     last,
     listKey,
+    listRows.length,
     loaded,
     pageCount,
     rowIndexById,
@@ -552,26 +566,55 @@ export default function MessageList({
     if (rows.length > 0 && atBottom.current && (!inContextMode || !contextHasNewer)) onReachEnd();
   }, [contextHasNewer, inContextMode, onReachEnd, rows.length]);
 
-  const rowsCountRef = useRef(rows.length);
-  rowsCountRef.current = rows.length;
+  const listRowsCountRef = useRef(listRows.length);
+  listRowsCountRef.current = listRows.length;
   const atLiveTailRef = useRef(!inContextMode || !contextHasNewer);
   atLiveTailRef.current = !inContextMode || !contextHasNewer;
+  const prevBottomInset = useRef(bottomInset);
+  // When the floating composer resizes (mount measurement, window resize, or upload banner), keep the pinned tail clear of it.
+  useEffect(() => {
+    if (prevBottomInset.current === bottomInset) return;
+    prevBottomInset.current = bottomInset;
+    if (!atBottom.current || !atLiveTailRef.current || listRowsCountRef.current === 0) return;
+    let rafId: number | undefined;
+    let tries = 0;
+    const pin = () => {
+      rafId = undefined;
+      const handle = list.current;
+      if (!handle || !atBottom.current || !atLiveTailRef.current) return;
+      const tail = listRowsCountRef.current - 1;
+      if (tail < 0) return;
+      handle.scrollToIndex(tail, { align: 'end' });
+      if (tries < 2) {
+        tries += 1;
+        rafId = requestAnimationFrame(pin);
+      }
+    };
+    rafId = requestAnimationFrame(pin);
+    return () => {
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+    };
+  }, [bottomInset]);
   const onPreviewResize = useCallback(() => {
     if (!atBottom.current || !atLiveTailRef.current || pinBottomRaf.current !== undefined) return;
     pinBottomRaf.current = requestAnimationFrame(() => {
       pinBottomRaf.current = undefined;
-      if (!atBottom.current || !atLiveTailRef.current || rowsCountRef.current === 0) return;
-      list.current?.scrollToIndex(rowsCountRef.current - 1, { align: 'end' });
+      if (!atBottom.current || !atLiveTailRef.current || listRowsCountRef.current === 0) return;
+      list.current?.scrollToIndex(listRowsCountRef.current - 1, { align: 'end' });
     });
   }, []);
 
-  const isRowVisible = useCallback((index: number) => {
-    const handle = list.current;
-    if (!handle) return false;
-    const top = handle.getItemOffset(index);
-    const size = handle.getItemSize(index);
-    return top >= handle.scrollOffset && top + size <= handle.scrollOffset + handle.viewportSize;
-  }, []);
+  const isRowVisible = useCallback(
+    (index: number) => {
+      const handle = list.current;
+      if (!handle) return false;
+      const top = handle.getItemOffset(index);
+      const size = handle.getItemSize(index);
+      const visibleBottom = handle.scrollOffset + Math.max(0, handle.viewportSize - bottomInset);
+      return top >= handle.scrollOffset && top + size <= visibleBottom;
+    },
+    [bottomInset],
+  );
 
   const dismissVisibleMention = useCallback(
     (seq: number): boolean => {
@@ -616,8 +659,8 @@ export default function MessageList({
   const viewportCenterRow = useCallback(() => {
     const handle = list.current;
     if (!handle) return undefined;
-    return handle.findItemIndex(handle.scrollOffset + handle.viewportSize / 2);
-  }, []);
+    return handle.findItemIndex(handle.scrollOffset + Math.max(0, handle.viewportSize - bottomInset) / 2);
+  }, [bottomInset]);
 
   const jumpToBottom = useCallback(() => {
     jumpToken.current += 1;
@@ -631,7 +674,7 @@ export default function MessageList({
       return;
     }
     const handle = list.current;
-    const tail = rowsRef.current.length - 1;
+    const tail = listRowsCountRef.current - 1;
     if (handle && tail >= 0) {
       const end = handle.findItemIndex(handle.scrollOffset + handle.viewportSize);
       const smooth = tail - end <= smoothJumpThreshold;
@@ -694,7 +737,7 @@ export default function MessageList({
           const center = originRowIndex ?? viewportCenterRow();
           const smooth = center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
           atBottom.current = false;
-          list.current?.scrollToIndex(existingIndex, { align: 'center', smooth });
+          list.current?.scrollToIndex(existingIndex, { align: 'center', offset: centerOffset, smooth });
           flashMessage(targetRow.message.id);
           return;
         }
@@ -725,7 +768,7 @@ export default function MessageList({
             if (loadedIndex !== undefined) {
               const targetRow = rowsRef.current[loadedIndex];
               atBottom.current = false;
-              list.current?.scrollToIndex(loadedIndex, { align: 'center', smooth: false });
+              list.current?.scrollToIndex(loadedIndex, { align: 'center', offset: centerOffset, smooth: false });
               if (targetRow?.kind === 'message') flashMessage(targetRow.message.id);
             } else {
               pendingJump.current = { seq: targetSeq, smooth: false, highlight: true };
@@ -743,7 +786,17 @@ export default function MessageList({
       // 3. Far jump (or outside the current context window): open a bidirectional window around `targetSeq`.
       await openContextAt(targetSeq, token, origin ? pushOrigin : undefined);
     },
-    [flashMessage, history, inContextMode, isRowVisible, liveMessages, online, openContextAt, viewportCenterRow],
+    [
+      centerOffset,
+      flashMessage,
+      history,
+      inContextMode,
+      isRowVisible,
+      liveMessages,
+      online,
+      openContextAt,
+      viewportCenterRow,
+    ],
   );
 
   const jumpToReply = useCallback(
@@ -770,7 +823,7 @@ export default function MessageList({
         const center = viewportCenterRow();
         const smooth = center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
         ignoreBottomClearUntil.current = Date.now() + 400;
-        list.current?.scrollToIndex(existingIndex, { align: 'center', smooth });
+        list.current?.scrollToIndex(existingIndex, { align: 'center', offset: centerOffset, smooth });
         flashMessage(targetRow.message.id);
         return;
       }
@@ -797,7 +850,16 @@ export default function MessageList({
       if (ok) return;
     }
     jumpToBottom();
-  }, [flashMessage, inContextMode, jumpStack, jumpToBottom, liveMessages, openContextAt, viewportCenterRow]);
+  }, [
+    centerOffset,
+    flashMessage,
+    inContextMode,
+    jumpStack,
+    jumpToBottom,
+    liveMessages,
+    openContextAt,
+    viewportCenterRow,
+  ]);
 
   const onScroll = (offset: number) => {
     const handle = list.current;
@@ -846,14 +908,17 @@ export default function MessageList({
 
   if (activeQuery.isPending) {
     return (
-      <div className="flex flex-1 items-center justify-center">
+      <div style={{ paddingBottom: bottomInset }} className="flex flex-1 items-center justify-center">
         <Spinner />
       </div>
     );
   }
   if (activeQuery.isError) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+      <div
+        style={{ paddingBottom: bottomInset }}
+        className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+      >
         <p className="text-danger text-sm">{errorMessage(activeQuery.error)}</p>
         <Button
           size="sm"
@@ -874,9 +939,11 @@ export default function MessageList({
     <ForwardViewerProvider>
       <ImageViewerProvider items={pictures}>
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <VList key={listKey} ref={list} data={rows} shift={shift} onScroll={onScroll} className="flex-1 pb-3">
+          <VList key={listKey} ref={list} data={listRows} shift={shift} onScroll={onScroll} className="flex-1">
             {(row, rowIndex) =>
-              row.kind === 'time' ? (
+              row.kind === 'spacer' ? (
+                <div key={row.key} aria-hidden="true" style={{ height: bottomInset + bottomGap }} />
+              ) : row.kind === 'time' ? (
                 <p
                   key={row.key}
                   className={`pt-7 pb-3 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
@@ -971,7 +1038,10 @@ export default function MessageList({
             </div>
           )}
           {(showReturnButton || showBottomButton) && (
-            <div className="pointer-events-none absolute right-4 bottom-3 z-10 flex items-center gap-2">
+            <div
+              style={{ bottom: bottomInset + bottomGap }}
+              className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
+            >
               {showReturnButton && (
                 <Button
                   size="sm"

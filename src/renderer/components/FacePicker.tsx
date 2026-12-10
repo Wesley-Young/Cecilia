@@ -486,11 +486,11 @@ function FacePickerShell({
         isIconOnly
         isDisabled={disabled}
         aria-label={triggerLabel}
-        className={`size-7 rounded-lg ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
+        className={`size-8 rounded-full ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
       >
         {icon}
       </Button>
-      <Popover.Content placement="top start" offset={8} className="app-no-drag w-80">
+      <Popover.Content placement="top end" offset={10} className="app-no-drag w-80">
         <Popover.Dialog aria-label={dialogLabel} className="flex h-[min(18rem,calc(100vh-15rem))] flex-col p-0 text-sm">
           <SearchField
             variant="secondary"

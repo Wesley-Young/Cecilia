@@ -31,7 +31,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { Paperclip, Reply, X } from 'lucide-react';
+import { ArrowUp, Paperclip, Reply, X } from 'lucide-react';
 import {
   type DragEvent,
   type Ref,
@@ -39,6 +39,7 @@ import {
   useEffect,
   useEffectEvent,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -98,7 +99,7 @@ const imageUrlTimeoutMs = 15_000;
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
   const panguIncoming = usePanguIncoming();
   return (
-    <div className="mx-3 mt-1.5 flex shrink-0 items-center gap-2 rounded-lg bg-default py-1 pr-1 pl-3 text-xs">
+    <div className="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs">
       <Reply className="size-3.5 shrink-0 text-muted" aria-label="回复" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
@@ -106,7 +107,14 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
           ：<InlineSummary segments={message.segments} pangu={!message.outgoing && panguIncoming} />
         </span>
       </p>
-      <Button variant="ghost" size="sm" isIconOnly aria-label="取消回复" onPress={onCancel} className="size-6 shrink-0">
+      <Button
+        variant="ghost"
+        size="sm"
+        isIconOnly
+        aria-label="取消回复"
+        onPress={onCancel}
+        className="size-6 shrink-0 rounded-full"
+      >
         <X className="size-3.5" />
       </Button>
     </div>
@@ -369,6 +377,8 @@ interface Props {
   onSend?: () => void;
   /** Records a sent message (or null when non-editable, like a super face) into the conversation's recent-sent cache. */
   onRecordSent?: (messageId: number, draft: ComposerDraft | null) => void;
+  /** Reports the floating overlay's total height so the message list can keep its tail clear of it. */
+  onHeightChange?: (height: number) => void;
   ref?: Ref<ComposerHandle>;
 }
 
@@ -548,6 +558,7 @@ function Editor({
   onCancelReply,
   onSend,
   onRecordSent,
+  onHeightChange,
   ref,
 }: Props) {
   const [editor] = useLexicalComposerContext();
@@ -566,6 +577,9 @@ function Editor({
     total: number;
     progress: UploadProgress;
   }>();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const onHeightChangeRef = useRef(onHeightChange);
+  onHeightChangeRef.current = onHeightChange;
   const unmounted = useRef(false);
   const urls = useRef(new Set<string>());
   const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
@@ -858,6 +872,23 @@ function Editor({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editor, typeToFocus]);
+  // Measure the floating composer overlay so the message list beneath it reserves matching bottom clearance.
+  useLayoutEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    let last = -1;
+    const report = () => {
+      const next = Math.ceil(element.getBoundingClientRect().height);
+      if (next === last) return;
+      last = next;
+      onHeightChangeRef.current?.(next);
+    };
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   // Choosing a message to reply to goes straight on to typing the reply.
   useEffect(() => {
     if (replyTo) editor.focus();
@@ -1290,109 +1321,148 @@ function Editor({
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
   const placeholder = disabled ? '离线中，暂时无法发送' : `输入消息，${sendShortcutHints[sendShortcut]}`;
-  // The toolbar sits above the input area without shrinking its height; no send button, Enter is the way to send.
-  // The input area takes a share of the window's height, within bounds for very short and very tall windows.
+  // True floating multi-line card anchored over the message list, with tools and an explicit send button along the
+  // bottom edge. Outer margins stay transparent to pointer events so the message list remains interactive behind them.
   return (
-    // Files can be dropped anywhere on it, not only on the text, so it is the drop target as a whole. Left to the
-    // browser, a dropped file goes in as its path.
-    <div
-      onDragOver={(event) => {
-        if (!carriesImages(event)) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
-        if (!disabled) setDropping(true);
-      }}
-      onDragLeave={(event) => {
-        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
-          setDropping(false);
-      }}
-      onDrop={(event) => {
-        if (!carriesImages(event)) return;
-        event.preventDefault();
-        setDropping(false);
-        if (disabled) return;
-        const shown = event.dataTransfer.getData(imageDragType);
-        const draggedFileId = event.dataTransfer.getData(imageFileIdDragType) || undefined;
-        const rawSubType = event.dataTransfer.getData(imageSubTypeDragType);
-        const subType: ImageSubType | undefined =
-          rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
-        const files = [...event.dataTransfer.files];
-        const { clientX, clientY } = event;
-        if (shown) {
-          insertShownImage(shown, draggedFileId, subType, { x: clientX, y: clientY });
-        } else {
-          editor.update(() => $selectAtPoint(editor, clientX, clientY));
-          editor.focus();
-          void insertImages(files);
-        }
-      }}
-      className={`relative flex shrink-0 flex-col border-separator border-t bg-surface text-surface-foreground ${
-        dropping ? 'ring-2 ring-accent ring-inset' : ''
-      }`}
-    >
+    <div ref={containerRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5">
       {uploadingFile && (
-        <UploadProgressBanner
-          verb="正在发送"
-          fileName={uploadingFile.name}
-          index={uploadingFile.index}
-          totalFiles={uploadingFile.total}
-          progress={uploadingFile.progress}
-        />
+        <div className="pointer-events-auto mb-2 overflow-hidden rounded-2xl border border-separator bg-surface/92 shadow-overlay backdrop-blur-xl">
+          <UploadProgressBanner
+            verb="正在发送"
+            fileName={uploadingFile.name}
+            index={uploadingFile.index}
+            totalFiles={uploadingFile.total}
+            progress={uploadingFile.progress}
+            className="border-b-0"
+          />
+        </div>
       )}
-      <div className="flex shrink-0 items-center gap-1 px-3.5 pt-1.5 pb-0.5">
-        <FacePicker disabled={disabled} onSelect={insertFace} />
-        <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />
-        <CustomFacePicker
-          disabled={disabled}
-          onSelectCustom={(picked) => void sendCustomFace(picked)}
-          onSelectMarket={sendMarketFace}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          isIconOnly
-          isDisabled={disabled || uploadingFile !== undefined}
-          isPending={uploadingFile !== undefined}
-          aria-label="发送文件"
-          onPress={() => void pickAndUploadFiles()}
-          className="size-7 rounded-lg text-muted hover:text-foreground"
+      {/* Files can be dropped anywhere on the floating card, not only on the text. */}
+      <div
+        onDragOver={(event) => {
+          if (!carriesImages(event)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
+          if (!disabled) setDropping(true);
+        }}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
+            setDropping(false);
+        }}
+        onDrop={(event) => {
+          if (!carriesImages(event)) return;
+          event.preventDefault();
+          setDropping(false);
+          if (disabled) return;
+          const shown = event.dataTransfer.getData(imageDragType);
+          const draggedFileId = event.dataTransfer.getData(imageFileIdDragType) || undefined;
+          const rawSubType = event.dataTransfer.getData(imageSubTypeDragType);
+          const subType: ImageSubType | undefined =
+            rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
+          const files = [...event.dataTransfer.files];
+          const { clientX, clientY } = event;
+          if (shown) {
+            insertShownImage(shown, draggedFileId, subType, { x: clientX, y: clientY });
+          } else {
+            editor.update(() => $selectAtPoint(editor, clientX, clientY));
+            editor.focus();
+            void insertImages(files);
+          }
+        }}
+        className="pointer-events-auto relative"
+      >
+        <div
+          className={`flex h-[clamp(9rem,22.5vh,16rem)] flex-col overflow-hidden rounded-3xl border bg-surface/92 text-surface-foreground shadow-overlay backdrop-blur-xl transition-colors ${
+            dropping ? 'border-accent ring-2 ring-accent' : 'border-separator focus-within:border-border'
+          }`}
         >
-          {uploadingFile ? (
-            <Spinner size="sm" color="current" className="size-3.5" />
-          ) : (
-            <Paperclip className="size-4" aria-hidden="true" />
-          )}
-        </Button>
-      </div>
-      <div className="flex h-[clamp(8rem,25vh,16rem)] flex-col">
-        {error && <p className="px-5 pt-2 text-xs text-danger">{error}</p>}
-        {/* The reply comes first in the message, so it scrolls with the text instead of staying on top. */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          {replyTo && <ReplyBar message={replyTo} onCancel={onCancelReply} />}
-          {/* The text fills the rest, so a click anywhere below the reply lands in it. */}
-          <div className="relative flex flex-1 flex-col">
-            <ContentEditable
-              aria-label="消息"
-              aria-placeholder={placeholder}
-              {...{ [clipboardPeerAttr]: peerKey(peer) }}
-              placeholder={
-                <p
-                  className={`pointer-events-none absolute left-5 text-muted text-sm leading-relaxed ${
-                    replyTo ? 'top-1.5' : 'top-2'
-                  }`}
-                >
-                  {placeholder}
-                </p>
+          {/* The reply comes first in the message, so it scrolls with the text instead of staying on top. */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {replyTo && <ReplyBar message={replyTo} onCancel={onCancelReply} />}
+            {/* The text fills the rest, so a click anywhere below the reply lands in it. */}
+            <div className="relative flex flex-1 flex-col">
+              <ContentEditable
+                aria-label="消息"
+                aria-placeholder={placeholder}
+                {...{ [clipboardPeerAttr]: peerKey(peer) }}
+                placeholder={
+                  <p
+                    className={`pointer-events-none absolute left-4.5 text-muted text-sm leading-relaxed ${
+                      replyTo ? 'top-2' : 'top-3.5'
+                    }`}
+                  >
+                    {placeholder}
+                  </p>
+                }
+                className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-4.5 pb-1.5 text-sm leading-relaxed outline-none ${
+                  replyTo ? 'pt-2' : 'pt-3.5'
+                } ${disabled ? 'cursor-not-allowed' : ''}`}
+              />
+            </div>
+          </div>
+          {error && <p className="shrink-0 px-4.5 pb-1 text-danger text-xs">{error}</p>}
+          <div
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && editor.isEditable()) {
+                event.preventDefault();
+                editor.focus();
               }
-              className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-5 pb-3 text-sm leading-relaxed outline-none ${
-                replyTo ? 'pt-1.5' : 'pt-2'
-              } ${disabled ? 'cursor-not-allowed' : ''}`}
-            />
+            }}
+            className="flex shrink-0 items-center justify-between gap-2 px-2.5 pt-1 pb-2"
+          >
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                isDisabled={disabled || uploadingFile !== undefined}
+                isPending={uploadingFile !== undefined}
+                aria-label="发送文件"
+                onPress={() => void pickAndUploadFiles()}
+                className="size-8 rounded-full text-muted hover:text-foreground"
+              >
+                {uploadingFile ? (
+                  <Spinner size="sm" color="current" className="size-3.5" />
+                ) : (
+                  <Paperclip className="size-4" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+            <div className="flex items-center gap-1">
+              <FacePicker disabled={disabled} onSelect={insertFace} />
+              <CustomFacePicker
+                disabled={disabled}
+                onSelectCustom={(picked) => void sendCustomFace(picked)}
+                onSelectMarket={sendMarketFace}
+              />
+              <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />
+              <Button
+                variant="primary"
+                size="sm"
+                isIconOnly
+                isDisabled={disabled || !hasContent}
+                isPending={hasPendingImages}
+                aria-label={hasPendingImages ? pendingSendMessage : '发送'}
+                onPress={() => {
+                  void submit();
+                  requestAnimationFrame(() => {
+                    if (editor.getRootElement()?.isConnected) editor.focus();
+                  });
+                }}
+                className="ml-1 size-8 rounded-full"
+              >
+                {hasPendingImages ? (
+                  <Spinner size="sm" color="current" className="size-3.5" />
+                ) : (
+                  <ArrowUp className="size-4" strokeWidth={2.25} aria-hidden="true" />
+                )}
+              </Button>
+            </div>
           </div>
         </div>
+        {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
+        {slashFaceMenu && <FaceMenu active={pickingFace} />}
       </div>
-      {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
-      {slashFaceMenu && <FaceMenu active={pickingFace} />}
     </div>
   );
 }

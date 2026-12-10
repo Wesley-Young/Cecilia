@@ -544,11 +544,11 @@ export default function CustomFacePicker({ disabled, onSelectCustom, onSelectMar
         isIconOnly
         isDisabled={disabled}
         aria-label="表情包"
-        className={`size-7 rounded-lg ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
+        className={`size-8 rounded-full ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
       >
         <Sticker className="size-4" />
       </Button>
-      <Popover.Content placement="top start" offset={8} className="app-no-drag w-80">
+      <Popover.Content placement="top end" offset={10} className="app-no-drag w-80">
         <Popover.Dialog aria-label="表情包" className="flex h-[min(20rem,calc(100vh-15rem))] flex-col p-0 text-sm">
           <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2 pb-1">
             <span title={heading} className="min-w-0 truncate font-medium text-muted text-xs">

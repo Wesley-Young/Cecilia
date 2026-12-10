@@ -190,6 +190,7 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
   const closeFiles = useCallback(() => setFilesOpen(false), []);
   const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(() => initialDraft?.replyTo);
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
+  const [composerHeight, setComposerHeight] = useState(0);
   const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
   const recordSent = useCallback((messageId: number, draft: ComposerDraft | null) => {
     setRecentSent((prev) => {
@@ -306,12 +307,13 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
         </header>
         {/* Clips the member column while it slides in and out. */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative isolate flex min-w-0 flex-1 flex-col">
             <MessageList
               ref={messageList}
               peer={peer}
               peerName={conversation.name}
               unread={unread}
+              bottomInset={composerHeight}
               mentionTarget={mentionTarget}
               onDismissMention={dismissMention}
               onReachEnd={onReachEnd}
@@ -331,6 +333,7 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
               onCancelReply={cancelReply}
               onSend={handleSend}
               onRecordSent={recordSent}
+              onHeightChange={setComposerHeight}
             />
           </div>
           {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
