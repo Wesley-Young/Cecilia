@@ -1,5 +1,6 @@
 import type { MemberRole } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
+import { formatMuteDuration } from '#core/model/segment.ts';
 
 export function avatarUrl(peer: Peer, size: 100 | 640 = 100): string {
   return peer.scene === 'group'
@@ -71,6 +72,26 @@ export function voiceDuration(seconds: number): string {
   const mins = Math.floor(total / 60);
   const secs = total % 60;
   return `${mins}:${pad(secs)}`;
+}
+
+/** Target unmute timestamp in seconds, relative to today/tomorrow when close. */
+export function muteUntilTime(seconds: number, nowMs = Date.now()): string {
+  const date = new Date(seconds * 1000);
+  const now = new Date(nowMs);
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (sameDay(date, now)) return `今天 ${clock}`;
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  if (sameDay(date, tomorrow)) return `明天 ${clock}`;
+  if (date.getFullYear() === now.getFullYear()) return `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${clock}`;
+  return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日 ${clock}`;
+}
+
+/** Remaining mute time in seconds, rounded up to whole minutes so displays do not flicker every second. */
+export function muteRemaining(remainingSeconds: number): string {
+  if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) return '';
+  if (remainingSeconds < 60) return '不足 1 分钟';
+  return formatMuteDuration(Math.ceil(remainingSeconds / 60) * 60);
 }
 
 export const roleLabels = { owner: '群主', admin: '管理员', member: '成员' } satisfies Record<MemberRole, string>;

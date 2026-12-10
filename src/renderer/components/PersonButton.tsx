@@ -1,16 +1,17 @@
-import { Dropdown, Popover, Separator } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { Award, BellRing, MessageCircle, PenLine, Pointer } from 'lucide-react';
+import { Dropdown, Popover, Separator, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Award, BellRing, MessageCircle, Mic, MicOff, PenLine, Pointer } from 'lucide-react';
 import { type Key, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
-import { type GroupMember, memberName } from '#core/model/contact.ts';
+import { canMuteMember, type GroupMember, isMemberMuted, memberName } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { useChatActions } from '@/components/ChatActions';
-import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import EditCardDialog from '@/components/EditCardDialog';
 import EditTitleDialog from '@/components/EditTitleDialog';
+import MuteMemberDialog from '@/components/MuteMemberDialog';
 import { FriendCard, MemberCard, UserCard, useFriend, useProfilePopover } from '@/components/ProfileCard';
-import { core } from '@/lib/rpc';
+import { core, errorMessage } from '@/lib/rpc';
 
 /** The owner can change anyone's group card, an admin those of ordinary members, and everyone their own. */
 function canEditCard(me: GroupMember | undefined, target: GroupMember | undefined): boolean {
@@ -82,7 +83,21 @@ function PersonCard({ chat, uin, name, onDone }: Target & { onDone: () => void }
   );
 }
 
-type Action = 'mention' | 'nudge' | 'chat' | 'edit-card' | 'edit-title';
+type MutePresetAction = 'mute-10m' | 'mute-1h' | 'mute-1d';
+
+type Action = 'mention' | 'nudge' | 'chat' | 'edit-card' | 'edit-title' | 'unmute' | MutePresetAction | 'mute-custom';
+
+const mutePresets: readonly { id: MutePresetAction; duration: number; label: string }[] = [
+  { id: 'mute-10m', duration: 10 * 60, label: '10 分钟' },
+  { id: 'mute-1h', duration: 60 * 60, label: '1 小时' },
+  { id: 'mute-1d', duration: 24 * 60 * 60, label: '1 天' },
+];
+
+const mutePresetDurations: Record<MutePresetAction, number> = {
+  'mute-10m': 10 * 60,
+  'mute-1h': 60 * 60,
+  'mute-1d': 24 * 60 * 60,
+};
 
 /** Wait window to tell a single click (open card) from a double click (nudge) on message avatars. */
 const doubleClickDelay = 250;
@@ -100,16 +115,21 @@ function PersonMenu({
   const inGroup = group !== undefined;
   const editable = inGroup && canEditCard(me, member);
   const titleEditable = inGroup && canEditTitle(me, member);
+  const mutable = inGroup && canMuteMember(me, member);
+  const muted = mutable && isMemberMuted(member);
   const canNudge = Boolean(actions?.nudge);
   const hasPrimary = Boolean((inGroup && actions) || canNudge);
-  const hasManage = editable || titleEditable;
+  const hasManage = editable || titleEditable || mutable;
   return (
     // Opened without a trigger, the menu takes focus itself so the arrow keys and Enter work at once.
     <Dropdown.Menu
       aria-label={`${name} 的操作`}
       autoFocus="first"
       className="gap-0.5"
-      onAction={(key: Key) => onAction(key as Action, member)}
+      onAction={(key: Key) => {
+        if (key === 'mute') return;
+        onAction(key as Action, member);
+      }}
     >
       {inGroup && actions && (
         <ContextMenuItem id="mention" icon={<BellRing className="size-3.5" />} label={isSelf ? '@自己' : '@TA'} />
@@ -127,6 +147,24 @@ function PersonMenu({
         />
       )}
       {titleEditable && <ContextMenuItem id="edit-title" icon={<Award className="size-3.5" />} label="授予群头衔…" />}
+      {mutable &&
+        (muted ? (
+          <ContextMenuItem id="unmute" icon={<Mic className="size-3.5" />} label="解除禁言" />
+        ) : (
+          <ContextSubmenu id="mute" icon={<MicOff className="size-3.5" />} label="禁言" popoverClassName="min-w-32">
+            <Dropdown.Menu
+              aria-label="选择禁言时长"
+              className="gap-0.5"
+              onAction={(key: Key) => onAction(key as Action, member)}
+            >
+              {mutePresets.map((preset) => (
+                <ContextMenuItem key={preset.id} id={preset.id} label={preset.label} />
+              ))}
+              <Separator />
+              <ContextMenuItem id="mute-custom" label="自定义时长…" />
+            </Dropdown.Menu>
+          </ContextSubmenu>
+        ))}
     </Dropdown.Menu>
   );
 }
@@ -160,7 +198,8 @@ export default function PersonButton({
   const trigger = useRef<HTMLDivElement>(null);
   const cardPopover = useProfilePopover(uin, trigger);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
-  const [dialog, setDialog] = useState<{ kind: 'card' | 'title'; member: GroupMember }>();
+  const [dialog, setDialog] = useState<{ kind: 'card' | 'title' | 'mute'; member: GroupMember }>();
+  const setMute = useMutation(core.contacts.setMemberMute.mutationOptions());
   const [shaking, setShaking] = useState(false);
   const card = useRef<HTMLElement>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -265,6 +304,14 @@ export default function PersonButton({
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
 
+  const applyMute = (member: GroupMember, duration: number) => {
+    if (chat.scene !== 'group') return;
+    setMute.mutate(
+      { group: chat.uin, uin: member.uin, duration },
+      { onError: (error) => toast.danger(errorMessage(error)) },
+    );
+  };
+
   const act = (action: Action, member?: GroupMember) => {
     setMenuAt(undefined);
     switch (action) {
@@ -282,6 +329,17 @@ export default function PersonButton({
         break;
       case 'edit-title':
         if (member) setDialog({ kind: 'title', member });
+        break;
+      case 'unmute':
+        if (member) applyMute(member, 0);
+        break;
+      case 'mute-10m':
+      case 'mute-1h':
+      case 'mute-1d':
+        if (member) applyMute(member, mutePresetDurations[action]);
+        break;
+      case 'mute-custom':
+        if (member) setDialog({ kind: 'mute', member });
         break;
     }
   };
@@ -329,6 +387,9 @@ export default function PersonButton({
       )}
       {dialog?.kind === 'title' && chat.scene === 'group' && (
         <EditTitleDialog group={chat.uin} member={dialog.member} onClose={() => setDialog(undefined)} />
+      )}
+      {dialog?.kind === 'mute' && chat.scene === 'group' && (
+        <MuteMemberDialog group={chat.uin} member={dialog.member} onClose={() => setDialog(undefined)} />
       )}
     </>
   );

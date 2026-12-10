@@ -115,6 +115,8 @@ export abstract class ChatClient {
   abstract setMemberCard(group: number, uin: number, card: string): Promise<void>;
   /** An empty `title` clears the member's special title; QQ limits titles to 18 UTF-8 bytes. */
   abstract setMemberTitle(group: number, uin: number, title: string): Promise<void>;
+  /** Mutes a group member for `duration` seconds (`0` unmutes); non-zero durations are 1 minute to 30 days. */
+  abstract setMemberMute(group: number, uin: number, duration: number): Promise<void>;
   abstract getPinned(): Promise<PinnedPeers>;
   abstract setPinned(peer: Peer, pinned: boolean): Promise<void>;
 

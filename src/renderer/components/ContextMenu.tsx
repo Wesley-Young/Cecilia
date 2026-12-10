@@ -103,7 +103,7 @@ export function ContextMenuItem({
   variant = 'default',
 }: {
   id: string;
-  icon: ReactNode;
+  icon?: ReactNode;
   label: string;
   variant?: 'default' | 'danger';
 }) {
@@ -117,5 +117,40 @@ export function ContextMenuItem({
       {icon}
       {label}
     </Dropdown.Item>
+  );
+}
+
+/** One row in a context menu that opens a secondary dropdown on hover, click, or ArrowRight. */
+export function ContextSubmenu({
+  id,
+  icon,
+  label,
+  variant = 'default',
+  popoverClassName = 'min-w-32',
+  children,
+}: {
+  id: string;
+  icon?: ReactNode;
+  label: string;
+  variant?: 'default' | 'danger';
+  popoverClassName?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Dropdown.SubmenuTrigger>
+      <Dropdown.Item
+        id={id}
+        variant={variant}
+        textValue={label}
+        className={`min-h-7 gap-2 rounded-lg py-1 pr-7 pl-2 text-[13px] data-[open=true]:bg-default ${variant === 'danger' ? 'text-danger' : ''}`}
+      >
+        {icon}
+        {label}
+        <Dropdown.SubmenuIndicator />
+      </Dropdown.Item>
+      <Dropdown.Popover offset={2} crossOffset={-6} className={`app-no-drag rounded-xl ${popoverClassName}`}>
+        {children}
+      </Dropdown.Popover>
+    </Dropdown.SubmenuTrigger>
   );
 }

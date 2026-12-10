@@ -4,6 +4,7 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
+  canMuteMember,
   type Friend,
   friendName,
   type Group,
@@ -15,6 +16,7 @@ import {
   isGroupShielded,
   isRobotUin,
   isServerCategoryId,
+  isValidMuteDuration,
   type MemberRole,
   maxMemberTitleBytes,
   memberName,
@@ -652,6 +654,18 @@ export class ContactService {
     this.ctx.emit('contacts/member', { group, member: next });
   }
 
+  /** Updates a loaded group member's mute expiration after a server mute/unmute push. */
+  applyGroupMute(group: number, uin: number, duration: number) {
+    const members = this.members.get(group);
+    const current = members?.get(uin);
+    if (!members || !current) return;
+    const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
+    if (current.mutedUntil === mutedUntil) return;
+    const next: GroupMember = { ...current, mutedUntil };
+    members.set(uin, next);
+    this.ctx.emit('contacts/member', { group, member: next });
+  }
+
   /** Updates a friend's do-not-disturb flag after a server push. */
   applyFriendDoNotDisturb(uin: number, doNotDisturb: boolean) {
     const current = this.friends.get(uin);
@@ -907,6 +921,36 @@ export class ContactService {
       const next: GroupMember = { ...member, title };
       members.set(uin, next);
       this.ctx.emit('contacts/member', { group, member: next });
+      return;
+    }
+    this.ctx.emit('contacts/members', { group });
+  }
+
+  /** Mutes (`duration > 0`, in seconds) or unmutes (`duration === 0`) a group member and announces the change. */
+  async setMemberMute(group: number, uin: number, duration: number) {
+    if (!isValidMuteDuration(duration)) {
+      throw new AppError('bad_request', '禁言时长须在 1 分钟至 30 天之间');
+    }
+    const selfUin = this.client.self?.uin;
+    if (selfUin !== undefined && uin === selfUin) {
+      throw new AppError('bad_request', '不能禁言自己');
+    }
+    const members = this.members.get(group);
+    const me = selfUin === undefined ? undefined : members?.get(selfUin);
+    const target = members?.get(uin);
+    if (me && target && !canMuteMember(me, target)) {
+      throw new AppError('precondition_failed', '权限不足，无法调整该成员的禁言状态');
+    }
+    await this.client.setMemberMute(group, uin, duration);
+    const latestMembers = this.members.get(group);
+    const latestTarget = latestMembers?.get(uin);
+    if (latestMembers && latestTarget) {
+      const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
+      if (latestTarget.mutedUntil !== mutedUntil) {
+        const next: GroupMember = { ...latestTarget, mutedUntil };
+        latestMembers.set(uin, next);
+        this.ctx.emit('contacts/member', { group, member: next });
+      }
       return;
     }
     this.ctx.emit('contacts/members', { group });

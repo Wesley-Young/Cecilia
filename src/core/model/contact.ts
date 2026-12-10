@@ -50,6 +50,8 @@ export interface GroupMember {
   joinedAt: number;
   /** Unix time in seconds. */
   lastSpokeAt: number;
+  /** Unix time in seconds when the member's mute expires; 0 when not muted. */
+  mutedUntil: number;
 }
 
 /** One published announcement in a group. */
@@ -138,6 +140,38 @@ export function memberName(member: GroupMember): string {
 
 /** Maximum UTF-8 byte length of a QQ group special title (enforced by QQ / acidify). */
 export const maxMemberTitleBytes = 18;
+
+/** Minimum non-zero group member mute duration in seconds (1 minute). */
+export const minMemberMuteSeconds = 60;
+/** Maximum group member mute duration in seconds (30 days). */
+export const maxMemberMuteSeconds = 30 * 86_400;
+
+/** Whether `duration` (seconds) is a valid mute duration: `0` to unmute, or 1 minute to 30 days. */
+export function isValidMuteDuration(duration: number): boolean {
+  return (
+    Number.isInteger(duration) &&
+    (duration === 0 || (duration >= minMemberMuteSeconds && duration <= maxMemberMuteSeconds))
+  );
+}
+
+/** Whether the member is currently muted at `nowSeconds` (defaults to current Unix time in seconds). */
+export function isMemberMuted(
+  member: Pick<GroupMember, 'mutedUntil'> | undefined,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): boolean {
+  return (member?.mutedUntil ?? 0) > nowSeconds;
+}
+
+/** The owner can mute or unmute admins and ordinary members; an admin can only mute or unmute ordinary members. */
+export function canMuteMember(
+  me: Pick<GroupMember, 'uin' | 'role'> | undefined,
+  target: Pick<GroupMember, 'uin' | 'role'> | undefined,
+): boolean {
+  if (!me || !target || me.uin === target.uin) return false;
+  if (me.role === 'owner') return target.role !== 'owner';
+  if (me.role === 'admin') return target.role === 'member';
+  return false;
+}
 
 const utf8Encoder = new TextEncoder();
 

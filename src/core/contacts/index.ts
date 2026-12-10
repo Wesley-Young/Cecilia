@@ -39,7 +39,8 @@ export const ContactsPlugin = definePlugin({
       contacts.applyGroupMemberDecrease(group, uin);
       ctx.emit('contacts/group-notifications', undefined);
     });
-    ctx.on('client/group-mute', ({ group }) => {
+    ctx.on('client/group-mute', ({ group, userUin, duration }) => {
+      contacts.applyGroupMute(group, userUin, duration);
       void contacts.ensurePeer({ scene: 'group', uin: group });
     });
     ctx.on('client/group-whole-mute', ({ group }) => {

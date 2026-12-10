@@ -11,10 +11,12 @@ import {
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
+  canMuteMember,
   type Friend,
   type Group,
   type GroupAnnouncement,
   type GroupMember,
+  isValidMuteDuration,
   maxMemberTitleBytes,
   memberName,
   type SelfInfo,
@@ -434,6 +436,7 @@ const member = (uin: number, nickname: string, extra: Partial<GroupMember> = {})
   role: 'member',
   joinedAt: 1_600_000_000 + (uin % 1000) * 86_400,
   lastSpokeAt: 0,
+  mutedUntil: 0,
   ...extra,
 });
 
@@ -1755,11 +1758,13 @@ export class MockClient extends ChatClient {
   private groupMembersOf(group: number): GroupMember[] {
     let list = this.membersByGroup.get(group);
     if (!list) {
+      const initialMutedUntil = Math.floor(Date.now() / 1000) + 2 * 3600;
       list = members.map((entry) => {
-        if (group !== 20002) return { ...entry };
-        if (entry.uin === self.uin) return { ...entry, role: 'owner', title: '群主大人' };
-        if (entry.uin === 10001) return { ...entry, role: 'admin' };
-        return { ...entry };
+        const base = entry.uin === 10006 ? { ...entry, mutedUntil: initialMutedUntil } : { ...entry };
+        if (group !== 20002) return base;
+        if (base.uin === self.uin) return { ...base, role: 'owner', title: '群主大人' };
+        if (base.uin === 10001) return { ...base, role: 'admin' };
+        return base;
       });
       this.membersByGroup.set(group, list);
     }
@@ -1975,6 +1980,25 @@ export class MockClient extends ChatClient {
     const index = list.findIndex((member) => member.uin === uin);
     const member = list[index];
     if (member) list[index] = { ...member, title };
+  }
+
+  async setMemberMute(group: number, uin: number, duration: number) {
+    this.ensureOnline();
+    await delay(300);
+    if (!isValidMuteDuration(duration)) {
+      throw new AppError('bad_request', '禁言时长须在 1 分钟至 30 天之间');
+    }
+    const list = this.groupMembersOf(group);
+    const me = list.find((candidate) => candidate.uin === self.uin);
+    const index = list.findIndex((candidate) => candidate.uin === uin);
+    const target = list[index];
+    if (!target) throw new AppError('not_found', '群成员不存在');
+    if (!canMuteMember(me, target)) {
+      throw new AppError('precondition_failed', '权限不足，无法调整该成员的禁言状态');
+    }
+    const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
+    list[index] = { ...target, mutedUntil };
+    this.ctx.emit('client/group-mute', { group, userUin: uin, operatorUin: self.uin, duration });
   }
 
   async getPinned(): Promise<PinnedPeers> {

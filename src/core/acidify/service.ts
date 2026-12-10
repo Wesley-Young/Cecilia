@@ -30,6 +30,7 @@ import {
   type Group,
   type GroupAnnouncement,
   type GroupMember,
+  isValidMuteDuration,
   maxMemberTitleBytes,
   type UserProfile,
   utf8ByteLength,
@@ -721,6 +722,20 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot set special title of ${uin} in group ${group}`, error);
       throw new AppError('bad_gateway', '无法设置群头衔');
+    }
+  }
+
+  async setMemberMute(group: number, uin: number, duration: number) {
+    const bot = this.online();
+    if (!isValidMuteDuration(duration)) {
+      throw new AppError('bad_request', '禁言时长须在 1 分钟至 30 天之间');
+    }
+    try {
+      await bot.setGroupMemberMute(BigInt(group), BigInt(uin), duration);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot set mute=${duration}s of ${uin} in group ${group}`, error);
+      throw new AppError('bad_gateway', duration > 0 ? '无法禁言该成员' : '无法解除禁言');
     }
   }
 

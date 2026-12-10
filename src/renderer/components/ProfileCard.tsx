@@ -1,13 +1,20 @@
 import { Button, Chip, Skeleton } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { BellRing, Cake, Check, Copy, Crown, Mars, MessageCircle, Moon, Star, Sun, Venus } from 'lucide-react';
+import { BellRing, Cake, Check, Copy, Crown, Mars, MessageCircle, MicOff, Moon, Star, Sun, Venus } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
-import { friendName, type Gender, isRobotUin, memberName, type UserProfile } from '#core/model/contact.ts';
+import {
+  friendName,
+  type Gender,
+  isMemberMuted,
+  isRobotUin,
+  memberName,
+  type UserProfile,
+} from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
-import { fullDate, messageTime, roleLabels } from '@/lib/format';
+import { fullDate, messageTime, muteRemaining, muteUntilTime, roleLabels } from '@/lib/format';
 import { core, queryClient } from '@/lib/rpc';
 
 /** Profiles change rarely; one this old is fetched again the next time a card opens. */
@@ -431,6 +438,14 @@ interface MemberCardProps {
 export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpenChat }: MemberCardProps) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const member = members.data?.find((candidate) => candidate.uin === uin);
+  const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000));
+  const muted = isMemberMuted(member, nowSeconds);
+  useEffect(() => {
+    if (!muted) return;
+    setNowSeconds(Math.floor(Date.now() / 1000));
+    const timer = setInterval(() => setNowSeconds(Math.floor(Date.now() / 1000)), 15_000);
+    return () => clearInterval(timer);
+  }, [muted]);
   const profile = useProfile(uin);
   const { data } = profile;
   const loading = profile.isPending;
@@ -461,11 +476,24 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
             LV{member.level}
           </Chip>
         )}
+        {muted && (
+          <Chip size="sm" variant="soft" color="warning" className="gap-1">
+            <MicOff className="size-3" aria-hidden="true" />
+            禁言中
+          </Chip>
+        )}
         {loading && <PendingChip />}
         {data && <GenderAgeChip gender={data.gender} age={data.age} />}
       </Badges>
       {data?.bio && <About text={data.bio} />}
       <Fields>
+        {muted && member && (
+          <Field label="禁言剩余">
+            <span className="tabular-nums" title={`至 ${muteUntilTime(member.mutedUntil)} 解禁`}>
+              {muteRemaining(member.mutedUntil - nowSeconds)}
+            </span>
+          </Field>
+        )}
         {(loading || location) && <Field label="所在地">{loading ? <Pending /> : location}</Field>}
         {member && member.joinedAt > 0 && <Field label="入群时间">{fullDate(member.joinedAt)}</Field>}
         {member && member.lastSpokeAt > 0 && <Field label="最后发言">{messageTime(member.lastSpokeAt)}</Field>}

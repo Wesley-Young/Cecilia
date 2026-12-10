@@ -373,6 +373,7 @@ export function toGroupMember(member: BotGroupMember): GroupMember {
     role: roles[member.role.name],
     joinedAt: Number(member.joinedAt),
     lastSpokeAt: Number(member.lastSpokeAt),
+    mutedUntil: member.mutedUntil == null ? 0 : Number(member.mutedUntil),
   };
 }
 

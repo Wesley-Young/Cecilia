@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { ContactService } from '#core/contacts/service.ts';
-import { maxMemberTitleBytes, maxServerCategoryId, utf8ByteLength } from '#core/model/contact.ts';
+import { isValidMuteDuration, maxMemberTitleBytes, maxServerCategoryId, utf8ByteLength } from '#core/model/contact.ts';
 import { publicProcedure } from '../procedures.ts';
 
 const uin = z.number().int().positive();
@@ -119,5 +119,15 @@ export function contactRoutes(contacts: ContactService) {
         }),
       )
       .mutation(({ input }) => contacts.setMemberTitle(input.group, input.uin, input.title)),
+    /** Mutes a group member for `duration` seconds (`0` unmutes); non-zero durations are 1 minute to 30 days. */
+    setMemberMute: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          uin,
+          duration: z.number().int().refine(isValidMuteDuration, { message: '禁言时长须在 1 分钟至 30 天之间' }),
+        }),
+      )
+      .mutation(({ input }) => contacts.setMemberMute(input.group, input.uin, input.duration)),
   };
 }
