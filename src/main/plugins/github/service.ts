@@ -21,13 +21,17 @@ import { dirname } from 'node:path';
 const apiOrigin = 'https://api.github.com';
 const tokenSecretKey = 'github-preview-token';
 const maxCacheEntries = 200;
+const maxNotFoundEntries = 1_000;
 const maxConcurrency = 3;
 const requestTimeoutMs = 8_000;
 const saveDebounceMs = 1_500;
+/** Minimum remaining API quota reserved for explicit GitHub URLs before skipping speculative shorthand probes. */
+const speculativeRateLimitReserve = 100;
 
 const ttlDefaultMs = 15 * 60 * 1000;
 const ttlImmutableMs = 60 * 60 * 1000;
 const ttlNotFoundMs = 10 * 60 * 1000;
+const ttlSpeculativeNotFoundMs = 24 * 60 * 60 * 1000;
 
 const validPreviewKinds = new Set(['repo', 'issue', 'pull', 'release', 'commit', 'profile']);
 
@@ -40,6 +44,16 @@ interface CachedEntry {
   data: GitHubPreviewData;
   etag?: string;
   expiresAt: number;
+}
+
+interface NotFoundEntry {
+  expiresAt: number;
+  speculative?: boolean;
+}
+
+interface LoadedCache {
+  entries: Map<string, CachedEntry>;
+  notFound: Map<string, NotFoundEntry>;
 }
 
 interface FetchResult {
@@ -299,7 +313,7 @@ export class GitHubPreviewService {
   private readonly userAgent: string;
   private readonly logger: Logger;
   private readonly cache = new Map<string, CachedEntry>();
-  private readonly notFoundCache = new Map<string, number>();
+  private readonly notFoundCache = new Map<string, NotFoundEntry>();
   private readonly latestTags = new Map<string, string>();
   private readonly inflight = new Map<string, Promise<GitHubPreviewResult>>();
   private readonly waitQueue: Array<() => void> = [];
@@ -307,6 +321,8 @@ export class GitHubPreviewService {
   private activeRequests = 0;
   private cachedToken: string | undefined;
   private rateLimitedUntil: number | null = null;
+  private rateLimitRemaining: number | null = null;
+  private rateLimitResetAt: number | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingSave: Promise<void> = Promise.resolve();
 
@@ -316,7 +332,7 @@ export class GitHubPreviewService {
     cacheFile: string,
     userAgent: string,
     initialToken: string | undefined,
-    initialCache: Map<string, CachedEntry>,
+    initialCache: LoadedCache,
     logger: Logger,
   ) {
     this.secrets = secrets;
@@ -325,11 +341,14 @@ export class GitHubPreviewService {
     this.userAgent = userAgent;
     this.cachedToken = initialToken;
     this.logger = logger;
-    for (const [key, entry] of initialCache) {
+    for (const [key, entry] of initialCache.entries) {
       this.cache.set(key, entry);
       if (entry.data.kind === 'release' && entry.data.status === 'latest') {
         this.latestTags.set(`${entry.data.owner.toLowerCase()}/${entry.data.repo.toLowerCase()}`, entry.data.tag);
       }
+    }
+    for (const [key, entry] of initialCache.notFound) {
+      this.notFoundCache.set(key, entry);
     }
   }
 
@@ -376,6 +395,8 @@ export class GitHubPreviewService {
       this.cachedToken = undefined;
     }
     this.rateLimitedUntil = null;
+    this.rateLimitRemaining = null;
+    this.rateLimitResetAt = null;
     this.cache.clear();
     this.notFoundCache.clear();
     this.latestTags.clear();
@@ -388,6 +409,11 @@ export class GitHubPreviewService {
   }
 
   preview(target: GitHubTarget): Promise<GitHubPreviewResult> {
+    const speculative = target.speculative === true;
+    if (speculative && !this.cachedToken) {
+      return Promise.resolve({ status: 'skipped' });
+    }
+
     const key = targetCacheKey(target);
     const now = Date.now();
 
@@ -399,17 +425,53 @@ export class GitHubPreviewService {
       return Promise.resolve({ status: 'ok', data: cached.data });
     }
 
-    const negativeExpiry = this.notFoundCache.get(key);
-    if (negativeExpiry !== undefined) {
-      if (negativeExpiry > now) return Promise.resolve({ status: 'not-found' });
-      this.notFoundCache.delete(key);
+    // Reuse an already-cached pull request when resolving `owner/repo#number` as an issue (and vice versa).
+    if (target.kind === 'issue') {
+      const pullKey = `pull:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}#${target.number}`;
+      const pullCached = this.cache.get(pullKey);
+      if (pullCached && pullCached.expiresAt > now) {
+        this.cache.delete(pullKey);
+        this.cache.set(pullKey, pullCached);
+        return Promise.resolve({ status: 'ok', data: pullCached.data });
+      }
+    } else if (target.kind === 'pull') {
+      const issueKey = `issue:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}#${target.number}`;
+      const issueCached = this.cache.get(issueKey);
+      if (issueCached && issueCached.expiresAt > now && issueCached.data.kind === 'pull') {
+        this.cache.delete(issueKey);
+        this.cache.set(issueKey, issueCached);
+        return Promise.resolve({ status: 'ok', data: issueCached.data });
+      }
+    }
+
+    const negative = this.notFoundCache.get(key);
+    if (negative !== undefined) {
+      if (negative.expiresAt <= now) {
+        this.notFoundCache.delete(key);
+      } else if (speculative || !negative.speculative) {
+        return Promise.resolve({ status: 'not-found' });
+      } else {
+        // Explicit URLs only honor a speculative 404 for the shorter explicit negative TTL.
+        const explicitExpiry = negative.expiresAt - ttlSpeculativeNotFoundMs + ttlNotFoundMs;
+        if (explicitExpiry > now) return Promise.resolve({ status: 'not-found' });
+      }
     }
 
     if (this.rateLimitedUntil !== null) {
       if (this.rateLimitedUntil > now) {
-        return Promise.resolve({ status: 'rate-limited', resetAt: this.rateLimitedUntil });
+        return Promise.resolve(
+          speculative ? { status: 'skipped' } : { status: 'rate-limited', resetAt: this.rateLimitedUntil },
+        );
       }
       this.rateLimitedUntil = null;
+    }
+
+    if (this.rateLimitResetAt !== null && this.rateLimitResetAt <= now) {
+      this.rateLimitRemaining = null;
+      this.rateLimitResetAt = null;
+    }
+    if (speculative && this.rateLimitRemaining !== null && this.rateLimitRemaining <= speculativeRateLimitReserve) {
+      return Promise.resolve({ status: 'skipped' });
     }
 
     const existing = this.inflight.get(key);
@@ -427,9 +489,11 @@ export class GitHubPreviewService {
     key: string,
     stale: CachedEntry | undefined,
   ): Promise<GitHubPreviewResult> {
+    const speculative = target.speculative === true;
     const etag = stale?.etag;
     const ttl = ttlFor(target);
     const saveOk = (data: GitHubPreviewData, nextEtag?: string): GitHubPreviewResult => {
+      this.notFoundCache.delete(key);
       this.putCache(key, { data, ...(nextEtag ? { etag: nextEtag } : {}), expiresAt: Date.now() + ttl });
       return { status: 'ok', data };
     };
@@ -446,7 +510,7 @@ export class GitHubPreviewService {
           etag,
         );
         if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
-        if (res.status === 'not-found') return this.markNotFound(key);
+        if (res.status === 'not-found') return this.markNotFound(key, speculative);
         if (res.status === 'rate-limited')
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
@@ -460,7 +524,7 @@ export class GitHubPreviewService {
           etag,
         );
         if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
-        if (res.status === 'not-found') return this.markNotFound(key);
+        if (res.status === 'not-found') return this.markNotFound(key, speculative);
         if (res.status === 'rate-limited')
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
@@ -484,7 +548,7 @@ export class GitHubPreviewService {
           etag,
         );
         if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
-        if (res.status === 'not-found') return this.markNotFound(key);
+        if (res.status === 'not-found') return this.markNotFound(key, speculative);
         if (res.status === 'rate-limited')
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
@@ -498,7 +562,7 @@ export class GitHubPreviewService {
           : `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/releases/latest`;
         const res = await this.fetchApi(endpoint, etag);
         if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
-        if (res.status === 'not-found') return this.markNotFound(key);
+        if (res.status === 'not-found') return this.markNotFound(key, speculative);
         if (res.status === 'rate-limited')
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
@@ -516,7 +580,7 @@ export class GitHubPreviewService {
           etag,
         );
         if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
-        if (res.status === 'not-found') return this.markNotFound(key);
+        if (res.status === 'not-found') return this.markNotFound(key, speculative);
         if (res.status === 'rate-limited')
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
@@ -527,7 +591,7 @@ export class GitHubPreviewService {
       case 'profile': {
         const res = await this.fetchApi(`/users/${encodeURIComponent(target.login)}`, etag);
         if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
-        if (res.status === 'not-found') return this.markNotFound(key);
+        if (res.status === 'not-found') return this.markNotFound(key, speculative);
         if (res.status === 'rate-limited')
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
@@ -537,12 +601,19 @@ export class GitHubPreviewService {
     }
   }
 
-  private markNotFound(key: string): GitHubPreviewResult {
-    this.notFoundCache.set(key, Date.now() + ttlNotFoundMs);
-    if (this.notFoundCache.size > maxCacheEntries) {
+  private markNotFound(key: string, speculative: boolean): GitHubPreviewResult {
+    const ttl = speculative ? ttlSpeculativeNotFoundMs : ttlNotFoundMs;
+    this.notFoundCache.delete(key);
+    this.notFoundCache.set(key, {
+      expiresAt: Date.now() + ttl,
+      ...(speculative ? { speculative: true } : {}),
+    });
+    while (this.notFoundCache.size > maxNotFoundEntries) {
       const oldest = this.notFoundCache.keys().next().value;
-      if (oldest !== undefined) this.notFoundCache.delete(oldest);
+      if (oldest === undefined) break;
+      this.notFoundCache.delete(oldest);
     }
+    this.scheduleSave();
     return { status: 'not-found' };
   }
 
@@ -566,11 +637,17 @@ export class GitHubPreviewService {
   }
 
   private flushCache() {
+    const now = Date.now();
     const snapshot = [...this.cache.entries()];
+    const notFoundSnapshot = [...this.notFoundCache.entries()].filter(([, entry]) => entry.expiresAt > now);
     this.pendingSave = this.pendingSave.then(async () => {
       try {
         await mkdir(dirname(this.cacheFile), { recursive: true });
-        await writeFile(this.cacheFile, `${JSON.stringify({ entries: snapshot })}\n`, 'utf8');
+        await writeFile(
+          this.cacheFile,
+          `${JSON.stringify({ entries: snapshot, notFound: notFoundSnapshot })}\n`,
+          'utf8',
+        );
       } catch (error) {
         this.logger.warn('Failed to persist GitHub preview cache', error);
       }
@@ -615,6 +692,10 @@ export class GitHubPreviewService {
       const remaining = response.headers.get('x-ratelimit-remaining');
       const resetHeader = response.headers.get('x-ratelimit-reset');
       const resetAt = resetHeader && /^\d+$/.test(resetHeader) ? Number(resetHeader) * 1000 : Date.now() + 60_000;
+      if (remaining && /^\d+$/.test(remaining)) {
+        this.rateLimitRemaining = Number(remaining);
+        this.rateLimitResetAt = resetAt;
+      }
 
       if (response.status === 304) {
         return { status: 'not-modified' };
@@ -653,38 +734,57 @@ export class GitHubPreviewService {
   }
 }
 
-async function loadCache(file: string, logger: Logger): Promise<Map<string, CachedEntry>> {
-  const result = new Map<string, CachedEntry>();
+async function loadCache(file: string, logger: Logger): Promise<LoadedCache> {
+  const entries = new Map<string, CachedEntry>();
+  const notFound = new Map<string, NotFoundEntry>();
   try {
     const text = await readFile(file, 'utf8');
     const parsed = asRecord(JSON.parse(text));
-    const entries = parsed?.entries;
-    if (!Array.isArray(entries)) return result;
-    for (const item of entries) {
-      if (!Array.isArray(item) || item.length !== 2) continue;
-      const [key, entry] = item;
-      const record = asRecord(entry);
-      const data = asRecord(record?.data);
-      if (
-        typeof key !== 'string' ||
-        !record ||
-        !data ||
-        typeof data.kind !== 'string' ||
-        !validPreviewKinds.has(data.kind)
-      )
-        continue;
-      if (typeof record.expiresAt !== 'number') continue;
-      result.set(key, {
-        data: data as unknown as GitHubPreviewData,
-        ...(typeof record.etag === 'string' ? { etag: record.etag } : {}),
-        expiresAt: record.expiresAt,
-      });
-      if (result.size >= maxCacheEntries) break;
+    const rawEntries = parsed?.entries;
+    if (Array.isArray(rawEntries)) {
+      for (const item of rawEntries) {
+        if (!Array.isArray(item) || item.length !== 2) continue;
+        const [key, entry] = item;
+        const record = asRecord(entry);
+        const data = asRecord(record?.data);
+        if (
+          typeof key !== 'string' ||
+          !record ||
+          !data ||
+          typeof data.kind !== 'string' ||
+          !validPreviewKinds.has(data.kind)
+        )
+          continue;
+        if (typeof record.expiresAt !== 'number') continue;
+        entries.set(key, {
+          data: data as unknown as GitHubPreviewData,
+          ...(typeof record.etag === 'string' ? { etag: record.etag } : {}),
+          expiresAt: record.expiresAt,
+        });
+        if (entries.size >= maxCacheEntries) break;
+      }
+    }
+    const rawNotFound = parsed?.notFound;
+    if (Array.isArray(rawNotFound)) {
+      const now = Date.now();
+      for (const item of rawNotFound) {
+        if (!Array.isArray(item) || item.length !== 2) continue;
+        const [key, entry] = item;
+        const record = asRecord(entry);
+        if (typeof key !== 'string' || !record || typeof record.expiresAt !== 'number' || record.expiresAt <= now) {
+          continue;
+        }
+        notFound.set(key, {
+          expiresAt: record.expiresAt,
+          ...(record.speculative === true ? { speculative: true } : {}),
+        });
+        if (notFound.size >= maxNotFoundEntries) break;
+      }
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       logger.warn('Failed to load GitHub preview cache; starting empty', error);
     }
   }
-  return result;
+  return { entries, notFound };
 }

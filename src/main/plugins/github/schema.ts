@@ -21,18 +21,21 @@ export const githubTargetSchema = z.discriminatedUnion('kind', [
     kind: z.literal('repo'),
     owner: ownerSchema,
     repo: repoSchema,
+    speculative: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('issue'),
     owner: ownerSchema,
     repo: repoSchema,
     number: z.number().int().positive().max(10_000_000),
+    speculative: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('pull'),
     owner: ownerSchema,
     repo: repoSchema,
     number: z.number().int().positive().max(10_000_000),
+    speculative: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('release'),
@@ -40,16 +43,19 @@ export const githubTargetSchema = z.discriminatedUnion('kind', [
     repo: repoSchema,
     /** Tag name, or omitted to resolve the repository's latest release. */
     tag: safeSegmentSchema.optional(),
+    speculative: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('commit'),
     owner: ownerSchema,
     repo: repoSchema,
     sha: z.string().regex(shaPattern),
+    speculative: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('profile'),
     login: ownerSchema,
+    speculative: z.boolean().optional(),
   }),
 ]);
 
@@ -152,6 +158,7 @@ export type GitHubPreviewData =
 export type GitHubPreviewResult =
   | { status: 'ok'; data: GitHubPreviewData }
   | { status: 'not-found' }
+  | { status: 'skipped' }
   | { status: 'rate-limited'; resetAt: number }
   | { status: 'error' };
 

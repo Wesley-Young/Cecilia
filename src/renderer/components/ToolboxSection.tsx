@@ -9,12 +9,14 @@ import {
   defaultCustomImageSummary,
   setAutoPanguOptions,
   setCustomImageSummary,
+  setGitHubPreviewOptions,
   setToolboxFeature,
   type ToolboxFeatureId,
   toolboxFeatureMeta,
   toolboxFeatures,
   useAutoPanguOptions,
   useCustomImageSummary,
+  useGitHubPreviewOptions,
   useToolboxFeature,
 } from '@/lib/toolbox';
 
@@ -33,14 +35,17 @@ function formatResetTime(timestampMs: number): string {
 
 function GitHubPreviewConfig() {
   const status = useQuery(shell.github.status.queryOptions());
+  const options = useGitHubPreviewOptions();
   const [draft, setDraft] = useState('');
   const setToken = useMutation(
     shell.github.setToken.mutationOptions({
       onSuccess: async (next, variables) => {
         setDraft('');
+        const hasNextToken = Boolean(variables.token.trim());
+        if (!hasNextToken) setGitHubPreviewOptions({ enhanced: false });
         queryClient.setQueryData(shell.github.status.queryKey(), next);
         await queryClient.invalidateQueries({ queryKey: shell.github.preview.queryKey() });
-        toast(variables.token.trim() ? 'GitHub Token 已保存' : 'GitHub Token 已清除');
+        toast(hasNextToken ? 'GitHub Token 已保存' : 'GitHub Token 已清除');
       },
       onError: (error) => toast.danger(errorMessage(error)),
     }),
@@ -63,33 +68,53 @@ function GitHubPreviewConfig() {
   };
 
   return (
-    <form onSubmit={submit} className="mt-4 flex flex-col gap-3 border-separator border-t pt-4" noValidate>
+    <div className="mt-4 flex flex-col gap-4 border-separator border-t pt-4">
       {isRateLimited && (
         <p className="text-warning-soft-foreground text-xs">
           当前已达 GitHub API 请求上限，将于 {formatResetTime(rateLimitedUntil)} 恢复。
         </p>
       )}
-      <TextField variant="secondary" type="password" value={draft} onChange={setDraft}>
-        <Label className="font-medium text-xs">Personal Access Token（可选）</Label>
-        <Input
-          className="font-mono"
-          placeholder={hasToken ? '已设置，留空则不修改' : 'ghp_… 或 github_pat_…'}
-          spellCheck={false}
-          autoComplete="off"
-        />
-        <Description>用于提高请求配额或预览私有仓库</Description>
-      </TextField>
-      <div className="flex justify-end gap-2">
-        {hasToken && (
-          <Button variant="ghost" size="sm" onPress={clear} isDisabled={setToken.isPending}>
-            清除
+      <Checkbox
+        variant="secondary"
+        isSelected={hasToken && options.enhanced}
+        isDisabled={!hasToken}
+        onChange={(checked) => setGitHubPreviewOptions({ enhanced: checked })}
+      >
+        <Checkbox.Content>
+          <Checkbox.Control>
+            <Checkbox.Indicator />
+          </Checkbox.Control>
+          <Label>增强模式</Label>
+        </Checkbox.Content>
+        <Description>
+          {hasToken
+            ? '扫描消息中的 owner/repo、owner/repo#1 等简写引用'
+            : '扫描消息中的 owner/repo、owner/repo#1 等简写引用，需先设置 Token'}
+        </Description>
+      </Checkbox>
+      <form onSubmit={submit} className="flex flex-col gap-3 border-separator border-t pt-4" noValidate>
+        <TextField variant="secondary" type="password" value={draft} onChange={setDraft}>
+          <Label className="font-medium text-xs">Personal Access Token（可选）</Label>
+          <Input
+            className="font-mono"
+            placeholder={hasToken ? '已设置，留空则不修改' : 'ghp_… 或 github_pat_…'}
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <Description>用于提高请求配额、预览私有仓库或启用增强模式</Description>
+        </TextField>
+        <div className="flex justify-end gap-2">
+          {hasToken && (
+            <Button variant="ghost" size="sm" onPress={clear} isDisabled={setToken.isPending}>
+              清除
+            </Button>
+          )}
+          <Button type="submit" variant="primary" size="sm" isDisabled={!trimmed} isPending={setToken.isPending}>
+            保存
           </Button>
-        )}
-        <Button type="submit" variant="primary" size="sm" isDisabled={!trimmed} isPending={setToken.isPending}>
-          保存
-        </Button>
-      </div>
-    </form>
+        </div>
+      </form>
+    </div>
   );
 }
 

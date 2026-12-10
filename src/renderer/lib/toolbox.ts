@@ -91,6 +91,68 @@ export function useToolboxFeature(id: ToolboxFeatureId): boolean {
   return useSyncExternalStore(subscribe, () => currentState[id]);
 }
 
+/** Configuration options for the GitHub inline preview Toolbox feature. */
+export interface GitHubPreviewOptions {
+  /** Scan plain text for GitHub shorthand references such as `owner/repo` and `owner/repo#1` (requires a PAT). */
+  enhanced: boolean;
+}
+
+const defaultGitHubPreviewOptions: GitHubPreviewOptions = {
+  enhanced: false,
+};
+
+const githubPreviewStorageKey = 'cecilia:toolbox:github-preview';
+const githubPreviewListeners = new Set<() => void>();
+
+function readGitHubPreviewOptions(): GitHubPreviewOptions {
+  const result: GitHubPreviewOptions = { ...defaultGitHubPreviewOptions };
+  try {
+    const raw = localStorage.getItem(githubPreviewStorageKey);
+    if (!raw) return result;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return result;
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.enhanced === 'boolean') result.enhanced = record.enhanced;
+  } catch {
+    // Fall back to defaults when storage is unavailable or corrupted.
+  }
+  return result;
+}
+
+let currentGitHubPreviewOptions: GitHubPreviewOptions = readGitHubPreviewOptions();
+
+function subscribeGitHubPreview(listener: () => void): () => void {
+  githubPreviewListeners.add(listener);
+  return () => {
+    githubPreviewListeners.delete(listener);
+  };
+}
+
+/** Reads the current GitHub preview options. */
+export function getGitHubPreviewOptions(): GitHubPreviewOptions {
+  return currentGitHubPreviewOptions;
+}
+
+/** Updates GitHub preview options and persists them in localStorage. */
+export function setGitHubPreviewOptions(patch: Partial<GitHubPreviewOptions>): void {
+  const next: GitHubPreviewOptions = {
+    enhanced: patch.enhanced ?? currentGitHubPreviewOptions.enhanced,
+  };
+  if (next.enhanced === currentGitHubPreviewOptions.enhanced) return;
+  currentGitHubPreviewOptions = next;
+  try {
+    localStorage.setItem(githubPreviewStorageKey, JSON.stringify(currentGitHubPreviewOptions));
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of githubPreviewListeners) listener();
+}
+
+/** Subscribes to the GitHub preview options. */
+export function useGitHubPreviewOptions(): GitHubPreviewOptions {
+  return useSyncExternalStore(subscribeGitHubPreview, () => currentGitHubPreviewOptions);
+}
+
 /** Scope configuration for the Auto Pangu Toolbox feature. */
 export interface AutoPanguOptions {
   /** Format text composed and sent by the current user (does not affect +1 repeat). */

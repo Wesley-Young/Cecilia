@@ -14,12 +14,595 @@ export interface ParsedGitHubLink {
   /** Short human-readable identifier shown while loading. */
   label: string;
   target: GitHubTarget;
+  /** True when inferred from shorthand text or a scheme-less domain rather than an explicit http(s) URL. */
+  speculative?: boolean;
 }
 
 const ownerPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
+/** Stricter GitHub username rule (no trailing or consecutive hyphens) used for shorthand scanning. */
+const strictOwnerPattern = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const repoPattern = /^[A-Za-z0-9._-]{1,100}$/;
 const shaPattern = /^[0-9a-fA-F]{7,40}$/;
 const pullSubpages = new Set(['files', 'commits', 'checks', 'changes']);
+
+const maxEnhancedCandidates = 3;
+const bareDomainPattern = /(?<![A-Za-z0-9._~:/\\@-])(?:www\.)?github\.com\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
+const shorthandPattern =
+  /(?<![A-Za-z0-9/\\.:@~_=#-])([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})(?![A-Za-z0-9._-])(?:#(\d{1,8})|@([0-9a-fA-F]{7,40}))?(?![A-Za-z0-9/\\:@#_-])/g;
+
+const trailingUrlPunctuation = /[.,;:!?]$/;
+const numericSegmentPattern = /^\d+(?:\.\d+)*$/;
+const versionSegmentPattern = /^v\d+(?:\.\d+)*$/i;
+const measurementSegmentPattern =
+  /^\d+(?:\.\d+)?(?:[kmgt]?b|bits?|bytes?|[kmg]?hz|fps|ms|sec|min|px|dpi|kg|km|cm|mm|[kmg]bps)$/i;
+
+/** Common MIME prefixes and filesystem/project directory names that frequently produce `a/b` false positives. */
+const ignoredBareOwners = new Set([
+  // MIME types
+  'application',
+  'audio',
+  'example',
+  'font',
+  'image',
+  'message',
+  'model',
+  'multipart',
+  'text',
+  'video',
+  // Common local paths and project directories
+  'app',
+  'apps',
+  'assets',
+  'bin',
+  'build',
+  'cmd',
+  'components',
+  'config',
+  'configs',
+  'core',
+  'css',
+  'data',
+  'dev',
+  'dist',
+  'doc',
+  'docs',
+  'etc',
+  'examples',
+  'files',
+  'home',
+  'images',
+  'img',
+  'include',
+  'internal',
+  'js',
+  'lib',
+  'libs',
+  'local',
+  'log',
+  'logs',
+  'main',
+  'media',
+  'mnt',
+  'modules',
+  'node_modules',
+  'opt',
+  'out',
+  'package',
+  'packages',
+  'page',
+  'pages',
+  'pkg',
+  'proc',
+  'public',
+  'res',
+  'resources',
+  'root',
+  'routes',
+  'sbin',
+  'scripts',
+  'shared',
+  'src',
+  'srv',
+  'static',
+  'styles',
+  'sys',
+  'temp',
+  'templates',
+  'test',
+  'tests',
+  'tmp',
+  'types',
+  'usr',
+  'util',
+  'utils',
+  'var',
+  'vendor',
+  'views',
+  'web',
+  'www',
+]);
+
+/** Common placeholder pairs that often exist as empty repositories on GitHub. */
+const ignoredBarePairs = new Set([
+  'account/repo',
+  'admin/admin',
+  'author/repo',
+  'bar/baz',
+  'baz/qux',
+  'company/repo',
+  'demo/demo',
+  'foo/bar',
+  'guest/guest',
+  'hello/world',
+  'name/repo',
+  'org/repo',
+  'owner/repo',
+  'project/repo',
+  'repo/name',
+  'root/root',
+  'test/test',
+  'user/repo',
+  'username/repo',
+  'username/repository',
+  'your-name/your-repo',
+  'yourname/yourrepo',
+]);
+
+/** Common file extensions on the right side of `dir/file.ext` (intentionally excluding `.js`, `.py`, `.go`, `.rs`, `.io`, `.net`). */
+const ignoredFileExtensions = [
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.svg',
+  '.ico',
+  '.bmp',
+  '.avif',
+  '.heic',
+  '.mp3',
+  '.mp4',
+  '.mov',
+  '.avi',
+  '.mkv',
+  '.wav',
+  '.flac',
+  '.ogg',
+  '.webm',
+  '.m4a',
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.txt',
+  '.rtf',
+  '.csv',
+  '.md',
+  '.mdx',
+  '.zip',
+  '.tar',
+  '.gz',
+  '.tgz',
+  '.bz2',
+  '.xz',
+  '.7z',
+  '.rar',
+  '.dmg',
+  '.pkg',
+  '.deb',
+  '.rpm',
+  '.msi',
+  '.exe',
+  '.apk',
+  '.ipa',
+  '.iso',
+  '.bin',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.wasm',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.mts',
+  '.cts',
+  '.css',
+  '.scss',
+  '.sass',
+  '.less',
+  '.html',
+  '.htm',
+  '.xml',
+  '.json',
+  '.jsonc',
+  '.json5',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.ini',
+  '.env',
+  '.conf',
+  '.cfg',
+  '.lock',
+  '.log',
+  '.sql',
+  '.db',
+  '.sqlite',
+  '.bak',
+  '.tmp',
+  '.swp',
+  '.map',
+  '.java',
+  '.kt',
+  '.kts',
+  '.swift',
+  '.c',
+  '.cc',
+  '.cpp',
+  '.cxx',
+  '.h',
+  '.hpp',
+  '.m',
+  '.mm',
+  '.cs',
+  '.php',
+  '.rb',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.fish',
+  '.ps1',
+  '.bat',
+  '.cmd',
+  '.vue',
+  '.svelte',
+  '.astro',
+  '.gradle',
+  '.cmake',
+];
+
+/** Everyday English and tech slash-paired terms (rejected when two distinct words from this set appear as `a/b`). */
+const ignoredSlashWords = new Set([
+  'http',
+  'https',
+  'ws',
+  'wss',
+  'tcp',
+  'udp',
+  'ip',
+  'ipv4',
+  'ipv6',
+  'dns',
+  'tls',
+  'ssl',
+  'ssh',
+  'ftp',
+  'sftp',
+  'smtp',
+  'imap',
+  'pop3',
+  'grpc',
+  'rest',
+  'graphql',
+  'rpc',
+  'json',
+  'yaml',
+  'xml',
+  'html',
+  'css',
+  'sql',
+  'nosql',
+  'utf8',
+  'utf-8',
+  'gbk',
+  'ascii',
+  'unicode',
+  'yes',
+  'no',
+  'true',
+  'false',
+  'on',
+  'off',
+  'and',
+  'or',
+  'not',
+  'in',
+  'out',
+  'up',
+  'down',
+  'left',
+  'right',
+  'top',
+  'bottom',
+  'start',
+  'end',
+  'begin',
+  'open',
+  'close',
+  'read',
+  'write',
+  'get',
+  'set',
+  'put',
+  'post',
+  'patch',
+  'delete',
+  'head',
+  'options',
+  'add',
+  'remove',
+  'push',
+  'pull',
+  'min',
+  'max',
+  'low',
+  'high',
+  'fast',
+  'slow',
+  'old',
+  'new',
+  'good',
+  'bad',
+  'big',
+  'small',
+  'hot',
+  'cold',
+  'light',
+  'dark',
+  'day',
+  'night',
+  'male',
+  'female',
+  'his',
+  'her',
+  'he',
+  'she',
+  'him',
+  'they',
+  'them',
+  'pros',
+  'cons',
+  'before',
+  'after',
+  'first',
+  'last',
+  'prev',
+  'next',
+  'back',
+  'forward',
+  'undo',
+  'redo',
+  'copy',
+  'paste',
+  'cut',
+  'save',
+  'load',
+  'import',
+  'export',
+  'encode',
+  'decode',
+  'encrypt',
+  'decrypt',
+  'sync',
+  'async',
+  'pub',
+  'sub',
+  'req',
+  'res',
+  'request',
+  'response',
+  'input',
+  'output',
+  'client',
+  'server',
+  'front',
+  'frontend',
+  'backend',
+  'local',
+  'remote',
+  'online',
+  'offline',
+  'public',
+  'private',
+  'static',
+  'dynamic',
+  'debug',
+  'release',
+  'dev',
+  'prod',
+  'staging',
+  'alpha',
+  'beta',
+  'stable',
+  'canary',
+  'nightly',
+  'free',
+  'paid',
+  'pro',
+  'plus',
+  'lite',
+  'full',
+  'basic',
+  'advanced',
+  'auto',
+  'manual',
+  'single',
+  'multi',
+  'all',
+  'none',
+  'any',
+  'some',
+  'pass',
+  'fail',
+  'ok',
+  'err',
+  'error',
+  'warn',
+  'info',
+  'success',
+  'failure',
+  'enabled',
+  'disabled',
+  'active',
+  'inactive',
+  'valid',
+  'invalid',
+  'allow',
+  'deny',
+  'accept',
+  'reject',
+  'login',
+  'logout',
+  'signin',
+  'signup',
+  'sign-in',
+  'sign-up',
+  'width',
+  'height',
+  'row',
+  'col',
+  'rows',
+  'cols',
+  'key',
+  'value',
+  'keys',
+  'values',
+  'name',
+  'type',
+  'size',
+  'date',
+  'time',
+  'year',
+  'month',
+  'week',
+  'hour',
+  'minute',
+  'second',
+  'win',
+  'win32',
+  'win64',
+  'windows',
+  'mac',
+  'macos',
+  'osx',
+  'linux',
+  'unix',
+  'bsd',
+  'ios',
+  'ipados',
+  'android',
+  'harmonyos',
+  'x86',
+  'x64',
+  'x86_64',
+  'amd64',
+  'arm',
+  'arm64',
+  'aarch64',
+  'intel',
+  'apple',
+  'silicon',
+  'cpu',
+  'gpu',
+  'ram',
+  'rom',
+  'ssd',
+  'hdd',
+  'nvme',
+  'usb',
+  'hdmi',
+  'wifi',
+  'bluetooth',
+  'lan',
+  'wan',
+  'vpn',
+  'nat',
+  'cdn',
+  'oss',
+  's3',
+  'ci',
+  'cd',
+  'ui',
+  'ux',
+  'qa',
+  'pm',
+  'fe',
+  'be',
+  'rd',
+  'op',
+  'ops',
+  'devops',
+  'sre',
+  'ai',
+  'ml',
+  'dl',
+  'llm',
+  'nlp',
+  'cv',
+  'vr',
+  'ar',
+  'xr',
+  'pc',
+  'mobile',
+  'desktop',
+  'tablet',
+  'web',
+  'native',
+  'hybrid',
+  'pwa',
+  'spa',
+  'ssr',
+  'ssg',
+  'isr',
+  'csr',
+  'npm',
+  'pnpm',
+  'yarn',
+  'bun',
+  'pip',
+  'uv',
+  'poetry',
+  'cargo',
+  'maven',
+  'gradle',
+  'apt',
+  'brew',
+  'winget',
+  'choco',
+  'docker',
+  'podman',
+  'k8s',
+  'helm',
+  'git',
+  'svn',
+  'hg',
+  'vim',
+  'neovim',
+  'vscode',
+  'idea',
+  'chrome',
+  'firefox',
+  'safari',
+  'edge',
+  'wechat',
+  'qq',
+  'telegram',
+  'discord',
+  'slack',
+  'github',
+  'gitlab',
+  'gitee',
+  'bitbucket',
+  'jira',
+  'linear',
+  'notion',
+  'figma',
+]);
 
 /** Top-level github.com paths that belong to GitHub itself rather than a user or organization. */
 const reservedTopPaths = new Set([
@@ -209,15 +792,178 @@ export function parseGitHubUrl(rawUrl: string): ParsedGitHubLink | null {
   return null;
 }
 
-/** Extracts the first previewable GitHub link from a message's text segments, or null if none match. */
-export function extractFirstGitHubLink(segments: readonly Segment[]): ParsedGitHubLink | null {
+function countChar(text: string, target: string): number {
+  let count = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === target) count++;
+  }
+  return count;
+}
+
+function trimTrailingUrlDelimiters(raw: string): string {
+  let value = raw;
+  while (value.length > 0) {
+    if (trailingUrlPunctuation.test(value)) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith(')') && countChar(value, ')') > countChar(value, '(')) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith(']') && countChar(value, ']') > countChar(value, '[')) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith("'") && countChar(value, "'") % 2 === 1) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return value;
+}
+
+function isLikelyBareRepo(owner: string, repo: string): boolean {
+  if (owner.length < 2 || repo.length < 2 || (owner.length < 3 && repo.length < 3)) return false;
+  if (numericSegmentPattern.test(owner) || numericSegmentPattern.test(repo)) return false;
+  if (versionSegmentPattern.test(owner) && versionSegmentPattern.test(repo)) return false;
+  if (measurementSegmentPattern.test(owner) || measurementSegmentPattern.test(repo)) return false;
+
+  const ownerLower = owner.toLowerCase();
+  const repoLower = repo.toLowerCase();
+  if (ignoredBareOwners.has(ownerLower)) return false;
+  if (ignoredBarePairs.has(`${ownerLower}/${repoLower}`)) return false;
+  if (ownerLower !== repoLower && ignoredSlashWords.has(ownerLower) && ignoredSlashWords.has(repoLower)) {
+    return false;
+  }
+  for (const ext of ignoredFileExtensions) {
+    if (repoLower.endsWith(ext) && repoLower.length > ext.length) return false;
+  }
+  return true;
+}
+
+interface EnhancedCandidate {
+  priority: 1 | 2 | 3;
+  link: ParsedGitHubLink;
+}
+
+function scanEnhancedText(text: string, out: EnhancedCandidate[]): void {
+  const consumedRanges: Array<[number, number]> = [];
+
+  for (const match of text.matchAll(bareDomainPattern)) {
+    const start = match.index;
+    const trimmed = trimTrailingUrlDelimiters(match[0]);
+    const parsed = parseGitHubUrl(`https://${trimmed}`);
+    if (!parsed) continue;
+    consumedRanges.push([start, start + trimmed.length]);
+    out.push({
+      priority: 1,
+      link: {
+        ...parsed,
+        speculative: true,
+        target: { ...parsed.target, speculative: true },
+      },
+    });
+  }
+
+  for (const match of text.matchAll(shorthandPattern)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (consumedRanges.some(([from, to]) => start < to && end > from)) continue;
+
+    const owner = match[1];
+    const rawRepo = match[2];
+    const issueRaw = match[3];
+    const sha = match[4];
+    if (!owner || !rawRepo) continue;
+    if (!strictOwnerPattern.test(owner) || reservedTopPaths.has(owner.toLowerCase())) continue;
+
+    const strippedRepo = !issueRaw && !sha ? rawRepo.replace(/\.+$/, '') : rawRepo;
+    const repo = !issueRaw && !sha && strippedRepo.endsWith('.git') ? strippedRepo.slice(0, -4) : strippedRepo;
+    if (!isSafeRepo(repo)) continue;
+
+    if (issueRaw) {
+      if (numericSegmentPattern.test(owner)) continue;
+      const number = Number(issueRaw);
+      if (!Number.isSafeInteger(number) || number <= 0 || number > 10_000_000) continue;
+      out.push({
+        priority: 2,
+        link: {
+          key: `issue:${owner.toLowerCase()}/${repo.toLowerCase()}#${number}`,
+          url: `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${number}`,
+          label: `${owner}/${repo}#${number}`,
+          speculative: true,
+          target: { kind: 'issue', owner, repo, number, speculative: true },
+        },
+      });
+      continue;
+    }
+
+    if (sha) {
+      if (numericSegmentPattern.test(owner) || !shaPattern.test(sha)) continue;
+      out.push({
+        priority: 2,
+        link: {
+          key: `commit:${owner.toLowerCase()}/${repo.toLowerCase()}@${sha.toLowerCase()}`,
+          url: `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commit/${sha}`,
+          label: `${owner}/${repo}@${sha.slice(0, 7)}`,
+          speculative: true,
+          target: { kind: 'commit', owner, repo, sha, speculative: true },
+        },
+      });
+      continue;
+    }
+
+    if (!isLikelyBareRepo(owner, repo)) continue;
+    out.push({
+      priority: 3,
+      link: {
+        key: `repo:${owner.toLowerCase()}/${repo.toLowerCase()}`,
+        url: `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+        label: `${owner}/${repo}`,
+        speculative: true,
+        target: { kind: 'repo', owner, repo, speculative: true },
+      },
+    });
+  }
+}
+
+/**
+ * Extracts previewable GitHub links from a message's text segments. Explicit `http(s)://github.com/...` URLs take
+ * precedence; when none exist and `enhanced` is enabled, scans plain text for scheme-less `github.com/...` links and
+ * shorthand references (`owner/repo`, `owner/repo#1`, `owner/repo@sha`).
+ */
+export function extractGitHubLinks(segments: readonly Segment[], options?: { enhanced?: boolean }): ParsedGitHubLink[] {
+  const plainParts: string[] = [];
   for (const segment of segments) {
     if (segment.type !== 'text') continue;
     for (const part of splitTextLinks(segment.text)) {
-      if (part.type !== 'link') continue;
-      const parsed = parseGitHubUrl(part.href);
-      if (parsed) return parsed;
+      if (part.type === 'link') {
+        const parsed = parseGitHubUrl(part.href);
+        if (parsed) return [parsed];
+      } else if (options?.enhanced) {
+        plainParts.push(part.text);
+      }
     }
   }
-  return null;
+
+  if (!options?.enhanced || plainParts.length === 0) return [];
+
+  const candidates: EnhancedCandidate[] = [];
+  for (const text of plainParts) {
+    scanEnhancedText(text, candidates);
+  }
+  if (candidates.length === 0) return [];
+
+  candidates.sort((a, b) => a.priority - b.priority);
+  const result: ParsedGitHubLink[] = [];
+  const seen = new Set<string>();
+  for (const { link } of candidates) {
+    if (seen.has(link.key)) continue;
+    seen.add(link.key);
+    result.push(link);
+    if (result.length >= maxEnhancedCandidates) break;
+  }
+  return result;
 }

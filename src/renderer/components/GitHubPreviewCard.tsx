@@ -33,6 +33,7 @@ import { queryClient, shell } from '@/lib/rpc';
 
 const previewStaleTime = 10 * 60 * 1000;
 const fetchDelayMs = 150;
+const speculativeFetchDelayMs = 300;
 
 const issueStatusMeta = {
   open: { icon: CircleDot, colorClass: 'text-github-open-foreground', label: 'Open' },
@@ -583,9 +584,11 @@ function SkeletonCard({ link, outgoing }: { link: ParsedGitHubLink; outgoing?: b
 
 /**
  * Fetches and renders a compact preview card for a single parsed GitHub link. Shows an immediately clickable skeleton
- * while loading, and collapses silently when the target is private, missing, rate-limited, or unreachable.
+ * while loading explicit URLs, stays hidden until verified for speculative shorthand references, and collapses silently
+ * when the target is private, missing, skipped, rate-limited, or unreachable.
  */
 export function GitHubPreviewCard({ link, outgoing }: { link: ParsedGitHubLink; outgoing?: boolean }) {
+  const speculative = link.speculative === true;
   const queryOptions = shell.github.preview.queryOptions(link.target, {
     staleTime: previewStaleTime,
     retry: false,
@@ -596,9 +599,9 @@ export function GitHubPreviewCard({ link, outgoing }: { link: ParsedGitHubLink; 
 
   useEffect(() => {
     if (ready) return;
-    const timer = setTimeout(() => setReady(true), fetchDelayMs);
+    const timer = setTimeout(() => setReady(true), speculative ? speculativeFetchDelayMs : fetchDelayMs);
     return () => clearTimeout(timer);
-  }, [ready]);
+  }, [ready, speculative]);
 
   const query = useQuery({ ...queryOptions, enabled: ready });
 
@@ -611,7 +614,7 @@ export function GitHubPreviewCard({ link, outgoing }: { link: ParsedGitHubLink; 
   }, [query.data]);
 
   if (!ready || query.isPending) {
-    return <SkeletonCard link={link} outgoing={outgoing} />;
+    return speculative ? null : <SkeletonCard link={link} outgoing={outgoing} />;
   }
   if (query.isError || query.data.status !== 'ok') {
     return null;
@@ -620,7 +623,7 @@ export function GitHubPreviewCard({ link, outgoing }: { link: ParsedGitHubLink; 
   const { data } = query.data;
   return (
     <CardShell
-      href={link.url}
+      href={speculative ? data.htmlUrl : link.url}
       copyText={copyTextForData(data)}
       outgoing={outgoing}
       body={<CardBody data={data} />}
