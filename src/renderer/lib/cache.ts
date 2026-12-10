@@ -6,6 +6,7 @@ import type { Peer } from '#core/model/peer.ts';
 import { peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
 import type { FileDownloadState } from '#core/model/segment.ts';
+import { resetKnownFriendCategories } from './contacts.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearVoiceCache } from './voice-player.ts';
 
@@ -49,6 +50,7 @@ function clearPendingConversations() {
 export function resetAccountCache() {
   clearPendingConversations();
   clearVoiceCache();
+  resetKnownFriendCategories();
   queryClient.removeQueries({ queryKey: core.contacts.pathKey() });
   queryClient.removeQueries({ queryKey: core.messages.pathKey() });
   queryClient.removeQueries({ queryKey: core.media.pathKey() });
@@ -351,12 +353,14 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'contacts':
       if (update.scope === 'friends') {
+        resetKnownFriendCategories();
         void queryClient.invalidateQueries({ queryKey: core.contacts.friends.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.contacts.friend.pathKey() });
       } else if (update.scope === 'groups') {
         void queryClient.invalidateQueries({ queryKey: core.contacts.groups.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.contacts.group.pathKey() });
       } else {
+        resetKnownFriendCategories();
         void queryClient.invalidateQueries({ queryKey: core.contacts.pathKey() });
       }
       break;

@@ -4,7 +4,7 @@ import { Bell, ChevronRight, RefreshCw, UserPlus } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
-import { type Friend, friendName, type Group } from '#core/model/contact.ts';
+import { type Friend, friendCategoryLabel, friendName, type Group } from '#core/model/contact.ts';
 import { type Peer, type Scene, samePeer } from '#core/model/peer.ts';
 import PeerAvatar from '@/components/PeerAvatar';
 import { compareNames } from '@/lib/collate';
@@ -60,7 +60,7 @@ function buildFriendRows(friends: readonly Friend[], expanded: ReadonlySet<numbe
   const rows: Row[] = [];
   for (const [id, { name, members }] of [...byCategory.entries()].sort(([a], [b]) => a - b)) {
     const open = expanded.has(id);
-    const label = name || (id === 0 ? '未分组' : `分组 ${id}`);
+    const label = friendCategoryLabel(id, name);
     rows.push({ kind: 'category', key: `category:${id}`, id, name: label, count: members.length, open });
     if (!open) continue;
     for (const friend of members.toSorted((a, b) => compareNames(friendName(a), friendName(b)))) {

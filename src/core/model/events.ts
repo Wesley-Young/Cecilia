@@ -27,7 +27,7 @@ export type ChatEvents = {
   'client/group-essence': { group: number; seq: number; operatorUin: number; isSet: boolean };
   'client/group-files': { group: number };
   'contacts/updated': { friends: Friend[]; groups: Group[]; scope?: 'friends' | 'groups' };
-  /** One friend's metadata changed (e.g. do-not-disturb). */
+  /** One friend's metadata changed (e.g. do-not-disturb, remark, or category). */
   'contacts/friend': Friend;
   /** One non-friend peer's fallback display name was resolved from their profile. */
   'contacts/peer-name': { peer: Peer; name: string };

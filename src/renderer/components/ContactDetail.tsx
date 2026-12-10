@@ -1,15 +1,24 @@
-import { Button, Skeleton, Spinner } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Megaphone, MessageCircle, Users } from 'lucide-react';
-import { type ReactNode, useCallback, useState } from 'react';
+import { Button, Dropdown, Input, Label, Skeleton, Spinner, TextField, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Check, ChevronDown, ChevronRight, Megaphone, MessageCircle, Pencil, Users, X } from 'lucide-react';
+import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
+import type { Selection } from 'react-aria-components';
 
-import { type Friend, friendName, type Group } from '#core/model/contact.ts';
+import {
+  type Friend,
+  friendCategoryLabel,
+  friendName,
+  type Group,
+  isRobotUin,
+  robotCategoryName,
+} from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { AccountLevel, CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
+import { friendCategories } from '@/lib/contacts';
 import { fullDate } from '@/lib/format';
-import { core } from '@/lib/rpc';
+import { core, errorMessage } from '@/lib/rpc';
 
 function EmptyDetail() {
   return (
@@ -29,7 +38,210 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (peer: Peer) => void }) {
+function RemarkRow({ friend, online }: { friend: Friend; online: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(friend.remark);
+  const setRemark = useMutation(core.contacts.setFriendRemark.mutationOptions());
+
+  const startEdit = () => {
+    if (!online) return;
+    setDraft(friend.remark);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    if (setRemark.isPending) return;
+    setEditing(false);
+    setDraft(friend.remark);
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!online || setRemark.isPending) return;
+    const nextRemark = draft.trim();
+    if (nextRemark === friend.remark) {
+      setEditing(false);
+      return;
+    }
+    setRemark.mutate(
+      { uin: friend.uin, remark: nextRemark },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          toast(nextRemark ? '备注已更新' : '备注已清除');
+        },
+        onError: (error) => toast.danger(errorMessage(error)),
+      },
+    );
+  };
+
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-4 py-1.5">
+      <dt className="shrink-0 text-muted">备注</dt>
+      <dd className="flex min-w-0 flex-1 items-center justify-end">
+        {editing ? (
+          <form onSubmit={submit} className="flex w-full max-w-64 items-center gap-1.5" noValidate>
+            <TextField
+              variant="secondary"
+              aria-label="好友备注"
+              value={draft}
+              onChange={setDraft}
+              isDisabled={setRemark.isPending}
+              className="min-w-0 flex-1"
+            >
+              <Input
+                placeholder={friend.nickname || '输入备注'}
+                autoFocus
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    cancelEdit();
+                  }
+                }}
+                className="h-8 px-2.5 py-1 text-sm"
+              />
+            </TextField>
+            <Button
+              type="submit"
+              size="sm"
+              variant="secondary"
+              isIconOnly
+              aria-label="保存备注"
+              isDisabled={!online}
+              isPending={setRemark.isPending}
+              className="size-8 shrink-0"
+            >
+              {setRemark.isPending ? (
+                <Spinner size="sm" color="current" className="size-3.5" />
+              ) : (
+                <Check className="size-4" aria-hidden="true" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              isIconOnly
+              aria-label="取消"
+              isDisabled={setRemark.isPending}
+              onPress={cancelEdit}
+              className="size-8 shrink-0 text-muted hover:text-foreground"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            disabled={!online}
+            aria-label={friend.remark ? `修改备注：${friend.remark}` : '添加备注'}
+            onClick={startEdit}
+            className="group -mr-2 inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 text-right outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default disabled:hover:bg-transparent"
+          >
+            <span className={`min-w-0 truncate ${friend.remark ? 'text-foreground' : 'text-muted'}`}>
+              {friend.remark || '添加备注'}
+            </span>
+            <Pencil
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted transition-colors group-hover:text-foreground group-disabled:opacity-40"
+            />
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+function CategoryRow({ friend, friends, online }: { friend: Friend; friends: readonly Friend[]; online: boolean }) {
+  const categories = useMemo(() => friendCategories(friends), [friends]);
+  const setCategory = useMutation(core.contacts.setFriendCategory.mutationOptions());
+
+  if (isRobotUin(friend.uin)) {
+    return <DetailRow label="分组">{friend.category || robotCategoryName}</DetailRow>;
+  }
+
+  const selectedCategoryId =
+    setCategory.isPending && setCategory.variables ? setCategory.variables.categoryId : friend.categoryId;
+  const categoryName =
+    categories.find((category) => category.id === selectedCategoryId)?.name ??
+    friendCategoryLabel(selectedCategoryId, friend.category);
+
+  const handleSelectionChange = (keys: Selection) => {
+    if (keys === 'all' || !online || setCategory.isPending) return;
+    const [selected] = keys;
+    if (selected === undefined) return;
+    const nextId = Number(selected);
+    if (nextId === friend.categoryId) return;
+    setCategory.mutate(
+      { uin: friend.uin, categoryId: nextId },
+      {
+        onSuccess: () => toast('分组已更新'),
+        onError: (error) => toast.danger(errorMessage(error)),
+      },
+    );
+  };
+
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-4 py-1.5">
+      <dt className="shrink-0 text-muted">分组</dt>
+      <dd className="flex min-w-0 flex-1 items-center justify-end">
+        <Dropdown>
+          <Dropdown.Trigger
+            isDisabled={!online || setCategory.isPending}
+            aria-label={`修改分组：${categoryName}`}
+            className="group -mr-2 inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 text-right text-foreground outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default disabled:hover:bg-transparent"
+          >
+            <span className="min-w-0 truncate">{categoryName}</span>
+            {setCategory.isPending ? (
+              <Spinner size="sm" color="current" className="size-3.5 shrink-0 text-muted" />
+            ) : (
+              <ChevronDown
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-muted transition-colors group-hover:text-foreground group-disabled:opacity-40"
+              />
+            )}
+          </Dropdown.Trigger>
+          <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag max-h-64 min-w-36 rounded-xl">
+            <Dropdown.Menu
+              aria-label="选择好友分组"
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={new Set([String(selectedCategoryId)])}
+              onSelectionChange={handleSelectionChange}
+              className="gap-0.5"
+            >
+              {categories.map((category) => (
+                <Dropdown.Item
+                  key={category.id}
+                  id={String(category.id)}
+                  textValue={category.name}
+                  className="min-h-8 rounded-lg py-1 text-sm"
+                >
+                  <Dropdown.ItemIndicator />
+                  <Label className="min-w-0 flex-1 truncate">{category.name}</Label>
+                </Dropdown.Item>
+              ))}
+            </Dropdown.Menu>
+          </Dropdown.Popover>
+        </Dropdown>
+      </dd>
+    </div>
+  );
+}
+
+function FriendDetail({
+  friend,
+  friends,
+  online,
+  onOpenChat,
+}: {
+  friend: Friend;
+  friends: readonly Friend[];
+  online: boolean;
+  onOpenChat: (peer: Peer) => void;
+}) {
   const profile = useProfile(friend.uin);
   const loading = profile.isPending;
   const location = locationOf(profile.data);
@@ -73,7 +285,9 @@ function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (pee
             </div>
           )}
 
-          <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm empty:hidden">
+          <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm">
+            <RemarkRow friend={friend} online={online} />
+            <CategoryRow friend={friend} friends={friends} online={online} />
             {qid && (
               <DetailRow label="QID">
                 <span className="inline-flex items-center gap-0.5">
@@ -90,7 +304,6 @@ function FriendDetail({ friend, onOpenChat }: { friend: Friend; onOpenChat: (pee
                 {loading ? <Skeleton className="h-4 w-20 rounded-md" /> : <AccountLevel level={level} />}
               </DetailRow>
             )}
-            {friend.category && <DetailRow label="分组">{friend.category}</DetailRow>}
           </dl>
         </div>
       </div>
@@ -169,10 +382,11 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
 
 interface Props {
   selected: Peer | undefined;
+  online: boolean;
   onOpenChat: (peer: Peer) => void;
 }
 
-export default function ContactDetail({ selected, onOpenChat }: Props) {
+export default function ContactDetail({ selected, online, onOpenChat }: Props) {
   // Reuse the lists already fetched by ContactList so selecting another contact renders immediately.
   const friends = useQuery({
     ...core.contacts.friends.queryOptions(),
@@ -195,7 +409,15 @@ export default function ContactDetail({ selected, onOpenChat }: Props) {
     }
     const friend = friends.data?.find((candidate) => candidate.uin === selected.uin);
     if (!friend) return <EmptyDetail />;
-    return <FriendDetail key={friend.uin} friend={friend} onOpenChat={onOpenChat} />;
+    return (
+      <FriendDetail
+        key={friend.uin}
+        friend={friend}
+        friends={friends.data ?? []}
+        online={online}
+        onOpenChat={onOpenChat}
+      />
+    );
   }
 
   if (groups.isPending) {

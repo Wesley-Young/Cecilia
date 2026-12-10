@@ -14,6 +14,7 @@ import {
   isGroupMuted,
   isGroupShielded,
   isRobotUin,
+  isServerCategoryId,
   type MemberRole,
   maxMemberTitleBytes,
   memberName,
@@ -64,6 +65,7 @@ export interface HandleFriendRequestResult {
 export class ContactService {
   static readonly token = serviceToken<ContactService>('cecilia/ContactService');
   private friends = new Map<number, Friend>();
+  private categoryNames = new Map<number, string>();
   private groups = new Map<number, Group>();
   private members = new Map<number, Map<number, GroupMember>>();
   private memberFetches = new Map<number, MemberFetch>();
@@ -102,6 +104,22 @@ export class ContactService {
     );
   }
 
+  private recordCategories(friends: readonly Friend[]) {
+    for (const friend of friends) {
+      if (!isServerCategoryId(friend.categoryId)) continue;
+      if (friend.category) this.categoryNames.set(friend.categoryId, friend.category);
+    }
+  }
+
+  private resolveCategoryName(categoryId: number): string {
+    const cached = this.categoryNames.get(categoryId);
+    if (cached) return cached;
+    for (const friend of this.friends.values()) {
+      if (friend.categoryId === categoryId && friend.category) return friend.category;
+    }
+    return '';
+  }
+
   async refresh(forceUpdate = false) {
     const generation = this.sessionGeneration;
     const task = (async () => {
@@ -113,6 +131,8 @@ export class ContactService {
       const friends = this.normalizeFriends(rawFriends);
       const now = Date.now();
       this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
+      this.categoryNames.clear();
+      this.recordCategories(friends);
       this.groups = new Map(groups.map((group) => [group.uin, group]));
       this.members = new Map();
       this.memberFetches = new Map();
@@ -155,6 +175,7 @@ export class ContactService {
     this.friendsSyncedAt = 0;
     this.groupsSyncedAt = 0;
     this.friends = new Map();
+    this.categoryNames = new Map();
     this.groups = new Map();
     this.members = new Map();
     this.memberFetches = new Map();
@@ -512,6 +533,7 @@ export class ContactService {
         if (!this.loaded || this.sessionGeneration !== generation) return false;
         const friends = this.normalizeFriends(rawFriends);
         this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
+        this.recordCategories(friends);
         for (const friend of friends) {
           this.fallbackFriendNames.delete(friend.uin);
           this.fallbackNameMisses.delete(friend.uin);
@@ -767,11 +789,7 @@ export class ContactService {
     options?: AcceptFriendOptions,
   ): Promise<HandleFriendRequestResult> {
     const categoryId = options?.categoryId;
-    if (
-      accept &&
-      categoryId !== undefined &&
-      (!Number.isInteger(categoryId) || categoryId < 0 || categoryId > 0x7fffffff)
-    ) {
+    if (accept && categoryId !== undefined && !isServerCategoryId(categoryId)) {
       throw new AppError('bad_request', '无效的好友分组');
     }
     await this.client.setFriendRequest(initiatorUid, accept, isFiltered);
@@ -802,6 +820,42 @@ export class ContactService {
 
     if (this.loaded) void this.refreshFriends(true);
     return result;
+  }
+
+  /** Changes a friend's remark on the server and locally, then announces the change. */
+  async setFriendRemark(uin: number, remark: string): Promise<void> {
+    const nextRemark = remark.trim();
+    await this.client.setFriendRemark(uin, nextRemark);
+    const current = this.friends.get(uin);
+    if (current) {
+      if (current.remark === nextRemark) return;
+      const next: Friend = { ...current, remark: nextRemark };
+      this.friends.set(uin, next);
+      this.ctx.emit('contacts/friend', next);
+      return;
+    }
+    if (this.loaded) void this.refreshFriends(true);
+  }
+
+  /** Moves a friend into another server category on the server and locally, then announces the change. */
+  async setFriendCategory(uin: number, categoryId: number): Promise<void> {
+    if (!isServerCategoryId(categoryId)) {
+      throw new AppError('bad_request', '无效的好友分组');
+    }
+    if (isRobotUin(uin)) {
+      throw new AppError('bad_request', '机器人不支持修改分组');
+    }
+    await this.client.setFriendCategory(uin, categoryId);
+    const current = this.friends.get(uin);
+    if (current) {
+      const category = this.resolveCategoryName(categoryId);
+      if (current.categoryId === categoryId && current.category === category) return;
+      const next: Friend = { ...current, categoryId, category };
+      this.friends.set(uin, next);
+      this.ctx.emit('contacts/friend', next);
+      return;
+    }
+    if (this.loaded) void this.refreshFriends(true);
   }
 
   /** One page of group notifications starting from `startSequence` (the latest when omitted). */

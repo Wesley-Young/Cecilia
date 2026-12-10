@@ -1684,6 +1684,9 @@ export class MockClient extends ChatClient {
   /** Group files uploaded during this mock session, keyed by `${group}:${folderId}`, newest first. */
   private readonly uploadedGroupFiles = new Map<string, GroupFile[]>();
   private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
+  private readonly categoryNames = new Map<number, string>(
+    friends.filter((friend) => friend.category).map((friend) => [friend.categoryId, friend.category]),
+  );
   /** Per-group member lists; this account owns group 20002 so owner-only features can be exercised in mock mode. */
   private readonly membersByGroup = new Map<number, GroupMember[]>();
   private readonly friendNotificationsNormal: FriendNotification[];
@@ -1867,7 +1870,9 @@ export class MockClient extends ChatClient {
     await delay(200);
     const friend = this.friendList.find((item) => item.uin === uin);
     if (!friend) throw new AppError('not_found', '好友不存在');
-    const existingName = this.friendList.find((item) => item.categoryId === categoryId && item.category)?.category;
+    const existingName =
+      this.categoryNames.get(categoryId) ??
+      this.friendList.find((item) => item.categoryId === categoryId && item.category)?.category;
     friend.categoryId = categoryId;
     friend.category = existingName ?? (categoryId === 0 ? '我的好友' : `分组 ${categoryId}`);
   }

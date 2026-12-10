@@ -510,7 +510,7 @@ export default function MainView({
             onSelectGroup={selectGroupContact}
           />
         ) : (
-          <ContactDetail selected={selectedContact?.peer} onOpenChat={openChat} />
+          <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
         )
       ) : current ? (
         // Everything in it, from the draft to the message being replied to, belongs to one conversation.

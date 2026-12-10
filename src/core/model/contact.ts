@@ -150,6 +150,22 @@ export function utf8ByteLength(text: string): number {
 export const robotCategoryId = 0x1_0000_0000;
 export const robotCategoryName = '机器人';
 
+/** Maximum server friend category ID accepted by QQ (signed 32-bit integer). */
+export const maxServerCategoryId = 0x7fffffff;
+
+export function isServerCategoryId(id: number): boolean {
+  return Number.isInteger(id) && id >= 0 && id <= maxServerCategoryId;
+}
+
+export interface FriendCategoryOption {
+  id: number;
+  name: string;
+}
+
+export function friendCategoryLabel(id: number, name: string): string {
+  return name || (id === 0 ? '未分组' : `分组 ${id}`);
+}
+
 /** Official QQ robot UIN ranges (`minUin`..`maxUin`, inclusive). */
 const robotUinRanges: readonly (readonly [number, number])[] = [
   [66_600_000, 66_600_000],

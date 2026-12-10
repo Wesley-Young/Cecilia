@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import type { ContactService } from '#core/contacts/service.ts';
-import { maxMemberTitleBytes, utf8ByteLength } from '#core/model/contact.ts';
+import { maxMemberTitleBytes, maxServerCategoryId, utf8ByteLength } from '#core/model/contact.ts';
 import { publicProcedure } from '../procedures.ts';
 
 const uin = z.number().int().positive();
@@ -48,7 +48,7 @@ export function contactRoutes(contacts: ContactService) {
           isFiltered: z.boolean().default(false),
           initiatorUin: uin.optional(),
           remark: z.string().trim().optional(),
-          categoryId: z.number().int().min(0).max(0x7fffffff).optional(),
+          categoryId: z.number().int().min(0).max(maxServerCategoryId).optional(),
         }),
       )
       .mutation(({ input }) =>
@@ -92,6 +92,14 @@ export function contactRoutes(contacts: ContactService) {
           input.reason ?? '',
         ),
       ),
+    /** An empty remark clears it. */
+    setFriendRemark: publicProcedure
+      .input(z.object({ uin, remark: z.string().trim() }))
+      .mutation(({ input }) => contacts.setFriendRemark(input.uin, input.remark)),
+    /** Moves a friend into another server friend category. */
+    setFriendCategory: publicProcedure
+      .input(z.object({ uin, categoryId: z.number().int().min(0).max(maxServerCategoryId) }))
+      .mutation(({ input }) => contacts.setFriendCategory(input.uin, input.categoryId)),
     /** An empty card clears it. */
     setMemberCard: publicProcedure
       .input(z.object({ group: uin, uin, card: z.string().trim() }))

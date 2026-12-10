@@ -26,7 +26,7 @@ export type ChatUpdate =
   | { type: 'group-files'; group: number }
   /** The friend and/or group lists were fetched again; contact queries are out of date. */
   | { type: 'contacts'; scope?: 'friends' | 'groups' }
-  /** One friend's metadata changed (e.g. do-not-disturb). */
+  /** One friend's metadata changed (e.g. do-not-disturb, remark, or category). */
   | { type: 'friend'; friend: Friend }
   /** One group's metadata changed (name, member count, or message mask). */
   | { type: 'group'; group: Group }

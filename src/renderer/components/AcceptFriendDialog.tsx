@@ -5,6 +5,7 @@ import { type FormEvent, useMemo, useState } from 'react';
 import type { Friend } from '#core/model/contact.ts';
 import type { FriendNotification } from '#core/model/notification.ts';
 import PeerAvatar from '@/components/PeerAvatar';
+import { friendCategories } from '@/lib/contacts';
 import { core, errorMessage } from '@/lib/rpc';
 
 const profileStaleTime = 5 * 60 * 1000;
@@ -22,28 +23,6 @@ function extractRemarkFromComment(comment: string): string {
   const fromRemark = line.match(fromRemarkPattern)?.[2]?.trim();
   if (fromRemark) return fromRemark;
   return line.match(directRemarkPattern)?.[1]?.trim() ?? '';
-}
-
-interface FriendCategoryOption {
-  id: number;
-  name: string;
-}
-
-/** Server friend categories inferred from the friend list, excluding synthetic categories like robots. */
-function friendCategories(friends: readonly Friend[]): FriendCategoryOption[] {
-  const byId = new Map<number, string>();
-  for (const friend of friends) {
-    if (friend.categoryId < 0 || friend.categoryId > 0x7fffffff) continue;
-    const existing = byId.get(friend.categoryId);
-    if (!existing) byId.set(friend.categoryId, friend.category);
-  }
-  if (!byId.has(0)) byId.set(0, '');
-  return [...byId.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([id, name]) => ({
-      id,
-      name: name || (id === 0 ? '未分组' : `分组 ${id}`),
-    }));
 }
 
 interface Props {
