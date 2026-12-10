@@ -125,6 +125,9 @@ jobs:
           - os: windows-latest
             platform: win
             channel: win-x64
+          - os: ubuntu-latest
+            platform: linux
+            channel: linux-x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -365,6 +368,47 @@ jobs:
             }
           '
 
+      - name: Assemble and pack Linux app
+        if: matrix.platform == 'linux'
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          pnpm exec electron-builder --linux --dir --publish never
+          vpk "[linux]" pack \
+            --packId Cecilia \
+            --packTitle Cecilia \
+            --packAuthors "Wei FeiYang" \
+            --packVersion "$VERSION" \
+            --packDir dist/linux-unpacked \
+            --mainExe cecilia \
+            --icon build/icon.png \
+            --categories Network \
+            --channel linux-x64 \
+            --outputDir releases/linux-x64
+
+          mkdir -p releases/upload
+          appimage="$(find releases/linux-x64 -maxdepth 1 -type f -name '*.AppImage' | head -n 1)"
+          if [ -z "$appimage" ]; then
+            echo "Expected Velopack AppImage in releases/linux-x64" >&2
+            exit 1
+          fi
+          cp "$appimage" "releases/upload/Cecilia-${VERSION}-linux-x64.AppImage"
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dir = "releases/linux-x64";
+            const out = "releases/upload";
+            const version = process.env.VERSION;
+            const feedName = "releases.linux-x64.json";
+            const feed = JSON.parse(fs.readFileSync(path.join(dir, feedName), "utf8"));
+            const assets = (feed.Assets ?? []).filter((asset) => asset.Version === version);
+            if (assets.length === 0) throw new Error(`No assets found for ${version} in ${feedName}`);
+            fs.copyFileSync(path.join(dir, feedName), path.join(out, feedName));
+            for (const asset of assets) {
+              fs.copyFileSync(path.join(dir, asset.FileName), path.join(out, asset.FileName));
+            }
+          '
+
       - uses: actions/upload-artifact@v7
         with:
           name: Cecilia-${{ needs.verify.outputs.version }}-${{ matrix.platform }}
@@ -405,6 +449,7 @@ jobs:
           files: |
             release/*.dmg
             release/*-Setup.exe
+            release/*.AppImage
             release/*.nupkg
             release/releases.*.json
           fail_on_unmatched_files: true

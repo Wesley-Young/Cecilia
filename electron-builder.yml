@@ -50,4 +50,5 @@ linux:
     - package.json
     - "!node_modules/velopack/lib/native/*_osx.node"
     - "!node_modules/velopack/lib/native/*_win_*.node"
+    - "!node_modules/velopack/lib/native/*_linux_arm64_*.node"
   target: [AppImage]
