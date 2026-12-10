@@ -9,7 +9,7 @@ import { decodeCbor, encodeCbor } from './cbor.ts';
  * Monotonic protocol version for Cecilia's HTTP/2 Core RPC + Daemon Control Plane.
  * Increment ONLY on breaking changes to RPC procedures, control routes, or wire framing.
  */
-export const h2ProtocolVersion = 2;
+export const h2ProtocolVersion = 3;
 export const h2ProtocolHeader = 'x-cecilia-protocol';
 export const h2AppVersionHeader = 'x-cecilia-version';
 

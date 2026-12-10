@@ -26,8 +26,14 @@ export const ChatStorePlugin = definePlugin({
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));
     ctx.on('client/recall', ({ peer, seq, operatorUin }) => store.recall(peer, seq, operatorUin));
     ctx.on('client/nudge', (event) => store.recordNudge(event).then(() => undefined));
+    ctx.on('client/group-member-increase', (event) => store.recordGroupMemberIncrease(event).then(() => undefined));
+    ctx.on('client/group-mute', (event) => store.recordGroupMute(event).then(() => undefined));
+    ctx.on('client/group-whole-mute', (event) => store.recordGroupWholeMute(event).then(() => undefined));
     ctx.on('client/group-reaction', (event) => store.applyReactionEvent(event));
-    ctx.on('client/group-essence', ({ group }) => ctx.emit('store/group-essence', { group }));
+    ctx.on('client/group-essence', (event) => {
+      ctx.emit('store/group-essence', { group: event.group });
+      return store.recordGroupEssence(event).then(() => undefined);
+    });
     ctx.on('client/group-files', ({ group }) => ctx.emit('store/group-files', { group }));
   },
   // The table is there once plugin-kysely has migrated, which its own `start` does before this one runs.

@@ -44,12 +44,74 @@ export type Segment =
       suffix: string;
       actionImgUrl: string;
     }
+  | {
+      type: 'group-member-increase';
+      userUin: number;
+      userName: string;
+      userSelf: boolean;
+      /** Inviter's QQ uin when the member joined via an invitation; null for direct or approved joins. */
+      invitorUin: number | null;
+      invitorName: string;
+      invitorSelf: boolean;
+    }
+  | {
+      type: 'group-mute';
+      userUin: number;
+      userName: string;
+      userSelf: boolean;
+      /** 0 when unknown. */
+      operatorUin: number;
+      operatorName: string;
+      operatorSelf: boolean;
+      /** Mute duration in seconds; 0 means unmuted. */
+      duration: number;
+    }
+  | {
+      type: 'group-whole-mute';
+      /** 0 when unknown. */
+      operatorUin: number;
+      operatorName: string;
+      operatorSelf: boolean;
+      isMute: boolean;
+    }
+  | {
+      type: 'group-essence';
+      /** Server seq of the affected message. */
+      seq: number;
+      /** 0 when unknown. */
+      operatorUin: number;
+      operatorName: string;
+      operatorSelf: boolean;
+      /** Sender of the affected message when known locally; null when unavailable. */
+      senderUin: number | null;
+      senderName: string;
+      senderSelf: boolean;
+      /** True when added to essence; false when removed. */
+      isSet: boolean;
+    }
   /** A segment this version does not understand yet; `summary` is what to show. */
   | { type: 'unknown'; summary: string };
 
 export type SegmentType = Segment['type'];
 export type MarketFaceSegment = Extract<Segment, { type: 'market-face' }>;
 export type NudgeSegment = Extract<Segment, { type: 'nudge' }>;
+export type GroupMemberIncreaseSegment = Extract<Segment, { type: 'group-member-increase' }>;
+export type GroupMuteSegment = Extract<Segment, { type: 'group-mute' }>;
+export type GroupWholeMuteSegment = Extract<Segment, { type: 'group-whole-mute' }>;
+export type GroupEssenceSegment = Extract<Segment, { type: 'group-essence' }>;
+export type NoticeSegment =
+  | NudgeSegment
+  | GroupMemberIncreaseSegment
+  | GroupMuteSegment
+  | GroupWholeMuteSegment
+  | GroupEssenceSegment;
+
+/** One participant named in a grey-tip notice: clickable when `uin` is present, plain text for '你' / '自己' / unknown. */
+export interface NoticePerson {
+  /** Non-zero QQ uin when the participant is another user; null for '你' / '自己' / unknown. */
+  uin: number | null;
+  name: string;
+}
 
 /** Resolves the subject, action text/image, object, and suffix of a nudge segment. */
 export function nudgeParts(segment: NudgeSegment, resolveName?: (uin: number) => string | undefined) {
@@ -77,6 +139,185 @@ export function nudgeParts(segment: NudgeSegment, resolveName?: (uin: number) =>
 export function formatNudgeText(segment: NudgeSegment, resolveName?: (uin: number) => string | undefined): string {
   const { subject, action, object, suffix } = nudgeParts(segment, resolveName);
   return `${subject}${action || '拍了拍'}${object}${suffix}`;
+}
+
+function noticePerson(
+  uin: number,
+  storedName: string,
+  isSelf: boolean,
+  resolveName?: (uin: number) => string | undefined,
+): NoticePerson {
+  if (isSelf) return { uin: null, name: '你' };
+  const validUin = uin > 0 ? uin : null;
+  return {
+    uin: validUin,
+    name: (validUin !== null ? resolveName?.(validUin) : undefined) || storedName || (validUin ? String(validUin) : ''),
+  };
+}
+
+/** Formats a group mute duration in seconds as a human-readable Chinese string (e.g. `10 分钟`, `1 天 2 小时`). */
+export function formatMuteDuration(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  if (total === 0) return '';
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days} 天`);
+  if (hours > 0) parts.push(`${hours} 小时`);
+  if (minutes > 0) parts.push(`${minutes} 分钟`);
+  if (secs > 0) parts.push(`${secs} 秒`);
+  return parts.join(' ');
+}
+
+/** Structured parts of a group member join (direct or invited) grey-tip. */
+export type GroupMemberIncreaseParts =
+  | { kind: 'invited'; invitor: NoticePerson; member: NoticePerson }
+  | { kind: 'joined'; member: NoticePerson };
+
+export function groupMemberIncreaseParts(
+  segment: GroupMemberIncreaseSegment,
+  resolveName?: (uin: number) => string | undefined,
+): GroupMemberIncreaseParts {
+  const member = noticePerson(segment.userUin, segment.userName, segment.userSelf, resolveName);
+  if (segment.invitorUin !== null && segment.invitorUin > 0 && segment.invitorUin !== segment.userUin) {
+    const invitor = noticePerson(segment.invitorUin, segment.invitorName, segment.invitorSelf, resolveName);
+    return { kind: 'invited', invitor, member };
+  }
+  return { kind: 'joined', member };
+}
+
+export function formatGroupMemberIncreaseText(
+  segment: GroupMemberIncreaseSegment,
+  resolveName?: (uin: number) => string | undefined,
+): string {
+  const parts = groupMemberIncreaseParts(segment, resolveName);
+  return parts.kind === 'invited'
+    ? `${parts.invitor.name}邀请${parts.member.name}加入了群聊`
+    : `${parts.member.name}加入了群聊`;
+}
+
+/** Structured parts of an individual group mute or unmute grey-tip. */
+export interface GroupMuteParts {
+  target: NoticePerson;
+  operator: NoticePerson | null;
+  /** Formatted duration when muted; empty string when unmuted. */
+  durationText: string;
+}
+
+export function groupMuteParts(
+  segment: GroupMuteSegment,
+  resolveName?: (uin: number) => string | undefined,
+): GroupMuteParts {
+  const target = noticePerson(segment.userUin, segment.userName, segment.userSelf, resolveName);
+  const operator =
+    segment.operatorSelf || segment.operatorUin > 0
+      ? noticePerson(segment.operatorUin, segment.operatorName, segment.operatorSelf, resolveName)
+      : null;
+  return { target, operator, durationText: formatMuteDuration(segment.duration) };
+}
+
+export function formatGroupMuteText(
+  segment: GroupMuteSegment,
+  resolveName?: (uin: number) => string | undefined,
+): string {
+  const { target, operator, durationText } = groupMuteParts(segment, resolveName);
+  if (durationText) {
+    return operator ? `${target.name}被${operator.name}禁言 ${durationText}` : `${target.name}被禁言 ${durationText}`;
+  }
+  return operator ? `${target.name}被${operator.name}解除禁言` : `${target.name}已解除禁言`;
+}
+
+/** Structured parts of a whole-group mute or unmute grey-tip. */
+export interface GroupWholeMuteParts {
+  operator: NoticePerson | null;
+  isMute: boolean;
+}
+
+export function groupWholeMuteParts(
+  segment: GroupWholeMuteSegment,
+  resolveName?: (uin: number) => string | undefined,
+): GroupWholeMuteParts {
+  const operator =
+    segment.operatorSelf || segment.operatorUin > 0
+      ? noticePerson(segment.operatorUin, segment.operatorName, segment.operatorSelf, resolveName)
+      : null;
+  return { operator, isMute: segment.isMute };
+}
+
+export function formatGroupWholeMuteText(
+  segment: GroupWholeMuteSegment,
+  resolveName?: (uin: number) => string | undefined,
+): string {
+  const { operator, isMute } = groupWholeMuteParts(segment, resolveName);
+  if (operator) return `${operator.name}${isMute ? '开启了全员禁言' : '关闭了全员禁言'}`;
+  return isMute ? '已开启全员禁言' : '已关闭全员禁言';
+}
+
+/** Structured parts of a group essence message change grey-tip. */
+export interface GroupEssenceParts {
+  operator: NoticePerson | null;
+  sender: NoticePerson | null;
+  isSet: boolean;
+  seq: number;
+}
+
+export function groupEssenceParts(
+  segment: GroupEssenceSegment,
+  resolveName?: (uin: number) => string | undefined,
+): GroupEssenceParts {
+  const operator =
+    segment.operatorSelf || segment.operatorUin > 0
+      ? noticePerson(segment.operatorUin, segment.operatorName, segment.operatorSelf, resolveName)
+      : null;
+  let sender: NoticePerson | null = null;
+  if (segment.senderUin !== null && segment.senderUin > 0) {
+    if (
+      (segment.senderSelf && segment.operatorSelf) ||
+      (!segment.operatorSelf && segment.operatorUin > 0 && segment.operatorUin === segment.senderUin)
+    ) {
+      sender = { uin: null, name: '自己' };
+    } else {
+      sender = noticePerson(segment.senderUin, segment.senderName, segment.senderSelf, resolveName);
+    }
+  }
+  return { operator, sender, isSet: segment.isSet, seq: segment.seq };
+}
+
+export function formatGroupEssenceText(
+  segment: GroupEssenceSegment,
+  resolveName?: (uin: number) => string | undefined,
+): string {
+  const { operator, sender, isSet } = groupEssenceParts(segment, resolveName);
+  if (operator && sender) {
+    return isSet ? `${operator.name}将${sender.name}的消息设为精华` : `${operator.name}将${sender.name}的消息移出精华`;
+  }
+  if (operator) {
+    return isSet ? `${operator.name}将一条消息设为精华` : `${operator.name}移出了一条精华消息`;
+  }
+  if (sender) {
+    return isSet ? `${sender.name}的消息被设为精华` : `${sender.name}的消息被移出精华`;
+  }
+  return isSet ? '一条消息被设为精华' : '一条消息被移出精华';
+}
+
+/** Plain-text form of any grey-tip notice segment. */
+export function formatNoticeText(segment: NoticeSegment, resolveName?: (uin: number) => string | undefined): string {
+  switch (segment.type) {
+    case 'nudge':
+      return formatNudgeText(segment, resolveName);
+    case 'group-member-increase':
+      return formatGroupMemberIncreaseText(segment, resolveName);
+    case 'group-mute':
+      return formatGroupMuteText(segment, resolveName);
+    case 'group-whole-mute':
+      return formatGroupWholeMuteText(segment, resolveName);
+    case 'group-essence':
+      return formatGroupEssenceText(segment, resolveName);
+    default:
+      return unreachable(segment);
+  }
 }
 
 /** Live or persisted download state of a file segment. */
@@ -241,7 +482,11 @@ function segmentText(segment: Segment): string {
     case 'markdown':
       return segment.content;
     case 'nudge':
-      return formatNudgeText(segment);
+    case 'group-member-increase':
+    case 'group-mute':
+    case 'group-whole-mute':
+    case 'group-essence':
+      return formatNoticeText(segment);
     default:
       return unreachable(segment);
   }

@@ -5,17 +5,17 @@ import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
-import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import { formatNudgeText, summarize } from '#core/model/segment.ts';
+import { formatNoticeText, summarize } from '#core/model/segment.ts';
 import type { SyncFriendSession, SyncGroupNode } from '#core/model/sync.ts';
 import { type ConversationRow, toConversation } from './schema.ts';
 
 function preview(message: ChatMessage): string {
   const notice = recallNotice(message);
   if (notice !== undefined) return notice;
-  const nudge = nudgeSegment(message);
-  if (nudge !== undefined) return formatNudgeText(nudge);
+  const noticeSeg = noticeSegment(message);
+  if (noticeSeg !== undefined) return formatNoticeText(noticeSeg);
   const text = summarize(message.segments);
   return message.peer.scene === 'group' && !message.outgoing ? `${message.sender.name}: ${text}` : text;
 }

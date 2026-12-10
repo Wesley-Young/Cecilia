@@ -13,14 +13,23 @@ import {
   type ChatMessage,
   compareMessages,
   type ForwardedMessage,
+  type GroupEssenceEvent,
+  type GroupMemberIncreaseEvent,
+  type GroupMuteEvent,
+  type GroupWholeMuteEvent,
   type NudgeEvent,
   type RemoteMessage,
 } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import {
+  type GroupEssenceSegment,
+  type GroupMemberIncreaseSegment,
+  type GroupMuteSegment,
+  type GroupWholeMuteSegment,
   hasMarketFaceMetadata,
   mergeAdjacentTextSegments,
+  type NoticeSegment,
   type NudgeSegment,
   type OutgoingSegment,
   type Segment,
@@ -350,17 +359,56 @@ export class ChatStore {
     await this.recall(peer, seq, this.client.self?.uin);
   }
 
+  /** Resolves a participant's display name for a grey-tip notice, falling back to friend/self names and UIN. */
+  private async noticeName(peer: Peer, uin: number, isSelf: boolean): Promise<string> {
+    if (uin <= 0) return '';
+    return (
+      (await this.senderName(peer, uin)) ||
+      (peer.scene === 'group' ? this.contacts.nameOf({ scene: 'friend', uin }) : undefined) ||
+      (isSelf ? this.client.self?.nickname : undefined) ||
+      String(uin)
+    );
+  }
+
+  /** Saves a server-pushed grey-tip notice anchored after the conversation's latest server seq. */
+  private async recordNotice(
+    peer: Peer,
+    senderUin: number,
+    senderName: string,
+    outgoing: boolean,
+    segment: NoticeSegment,
+  ): Promise<ChatMessage> {
+    const anchorSeq = await this.latestSeq(peer);
+    const row = await this.db
+      .insertInto('cecilia_messages')
+      .values({
+        scene: peer.scene,
+        peer_uin: peer.uin,
+        seq: null,
+        anchor_seq: anchorSeq,
+        time: Math.floor(Date.now() / 1000),
+        sender_uin: senderUin,
+        sender_name: senderName,
+        segments: JSON.stringify([segment]),
+        status: 'sent',
+        outgoing: outgoing ? 1 : 0,
+        client_seq: null,
+        random: null,
+        recall_operator_uin: null,
+        recall_operator_name: null,
+        recall_by_self: null,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    const message = toChatMessage(row);
+    this.ctx.emit('store/message', message);
+    return message;
+  }
+
   /** Saves a server-pushed poke / nudge grey-tip anchored after the conversation's latest server seq. */
   async recordNudge(event: NudgeEvent): Promise<ChatMessage> {
-    const self = this.client.self;
-    const senderName =
-      (await this.senderName(event.peer, event.senderUin)) ||
-      (event.senderSelf ? self?.nickname : undefined) ||
-      String(event.senderUin);
-    const receiverName =
-      (await this.senderName(event.peer, event.receiverUin)) ||
-      (event.receiverSelf ? self?.nickname : undefined) ||
-      String(event.receiverUin);
+    const senderName = await this.noticeName(event.peer, event.senderUin, event.senderSelf);
+    const receiverName = await this.noticeName(event.peer, event.receiverUin, event.receiverSelf);
     const segment: NudgeSegment = {
       type: 'nudge',
       senderUin: event.senderUin,
@@ -373,31 +421,116 @@ export class ChatStore {
       suffix: event.suffix,
       actionImgUrl: event.actionImgUrl,
     };
-    const anchorSeq = await this.latestSeq(event.peer);
-    const row = await this.db
-      .insertInto('cecilia_messages')
-      .values({
-        scene: event.peer.scene,
-        peer_uin: event.peer.uin,
-        seq: null,
-        anchor_seq: anchorSeq,
-        time: Math.floor(Date.now() / 1000),
-        sender_uin: event.senderUin,
-        sender_name: senderName,
-        segments: JSON.stringify([segment]),
-        status: 'sent',
-        outgoing: event.senderSelf ? 1 : 0,
-        client_seq: null,
-        random: null,
-        recall_operator_uin: null,
-        recall_operator_name: null,
-        recall_by_self: null,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    const message = toChatMessage(row);
-    this.ctx.emit('store/message', message);
-    return message;
+    return this.recordNotice(event.peer, event.senderUin, senderName, event.senderSelf, segment);
+  }
+
+  /** Saves a group member join (direct or invited) grey-tip anchored after the group's latest server seq. */
+  async recordGroupMemberIncrease(event: GroupMemberIncreaseEvent): Promise<ChatMessage> {
+    const peer: Peer = { scene: 'group', uin: event.group };
+    const selfUin = this.client.self?.uin;
+    const userSelf = event.uin === selfUin;
+    const invitorUin =
+      event.invitorUin !== undefined && event.invitorUin > 0 && event.invitorUin !== event.uin
+        ? event.invitorUin
+        : null;
+    const invitorSelf = invitorUin !== null && invitorUin === selfUin;
+    const userName = await this.noticeName(peer, event.uin, userSelf);
+    const invitorName = invitorUin !== null ? await this.noticeName(peer, invitorUin, invitorSelf) : '';
+    const segment: GroupMemberIncreaseSegment = {
+      type: 'group-member-increase',
+      userUin: event.uin,
+      userName,
+      userSelf,
+      invitorUin,
+      invitorName,
+      invitorSelf,
+    };
+    return this.recordNotice(
+      peer,
+      invitorUin ?? event.uin,
+      invitorUin !== null ? invitorName : userName,
+      invitorUin !== null ? invitorSelf : userSelf,
+      segment,
+    );
+  }
+
+  /** Saves an individual group member mute or unmute grey-tip anchored after the group's latest server seq. */
+  async recordGroupMute(event: GroupMuteEvent): Promise<ChatMessage> {
+    const peer: Peer = { scene: 'group', uin: event.group };
+    const selfUin = this.client.self?.uin;
+    const userSelf = event.userUin === selfUin;
+    const operatorUin = Math.max(event.operatorUin, 0);
+    const operatorSelf = operatorUin > 0 && operatorUin === selfUin;
+    const userName = await this.noticeName(peer, event.userUin, userSelf);
+    const operatorName = operatorUin > 0 ? await this.noticeName(peer, operatorUin, operatorSelf) : '';
+    const segment: GroupMuteSegment = {
+      type: 'group-mute',
+      userUin: event.userUin,
+      userName,
+      userSelf,
+      operatorUin,
+      operatorName,
+      operatorSelf,
+      duration: Math.max(0, Math.floor(event.duration)),
+    };
+    return this.recordNotice(peer, operatorUin || event.userUin, operatorName || userName, operatorSelf, segment);
+  }
+
+  /** Saves a whole-group mute toggle grey-tip anchored after the group's latest server seq. */
+  async recordGroupWholeMute(event: GroupWholeMuteEvent): Promise<ChatMessage> {
+    const peer: Peer = { scene: 'group', uin: event.group };
+    const selfUin = this.client.self?.uin;
+    const operatorUin = Math.max(event.operatorUin, 0);
+    const operatorSelf = operatorUin > 0 && operatorUin === selfUin;
+    const operatorName = operatorUin > 0 ? await this.noticeName(peer, operatorUin, operatorSelf) : '';
+    const segment: GroupWholeMuteSegment = {
+      type: 'group-whole-mute',
+      operatorUin,
+      operatorName,
+      operatorSelf,
+      isMute: event.isMute,
+    };
+    return this.recordNotice(peer, operatorUin, operatorName, operatorSelf, segment);
+  }
+
+  /** Saves a group essence message change grey-tip anchored after the group's latest server seq. */
+  async recordGroupEssence(event: GroupEssenceEvent): Promise<ChatMessage> {
+    const peer: Peer = { scene: 'group', uin: event.group };
+    const self = this.client.self;
+    const operatorUin = Math.max(event.operatorUin, 0);
+    const operatorSelf = operatorUin > 0 && operatorUin === self?.uin;
+    const operatorName = operatorUin > 0 ? await this.noticeName(peer, operatorUin, operatorSelf) : '';
+    const target =
+      event.seq > 0
+        ? await this.db
+            .selectFrom('cecilia_messages')
+            .select(['sender_uin', 'sender_name', 'outgoing'])
+            .where('scene', '=', 'group')
+            .where('peer_uin', '=', event.group)
+            .where('seq', '=', event.seq)
+            .executeTakeFirst()
+        : undefined;
+    const senderUin = target && target.sender_uin > 0 ? target.sender_uin : null;
+    const senderSelf = senderUin !== null && (target?.outgoing === 1 || senderUin === self?.uin);
+    const senderName =
+      senderUin !== null
+        ? (await this.senderName(peer, senderUin)) ||
+          target?.sender_name ||
+          (senderSelf ? self?.nickname : undefined) ||
+          String(senderUin)
+        : '';
+    const segment: GroupEssenceSegment = {
+      type: 'group-essence',
+      seq: event.seq,
+      operatorUin,
+      operatorName,
+      operatorSelf,
+      senderUin,
+      senderName,
+      senderSelf,
+      isSet: event.isSet,
+    };
+    return this.recordNotice(peer, operatorUin, operatorName, operatorSelf, segment);
   }
 
   /** Sends a poke / nudge in a friend or group chat; the server pushes the resulting grey-tip as `client/nudge`. */
@@ -645,23 +778,73 @@ export class ChatStore {
           if (operatorName) recalledBy = { ...recalledBy, name: operatorName };
         }
       }
-      if (segments.some((segment) => segment.type === 'reply' || segment.type === 'nudge')) {
+      if (
+        segments.some(
+          (segment) =>
+            segment.type === 'reply' ||
+            segment.type === 'nudge' ||
+            segment.type === 'group-member-increase' ||
+            segment.type === 'group-mute' ||
+            segment.type === 'group-whole-mute' ||
+            segment.type === 'group-essence',
+        )
+      ) {
         segments = [];
         const persisted: Segment[] = [];
         let backfilled = false;
+        const resolveNoticeName = async (uin: number, stored: string, isSelf: boolean) =>
+          (await nameOf(uin)) || stored || (isSelf && self ? self.nickname : '') || String(uin);
         for (const segment of message.segments) {
           if (segment.type === 'nudge') {
-            const senderName =
-              (await nameOf(segment.senderUin)) ||
-              segment.senderName ||
-              (segment.senderSelf && self ? self.nickname : '') ||
-              String(segment.senderUin);
-            const receiverName =
-              (await nameOf(segment.receiverUin)) ||
-              segment.receiverName ||
-              (segment.receiverSelf && self ? self.nickname : '') ||
-              String(segment.receiverUin);
+            const senderName = await resolveNoticeName(segment.senderUin, segment.senderName, segment.senderSelf);
+            const receiverName = await resolveNoticeName(
+              segment.receiverUin,
+              segment.receiverName,
+              segment.receiverSelf,
+            );
             segments.push({ ...segment, senderName, receiverName });
+            persisted.push(segment);
+            continue;
+          }
+          if (segment.type === 'group-member-increase') {
+            const userName = await resolveNoticeName(segment.userUin, segment.userName, segment.userSelf);
+            const invitorName =
+              segment.invitorUin !== null
+                ? await resolveNoticeName(segment.invitorUin, segment.invitorName, segment.invitorSelf)
+                : segment.invitorName;
+            segments.push({ ...segment, userName, invitorName });
+            persisted.push(segment);
+            continue;
+          }
+          if (segment.type === 'group-mute') {
+            const userName = await resolveNoticeName(segment.userUin, segment.userName, segment.userSelf);
+            const operatorName =
+              segment.operatorUin > 0
+                ? await resolveNoticeName(segment.operatorUin, segment.operatorName, segment.operatorSelf)
+                : segment.operatorName;
+            segments.push({ ...segment, userName, operatorName });
+            persisted.push(segment);
+            continue;
+          }
+          if (segment.type === 'group-whole-mute') {
+            const operatorName =
+              segment.operatorUin > 0
+                ? await resolveNoticeName(segment.operatorUin, segment.operatorName, segment.operatorSelf)
+                : segment.operatorName;
+            segments.push({ ...segment, operatorName });
+            persisted.push(segment);
+            continue;
+          }
+          if (segment.type === 'group-essence') {
+            const operatorName =
+              segment.operatorUin > 0
+                ? await resolveNoticeName(segment.operatorUin, segment.operatorName, segment.operatorSelf)
+                : segment.operatorName;
+            const senderName =
+              segment.senderUin !== null
+                ? await resolveNoticeName(segment.senderUin, segment.senderName, segment.senderSelf)
+                : segment.senderName;
+            segments.push({ ...segment, operatorName, senderName });
             persisted.push(segment);
             continue;
           }

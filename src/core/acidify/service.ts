@@ -364,9 +364,13 @@ export class AcidifyClient extends ChatClient {
     });
     bot.onGroupMemberIncrease((event) => {
       if (!current()) return;
+      const operatorUin = event.operatorUin != null ? Number(event.operatorUin) || undefined : undefined;
+      const invitorUin = event.invitorUin != null ? Number(event.invitorUin) || undefined : undefined;
       this.ctx.emit('client/group-member-increase', {
         group: Number(event.groupUin),
         uin: Number(event.userUin),
+        operatorUin,
+        invitorUin,
       });
     });
     bot.onGroupMemberDecrease((event) => {
@@ -374,6 +378,23 @@ export class AcidifyClient extends ChatClient {
       this.ctx.emit('client/group-member-decrease', {
         group: Number(event.groupUin),
         uin: Number(event.userUin),
+      });
+    });
+    bot.onGroupMute((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-mute', {
+        group: Number(event.groupUin),
+        userUin: Number(event.userUin),
+        operatorUin: Number(event.operatorUin),
+        duration: event.duration,
+      });
+    });
+    bot.onGroupWholeMute((event) => {
+      if (!current()) return;
+      this.ctx.emit('client/group-whole-mute', {
+        group: Number(event.groupUin),
+        operatorUin: Number(event.operatorUin),
+        isMute: event.isMute,
       });
     });
     bot.onGroupNameChange((event) => {

@@ -39,6 +39,15 @@ export const ContactsPlugin = definePlugin({
       contacts.applyGroupMemberDecrease(group, uin);
       ctx.emit('contacts/group-notifications', undefined);
     });
+    ctx.on('client/group-mute', ({ group }) => {
+      void contacts.ensurePeer({ scene: 'group', uin: group });
+    });
+    ctx.on('client/group-whole-mute', ({ group }) => {
+      void contacts.ensurePeer({ scene: 'group', uin: group });
+    });
+    ctx.on('client/group-essence', ({ group }) => {
+      void contacts.ensurePeer({ scene: 'group', uin: group });
+    });
     ctx.on('client/group-name', ({ group, name }) => contacts.applyGroupName(group, name));
     ctx.on('client/group-msg-mask', ({ group, msgMask }) => contacts.applyGroupMsgMask(group, msgMask));
   },

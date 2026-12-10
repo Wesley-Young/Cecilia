@@ -1909,6 +1909,24 @@ export class MockClient extends ChatClient {
     if (!target) throw new AppError('not_found', '入群申请不存在或已处理');
     target.state = accept ? 'accepted' : 'rejected';
     target.operatorUin = self.uin;
+    if (accept) {
+      const joiningUin = target.type === 'invited-join-request' ? target.targetUin : target.initiatorUin;
+      const list = this.groupMembersOf(group);
+      if (!list.some((candidate) => candidate.uin === joiningUin)) {
+        const friend = this.friendList.find((candidate) => candidate.uin === joiningUin);
+        const stranger = mockStrangers.get(joiningUin);
+        list.push(
+          member(joiningUin, friend?.nickname ?? stranger?.nickname ?? `用户 ${joiningUin}`, {
+            joinedAt: this.mockNow(),
+          }),
+        );
+      }
+      this.ctx.emit('client/group-member-increase', {
+        group,
+        uin: joiningUin,
+        ...(target.type === 'invited-join-request' ? { invitorUin: target.initiatorUin } : { operatorUin: self.uin }),
+      });
+    }
   }
 
   async getUserProfile(uin: number): Promise<UserProfile> {
@@ -2071,11 +2089,81 @@ export class MockClient extends ChatClient {
       random,
     });
     const replyPreview = text || summarize(echoed);
+    if (peer.scene === 'group' && this.triggerMockGroupNotice(peer.uin, seq, text.trim())) {
+      return { seq, time };
+    }
     this.later(1200, () => this.receive(peer, [{ type: 'text', text: `收到：${replyPreview}` }]));
     if (peer.scene === 'group') {
       this.later(2000, () => this.simulateIncomingReaction(peer.uin, seq));
     }
     return { seq, time };
+  }
+
+  /** Emits mock group grey-tip events when a developer sends a `/…` trigger phrase in a group chat. */
+  private triggerMockGroupNotice(group: number, seq: number, command: string): boolean {
+    const groupMembers = this.groupMembersOf(group);
+    const admin = groupMembers.find((candidate) => candidate.role === 'owner' || candidate.role === 'admin');
+    const other = groupMembers.find((candidate) => candidate.uin !== self.uin && candidate.uin !== admin?.uin);
+    const operatorUin = admin?.uin ?? 10001;
+    const targetUin = other?.uin ?? 10002;
+    const joinerUin = 10008;
+    const invitorUin = other?.uin ?? 10003;
+
+    const emit = (delayMs: number, run: () => void) => {
+      this.later(delayMs, () => {
+        if (this.state.kind !== 'online') return;
+        run();
+      });
+    };
+
+    switch (command) {
+      case '/join':
+        emit(200, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, operatorUin }));
+        return true;
+      case '/invite':
+        emit(200, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, invitorUin }));
+        return true;
+      case '/mute':
+        emit(200, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 600 }));
+        return true;
+      case '/unmute':
+        emit(200, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 0 }));
+        return true;
+      case '/whole-mute':
+        emit(200, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: true }));
+        return true;
+      case '/whole-unmute':
+        emit(200, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: false }));
+        return true;
+      case '/essence':
+        emit(200, () => this.ctx.emit('client/group-essence', { group, seq, operatorUin, isSet: true }));
+        return true;
+      case '/unessence':
+        emit(200, () => this.ctx.emit('client/group-essence', { group, seq, operatorUin, isSet: false }));
+        return true;
+      case '/greytip':
+        emit(200, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, operatorUin }));
+        emit(350, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, invitorUin }));
+        emit(500, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 600 }));
+        emit(650, () =>
+          this.ctx.emit('client/group-mute', { group, userUin: self.uin, operatorUin, duration: 93_600 }),
+        );
+        emit(800, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 0 }));
+        emit(950, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: true }));
+        emit(1100, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: false }));
+        emit(1250, () => this.ctx.emit('client/group-essence', { group, seq, operatorUin, isSet: true }));
+        emit(1400, () =>
+          this.ctx.emit('client/group-essence', {
+            group,
+            seq: Math.max(1, seq - 1),
+            operatorUin: self.uin,
+            isSet: false,
+          }),
+        );
+        return true;
+      default:
+        return false;
+    }
   }
 
   async getHistory(peer: Peer, limit: number, startSeq?: number): Promise<RemoteMessage[]> {

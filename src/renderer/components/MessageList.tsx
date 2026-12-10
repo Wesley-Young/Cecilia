@@ -14,7 +14,7 @@ import {
 import { VList, type VListHandle } from 'virtua';
 
 import { type MemberRole, memberName } from '#core/model/contact.ts';
-import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, noticeSegment, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { isRepeatableSegments, summarize } from '#core/model/segment.ts';
 import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
@@ -48,8 +48,8 @@ const enterDuration = 180;
 /** Largest delay accepted by `setTimeout` before 32-bit signed overflow. */
 const maxTimeout = 2_147_483_647;
 
-/** Grey-tip notices (recalls and nudges) do not group with surrounding message bubbles or carry replies. */
-const isNotice = (message: ChatMessage) => recallNotice(message) !== undefined || nudgeSegment(message) !== undefined;
+/** Grey-tip notices do not group with surrounding message bubbles or carry replies. */
+const isNotice = (message: ChatMessage) => recallNotice(message) !== undefined || noticeSegment(message) !== undefined;
 
 /** Only a message the server has and that still says something can be replied to. */
 const canReply = (message: ChatMessage) => message.seq !== null && message.status === 'sent' && !isNotice(message);
@@ -992,6 +992,8 @@ export default function MessageList({
                   const reeditDraft = isSelfRecall(row.message)
                     ? (recentSent?.get(row.message.id) ?? undefined)
                     : undefined;
+                  const notice = noticeSegment(row.message);
+                  const essenceSeq = notice?.type === 'group-essence' && notice.seq > 0 ? notice.seq : undefined;
                   return (
                     <MessageBubble
                       key={row.key}
@@ -1004,6 +1006,12 @@ export default function MessageList({
                       highlighted={row.message.id === highlighted}
                       entering={entering.has(row.key)}
                       onJumpToReply={row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)}
+                      onJumpToEssence={
+                        essenceSeq === undefined
+                          ? undefined
+                          : () =>
+                              void jumpToSeq(essenceSeq, { seq: row.message.seq ?? 0, id: row.message.id }, rowIndex)
+                      }
                       onReply={
                         canReply(row.message)
                           ? () => {

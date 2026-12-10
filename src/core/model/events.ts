@@ -1,6 +1,14 @@
 import type { Conversation, Friend, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
 import type { LoginState } from './login.ts';
-import type { ChatMessage, NudgeEvent, RemoteMessage } from './message.ts';
+import type {
+  ChatMessage,
+  GroupEssenceEvent,
+  GroupMemberIncreaseEvent,
+  GroupMuteEvent,
+  GroupWholeMuteEvent,
+  NudgeEvent,
+  RemoteMessage,
+} from './message.ts';
 import type { Peer } from './peer.ts';
 import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
 
@@ -19,12 +27,14 @@ export type ChatEvents = {
   'client/group-notification': undefined;
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
   'client/group-title': { group: number; uin: number; title: string };
-  'client/group-member-increase': { group: number; uin: number };
+  'client/group-member-increase': GroupMemberIncreaseEvent;
   'client/group-member-decrease': { group: number; uin: number };
+  'client/group-mute': GroupMuteEvent;
+  'client/group-whole-mute': GroupWholeMuteEvent;
   'client/group-name': { group: number; name: string };
   'client/group-msg-mask': { group: number; msgMask: GroupMsgMask };
   'client/group-reaction': GroupReactionEvent;
-  'client/group-essence': { group: number; seq: number; operatorUin: number; isSet: boolean };
+  'client/group-essence': GroupEssenceEvent;
   'client/group-files': { group: number };
   'contacts/updated': { friends: Friend[]; groups: Group[]; scope?: 'friends' | 'groups' };
   /** One friend's metadata changed (e.g. do-not-disturb, remark, or category). */

@@ -1,7 +1,7 @@
 import type { InfiniteData } from '@tanstack/react-query';
 
 import type { Conversation } from '#core/model/contact.ts';
-import { type ChatMessage, compareMessages, nudgeSegment } from '#core/model/message.ts';
+import { type ChatMessage, compareMessages, noticeSegment } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
@@ -143,7 +143,7 @@ function applyConversationDeleted(peer: Peer) {
 }
 
 function applyMessage(message: ChatMessage) {
-  if (message.outgoing && (message.status === 'sending' || nudgeSegment(message) !== undefined)) {
+  if (message.outgoing && (message.status === 'sending' || noticeSegment(message) !== undefined)) {
     urgentPeers.add(peerKey(message.peer));
   }
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(message.peer)), (data) => {

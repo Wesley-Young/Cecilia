@@ -1,7 +1,7 @@
 import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';
 import type { MessageReaction } from './reaction.ts';
-import type { NudgeSegment, Segment } from './segment.ts';
+import type { NoticeSegment, NudgeSegment, Segment } from './segment.ts';
 
 export interface Sender {
   uin: number;
@@ -105,6 +105,38 @@ export interface NudgeEvent {
   actionImgUrl: string;
 }
 
+/** A group member join (direct, approved, or invited) event pushed by the server. */
+export interface GroupMemberIncreaseEvent {
+  group: number;
+  uin: number;
+  operatorUin?: number;
+  invitorUin?: number;
+}
+
+/** An individual group member mute or unmute event pushed by the server. */
+export interface GroupMuteEvent {
+  group: number;
+  userUin: number;
+  operatorUin: number;
+  /** Mute duration in seconds; 0 means unmuted. */
+  duration: number;
+}
+
+/** A whole-group mute toggle event pushed by the server. */
+export interface GroupWholeMuteEvent {
+  group: number;
+  operatorUin: number;
+  isMute: boolean;
+}
+
+/** A group essence message addition or removal event pushed by the server. */
+export interface GroupEssenceEvent {
+  group: number;
+  seq: number;
+  operatorUin: number;
+  isSet: boolean;
+}
+
 /** What the server returns, in history it fetches, in place of a message recalled before this device saw it. */
 const deletedText = '[已删除]';
 
@@ -186,4 +218,21 @@ export function recallNotice(
 export function nudgeSegment(message: ChatMessage): NudgeSegment | undefined {
   const [only] = message.segments;
   return message.segments.length === 1 && only?.type === 'nudge' ? only : undefined;
+}
+
+/** Returns the notice segment when this row is any grey-tip notice segment; undefined otherwise. */
+export function noticeSegment(message: ChatMessage): NoticeSegment | undefined {
+  if (message.segments.length !== 1) return undefined;
+  const [only] = message.segments;
+  if (!only) return undefined;
+  switch (only.type) {
+    case 'nudge':
+    case 'group-member-increase':
+    case 'group-mute':
+    case 'group-whole-mute':
+    case 'group-essence':
+      return only;
+    default:
+      return undefined;
+  }
 }

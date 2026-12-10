@@ -4,10 +4,17 @@ import { type MouseEvent, useMemo, useRef, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { parseLightApp } from '#core/model/light-app.ts';
-import { type ChatMessage, nudgeSegment, recallNoticeParts } from '#core/model/message.ts';
+import { type ChatMessage, noticeSegment, recallNoticeParts } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { reactionKey } from '#core/model/reaction.ts';
-import { nudgeParts } from '#core/model/segment.ts';
+import {
+  groupEssenceParts,
+  groupMemberIncreaseParts,
+  groupMuteParts,
+  groupWholeMuteParts,
+  type NoticeSegment,
+  nudgeParts,
+} from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
@@ -44,6 +51,8 @@ interface Props {
   entering: boolean;
   /** Scrolls to the quoted message; absent when it is not loaded or too far back. */
   onJumpToReply: (() => void) | undefined;
+  /** Scrolls to the message referenced by an essence grey-tip; absent for other rows. */
+  onJumpToEssence: (() => void) | undefined;
   /** Replies to this message; absent when it cannot be replied to. */
   onReply: (() => void) | undefined;
   /** Sends the same message again in a group chat (+1); absent when not allowed. */
@@ -111,6 +120,171 @@ function NudgeAction({ action, imgUrl }: { action: string; imgUrl: string }) {
   );
 }
 
+/** Renders the inline content of any notice segment inside a `GreyTip`. */
+function NoticeContent({
+  chat,
+  segment,
+  resolveSenderName,
+  onJumpToEssence,
+}: {
+  chat: Peer;
+  segment: NoticeSegment;
+  resolveSenderName: ((uin: number) => string | undefined) | undefined;
+  onJumpToEssence: (() => void) | undefined;
+}) {
+  switch (segment.type) {
+    case 'nudge': {
+      const parts = nudgeParts(segment, resolveSenderName);
+      return (
+        <>
+          <GreyTipPerson chat={chat} uin={segment.senderSelf ? null : segment.senderUin} name={parts.subject} />
+          <NudgeAction action={parts.action} imgUrl={parts.actionImgUrl} />
+          <GreyTipPerson
+            chat={chat}
+            uin={segment.receiverSelf || segment.senderUin === segment.receiverUin ? null : segment.receiverUin}
+            name={parts.object}
+          />
+          {parts.suffix && (
+            <span title={parts.suffix} className="min-w-0 truncate">
+              {parts.suffix}
+            </span>
+          )}
+        </>
+      );
+    }
+    case 'group-member-increase': {
+      const parts = groupMemberIncreaseParts(segment, resolveSenderName);
+      if (parts.kind === 'invited') {
+        return (
+          <>
+            <GreyTipPerson chat={chat} uin={parts.invitor.uin} name={parts.invitor.name} />
+            <span className="shrink-0">邀请</span>
+            <GreyTipPerson chat={chat} uin={parts.member.uin} name={parts.member.name} />
+            <span className="shrink-0">加入了群聊</span>
+          </>
+        );
+      }
+      return (
+        <>
+          <GreyTipPerson chat={chat} uin={parts.member.uin} name={parts.member.name} />
+          <span className="shrink-0">加入了群聊</span>
+        </>
+      );
+    }
+    case 'group-mute': {
+      const parts = groupMuteParts(segment, resolveSenderName);
+      if (parts.durationText) {
+        return (
+          <>
+            <GreyTipPerson chat={chat} uin={parts.target.uin} name={parts.target.name} />
+            {parts.operator ? (
+              <>
+                <span className="shrink-0">被</span>
+                <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
+                <span className="shrink-0">
+                  禁言 <span className="tabular-nums">{parts.durationText}</span>
+                </span>
+              </>
+            ) : (
+              <span className="shrink-0">
+                被禁言 <span className="tabular-nums">{parts.durationText}</span>
+              </span>
+            )}
+          </>
+        );
+      }
+      return (
+        <>
+          <GreyTipPerson chat={chat} uin={parts.target.uin} name={parts.target.name} />
+          {parts.operator ? (
+            <>
+              <span className="shrink-0">被</span>
+              <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
+              <span className="shrink-0">解除禁言</span>
+            </>
+          ) : (
+            <span className="shrink-0">已解除禁言</span>
+          )}
+        </>
+      );
+    }
+    case 'group-whole-mute': {
+      const parts = groupWholeMuteParts(segment, resolveSenderName);
+      if (parts.operator) {
+        return (
+          <>
+            <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
+            <span className="shrink-0">{parts.isMute ? '开启了全员禁言' : '关闭了全员禁言'}</span>
+          </>
+        );
+      }
+      return <span className="shrink-0">{parts.isMute ? '已开启全员禁言' : '已关闭全员禁言'}</span>;
+    }
+    case 'group-essence': {
+      const parts = groupEssenceParts(segment, resolveSenderName);
+      const messageNode = onJumpToEssence ? (
+        <button
+          type="button"
+          onClick={onJumpToEssence}
+          className="shrink-0 cursor-pointer rounded-sm font-medium text-accent-soft-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          消息
+        </button>
+      ) : (
+        <span className="shrink-0">消息</span>
+      );
+      if (parts.operator && parts.sender) {
+        return (
+          <>
+            <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
+            <span className="shrink-0">将</span>
+            <GreyTipPerson chat={chat} uin={parts.sender.uin} name={parts.sender.name} />
+            <span className="shrink-0">的</span>
+            {messageNode}
+            <span className="shrink-0">{parts.isSet ? '设为精华' : '移出精华'}</span>
+          </>
+        );
+      }
+      if (parts.operator) {
+        return (
+          <>
+            <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
+            {parts.isSet ? (
+              <>
+                <span className="shrink-0">将一条</span>
+                {messageNode}
+                <span className="shrink-0">设为精华</span>
+              </>
+            ) : (
+              <>
+                <span className="shrink-0">移出了一条精华</span>
+                {messageNode}
+              </>
+            )}
+          </>
+        );
+      }
+      if (parts.sender) {
+        return (
+          <>
+            <GreyTipPerson chat={chat} uin={parts.sender.uin} name={parts.sender.name} />
+            <span className="shrink-0">的</span>
+            {messageNode}
+            <span className="shrink-0">{parts.isSet ? '被设为精华' : '被移出精华'}</span>
+          </>
+        );
+      }
+      return (
+        <>
+          <span className="shrink-0">一条</span>
+          {messageNode}
+          <span className="shrink-0">{parts.isSet ? '被设为精华' : '被移出精华'}</span>
+        </>
+      );
+    }
+  }
+}
+
 const interactiveTargetSelector = 'button, a, [role="button"], [role="slider"]';
 
 function targetElement(target: EventTarget | null): Element | null {
@@ -148,6 +322,7 @@ export default function MessageBubble(props: Props) {
     highlighted,
     entering,
     onJumpToReply,
+    onJumpToEssence,
     onReply,
     onPlusOne,
     onToggleReaction,
@@ -196,24 +371,17 @@ export default function MessageBubble(props: Props) {
       </GreyTip>
     );
   }
-  const nudge = nudgeSegment(message);
-  if (nudge !== undefined) {
-    const parts = nudgeParts(nudge, resolveSenderName);
+  const notice = noticeSegment(message);
+  if (notice !== undefined) {
     return (
       <GreyTip highlighted={highlighted} className={enter}>
         <span className="inline-flex max-w-[min(100%,34rem)] items-center align-middle whitespace-nowrap">
-          <GreyTipPerson chat={message.peer} uin={nudge.senderSelf ? null : nudge.senderUin} name={parts.subject} />
-          <NudgeAction action={parts.action} imgUrl={parts.actionImgUrl} />
-          <GreyTipPerson
+          <NoticeContent
             chat={message.peer}
-            uin={nudge.receiverSelf || nudge.senderUin === nudge.receiverUin ? null : nudge.receiverUin}
-            name={parts.object}
+            segment={notice}
+            resolveSenderName={resolveSenderName}
+            onJumpToEssence={notice.type === 'group-essence' ? onJumpToEssence : undefined}
           />
-          {parts.suffix && (
-            <span title={parts.suffix} className="min-w-0 truncate">
-              {parts.suffix}
-            </span>
-          )}
         </span>
       </GreyTip>
     );
