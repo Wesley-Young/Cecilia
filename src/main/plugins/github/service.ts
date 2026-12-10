@@ -63,6 +63,10 @@ interface FetchResult {
   resetAt?: number;
 }
 
+function latestReleaseCacheKey(owner: string, repo: string): string {
+  return `release:${owner.toLowerCase()}/${repo.toLowerCase()}:@latest`;
+}
+
 function targetCacheKey(target: GitHubTarget): string {
   switch (target.kind) {
     case 'repo':
@@ -72,12 +76,20 @@ function targetCacheKey(target: GitHubTarget): string {
     case 'pull':
       return `pull:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}#${target.number}`;
     case 'release':
-      return `release:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}:${target.tag ?? '@latest'}`;
+      return target.tag
+        ? `release:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}:${target.tag}`
+        : latestReleaseCacheKey(target.owner, target.repo);
     case 'commit':
       return `commit:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}@${target.sha.toLowerCase()}`;
     case 'profile':
       return `profile:${target.login.toLowerCase()}`;
   }
+}
+
+function reconcileReleaseStatus(data: GitHubReleasePreview, latestTag: string | null): GitHubReleasePreview {
+  if (data.status === 'prerelease') return data;
+  const status: GitHubReleasePreview['status'] = data.tag && latestTag === data.tag ? 'latest' : 'normal';
+  return data.status === status ? data : { ...data, status };
 }
 
 function ttlFor(target: GitHubTarget): number {
@@ -314,7 +326,6 @@ export class GitHubPreviewService {
   private readonly logger: Logger;
   private readonly cache = new Map<string, CachedEntry>();
   private readonly notFoundCache = new Map<string, NotFoundEntry>();
-  private readonly latestTags = new Map<string, string>();
   private readonly inflight = new Map<string, Promise<GitHubPreviewResult>>();
   private readonly waitQueue: Array<() => void> = [];
   private readonly abortController = new AbortController();
@@ -343,9 +354,6 @@ export class GitHubPreviewService {
     this.logger = logger;
     for (const [key, entry] of initialCache.entries) {
       this.cache.set(key, entry);
-      if (entry.data.kind === 'release' && entry.data.status === 'latest') {
-        this.latestTags.set(`${entry.data.owner.toLowerCase()}/${entry.data.repo.toLowerCase()}`, entry.data.tag);
-      }
     }
     for (const [key, entry] of initialCache.notFound) {
       this.notFoundCache.set(key, entry);
@@ -399,7 +407,6 @@ export class GitHubPreviewService {
     this.rateLimitResetAt = null;
     this.cache.clear();
     this.notFoundCache.clear();
-    this.latestTags.clear();
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = undefined;
@@ -422,10 +429,45 @@ export class GitHubPreviewService {
       // Refresh LRU order.
       this.cache.delete(key);
       this.cache.set(key, cached);
+      if (
+        target.kind === 'release' &&
+        target.tag &&
+        cached.data.kind === 'release' &&
+        cached.data.status !== 'prerelease'
+      ) {
+        const latestKey = latestReleaseCacheKey(target.owner, target.repo);
+        const latestCached = this.cache.get(latestKey);
+        if (latestCached && latestCached.expiresAt > now && latestCached.data.kind === 'release') {
+          const data = reconcileReleaseStatus(cached.data, latestCached.data.tag || null);
+          if (data !== cached.data) this.putCache(key, { ...cached, data });
+          return Promise.resolve({ status: 'ok', data });
+        }
+        if (this.isNotFoundActive(latestKey, now, speculative)) {
+          const data = reconcileReleaseStatus(cached.data, null);
+          if (data !== cached.data) this.putCache(key, { ...cached, data });
+          return Promise.resolve({ status: 'ok', data });
+        }
+        const existing = this.inflight.get(key);
+        if (existing) return existing;
+        const releaseData = cached.data;
+        const task = this.reconcileCachedRelease(
+          target.owner,
+          target.repo,
+          key,
+          cached,
+          releaseData,
+          speculative,
+        ).finally(() => {
+          this.inflight.delete(key);
+        });
+        this.inflight.set(key, task);
+        return task;
+      }
       return Promise.resolve({ status: 'ok', data: cached.data });
     }
 
-    // Reuse an already-cached pull request when resolving `owner/repo#number` as an issue (and vice versa).
+    // Reuse an already-cached pull request when resolving `owner/repo#number` as an issue (and vice versa),
+    // or a fresh `@latest` release entry when resolving its tag directly.
     if (target.kind === 'issue') {
       const pullKey = `pull:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}#${target.number}`;
       const pullCached = this.cache.get(pullKey);
@@ -442,19 +484,23 @@ export class GitHubPreviewService {
         this.cache.set(issueKey, issueCached);
         return Promise.resolve({ status: 'ok', data: issueCached.data });
       }
+    } else if (target.kind === 'release' && target.tag) {
+      const latestKey = latestReleaseCacheKey(target.owner, target.repo);
+      const latestCached = this.cache.get(latestKey);
+      if (
+        latestCached &&
+        latestCached.expiresAt > now &&
+        latestCached.data.kind === 'release' &&
+        latestCached.data.tag === target.tag
+      ) {
+        this.cache.delete(latestKey);
+        this.cache.set(latestKey, latestCached);
+        return Promise.resolve({ status: 'ok', data: latestCached.data });
+      }
     }
 
-    const negative = this.notFoundCache.get(key);
-    if (negative !== undefined) {
-      if (negative.expiresAt <= now) {
-        this.notFoundCache.delete(key);
-      } else if (speculative || !negative.speculative) {
-        return Promise.resolve({ status: 'not-found' });
-      } else {
-        // Explicit URLs only honor a speculative 404 for the shorter explicit negative TTL.
-        const explicitExpiry = negative.expiresAt - ttlSpeculativeNotFoundMs + ttlNotFoundMs;
-        if (explicitExpiry > now) return Promise.resolve({ status: 'not-found' });
-      }
+    if (this.isNotFoundActive(key, now, speculative)) {
+      return Promise.resolve({ status: 'not-found' });
     }
 
     if (this.rateLimitedUntil !== null) {
@@ -561,16 +607,27 @@ export class GitHubPreviewService {
           ? `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/releases/tags/${encodeURIComponent(target.tag)}`
           : `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/releases/latest`;
         const res = await this.fetchApi(endpoint, etag);
-        if (res.status === 'not-modified') return handleNotModified() ?? { status: 'error' };
+        if (res.status === 'not-modified') {
+          if (!stale) return { status: 'error' };
+          if (target.tag && stale.data.kind === 'release' && stale.data.status !== 'prerelease') {
+            const latestTag = await this.resolveLatestTag(target.owner, target.repo, speculative);
+            const data = latestTag === undefined ? stale.data : reconcileReleaseStatus(stale.data, latestTag);
+            this.putCache(key, { ...stale, data, expiresAt: Date.now() + ttl });
+            return { status: 'ok', data };
+          }
+          return handleNotModified() ?? { status: 'error' };
+        }
         if (res.status === 'not-found') return this.markNotFound(key, speculative);
         if (res.status === 'rate-limited')
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
         if (res.status !== 'ok' || !raw) return { status: 'error' };
-        const repoSlug = `${target.owner.toLowerCase()}/${target.repo.toLowerCase()}`;
         const tag = asString(raw.tag_name).trim();
-        if (!target.tag && tag) this.latestTags.set(repoSlug, tag);
-        const isLatest = !target.tag || (Boolean(tag) && this.latestTags.get(repoSlug) === tag);
+        let isLatest = !target.tag;
+        if (target.tag && raw.prerelease !== true && tag) {
+          const latestTag = await this.resolveLatestTag(target.owner, target.repo, speculative);
+          isLatest = latestTag === tag;
+        }
         return saveOk(mapRelease(raw, target.owner, target.repo, isLatest), res.etag);
       }
 
@@ -599,6 +656,60 @@ export class GitHubPreviewService {
         return saveOk(mapProfile(raw, target.login), res.etag);
       }
     }
+  }
+
+  private isNotFoundActive(key: string, now: number, speculative: boolean): boolean {
+    const negative = this.notFoundCache.get(key);
+    if (negative === undefined) return false;
+    if (negative.expiresAt <= now) {
+      this.notFoundCache.delete(key);
+      return false;
+    }
+    if (speculative || !negative.speculative) return true;
+    // Explicit URLs only honor a speculative 404 for the shorter explicit negative TTL.
+    const explicitExpiry = negative.expiresAt - ttlSpeculativeNotFoundMs + ttlNotFoundMs;
+    return explicitExpiry > now;
+  }
+
+  /**
+   * Resolves the repository's latest release tag via the shared `@latest` preview cache. Returns the tag string when
+   * known, `null` when the repository has no published non-prerelease release, or `undefined` when unavailable.
+   */
+  private async resolveLatestTag(
+    owner: string,
+    repo: string,
+    speculative: boolean,
+  ): Promise<string | null | undefined> {
+    const result = await this.preview({
+      kind: 'release',
+      owner,
+      repo,
+      ...(speculative ? { speculative: true } : {}),
+    });
+    if (result.status === 'ok' && result.data.kind === 'release') {
+      return result.data.tag || null;
+    }
+    if (result.status === 'not-found') {
+      return null;
+    }
+    return undefined;
+  }
+
+  private async reconcileCachedRelease(
+    owner: string,
+    repo: string,
+    key: string,
+    cached: CachedEntry,
+    release: GitHubReleasePreview,
+    speculative: boolean,
+  ): Promise<GitHubPreviewResult> {
+    const latestTag = await this.resolveLatestTag(owner, repo, speculative);
+    if (latestTag === undefined) return { status: 'ok', data: release };
+    const data = reconcileReleaseStatus(release, latestTag);
+    if (data !== release && this.cache.get(key) === cached) {
+      this.putCache(key, { ...cached, data });
+    }
+    return { status: 'ok', data };
   }
 
   private markNotFound(key: string, speculative: boolean): GitHubPreviewResult {
