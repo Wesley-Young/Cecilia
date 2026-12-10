@@ -1,5 +1,6 @@
 import { Button, Chip, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useSubscription } from '@trpc/tanstack-react-query';
 import { RotateCw, Users, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -28,7 +29,7 @@ import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
-import { hasCustomWindowControls, isMac, useSidebarHeaderMode } from '@/lib/preferences';
+import { hasCustomWindowControls, useSidebarHeaderMode } from '@/lib/preferences';
 import { core, errorMessage, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 
@@ -391,9 +392,8 @@ export default function MainView({
   const setActiveChat = useMutation(shell.window.setActiveChat.mutationOptions());
   const { mutate: syncActiveChat } = setActiveChat;
   useEffect(() => {
-    if (!isMac) return;
-    syncActiveChat({ peer: selectedChat ?? null });
-  }, [selectedChat, syncActiveChat]);
+    syncActiveChat({ peer: selectedChat ?? null, viewing: tab === 'chats' });
+  }, [selectedChat, syncActiveChat, tab]);
   const { mutate: refreshContactsIfStale } = useMutation(core.contacts.refresh.mutationOptions());
   const lastFocusContactCheck = useRef(0);
   const online = state.kind === 'online';
@@ -424,6 +424,7 @@ export default function MainView({
     setTab('chats');
   }, []);
   useRegisterPeerOpener(openChat);
+  useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
   const [logoutOpen, setLogoutOpen] = useState(false);
   const listed = selectedChat && conversations.find((conversation) => samePeer(conversation.peer, selectedChat));
   // A friend or group opened from Contacts or a card may have no conversation yet; sending the first message starts one.

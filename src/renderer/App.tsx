@@ -141,9 +141,8 @@ export default function App() {
   useEffect(() => {
     if (!showLogin) return;
     clearVoiceCache();
-    if (!isMac) return;
-    queryClient.setQueryData(shell.window.restoredChat.queryKey(), null);
-    syncActiveChat({ peer: null });
+    if (isMac) queryClient.setQueryData(shell.window.restoredChat.queryKey(), null);
+    syncActiveChat({ peer: null, viewing: false });
   }, [showLogin, syncActiveChat]);
 
   return (

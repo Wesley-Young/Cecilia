@@ -17,7 +17,7 @@ import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';
 import { PortFileUploadTransport } from './port-upload.ts';
-import type { AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 import { join } from 'node:path';
 
@@ -67,6 +67,7 @@ export class LocalAccountBackend implements AccountRunner {
   private readonly stoppedChildren = new WeakSet<UtilityProcess>();
   private readonly windows = new Set<WebContents>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
+  private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
   private nextControlId = 1;
   private readonly pendingLocalUploads = new Map<
@@ -110,6 +111,13 @@ export class LocalAccountBackend implements AccountRunner {
     };
   }
 
+  onAlert(listener: (event: AccountAlertEvent) => void): () => void {
+    this.alertListeners.add(listener);
+    return () => {
+      this.alertListeners.delete(listener);
+    };
+  }
+
   getAccountsState(): AccountsState {
     return this.profiles.getState();
   }
@@ -124,6 +132,10 @@ export class LocalAccountBackend implements AccountRunner {
   private setStatus(status: AccountStatus) {
     this.status = status;
     for (const listener of this.statusListeners) listener(status);
+  }
+
+  private emitAlert(event: AccountAlertEvent) {
+    for (const listener of this.alertListeners) listener(event);
   }
 
   private emitAccounts() {
@@ -343,6 +355,14 @@ export class LocalAccountBackend implements AccountRunner {
           }
         }
         break;
+      case 'alert':
+        if (this.child !== child) return;
+        this.emitAlert({ kind: 'show', profileId, alert: message.alert });
+        break;
+      case 'alert-dismiss':
+        if (this.child !== child) return;
+        this.emitAlert({ kind: 'dismiss', profileId, dismiss: message.dismiss });
+        break;
       case 'secret': {
         const reply = (result: { value?: string | undefined; error?: string }) =>
           child.postMessage({ type: 'secret-result', id: message.id, ...result } satisfies HostMessage);
@@ -441,6 +461,7 @@ export class LocalAccountBackend implements AccountRunner {
   async dispose() {
     this.stopping = true;
     this.statusListeners.clear();
+    this.alertListeners.clear();
     for (const listener of this.accountsListeners) listener(null);
     this.accountsListeners.clear();
     await this.stopCurrentChild();

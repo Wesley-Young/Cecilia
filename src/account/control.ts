@@ -2,6 +2,7 @@
 // does not go through here: each window gets its own MessagePort, handed over with a `connect` message.
 
 import type { AppErrorKind } from '#core/errors.ts';
+import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { AccountSettings, AppInfoOption } from '#core/model/settings.ts';
 
@@ -77,6 +78,8 @@ export type AccountMessage =
   | { type: 'failed'; error: string }
   | { type: 'log'; log: ForwardedLog }
   | { type: 'status'; status: AccountStatus }
+  | { type: 'alert'; alert: MessageAlert }
+  | { type: 'alert-dismiss'; dismiss: AlertDismiss }
   | ({ type: 'secret'; id: number } & SecretOperation)
   | { type: 'upload-local-file-progress'; id: number; uploaded: number; total: number }
   | { type: 'upload-local-file-result'; id: number; fileId?: string; error?: LocalFileUploadError }

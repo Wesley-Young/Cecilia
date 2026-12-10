@@ -10,7 +10,7 @@ import type { AccountMessage, HostMessage, LocalFileUploadRequest } from './cont
 import { PortRpcServer } from './rpc/port-server.ts';
 import { CoreRpc } from './rpc/service.ts';
 import { HostSecrets } from './secrets/service.ts';
-import { trackAccountStatus } from './server/status.ts';
+import { trackAccountAlerts, trackAccountStatus } from './server/status.ts';
 
 import { createReadStream, mkdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -47,6 +47,7 @@ function forwardLog(message: LogMessage) {
 }
 
 let stopStatus: (() => void) | undefined;
+let stopAlerts: (() => void) | undefined;
 
 async function start(message: Extract<HostMessage, { type: 'init' }>) {
   if (message.config.profileDir) mkdirSync(message.config.profileDir, { recursive: true });
@@ -62,6 +63,8 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
     rpc = undefined;
     stopStatus?.();
     stopStatus = undefined;
+    stopAlerts?.();
+    stopAlerts = undefined;
     await ctx.stop();
   };
   await ctx.start();
@@ -76,6 +79,14 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   for (const port of waitingPorts.splice(0)) rpc.connect(port);
   stopStatus = await trackAccountStatus(ctx, (status) => {
     if (!stopping) post({ type: 'status', status });
+  });
+  stopAlerts = trackAccountAlerts(ctx, {
+    onAlert: (alert) => {
+      if (!stopping) post({ type: 'alert', alert });
+    },
+    onDismiss: (dismiss) => {
+      if (!stopping) post({ type: 'alert-dismiss', dismiss });
+    },
   });
   if (stopping) return;
   post({ type: 'ready', appInfoOptions: bundledAppInfoOptions() });

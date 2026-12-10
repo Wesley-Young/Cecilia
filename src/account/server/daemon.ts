@@ -36,7 +36,7 @@ import {
   h2ControlSwitchAccountPath,
 } from './control-protocol.ts';
 import { FileSecrets, loadOrCreateMasterKey } from './secrets.ts';
-import { trackAccountStatus } from './status.ts';
+import { trackAccountAlerts, trackAccountStatus } from './status.ts';
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -215,6 +215,7 @@ export class CeciliaDaemon {
   private activeContext: ChatContext | undefined;
   private activeUpdates: UpdatesBuffer | undefined;
   private stopStatusTracker: (() => void) | undefined;
+  private stopAlertTracker: (() => void) | undefined;
 
   private status: AccountStatus = { login: 'logged-out', unread: 0 };
   private readonly controlStreams = new Set<{
@@ -393,6 +394,16 @@ export class CeciliaDaemon {
         this.emitAccounts();
       }
     });
+    this.stopAlertTracker = trackAccountAlerts(ctx, {
+      onAlert: (alert) => {
+        if (this.activeContext !== ctx) return;
+        this.broadcastControl({ kind: 'alert', alert });
+      },
+      onDismiss: (dismiss) => {
+        if (this.activeContext !== ctx) return;
+        this.broadcastControl({ kind: 'alert-dismiss', dismiss });
+      },
+    });
     this.logger.info(`Active account ready (${profileId ?? 'unconfigured'})`);
   }
 
@@ -400,6 +411,8 @@ export class CeciliaDaemon {
     this.coreHandler?.closeSubscriptions();
     this.stopStatusTracker?.();
     this.stopStatusTracker = undefined;
+    this.stopAlertTracker?.();
+    this.stopAlertTracker = undefined;
     this.activeUpdates?.dispose();
     this.activeUpdates = undefined;
     const ctx = this.activeContext;

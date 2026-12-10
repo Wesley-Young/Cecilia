@@ -339,6 +339,7 @@ function GeneralSection() {
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
   const composerButtonsVisible = useComposerButtonsVisibility();
+  const info = useQuery(shell.system.info.queryOptions());
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -346,9 +347,64 @@ function GeneralSection() {
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const traySelected = isMac ? (prefs.data?.showTrayIcon ?? true) : (prefs.data?.closeToTray ?? true);
+  const supportsNotifications = info.data?.platform === 'darwin' || info.data?.platform === 'win32';
+  const notifications = prefs.data?.notifications;
+  const notificationsEnabled = notifications?.enabled ?? true;
+  const showNotificationPreview = notifications?.showPreview ?? true;
+  const notificationSound = notifications?.sound ?? false;
 
   return (
     <div className="flex flex-col gap-6">
+      {supportsNotifications && (
+        <div className="flex flex-col gap-5 rounded-2xl border border-separator bg-surface p-5">
+          <Switch
+            isSelected={notificationsEnabled}
+            isDisabled={prefs.data === undefined || updatePrefs.isPending}
+            onChange={(enabled) => updatePrefs.mutate({ notifications: { enabled } })}
+            className="w-full"
+          >
+            <Switch.Content className="flex w-full items-center justify-between gap-4">
+              <Label className="font-semibold text-sm">系统通知</Label>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+          {notificationsEnabled && (
+            <>
+              <Separator />
+              <Switch
+                isSelected={showNotificationPreview}
+                isDisabled={prefs.data === undefined || updatePrefs.isPending}
+                onChange={(showPreview) => updatePrefs.mutate({ notifications: { showPreview } })}
+                className="w-full"
+              >
+                <Switch.Content className="flex w-full items-center justify-between gap-4">
+                  <Label className="text-sm">显示消息内容</Label>
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch.Content>
+                <Description className="ps-0">关闭后仅提示收到新消息</Description>
+              </Switch>
+              <Switch
+                isSelected={notificationSound}
+                isDisabled={prefs.data === undefined || updatePrefs.isPending}
+                onChange={(sound) => updatePrefs.mutate({ notifications: { sound } })}
+                className="w-full"
+              >
+                <Switch.Content className="flex w-full items-center justify-between gap-4">
+                  <Label className="text-sm">通知提示音</Label>
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch.Content>
+              </Switch>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <RadioGroup
           variant="secondary"

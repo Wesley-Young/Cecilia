@@ -2,6 +2,7 @@
 // Uses the same CBOR encoding and `[uint32be length][CBOR]` stream framing as Core RPC so both planes multiplex over
 // a single HTTP/2 connection.
 
+import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
 import type { AccountStatus } from '../control.ts';
 import type { AccountsState, AddAccountInput } from '../profiles.ts';
 import { decodeCbor, encodeCbor } from '../rpc/cbor.ts';
@@ -40,6 +41,8 @@ export type ControlStreamFrame =
   | { kind: 'snapshot'; accounts: AccountsState; status: AccountStatus; protocolVersion: number; serverVersion: string }
   | { kind: 'accounts'; state: AccountsState }
   | { kind: 'status'; status: AccountStatus }
+  | { kind: 'alert'; alert: MessageAlert }
+  | { kind: 'alert-dismiss'; dismiss: AlertDismiss }
   | { kind: 'ping' };
 
 export function encodeControlFrame(frame: ControlStreamFrame): Uint8Array {

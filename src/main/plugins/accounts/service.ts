@@ -5,6 +5,7 @@ import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts'
 import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import type { Http2ConnectionState } from '#account/rpc/h2-client.ts';
 import type { BeginFileUploadInput } from '#core/chat-store/files.ts';
+import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
 import type { AccountsSession, BackendSession } from '#main/shell-rpc.ts';
 
 /** How the desktop shell connects to the active account backend. */
@@ -71,12 +72,18 @@ export interface FileUploadTransport {
   close(): void;
 }
 
+/** Desktop alert signal forwarded from the active account backend to the main process. */
+export type AccountAlertEvent =
+  | { kind: 'show'; profileId: string | null; alert: MessageAlert }
+  | { kind: 'dismiss'; profileId: string | null; dismiss: AlertDismiss };
+
 /** Concrete local or remote backend runner managed internally by `AccountManager`. */
 export interface AccountRunner extends AccountsSession {
   readonly mode: AccountBackendMode;
   start(): void;
   getStatus(): AccountStatus;
   onStatusChange(listener: (status: AccountStatus) => void): () => void;
+  onAlert(listener: (event: AccountAlertEvent) => void): () => void;
   connect(window: WebContents): void;
   supportsLocalFileUpload(): boolean;
   uploadLocalFile(
@@ -99,6 +106,7 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
   abstract start(): void;
   abstract getStatus(): AccountStatus;
   abstract onStatusChange(listener: (status: AccountStatus) => void): () => void;
+  abstract onAlert(listener: (event: AccountAlertEvent) => void): () => void;
 
   abstract getAccountsState(): AccountsState;
   abstract onAccountsChange(listener: (state: AccountsState | null) => void): () => void;

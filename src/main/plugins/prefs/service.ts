@@ -53,6 +53,22 @@ const defaultAppearance: AppearancePrefs = {
   hdr: false,
 };
 
+/** Desktop OS notification preferences managed by the main process. */
+export interface NotificationPrefs {
+  /** Master switch for OS desktop notifications. */
+  enabled: boolean;
+  /** Whether to show sender and message summary in notifications; false hides details for privacy. */
+  showPreview: boolean;
+  /** Whether notifications may play the OS alert sound. */
+  sound: boolean;
+}
+
+const defaultNotifications: NotificationPrefs = {
+  enabled: true,
+  showPreview: true,
+  sound: false,
+};
+
 export function isAccentColor(value: unknown): value is AccentColor {
   return value === 'system' || value === 'custom' || (accentPresets as readonly unknown[]).includes(value);
 }
@@ -108,6 +124,20 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
 
 function sameAppearance(a: AppearancePrefs, b: AppearancePrefs): boolean {
   return (Object.keys(a) as (keyof AppearancePrefs)[]).every((key) => a[key] === b[key]);
+}
+
+function mergeNotifications(base: NotificationPrefs, raw: unknown): NotificationPrefs {
+  if (!raw || typeof raw !== 'object') return base;
+  const record = raw as Record<string, unknown>;
+  return {
+    enabled: typeof record.enabled === 'boolean' ? record.enabled : base.enabled,
+    showPreview: typeof record.showPreview === 'boolean' ? record.showPreview : base.showPreview,
+    sound: typeof record.sound === 'boolean' ? record.sound : base.sound,
+  };
+}
+
+function sameNotifications(a: NotificationPrefs, b: NotificationPrefs): boolean {
+  return a.enabled === b.enabled && a.showPreview === b.showPreview && a.sound === b.sound;
 }
 
 const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
@@ -184,10 +214,15 @@ export interface ShellPrefs {
   remoteInsecure: boolean;
   /** Colors, fonts and sizes, served to the window as a stylesheet so the first frame is already styled. */
   appearance: AppearancePrefs;
+  /** Desktop OS notification settings (Windows 10+ / macOS). */
+  notifications: NotificationPrefs;
 }
 
-/** A partial update; `appearance` may name only the fields that change. */
-export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance'>> & { appearance?: Partial<AppearancePrefs> };
+/** A partial update; nested preference objects may name only the fields that change. */
+export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notifications'>> & {
+  appearance?: Partial<AppearancePrefs>;
+  notifications?: Partial<NotificationPrefs>;
+};
 
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
@@ -202,6 +237,7 @@ const defaultPrefs: ShellPrefs = {
   remoteUrl: '',
   remoteInsecure: false,
   appearance: defaultAppearance,
+  notifications: defaultNotifications,
 };
 
 function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
@@ -226,6 +262,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     remoteUrl: normalizedRemote ?? '',
     remoteInsecure: typeof record.remoteInsecure === 'boolean' ? record.remoteInsecure : defaults.remoteInsecure,
     appearance: mergeAppearance(defaults.appearance, record.appearance),
+    notifications: mergeNotifications(defaults.notifications, record.notifications),
   };
 }
 
@@ -259,7 +296,11 @@ export class ShellPrefsStore {
   }
 
   get(): ShellPrefs {
-    return { ...this.current, appearance: { ...this.current.appearance } };
+    return {
+      ...this.current,
+      appearance: { ...this.current.appearance },
+      notifications: { ...this.current.notifications },
+    };
   }
 
   onChange(listener: (prefs: ShellPrefs) => void): () => void {
@@ -291,6 +332,7 @@ export class ShellPrefsStore {
       remoteUrl: nextRemoteUrl,
       remoteInsecure: patch.remoteInsecure ?? this.current.remoteInsecure,
       appearance: mergeAppearance(this.current.appearance, patch.appearance),
+      notifications: mergeNotifications(this.current.notifications, patch.notifications),
     };
     if (
       next.colorMode === this.current.colorMode &&
@@ -304,7 +346,8 @@ export class ShellPrefsStore {
       next.backendMode === this.current.backendMode &&
       next.remoteUrl === this.current.remoteUrl &&
       next.remoteInsecure === this.current.remoteInsecure &&
-      sameAppearance(next.appearance, this.current.appearance)
+      sameAppearance(next.appearance, this.current.appearance) &&
+      sameNotifications(next.notifications, this.current.notifications)
     ) {
       return this.get();
     }

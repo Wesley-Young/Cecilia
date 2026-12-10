@@ -1,7 +1,7 @@
 import { serviceToken } from '@fraqjs/kernel';
 import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
-import type { Peer } from '#core/model/peer.ts';
+import { type Peer, samePeer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
@@ -24,11 +24,17 @@ export class WindowService {
   private readonly customCss: CustomCssService;
   private readonly appearance: AppearanceService;
   private window: BrowserWindow | undefined;
-  /** The conversation currently open in the window, kept so closing on macOS can remember it. */
+  /** The conversation currently selected in the window, kept so closing on macOS can remember it. */
   private activeChat: Peer | null = null;
   /** The conversation open when the previous window closed on macOS; cleared once the new window takes over. */
   private restoredChat: Peer | null = null;
+  /** The conversation currently visible on screen (only when the Chats tab is active), used to suppress alerts. */
+  private viewingChat: Peer | null = null;
+  /** Conversation requested by clicking an OS notification while no renderer listener was attached yet. */
+  private pendingOpenChat: Peer | null = null;
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
+  private readonly openChatListeners = new Set<(peer: Peer | null) => void>();
+  private readonly focusChatListeners = new Set<(peer: Peer) => void>();
   private lastMaximized = false;
   private quitting = false;
   private lastActiveProfileId: string | null = null;
@@ -67,6 +73,8 @@ export class WindowService {
       this.lastActiveProfileId = state.activeId;
       this.activeChat = null;
       this.restoredChat = null;
+      this.viewingChat = null;
+      this.pendingOpenChat = null;
     });
     this.applyColorMode(this.prefs.get().colorMode);
     this.offPrefs = this.prefs.onChange((prefs) => this.applyColorMode(prefs.colorMode));
@@ -135,14 +143,82 @@ export class WindowService {
 
   /** The conversation to reopen on macOS after the window was closed; null on cold start or other platforms. */
   getRestoredChat(): Peer | null {
-    return process.platform === 'darwin' ? this.restoredChat : null;
+    return process.platform === 'darwin' ? (this.pendingOpenChat ?? this.restoredChat) : null;
   }
 
-  /** Tracks the conversation open in the current window so closing it on macOS can remember it. */
-  setActiveChat(peer: Peer | null) {
-    if (process.platform !== 'darwin') return;
-    this.activeChat = peer;
-    this.restoredChat = null;
+  /** Tracks the selected and currently visible conversation across platforms. */
+  setActiveChat(peer: Peer | null, viewing = true) {
+    if (process.platform === 'darwin') {
+      this.activeChat = peer;
+      this.restoredChat = null;
+    }
+    this.viewingChat = viewing ? peer : null;
+    if (this.viewingChat !== null && this.isFocused()) {
+      this.emitFocusChat(this.viewingChat);
+    }
+  }
+
+  /** Whether the main window is visible, unminimized, and focused. */
+  isFocused(): boolean {
+    return Boolean(
+      this.window &&
+        !this.window.isDestroyed() &&
+        this.window.isVisible() &&
+        !this.window.isMinimized() &&
+        this.window.isFocused(),
+    );
+  }
+
+  /** Whether the user is actively viewing `peer` in a focused main window. */
+  isViewingChat(peer: Peer): boolean {
+    return this.viewingChat !== null && samePeer(this.viewingChat, peer) && this.isFocused();
+  }
+
+  /** Subscribes to the user focusing or switching into a visible conversation. */
+  onFocusChat(listener: (peer: Peer) => void): () => void {
+    this.focusChatListeners.add(listener);
+    return () => {
+      this.focusChatListeners.delete(listener);
+    };
+  }
+
+  /** Streams notification-driven chat navigation requests to the active renderer window. */
+  onOpenChat(listener: (peer: Peer | null) => void): () => void {
+    this.openChatListeners.add(listener);
+    if (this.pendingOpenChat !== null) {
+      const target = this.pendingOpenChat;
+      this.pendingOpenChat = null;
+      queueMicrotask(() => {
+        if (this.openChatListeners.has(listener)) listener(target);
+      });
+    }
+    return () => {
+      this.openChatListeners.delete(listener);
+    };
+  }
+
+  /** Brings the main window forward and navigates to `peer` (recreating the window if closed on macOS). */
+  openChat(peer: Peer) {
+    if (this.openChatListeners.size > 0) {
+      this.pendingOpenChat = null;
+      this.show();
+      for (const listener of this.openChatListeners) listener(peer);
+      return;
+    }
+    this.pendingOpenChat = peer;
+    if (process.platform === 'darwin') this.restoredChat = peer;
+    this.show();
+  }
+
+  /** Flashes the Windows taskbar button when a notification arrives while the window is unfocused. */
+  flashAttention() {
+    if (process.platform !== 'win32') return;
+    if (!this.window || this.window.isDestroyed() || this.isFocused()) return;
+    this.window.flashFrame(true);
+  }
+
+  private emitFocusChat(peer: Peer) {
+    for (const listener of this.focusChatListeners) listener(peer);
   }
 
   getState(): WindowState {
@@ -207,6 +283,7 @@ export class WindowService {
       this.window = this.create();
       this.window.once('closed', () => {
         this.window = undefined;
+        this.viewingChat = null;
         this.resetInsertedCss();
         this.syncState();
         if (process.platform === 'darwin') {
@@ -273,6 +350,10 @@ export class WindowService {
     window.on('enter-full-screen', onStateChange);
     window.on('leave-full-screen', onStateChange);
     window.on('resize', onStateChange);
+    window.on('focus', () => {
+      if (process.platform === 'win32') window.flashFrame(false);
+      if (this.viewingChat !== null) this.emitFocusChat(this.viewingChat);
+    });
 
     window.on('page-title-updated', (event) => event.preventDefault());
     // Only app:// pages load inside the window; http(s) links open in the system browser.
@@ -335,6 +416,9 @@ export class WindowService {
     nativeTheme.off('updated', this.onNativeThemeUpdated);
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
+    for (const listener of this.openChatListeners) listener(null);
+    this.openChatListeners.clear();
+    this.focusChatListeners.clear();
     this.window?.destroy();
   }
 }

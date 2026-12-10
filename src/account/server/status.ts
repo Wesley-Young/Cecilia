@@ -1,6 +1,7 @@
 import { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
+import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
 import type { LoginState } from '#core/model/login.ts';
 import { peerKey } from '#core/model/peer.ts';
 import type { AccountStatus } from '../control.ts';
@@ -78,5 +79,24 @@ export async function trackAccountStatus(
     offConversation();
     offLogin();
     unreadByPeer.clear();
+  };
+}
+
+/**
+ * Forwards live desktop alert and dismissal events emitted by `ConversationService` to the host control plane.
+ * Shared by the Electron `utilityProcess` runner and the standalone HTTP/2 daemon.
+ */
+export function trackAccountAlerts(
+  ctx: ChatContext,
+  handlers: {
+    onAlert: (alert: MessageAlert) => void;
+    onDismiss: (dismiss: AlertDismiss) => void;
+  },
+): () => void {
+  const offAlert = ctx.on('store/alert', (alert) => handlers.onAlert(alert));
+  const offDismiss = ctx.on('store/alert-dismiss', (dismiss) => handlers.onDismiss(dismiss));
+  return () => {
+    offAlert();
+    offDismiss();
   };
 }

@@ -13,6 +13,7 @@ import { spawnDevRemoteServer } from './dev-server.ts';
 import { LocalAccountBackend } from './local.ts';
 import { RemoteAccountBackend } from './remote.ts';
 import {
+  type AccountAlertEvent,
   AccountBackend,
   type AccountBackendMode,
   type AccountRunner,
@@ -54,11 +55,13 @@ export class AccountManager extends AccountBackend {
 
   private active: AccountRunner | undefined;
   private offRunnerStatus: (() => void) | undefined;
+  private offRunnerAlert: (() => void) | undefined;
   private offRunnerAccounts: (() => void) | undefined;
   private offRunnerConnection: (() => void) | undefined;
 
   private readonly windows = new Set<WebContents>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
+  private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
   private readonly backendListeners = new Set<(state: BackendState | null) => void>();
 
@@ -177,6 +180,13 @@ export class AccountManager extends AccountBackend {
     this.statusListeners.add(listener);
     return () => {
       this.statusListeners.delete(listener);
+    };
+  }
+
+  onAlert(listener: (event: AccountAlertEvent) => void): () => void {
+    this.alertListeners.add(listener);
+    return () => {
+      this.alertListeners.delete(listener);
     };
   }
 
@@ -378,6 +388,7 @@ export class AccountManager extends AccountBackend {
     this.stopping = true;
     this.detachRunnerListeners();
     this.statusListeners.clear();
+    this.alertListeners.clear();
     for (const listener of this.accountsListeners) listener(null);
     this.accountsListeners.clear();
     for (const listener of this.backendListeners) listener(null);
@@ -410,6 +421,9 @@ export class AccountManager extends AccountBackend {
     this.offRunnerStatus = runner.onStatusChange((status) => {
       for (const listener of this.statusListeners) listener(status);
     });
+    this.offRunnerAlert = runner.onAlert((event) => {
+      for (const listener of this.alertListeners) listener(event);
+    });
     this.offRunnerAccounts = runner.onAccountsChange((state) => {
       if (!state) return;
       for (const listener of this.accountsListeners) listener(state);
@@ -436,6 +450,8 @@ export class AccountManager extends AccountBackend {
   private detachRunnerListeners() {
     this.offRunnerStatus?.();
     this.offRunnerStatus = undefined;
+    this.offRunnerAlert?.();
+    this.offRunnerAlert = undefined;
     this.offRunnerAccounts?.();
     this.offRunnerAccounts = undefined;
     this.offRunnerConnection?.();

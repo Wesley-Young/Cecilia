@@ -336,6 +336,7 @@ jobs:
             --packVersion "$VERSION" \
             --packDir dist/win-unpacked \
             --mainExe Cecilia.exe \
+            --aumid io.github.wesley-young.cecilia \
             --icon build/icon.ico \
             --channel win-x64 \
             --outputDir releases/win-x64 \

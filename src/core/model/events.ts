@@ -1,3 +1,4 @@
+import type { AlertDismiss, MessageAlert } from './alert.ts';
 import type { Conversation, Friend, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
 import type { LoginState } from './login.ts';
 import type {
@@ -68,6 +69,10 @@ export type ChatEvents = {
   'store/conversation': Conversation;
   /** An empty unpinned conversation row was removed after its only failed message was deleted. */
   'store/conversation-deleted': { peer: Peer };
+  /** A live incoming message qualified for a desktop OS notification (forwarded to the main process, not renderers). */
+  'store/alert': MessageAlert;
+  /** Delivered desktop notifications for a peer or specific recalled message seq should be dismissed. */
+  'store/alert-dismiss': AlertDismiss;
   /** A group's essence list changed on the server; cached pages for this group are out of date. */
   'store/group-essence': { group: number };
   /** A group's shared files changed on the server; cached folder pages for this group are out of date. */

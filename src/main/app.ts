@@ -8,6 +8,7 @@ import { GitHubPreviewPlugin } from './plugins/github/index.ts';
 import { MediaCachePlugin } from './plugins/media/index.ts';
 import { MenuPlugin } from './plugins/menu/index.ts';
 import { NetworkPlugin } from './plugins/network/index.ts';
+import { NotificationsPlugin } from './plugins/notifications/index.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
 import { ProtocolPlugin } from './plugins/protocol/index.ts';
 import { QmPreviewPlugin } from './plugins/qm/index.ts';
@@ -100,5 +101,9 @@ export function createShell(config: AppConfig): ShellContext {
     repoUrl: releaseRepoUrl,
   });
   ctx.install(TrayPlugin);
+  ctx.install(NotificationsPlugin, {
+    cacheDir: join(config.dirs.data, 'cache', 'notification-avatars'),
+    mock: config.account.mock,
+  });
   return ctx;
 }

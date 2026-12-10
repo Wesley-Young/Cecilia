@@ -4,6 +4,7 @@ import type { KyselyService } from '@fraqjs/plugin-kysely';
 import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
+import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
 import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
@@ -134,13 +135,17 @@ export class ConversationService {
             message.seq !== null &&
             (message.seq === existing.last_seq || (existing.summary_seq > 0 && message.seq === existing.summary_seq));
           if (!matchesDisplayed) {
-            if (!clearedAtMe && !clearedReplyMe && !clearedAtAll) return;
-            await this.save({
-              ...existing,
-              at_me_seq: clearedAtMe ? 0 : existing.at_me_seq,
-              reply_me_seq: clearedReplyMe ? 0 : existing.reply_me_seq,
-              at_all_seq: clearedAtAll ? 0 : existing.at_all_seq,
-            });
+            if (clearedAtMe || clearedReplyMe || clearedAtAll) {
+              await this.save({
+                ...existing,
+                at_me_seq: clearedAtMe ? 0 : existing.at_me_seq,
+                reply_me_seq: clearedReplyMe ? 0 : existing.reply_me_seq,
+                at_all_seq: clearedAtAll ? 0 : existing.at_all_seq,
+              });
+            }
+            if (message.seq !== null) {
+              this.ctx.emit('store/alert-dismiss', { peer, seq: message.seq });
+            }
             return;
           }
         } else if (message.seq !== null) {
@@ -186,6 +191,42 @@ export class ConversationService {
         at_all_seq: counts && atAll ? (message.seq ?? 0) : existingAtAll,
       };
       await this.save(row);
+      if (recalledSeq !== null) {
+        this.ctx.emit('store/alert-dismiss', { peer, seq: recalledSeq });
+        return;
+      }
+      if (counts && message.seq !== null) {
+        const mention: AlertMentionKind | undefined = atMe
+          ? 'at-me'
+          : replyMe
+            ? 'reply-me'
+            : atAll
+              ? 'at-all'
+              : undefined;
+        if (row.muted === 0 || (peer.scene === 'group' && mention !== undefined)) {
+          const fallbackUin = String(message.sender.uin);
+          const rawSenderName = message.sender.name;
+          const resolvedSenderName =
+            rawSenderName && rawSenderName !== fallbackUin
+              ? rawSenderName
+              : (peer.scene === 'group'
+                  ? this.contacts.nameOf({ scene: 'friend', uin: message.sender.uin })
+                  : undefined) ||
+                rawSenderName ||
+                fallbackUin;
+          const alert: MessageAlert = {
+            peer,
+            seq: message.seq,
+            time: message.time,
+            conversationName: row.name,
+            senderName: resolvedSenderName,
+            senderUin: message.sender.uin,
+            body: summarize(message.segments).trim() || '[新消息]',
+            ...(mention !== undefined ? { mention } : {}),
+          };
+          this.ctx.emit('store/alert', alert);
+        }
+      }
     });
   }
 
@@ -275,6 +316,9 @@ export class ConversationService {
       await this.save({ ...existing, unread: 0, at_me_seq: 0, reply_me_seq: 0, at_all_seq: 0 });
       return existing;
     });
+    if (marked) {
+      this.ctx.emit('store/alert-dismiss', { peer });
+    }
     if (marked && marked.unread > 0 && this.client.loginState.kind === 'online' && marked.last_seq > 0) {
       try {
         await this.client.markRead(peer, marked.last_seq, marked.last_seq_time);
@@ -532,6 +576,9 @@ export class ConversationService {
         at_all_seq: atAllSeq,
       };
       await this.save(row);
+      if (existing && existing.unread > 0 && unread === 0) {
+        this.ctx.emit('store/alert-dismiss', { peer });
+      }
     });
   }
 
@@ -625,6 +672,9 @@ export class ConversationService {
         at_all_seq: 0,
       };
       await this.save(row);
+      if (existing && existing.unread > 0 && unread === 0) {
+        this.ctx.emit('store/alert-dismiss', { peer });
+      }
     });
   }
 

@@ -21,7 +21,7 @@ import {
 } from '#account/server/control-protocol.ts';
 import { bridgePortToHttp2, Http2FileUploadTransport } from './h2-bridge.ts';
 import { corePortChannel } from './local.ts';
-import type { AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 export interface RemoteAccountOptions {
   url: string;
@@ -68,6 +68,7 @@ export class RemoteAccountBackend implements AccountRunner {
 
   private readonly windowBridges = new Map<WebContents, () => void>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
+  private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
   private readonly connectionListeners = new Set<
     (state: Http2ConnectionState, error?: string, serverVersion?: string) => void
@@ -187,6 +188,13 @@ export class RemoteAccountBackend implements AccountRunner {
     };
   }
 
+  onAlert(listener: (event: AccountAlertEvent) => void): () => void {
+    this.alertListeners.add(listener);
+    return () => {
+      this.alertListeners.delete(listener);
+    };
+  }
+
   getAccountsState(): AccountsState {
     return {
       activeId: this.accountsState.activeId,
@@ -288,6 +296,7 @@ export class RemoteAccountBackend implements AccountRunner {
     this.windowBridges.clear();
 
     this.statusListeners.clear();
+    this.alertListeners.clear();
     for (const listener of this.accountsListeners) listener(null);
     this.accountsListeners.clear();
     this.connectionListeners.clear();
@@ -341,6 +350,16 @@ export class RemoteAccountBackend implements AccountRunner {
         break;
       case 'status':
         this.setStatus(frame.status);
+        break;
+      case 'alert':
+        for (const listener of this.alertListeners) {
+          listener({ kind: 'show', profileId: this.accountsState.activeId, alert: frame.alert });
+        }
+        break;
+      case 'alert-dismiss':
+        for (const listener of this.alertListeners) {
+          listener({ kind: 'dismiss', profileId: this.accountsState.activeId, dismiss: frame.dismiss });
+        }
         break;
       case 'ping':
         break;

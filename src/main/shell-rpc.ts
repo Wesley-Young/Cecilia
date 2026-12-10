@@ -188,7 +188,9 @@ export interface SystemAccentState {
 
 export interface WindowSession {
   getRestoredChat(): Peer | null;
-  setActiveChat(peer: Peer | null): void;
+  setActiveChat(peer: Peer | null, viewing?: boolean): void;
+  /** Emits a peer when the user clicks an OS notification to open that conversation, or `null` on dispose. */
+  onOpenChat(listener: (peer: Peer | null) => void): () => void;
   getState(): WindowState;
   /** Emits the latest state whenever it changes, or `null` when the service disposes. */
   onStateChange(listener: (state: WindowState | null) => void): () => void;
@@ -467,6 +469,14 @@ export function createShellRouter(
               })
               .partial()
               .optional(),
+            notifications: z
+              .object({
+                enabled: z.boolean(),
+                showPreview: z.boolean(),
+                sound: z.boolean(),
+              })
+              .partial()
+              .optional(),
           }),
         )
         .mutation(({ input }) => {
@@ -493,8 +503,11 @@ export function createShellRouter(
     window: {
       restoredChat: t.procedure.query(() => window.getRestoredChat()),
       setActiveChat: t.procedure
-        .input(z.object({ peer: peerInput.nullable() }))
-        .mutation(({ input }) => window.setActiveChat(input.peer)),
+        .input(z.object({ peer: peerInput.nullable(), viewing: z.boolean().optional() }))
+        .mutation(({ input }) => window.setActiveChat(input.peer, input.viewing)),
+      openChatEvents: t.procedure.subscription(({ signal }) =>
+        listenEvents<Peer>((listener) => window.onOpenChat(listener), signal),
+      ),
       state: t.procedure.query(() => window.getState()),
       stateUpdates: t.procedure.subscription(({ signal }) =>
         listenState(
