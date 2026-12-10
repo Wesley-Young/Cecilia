@@ -148,7 +148,7 @@ export class OutgoingCoordinator {
     return message;
   }
 
-  /** Repeats a sent group message whose segments can all be sent again (text, mentions, faces, images, and market faces). */
+  /** Repeats a sent group message whose segments can all be sent again (optional reply, text, mentions, faces, images, and market faces). */
   async repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
     if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息 +1');
     const self = this.client.self;
@@ -191,10 +191,17 @@ export class OutgoingCoordinator {
       })
       .returningAll()
       .executeTakeFirstOrThrow();
-    const message = toChatMessage(row);
+    const [named] = await this.messages.withSenderNames(peer, [toChatMessage(row)]);
+    const message = named ?? toChatMessage(row);
     this.ctx.emit('store/message', message);
-    this.deliver(message.id, peer, () => this.resolveRepeatSegments(source.segments), clientSeq, random).catch(
-      (error: unknown) => this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
+    this.deliver(
+      message.id,
+      peer,
+      () => this.resolveOutgoingSegments(source.segments, '该消息不支持 +1'),
+      clientSeq,
+      random,
+    ).catch((error: unknown) =>
+      this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
     );
     return message;
   }
@@ -242,8 +249,14 @@ export class OutgoingCoordinator {
     const [named] = await this.messages.withSenderNames(peer, [toChatMessage(row)]);
     const message = named ?? toChatMessage(row);
     this.ctx.emit('store/message', message);
-    this.deliver(message.id, peer, () => this.resolveRetrySegments(source.segments), clientSeq, random).catch(
-      (error: unknown) => this.ctx.logger.error(`Cannot save the message resent to ${peer.scene} ${peer.uin}`, error),
+    this.deliver(
+      message.id,
+      peer,
+      () => this.resolveOutgoingSegments(source.segments, '该消息不支持重新发送'),
+      clientSeq,
+      random,
+    ).catch((error: unknown) =>
+      this.ctx.logger.error(`Cannot save the message resent to ${peer.scene} ${peer.uin}`, error),
     );
     return message;
   }
@@ -290,13 +303,18 @@ export class OutgoingCoordinator {
       .execute();
   }
 
-  private async resolveRetrySegments(segments: readonly Segment[]): Promise<OutgoingSegment[]> {
+  private async resolveOutgoingSegments(
+    segments: readonly Segment[],
+    unsupportedMessage: string,
+  ): Promise<OutgoingSegment[]> {
     const reply: OutgoingSegment[] = [];
     const body: OutgoingSegment[] = [];
     for (const segment of segments) {
       switch (segment.type) {
         case 'reply':
-          if (reply.length === 0) reply.push({ type: 'reply', seq: segment.seq });
+          if (reply.length === 0 && Number.isInteger(segment.seq) && segment.seq > 0) {
+            reply.push({ type: 'reply', seq: segment.seq });
+          }
           break;
         case 'text':
           if (segment.text) body.push({ type: 'text', text: segment.text });
@@ -315,7 +333,7 @@ export class OutgoingCoordinator {
           body.push(await this.images.readForOutgoing(segment));
           break;
         case 'market-face':
-          if (!hasMarketFaceMetadata(segment)) throw new AppError('bad_request', '该消息不支持重新发送');
+          if (!hasMarketFaceMetadata(segment)) throw new AppError('bad_request', unsupportedMessage);
           body.push({
             type: 'market-face',
             emojiId: segment.emojiId,
@@ -325,47 +343,10 @@ export class OutgoingCoordinator {
           });
           break;
         default:
-          throw new AppError('bad_request', '该消息不支持重新发送');
+          throw new AppError('bad_request', unsupportedMessage);
       }
     }
     return [...reply, ...body];
-  }
-
-  private async resolveRepeatSegments(segments: readonly Segment[]): Promise<OutgoingSegment[]> {
-    const resolved: OutgoingSegment[] = [];
-    for (const segment of segments) {
-      switch (segment.type) {
-        case 'text':
-          if (segment.text) resolved.push({ type: 'text', text: segment.text });
-          break;
-        case 'mention':
-          resolved.push({
-            type: 'mention',
-            uin: segment.uin,
-            name: segment.name.replace(/^@/, '') || (segment.uin === null ? '全体成员' : String(segment.uin)),
-          });
-          break;
-        case 'face':
-          resolved.push({ type: 'face', faceId: segment.faceId, isLarge: segment.isLarge });
-          break;
-        case 'image':
-          resolved.push(await this.images.readForOutgoing(segment));
-          break;
-        case 'market-face':
-          if (!hasMarketFaceMetadata(segment)) throw new AppError('bad_request', '该消息不支持 +1');
-          resolved.push({
-            type: 'market-face',
-            emojiId: segment.emojiId,
-            emojiPackageId: segment.emojiPackageId,
-            key: segment.key,
-            summary: segment.summary,
-          });
-          break;
-        default:
-          throw new AppError('bad_request', '该消息不支持 +1');
-      }
-    }
-    return resolved;
   }
 
   /** The reply segment for a message sent from here, built from the quoted message saved locally. */

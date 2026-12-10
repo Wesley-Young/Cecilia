@@ -182,7 +182,7 @@ export function draftSummary(draft: ComposerDraft): string {
 }
 
 /** Converts repeatable message segments (such as a +1 message) into a restorable composer draft, or null if unsupported. */
-export function draftFromSegments(segments: readonly Segment[]): ComposerDraft | null {
+export function draftFromSegments(segments: readonly Segment[], replyTo?: ChatMessage): ComposerDraft | null {
   const parts: ComposerDraftPart[] = [];
   const pushText = (text: string) => {
     if (!text) return;
@@ -192,6 +192,8 @@ export function draftFromSegments(segments: readonly Segment[]): ComposerDraft |
   };
   for (const [index, segment] of segments.entries()) {
     switch (segment.type) {
+      case 'reply':
+        break;
       case 'text':
         if (segments[index - 1]?.type === 'mention' && segment.text && !/^\s/.test(segment.text)) {
           pushText(` ${segment.text}`);
@@ -222,7 +224,8 @@ export function draftFromSegments(segments: readonly Segment[]): ComposerDraft |
         return null;
     }
   }
-  return parts.length > 0 ? { parts } : null;
+  if (parts.length === 0) return null;
+  return replyTo ? { parts, replyTo } : { parts };
 }
 
 /** Applies pangu spacing to outgoing text parts unless doing so would exceed the server's text length limit. */

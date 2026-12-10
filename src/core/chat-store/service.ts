@@ -257,7 +257,7 @@ export class ChatStore {
     return this.outgoing.send(peer, segments);
   }
 
-  /** Repeats a sent group message whose segments can all be sent again (text, mentions, normal faces, images, and market faces). */
+  /** Repeats a sent group message whose segments can all be sent again (optional reply, text, mentions, faces, images, and market faces). */
   repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
     return this.outgoing.repeat(peer, messageId);
   }

@@ -16,7 +16,7 @@ import { VList, type VListHandle } from 'virtua';
 import { type MemberRole, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
-import { isRepeatableSegments } from '#core/model/segment.ts';
+import { isRepeatableSegments, summarize } from '#core/model/segment.ts';
 import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
@@ -69,6 +69,40 @@ function earliestRecallExpiry(messages: ChatMessage[], now: number): number | un
     if (expiresAt > now && (earliest === undefined || expiresAt < earliest)) earliest = expiresAt;
   }
   return earliest;
+}
+
+/** Reconstructs the quoted message referenced by a sent message's reply segment so re-editing preserves the reply bar. */
+function replyTargetOf(
+  message: ChatMessage,
+  loadedMessages: readonly ChatMessage[],
+  resolveSenderName: (uin: number) => string | undefined,
+  selfUin: number | undefined,
+): ChatMessage | undefined {
+  const reply = message.segments.find((segment) => segment.type === 'reply');
+  if (!reply || !Number.isInteger(reply.seq) || reply.seq <= 0) return undefined;
+  const loaded = loadedMessages.find((candidate) => candidate.seq === reply.seq);
+  if (loaded) {
+    if (recallNotice(loaded) !== undefined) return undefined;
+    const liveName = resolveSenderName(loaded.sender.uin);
+    return liveName && liveName !== loaded.sender.name
+      ? { ...loaded, sender: { ...loaded.sender, name: liveName } }
+      : loaded;
+  }
+  if (summarize(reply.segments) === '') return undefined;
+  const liveName = resolveSenderName(reply.senderUin);
+  return {
+    id: -reply.seq,
+    peer: message.peer,
+    seq: reply.seq,
+    anchorSeq: null,
+    time: reply.time,
+    sender: { uin: reply.senderUin, name: liveName || reply.senderName || '' },
+    segments: reply.segments,
+    status: 'sent',
+    outgoing: reply.senderUin === selfUin,
+    recalledBy: null,
+    reactions: [],
+  };
 }
 
 const roleRank = { member: 0, admin: 1, owner: 2 } satisfies Record<MemberRole, number>;
@@ -246,7 +280,10 @@ export default function MessageList({
       { peer: message.peer, messageId: message.id },
       {
         onSuccess: (sent) => {
-          onRecordSent?.(sent.id, draftFromSegments(sent.segments));
+          onRecordSent?.(
+            sent.id,
+            draftFromSegments(sent.segments, replyTargetOf(sent, messages, resolveSenderName, selfUin)),
+          );
           onSend?.();
         },
         onError: (error) => toast.danger(errorMessage(error)),
@@ -262,7 +299,7 @@ export default function MessageList({
       {
         onSuccess: (sent) => {
           if (!recentSent?.has(sent.id)) {
-            const draft = draftFromSegments(sent.segments);
+            const draft = draftFromSegments(sent.segments, replyTargetOf(sent, messages, resolveSenderName, selfUin));
             if (draft) onRecordSent?.(sent.id, draft);
           }
           atBottom.current = true;
