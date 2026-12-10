@@ -81,6 +81,8 @@ interface MessageRow {
   continued: boolean;
   /** The next message is from the same sender. */
   followed: boolean;
+  /** Directly follows a time separator, which already spaces it from what came before. */
+  separated: boolean;
   /** The quoted message's server seq, when the reply can attempt to jump to it. */
   replySeq: number | undefined;
 }
@@ -112,7 +114,15 @@ function toRows(messages: ChatMessage[]): Row[] {
     const reply = message.segments.find((segment) => segment.type === 'reply');
     const replySeq =
       reply && reply.seq > 0 && (message.seq === null || reply.seq < message.seq) ? reply.seq : undefined;
-    previous = { kind: 'message', key: `message:${message.id}`, message, continued, followed: false, replySeq };
+    previous = {
+      kind: 'message',
+      key: `message:${message.id}`,
+      message,
+      continued,
+      followed: false,
+      separated: gap,
+      replySeq,
+    };
     rows.push(previous);
   }
   return rows;
@@ -869,7 +879,7 @@ export default function MessageList({
               row.kind === 'time' ? (
                 <p
                   key={row.key}
-                  className={`pt-4 pb-1 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
+                  className={`pt-7 pb-3 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
                 >
                   {messageTime(row.time)}
                 </p>
@@ -887,6 +897,7 @@ export default function MessageList({
                       resolveSenderName={resolveSenderName}
                       continued={row.continued}
                       followed={row.followed}
+                      separated={row.separated}
                       highlighted={row.message.id === highlighted}
                       entering={entering.has(row.key)}
                       onJumpToReply={row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)}

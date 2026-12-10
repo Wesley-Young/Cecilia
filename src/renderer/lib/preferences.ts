@@ -223,3 +223,48 @@ export function setConfirmExternalLinks(next: boolean): void {
 export function useConfirmExternalLinks(): boolean {
   return useSyncExternalStore(subscribeConfirmExternalLinks, () => currentConfirmExternalLinks);
 }
+
+/** A boolean preference persisted in localStorage, with a hook that follows changes across components. */
+function booleanPreference(storageKey: string, fallback: boolean) {
+  const listeners = new Set<() => void>();
+  let current = fallback;
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw === 'true') current = true;
+    else if (raw === 'false') current = false;
+  } catch {
+    // Use the default when storage is unavailable.
+  }
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  return {
+    get: () => current,
+    set(next: boolean) {
+      if (next === current) return;
+      current = next;
+      try {
+        localStorage.setItem(storageKey, String(next));
+      } catch {
+        // Keep the in-memory value when storage is unavailable.
+      }
+      for (const listener of listeners) listener();
+    },
+    use: () => useSyncExternalStore(subscribe, () => current),
+  };
+}
+
+const focusComposerOnOpen = booleanPreference('cecilia:focus-composer-on-open', true);
+const typeToFocusComposer = booleanPreference('cecilia:type-to-focus-composer', true);
+
+/** Updates whether opening a conversation puts the caret in its composer. */
+export const setFocusComposerOnOpen = focusComposerOnOpen.set;
+/** Whether opening a conversation puts the caret in its composer (enabled by default). */
+export const useFocusComposerOnOpen = focusComposerOnOpen.use;
+/** Updates whether typing while nothing editable has focus moves the keystroke into the composer. */
+export const setTypeToFocusComposer = typeToFocusComposer.set;
+/** Whether typing while nothing editable has focus moves the keystroke into the composer (enabled by default). */
+export const useTypeToFocusComposer = typeToFocusComposer.use;

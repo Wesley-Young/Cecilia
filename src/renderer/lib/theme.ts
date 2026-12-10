@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
-import type { ShellOutputs } from '@/lib/rpc';
+import { queryClient, type ShellInputs, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
 
 /** Window and page color scheme: follow OS, force light, or force dark. */
 export type ColorMode = ShellOutputs['prefs']['get']['colorMode'];
@@ -17,10 +17,17 @@ export function isColorMode(value: string): value is ColorMode {
   return (colorModes as readonly string[]).includes(value);
 }
 
-/** Accent color presets matching the default blue plus Apple's recommended macOS accents. */
-export type AccentColor = 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'yellow' | 'green';
+/** Colors, fonts and sizes; stored by the main process, which serves them to the page as `/appearance.css`. */
+export type Appearance = ShellOutputs['prefs']['get']['appearance'];
+type AppearancePatch = NonNullable<ShellInputs['prefs']['update']['appearance']>;
 
-export const accentColors: readonly AccentColor[] = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
+/** A preset, the OS accent color, or a color the user picked. */
+export type AccentColor = Appearance['accent'];
+export type AccentPreset = Exclude<AccentColor, 'system' | 'custom'>;
+
+export const accentPresets: readonly AccentPreset[] = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
+
+const accentColors: readonly AccentColor[] = [...accentPresets, 'system', 'custom'];
 
 export const accentColorLabels = {
   blue: '蓝色',
@@ -30,34 +37,39 @@ export const accentColorLabels = {
   orange: '橙色',
   yellow: '黄色',
   green: '绿色',
+  system: '跟随系统',
+  custom: '自定义',
 } satisfies Record<AccentColor, string>;
 
-const accentStorageKey = 'cecilia:accent-color';
-const uiFontStorageKey = 'cecilia:ui-font';
-const hdrStorageKey = 'cecilia:hdr';
-const defaultAccentColor: AccentColor = 'blue';
+export type BackgroundTint = Appearance['background'];
 
-const accentListeners = new Set<() => void>();
-const uiFontListeners = new Set<() => void>();
-const hdrListeners = new Set<() => void>();
+export const backgroundTints: readonly BackgroundTint[] = ['neutral', 'accent', 'custom'];
 
-export function isAccentColor(value: string): value is AccentColor {
-  return (accentColors as readonly string[]).includes(value);
+export const backgroundTintLabels = {
+  neutral: '中性',
+  accent: '跟随主题色',
+  custom: '自定义',
+} satisfies Record<BackgroundTint, string>;
+
+export function isBackgroundTint(value: string): value is BackgroundTint {
+  return (backgroundTints as readonly string[]).includes(value);
 }
+
+/** Message text size range in px; the default 14 matches the rest of the interface. */
+export const minMessageFontSize = 12;
+export const maxMessageFontSize = 20;
+export const defaultMessageFontSize = 14;
 
 /** Validates a CSS `font-family` value; empty means use the system default. */
 export function isValidCssFontFamily(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return true;
+  // The main process writes the value into a stylesheet and refuses anything that could leave the declaration.
+  if (/[{};<>\\/]/.test(trimmed)) return false;
   if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return true;
   // CSS.supports auto-closes trailing strings at EOF, so also require balanced quotes.
   let quote: '"' | "'" | null = null;
-  for (let i = 0; i < trimmed.length; i++) {
-    const ch = trimmed[i];
-    if (ch === '\\') {
-      i++;
-      continue;
-    }
+  for (const ch of trimmed) {
     if (quote) {
       if (ch === quote) quote = null;
     } else if (ch === '"' || ch === "'") {
@@ -68,147 +80,127 @@ export function isValidCssFontFamily(value: string): boolean {
   return CSS.supports('font-family', trimmed);
 }
 
-function readAccentColor(): AccentColor {
-  try {
-    const raw = localStorage.getItem(accentStorageKey);
-    return raw !== null && isAccentColor(raw) ? raw : defaultAccentColor;
-  } catch {
-    return defaultAccentColor;
-  }
+const prefsKey = shell.prefs.get.queryKey();
+
+/** The saved appearance, or `undefined` until the preferences have loaded. */
+export function useAppearance(): Appearance | undefined {
+  return useQuery({ ...shell.prefs.get.queryOptions(), select: (prefs) => prefs.appearance }).data;
 }
 
-function readUiFont(): string {
-  try {
-    const raw = localStorage.getItem(uiFontStorageKey)?.trim() ?? '';
-    return raw !== '' && isValidCssFontFamily(raw) ? raw : '';
-  } catch {
-    return '';
-  }
-}
+let stylesheetVersion = 0;
 
-function readHdrEnabled(): boolean {
-  try {
-    return localStorage.getItem(hdrStorageKey) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-let currentAccentColor: AccentColor = readAccentColor();
-let currentUiFont: string = readUiFont();
-let currentHdrEnabled: boolean = readHdrEnabled();
-
-function applyAccentColor(accent: AccentColor): void {
-  document.documentElement.dataset.accent = accent;
-}
-
-function applyUiFont(font: string): void {
-  if (font) {
-    document.documentElement.style.setProperty('--font-ui', font);
-  } else {
-    document.documentElement.style.removeProperty('--font-ui');
-  }
-}
-
-function applyHdrEnabled(enabled: boolean): void {
-  if (enabled) {
-    document.documentElement.dataset.hdr = 'on';
-  } else {
-    delete document.documentElement.dataset.hdr;
-  }
-}
-
-function subscribeAccent(listener: () => void): () => void {
-  accentListeners.add(listener);
-  return () => {
-    accentListeners.delete(listener);
+/** Loads the regenerated `/appearance.css`, dropping the previous copy only once the new one applies. */
+export function reloadAppearanceStylesheet(): void {
+  const previous = [...document.querySelectorAll<HTMLLinkElement>('link[data-appearance]')];
+  const next = document.createElement('link');
+  next.rel = 'stylesheet';
+  next.dataset.appearance = '';
+  stylesheetVersion += 1;
+  next.href = `/appearance.css?v=${stylesheetVersion}`;
+  const settle = () => {
+    for (const link of previous) link.remove();
   };
+  next.addEventListener('load', settle, { once: true });
+  next.addEventListener('error', settle, { once: true });
+  const last = previous.at(-1);
+  if (last) last.after(next);
+  else document.head.append(next);
 }
 
-function subscribeUiFont(listener: () => void): () => void {
-  uiFontListeners.add(listener);
-  return () => {
-    uiFontListeners.delete(listener);
-  };
+interface Waiter {
+  resolve: () => void;
+  reject: (error: unknown) => void;
 }
 
-function subscribeHdr(listener: () => void): () => void {
-  hdrListeners.add(listener);
-  return () => {
-    hdrListeners.delete(listener);
-  };
+let pendingPatch: AppearancePatch | null = null;
+let waiters: Waiter[] = [];
+let saving = false;
+
+/**
+ * Shows an appearance change in the settings right away and saves it. Changes made while a save is in flight (such as
+ * dragging a slider) are merged into the next one, so only the latest value travels and the stylesheet reloads once
+ * per save. Rejects if the save fails; the saved preferences are then fetched again.
+ */
+export function updateAppearance(patch: AppearancePatch): Promise<void> {
+  queryClient.setQueryData(prefsKey, (prev) =>
+    prev ? { ...prev, appearance: { ...prev.appearance, ...patch } } : prev,
+  );
+  pendingPatch = { ...pendingPatch, ...patch };
+  const done = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
+  if (!saving) void saveAppearance();
+  return done;
 }
 
-/** Updates the accent color, applies it to the document, and persists it in localStorage. */
-export function setAccentColor(next: AccentColor): void {
-  if (next === currentAccentColor) return;
-  currentAccentColor = next;
-  applyAccentColor(next);
-  try {
-    localStorage.setItem(accentStorageKey, next);
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of accentListeners) listener();
-}
-
-/** Current accent color preference, following changes across components. */
-export function useAccentColor(): AccentColor {
-  return useSyncExternalStore(subscribeAccent, () => currentAccentColor);
-}
-
-/** Updates the UI CSS font-family (empty restores the system default) and persists it in localStorage. */
-export function setUiFont(next: string): void {
-  const trimmed = next.trim();
-  if (!isValidCssFontFamily(trimmed) || trimmed === currentUiFont) return;
-  currentUiFont = trimmed;
-  applyUiFont(trimmed);
-  try {
-    if (trimmed) {
-      localStorage.setItem(uiFontStorageKey, trimmed);
-    } else {
-      localStorage.removeItem(uiFontStorageKey);
+async function saveAppearance(): Promise<void> {
+  saving = true;
+  while (pendingPatch) {
+    const patch = pendingPatch;
+    const batch = waiters;
+    pendingPatch = null;
+    waiters = [];
+    try {
+      const next = await shellClient.prefs.update.mutate({ appearance: patch });
+      // A newer change already shows optimistically; its own save brings the final state.
+      if (!pendingPatch) queryClient.setQueryData(prefsKey, next);
+      reloadAppearanceStylesheet();
+      for (const waiter of batch) waiter.resolve();
+    } catch (error) {
+      void queryClient.invalidateQueries({ queryKey: prefsKey });
+      for (const waiter of batch) waiter.reject(error);
     }
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
   }
-  for (const listener of uiFontListeners) listener();
+  saving = false;
 }
 
-/** Current UI CSS font-family preference (empty means system default). */
-export function useUiFont(): string {
-  return useSyncExternalStore(subscribeUiFont, () => currentUiFont);
+/** Where earlier versions kept appearance settings in this page's localStorage. */
+const legacyKeys = {
+  accent: 'cecilia:accent-color',
+  customAccent: 'cecilia:accent-custom',
+  messageFontSize: 'cecilia:message-font-size',
+  uiFont: 'cecilia:ui-font',
+  hdr: 'cecilia:hdr',
+} satisfies Partial<Record<keyof Appearance, string>>;
+
+function readLegacyAppearance(): AppearancePatch {
+  const patch: AppearancePatch = {};
+  const accent = localStorage.getItem(legacyKeys.accent);
+  if (accent !== null && (accentColors as readonly string[]).includes(accent)) patch.accent = accent as AccentColor;
+  const customAccent = localStorage.getItem(legacyKeys.customAccent);
+  if (customAccent !== null && /^#[0-9a-f]{6}$/i.test(customAccent)) patch.customAccent = customAccent.toLowerCase();
+  const size = Number(localStorage.getItem(legacyKeys.messageFontSize));
+  if (Number.isInteger(size) && size >= minMessageFontSize && size <= maxMessageFontSize) patch.messageFontSize = size;
+  const uiFont = localStorage.getItem(legacyKeys.uiFont)?.trim();
+  if (uiFont && isValidCssFontFamily(uiFont)) patch.uiFont = uiFont;
+  if (localStorage.getItem(legacyKeys.hdr) === 'true') patch.hdr = true;
+  return patch;
 }
 
-/** Updates whether HDR peak luminance is allowed and persists it in localStorage. */
-export function setHdrEnabled(next: boolean): void {
-  if (next === currentHdrEnabled) return;
-  currentHdrEnabled = next;
-  applyHdrEnabled(next);
+/** Moves appearance settings saved by earlier versions into the main process once, then forgets them here. */
+function migrateLegacyAppearance(): void {
+  let patch: AppearancePatch;
   try {
-    if (next) {
-      localStorage.setItem(hdrStorageKey, 'true');
-    } else {
-      localStorage.removeItem(hdrStorageKey);
-    }
+    if (Object.values(legacyKeys).every((key) => localStorage.getItem(key) === null)) return;
+    patch = readLegacyAppearance();
   } catch {
-    // Keep the in-memory value when storage is unavailable.
+    return;
   }
-  for (const listener of hdrListeners) listener();
+  const forget = () => {
+    for (const key of Object.values(legacyKeys)) localStorage.removeItem(key);
+  };
+  if (Object.keys(patch).length === 0) {
+    forget();
+    return;
+  }
+  updateAppearance(patch).then(forget, () => {
+    // Try again on the next start.
+  });
 }
 
-/** Whether HDR media is allowed to exceed standard SDR brightness (off by default). */
-export function useHdrEnabled(): boolean {
-  return useSyncExternalStore(subscribeHdr, () => currentHdrEnabled);
-}
-
-/** Tracks Electron's effective light or dark scheme (`nativeTheme.themeSource`) and applies saved accent, font, and HDR preferences. */
+/** Tracks Electron's effective light or dark scheme (`nativeTheme.themeSource`) and migrates old local settings. */
 export function syncTheme(): void {
   const query = window.matchMedia('(prefers-color-scheme: dark)');
   const applyScheme = () => document.documentElement.classList.toggle('dark', query.matches);
   applyScheme();
   query.addEventListener('change', applyScheme);
-  applyAccentColor(currentAccentColor);
-  applyUiFont(currentUiFont);
-  applyHdrEnabled(currentHdrEnabled);
+  migrateLegacyAppearance();
 }

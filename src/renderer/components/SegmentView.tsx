@@ -424,6 +424,7 @@ export function SegmentView({
   faceSize = 'md',
   fileContext,
   markdownSource,
+  pictureClassName = 'my-1 rounded-lg',
   onReply,
   onPlusOne,
   onRecall,
@@ -439,6 +440,8 @@ export function SegmentView({
   faceSize?: InlineFaceSize;
   fileContext?: FileContext;
   markdownSource?: MarkdownSource;
+  /** Spacing and corners of an inline image, so the bubble around it can inset it evenly. */
+  pictureClassName?: string;
   onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
@@ -447,7 +450,7 @@ export function SegmentView({
 }) {
   switch (segment.type) {
     case 'text':
-      return <LinkedText text={segment.text} outgoing={outgoing} pangu={pangu} />;
+      return <LinkedText text={segment.text} pangu={pangu} />;
     case 'mention':
       return (
         <span
@@ -468,7 +471,7 @@ export function SegmentView({
         <PictureView
           segment={segment}
           id={pictureId}
-          className="my-1 rounded-lg"
+          className={pictureClassName}
           onReply={onReply}
           onPlusOne={onPlusOne}
           onRecall={onRecall}
@@ -500,7 +503,7 @@ export function SegmentView({
           context={fileContext}
           onReply={onReply}
           onRecall={onRecall}
-          className="my-1 rounded-xl border border-separator"
+          className="my-(--bubble-gap) rounded-xl border border-separator"
         />
       );
     case 'forward':
@@ -509,7 +512,7 @@ export function SegmentView({
           segment={segment}
           onReply={onReply}
           onRecall={onRecall}
-          className="my-1 rounded-xl border border-separator"
+          className="my-(--bubble-gap) rounded-xl border border-separator"
         />
       );
     case 'light-app': {
@@ -520,7 +523,7 @@ export function SegmentView({
             card={card}
             onReply={onReply}
             onRecall={onRecall}
-            className="my-1 rounded-xl border border-separator"
+            className="my-(--bubble-gap) rounded-xl border border-separator"
           />
         );
       }
@@ -544,36 +547,74 @@ export function SegmentView({
   }
 }
 
-/** The quoted message above a reply; with `onJump`, it scrolls to that message. */
+/** A small square preview of the first picture in a quoted message. */
+function QuoteThumbnail({ segment }: { segment: PictureSegment }) {
+  const url = useQuery({
+    ...core.media.imageUrl.queryOptions(
+      { fileId: segment.type === 'image' ? segment.fileId : '' },
+      {
+        staleTime: imageUrlLifetime,
+      },
+    ),
+    enabled: segment.type === 'image',
+  });
+  const src = segment.type === 'image' ? url.data : segment.url;
+  const [broken, setBroken] = useState<string>();
+  return (
+    <span className="block size-8 shrink-0 overflow-hidden rounded-[3px] bg-current/10">
+      {src && src !== broken && (
+        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full object-cover" />
+      )}
+    </span>
+  );
+}
+
+/**
+ * The quoted message above a reply, lined up with the text like Telegram's. It never widens the bubble: its own width
+ * is zero and it stretches to the text's, so a long quote truncates instead. With `onJump`, it scrolls to that message.
+ */
 export function ReplyQuote({
   segment,
   senderName,
+  overPicture,
   pangu,
   onJump,
 }: {
   segment: Extract<Segment, { type: 'reply' }>;
   /** Live sender name when known; overrides the name saved with the reply. */
   senderName?: string | null;
+  /** The body starts with an inset picture; the quote takes the picture's edges instead of the text's. */
+  overPicture?: boolean;
   pangu?: boolean;
   onJump?: () => void;
 }) {
-  const quote = 'mb-1.5 block border-current/40 border-l-2 pl-2 text-xs opacity-75';
   const displayName = senderName || segment.senderName;
+  const missing = summarize(segment.segments) === '';
+  const thumbnail = segment.segments.find(isPicture);
+  // Full class names, so Tailwind finds them in the source.
+  const edges = overPicture
+    ? 'mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))] min-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))] rounded-[calc(var(--bubble-radius)-var(--bubble-inset))]'
+    : 'min-w-full rounded-(--bubble-tail-radius)';
+  const quote = `relative mb-(--bubble-gap) flex w-0 ${edges} items-center gap-2 overflow-hidden bg-accent-soft py-1 pr-1 pl-2.5 text-left whitespace-normal`;
   // Spans, since a button only holds phrasing content.
   const content = (
     <>
-      {displayName && <span className="block truncate font-medium">{displayName}</span>}
-      <span className="line-clamp-2">
-        <InlineSummary segments={segment.segments} pangu={pangu} />
+      <span className={`absolute inset-y-0 left-0 w-[3px] bg-accent ${missing ? 'opacity-40' : ''}`} />
+      <span className="block min-w-0 flex-1 py-px text-[0.857em] leading-[1.45]">
+        {displayName && <span className="block truncate font-medium text-accent-soft-foreground">{displayName}</span>}
+        <span className={`block truncate ${missing ? 'italic opacity-70' : ''}`}>
+          {missing ? '原消息不可用' : <InlineSummary segments={segment.segments} pangu={pangu} />}
+        </span>
       </span>
+      {thumbnail && <QuoteThumbnail segment={thumbnail} />}
     </>
   );
-  if (!onJump) return <div className={quote}>{content}</div>;
+  if (!onJump || missing) return <div className={quote}>{content}</div>;
   return (
     <button
       type="button"
       onClick={onJump}
-      className={`${quote} w-full cursor-pointer text-left outline-none transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-current/60`}
+      className={`${quote} cursor-pointer outline-none transition-[filter] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus dark:hover:brightness-110`}
     >
       {content}
     </button>
@@ -593,6 +634,17 @@ function isFacesOnly(segments: readonly Segment[]): boolean {
     return false;
   }
   return hasFace;
+}
+
+/**
+ * An image among text sits `--bubble-inset` inside the bubble's edge, with corners concentric to the bubble's, instead
+ * of floating in the text padding. The negative margins cancel the bubble's padding down to that inset.
+ */
+function insetPictureClass(first: boolean, last: boolean): string {
+  // Full class names, so Tailwind finds them in the source.
+  const top = first ? 'mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))]' : 'mt-(--bubble-gap)';
+  const bottom = last ? 'mb-[calc(var(--bubble-inset)-var(--bubble-pad-y))]' : 'mb-(--bubble-gap)';
+  return `mx-[calc(var(--bubble-inset)-var(--bubble-pad-x))] max-w-[calc(100%+2*(var(--bubble-pad-x)-var(--bubble-inset)))]! rounded-[calc(var(--bubble-radius)-var(--bubble-inset))] ${top} ${bottom}`;
 }
 
 /**
@@ -644,6 +696,16 @@ export function ContentBubble({
     panguIncoming && reply !== undefined && (selfUin === undefined || reply.senderUin !== selfUin);
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
   const peer = fileContext ? peerKey(fileContext.peer) : undefined;
+  const shown = spaceAfterMentions(trimAroundPictures(segments));
+  const visible = shown.map(
+    (segment) =>
+      segment.type !== 'reply' &&
+      !isMarkdownFallbackSegment(segment, hasMarkdown) &&
+      !(segment.type === 'text' && segment.text === ''),
+  );
+  const firstVisible = reply ? -1 : visible.indexOf(true);
+  const bodyStartsWithPicture = shown[visible.indexOf(true)]?.type === 'image';
+  const lastVisible = visible.lastIndexOf(true);
 
   const partsForCopy = (container: HTMLElement) => {
     const selected = selectedPartsIn(container);
@@ -688,7 +750,7 @@ export function ContentBubble({
         onKeyDown={onKeyDown}
         onContextMenu={onContextMenu}
         // Long links and other unbroken runs wrap anywhere instead of widening the bubble.
-        className={`selectable min-w-0 whitespace-pre-wrap wrap-anywhere rounded-2xl px-3.5 py-2 text-sm leading-relaxed shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
+        className={`selectable whitespace-pre-wrap wrap-anywhere ${reply ? 'min-w-[10em]' : 'min-w-(--bubble-min-w)'} rounded-(--bubble-radius) px-(--bubble-pad-x) py-(--bubble-pad-y) text-message leading-(--bubble-line) shadow-xs outline-none focus:ring-2 focus:ring-focus focus:ring-offset-1 focus:ring-offset-background ${
           menu ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''
         } ${className}`}
       >
@@ -696,11 +758,12 @@ export function ContentBubble({
           <ReplyQuote
             segment={reply}
             senderName={resolveSenderName?.(reply.senderUin)}
+            overPicture={bodyStartsWithPicture}
             pangu={applyReplyPangu}
             onJump={onJumpToReply}
           />
         )}
-        {spaceAfterMentions(trimAroundPictures(segments)).map((segment, index) =>
+        {shown.map((segment, index) =>
           isMarkdownFallbackSegment(segment, hasMarkdown) ? null : (
             // Segments never reorder within a message; keeping the original index keeps gallery ids aligned.
             <SegmentView
@@ -715,6 +778,7 @@ export function ContentBubble({
               faceSize={faceSize}
               fileContext={fileContext}
               markdownSource={markdownSource}
+              pictureClassName={insetPictureClass(index === firstVisible, index === lastVisible)}
               onReply={onReply}
               onPlusOne={onPlusOne}
               onRecall={onRecall}

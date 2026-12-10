@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
 import type { Peer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
+import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
@@ -14,10 +15,6 @@ function openExternal(url: string) {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
 }
 
-function windowBackgroundColor(): string {
-  return nativeTheme.shouldUseDarkColors ? '#18181b' : '#f5f5f5';
-}
-
 /** The main window. There is at most one; it is created on demand and kept hidden or recreated as needed. */
 export class WindowService {
   static readonly token = serviceToken<WindowService>('cecilia/WindowService');
@@ -25,6 +22,7 @@ export class WindowService {
   private readonly accounts: AccountBackend;
   private readonly prefs: ShellPrefsStore;
   private readonly customCss: CustomCssService;
+  private readonly appearance: AppearanceService;
   private window: BrowserWindow | undefined;
   /** The conversation currently open in the window, kept so closing on macOS can remember it. */
   private activeChat: Peer | null = null;
@@ -37,17 +35,28 @@ export class WindowService {
   private offPrefs: (() => void) | undefined;
   private offAccounts: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
+  private offAppearance: (() => void) | undefined;
   private insertedCssKey: string | undefined;
   private insertedCssText = '';
   private cssGeneration = 0;
   private cssSync: Promise<void> = Promise.resolve();
-  private readonly onNativeThemeUpdated = () => this.syncBackgroundColor();
+  private readonly onNativeThemeUpdated = () => {
+    this.syncBackgroundColor();
+    this.appearance.syncSystemAccent();
+  };
 
-  constructor(origin: string, accounts: AccountBackend, prefs: ShellPrefsStore, customCss: CustomCssService) {
+  constructor(
+    origin: string,
+    accounts: AccountBackend,
+    prefs: ShellPrefsStore,
+    customCss: CustomCssService,
+    appearance: AppearanceService,
+  ) {
     this.origin = origin;
     this.accounts = accounts;
     this.prefs = prefs;
     this.customCss = customCss;
+    this.appearance = appearance;
   }
 
   /** Applies the saved color scheme, tracks future changes, and opens the main window. */
@@ -64,6 +73,7 @@ export class WindowService {
     this.offCustomCss = this.customCss.onStateChange((state) => {
       if (state) this.syncCustomCss();
     });
+    this.offAppearance = this.appearance.onChange(() => this.syncBackgroundColor());
     nativeTheme.on('updated', this.onNativeThemeUpdated);
     this.show();
   }
@@ -74,7 +84,11 @@ export class WindowService {
   }
 
   private syncBackgroundColor() {
-    this.window?.setBackgroundColor(windowBackgroundColor());
+    this.window?.setBackgroundColor(this.windowBackgroundColor());
+  }
+
+  private windowBackgroundColor(): string {
+    return this.appearance.windowBackground(nativeTheme.shouldUseDarkColors);
   }
 
   private resetInsertedCss() {
@@ -226,7 +240,7 @@ export class WindowService {
       minHeight: 520,
       show: false,
       title: app.name,
-      backgroundColor: windowBackgroundColor(),
+      backgroundColor: this.windowBackgroundColor(),
       ...(mac
         ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
         : { frame: false, autoHideMenuBar: true, icon: windowIcon }),
@@ -315,6 +329,8 @@ export class WindowService {
     this.offAccounts = undefined;
     this.offCustomCss?.();
     this.offCustomCss = undefined;
+    this.offAppearance?.();
+    this.offAppearance = undefined;
     this.resetInsertedCss();
     nativeTheme.off('updated', this.onNativeThemeUpdated);
     for (const listener of this.stateListeners) listener(null);

@@ -13,6 +13,7 @@ import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
+import { reloadAppearanceStylesheet } from '@/lib/theme';
 import { clearVoiceCache } from '@/lib/voice-player';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
@@ -59,6 +60,17 @@ export default function App() {
           seenCustomCssNotice.current = next.notice.id;
           toast(customCssNoticeLabels[next.notice.kind]);
         }
+      },
+    }),
+  );
+  useSubscription(
+    shell.system.accentColorUpdates.subscriptionOptions(undefined, {
+      onData: (next) => {
+        const key = shell.system.accentColor.queryKey();
+        const previous = queryClient.getQueryData(key);
+        queryClient.setQueryData(key, next);
+        // The stylesheet derives the system accent; the first report only confirms what it already used.
+        if (previous !== undefined && previous.color !== next.color) reloadAppearanceStylesheet();
       },
     }),
   );

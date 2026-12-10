@@ -12,6 +12,104 @@ export type ProxyMode = 'system' | 'direct' | 'custom';
 /** Where the account core runs: colocated local process or a remote HTTP/2 daemon. */
 export type BackendMode = 'local' | 'remote';
 
+/** Accent presets: the default blue plus Apple's recommended macOS accents. */
+export const accentPresets = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'] as const;
+export type AccentPreset = (typeof accentPresets)[number];
+
+/** A preset, the OS accent color, or a color the user picked. */
+export type AccentColor = AccentPreset | 'system' | 'custom';
+
+/** How the neutral surfaces are tinted: not at all, with the accent's hue, or with a hue the user picked. */
+export type BackgroundTint = 'neutral' | 'accent' | 'custom';
+
+/** Message text size range in px; the default 14 matches the rest of the interface. */
+export const minMessageFontSize = 12;
+export const maxMessageFontSize = 20;
+export const defaultMessageFontSize = 14;
+
+/** Colors, fonts and sizes the window's stylesheet is generated from. */
+export interface AppearancePrefs {
+  accent: AccentColor;
+  /** The picked accent as `#rrggbb`, kept while another accent is chosen. */
+  customAccent: string;
+  background: BackgroundTint;
+  /** Hue in degrees (0–359) for the `custom` background tint. */
+  backgroundHue: number;
+  /** CSS `font-family` for the interface; empty means the system default. */
+  uiFont: string;
+  /** Message text size in px. */
+  messageFontSize: number;
+  /** Whether HDR media may exceed SDR brightness. */
+  hdr: boolean;
+}
+
+const defaultAppearance: AppearancePrefs = {
+  accent: 'blue',
+  customAccent: '#7c5cff',
+  background: 'neutral',
+  backgroundHue: 30,
+  uiFont: '',
+  messageFontSize: defaultMessageFontSize,
+  hdr: false,
+};
+
+export function isAccentColor(value: unknown): value is AccentColor {
+  return value === 'system' || value === 'custom' || (accentPresets as readonly unknown[]).includes(value);
+}
+
+export function isBackgroundTint(value: unknown): value is BackgroundTint {
+  return value === 'neutral' || value === 'accent' || value === 'custom';
+}
+
+export function isHexColor(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+function isMessageFontSize(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= minMessageFontSize && (value as number) <= maxMessageFontSize;
+}
+
+function isHue(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) < 360;
+}
+
+/**
+ * Validates a UI `font-family` value that is written into a generated stylesheet. Beyond the renderer's syntax check,
+ * this refuses anything that could end the declaration or open a comment, so the value can never escape it.
+ */
+export function normalizeUiFont(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.length > 300 || /[{};<>\\/\n\r]/.test(trimmed)) return null;
+  let quote: '"' | "'" | null = null;
+  for (const ch of trimmed) {
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    }
+  }
+  return quote === null ? trimmed : null;
+}
+
+function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
+  if (!raw || typeof raw !== 'object') return base;
+  const record = raw as Record<string, unknown>;
+  const uiFont = typeof record.uiFont === 'string' ? normalizeUiFont(record.uiFont) : null;
+  return {
+    accent: isAccentColor(record.accent) ? record.accent : base.accent,
+    customAccent: isHexColor(record.customAccent) ? record.customAccent.toLowerCase() : base.customAccent,
+    background: isBackgroundTint(record.background) ? record.background : base.background,
+    backgroundHue: isHue(record.backgroundHue) ? record.backgroundHue : base.backgroundHue,
+    uiFont: uiFont ?? base.uiFont,
+    messageFontSize: isMessageFontSize(record.messageFontSize) ? record.messageFontSize : base.messageFontSize,
+    hdr: typeof record.hdr === 'boolean' ? record.hdr : base.hdr,
+  };
+}
+
+function sameAppearance(a: AppearancePrefs, b: AppearancePrefs): boolean {
+  return (Object.keys(a) as (keyof AppearancePrefs)[]).every((key) => a[key] === b[key]);
+}
+
 const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
 const allowedRemoteProtocols = new Set(['http:', 'https:']);
 
@@ -84,7 +182,12 @@ export interface ShellPrefs {
   remoteUrl: string;
   /** Whether to accept self-signed TLS certificates for the remote daemon. */
   remoteInsecure: boolean;
+  /** Colors, fonts and sizes, served to the window as a stylesheet so the first frame is already styled. */
+  appearance: AppearancePrefs;
 }
+
+/** A partial update; `appearance` may name only the fields that change. */
+export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance'>> & { appearance?: Partial<AppearancePrefs> };
 
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
@@ -98,6 +201,7 @@ const defaultPrefs: ShellPrefs = {
   backendMode: 'local',
   remoteUrl: '',
   remoteInsecure: false,
+  appearance: defaultAppearance,
 };
 
 function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
@@ -121,6 +225,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     backendMode: rawBackendMode === 'remote' && !normalizedRemote ? 'local' : rawBackendMode,
     remoteUrl: normalizedRemote ?? '',
     remoteInsecure: typeof record.remoteInsecure === 'boolean' ? record.remoteInsecure : defaults.remoteInsecure,
+    appearance: mergeAppearance(defaults.appearance, record.appearance),
   };
 }
 
@@ -154,7 +259,7 @@ export class ShellPrefsStore {
   }
 
   get(): ShellPrefs {
-    return { ...this.current };
+    return { ...this.current, appearance: { ...this.current.appearance } };
   }
 
   onChange(listener: (prefs: ShellPrefs) => void): () => void {
@@ -164,7 +269,7 @@ export class ShellPrefsStore {
     };
   }
 
-  async update(patch: Partial<ShellPrefs>): Promise<ShellPrefs> {
+  async update(patch: ShellPrefsPatch): Promise<ShellPrefs> {
     const nextProxyUrl =
       patch.proxyUrl !== undefined ? (normalizeProxyUrl(patch.proxyUrl) ?? '') : this.current.proxyUrl;
     const requestedMode = patch.proxyMode ?? this.current.proxyMode;
@@ -185,6 +290,7 @@ export class ShellPrefsStore {
       backendMode: nextBackendMode,
       remoteUrl: nextRemoteUrl,
       remoteInsecure: patch.remoteInsecure ?? this.current.remoteInsecure,
+      appearance: mergeAppearance(this.current.appearance, patch.appearance),
     };
     if (
       next.colorMode === this.current.colorMode &&
@@ -197,7 +303,8 @@ export class ShellPrefsStore {
       next.customCssEnabled === this.current.customCssEnabled &&
       next.backendMode === this.current.backendMode &&
       next.remoteUrl === this.current.remoteUrl &&
-      next.remoteInsecure === this.current.remoteInsecure
+      next.remoteInsecure === this.current.remoteInsecure &&
+      sameAppearance(next.appearance, this.current.appearance)
     ) {
       return this.get();
     }

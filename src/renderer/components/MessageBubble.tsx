@@ -38,6 +38,8 @@ interface Props {
   continued: boolean;
   /** The next message is from the same sender, so this bubble joins it. */
   followed: boolean;
+  /** Directly follows a time separator, which already spaces it from what came before. */
+  separated: boolean;
   /** Just jumped to from a reply. */
   highlighted: boolean;
   /** Just arrived: it rises into place. */
@@ -65,8 +67,14 @@ interface Props {
 // A run from one sender reads as one column: the corner toward the avatar is the tail, and the corners between
 // bubbles of the run are tightened.
 const corners = {
-  in: { end: 'rounded-tl-md', joined: 'rounded-tl-md rounded-bl-md' },
-  out: { end: 'rounded-tr-md', joined: 'rounded-tr-md rounded-br-md' },
+  in: {
+    end: 'rounded-tl-(--bubble-tail-radius)',
+    joined: 'rounded-tl-(--bubble-tail-radius) rounded-bl-(--bubble-tail-radius)',
+  },
+  out: {
+    end: 'rounded-tr-(--bubble-tail-radius)',
+    joined: 'rounded-tr-(--bubble-tail-radius) rounded-br-(--bubble-tail-radius)',
+  },
 };
 
 const greyTipPersonClass =
@@ -139,6 +147,7 @@ export default function MessageBubble(props: Props) {
     resolveSenderName,
     continued,
     followed,
+    separated,
     highlighted,
     entering,
     onJumpToReply,
@@ -255,10 +264,10 @@ export default function MessageBubble(props: Props) {
     <div
       onMouseDown={onReply && onMouseDown}
       onDoubleClick={onReply && onDoubleClick}
-      className={`relative isolate flex gap-2.5 px-5 ${continued ? 'pt-1' : 'pt-3'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
+      className={`relative isolate flex gap-2.5 px-5 ${separated ? 'pt-0' : continued ? 'pt-1.5' : 'pt-5'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
     >
       {/* 2px past the bubble on each side. */}
-      {highlighted && <Flash className={`-bottom-0.5 ${continued ? 'top-0.5' : 'top-2.5'}`} />}
+      {highlighted && <Flash className={`-bottom-0.5 ${separated ? '-top-0.5' : continued ? 'top-1' : 'top-4.5'}`} />}
       <div className="w-8 shrink-0">
         {!continued && (
           <PersonButton
@@ -273,8 +282,8 @@ export default function MessageBubble(props: Props) {
           </PersonButton>
         )}
       </div>
-      {/* At most 70% of the row, and no wider than reads comfortably on a wide window. */}
-      <div className={`flex min-w-0 max-w-[min(70%,36rem)] flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
+      {/* At most 70% of the row, and no wider than reads comfortably at the message font size. */}
+      <div className={`flex min-w-0 max-w-(--bubble-max-w) flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
         {showName && (
           <div className="mb-1 flex max-w-full items-center gap-1">
             {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
@@ -335,7 +344,7 @@ export default function MessageBubble(props: Props) {
               <PictureView
                 segment={picture}
                 id={pictureItemId(message.id, 0)}
-                className={`rounded-2xl ${sending}`}
+                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
                 onReply={onReply}
                 onPlusOne={onPlusOne}
                 onRecall={onRecall}
@@ -358,7 +367,7 @@ export default function MessageBubble(props: Props) {
                 segment={forward}
                 onReply={onReply}
                 onRecall={onRecall}
-                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
               />
             ) : file ? (
               <FileCard
@@ -366,14 +375,14 @@ export default function MessageBubble(props: Props) {
                 context={fileContext}
                 onReply={onReply}
                 onRecall={onRecall}
-                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
               />
             ) : lightApp ? (
               <LightAppCard
                 card={lightApp}
                 onReply={onReply}
                 onRecall={onRecall}
-                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
               />
             ) : record ? (
               <VoiceMessage
@@ -382,7 +391,7 @@ export default function MessageBubble(props: Props) {
                 outgoing={outgoing}
                 onReply={onReply}
                 onRecall={onRecall}
-                className={`rounded-2xl shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
                   outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
                 } ${sending}`}
               />
@@ -414,14 +423,7 @@ export default function MessageBubble(props: Props) {
             )}
           </div>
         </MessageReactionMenuContext.Provider>
-        {!standalone && (
-          <LinkPreviewList
-            segments={message.segments}
-            outgoing={outgoing}
-            hasReactions={hasReactions}
-            onResize={onPreviewResize}
-          />
-        )}
+        {!standalone && <LinkPreviewList segments={message.segments} outgoing={outgoing} onResize={onPreviewResize} />}
         {hasReactions && (
           <ReactionBar
             peer={message.peer}

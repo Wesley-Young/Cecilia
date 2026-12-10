@@ -23,7 +23,15 @@ import {
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
-import { normalizeProxyUrl, type ShellPrefs } from '#main/plugins/prefs/service.ts';
+import {
+  accentPresets,
+  maxMessageFontSize,
+  minMessageFontSize,
+  normalizeProxyUrl,
+  normalizeUiFont,
+  type ShellPrefs,
+  type ShellPrefsPatch,
+} from '#main/plugins/prefs/service.ts';
 import { type QmPreviewResult, type QmTarget, qmTargetSchema } from '#main/plugins/qm/schema.ts';
 import type { UpdateState } from '#main/plugins/updater/schema.ts';
 
@@ -173,6 +181,11 @@ export interface WindowState {
   maximized: boolean;
 }
 
+/** The OS accent color as `#rrggbb`, or `null` where the platform does not report one. */
+export interface SystemAccentState {
+  color: string | null;
+}
+
 export interface WindowSession {
   getRestoredChat(): Peer | null;
   setActiveChat(peer: Peer | null): void;
@@ -184,9 +197,15 @@ export interface WindowSession {
   close(): void;
 }
 
+export interface AppearanceSession {
+  getSystemAccent(): SystemAccentState;
+  /** Emits the latest OS accent color whenever it changes, or `null` when the service disposes. */
+  onSystemAccentChange(listener: (state: SystemAccentState | null) => void): () => void;
+}
+
 export interface ShellPrefsSession {
   get(): ShellPrefs;
-  update(patch: Partial<ShellPrefs>): Promise<ShellPrefs>;
+  update(patch: ShellPrefsPatch): Promise<ShellPrefs>;
 }
 
 export interface GitHubPreviewSession {
@@ -359,6 +378,7 @@ export function createShellRouter(
   media: MediaCacheSession,
   downloads: DownloadsSession,
   uploads: UploadsSession,
+  appearance: AppearanceSession,
 ) {
   return t.router({
     system: {
@@ -366,6 +386,14 @@ export function createShellRouter(
       openExternal: t.procedure
         .input(z.object({ url: z.string().min(1) }))
         .mutation(({ input }) => openExternalUrl(input.url)),
+      accentColor: t.procedure.query(() => appearance.getSystemAccent()),
+      accentColorUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => appearance.getSystemAccent(),
+          (listener) => appearance.onSystemAccentChange(listener),
+          signal,
+        ),
+      ),
     },
     accounts: {
       state: t.procedure.query(() => accounts.getAccountsState()),
@@ -427,9 +455,24 @@ export function createShellRouter(
             allowPrerelease: z.boolean().optional(),
             proxyMode: z.enum(['system', 'direct', 'custom']).optional(),
             proxyUrl: z.string().max(500).optional(),
+            appearance: z
+              .object({
+                accent: z.enum([...accentPresets, 'system', 'custom']),
+                customAccent: z.string().regex(/^#[0-9a-f]{6}$/i),
+                background: z.enum(['neutral', 'accent', 'custom']),
+                backgroundHue: z.number().int().min(0).max(359),
+                uiFont: z.string().max(300),
+                messageFontSize: z.number().int().min(minMessageFontSize).max(maxMessageFontSize),
+                hdr: z.boolean(),
+              })
+              .partial()
+              .optional(),
           }),
         )
         .mutation(({ input }) => {
+          if (input.appearance?.uiFont !== undefined && normalizeUiFont(input.appearance.uiFont) === null) {
+            throw new TRPCError({ code: 'BAD_REQUEST', message: '字体名称包含不支持的字符' });
+          }
           if (input.proxyUrl !== undefined && input.proxyUrl.trim() !== '') {
             if (!normalizeProxyUrl(input.proxyUrl)) {
               throw new TRPCError({

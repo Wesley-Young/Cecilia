@@ -764,7 +764,7 @@ export default function ReactionBar({
   };
 
   return (
-    <div className={`mt-0.5 mb-1 flex flex-wrap items-center gap-1 ${outgoing ? 'justify-end' : 'justify-start'}`}>
+    <div className={`mt-1.5 flex flex-wrap items-center gap-1 ${outgoing ? 'justify-end' : 'justify-start'}`}>
       {reactions.map((reaction) => (
         <ReactionPill
           key={reactionKey(reaction.code, reaction.type)}

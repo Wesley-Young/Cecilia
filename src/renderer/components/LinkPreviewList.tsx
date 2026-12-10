@@ -12,13 +12,10 @@ import { useToolboxFeature } from '@/lib/toolbox';
 export function LinkPreviewList({
   segments,
   outgoing,
-  hasReactions,
   onResize,
 }: {
   segments: readonly Segment[];
   outgoing?: boolean;
-  /** When reactions render right below this list, skip the extra bottom separation since ReactionBar owns it. */
-  hasReactions?: boolean;
   /** Called when a preview card changes height so a pinned message list can stay at the bottom. */
   onResize?: () => void;
 }) {
@@ -50,9 +47,7 @@ export function LinkPreviewList({
   return (
     <div
       ref={containerRef}
-      className={`mt-0.5 flex max-w-full flex-col gap-1 empty:hidden ${hasReactions ? '' : 'mb-1.5'} ${
-        outgoing ? 'items-end' : 'items-start'
-      }`}
+      className={`mt-1.5 flex max-w-full flex-col gap-1 empty:hidden ${outgoing ? 'items-end' : 'items-start'}`}
     >
       <GitHubPreviewCard key={githubLink.key} link={githubLink} outgoing={outgoing} />
     </div>

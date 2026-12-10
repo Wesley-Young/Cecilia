@@ -1,13 +1,19 @@
 import {
   Button,
   Chip,
+  ColorField,
+  ColorSlider,
+  ColorSwatch,
   Description,
   Dropdown,
   FieldError,
   Input,
   Label,
+  parseColor,
   Radio,
   RadioGroup,
+  Separator,
+  Slider,
   Spinner,
   Switch,
   TextArea,
@@ -26,12 +32,13 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Pipette,
   Plus,
   Sun,
   Tag,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { LoginState } from '#core/model/login.ts';
 import AccountList from '@/components/AccountList';
@@ -55,32 +62,39 @@ import {
   sendShortcutNewlineLabels,
   sendShortcuts,
   setConfirmExternalLinks,
+  setFocusComposerOnOpen,
   setSendShortcut,
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
+  setTypeToFocusComposer,
   sidebarHeaderModeLabels,
   sidebarHeaderModes,
   useConfirmExternalLinks,
+  useFocusComposerOnOpen,
   useSendShortcut,
   useSidebarHeaderMode,
   useSlashFaceMenuEnabled,
+  useTypeToFocusComposer,
 } from '@/lib/preferences';
 import { core, errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import {
   type AccentColor,
+  type Appearance,
   accentColorLabels,
-  accentColors,
+  accentPresets,
+  backgroundTintLabels,
+  backgroundTints,
   type ColorMode,
   colorModeLabels,
   colorModes,
+  defaultMessageFontSize,
+  isBackgroundTint,
   isColorMode,
   isValidCssFontFamily,
-  setAccentColor,
-  setHdrEnabled,
-  setUiFont,
-  useAccentColor,
-  useHdrEnabled,
-  useUiFont,
+  maxMessageFontSize,
+  minMessageFontSize,
+  updateAppearance,
+  useAppearance,
 } from '@/lib/theme';
 
 const colorModeIcons = {
@@ -302,6 +316,8 @@ function GeneralSection() {
   const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const confirmExternalLinks = useConfirmExternalLinks();
+  const focusOnOpen = useFocusComposerOnOpen();
+  const typeToFocus = useTypeToFocusComposer();
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -333,6 +349,26 @@ function GeneralSection() {
             </Radio>
           ))}
         </RadioGroup>
+      </div>
+
+      <div className="flex flex-col gap-5 rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={focusOnOpen} onChange={setFocusComposerOnOpen} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">打开聊天时聚焦输入框</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+        <Switch isSelected={typeToFocus} onChange={setTypeToFocusComposer} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">打字时自动聚焦输入框</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">焦点不在输入框时，直接打字也会输入到当前聊天</Description>
+        </Switch>
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
@@ -394,14 +430,33 @@ function AppearanceSection() {
     updatePrefs.isPending && updatePrefs.variables?.colorMode
       ? updatePrefs.variables.colorMode
       : (prefs.data?.colorMode ?? 'system');
-  const accent = useAccentColor();
-  const uiFont = useUiFont();
-  const hdrEnabled = useHdrEnabled();
+  const appearance = useAppearance();
+  const systemAccent = useQuery(shell.system.accentColor.queryOptions()).data?.color ?? null;
+  const accent = appearance?.accent ?? 'blue';
+  const background = appearance?.background ?? 'neutral';
+  const messageFontSize = appearance?.messageFontSize ?? defaultMessageFontSize;
+  const uiFont = appearance?.uiFont ?? '';
   const sidebarHeader = useSidebarHeaderMode();
   const [hoveredAccent, setHoveredAccent] = useState<AccentColor>();
-  const [fontDraft, setFontDraft] = useState(uiFont);
+  // Follows the saved font until the user starts typing.
+  const [editedFont, setEditedFont] = useState<string>();
+  const fontDraft = editedFont ?? uiFont;
   const [fontError, setFontError] = useState<string>();
+  const save = (patch: Partial<Appearance>) =>
+    updateAppearance(patch).catch((error) => {
+      toast.danger(errorMessage(error));
+      throw error;
+    });
+  const setAccentColor = (next: AccentColor) => {
+    if (next !== accent) save({ accent: next }).catch(() => {});
+  };
   const swatchRefs = useRef<Partial<Record<AccentColor, HTMLButtonElement | null>>>({});
+  // The system swatch is offered only where the OS reports an accent color, or while it is still the saved choice.
+  const accentColors: readonly AccentColor[] = [
+    ...accentPresets,
+    ...(systemAccent !== null || accent === 'system' ? (['system'] as const) : []),
+    'custom',
+  ];
 
   const moveAccent = (next: AccentColor) => {
     setAccentColor(next);
@@ -440,16 +495,22 @@ function AppearanceSection() {
       return;
     }
     setFontError(undefined);
-    setUiFont(trimmedDraft);
-    setFontDraft(trimmedDraft);
-    toast(trimmedDraft ? '界面字体已更新' : '已恢复默认字体');
+    save({ uiFont: trimmedDraft })
+      .then(() => {
+        setEditedFont(undefined);
+        toast(trimmedDraft ? '界面字体已更新' : '已恢复默认字体');
+      })
+      .catch(() => {});
   };
 
   const resetFont = () => {
     setFontError(undefined);
-    setUiFont('');
-    setFontDraft('');
-    toast('已恢复默认字体');
+    save({ uiFont: '' })
+      .then(() => {
+        setEditedFont(undefined);
+        toast('已恢复默认字体');
+      })
+      .catch(() => {});
   };
 
   return (
@@ -505,32 +566,122 @@ function AppearanceSection() {
         >
           {accentColors.map((id) => {
             const selected = id === accent;
+            const Icon = id === 'system' ? Monitor : id === 'custom' ? Pipette : undefined;
             return (
-              <button
-                key={id}
-                ref={(element) => {
-                  swatchRefs.current[id] = element;
-                }}
-                type="button"
-                role="radio"
-                data-accent={id}
-                aria-checked={selected}
-                aria-label={accentColorLabels[id]}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => setAccentColor(id)}
-                onMouseEnter={() => setHoveredAccent(id)}
-                onMouseLeave={() => setHoveredAccent(undefined)}
-                onFocus={() => setHoveredAccent(id)}
-                onBlur={() => setHoveredAccent(undefined)}
-                className={`size-7 shrink-0 cursor-pointer rounded-full bg-accent inset-ring inset-ring-foreground/10 outline-none transition-transform ${
-                  selected
-                    ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
-                    : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
-                }`}
-              />
+              <Fragment key={id}>
+                {/* The system and custom choices sit apart from the presets. */}
+                {id === accentColors[accentPresets.length] && (
+                  <span aria-hidden="true" className="h-5 w-px shrink-0 bg-separator" />
+                )}
+                <button
+                  ref={(element) => {
+                    swatchRefs.current[id] = element;
+                  }}
+                  type="button"
+                  role="radio"
+                  data-accent={id}
+                  aria-checked={selected}
+                  aria-label={accentColorLabels[id]}
+                  title={accentColorLabels[id]}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => setAccentColor(id)}
+                  onMouseEnter={() => setHoveredAccent(id)}
+                  onMouseLeave={() => setHoveredAccent(undefined)}
+                  onFocus={() => setHoveredAccent(id)}
+                  onBlur={() => setHoveredAccent(undefined)}
+                  className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-foreground inset-ring inset-ring-foreground/10 outline-none transition-transform ${
+                    selected
+                      ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
+                      : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
+                  }`}
+                >
+                  {Icon && <Icon aria-hidden="true" className="size-3.5" />}
+                </button>
+              </Fragment>
             );
           })}
         </div>
+        {accent === 'custom' && appearance && (
+          <CustomAccentEditor
+            value={appearance.customAccent}
+            onChange={(hex) => save({ accent: 'custom', customAccent: hex }).catch(() => {})}
+          />
+        )}
+        <Separator className="my-5" />
+        <span id="background-tint-label" className="font-semibold text-sm">
+          背景
+        </span>
+        <ToggleButtonGroup
+          aria-labelledby="background-tint-label"
+          selectionMode="single"
+          disallowEmptySelection
+          fullWidth
+          isDisabled={appearance === undefined}
+          selectedKeys={[background]}
+          onSelectionChange={(keys) => {
+            const [next] = keys;
+            if (typeof next === 'string' && isBackgroundTint(next) && next !== background) {
+              save({ background: next }).catch(() => {});
+            }
+          }}
+          className="mt-4"
+        >
+          {backgroundTints.map((id, index) => (
+            <ToggleButton key={id} id={id}>
+              {index > 0 && (
+                <ToggleButtonGroup.Separator
+                  className={id === background || backgroundTints[index - 1] === background ? 'opacity-0' : undefined}
+                />
+              )}
+              {backgroundTintLabels[id]}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        {background === 'custom' && appearance && (
+          <BackgroundHueSlider
+            value={appearance.backgroundHue}
+            onChange={(hue) => save({ backgroundHue: hue }).catch(() => {})}
+          />
+        )}
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Slider
+          value={messageFontSize}
+          minValue={minMessageFontSize}
+          maxValue={maxMessageFontSize}
+          step={1}
+          onChange={(value) => {
+            if (typeof value === 'number' && value !== messageFontSize)
+              save({ messageFontSize: value }).catch(() => {});
+          }}
+          className="w-full gap-3"
+        >
+          <div className="flex items-baseline justify-between gap-4">
+            <Label className="font-semibold text-sm">消息字号</Label>
+            <div className="flex items-baseline gap-3">
+              {messageFontSize !== defaultMessageFontSize && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => save({ messageFontSize: defaultMessageFontSize }).catch(() => {})}
+                >
+                  恢复默认
+                </Button>
+              )}
+              <Slider.Output className="text-muted text-xs tabular-nums">
+                {({ state }) => `${state.values[0]} px`}
+              </Slider.Output>
+            </div>
+          </div>
+          <Slider.Track>
+            <Slider.Fill />
+            <Slider.Thumb />
+          </Slider.Track>
+        </Slider>
+        <p className="mt-4 rounded-2xl bg-bubble-in px-3.5 py-2 text-bubble-in-foreground text-message leading-relaxed shadow-xs">
+          你好，这是一条消息预览
+        </p>
       </div>
 
       <form
@@ -542,7 +693,7 @@ function AppearanceSection() {
           variant="secondary"
           value={fontDraft}
           onChange={(value) => {
-            setFontDraft(value);
+            setEditedFont(value);
             if (fontError) setFontError(undefined);
           }}
           isInvalid={fontError !== undefined}
@@ -587,7 +738,12 @@ function AppearanceSection() {
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
-        <Switch isSelected={hdrEnabled} onChange={setHdrEnabled} className="w-full">
+        <Switch
+          isSelected={appearance?.hdr ?? false}
+          isDisabled={appearance === undefined}
+          onChange={(hdr) => save({ hdr }).catch(() => {})}
+          className="w-full"
+        >
           <Switch.Content className="flex w-full items-center justify-between gap-4">
             <Label className="font-semibold text-sm">HDR 显示</Label>
             <Switch.Control>
@@ -600,6 +756,73 @@ function AppearanceSection() {
 
       <CustomCssCard />
     </div>
+  );
+}
+
+/** Hue slider and hex field for the custom accent; the main process tunes any picked color for contrast. */
+function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+  // Hue 360 and hue 0 are the same hex, so a color parsed back from the hex would snap the thumb from the right end
+  // to the left. Keep the slider's own color while it still matches the stored value.
+  const [local, setLocal] = useState(() => parseColor(value).toFormat('hsb'));
+  const color = local.toString('hex').toLowerCase() === value.toLowerCase() ? local : parseColor(value).toFormat('hsb');
+  return (
+    <div className="mt-5 flex flex-wrap items-end gap-4">
+      <ColorSlider
+        channel="hue"
+        colorSpace="hsb"
+        value={color}
+        onChange={(next) => {
+          setLocal(next);
+          onChange(next.toString('hex').toLowerCase());
+        }}
+        className="min-w-48 flex-1"
+      >
+        <Label className="text-sm">色相</Label>
+        <ColorSlider.Track>
+          <ColorSlider.Thumb />
+        </ColorSlider.Track>
+      </ColorSlider>
+      <ColorField
+        aria-label="颜色值"
+        value={color}
+        onChange={(next) => {
+          if (next) onChange(next.toString('hex').toLowerCase());
+        }}
+        className="w-32"
+      >
+        <ColorField.Group variant="secondary">
+          <ColorField.Prefix>
+            <ColorSwatch size="xs" color={value} />
+          </ColorField.Prefix>
+          <ColorField.Input className="font-mono" />
+        </ColorField.Group>
+      </ColorField>
+    </div>
+  );
+}
+
+/** Hue for the custom background tint; only the hue is picked, so contrast stays as tuned in every mode. */
+function BackgroundHueSlider({ value, onChange }: { value: number; onChange: (hue: number) => void }) {
+  // Kept locally like the accent slider, so the thumb does not jump while a save is in flight.
+  const [local, setLocal] = useState(value);
+  const hue = Math.round(local) % 360 === value ? local : value;
+  return (
+    <ColorSlider
+      channel="hue"
+      colorSpace="hsb"
+      value={parseColor(`hsb(${hue}, 100%, 100%)`)}
+      onChange={(next) => {
+        const raw = next.getChannelValue('hue');
+        setLocal(raw);
+        onChange(Math.round(raw) % 360);
+      }}
+      className="mt-5"
+    >
+      <Label className="text-sm">色相</Label>
+      <ColorSlider.Track>
+        <ColorSlider.Thumb />
+      </ColorSlider.Track>
+    </ColorSlider>
   );
 }
 
