@@ -108,6 +108,12 @@ export interface NudgeEvent {
 /** What the server returns, in history it fetches, in place of a message recalled before this device saw it. */
 const deletedText = '[已删除]';
 
+/** Whether a message is the server's placeholder (`uin 0` + `[已删除]`) for an earlier recalled message. */
+export function isDeletedPlaceholder(senderUin: number, segments: readonly Segment[]): boolean {
+  const [only] = segments;
+  return senderUin === 0 && segments.length === 1 && only?.type === 'text' && only.text === deletedText;
+}
+
 /** One participant named in a recall grey-tip: clickable when `uin` is present, plain text for '你' or unknown. */
 export interface RecallNoticePerson {
   /** Non-zero QQ uin when the participant is another user; null for '你' or an unknown sender. */
@@ -158,8 +164,7 @@ export function recallNoticeParts(
     };
   }
   // The server no longer knows who sent it: it comes from uin 0 and reads `deletedText`.
-  const [only] = message.segments;
-  if (message.sender.uin === 0 && message.segments.length === 1 && only?.type === 'text' && only.text === deletedText) {
+  if (isDeletedPlaceholder(message.sender.uin, message.segments)) {
     return { kind: 'single', actor: { uin: null, name: '有人' } };
   }
   return undefined;

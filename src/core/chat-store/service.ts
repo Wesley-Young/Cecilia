@@ -24,10 +24,12 @@ import {
   type NudgeSegment,
   type OutgoingSegment,
   type Segment,
+  summarize,
 } from '#core/model/segment.ts';
 import { FileUploadTransfer } from './files.ts';
 import { hasLocalImage, ImageTransfer } from './images.ts';
 import { OutgoingCoordinator } from './outgoing.ts';
+import { QuoteResolver } from './quotes.ts';
 import { ReactionCoordinator } from './reactions.ts';
 import { type MessageRow, toChatMessage } from './schema.ts';
 
@@ -76,6 +78,7 @@ export class ChatStore {
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
   private readonly faces: FaceService;
+  private readonly quotes: QuoteResolver;
   private readonly reactions: ReactionCoordinator;
   private readonly outgoing: OutgoingCoordinator;
 
@@ -99,6 +102,7 @@ export class ChatStore {
         this.ctx.logger.warn(`Cannot sync uploaded file message ${fileId} for ${peer.scene} ${peer.uin}`, error),
       );
     });
+    this.quotes = new QuoteResolver(ctx, kysely, client);
     this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
     this.outgoing = new OutgoingCoordinator(ctx, kysely, client, faces, this.images, this.reactions, {
       senderName: (peer, uin) => this.senderName(peer, uin),
@@ -118,6 +122,7 @@ export class ChatStore {
    */
   async receive(message: RemoteMessage, live: boolean, snapshotRev?: number): Promise<ChatMessage | undefined> {
     const { peer } = message;
+    this.quotes.invalidate(peer, message.seq);
     const segments = mergeAdjacentTextSegments(message.segments);
     const where = this.db
       .selectFrom('cecilia_messages')
@@ -138,7 +143,7 @@ export class ChatStore {
         if (updated && live) {
           const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(updated)]);
           const saved = hydrated ?? toChatMessage(updated);
-          const [named] = await this.withSenderNames(peer, [saved]);
+          const [named] = await this.withSenderNames(peer, [saved], { resolveRemoteQuotes: true });
           this.ctx.emit('store/message', named ?? saved);
         }
       }
@@ -205,7 +210,7 @@ export class ChatStore {
     const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
     const saved = hydrated ?? toChatMessage(row);
     if (live) {
-      const [named] = await this.withSenderNames(peer, [saved]);
+      const [named] = await this.withSenderNames(peer, [saved], { resolveRemoteQuotes: true });
       this.ctx.emit('store/message', named ?? saved);
     }
     return saved;
@@ -460,7 +465,7 @@ export class ChatStore {
     const unsent = await this.localUnsentRange(peer, hasMore ? oldest : undefined, before);
     const local = unsent.length > 0 ? [...sent, ...unsent].sort(compareMessages) : sent;
     const hydrated = await this.reactions.hydrate(peer, local);
-    const messages = await this.withSenderNames(peer, hydrated);
+    const messages = await this.withSenderNames(peer, hydrated, { resolveRemoteQuotes: true });
     if (before === undefined) {
       const latest = messages.findLast((message) => message.seq !== null);
       if (latest) this.ctx.emit('store/history-latest', latest);
@@ -528,7 +533,7 @@ export class ChatStore {
     );
     const local = unsent.length > 0 ? [...sent, ...unsent].sort(compareMessages) : sent;
     const hydrated = await this.reactions.hydrate(peer, local);
-    const messages = await this.withSenderNames(peer, hydrated);
+    const messages = await this.withSenderNames(peer, hydrated, { resolveRemoteQuotes: true });
     return {
       messages,
       hasOlder,
@@ -580,7 +585,7 @@ export class ChatStore {
     );
     const local = unsent.length > 0 ? [...sent, ...unsent].sort(compareMessages) : sent;
     const hydrated = await this.reactions.hydrate(peer, local);
-    const messages = await this.withSenderNames(peer, hydrated);
+    const messages = await this.withSenderNames(peer, hydrated, { resolveRemoteQuotes: true });
     return {
       messages,
       hasOlder: true,
@@ -602,21 +607,25 @@ export class ChatStore {
   }
 
   /**
-   * Shows group members under their current names, with the name saved with a message as the fallback, and names
-   * the sender of each quoted message: by the current name, then the name the server sent with the reply, the name
+   * Shows group members under their current names, with the name saved with a message as the fallback, resolves
+   * missing quoted-message bodies via local SQLite and (when allowed) a single-seq server lookup, and names the
+   * sender of each quoted message: by the current name, then the name the server sent with the reply, the name
    * saved with the quoted message, and the uin.
    */
-  private async withSenderNames(peer: Peer, messages: ChatMessage[]): Promise<ChatMessage[]> {
+  private async withSenderNames(
+    peer: Peer,
+    messages: ChatMessage[],
+    options?: { resolveRemoteQuotes?: boolean },
+  ): Promise<ChatMessage[]> {
     const names = new Map<number, string | undefined>();
     // One at a time, so a missing member refetches the member list once.
     const nameOf = async (uin: number) => {
       if (!names.has(uin)) names.set(uin, await this.senderName(peer, uin));
       return names.get(uin);
     };
-    const quoted = messages.flatMap((message) =>
-      message.segments.flatMap((segment) => (segment.type === 'reply' ? [segment.seq] : [])),
-    );
-    const saved = await this.savedSenderNames(peer, quoted);
+    const quotes = await this.quotes.resolveForMessages(peer, messages, {
+      allowRemote: options?.resolveRemoteQuotes ?? false,
+    });
     const self = this.client.self;
     const named: ChatMessage[] = [];
     for (const message of messages) {
@@ -638,6 +647,8 @@ export class ChatStore {
       }
       if (segments.some((segment) => segment.type === 'reply' || segment.type === 'nudge')) {
         segments = [];
+        const persisted: Segment[] = [];
+        let backfilled = false;
         for (const segment of message.segments) {
           if (segment.type === 'nudge') {
             const senderName =
@@ -651,37 +662,53 @@ export class ChatStore {
               (segment.receiverSelf && self ? self.nickname : '') ||
               String(segment.receiverUin);
             segments.push({ ...segment, senderName, receiverName });
+            persisted.push(segment);
             continue;
           }
           if (segment.type !== 'reply') {
             segments.push(segment);
+            persisted.push(segment);
             continue;
           }
+          const resolved = segment.seq > 0 ? quotes.get(segment.seq) : undefined;
+          const fillSegments = summarize(segment.segments) === '' ? resolved?.segments : null;
+          const senderUin = segment.senderUin || resolved?.senderUin || 0;
+          const time = segment.time || resolved?.time || 0;
+          const replySegments = fillSegments ?? segment.segments;
+          if (fillSegments) {
+            backfilled = true;
+            persisted.push({
+              ...segment,
+              senderUin,
+              senderName: segment.senderName || resolved?.senderName || null,
+              time,
+              segments: fillSegments,
+            });
+          } else {
+            persisted.push(segment);
+          }
           const senderName =
-            (await nameOf(segment.senderUin)) ||
+            (await nameOf(senderUin)) ||
             segment.senderName ||
-            saved.get(segment.seq) ||
-            (segment.senderUin === self?.uin ? self.nickname : '') ||
-            String(segment.senderUin);
-          segments.push({ ...segment, senderName });
+            resolved?.senderName ||
+            (senderUin === self?.uin ? self.nickname : '') ||
+            String(senderUin);
+          segments.push({ ...segment, senderUin, senderName, time, segments: replySegments });
+        }
+        if (backfilled && message.seq !== null && message.status !== 'recalled') {
+          const json = JSON.stringify(persisted);
+          if (!hasLocalImage(json)) {
+            await this.db
+              .updateTable('cecilia_messages')
+              .set({ segments: json })
+              .where('id', '=', message.id)
+              .execute();
+          }
         }
       }
       named.push({ ...message, sender, segments, recalledBy });
     }
     return named;
-  }
-
-  /** The names saved with the messages of these seqs, by seq. */
-  private async savedSenderNames(peer: Peer, seqs: number[]): Promise<Map<number, string>> {
-    if (seqs.length === 0) return new Map();
-    const rows = await this.db
-      .selectFrom('cecilia_messages')
-      .select(['seq', 'sender_name'])
-      .where('scene', '=', peer.scene)
-      .where('peer_uin', '=', peer.uin)
-      .where('seq', 'in', seqs)
-      .execute();
-    return new Map(rows.flatMap((row) => (row.seq === null ? [] : [[row.seq, row.sender_name] as const])));
   }
 
   private incomplete(peer: Peer, sent: ChatMessage[], before: number): boolean {
