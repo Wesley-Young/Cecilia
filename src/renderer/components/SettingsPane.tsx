@@ -24,6 +24,7 @@ import {
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
+  ArrowUp,
   ArrowUpRight,
   Bug,
   Ellipsis,
@@ -32,11 +33,15 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Paperclip,
   Pipette,
   Plus,
+  Smile,
+  Sticker,
   Sun,
   Tag,
   Trash2,
+  WandSparkles,
 } from 'lucide-react';
 import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
@@ -54,6 +59,9 @@ import { type SettingsSection, settingsSectionLabels } from '@/components/Settin
 import ToolboxSection from '@/components/ToolboxSection';
 import UpdateCard from '@/components/UpdateCard';
 import {
+  type ComposerButton,
+  composerButtonLabels,
+  composerButtons,
   hasCustomWindowControls,
   isMac,
   isSendShortcut,
@@ -61,6 +69,7 @@ import {
   sendShortcutActionLabels,
   sendShortcutNewlineLabels,
   sendShortcuts,
+  setComposerButtonVisible,
   setConfirmExternalLinks,
   setFocusComposerOnOpen,
   setSendShortcut,
@@ -69,6 +78,7 @@ import {
   setTypeToFocusComposer,
   sidebarHeaderModeLabels,
   sidebarHeaderModes,
+  useComposerButtonsVisibility,
   useConfirmExternalLinks,
   useFocusComposerOnOpen,
   useSendShortcut,
@@ -312,12 +322,21 @@ function NetworkProxyCard() {
   );
 }
 
+const composerButtonIcons = {
+  file: <Paperclip className="size-4 shrink-0 text-muted" aria-hidden="true" />,
+  face: <Smile className="size-4 shrink-0 text-muted" aria-hidden="true" />,
+  superFace: <WandSparkles className="size-4 shrink-0 text-muted" aria-hidden="true" />,
+  customFace: <Sticker className="size-4 shrink-0 text-muted" aria-hidden="true" />,
+  send: <ArrowUp className="size-4 shrink-0 text-muted" aria-hidden="true" />,
+} satisfies Record<ComposerButton, ReactNode>;
+
 function GeneralSection() {
   const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const confirmExternalLinks = useConfirmExternalLinks();
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
+  const composerButtonsVisible = useComposerButtonsVisibility();
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -381,6 +400,30 @@ function GeneralSection() {
           </Switch.Content>
           <Description className="ps-0">输入 / 唤起表情候选菜单，通过表情名称或拼音简写快速插入</Description>
         </Switch>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-5">
+        <span className="font-semibold text-sm">输入框按钮</span>
+        <div className="flex flex-col gap-3.5 pt-0.5">
+          {composerButtons.map((button) => (
+            <Switch
+              key={button}
+              isSelected={composerButtonsVisible[button]}
+              onChange={(visible) => setComposerButtonVisible(button, visible)}
+              className="w-full"
+            >
+              <Switch.Content className="flex w-full items-center justify-between gap-4">
+                <Label className="flex items-center gap-2.5 text-sm">
+                  {composerButtonIcons[button]}
+                  {composerButtonLabels[button]}
+                </Label>
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
+          ))}
+        </div>
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">

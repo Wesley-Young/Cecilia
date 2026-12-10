@@ -81,6 +81,7 @@ import {
   isMac,
   isSendKeyEvent,
   sendShortcutHints,
+  useComposerButtonsVisibility,
   useFocusComposerOnOpen,
   useSendShortcut,
   useSlashFaceMenuEnabled,
@@ -567,6 +568,7 @@ function Editor({
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
+  const buttons = useComposerButtonsVisibility();
   const [hasContent, setHasContent] = useState(false);
   const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
@@ -1321,6 +1323,8 @@ function Editor({
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
   const placeholder = disabled ? '离线中，暂时无法发送' : `输入消息，${sendShortcutHints[sendShortcut]}`;
+  const hasRightTools = buttons.face || buttons.superFace || buttons.customFace;
+  const hasToolbar = buttons.file || hasRightTools || buttons.send;
   // True floating multi-line card anchored over the message list, with tools and an explicit send button along the
   // bottom edge. Outer margins stay transparent to pointer events so the message list remains interactive behind them.
   return (
@@ -1394,71 +1398,79 @@ function Editor({
                     {placeholder}
                   </p>
                 }
-                className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-4.5 pb-1.5 text-sm leading-relaxed outline-none ${
-                  replyTo ? 'pt-2' : 'pt-3.5'
-                } ${disabled ? 'cursor-not-allowed' : ''}`}
+                className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-4.5 text-sm leading-relaxed outline-none ${
+                  hasToolbar ? 'pb-1.5' : 'pb-3.5'
+                } ${replyTo ? 'pt-2' : 'pt-3.5'} ${disabled ? 'cursor-not-allowed' : ''}`}
               />
             </div>
           </div>
-          {error && <p className="shrink-0 px-4.5 pb-1 text-danger text-xs">{error}</p>}
-          <div
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget && editor.isEditable()) {
-                event.preventDefault();
-                editor.focus();
-              }
-            }}
-            className="flex shrink-0 items-center justify-between gap-2 px-2.5 pt-1 pb-2"
-          >
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                isDisabled={disabled || uploadingFile !== undefined}
-                isPending={uploadingFile !== undefined}
-                aria-label="发送文件"
-                onPress={() => void pickAndUploadFiles()}
-                className="size-8 rounded-full text-muted hover:text-foreground"
-              >
-                {uploadingFile ? (
-                  <Spinner size="sm" color="current" className="size-3.5" />
-                ) : (
-                  <Paperclip className="size-4" aria-hidden="true" />
+          {error && <p className={`shrink-0 px-4.5 text-danger text-xs ${hasToolbar ? 'pb-1' : 'pb-3'}`}>{error}</p>}
+          {hasToolbar && (
+            <div
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && editor.isEditable()) {
+                  event.preventDefault();
+                  editor.focus();
+                }
+              }}
+              className="flex shrink-0 items-center justify-between gap-2 px-2.5 pt-1 pb-2"
+            >
+              <div className="flex items-center gap-1">
+                {buttons.file && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    isIconOnly
+                    isDisabled={disabled || uploadingFile !== undefined}
+                    isPending={uploadingFile !== undefined}
+                    aria-label="发送文件"
+                    onPress={() => void pickAndUploadFiles()}
+                    className="size-8 rounded-full text-muted hover:text-foreground"
+                  >
+                    {uploadingFile ? (
+                      <Spinner size="sm" color="current" className="size-3.5" />
+                    ) : (
+                      <Paperclip className="size-4" aria-hidden="true" />
+                    )}
+                  </Button>
                 )}
-              </Button>
-            </div>
-            <div className="flex items-center gap-1">
-              <FacePicker disabled={disabled} onSelect={insertFace} />
-              <CustomFacePicker
-                disabled={disabled}
-                onSelectCustom={(picked) => void sendCustomFace(picked)}
-                onSelectMarket={sendMarketFace}
-              />
-              <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />
-              <Button
-                variant="primary"
-                size="sm"
-                isIconOnly
-                isDisabled={disabled || !hasContent}
-                isPending={hasPendingImages}
-                aria-label={hasPendingImages ? pendingSendMessage : '发送'}
-                onPress={() => {
-                  void submit();
-                  requestAnimationFrame(() => {
-                    if (editor.getRootElement()?.isConnected) editor.focus();
-                  });
-                }}
-                className="ml-1 size-8 rounded-full"
-              >
-                {hasPendingImages ? (
-                  <Spinner size="sm" color="current" className="size-3.5" />
-                ) : (
-                  <ArrowUp className="size-4" strokeWidth={2.25} aria-hidden="true" />
+              </div>
+              <div className="flex items-center gap-1">
+                {buttons.face && <FacePicker disabled={disabled} onSelect={insertFace} />}
+                {buttons.superFace && <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />}
+                {buttons.customFace && (
+                  <CustomFacePicker
+                    disabled={disabled}
+                    onSelectCustom={(picked) => void sendCustomFace(picked)}
+                    onSelectMarket={sendMarketFace}
+                  />
                 )}
-              </Button>
+                {buttons.send && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isIconOnly
+                    isDisabled={disabled || !hasContent}
+                    isPending={hasPendingImages}
+                    aria-label={hasPendingImages ? pendingSendMessage : '发送'}
+                    onPress={() => {
+                      void submit();
+                      requestAnimationFrame(() => {
+                        if (editor.getRootElement()?.isConnected) editor.focus();
+                      });
+                    }}
+                    className={`${hasRightTools ? 'ml-1 ' : ''}size-8 rounded-full`}
+                  >
+                    {hasPendingImages ? (
+                      <Spinner size="sm" color="current" className="size-3.5" />
+                    ) : (
+                      <ArrowUp className="size-4" strokeWidth={2.25} aria-hidden="true" />
+                    )}
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
         {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
         {slashFaceMenu && <FaceMenu active={pickingFace} />}

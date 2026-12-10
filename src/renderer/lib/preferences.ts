@@ -268,3 +268,75 @@ export const useFocusComposerOnOpen = focusComposerOnOpen.use;
 export const setTypeToFocusComposer = typeToFocusComposer.set;
 /** Whether typing while nothing editable has focus moves the keystroke into the composer (enabled by default). */
 export const useTypeToFocusComposer = typeToFocusComposer.use;
+
+/** Individual action buttons shown along the bottom toolbar of the chat composer. */
+export type ComposerButton = 'file' | 'face' | 'superFace' | 'customFace' | 'send';
+
+export const composerButtons: readonly ComposerButton[] = ['file', 'face', 'superFace', 'customFace', 'send'];
+
+export const composerButtonLabels = {
+  file: '发送文件',
+  face: '表情',
+  superFace: '超级表情',
+  customFace: '表情包',
+  send: '发送按钮',
+} satisfies Record<ComposerButton, string>;
+
+export type ComposerButtonsVisibility = Record<ComposerButton, boolean>;
+
+const composerButtonsStorageKey = 'cecilia:composer-buttons';
+
+const defaultComposerButtons: ComposerButtonsVisibility = {
+  file: true,
+  face: true,
+  superFace: true,
+  customFace: true,
+  send: true,
+};
+
+const composerButtonsListeners = new Set<() => void>();
+
+function readComposerButtons(): ComposerButtonsVisibility {
+  try {
+    const raw = localStorage.getItem(composerButtonsStorageKey);
+    if (!raw) return defaultComposerButtons;
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== 'object' || parsed === null) return defaultComposerButtons;
+    const record = parsed as Record<string, unknown>;
+    return {
+      file: typeof record.file === 'boolean' ? record.file : defaultComposerButtons.file,
+      face: typeof record.face === 'boolean' ? record.face : defaultComposerButtons.face,
+      superFace: typeof record.superFace === 'boolean' ? record.superFace : defaultComposerButtons.superFace,
+      customFace: typeof record.customFace === 'boolean' ? record.customFace : defaultComposerButtons.customFace,
+      send: typeof record.send === 'boolean' ? record.send : defaultComposerButtons.send,
+    };
+  } catch {
+    return defaultComposerButtons;
+  }
+}
+
+let currentComposerButtons: ComposerButtonsVisibility = readComposerButtons();
+
+function subscribeComposerButtons(listener: () => void): () => void {
+  composerButtonsListeners.add(listener);
+  return () => {
+    composerButtonsListeners.delete(listener);
+  };
+}
+
+/** Shows or hides one button in the composer's bottom toolbar, persisted in localStorage. */
+export function setComposerButtonVisible(button: ComposerButton, visible: boolean): void {
+  if (currentComposerButtons[button] === visible) return;
+  currentComposerButtons = { ...currentComposerButtons, [button]: visible };
+  try {
+    localStorage.setItem(composerButtonsStorageKey, JSON.stringify(currentComposerButtons));
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of composerButtonsListeners) listener();
+}
+
+/** Visibility of each button in the composer's bottom toolbar (all enabled by default). */
+export function useComposerButtonsVisibility(): ComposerButtonsVisibility {
+  return useSyncExternalStore(subscribeComposerButtons, () => currentComposerButtons);
+}
