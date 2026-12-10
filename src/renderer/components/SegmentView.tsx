@@ -52,7 +52,7 @@ import {
 } from '@/lib/clipboard';
 import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
-import { usePanguIncoming } from '@/lib/toolbox';
+import { usePanguRender } from '@/lib/toolbox';
 
 export { isPicture, type PictureSegment };
 
@@ -655,7 +655,6 @@ export function ContentBubble({
   segments,
   messageKey,
   outgoing,
-  selfUin,
   fileContext,
   markdownSource,
   resolveSenderName,
@@ -671,8 +670,6 @@ export function ContentBubble({
   /** Stable key of the enclosing message, used to identify pictures and voice segments. */
   messageKey?: string | number;
   outgoing?: boolean;
-  /** Signed-in account uin, used to tell whether a quoted reply came from someone else. */
-  selfUin?: number;
   fileContext?: FileContext;
   /** Chat and sender context passed down to Markdown interactive links (`inlinecmd` / `show_pslcard`). */
   markdownSource?: MarkdownSource;
@@ -687,13 +684,10 @@ export function ContentBubble({
   className: string;
 }) {
   const openLink = useExternalLink();
-  const panguIncoming = usePanguIncoming();
+  const pangu = usePanguRender();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
   const reply = segments.find((segment) => segment.type === 'reply');
   const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
-  const applyPangu = !outgoing && panguIncoming;
-  const applyReplyPangu =
-    panguIncoming && reply !== undefined && (selfUin === undefined || reply.senderUin !== selfUin);
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
   const peer = fileContext ? peerKey(fileContext.peer) : undefined;
   const shown = spaceAfterMentions(trimAroundPictures(segments));
@@ -759,7 +753,7 @@ export function ContentBubble({
             segment={reply}
             senderName={resolveSenderName?.(reply.senderUin)}
             overPicture={bodyStartsWithPicture}
-            pangu={applyReplyPangu}
+            pangu={pangu}
             onJump={onJumpToReply}
           />
         )}
@@ -774,7 +768,7 @@ export function ContentBubble({
               pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
               playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
               outgoing={outgoing}
-              pangu={applyPangu}
+              pangu={pangu}
               faceSize={faceSize}
               fileContext={fileContext}
               markdownSource={markdownSource}

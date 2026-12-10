@@ -959,7 +959,6 @@ export default function MessageList({
                     <MessageBubble
                       key={row.key}
                       message={row.message}
-                      selfUin={selfUin}
                       senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
                       resolveSenderName={resolveSenderName}
                       continued={row.continued}

@@ -29,7 +29,7 @@ import { type ClipboardPart, copyParts, selectedPartsIn } from '@/lib/clipboard'
 import { messageTime } from '@/lib/format';
 import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
-import { usePanguIncoming } from '@/lib/toolbox';
+import { usePanguRender } from '@/lib/toolbox';
 
 /** Pages stay fresh briefly so reopening does not flash a spinner. */
 const listStaleTime = 30_000;
@@ -244,7 +244,7 @@ function EssenceCard({
   operator: string;
 }) {
   const openLink = useExternalLink();
-  const panguIncoming = usePanguIncoming();
+  const pangu = usePanguRender();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
   const blocks = useMemo(() => toContentBlocks(message.segments), [message.segments]);
 
@@ -320,7 +320,7 @@ function EssenceCard({
                     segment.type === 'text' ? (
                       // biome-ignore lint/suspicious/noArrayIndexKey: segments do not reorder within a message
                       <Fragment key={idx}>
-                        <LinkedText text={segment.text} pangu={panguIncoming} />
+                        <LinkedText text={segment.text} pangu={pangu} />
                       </Fragment>
                     ) : (
                       <FaceView

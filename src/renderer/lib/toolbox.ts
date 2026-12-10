@@ -95,7 +95,7 @@ export function useToolboxFeature(id: ToolboxFeatureId): boolean {
 export interface AutoPanguOptions {
   /** Format text composed and sent by the current user (does not affect +1 repeat). */
   outgoing: boolean;
-  /** Format incoming messages locally on render (does not mutate stored messages). */
+  /** Format all rendered messages locally without mutating stored messages (key kept as `incoming` for compatibility). */
   incoming: boolean;
 }
 
@@ -163,8 +163,8 @@ export function shouldPanguOutgoing(): boolean {
   return currentState['auto-pangu'] && currentAutoPanguOptions.outgoing;
 }
 
-/** Subscribes to whether incoming messages should be formatted with pangu when rendered. */
-export function usePanguIncoming(): boolean {
+/** Subscribes to whether rendered messages (both incoming and outgoing) should be formatted with pangu. */
+export function usePanguRender(): boolean {
   const enabled = useToolboxFeature('auto-pangu');
   const options = useAutoPanguOptions();
   return enabled && options.incoming;

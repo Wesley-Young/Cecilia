@@ -88,7 +88,7 @@ import {
   useTypeToFocusComposer,
 } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
-import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguIncoming } from '@/lib/toolbox';
+import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender } from '@/lib/toolbox';
 import { type UploadProgress, uploadPickedFile } from '@/lib/upload';
 
 type Content = CoreInputs['messages']['send']['content'];
@@ -98,14 +98,14 @@ const imageUrlTimeoutMs = 15_000;
 
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
-  const panguIncoming = usePanguIncoming();
+  const pangu = usePanguRender();
   return (
     <div className="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs">
       <Reply className="size-3.5 shrink-0 text-muted" aria-label="回复" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
         <span className="text-muted">
-          ：<InlineSummary segments={message.segments} pangu={!message.outgoing && panguIncoming} />
+          ：<InlineSummary segments={message.segments} pangu={pangu} />
         </span>
       </p>
       <Button

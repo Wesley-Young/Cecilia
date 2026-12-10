@@ -28,8 +28,6 @@ import { recordRecentReaction } from '@/lib/emoji-reactions';
 
 interface Props {
   message: ChatMessage;
-  /** Signed-in account uin, used for distinguishing incoming vs outgoing quoted replies. */
-  selfUin: number | undefined;
   /** Group member record of the sender, when known; absent in friend chats or before the member list loads. */
   senderMember: GroupMember | undefined;
   /** Resolves a member's current display name in group chats, for reply quotes and recall tips. */
@@ -142,7 +140,6 @@ export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 export default function MessageBubble(props: Props) {
   const {
     message,
-    selfUin,
     senderMember,
     resolveSenderName,
     continued,
@@ -400,7 +397,6 @@ export default function MessageBubble(props: Props) {
                 segments={message.segments}
                 messageKey={message.id}
                 outgoing={outgoing}
-                selfUin={selfUin}
                 fileContext={fileContext}
                 markdownSource={{
                   chat: message.peer,

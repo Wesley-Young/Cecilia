@@ -107,9 +107,9 @@ function AutoPanguConfig() {
           <Checkbox.Control>
             <Checkbox.Indicator />
           </Checkbox.Control>
-          <Label>Pangu 自己发送的消息</Label>
+          <Label>在消息发送时自动 Pangu</Label>
         </Checkbox.Content>
-        <Description>发送时自动排版，不影响群聊 +1</Description>
+        <Description>不影响群聊 +1 时的实际发送内容</Description>
       </Checkbox>
       <Checkbox
         variant="secondary"
@@ -120,8 +120,9 @@ function AutoPanguConfig() {
           <Checkbox.Control>
             <Checkbox.Indicator />
           </Checkbox.Control>
-          <Label>Pangu 别人发送的消息</Label>
+          <Label>Pangu 所有消息</Label>
         </Checkbox.Content>
+        <Description>仅在本地显示时排版，不修改原始消息</Description>
       </Checkbox>
     </div>
   );
