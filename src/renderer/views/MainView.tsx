@@ -158,6 +158,7 @@ function MemberToggle(props: { group: number; isSelected: boolean; onChange: (se
 interface ChatPaneProps {
   conversation: Conversation;
   online: boolean;
+  windowFocused: boolean;
   initialDraft: ComposerDraft | undefined;
   onDraftChange: (peer: Peer, draft: ComposerDraft | undefined) => void;
   onOpenChat: (peer: Peer) => void;
@@ -176,7 +177,15 @@ function pickMentionTarget(
   return undefined;
 }
 
-function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenChat, onSendMessage }: ChatPaneProps) {
+function ChatPane({
+  conversation,
+  online,
+  windowFocused,
+  initialDraft,
+  onDraftChange,
+  onOpenChat,
+  onSendMessage,
+}: ChatPaneProps) {
   const markRead = useMutation(core.conversations.markRead.mutationOptions());
   const sendNudge = useMutation(core.messages.nudge.mutationOptions());
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
@@ -227,8 +236,9 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
   const dismissMention = useCallback(() => setMentionTarget(undefined), []);
   const { mutate } = markRead;
   const onReachEnd = useCallback(() => {
+    if (!windowFocused) return;
     if (unread > 0 || atMeSeq > 0 || replyMeSeq > 0 || atAllSeq > 0) mutate({ peer });
-  }, [atAllSeq, atMeSeq, mutate, peer, replyMeSeq, unread]);
+  }, [atAllSeq, atMeSeq, mutate, peer, replyMeSeq, unread, windowFocused]);
   const composer = useRef<ComposerHandle>(null);
   const messageList = useRef<MessageListHandle>(null);
   const handleSend = useCallback(() => {
@@ -347,6 +357,10 @@ function ChatPane({ conversation, online, initialDraft, onDraftChange, onOpenCha
   );
 }
 
+function isWindowFocused(): boolean {
+  return document.visibilityState === 'visible' && document.hasFocus();
+}
+
 export default function MainView({
   state,
   conversations,
@@ -357,6 +371,18 @@ export default function MainView({
   initialChat?: Peer;
 }) {
   const [tab, setTab] = useState<SidebarTab>('chats');
+  const [windowFocused, setWindowFocused] = useState(isWindowFocused);
+  useEffect(() => {
+    const sync = () => setWindowFocused(isWindowFocused());
+    window.addEventListener('focus', sync);
+    window.addEventListener('blur', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      window.removeEventListener('focus', sync);
+      window.removeEventListener('blur', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, []);
   const conversationList = useRef<ConversationListHandle>(null);
   const locateUnread = useCallback(() => conversationList.current?.locateUnread(), []);
   const [selectedChat, setSelectedChat] = useState<Peer | undefined>(initialChat);
@@ -519,6 +545,7 @@ export default function MainView({
           key={peerKey(current.peer)}
           conversation={current}
           online={state.kind === 'online'}
+          windowFocused={windowFocused}
           initialDraft={drafts.get(peerKey(current.peer))}
           onDraftChange={setDraft}
           onOpenChat={openChat}

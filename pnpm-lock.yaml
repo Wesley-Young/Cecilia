@@ -186,8 +186,8 @@ importers:
   .:
     dependencies:
       '@acidify/core':
-        specifier: 1.8.4-rc.76
-        version: 1.8.4-rc.76
+        specifier: 1.8.4-rc.77
+        version: 1.8.4-rc.77
       silk-wasm:
         specifier: ^3.7.1
         version: 3.7.1
@@ -336,8 +336,8 @@ importers:
 
 packages:
 
-  '@acidify/core@1.8.4-rc.76':
-    resolution: {integrity: sha512-BR6RmgVWI83TBXpi6Mazfv0m/qSJMOt1dFk70+0oFHTmI2nT0Uv0DnQwNBoxlTglXS00iyK1j813GNCi3tO6KA==}
+  '@acidify/core@1.8.4-rc.77':
+    resolution: {integrity: sha512-a8nc/w62xhp3C+iBZ5NBgtBAhOsdzLghl3kZ6rj0rUpU6fX57hucsbBrsEeJVdZtbtrrz9Py6Tevhdl7Qk+Jlg==}
 
   '@adobe/react-spectrum-ui@1.2.1':
     resolution: {integrity: sha512-wcrbEE2O/9WnEn6avBnaVRRx88S5PLFsPLr4wffzlbMfXeQsy+RMQwaJd3cbzrn18/j04Isit7f7Emfn0dhrJA==}
@@ -1829,6 +1829,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -3109,7 +3110,7 @@ packages:
 
 snapshots:
 
-  '@acidify/core@1.8.4-rc.76':
+  '@acidify/core@1.8.4-rc.77':
     dependencies:
       fflate: 0.8.3
       ws: 8.22.1

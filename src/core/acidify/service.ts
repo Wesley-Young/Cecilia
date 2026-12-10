@@ -327,6 +327,23 @@ export class AcidifyClient extends ChatClient {
         });
       }
     });
+    bot.onFriendMessageRead((event) => {
+      if (!current()) return;
+      const uin = Number(event.userUin);
+      const readSeq = Number(event.readSeq);
+      const readTime = Number(event.readTime);
+      if (uin > 0 && (readSeq > 0 || readTime > 0)) {
+        this.ctx.emit('client/read', { peer: { scene: 'friend', uin }, readSeq, readTime });
+      }
+    });
+    bot.onGroupMessageRead((event) => {
+      if (!current()) return;
+      const uin = Number(event.groupUin);
+      const readSeq = Number(event.readSeq);
+      if (uin > 0 && readSeq > 0) {
+        this.ctx.emit('client/read', { peer: { scene: 'group', uin }, readSeq, readTime: 0 });
+      }
+    });
     bot.onPinChanged((event) => {
       const peer = current() ? toPeer(event.scene, event.peerUin) : undefined;
       if (peer) this.ctx.emit('client/pin', { peer, pinned: event.isPinned });

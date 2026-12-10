@@ -21,6 +21,8 @@ export type ChatEvents = {
   'client/login': LoginState;
   'client/message': RemoteMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
+  /** Cross-device read receipt pushed by the server; `readTime` is Unix seconds (0 when omitted or for groups). */
+  'client/read': { peer: Peer; readSeq: number; readTime: number };
   'client/nudge': NudgeEvent;
   'client/pin': { peer: Peer; pinned: boolean };
   'client/friend-dnd': { uin: number; doNotDisturb: boolean };

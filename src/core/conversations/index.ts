@@ -22,5 +22,6 @@ export const ConversationsPlugin = definePlugin({
     ctx.on('contacts/group', (group) => conversations.syncContact({ scene: 'group', uin: group.uin }));
     ctx.on('contacts/peer-name', ({ peer }) => conversations.syncContact(peer));
     ctx.on('client/pin', ({ peer, pinned }) => conversations.setPinned(peer, pinned));
+    ctx.on('client/read', ({ peer, readSeq, readTime }) => conversations.applyRemoteRead(peer, readSeq, readTime));
   },
 });

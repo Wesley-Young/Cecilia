@@ -92,6 +92,7 @@ export class SyncService {
         } catch (pinError) {
           this.ctx.logger.warn('Cannot sync pinned conversations after info sync failure', pinError);
         }
+        await this.conversations.flushPendingReads();
       }
       return;
     }
@@ -100,6 +101,9 @@ export class SyncService {
     if (this.isStale(generation)) return;
 
     await this.applyFirstView(snapshot, generation);
+    if (this.isStale(generation)) return;
+
+    await this.conversations.flushPendingReads();
     if (this.isStale(generation)) return;
 
     // Advance the saved cursor only after first-view messages and conversations have landed in SQLite.

@@ -94,7 +94,7 @@ function applyConversation(conversation: Conversation) {
   // Marking a conversation read, pin/mute/mask/rename changes, and sending a message bypass the batch window so changes feel immediate.
   const markedRead =
     existing !== undefined &&
-    ((existing.unread > 0 && conversation.unread === 0) ||
+    (conversation.unread < existing.unread ||
       (existing.atMeSeq > 0 && conversation.atMeSeq === 0) ||
       (existing.replyMeSeq > 0 && conversation.replyMeSeq === 0) ||
       (existing.atAllSeq > 0 && conversation.atAllSeq === 0));

@@ -1,5 +1,5 @@
 import type { SchemaDefinition } from '@fraqjs/plugin-kysely';
-import type { Selectable } from 'kysely';
+import { type Selectable, sql } from 'kysely';
 
 import type { Conversation } from '#core/model/contact.ts';
 import type { Scene } from '#core/model/peer.ts';
@@ -27,6 +27,12 @@ export interface ConversationTable {
   reply_me_seq: number;
   /** Seq of the latest unread message mentioning everyone (@all); 0 when none. */
   at_all_seq: number;
+  /** Highest message seq known to be read locally or on another device; 0 when unknown. */
+  read_seq: number;
+  /** Highest read message time in Unix seconds (used for friend reads when `read_seq` is 0); 0 when unknown. */
+  read_time: number;
+  /** 1 when a local read has not yet been acknowledged by the server (`markRead` failed or ran offline). */
+  read_dirty: number;
 }
 
 declare module '@fraqjs/plugin-kysely' {
@@ -120,6 +126,27 @@ export const conversationSchema: SchemaDefinition = {
           .alterTable('cecilia_conversations')
           .addColumn('shielded', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
+      },
+    },
+    '007_read_sync': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('read_seq', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('read_time', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('read_dirty', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+        await sql`
+          update cecilia_conversations
+          set read_seq = last_seq, read_time = last_seq_time
+          where unread = 0 and last_seq > 0
+        `.execute(db);
       },
     },
   },

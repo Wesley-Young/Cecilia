@@ -2113,6 +2113,10 @@ export class MockClient extends ChatClient {
       random,
     });
     const replyPreview = text || summarize(echoed);
+    if (text.trim() === '/remote-read') {
+      this.simulateRemoteRead(peer);
+      return { seq, time };
+    }
     if (peer.scene === 'group' && this.triggerMockGroupNotice(peer.uin, seq, text.trim())) {
       return { seq, time };
     }
@@ -2346,7 +2350,36 @@ export class MockClient extends ChatClient {
     };
   }
 
-  async markRead() {}
+  async markRead(peer: Peer, seq: number, time: number) {
+    this.ensureOnline();
+    // Simulate the server's asynchronous cross-device read echo so idempotency is exercised in mock mode.
+    this.later(120, () => {
+      if (this.state.kind !== 'online') return;
+      this.ctx.emit('client/read', { peer, readSeq: seq, readTime: peer.scene === 'friend' ? time : 0 });
+    });
+  }
+
+  /** Simulates another logged-in device reading every other conversation so cross-device read sync can be tested in mock mode. */
+  private simulateRemoteRead(exclude: Peer) {
+    const excludeKey = peerKey(exclude);
+    const now = this.mockNow();
+    this.later(250, () => {
+      if (this.state.kind !== 'online') return;
+      for (const [key, latestSeq] of this.latest) {
+        if (key === excludeKey || latestSeq <= 0) continue;
+        const [scene, rawUin] = key.split(':');
+        const uin = Number(rawUin);
+        if ((scene !== 'friend' && scene !== 'group') || !Number.isFinite(uin) || uin <= 0) continue;
+        const target: Peer = { scene, uin };
+        const latestMessage = this.recent.get(`${key}:${latestSeq}`);
+        this.ctx.emit('client/read', {
+          peer: target,
+          readSeq: latestSeq,
+          readTime: scene === 'friend' ? (latestMessage?.time ?? now) : 0,
+        });
+      }
+    });
+  }
 
   async recallMessage(peer: Peer, seq: number) {
     this.ensureOnline();

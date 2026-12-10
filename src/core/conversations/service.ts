@@ -1,16 +1,56 @@
 import { serviceToken } from '@fraqjs/kernel';
 import type { KyselyService } from '@fraqjs/plugin-kysely';
+import { sql } from 'kysely';
 
+import type {} from '#core/chat-store/schema.ts';
 import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
 import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
-import { type Peer, peerKey } from '#core/model/peer.ts';
+import { type Peer, peerKey, type Scene } from '#core/model/peer.ts';
 import { formatNoticeText, summarize } from '#core/model/segment.ts';
 import type { SyncFriendSession, SyncGroupNode } from '#core/model/sync.ts';
 import { type ConversationRow, toConversation } from './schema.ts';
+
+/** Coalescing cooldown between consecutive `SsoReadedReport` RPCs for the same conversation, in ms. */
+const readReportCooldownMs = 1_000;
+/** Maximum pending remote read cursors cached in memory for conversations without a DB row yet. */
+const maxPendingRemoteReads = 500;
+/** Number of dirty read cursors flushed concurrently to the server upon coming online. */
+const readFlushConcurrency = 4;
+
+interface ReadReportState {
+  inFlight: boolean;
+  dirty: boolean;
+  lastSentAt: number;
+  timer: NodeJS.Timeout | undefined;
+}
+
+interface PendingRemoteRead {
+  readSeq: number;
+  readTime: number;
+}
+
+/**
+ * Whether a newly arriving message at `(seq, time)` is already covered by a stored read cursor `(readSeq, readTime)`.
+ * Prefers exact sequence ordering whenever `readSeq` is known, and only falls back to `readTime` for friend chats when
+ * `readSeq` is absent or a time-only remote read moved ahead of the prior `last_seq_time`.
+ */
+function isCoveredByRead(
+  scene: Scene,
+  seq: number,
+  time: number,
+  readSeq: number,
+  readTime: number,
+  previousLastSeqTime = 0,
+): boolean {
+  if (readSeq > 0 && seq <= readSeq) return true;
+  if (scene !== 'friend' || readTime <= 0 || time <= 0) return false;
+  if (readSeq === 0 || readTime > previousLastSeqTime) return time <= readTime;
+  return false;
+}
 
 function preview(message: ChatMessage): string {
   const notice = recallNotice(message);
@@ -57,6 +97,9 @@ export class ConversationService {
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
   private readonly queues = new Map<string, Promise<void>>();
+  private readonly readReports = new Map<string, ReadReportState>();
+  private readonly pendingRemoteReads = new Map<string, PendingRemoteRead>();
+  private disposed = false;
 
   constructor(ctx: ChatContext, kysely: KyselyService, client: ChatClient, contacts: ContactService) {
     this.ctx = ctx;
@@ -120,6 +163,64 @@ export class ConversationService {
     return shielded === undefined ? fallback : shielded ? 1 : 0;
   }
 
+  private rememberPendingRemoteRead(peer: Peer, readSeq: number, readTime: number) {
+    const key = peerKey(peer);
+    const prev = this.pendingRemoteReads.get(key);
+    const nextReadSeq = Math.max(prev?.readSeq ?? 0, readSeq);
+    const nextReadTime = peer.scene === 'friend' ? Math.max(prev?.readTime ?? 0, readTime) : 0;
+    if (nextReadSeq === 0 && nextReadTime === 0) return;
+    this.pendingRemoteReads.delete(key);
+    this.pendingRemoteReads.set(key, { readSeq: nextReadSeq, readTime: nextReadTime });
+    while (this.pendingRemoteReads.size > maxPendingRemoteReads) {
+      const oldest = this.pendingRemoteReads.keys().next().value;
+      if (oldest === undefined) break;
+      this.pendingRemoteReads.delete(oldest);
+    }
+  }
+
+  private takePendingRemoteRead(peer: Peer): PendingRemoteRead | undefined {
+    const key = peerKey(peer);
+    const pending = this.pendingRemoteReads.get(key);
+    if (pending) this.pendingRemoteReads.delete(key);
+    return pending;
+  }
+
+  private async latestSeqAtOrBeforeTime(peer: Peer, time: number): Promise<number> {
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .select('seq')
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null)
+      .where('time', '<=', time)
+      .orderBy('seq', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    return row?.seq ?? 0;
+  }
+
+  private async countUnreadAfter(peer: Peer, readSeq: number, lastSeq: number, currentUnread: number): Promise<number> {
+    const rawGap = Math.max(0, lastSeq - readSeq);
+    if (rawGap === 0) return 0;
+    const stats = await this.db
+      .selectFrom('cecilia_messages')
+      .select([
+        sql<number | null>`min(seq)`.as('min_seq'),
+        sql<number>`count(*)`.as('total'),
+        sql<number>`coalesce(sum(case when outgoing = 0 and status = 'sent' then 1 else 0 end), 0)`.as('incoming'),
+      ])
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', '>', readSeq)
+      .where('seq', '<=', lastSeq)
+      .executeTakeFirst();
+    if (!stats || stats.total === 0 || stats.min_seq === null) {
+      return Math.min(currentUnread, rawGap);
+    }
+    const unfetchedGap = Math.max(0, stats.min_seq - readSeq - 1);
+    return Math.min(currentUnread, rawGap, stats.incoming + unfetchedGap);
+  }
+
   /** Takes in a message the store saved live: a new one, or one whose status changed. */
   update(message: ChatMessage) {
     const { peer } = message;
@@ -155,9 +256,15 @@ export class ConversationService {
           if (message.time < existing.time) return;
         }
       }
+      const pendingRead = existing ? undefined : this.takePendingRemoteRead(peer);
+      const baseReadSeq = Math.max(existing?.read_seq ?? 0, pendingRead?.readSeq ?? 0);
+      const baseReadTime = Math.max(existing?.read_time ?? 0, pendingRead?.readTime ?? 0);
       const shielded = this.shieldedFlag(peer, existing?.shielded ?? 0);
       const isNew = message.seq !== null && message.seq > (existing?.last_seq ?? 0);
-      const counts = isNew && !message.outgoing && message.status === 'sent' && shielded === 0;
+      const alreadyRead =
+        message.seq !== null &&
+        isCoveredByRead(peer.scene, message.seq, message.time, baseReadSeq, baseReadTime, existing?.last_seq_time ?? 0);
+      const counts = isNew && !message.outgoing && message.status === 'sent' && shielded === 0 && !alreadyRead;
       const { atMe, replyMe, atAll } = counts
         ? detectMentions(message, this.client.self?.uin)
         : { atMe: false, replyMe: false, atAll: false };
@@ -172,6 +279,11 @@ export class ConversationService {
         message.seq !== null
           ? Math.max(existing?.summary_seq ?? 0, message.seq)
           : Math.max(existing?.summary_seq ?? 0, message.anchorSeq ?? existing?.last_seq ?? 0);
+      const nextUnread = shielded === 1 ? 0 : (existing?.unread ?? 0) + (counts ? 1 : 0);
+      const advancesReadCursor =
+        message.seq !== null && (alreadyRead || (message.outgoing && message.status === 'sent' && nextUnread === 0));
+      const nextReadSeq = advancesReadCursor && message.seq !== null ? Math.max(baseReadSeq, message.seq) : baseReadSeq;
+      const nextReadTime = advancesReadCursor ? Math.max(baseReadTime, message.time) : baseReadTime;
       const row: ConversationRow = {
         scene: peer.scene,
         peer_uin: peer.uin,
@@ -179,7 +291,7 @@ export class ConversationService {
         summary: preview(message),
         summary_seq: nextSummarySeq,
         time: Math.max(message.time, existing?.time ?? 0),
-        unread: shielded === 1 ? 0 : (existing?.unread ?? 0) + (counts ? 1 : 0),
+        unread: nextUnread,
         pinned: existing?.pinned ?? 0,
         muted: this.mutedFlag(peer, existing?.muted ?? 0),
         assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
@@ -189,6 +301,9 @@ export class ConversationService {
         at_me_seq: counts && atMe ? (message.seq ?? 0) : existingAtMe,
         reply_me_seq: counts && replyMe ? (message.seq ?? 0) : existingReplyMe,
         at_all_seq: counts && atAll ? (message.seq ?? 0) : existingAtAll,
+        read_seq: nextReadSeq,
+        read_time: nextReadTime,
+        read_dirty: existing?.read_dirty ?? 0,
       };
       await this.save(row);
       if (recalledSeq !== null) {
@@ -282,6 +397,7 @@ export class ConversationService {
         : seq === existing?.last_seq
           ? Math.max(message.time, existing.last_seq_time)
           : (existing?.last_seq_time ?? 0);
+      const pendingRead = existing ? undefined : this.takePendingRemoteRead(peer);
       const row: ConversationRow = {
         scene: peer.scene,
         peer_uin: peer.uin,
@@ -299,31 +415,243 @@ export class ConversationService {
         at_me_seq: existing?.at_me_seq ?? 0,
         reply_me_seq: existing?.reply_me_seq ?? 0,
         at_all_seq: existing?.at_all_seq ?? 0,
+        read_seq: Math.max(existing?.read_seq ?? 0, pendingRead?.readSeq ?? 0),
+        read_time: Math.max(existing?.read_time ?? 0, pendingRead?.readTime ?? 0),
+        read_dirty: existing?.read_dirty ?? 0,
       };
       await this.save(row);
     });
   }
 
   async markRead(peer: Peer) {
-    const marked = await this.enqueue(peer, async () => {
+    const result = await this.enqueue(peer, async () => {
       const existing = await this.find(peer);
-      if (
-        !existing ||
-        (existing.unread === 0 && existing.at_me_seq === 0 && existing.reply_me_seq === 0 && existing.at_all_seq === 0)
-      ) {
-        return undefined;
-      }
-      await this.save({ ...existing, unread: 0, at_me_seq: 0, reply_me_seq: 0, at_all_seq: 0 });
-      return existing;
+      if (!existing) return undefined;
+      const hadUnreadOrMention =
+        existing.unread > 0 || existing.at_me_seq > 0 || existing.reply_me_seq > 0 || existing.at_all_seq > 0;
+      const nextReadSeq = Math.max(existing.read_seq, existing.last_seq);
+      const nextReadTime = Math.max(existing.read_time, existing.last_seq_time);
+      const needsReport =
+        nextReadSeq > 0 && (existing.unread > 0 || nextReadSeq > existing.read_seq || existing.read_dirty === 1);
+      if (!hadUnreadOrMention && !needsReport) return undefined;
+      await this.save({
+        ...existing,
+        unread: 0,
+        at_me_seq: 0,
+        reply_me_seq: 0,
+        at_all_seq: 0,
+        read_seq: nextReadSeq,
+        read_time: nextReadTime,
+        read_dirty: needsReport ? 1 : existing.read_dirty,
+      });
+      return { hadUnreadOrMention, needsReport };
     });
-    if (marked) {
+    if (!result) return;
+    if (result.hadUnreadOrMention) {
       this.ctx.emit('store/alert-dismiss', { peer });
     }
-    if (marked && marked.unread > 0 && this.client.loginState.kind === 'online' && marked.last_seq > 0) {
-      try {
-        await this.client.markRead(peer, marked.last_seq, marked.last_seq_time);
-      } catch (error) {
-        this.ctx.logger.warn(`Cannot mark ${peer.scene} ${peer.uin} as read on the server`, error);
+    if (result.needsReport) {
+      this.scheduleReadReport(peer);
+    }
+  }
+
+  /** Reconciles local unread and mention state with a server-pushed cross-device read receipt. */
+  applyRemoteRead(peer: Peer, readSeq: number, readTime = 0) {
+    if (readSeq <= 0 && (peer.scene !== 'friend' || readTime <= 0)) return Promise.resolve();
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (!existing) {
+        this.rememberPendingRemoteRead(peer, readSeq, readTime);
+        return;
+      }
+
+      const incomingReadTime = peer.scene === 'friend' ? readTime : 0;
+      let resolvedSeq = Math.max(readSeq, 0);
+      if (peer.scene === 'friend' && resolvedSeq === 0 && incomingReadTime > 0) {
+        if (existing.last_seq > 0 && existing.last_seq_time > 0 && incomingReadTime >= existing.last_seq_time) {
+          resolvedSeq = existing.last_seq;
+        } else {
+          resolvedSeq = await this.latestSeqAtOrBeforeTime(peer, incomingReadTime);
+        }
+      }
+
+      const nextReadSeq = Math.max(existing.read_seq, resolvedSeq);
+      const nextReadTime =
+        peer.scene === 'friend' ? Math.max(existing.read_time, incomingReadTime) : existing.read_time;
+      const serverCaughtUp =
+        (resolvedSeq > 0 && resolvedSeq >= existing.read_seq) ||
+        (peer.scene === 'friend' &&
+          readSeq === 0 &&
+          incomingReadTime > 0 &&
+          (existing.read_time === 0 || incomingReadTime >= existing.read_time) &&
+          (existing.last_seq === 0 || (existing.last_seq_time > 0 && incomingReadTime >= existing.last_seq_time)));
+      const nextReadDirty = serverCaughtUp ? 0 : existing.read_dirty;
+
+      const fullyRead =
+        existing.shielded === 1 ||
+        existing.last_seq === 0 ||
+        (nextReadSeq > 0 && nextReadSeq >= existing.last_seq) ||
+        (peer.scene === 'friend' &&
+          readSeq === 0 &&
+          nextReadTime > 0 &&
+          existing.last_seq_time > 0 &&
+          nextReadTime >= existing.last_seq_time);
+
+      let nextUnread = existing.unread;
+      let nextAtMeSeq = existing.at_me_seq;
+      let nextReplyMeSeq = existing.reply_me_seq;
+      let nextAtAllSeq = existing.at_all_seq;
+
+      if (fullyRead) {
+        nextUnread = 0;
+        nextAtMeSeq = 0;
+        nextReplyMeSeq = 0;
+        nextAtAllSeq = 0;
+      } else if (nextReadSeq > 0) {
+        if (nextAtMeSeq > 0 && nextAtMeSeq <= nextReadSeq) nextAtMeSeq = 0;
+        if (nextReplyMeSeq > 0 && nextReplyMeSeq <= nextReadSeq) nextReplyMeSeq = 0;
+        if (nextAtAllSeq > 0 && nextAtAllSeq <= nextReadSeq) nextAtAllSeq = 0;
+        if (existing.unread > 0) {
+          nextUnread = await this.countUnreadAfter(peer, nextReadSeq, existing.last_seq, existing.unread);
+          if (nextUnread === 0) {
+            nextAtMeSeq = 0;
+            nextReplyMeSeq = 0;
+            nextAtAllSeq = 0;
+          }
+        }
+      }
+
+      if (
+        nextReadSeq === existing.read_seq &&
+        nextReadTime === existing.read_time &&
+        nextReadDirty === existing.read_dirty &&
+        nextUnread === existing.unread &&
+        nextAtMeSeq === existing.at_me_seq &&
+        nextReplyMeSeq === existing.reply_me_seq &&
+        nextAtAllSeq === existing.at_all_seq
+      ) {
+        return;
+      }
+
+      await this.save({
+        ...existing,
+        unread: nextUnread,
+        at_me_seq: nextAtMeSeq,
+        reply_me_seq: nextReplyMeSeq,
+        at_all_seq: nextAtAllSeq,
+        read_seq: nextReadSeq,
+        read_time: nextReadTime,
+        read_dirty: nextReadDirty,
+      });
+
+      if (
+        nextUnread === 0 &&
+        (existing.unread > 0 || existing.at_me_seq > 0 || existing.reply_me_seq > 0 || existing.at_all_seq > 0)
+      ) {
+        this.ctx.emit('store/alert-dismiss', { peer });
+      }
+    });
+  }
+
+  /** Re-reports any local reads made while offline or whose previous server report failed. */
+  async flushPendingReads() {
+    if (this.disposed || this.client.loginState.kind !== 'online') return;
+    const rows = await this.db
+      .selectFrom('cecilia_conversations')
+      .select(['scene', 'peer_uin'])
+      .where('read_dirty', '=', 1)
+      .where('read_seq', '>', 0)
+      .execute();
+    for (let i = 0; i < rows.length; i += readFlushConcurrency) {
+      if (this.disposed || this.client.loginState.kind !== 'online') return;
+      const chunk = rows.slice(i, i + readFlushConcurrency);
+      await Promise.all(chunk.map((row) => this.reportPendingRead({ scene: row.scene, uin: row.peer_uin })));
+    }
+  }
+
+  private getReadReportState(key: string): ReadReportState {
+    let state = this.readReports.get(key);
+    if (!state) {
+      state = { inFlight: false, dirty: false, lastSentAt: 0, timer: undefined };
+      this.readReports.set(key, state);
+    }
+    return state;
+  }
+
+  /** Reports a local read to the server immediately on the leading edge, coalescing rapid bursts on the trailing edge. */
+  private scheduleReadReport(peer: Peer) {
+    if (this.disposed || this.client.loginState.kind !== 'online') return;
+    const key = peerKey(peer);
+    const state = this.getReadReportState(key);
+    state.dirty = true;
+    if (state.inFlight || state.timer !== undefined) return;
+    const elapsed = Date.now() - state.lastSentAt;
+    if (state.lastSentAt === 0 || elapsed >= readReportCooldownMs) {
+      void this.runReadReport(peer, state);
+      return;
+    }
+    state.timer = setTimeout(() => {
+      state.timer = undefined;
+      void this.runReadReport(peer, state);
+    }, readReportCooldownMs - elapsed);
+  }
+
+  private async reportPendingRead(peer: Peer) {
+    if (this.disposed || this.client.loginState.kind !== 'online') return;
+    const key = peerKey(peer);
+    const state = this.getReadReportState(key);
+    state.dirty = true;
+    if (state.inFlight) return;
+    if (state.timer !== undefined) {
+      clearTimeout(state.timer);
+      state.timer = undefined;
+    }
+    await this.runReadReport(peer, state);
+  }
+
+  private async runReadReport(peer: Peer, state: ReadReportState) {
+    if (this.disposed || state.inFlight) return;
+    state.inFlight = true;
+    state.dirty = false;
+    try {
+      const snapshot = await this.enqueue(peer, () => this.find(peer));
+      if (
+        this.disposed ||
+        this.client.loginState.kind !== 'online' ||
+        !snapshot ||
+        snapshot.read_dirty === 0 ||
+        snapshot.read_seq <= 0
+      ) {
+        return;
+      }
+      const targetSeq = snapshot.read_seq;
+      const targetTime = snapshot.read_time || snapshot.last_seq_time || snapshot.time || Math.floor(Date.now() / 1000);
+      state.lastSentAt = Date.now();
+      await this.client.markRead(peer, targetSeq, targetTime);
+      await this.enqueue(peer, async () => {
+        const latest = await this.find(peer);
+        if (!latest || latest.read_dirty === 0 || latest.read_seq > targetSeq) return;
+        await this.db
+          .updateTable('cecilia_conversations')
+          .set({ read_dirty: 0 })
+          .where('scene', '=', peer.scene)
+          .where('peer_uin', '=', peer.uin)
+          .execute();
+      });
+    } catch (error) {
+      this.ctx.logger.warn(`Cannot mark ${peer.scene} ${peer.uin} as read on the server`, error);
+    } finally {
+      state.inFlight = false;
+      if (!this.disposed && state.dirty && this.client.loginState.kind === 'online' && state.timer === undefined) {
+        const wait = Math.max(0, readReportCooldownMs - (Date.now() - state.lastSentAt));
+        if (wait === 0) {
+          void this.runReadReport(peer, state);
+        } else {
+          state.timer = setTimeout(() => {
+            state.timer = undefined;
+            void this.runReadReport(peer, state);
+          }, wait);
+        }
       }
     }
   }
@@ -336,7 +664,9 @@ export class ConversationService {
       .where('scene', '=', 'group')
       .where('assistant', '=', 1)
       .where('pinned', '=', 0)
-      .where('unread', '>', 0)
+      .where((eb) =>
+        eb.or([eb('unread', '>', 0), eb('at_me_seq', '>', 0), eb('reply_me_seq', '>', 0), eb('at_all_seq', '>', 0)]),
+      )
       .execute();
     await Promise.all(rows.map((row) => this.markRead({ scene: row.scene, uin: row.peer_uin })));
   }
@@ -406,6 +736,7 @@ export class ConversationService {
         return;
       }
       if (!pinned) return;
+      const pendingRead = this.takePendingRemoteRead(peer);
       await this.save({
         scene: peer.scene,
         peer_uin: peer.uin,
@@ -423,6 +754,9 @@ export class ConversationService {
         at_me_seq: 0,
         reply_me_seq: 0,
         at_all_seq: 0,
+        read_seq: pendingRead?.readSeq ?? 0,
+        read_time: pendingRead?.readTime ?? 0,
+        read_dirty: 0,
       });
     });
   }
@@ -465,12 +799,36 @@ export class ConversationService {
       const assistant = this.assistantFlag(peer, isGroupAssistant({ msgMask: node.msgMask }) ? 1 : 0);
       const shielded = this.shieldedFlag(peer, isGroupShielded({ msgMask: node.msgMask }) ? 1 : 0);
 
-      // A newer live message already landed while sync was in flight; only refresh metadata.
+      const pendingRead = existing ? undefined : this.takePendingRemoteRead(peer);
+      const existingReadSeq = Math.max(existing?.read_seq ?? 0, pendingRead?.readSeq ?? 0);
+      const existingReadTime = Math.max(existing?.read_time ?? 0, pendingRead?.readTime ?? 0);
+      const readSeq = Math.max(existingReadSeq, node.readSeq);
+      const nextReadDirty = node.readSeq >= existingReadSeq ? 0 : (existing?.read_dirty ?? 0);
+
+      // A newer live message already landed while sync was in flight; refresh metadata and reconcile read state.
       if (existing && existing.last_seq > syncLastSeq) {
-        const unread = shielded === 1 ? 0 : existing.unread;
-        const at_me_seq = shielded === 1 ? 0 : existing.at_me_seq;
-        const reply_me_seq = shielded === 1 ? 0 : existing.reply_me_seq;
-        const at_all_seq = shielded === 1 ? 0 : existing.at_all_seq;
+        let unread = shielded === 1 ? 0 : existing.unread;
+        let at_me_seq = shielded === 1 ? 0 : existing.at_me_seq;
+        let reply_me_seq = shielded === 1 ? 0 : existing.reply_me_seq;
+        let at_all_seq = shielded === 1 ? 0 : existing.at_all_seq;
+        if (shielded === 0 && readSeq >= existing.last_seq) {
+          unread = 0;
+          at_me_seq = 0;
+          reply_me_seq = 0;
+          at_all_seq = 0;
+        } else if (shielded === 0 && readSeq > existing.read_seq) {
+          if (at_me_seq > 0 && at_me_seq <= readSeq) at_me_seq = 0;
+          if (reply_me_seq > 0 && reply_me_seq <= readSeq) reply_me_seq = 0;
+          if (at_all_seq > 0 && at_all_seq <= readSeq) at_all_seq = 0;
+          if (unread > 0) {
+            unread = await this.countUnreadAfter(peer, readSeq, existing.last_seq, unread);
+            if (unread === 0) {
+              at_me_seq = 0;
+              reply_me_seq = 0;
+              at_all_seq = 0;
+            }
+          }
+        }
         if (
           name !== existing.name ||
           muted !== existing.muted ||
@@ -479,7 +837,9 @@ export class ConversationService {
           unread !== existing.unread ||
           at_me_seq !== existing.at_me_seq ||
           reply_me_seq !== existing.reply_me_seq ||
-          at_all_seq !== existing.at_all_seq
+          at_all_seq !== existing.at_all_seq ||
+          readSeq !== existing.read_seq ||
+          nextReadDirty !== existing.read_dirty
         ) {
           await this.save({
             ...existing,
@@ -491,7 +851,12 @@ export class ConversationService {
             at_me_seq,
             reply_me_seq,
             at_all_seq,
+            read_seq: readSeq,
+            read_dirty: nextReadDirty,
           });
+          if (existing.unread > 0 && unread === 0) {
+            this.ctx.emit('store/alert-dismiss', { peer });
+          }
         }
         return;
       }
@@ -515,7 +880,6 @@ export class ConversationService {
         ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
         : (existing?.summary_seq ?? 0);
 
-      const readSeq = node.readSeq;
       const rawGap = Math.max(0, nextLastSeq - readSeq);
       const incomingAfterRead = batchMessages.filter(
         (message) => message.seq !== null && message.seq > readSeq && !message.outgoing && message.status === 'sent',
@@ -574,6 +938,9 @@ export class ConversationService {
         at_me_seq: atMeSeq,
         reply_me_seq: replyMeSeq,
         at_all_seq: atAllSeq,
+        read_seq: readSeq,
+        read_time: existingReadTime,
+        read_dirty: nextReadDirty,
       };
       await this.save(row);
       if (existing && existing.unread > 0 && unread === 0) {
@@ -593,10 +960,61 @@ export class ConversationService {
       const name = this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin);
       const muted = this.mutedFlag(peer, existing?.muted ?? 0);
 
-      // A newer live message already landed while sync was in flight; only refresh metadata.
+      const pendingRead = existing ? undefined : this.takePendingRemoteRead(peer);
+      const existingReadSeq = Math.max(existing?.read_seq ?? 0, pendingRead?.readSeq ?? 0);
+      const existingReadTime = Math.max(existing?.read_time ?? 0, pendingRead?.readTime ?? 0);
+
+      // A newer live message already landed while sync was in flight; refresh metadata and reconcile read state.
       if (existing && existing.last_seq > syncLastSeq) {
-        if (name !== existing.name || muted !== existing.muted) {
-          await this.save({ ...existing, name, muted });
+        let sessionReadSeq = Math.max(session.lastReadSeq, 0);
+        if (sessionReadSeq === 0 && session.lastReadTime > 0) {
+          sessionReadSeq =
+            existing.last_seq_time > 0 && session.lastReadTime >= existing.last_seq_time
+              ? existing.last_seq
+              : await this.latestSeqAtOrBeforeTime(peer, session.lastReadTime);
+        }
+        let nextReadSeq = Math.max(existingReadSeq, sessionReadSeq);
+        const nextReadTime = Math.max(existingReadTime, session.lastReadTime);
+        const serverCaughtUp =
+          (sessionReadSeq > 0 && sessionReadSeq >= existingReadSeq) ||
+          (session.lastReadSeq === 0 &&
+            session.lastReadTime > 0 &&
+            session.lastReadTime >= existingReadTime &&
+            existing.last_seq_time > 0 &&
+            session.lastReadTime >= existing.last_seq_time);
+        const nextReadDirty = serverCaughtUp ? 0 : existing.read_dirty;
+        const fullyRead =
+          (nextReadSeq > 0 && nextReadSeq >= existing.last_seq) ||
+          (nextReadTime > 0 &&
+            existing.last_seq_time > 0 &&
+            (nextReadSeq === 0 ? nextReadTime >= existing.last_seq_time : nextReadTime > existing.last_seq_time));
+        let unread = existing.unread;
+        if (fullyRead) {
+          unread = 0;
+          nextReadSeq = Math.max(nextReadSeq, existing.last_seq);
+        } else if (nextReadSeq > existing.read_seq && unread > 0) {
+          unread = await this.countUnreadAfter(peer, nextReadSeq, existing.last_seq, unread);
+        }
+        if (
+          name !== existing.name ||
+          muted !== existing.muted ||
+          unread !== existing.unread ||
+          nextReadSeq !== existing.read_seq ||
+          nextReadTime !== existing.read_time ||
+          nextReadDirty !== existing.read_dirty
+        ) {
+          await this.save({
+            ...existing,
+            name,
+            muted,
+            unread,
+            read_seq: nextReadSeq,
+            read_time: nextReadTime,
+            read_dirty: nextReadDirty,
+          });
+          if (existing.unread > 0 && unread === 0) {
+            this.ctx.emit('store/alert-dismiss', { peer });
+          }
         }
         return;
       }
@@ -620,23 +1038,44 @@ export class ConversationService {
         ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
         : (existing?.summary_seq ?? 0);
 
-      const isReadBySeq = session.lastReadSeq > 0 && session.lastReadSeq >= nextLastSeq;
-      const isReadByTime = session.lastReadTime > 0 && nextLastSeqTime > 0 && session.lastReadTime >= nextLastSeqTime;
+      let sessionReadSeq = Math.max(session.lastReadSeq, 0);
+      if (sessionReadSeq === 0 && session.lastReadTime > 0) {
+        sessionReadSeq =
+          nextLastSeq > 0 && nextLastSeqTime > 0 && session.lastReadTime >= nextLastSeqTime
+            ? nextLastSeq
+            : await this.latestSeqAtOrBeforeTime(peer, session.lastReadTime);
+      }
+      let effectiveReadSeq = Math.max(existingReadSeq, sessionReadSeq);
+      const effectiveReadTime = Math.max(existingReadTime, session.lastReadTime);
+      const serverCaughtUp =
+        (sessionReadSeq > 0 && sessionReadSeq >= existingReadSeq) ||
+        (session.lastReadSeq === 0 &&
+          session.lastReadTime > 0 &&
+          session.lastReadTime >= existingReadTime &&
+          (nextLastSeq === 0 || (nextLastSeqTime > 0 && session.lastReadTime >= nextLastSeqTime)));
+      const nextReadDirty = serverCaughtUp ? 0 : (existing?.read_dirty ?? 0);
+
+      const isReadBySeq = effectiveReadSeq > 0 && effectiveReadSeq >= nextLastSeq;
+      const isReadByTime =
+        effectiveReadTime > 0 &&
+        nextLastSeqTime > 0 &&
+        (effectiveReadSeq === 0 ? effectiveReadTime >= nextLastSeqTime : effectiveReadTime > nextLastSeqTime);
 
       let unread: number;
       if (isReadBySeq || isReadByTime) {
         unread = 0;
+        if (nextLastSeq > 0) effectiveReadSeq = Math.max(effectiveReadSeq, nextLastSeq);
       } else {
         const incomingAfterRead = batchMessages.filter(
           (message) =>
             message.seq !== null &&
             !message.outgoing &&
             message.status === 'sent' &&
-            (session.lastReadSeq > 0 ? message.seq > session.lastReadSeq : message.time > session.lastReadTime),
+            (effectiveReadSeq > 0 ? message.seq > effectiveReadSeq : message.time > effectiveReadTime),
         );
         if (session.isComplete && batchMessages.length > 0) {
           unread = incomingAfterRead.length;
-        } else if (existing && existing.last_seq > 0 && existing.last_seq >= session.lastReadSeq) {
+        } else if (existing && existing.last_seq > 0 && existing.last_seq >= effectiveReadSeq) {
           const incomingPastLocal = batchMessages.filter(
             (message) =>
               message.seq !== null && message.seq > existing.last_seq && !message.outgoing && message.status === 'sent',
@@ -646,8 +1085,8 @@ export class ConversationService {
           unread = incomingAfterRead.length;
         } else if (latestSent?.outgoing && latestSent.seq === nextLastSeq) {
           unread = 0;
-        } else if (session.lastReadSeq > 0 && nextLastSeq > session.lastReadSeq) {
-          unread = nextLastSeq - session.lastReadSeq;
+        } else if (effectiveReadSeq > 0 && nextLastSeq > effectiveReadSeq) {
+          unread = nextLastSeq - effectiveReadSeq;
         } else {
           unread = existing?.unread ?? 0;
         }
@@ -670,6 +1109,9 @@ export class ConversationService {
         at_me_seq: 0,
         reply_me_seq: 0,
         at_all_seq: 0,
+        read_seq: effectiveReadSeq,
+        read_time: effectiveReadTime,
+        read_dirty: nextReadDirty,
       };
       await this.save(row);
       if (existing && existing.unread > 0 && unread === 0) {
@@ -698,9 +1140,22 @@ export class ConversationService {
           at_me_seq: row.at_me_seq,
           reply_me_seq: row.reply_me_seq,
           at_all_seq: row.at_all_seq,
+          read_seq: row.read_seq,
+          read_time: row.read_time,
+          read_dirty: row.read_dirty,
         }),
       )
       .execute();
     this.ctx.emit('store/conversation', toConversation(row));
+  }
+
+  dispose() {
+    this.disposed = true;
+    for (const state of this.readReports.values()) {
+      clearTimeout(state.timer);
+      state.timer = undefined;
+    }
+    this.readReports.clear();
+    this.pendingRemoteReads.clear();
   }
 }
