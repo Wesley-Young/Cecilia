@@ -8,6 +8,7 @@ import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ImageViewerProvider } from '@/components/ImageViewer';
+import OverlayScrollbars from '@/components/OverlayScrollbars';
 import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
@@ -219,6 +220,7 @@ export default function App() {
           <LoginView state={state} profileKey={profileKey} />
         )}
         {hasCustomWindowControls && <WindowControls />}
+        <OverlayScrollbars />
         {/* Says what an action with no other visible result did, such as copying. Offset clears the 56px top bar. */}
         <Toast.Provider placement="top end" width={320} className="top-18" />
       </ImageViewerProvider>

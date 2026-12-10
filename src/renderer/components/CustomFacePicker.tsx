@@ -651,8 +651,9 @@ export default function CustomFacePicker({ disabled, onSelectCustom, onSelectMar
               ref={setTabList}
               role="tablist"
               aria-label="表情包分类"
+              data-scrollbar="none"
               onKeyDown={onTabListKeyDown}
-              className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="flex items-center gap-1 overflow-x-auto"
             >
               <button
                 ref={setTabRef('custom')}
