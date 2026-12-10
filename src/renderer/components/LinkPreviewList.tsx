@@ -15,11 +15,13 @@ export function LinkPreviewList({
   segments,
   outgoing,
   onResize,
+  className = '',
 }: {
   segments: readonly Segment[];
   outgoing?: boolean;
   /** Called when a preview card changes height so a pinned message list can stay at the bottom. */
   onResize?: () => void;
+  className?: string;
 }) {
   const githubEnabled = useToolboxFeature('github-preview');
   const githubOptions = useGitHubPreviewOptions();
@@ -56,7 +58,7 @@ export function LinkPreviewList({
   return (
     <div
       ref={containerRef}
-      className={`mt-1.5 flex max-w-full flex-col gap-1 empty:hidden ${outgoing ? 'items-end' : 'items-start'}`}
+      className={`mt-1.5 flex max-w-full flex-col gap-1 empty:hidden ${outgoing ? 'items-end' : 'items-start'} ${className}`}
     >
       {githubLinks.map((link) => (
         <GitHubPreviewCard key={link.key} link={link} outgoing={outgoing} />

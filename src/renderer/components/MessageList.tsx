@@ -274,18 +274,48 @@ export default function MessageList({
     const senderRole = membersByUin.get(message.sender.uin)?.role;
     return senderRole !== undefined && roleRank[selfRole] > roleRank[senderRole];
   };
-  const recallingIds = useRef(new Set<number>());
+  const recallingIdsRef = useRef(new Set<number>());
+  const [recallingIds, setRecallingIds] = useState<ReadonlySet<number>>(() => new Set());
   const recallMutate = recall.mutate;
+  const markRecalling = useCallback((id: number) => {
+    if (recallingIdsRef.current.has(id)) return false;
+    recallingIdsRef.current.add(id);
+    setRecallingIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    return true;
+  }, []);
+  const clearRecalling = useCallback((id: number) => {
+    if (!recallingIdsRef.current.delete(id)) return;
+    setRecallingIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+  const startRecall = useCallback(
+    (id: number, targetPeer: Peer, seq: number): boolean => {
+      if (!markRecalling(id)) return false;
+      recallMutate(
+        { peer: targetPeer, seq },
+        {
+          onError: (error) => {
+            clearRecalling(id);
+            toast.danger(errorMessage(error));
+          },
+        },
+      );
+      return true;
+    },
+    [clearRecalling, markRecalling, recallMutate],
+  );
   const recallMessage = (message: ChatMessage) => {
-    if (message.seq === null || recallingIds.current.has(message.id)) return;
-    recallingIds.current.add(message.id);
-    recallMutate(
-      { peer: message.peer, seq: message.seq },
-      {
-        onError: (error) => toast.danger(errorMessage(error)),
-        onSettled: () => recallingIds.current.delete(message.id),
-      },
-    );
+    if (message.seq === null) return;
+    startRecall(message.id, message.peer, message.seq);
   };
   const canPlusOne = (message: ChatMessage) =>
     online &&
@@ -371,6 +401,26 @@ export default function MessageList({
     [contextHistory.data],
   );
   const messages = inContextMode ? contextMessages : liveMessages;
+  // Release recalling markers only after the message turns into a recall grey-tip (or leaves the view) so a successful
+  // recall never flashes back to full opacity between the RPC response and the `store/message` push.
+  useEffect(() => {
+    if (recallingIds.size === 0) return;
+    const settled: number[] = [];
+    for (const id of recallingIds) {
+      const message = messages.find((item) => item.id === id);
+      if (!message || message.status === 'recalled') settled.push(id);
+    }
+    if (settled.length === 0) return;
+    for (const id of settled) recallingIdsRef.current.delete(id);
+    setRecallingIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of settled) {
+        if (next.delete(id)) changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [messages, recallingIds]);
   const contextHasNewer = inContextMode && (contextHistory.data?.pages.at(-1)?.hasNewer ?? false);
   const activeQuery = inContextMode ? contextHistory : history;
   const listKey = inContextMode ? `around:${anchorSeq}` : 'live';
@@ -837,19 +887,11 @@ export default function MessageList({
     if (candidate.status !== 'sent' || candidate.seq === null) return false;
     if (Date.now() >= (candidate.time + recallWindow) * 1000) return false;
     const draft = recentSent.get(candidate.id);
-    if (!draft || recallingIds.current.has(candidate.id)) return false;
-    const { id, peer: targetPeer, seq } = candidate;
-    recallingIds.current.add(id);
-    recallMutate(
-      { peer: targetPeer, seq },
-      {
-        onError: (error) => toast.danger(errorMessage(error)),
-        onSettled: () => recallingIds.current.delete(id),
-      },
-    );
+    if (!draft) return false;
+    if (!startRecall(candidate.id, candidate.peer, candidate.seq)) return false;
     onReedit(resolveReeditDraft(draft));
     return true;
-  }, [inContextMode, liveMessages, onReedit, online, recallMutate, recentSent, resolveReeditDraft]);
+  }, [inContextMode, liveMessages, onReedit, online, recentSent, resolveReeditDraft, startRecall]);
 
   useImperativeHandle(ref, () => ({ jumpToBottom, recallLatestForReedit }), [jumpToBottom, recallLatestForReedit]);
 
@@ -1166,6 +1208,7 @@ export default function MessageList({
                   const reeditDraft = isSelfRecall(row.message)
                     ? (recentSent?.get(row.message.id) ?? undefined)
                     : undefined;
+                  const recalling = recallingIds.has(row.message.id);
                   const notice = noticeSegment(row.message);
                   const essenceSeq = notice?.type === 'group-essence' && notice.seq > 0 ? notice.seq : undefined;
                   return (
@@ -1179,6 +1222,7 @@ export default function MessageList({
                       separated={row.separated}
                       highlighted={row.message.id === highlighted}
                       entering={entering.has(row.key)}
+                      recalling={recalling}
                       onJumpToReply={row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)}
                       onJumpToEssence={
                         essenceSeq === undefined
@@ -1187,7 +1231,7 @@ export default function MessageList({
                               void jumpToSeq(essenceSeq, { seq: row.message.seq ?? 0, id: row.message.id }, rowIndex)
                       }
                       onReply={
-                        canReply(row.message)
+                        !recalling && canReply(row.message)
                           ? () => {
                               const liveName = resolveSenderName?.(row.message.sender.uin);
                               onReply(
@@ -1198,13 +1242,13 @@ export default function MessageList({
                             }
                           : undefined
                       }
-                      onPlusOne={canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
+                      onPlusOne={!recalling && canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
                       onToggleReaction={
-                        canReact(row.message)
+                        !recalling && canReact(row.message)
                           ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
                           : undefined
                       }
-                      onRecall={canRecall(row.message) ? () => recallMessage(row.message) : undefined}
+                      onRecall={!recalling && canRecall(row.message) ? () => recallMessage(row.message) : undefined}
                       onRetry={canRetry(row.message) ? () => retryMessage(row.message) : undefined}
                       onDelete={isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined}
                       onReedit={reeditDraft && onReedit ? () => onReedit(resolveReeditDraft(reeditDraft)) : undefined}

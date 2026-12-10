@@ -741,6 +741,7 @@ interface Props {
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
   onToggle: (code: string, type: number, isAdd: boolean) => void;
   onOpenPicker: () => void;
+  className?: string;
 }
 
 /** Row of reaction pills below a group message bubble, with a permanent trailing button to add another reaction. */
@@ -754,6 +755,7 @@ export default function ReactionBar({
   resolveSenderName,
   onToggle,
   onOpenPicker,
+  className = '',
 }: Props) {
   const labelOf = (reaction: MessageReaction): string => {
     if (reaction.type === reactionTypeFace) return `表情 ${reaction.code}`;
@@ -764,7 +766,9 @@ export default function ReactionBar({
   };
 
   return (
-    <div className={`mt-1.5 flex flex-wrap items-center gap-1 ${outgoing ? 'justify-end' : 'justify-start'}`}>
+    <div
+      className={`mt-1.5 flex flex-wrap items-center gap-1 ${outgoing ? 'justify-end' : 'justify-start'} ${className}`}
+    >
       {reactions.map((reaction) => (
         <ReactionPill
           key={reactionKey(reaction.code, reaction.type)}

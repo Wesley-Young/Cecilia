@@ -49,6 +49,8 @@ interface Props {
   highlighted: boolean;
   /** Just arrived: it rises into place. */
   entering: boolean;
+  /** Recall request is currently in flight for this message. */
+  recalling: boolean;
   /** Scrolls to the quoted message; absent when it is not loaded or too far back. */
   onJumpToReply: (() => void) | undefined;
   /** Scrolls to the message referenced by an essence grey-tip; absent for other rows. */
@@ -321,6 +323,7 @@ export default function MessageBubble(props: Props) {
     separated,
     highlighted,
     entering,
+    recalling,
     onJumpToReply,
     onJumpToEssence,
     onReply,
@@ -401,7 +404,11 @@ export default function MessageBubble(props: Props) {
   const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
   const standalone = Boolean(picture || video || superFace || forward || file || lightApp || record);
   const fileContext = { peer: message.peer, outgoing };
-  const sending = message.status === 'sending' ? 'opacity-70' : '';
+  const bubbleDim = recalling
+    ? 'opacity-50 transition-opacity'
+    : message.status === 'sending'
+      ? 'opacity-70 transition-opacity'
+      : 'transition-opacity';
   const showName = !continued && message.peer.scene === 'group';
   const onMouseDown = (event: MouseEvent) => {
     if (event.button === 0 && event.detail > 1 && !ignoresRowReply(event.target)) {
@@ -459,9 +466,19 @@ export default function MessageBubble(props: Props) {
         )}
         <MessageReactionMenuContext.Provider value={reactionMenu}>
           <div className="relative flex max-w-full">
-            {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends. */}
+            {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends or recalls. */}
             {outgoing && message.status === 'sending' && (
               <Spinner size="sm" className="absolute right-full bottom-2 mr-1.5" />
+            )}
+            {recalling && (
+              <span
+                role="status"
+                title="正在撤回"
+                aria-label="正在撤回"
+                className={`absolute bottom-2 flex items-center ${outgoing ? 'right-full mr-1.5' : 'left-full ml-1.5'}`}
+              >
+                <Spinner size="sm" />
+              </span>
             )}
             {outgoing && message.status === 'failed' && (
               <>
@@ -510,7 +527,7 @@ export default function MessageBubble(props: Props) {
               <PictureView
                 segment={picture}
                 id={pictureItemId(message.id, 0)}
-                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
                 onReply={onReply}
                 onPlusOne={onPlusOne}
                 onRecall={onRecall}
@@ -520,7 +537,7 @@ export default function MessageBubble(props: Props) {
             ) : video ? (
               <VideoView
                 segment={video}
-                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
                 onReply={onReply}
                 onRecall={onRecall}
               />
@@ -528,7 +545,7 @@ export default function MessageBubble(props: Props) {
               <SuperFaceView
                 segment={superFace}
                 standalone
-                className={sending}
+                className={bubbleDim}
                 onReply={onReply}
                 onPlusOne={onPlusOne}
                 onRecall={onRecall}
@@ -540,7 +557,7 @@ export default function MessageBubble(props: Props) {
                 segment={forward}
                 onReply={onReply}
                 onRecall={onRecall}
-                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
               />
             ) : file ? (
               <FileCard
@@ -548,14 +565,14 @@ export default function MessageBubble(props: Props) {
                 context={fileContext}
                 onReply={onReply}
                 onRecall={onRecall}
-                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
               />
             ) : lightApp ? (
               <LightAppCard
                 card={lightApp}
                 onReply={onReply}
                 onRecall={onRecall}
-                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${sending}`}
+                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
               />
             ) : record ? (
               <VoiceMessage
@@ -566,7 +583,7 @@ export default function MessageBubble(props: Props) {
                 onRecall={onRecall}
                 className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
                   outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-                } ${sending}`}
+                } ${bubbleDim}`}
               />
             ) : (
               <ContentBubble
@@ -590,12 +607,19 @@ export default function MessageBubble(props: Props) {
                 onDelete={onDelete}
                 className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
                   outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-                } ${sending}`}
+                } ${bubbleDim}`}
               />
             )}
           </div>
         </MessageReactionMenuContext.Provider>
-        {!standalone && <LinkPreviewList segments={message.segments} outgoing={outgoing} onResize={onPreviewResize} />}
+        {!standalone && (
+          <LinkPreviewList
+            segments={message.segments}
+            outgoing={outgoing}
+            onResize={onPreviewResize}
+            className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
+          />
+        )}
         {hasReactions && (
           <ReactionBar
             peer={message.peer}
@@ -610,6 +634,7 @@ export default function MessageBubble(props: Props) {
               onToggleReaction?.(code, type, isAdd);
             }}
             onOpenPicker={() => setPickerTarget({ kind: 'button' })}
+            className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
           />
         )}
         {pickerTarget && onToggleReaction && (
