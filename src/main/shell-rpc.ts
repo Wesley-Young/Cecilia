@@ -13,6 +13,7 @@ import type {
   TestRemoteInput,
   TestRemoteResult,
 } from '#main/plugins/accounts/service.ts';
+import { isThemeChoice, themeSummaries } from '#main/plugins/appearance/themes.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
 import type { DownloadedFileEntry, DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import {
@@ -428,6 +429,7 @@ export function createShellRouter(
         .input(z.object({ url: z.string().min(1) }))
         .mutation(({ input }) => openExternalUrl(input.url)),
       accentColor: t.procedure.query(() => appearance.getSystemAccent()),
+      themes: t.procedure.query(() => themeSummaries),
       accentColorUpdates: t.procedure.subscription(({ signal }) =>
         listenState(
           () => appearance.getSystemAccent(),
@@ -521,6 +523,8 @@ export function createShellRouter(
                 customAccent: z.string().regex(/^#[0-9a-f]{6}$/i),
                 background: z.enum(['neutral', 'accent', 'custom']),
                 backgroundHue: z.number().int().min(0).max(359),
+                lightTheme: z.string().refine((value) => isThemeChoice(value, false)),
+                darkTheme: z.string().refine((value) => isThemeChoice(value, true)),
                 uiFont: z.string().max(300),
                 messageFontSize: z.number().int().min(minMessageFontSize).max(maxMessageFontSize),
                 hdr: z.boolean(),

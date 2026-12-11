@@ -55,6 +55,11 @@ export function isBackgroundTint(value: string): value is BackgroundTint {
   return (backgroundTints as readonly string[]).includes(value);
 }
 
+/** A built-in color theme as the settings list it; `default` stands for the app's own colors. */
+export type ThemeSummary = ShellOutputs['system']['themes'][number];
+
+export const defaultTheme = 'default';
+
 /** Message text size range in px; the default 14 matches the rest of the interface. */
 export const minMessageFontSize = 12;
 export const maxMessageFontSize = 20;
