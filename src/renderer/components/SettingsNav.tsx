@@ -1,12 +1,13 @@
-import { Info, Palette, SlidersHorizontal, Sparkles, UserRound } from 'lucide-react';
+import { HardDrive, Info, Palette, SlidersHorizontal, Sparkles, UserRound } from 'lucide-react';
 import { type KeyboardEvent, useRef } from 'react';
 
-export type SettingsSection = 'general' | 'appearance' | 'toolbox' | 'account' | 'about';
+export type SettingsSection = 'general' | 'appearance' | 'storage' | 'toolbox' | 'account' | 'about';
 
-const sections: readonly SettingsSection[] = ['general', 'appearance', 'toolbox', 'account', 'about'];
+const sections: readonly SettingsSection[] = ['general', 'appearance', 'storage', 'toolbox', 'account', 'about'];
 export const settingsSectionLabels = {
   general: '通用',
   appearance: '外观',
+  storage: '存储',
   toolbox: '百宝箱',
   account: '账号',
   about: '关于',
@@ -15,6 +16,7 @@ export const settingsSectionLabels = {
 const sectionIcons = {
   general: SlidersHorizontal,
   appearance: Palette,
+  storage: HardDrive,
   toolbox: Sparkles,
   account: UserRound,
   about: Info,

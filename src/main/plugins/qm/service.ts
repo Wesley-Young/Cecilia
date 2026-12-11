@@ -3,7 +3,7 @@ import { type Logger, serviceToken } from '@fraqjs/kernel';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { QmGroupPreview, QmPreviewData, QmPreviewResult, QmTarget, QmUserPreview } from './schema.ts';
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 const qmOrigin = 'https://qm.qq.com';
@@ -487,6 +487,20 @@ export class QmPreviewService {
     this.activeRequests -= 1;
     const next = this.waitQueue.shift();
     if (next) next();
+  }
+
+  /** Clears cached QQ share link previews from memory and disk. */
+  async clearCache(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = undefined;
+    }
+    this.cache.clear();
+    this.notFoundCache.clear();
+    this.pendingSave = this.pendingSave.then(async () => {
+      await rm(this.cacheFile, { force: true }).catch(() => undefined);
+    });
+    await this.pendingSave;
   }
 
   dispose() {

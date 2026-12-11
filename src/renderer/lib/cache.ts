@@ -64,6 +64,8 @@ export function resetAccountCache() {
   void queryClient.resetQueries({ queryKey: core.settings.pathKey() });
   void queryClient.invalidateQueries({ queryKey: shell.accounts.state.queryKey() });
   void queryClient.invalidateQueries({ queryKey: shell.downloads.list.pathKey() });
+  void queryClient.invalidateQueries({ queryKey: shell.downloads.entries.pathKey() });
+  void queryClient.invalidateQueries({ queryKey: shell.storage.stats.queryKey() });
   void queryClient.invalidateQueries({ queryKey: shell.window.restoredChat.queryKey() });
 }
 
@@ -304,6 +306,9 @@ export function applyDownloadUpdate(update: { accountId: string; key: string; st
     }
     return { ...current, [update.key]: update.state };
   });
+  if (update.state === null || update.state.status === 'downloaded') {
+    void queryClient.invalidateQueries({ queryKey: shell.downloads.entries.queryKey({ accountId: update.accountId }) });
+  }
 }
 
 export function applyUpdate(update: ChatUpdate) {

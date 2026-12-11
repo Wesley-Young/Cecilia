@@ -54,6 +54,7 @@ import RemoveAccountDialog from '@/components/RemoveAccountDialog';
 import { ReplyQuote } from '@/components/SegmentView';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
+import StorageSection from '@/components/StorageSection';
 import ToolboxSection from '@/components/ToolboxSection';
 import UpdateCard from '@/components/UpdateCard';
 import {
@@ -1405,6 +1406,8 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
             <GeneralSection />
           ) : section === 'appearance' ? (
             <AppearanceSection />
+          ) : section === 'storage' ? (
+            <StorageSection />
           ) : section === 'toolbox' ? (
             <ToolboxSection />
           ) : section === 'account' ? (

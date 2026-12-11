@@ -5,7 +5,7 @@ import type { FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import { extractZip, type ZipEntry } from './zip.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
-import { access, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
 const manifestFile = 'manifest.json';
@@ -14,6 +14,11 @@ const fetchTimeoutMs = 20_000;
 const maxZipBytes = 16 * 1024 * 1024;
 /** Limits simultaneous CDN zip fetches when the face picker loads many uncached previews at once. */
 const maxConcurrentDownloads = 6;
+/** Default upper bound on cached system face packages (`base-*` / `adv-*`) before LRU eviction kicks in. */
+export const defaultMaxCachedFacePackages = 1000;
+/** Avoids touching disk mtime on every cache hit while keeping LRU order roughly accurate. */
+const touchIntervalMs = 60_000;
+const packageDirPattern = /^(base|adv)-[0-9a-f]{12}$/;
 
 interface BaseManifest {
   png: string | null;
@@ -160,14 +165,32 @@ export class FaceAssetCache {
 
   private readonly baseCache = new Map<string, FaceBaseAsset>();
   private readonly advCache = new Map<string, FaceAdvAsset>();
+  private readonly lastTouched = new Map<string, number>();
   private readonly inFlightBase = new Map<string, Promise<FaceBaseAsset>>();
   private readonly inFlightAdv = new Map<string, Promise<FaceAdvAsset>>();
+  private maxCachedPackages: number;
+  private generation = 0;
   private activeDownloads = 0;
   private readonly downloadWaiters: Array<() => void> = [];
+  private pruning: Promise<void> | undefined;
 
-  constructor(facesDir: string, logger: Logger) {
+  constructor(facesDir: string, logger: Logger, maxCachedPackages = defaultMaxCachedFacePackages) {
     this.facesDir = facesDir;
     this.logger = logger;
+    this.maxCachedPackages = Math.max(1, Math.floor(maxCachedPackages));
+  }
+
+  /** Updates the LRU cap on cached system face packages and schedules pruning if lowered. */
+  setMaxCachedPackages(limit: number) {
+    const normalized = Math.max(1, Math.floor(limit));
+    const lowered = normalized < this.maxCachedPackages;
+    this.maxCachedPackages = normalized;
+    if (lowered) this.schedulePrune();
+  }
+
+  /** Waits for any in-flight LRU pruning task to finish. */
+  async waitForPruning(): Promise<void> {
+    await this.pruning?.catch(() => undefined);
   }
 
   /** Ensures the static PNG preview package (`baseUrl`) is cached on disk and returns its `/faces/` URLs. */
@@ -177,6 +200,7 @@ export class FaceAssetCache {
     const cacheKey = `${safeId}/${dirName}`;
     const cached = this.baseCache.get(cacheKey);
     if (cached) {
+      this.touchPackage(join(this.facesDir, safeId, dirName));
       return Promise.resolve({ ...cached, width: request.width, height: request.height });
     }
 
@@ -184,7 +208,7 @@ export class FaceAssetCache {
     if (!pending) {
       pending = this.loadOrFetchBase(request.qSid, safeId, dirName, request.url, request.width, request.height).finally(
         () => {
-          this.inFlightBase.delete(cacheKey);
+          if (this.inFlightBase.get(cacheKey) === pending) this.inFlightBase.delete(cacheKey);
         },
       );
       this.inFlightBase.set(cacheKey, pending);
@@ -198,22 +222,58 @@ export class FaceAssetCache {
     const dirName = `adv-${urlHash(request.url)}`;
     const cacheKey = `${safeId}/${dirName}`;
     const cached = this.advCache.get(cacheKey);
-    if (cached) return Promise.resolve(cached);
+    if (cached) {
+      this.touchPackage(join(this.facesDir, safeId, dirName));
+      return Promise.resolve(cached);
+    }
 
     let pending = this.inFlightAdv.get(cacheKey);
     if (!pending) {
       pending = this.loadOrFetchAdv(request.qSid, safeId, dirName, request.url).finally(() => {
-        this.inFlightAdv.delete(cacheKey);
+        if (this.inFlightAdv.get(cacheKey) === pending) this.inFlightAdv.delete(cacheKey);
       });
       this.inFlightAdv.set(cacheKey, pending);
     }
     return pending;
   }
 
+  /** Clears all cached system face packages from memory and disk. */
+  async clear(): Promise<void> {
+    this.generation += 1;
+    this.baseCache.clear();
+    this.advCache.clear();
+    this.lastTouched.clear();
+    this.inFlightBase.clear();
+    this.inFlightAdv.clear();
+    await this.pruning?.catch(() => undefined);
+
+    let entries: string[];
+    try {
+      entries = await readdir(this.facesDir);
+    } catch {
+      return;
+    }
+    await Promise.all(
+      entries
+        .filter((name) => !name.startsWith('.'))
+        .map((name) => rm(join(this.facesDir, name), { recursive: true, force: true }).catch(() => undefined)),
+    );
+  }
+
   dispose() {
     this.controller.abort();
     this.inFlightBase.clear();
     this.inFlightAdv.clear();
+  }
+
+  private touchPackage(packageDir: string) {
+    const manifestPath = join(packageDir, manifestFile);
+    const now = Date.now();
+    const previous = this.lastTouched.get(manifestPath);
+    if (previous !== undefined && now - previous < touchIntervalMs) return;
+    this.lastTouched.set(manifestPath, now);
+    const date = new Date(now);
+    void utimes(manifestPath, date, date).catch(() => undefined);
   }
 
   private async loadOrFetchBase(
@@ -224,10 +284,12 @@ export class FaceAssetCache {
     width: number,
     height: number,
   ): Promise<FaceBaseAsset> {
+    const gen = this.generation;
     const packageDir = join(this.facesDir, safeId, dirName);
     const diskManifest = await this.readDiskManifest<BaseManifest>(packageDir, (manifest) =>
       [manifest.png, manifest.largePng].filter((value): value is string => value !== null),
     );
+    if (diskManifest) this.touchPackage(packageDir);
     const manifest =
       diskManifest ?? (await this.downloadAndExtract(qSid, safeId, 'base', dirName, remoteUrl, indexBaseManifest));
     const asset: FaceBaseAsset = {
@@ -236,7 +298,9 @@ export class FaceAssetCache {
       width,
       height,
     };
-    this.baseCache.set(`${safeId}/${dirName}`, asset);
+    if (gen === this.generation) {
+      this.baseCache.set(`${safeId}/${dirName}`, asset);
+    }
     return asset;
   }
 
@@ -246,10 +310,12 @@ export class FaceAssetCache {
     dirName: string,
     remoteUrl: string,
   ): Promise<FaceAdvAsset> {
+    const gen = this.generation;
     const packageDir = join(this.facesDir, safeId, dirName);
     const diskManifest = await this.readDiskManifest<AdvManifest>(packageDir, (manifest) =>
       [manifest.apng, manifest.lottie].filter((value): value is string => value !== null),
     );
+    if (diskManifest) this.touchPackage(packageDir);
     const manifest =
       diskManifest ?? (await this.downloadAndExtract(qSid, safeId, 'adv', dirName, remoteUrl, indexAdvManifest));
     const lottieVariants: Record<string, string> = {};
@@ -261,7 +327,9 @@ export class FaceAssetCache {
       lottie: manifest.lottie ? toPublicUrl(safeId, dirName, manifest.lottie) : null,
       lottieVariants,
     };
-    this.advCache.set(`${safeId}/${dirName}`, asset);
+    if (gen === this.generation) {
+      this.advCache.set(`${safeId}/${dirName}`, asset);
+    }
     return asset;
   }
 
@@ -370,7 +438,9 @@ export class FaceAssetCache {
         throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法保存表情缓存' });
       }
 
+      this.lastTouched.set(join(finalDir, manifestFile), Date.now());
       void this.pruneOldVersions(faceRoot, tier, dirName);
+      this.schedulePrune();
       return manifest;
     });
   }
@@ -388,5 +458,65 @@ export class FaceAssetCache {
         .filter((name) => name.startsWith(prefix) && name !== keepDirName)
         .map((name) => rm(join(faceRoot, name), { recursive: true, force: true }).catch(() => undefined)),
     );
+  }
+
+  private schedulePrune() {
+    if (this.pruning) return;
+    const task = this.pruneLru()
+      .catch((error: unknown) => this.logger.warn('Cannot prune system face cache', error))
+      .finally(() => {
+        if (this.pruning === task) this.pruning = undefined;
+      });
+    this.pruning = task;
+  }
+
+  private async pruneLru() {
+    let faceIds: string[];
+    try {
+      faceIds = await readdir(this.facesDir);
+    } catch {
+      return;
+    }
+    const packages: { safeId: string; dirName: string; path: string; manifestPath: string; mtimeMs: number }[] = [];
+    for (const safeId of faceIds) {
+      if (safeId.startsWith('.')) continue;
+      const faceRoot = join(this.facesDir, safeId);
+      let children: string[];
+      try {
+        children = await readdir(faceRoot);
+      } catch {
+        continue;
+      }
+      for (const dirName of children) {
+        if (!packageDirPattern.test(dirName)) continue;
+        const pkgPath = join(faceRoot, dirName);
+        const manifestPath = join(pkgPath, manifestFile);
+        try {
+          const info = await stat(manifestPath).catch(() => stat(pkgPath));
+          packages.push({ safeId, dirName, path: pkgPath, manifestPath, mtimeMs: info.mtimeMs });
+        } catch {
+          // Skip entries removed concurrently.
+        }
+      }
+    }
+    if (packages.length <= this.maxCachedPackages) return;
+    packages.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const excess = packages.length - this.maxCachedPackages;
+    const touchedParents = new Set<string>();
+    for (const entry of packages.slice(0, excess)) {
+      const cacheKey = `${entry.safeId}/${entry.dirName}`;
+      this.baseCache.delete(cacheKey);
+      this.advCache.delete(cacheKey);
+      this.lastTouched.delete(entry.manifestPath);
+      touchedParents.add(entry.safeId);
+      await rm(entry.path, { recursive: true, force: true }).catch(() => undefined);
+    }
+    for (const safeId of touchedParents) {
+      const faceRoot = join(this.facesDir, safeId);
+      const remaining = await readdir(faceRoot).catch(() => null);
+      if (remaining && remaining.length === 0) {
+        await rm(faceRoot, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
   }
 }

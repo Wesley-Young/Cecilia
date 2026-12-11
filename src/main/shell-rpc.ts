@@ -13,7 +13,7 @@ import type {
   TestRemoteResult,
 } from '#main/plugins/accounts/service.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
-import type { DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
+import type { DownloadedFileEntry, DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import {
   type GitHubPreviewResult,
   type GitHubStatus,
@@ -26,14 +26,28 @@ import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugin
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
 import {
   accentPresets,
+  maxFaceCachePackages,
   maxMessageFontSize,
+  maxVideoCacheMb,
+  maxVoiceCacheMb,
+  minFaceCachePackages,
   minMessageFontSize,
+  minVideoCacheMb,
+  minVoiceCacheMb,
   normalizeProxyUrl,
   normalizeUiFont,
   type ShellPrefs,
   type ShellPrefsPatch,
 } from '#main/plugins/prefs/service.ts';
 import { type QmPreviewResult, type QmTarget, qmTargetSchema } from '#main/plugins/qm/schema.ts';
+import {
+  type ClearableCacheCategoryId,
+  type ClearCacheResult,
+  clearableCacheCategoryIds,
+  type LocalStorageStats,
+  type StorageFolderTarget,
+  storageFolderTargets,
+} from '#main/plugins/storage/schema.ts';
 import type { UpdateState } from '#main/plugins/updater/schema.ts';
 
 const t = initTRPC.create({
@@ -275,8 +289,10 @@ export interface MediaCacheSession {
 
 export interface DownloadsSession {
   list(accountId: string): Promise<Record<string, FileDownloadState>>;
+  listEntries(accountId: string): Promise<DownloadedFileEntry[]>;
   start(request: LocalDownloadRequest): Promise<{ path: string; fileName: string }>;
   forget(accountId: string, peer: Peer, fileId: string): Promise<void>;
+  trash(accountId: string, key: string): Promise<void>;
   reveal(targetPath: string): Promise<void>;
   /** Emits file download progress/completion events, or `null` when the service disposes. */
   onUpdate(listener: (update: DownloadUpdate | null) => void): () => void;
@@ -312,6 +328,12 @@ export interface UploadsSession {
   pickFiles(options?: PickFilesOptions): Promise<PickedFile[]>;
   start(request: StartUploadRequest, signal?: AbortSignal): AsyncGenerator<UploadEvent>;
   release(tokens: readonly string[]): void;
+}
+
+export interface StorageSession {
+  getStats(): Promise<LocalStorageStats>;
+  clear(categories?: readonly ClearableCacheCategoryId[]): Promise<ClearCacheResult>;
+  openFolder(target: StorageFolderTarget): Promise<void>;
 }
 
 /** Streams events from a main-process session until the subscription aborts or the service disposes. */
@@ -386,6 +408,7 @@ export function createShellRouter(
   downloads: DownloadsSession,
   uploads: UploadsSession,
   appearance: AppearanceSession,
+  storage: StorageSession,
 ) {
   return t.router({
     system: {
@@ -479,6 +502,14 @@ export function createShellRouter(
                 enabled: z.boolean(),
                 showPreview: z.boolean(),
                 sound: z.boolean(),
+              })
+              .partial()
+              .optional(),
+            cacheLimits: z
+              .object({
+                videoMaxMb: z.number().int().min(minVideoCacheMb).max(maxVideoCacheMb),
+                voiceMaxMb: z.number().int().min(minVoiceCacheMb).max(maxVoiceCacheMb),
+                faceMaxPackages: z.number().int().min(minFaceCachePackages).max(maxFaceCachePackages),
               })
               .partial()
               .optional(),
@@ -596,6 +627,9 @@ export function createShellRouter(
       list: t.procedure
         .input(z.object({ accountId: accountIdSchema }))
         .query(({ input }) => downloads.list(input.accountId)),
+      entries: t.procedure
+        .input(z.object({ accountId: accountIdSchema }))
+        .query(({ input }) => downloads.listEntries(input.accountId)),
       start: t.procedure
         .input(
           z.object({
@@ -611,6 +645,9 @@ export function createShellRouter(
       forget: t.procedure
         .input(z.object({ accountId: accountIdSchema, peer: peerInput, fileId: z.string().min(1) }))
         .mutation(({ input }) => downloads.forget(input.accountId, input.peer, input.fileId)),
+      trash: t.procedure
+        .input(z.object({ accountId: accountIdSchema, key: z.string().min(1).max(300) }))
+        .mutation(({ input }) => downloads.trash(input.accountId, input.key)),
       reveal: t.procedure
         .input(z.object({ path: z.string().min(1) }))
         .mutation(({ input }) => downloads.reveal(input.path)),
@@ -671,6 +708,25 @@ export function createShellRouter(
       confirm: t.procedure.mutation(() => customCss.confirm()),
       revert: t.procedure.mutation(() => customCss.revert('manual')),
       revealFile: t.procedure.mutation(() => customCss.revealFile()),
+    },
+    storage: {
+      stats: t.procedure.query(() => storage.getStats()),
+      clear: t.procedure
+        .input(
+          z
+            .object({
+              categories: z
+                .array(z.enum(clearableCacheCategoryIds))
+                .min(1)
+                .max(clearableCacheCategoryIds.length)
+                .optional(),
+            })
+            .optional(),
+        )
+        .mutation(({ input }) => storage.clear(input?.categories)),
+      openFolder: t.procedure
+        .input(z.object({ target: z.enum(storageFolderTargets) }))
+        .mutation(({ input }) => storage.openFolder(input.target)),
     },
   });
 }

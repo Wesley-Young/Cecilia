@@ -69,6 +69,33 @@ const defaultNotifications: NotificationPrefs = {
   sound: false,
 };
 
+export const videoCacheLimitOptionsMb = [256, 512, 1024, 2048] as const;
+export const voiceCacheLimitOptionsMb = [50, 100, 200, 500] as const;
+export const faceCacheLimitOptions = [500, 1000, 2000] as const;
+
+export const minVideoCacheMb = 128;
+export const maxVideoCacheMb = 8192;
+export const minVoiceCacheMb = 20;
+export const maxVoiceCacheMb = 2048;
+export const minFaceCachePackages = 200;
+export const maxFaceCachePackages = 5000;
+
+/** Configurable upper bounds for local main-process media caches (custom faces remain fixed at 1000 items). */
+export interface CacheLimitPrefs {
+  /** Maximum per-profile video cache size in MiB. */
+  videoMaxMb: number;
+  /** Maximum per-profile decoded voice cache size in MiB. */
+  voiceMaxMb: number;
+  /** Maximum cached system face packages (`base-*` / `adv-*`). */
+  faceMaxPackages: number;
+}
+
+const defaultCacheLimits: CacheLimitPrefs = {
+  videoMaxMb: 1024,
+  voiceMaxMb: 100,
+  faceMaxPackages: 1000,
+};
+
 export function isAccentColor(value: unknown): value is AccentColor {
   return value === 'system' || value === 'custom' || (accentPresets as readonly unknown[]).includes(value);
 }
@@ -138,6 +165,26 @@ function mergeNotifications(base: NotificationPrefs, raw: unknown): Notification
 
 function sameNotifications(a: NotificationPrefs, b: NotificationPrefs): boolean {
   return a.enabled === b.enabled && a.showPreview === b.showPreview && a.sound === b.sound;
+}
+
+function isIntInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function mergeCacheLimits(base: CacheLimitPrefs, raw: unknown): CacheLimitPrefs {
+  if (!raw || typeof raw !== 'object') return base;
+  const record = raw as Record<string, unknown>;
+  return {
+    videoMaxMb: isIntInRange(record.videoMaxMb, minVideoCacheMb, maxVideoCacheMb) ? record.videoMaxMb : base.videoMaxMb,
+    voiceMaxMb: isIntInRange(record.voiceMaxMb, minVoiceCacheMb, maxVoiceCacheMb) ? record.voiceMaxMb : base.voiceMaxMb,
+    faceMaxPackages: isIntInRange(record.faceMaxPackages, minFaceCachePackages, maxFaceCachePackages)
+      ? record.faceMaxPackages
+      : base.faceMaxPackages,
+  };
+}
+
+function sameCacheLimits(a: CacheLimitPrefs, b: CacheLimitPrefs): boolean {
+  return a.videoMaxMb === b.videoMaxMb && a.voiceMaxMb === b.voiceMaxMb && a.faceMaxPackages === b.faceMaxPackages;
 }
 
 const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);
@@ -216,12 +263,15 @@ export interface ShellPrefs {
   appearance: AppearancePrefs;
   /** Desktop OS notification settings (Windows 10+ / macOS). */
   notifications: NotificationPrefs;
+  /** Configurable local media cache limits. */
+  cacheLimits: CacheLimitPrefs;
 }
 
 /** A partial update; nested preference objects may name only the fields that change. */
-export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notifications'>> & {
+export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notifications' | 'cacheLimits'>> & {
   appearance?: Partial<AppearancePrefs>;
   notifications?: Partial<NotificationPrefs>;
+  cacheLimits?: Partial<CacheLimitPrefs>;
 };
 
 const defaultPrefs: ShellPrefs = {
@@ -238,6 +288,7 @@ const defaultPrefs: ShellPrefs = {
   remoteInsecure: false,
   appearance: defaultAppearance,
   notifications: defaultNotifications,
+  cacheLimits: defaultCacheLimits,
 };
 
 function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
@@ -263,6 +314,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     remoteInsecure: typeof record.remoteInsecure === 'boolean' ? record.remoteInsecure : defaults.remoteInsecure,
     appearance: mergeAppearance(defaults.appearance, record.appearance),
     notifications: mergeNotifications(defaults.notifications, record.notifications),
+    cacheLimits: mergeCacheLimits(defaults.cacheLimits, record.cacheLimits),
   };
 }
 
@@ -300,6 +352,7 @@ export class ShellPrefsStore {
       ...this.current,
       appearance: { ...this.current.appearance },
       notifications: { ...this.current.notifications },
+      cacheLimits: { ...this.current.cacheLimits },
     };
   }
 
@@ -333,6 +386,7 @@ export class ShellPrefsStore {
       remoteInsecure: patch.remoteInsecure ?? this.current.remoteInsecure,
       appearance: mergeAppearance(this.current.appearance, patch.appearance),
       notifications: mergeNotifications(this.current.notifications, patch.notifications),
+      cacheLimits: mergeCacheLimits(this.current.cacheLimits, patch.cacheLimits),
     };
     if (
       next.colorMode === this.current.colorMode &&
@@ -347,7 +401,8 @@ export class ShellPrefsStore {
       next.remoteUrl === this.current.remoteUrl &&
       next.remoteInsecure === this.current.remoteInsecure &&
       sameAppearance(next.appearance, this.current.appearance) &&
-      sameNotifications(next.notifications, this.current.notifications)
+      sameNotifications(next.notifications, this.current.notifications) &&
+      sameCacheLimits(next.cacheLimits, this.current.cacheLimits)
     ) {
       return this.get();
     }

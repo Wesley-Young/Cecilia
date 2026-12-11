@@ -18,6 +18,11 @@ const touchIntervalMs = 60_000;
 const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
 const cachedImageFile = new RegExp(`^([0-9a-f]{24})\\.(${imageFormats.join('|')})$`);
 
+/** Whether a filename inside `profiles/<id>/custom-faces/` is a cached sticker image (never `index.json`). */
+export function isCachedCustomFaceFile(name: string): boolean {
+  return cachedImageFile.test(name);
+}
+
 function urlKey(url: string): string {
   return createHash('sha256').update(url).digest('hex').slice(0, 24);
 }
@@ -71,6 +76,7 @@ export class CustomFaceAssetCache {
   private readonly assetCache = new Map<string, CustomFaceAsset>();
   private readonly lastTouched = new Map<string, number>();
   private readonly inFlight = new Map<string, Promise<CustomFaceAsset>>();
+  private readonly clearGeneration = new Map<string, number>();
   private activeDownloads = 0;
   private readonly downloadWaiters: Array<() => void> = [];
   private readonly pruning = new Map<string, Promise<void>>();
@@ -129,6 +135,33 @@ export class CustomFaceAssetCache {
     return pending;
   }
 
+  /** Clears cached sticker image files for `accountId` without touching `index.json`. */
+  async clear(accountId: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    this.clearGeneration.set(profileId, (this.clearGeneration.get(profileId) ?? 0) + 1);
+    const keyPrefix = `${profileId}\0`;
+    for (const key of this.assetCache.keys()) {
+      if (key.startsWith(keyPrefix)) this.assetCache.delete(key);
+    }
+    const cacheDir = this.cacheDirOf(profileId);
+    for (const path of this.lastTouched.keys()) {
+      if (path.startsWith(cacheDir)) this.lastTouched.delete(path);
+    }
+    await this.pruning.get(profileId)?.catch(() => undefined);
+
+    let names: string[];
+    try {
+      names = await readdir(cacheDir);
+    } catch {
+      return;
+    }
+    await Promise.all(
+      names
+        .filter((name) => cachedImageFile.test(name))
+        .map((name) => rm(join(cacheDir, name), { force: true }).catch(() => undefined)),
+    );
+  }
+
   dispose() {
     this.controller.abort();
     this.inFlight.clear();
@@ -161,12 +194,13 @@ export class CustomFaceAssetCache {
     key: string,
     forceDownload: boolean,
   ): Promise<CustomFaceAsset> {
+    const gen = this.clearGeneration.get(profileId) ?? 0;
     const cacheDir = this.cacheDirOf(profileId);
     const hash = urlKey(url);
     if (!forceDownload) {
       const onDisk = await this.findOnDisk(profileId, cacheDir, hash);
       if (onDisk) {
-        this.assetCache.set(key, onDisk);
+        if ((this.clearGeneration.get(profileId) ?? 0) === gen) this.assetCache.set(key, onDisk);
         return onDisk;
       }
     }
@@ -202,7 +236,7 @@ export class CustomFaceAssetCache {
     }
 
     const asset: CustomFaceAsset = { src: `${this.urlPrefixOf(profileId)}/${fileName}`, format };
-    this.assetCache.set(key, asset);
+    if ((this.clearGeneration.get(profileId) ?? 0) === gen) this.assetCache.set(key, asset);
     return asset;
   }
 

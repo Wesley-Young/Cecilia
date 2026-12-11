@@ -12,8 +12,8 @@ const progressIntervalMs = 80;
 /** Idle timeout waiting for response headers or the next incoming stream chunk, in ms. */
 const fetchTimeoutMs = 30_000;
 const maxVideoBytes = 512 * 1024 * 1024;
-const maxCacheBytes = 1024 * 1024 * 1024;
-const targetCacheBytes = 800 * 1024 * 1024;
+const defaultMaxCacheBytes = 1024 * 1024 * 1024;
+const pruneTargetRatio = 0.8;
 
 type VideoExt = 'mp4' | 'webm' | 'mov' | 'mkv';
 
@@ -143,12 +143,36 @@ export class VideoCache {
   private readonly controller = new AbortController();
   private readonly inFlight = new Map<string, ActiveVideoDownload>();
   private readonly pruning = new Map<string, Promise<void>>();
+  private maxCacheBytes: number;
 
-  constructor(profilesDir: string, downloadsDir: string, window: VideoSaveDialogHost, logger: Logger) {
+  constructor(
+    profilesDir: string,
+    downloadsDir: string,
+    window: VideoSaveDialogHost,
+    logger: Logger,
+    maxCacheBytes = defaultMaxCacheBytes,
+  ) {
     this.profilesDir = profilesDir;
     this.downloadsDir = downloadsDir;
     this.window = window;
     this.logger = logger;
+    this.maxCacheBytes = Math.max(1024 * 1024, Math.floor(maxCacheBytes));
+  }
+
+  /** Updates the per-profile video cache byte limit and schedules pruning for `profileId` when lowered. */
+  setMaxCacheBytes(bytes: number, profileId?: string | null) {
+    const normalized = Math.max(1024 * 1024, Math.floor(bytes));
+    const lowered = normalized < this.maxCacheBytes;
+    this.maxCacheBytes = normalized;
+    if (lowered && profileId && safeProfile.test(profileId)) {
+      this.schedulePrune(profileId, this.cacheDirOf(profileId));
+    }
+  }
+
+  /** Waits for any in-flight LRU pruning tasks to finish. */
+  async waitForPruning(): Promise<void> {
+    if (this.pruning.size === 0) return;
+    await Promise.all([...this.pruning.values()].map((task) => task.catch(() => undefined)));
   }
 
   private cacheDirOf(profileId: string): string {
@@ -336,6 +360,24 @@ export class VideoCache {
       throw new TRPCError({ code: 'BAD_GATEWAY', message: '保存视频失败' });
     }
     return { saved: true, fileName: basename(destination) };
+  }
+
+  /** Removes all cached chat video files for `accountId` without interrupting active temp writes. */
+  async clear(accountId: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    await this.pruning.get(profileId)?.catch(() => undefined);
+    const cacheDir = this.cacheDirOf(profileId);
+    let names: string[];
+    try {
+      names = await readdir(cacheDir);
+    } catch {
+      return;
+    }
+    await Promise.all(
+      names
+        .filter((name) => !name.startsWith('.'))
+        .map((name) => rm(join(cacheDir, name), { force: true }).catch(() => undefined)),
+    );
   }
 
   dispose() {
@@ -610,10 +652,11 @@ export class VideoCache {
         // Skip entries removed concurrently.
       }
     }
-    if (total <= maxCacheBytes) return;
+    if (total <= this.maxCacheBytes) return;
+    const targetBytes = Math.floor(this.maxCacheBytes * pruneTargetRatio);
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
     for (const entry of entries) {
-      if (total <= targetCacheBytes) break;
+      if (total <= targetBytes) break;
       await rm(entry.path, { force: true }).catch(() => undefined);
       total -= entry.size;
     }

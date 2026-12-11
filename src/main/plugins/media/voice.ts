@@ -12,8 +12,8 @@ const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
 const silkSampleRate = 24_000;
 const fetchTimeoutMs = 20_000;
 const maxRecordBytes = 10 * 1024 * 1024;
-const maxCacheBytes = 100 * 1024 * 1024;
-const targetCacheBytes = 80 * 1024 * 1024;
+const defaultMaxCacheBytes = 100 * 1024 * 1024;
+const pruneTargetRatio = 0.8;
 
 /** Tencent SILK V3 magic header: leading `0x02` followed by `#!SILK_V3`. */
 const tencentSilkHeader = [0x02, 0x23, 0x21, 0x53, 0x49, 0x4c, 0x4b, 0x5f, 0x56, 0x33] as const;
@@ -78,10 +78,28 @@ export class VoiceCache {
   private readonly controller = new AbortController();
   private readonly inFlight = new Map<string, Promise<CachedVoice>>();
   private readonly pruning = new Map<string, Promise<void>>();
+  private maxCacheBytes: number;
 
-  constructor(profilesDir: string, logger: Logger) {
+  constructor(profilesDir: string, logger: Logger, maxCacheBytes = defaultMaxCacheBytes) {
     this.profilesDir = profilesDir;
     this.logger = logger;
+    this.maxCacheBytes = Math.max(1024 * 1024, Math.floor(maxCacheBytes));
+  }
+
+  /** Updates the per-profile voice cache byte limit and schedules pruning for `profileId` when lowered. */
+  setMaxCacheBytes(bytes: number, profileId?: string | null) {
+    const normalized = Math.max(1024 * 1024, Math.floor(bytes));
+    const lowered = normalized < this.maxCacheBytes;
+    this.maxCacheBytes = normalized;
+    if (lowered && profileId && safeProfile.test(profileId)) {
+      this.schedulePrune(profileId, this.cacheDirOf(profileId));
+    }
+  }
+
+  /** Waits for any in-flight LRU pruning tasks to finish. */
+  async waitForPruning(): Promise<void> {
+    if (this.pruning.size === 0) return;
+    await Promise.all([...this.pruning.values()].map((task) => task.catch(() => undefined)));
   }
 
   private cacheDirOf(profileId: string): string {
@@ -119,6 +137,24 @@ export class VoiceCache {
     });
     this.inFlight.set(key, promise);
     return promise;
+  }
+
+  /** Removes all cached decoded voice WAV files for `accountId` without interrupting active temp writes. */
+  async clear(accountId: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    await this.pruning.get(profileId)?.catch(() => undefined);
+    const cacheDir = this.cacheDirOf(profileId);
+    let names: string[];
+    try {
+      names = await readdir(cacheDir);
+    } catch {
+      return;
+    }
+    await Promise.all(
+      names
+        .filter((name) => !name.startsWith('.'))
+        .map((name) => rm(join(cacheDir, name), { force: true }).catch(() => undefined)),
+    );
   }
 
   dispose() {
@@ -240,10 +276,11 @@ export class VoiceCache {
         // Skip entries removed concurrently.
       }
     }
-    if (total <= maxCacheBytes) return;
+    if (total <= this.maxCacheBytes) return;
+    const targetBytes = Math.floor(this.maxCacheBytes * pruneTargetRatio);
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
     for (const entry of entries) {
-      if (total <= targetCacheBytes) break;
+      if (total <= targetBytes) break;
       await rm(entry.path, { force: true }).catch(() => undefined);
       total -= entry.size;
     }

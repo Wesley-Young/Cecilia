@@ -1,5 +1,7 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
+import type { AccountBackend } from '#main/plugins/accounts/service.ts';
+import type { CacheLimitPrefs, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
 import { CustomFaceAssetCache } from './custom-faces.ts';
 import { type FaceAdvRequest, FaceAssetCache, type FaceBaseRequest } from './faces.ts';
@@ -13,6 +15,8 @@ export interface MediaCacheOptions {
   downloadsDir: string;
 }
 
+const bytesPerMiB = 1024 * 1024;
+
 /**
  * Local client-side media asset cache owned by the main process: global system face packages, per-profile custom
  * face images, decoded SILK V3 voice WAVs, cached chat videos, and staged remote image downloads. All fetches connect
@@ -20,18 +24,53 @@ export interface MediaCacheOptions {
  */
 export class MediaCacheService {
   static readonly token = serviceToken<MediaCacheService>('cecilia/MediaCacheService');
+  private readonly prefs: ShellPrefsStore;
+  private readonly accounts: AccountBackend;
   private readonly faces: FaceAssetCache;
   private readonly customFaces: CustomFaceAssetCache;
   private readonly voice: VoiceCache;
   private readonly video: VideoCache;
   private readonly images: ImageDownloader;
+  private offPrefs: (() => void) | undefined;
 
-  constructor(options: MediaCacheOptions, window: WindowService, logger: Logger) {
-    this.faces = new FaceAssetCache(options.facesDir, logger);
+  constructor(
+    options: MediaCacheOptions,
+    window: WindowService,
+    prefs: ShellPrefsStore,
+    accounts: AccountBackend,
+    logger: Logger,
+  ) {
+    this.prefs = prefs;
+    this.accounts = accounts;
+    const limits = prefs.get().cacheLimits;
+    this.faces = new FaceAssetCache(options.facesDir, logger, limits.faceMaxPackages);
     this.customFaces = new CustomFaceAssetCache(options.profilesDir, logger);
-    this.voice = new VoiceCache(options.profilesDir, logger);
-    this.video = new VideoCache(options.profilesDir, options.downloadsDir, window, logger);
+    this.voice = new VoiceCache(options.profilesDir, logger, limits.voiceMaxMb * bytesPerMiB);
+    this.video = new VideoCache(
+      options.profilesDir,
+      options.downloadsDir,
+      window,
+      logger,
+      limits.videoMaxMb * bytesPerMiB,
+    );
     this.images = new ImageDownloader(logger);
+  }
+
+  start() {
+    this.offPrefs = this.prefs.onChange((prefs) => {
+      this.applyLimits(prefs.cacheLimits);
+    });
+  }
+
+  private applyLimits(limits: CacheLimitPrefs) {
+    const activeId = this.accounts.getAccountsState().activeId;
+    this.faces.setMaxCachedPackages(limits.faceMaxPackages);
+    this.voice.setMaxCacheBytes(limits.voiceMaxMb * bytesPerMiB, activeId);
+    this.video.setMaxCacheBytes(limits.videoMaxMb * bytesPerMiB, activeId);
+  }
+
+  async waitForPruning(): Promise<void> {
+    await Promise.all([this.faces.waitForPruning(), this.voice.waitForPruning(), this.video.waitForPruning()]);
   }
 
   getFaceBase(request: FaceBaseRequest) {
@@ -82,7 +121,25 @@ export class MediaCacheService {
     return this.images.takeStaged(token);
   }
 
+  clearFaces(): Promise<void> {
+    return this.faces.clear();
+  }
+
+  clearCustomFaces(accountId: string): Promise<void> {
+    return this.customFaces.clear(accountId);
+  }
+
+  clearVoice(accountId: string): Promise<void> {
+    return this.voice.clear(accountId);
+  }
+
+  clearVideo(accountId: string): Promise<void> {
+    return this.video.clear(accountId);
+  }
+
   dispose() {
+    this.offPrefs?.();
+    this.offPrefs = undefined;
     this.faces.dispose();
     this.customFaces.dispose();
     this.voice.dispose();

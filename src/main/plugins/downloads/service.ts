@@ -6,7 +6,7 @@ import type { Peer } from '#core/model/peer.ts';
 import { type FileDownloadState, fileDownloadKey } from '#core/model/segment.ts';
 
 import { randomBytes } from 'node:crypto';
-import { access, type FileHandle, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, type FileHandle, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
 
 /** Minimum interval between progress events for a single download, in ms. */
@@ -125,6 +125,16 @@ export interface DownloadUpdate {
   accountId: string;
   key: string;
   state: FileDownloadState | null;
+}
+
+export interface DownloadedFileEntry {
+  key: string;
+  fileName: string;
+  path: string;
+  /** Actual file size on disk in bytes. */
+  size: number;
+  /** Unix timestamp in seconds when the download completed. */
+  downloadedAt: number;
 }
 
 function parseProfileDownloads(raw: unknown): ProfileDownloads {
@@ -271,6 +281,78 @@ export class DownloadService {
       }
     }
     return result;
+  }
+
+  /**
+   * Returns all existing downloaded files recorded for `accountId`, newest first, pruning any records whose files
+   * have been deleted or moved outside Downloads.
+   */
+  async listEntries(accountId: string): Promise<DownloadedFileEntry[]> {
+    const profileId = assertProfileId(accountId);
+    const saved = await this.readProfileFromDisk(profileId);
+    const entries = Object.entries(saved);
+    if (entries.length === 0) return [];
+
+    const checks = await Promise.all(
+      entries.map(async ([key, record]) => {
+        try {
+          const info = await stat(record.path);
+          if (!info.isFile()) return { key, record, size: null };
+          return { key, record, size: info.size };
+        } catch {
+          return { key, record, size: null };
+        }
+      }),
+    );
+
+    const result: DownloadedFileEntry[] = [];
+    let pruned = false;
+    for (const { key, record, size } of checks) {
+      if (size === null) {
+        delete saved[key];
+        pruned = true;
+        continue;
+      }
+      result.push({
+        key,
+        fileName: record.fileName,
+        path: record.path,
+        size,
+        downloadedAt: record.downloadedAt,
+      });
+    }
+    if (pruned) void this.persistProfile(profileId, saved);
+    result.sort((a, b) => b.downloadedAt - a.downloadedAt || a.fileName.localeCompare(b.fileName));
+    return result;
+  }
+
+  /** Moves a recorded downloaded file in Downloads to the OS Trash and removes its tracking record. */
+  async trash(accountId: string, key: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    const saved = await this.ensureProfileLoaded(profileId);
+    const record = saved[key];
+    if (!record) return;
+
+    const resolved = resolve(record.path);
+    const rel = relative(this.downloadsDir, resolved);
+    if (!rel || rel.startsWith('..') || rel.includes(sep) || resolved === this.downloadsDir) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的文件路径' });
+    }
+
+    if (await fileExists(resolved)) {
+      try {
+        await shell.trashItem(resolved);
+      } catch (error) {
+        this.logger.warn(`Cannot move downloaded file to trash (${resolved})`, error);
+        throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法移到废纸篓，请检查文件是否正被占用' });
+      }
+    }
+
+    delete saved[key];
+    await this.persistProfile(profileId, saved);
+    if (!this.activeDownloads.has(this.activeKey(profileId, key))) {
+      this.emit({ accountId: profileId, key, state: null });
+    }
   }
 
   /** Drops a persisted download record when the file is missing on disk, reverting the UI to undownloaded. */

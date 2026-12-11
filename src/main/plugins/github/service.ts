@@ -834,6 +834,20 @@ export class GitHubPreviewService {
     }
   }
 
+  /** Clears cached GitHub link previews from memory and disk without affecting the saved token. */
+  async clearCache(): Promise<void> {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = undefined;
+    }
+    this.cache.clear();
+    this.notFoundCache.clear();
+    this.pendingSave = this.pendingSave.then(async () => {
+      await rm(this.cacheFile, { force: true }).catch(() => undefined);
+    });
+    await this.pendingSave;
+  }
+
   dispose() {
     this.abortController.abort();
     if (this.saveTimer) {

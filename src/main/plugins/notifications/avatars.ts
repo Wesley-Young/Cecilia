@@ -46,6 +46,7 @@ export class NotificationAvatarCache {
   private readonly memory = new Map<string, { path: string; mtimeMs: number }>();
   private readonly inFlight = new Map<string, Promise<string | undefined>>();
   private readonly failedAt = new Map<string, number>();
+  private clearGeneration = 0;
   private lastPrunedAt = 0;
   private pruning: Promise<void> | undefined;
 
@@ -115,6 +116,21 @@ export class NotificationAvatarCache {
     }
   }
 
+  /** Clears cached notification avatar PNGs from memory and disk. */
+  async clear(): Promise<void> {
+    this.clearGeneration += 1;
+    this.memory.clear();
+    this.failedAt.clear();
+    await this.pruning?.catch(() => undefined);
+
+    const entries = await readdir(this.cacheDir).catch(() => []);
+    await Promise.all(
+      entries
+        .filter((name) => cachedAvatarFile.test(name))
+        .map((name) => rm(join(this.cacheDir, name), { force: true }).catch(() => undefined)),
+    );
+  }
+
   dispose() {
     this.controller.abort();
     this.memory.clear();
@@ -134,6 +150,7 @@ export class NotificationAvatarCache {
 
   private async download(key: string, peer: Peer, finalPath: string): Promise<string | undefined> {
     if (this.controller.signal.aborted) return undefined;
+    const gen = this.clearGeneration;
     const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(fetchTimeoutMs)]);
     let response: Response;
     try {
@@ -166,7 +183,7 @@ export class NotificationAvatarCache {
       return undefined;
     }
 
-    if (this.controller.signal.aborted) return undefined;
+    if (this.controller.signal.aborted || gen !== this.clearGeneration) return undefined;
     const tmpPath = join(this.cacheDir, `.tmp-${key}-${randomBytes(4).toString('hex')}`);
     try {
       await mkdir(this.cacheDir, { recursive: true });

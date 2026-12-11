@@ -344,6 +344,11 @@ export class NotificationService {
     }
   }
 
+  /** Clears locally cached notification avatar images. */
+  clearAvatarCache(): Promise<void> {
+    return this.avatars.clear();
+  }
+
   dispose() {
     this.disposed = true;
     this.offAlert?.();

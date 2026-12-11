@@ -13,6 +13,7 @@ import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
 import { ProtocolPlugin } from './plugins/protocol/index.ts';
 import { QmPreviewPlugin } from './plugins/qm/index.ts';
 import { SecretsPlugin } from './plugins/secrets/index.ts';
+import { StoragePlugin } from './plugins/storage/index.ts';
 import { TrayPlugin } from './plugins/tray/index.ts';
 import { UpdaterPlugin } from './plugins/updater/index.ts';
 import { isPrereleaseVersion } from './plugins/updater/schema.ts';
@@ -32,6 +33,9 @@ export function createShell(config: AppConfig): ShellContext {
   const profilesDir = join(config.dirs.data, 'profiles');
   // System face assets are global across accounts and modes.
   const facesDir = join(config.dirs.data, 'faces');
+  const githubPreviewCacheFile = join(config.dirs.data, 'cache', 'github-previews.json');
+  const qmPreviewCacheFile = join(config.dirs.data, 'cache', 'qm-previews.json');
+  const notificationAvatarsDir = join(config.dirs.data, 'cache', 'notification-avatars');
   const ctx = ShellContext.create(undefined);
   ctx.install(ShellPrefsPlugin, {
     file: join(config.dirs.data, 'shell-prefs.json'),
@@ -52,11 +56,11 @@ export function createShell(config: AppConfig): ShellContext {
     dir: config.account.mock ? join(profilesDir, 'mock', 'secrets') : join(config.dirs.data, 'secrets'),
   });
   ctx.install(GitHubPreviewPlugin, {
-    cacheFile: join(config.dirs.data, 'cache', 'github-previews.json'),
+    cacheFile: githubPreviewCacheFile,
     userAgent: `Cecilia/${config.version}`,
   });
   ctx.install(QmPreviewPlugin, {
-    cacheFile: join(config.dirs.data, 'cache', 'qm-previews.json'),
+    cacheFile: qmPreviewCacheFile,
     userAgent: `Cecilia/${config.version}`,
   });
   ctx.install(MediaCachePlugin, {
@@ -103,7 +107,18 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(TrayPlugin);
   ctx.install(NotificationsPlugin, {
-    cacheDir: join(config.dirs.data, 'cache', 'notification-avatars'),
+    cacheDir: notificationAvatarsDir,
+    mock: config.account.mock,
+  });
+  ctx.install(StoragePlugin, {
+    dataDir: config.dirs.data,
+    logsDir: config.dirs.logs,
+    downloadsDir: config.dirs.downloads,
+    facesDir,
+    profilesDir,
+    notificationAvatarsDir,
+    githubPreviewCacheFile,
+    qmPreviewCacheFile,
     mock: config.account.mock,
   });
   return ctx;
