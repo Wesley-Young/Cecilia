@@ -17,7 +17,7 @@ export interface BotCommandInvocation {
 
 /** What the people and bot links shown in a chat can lead to, provided by the chat pane. */
 export interface ChatActions {
-  /** Puts a mention of a group member in the composer, at the caret. `name` is without the '@'. */
+  /** Puts a mention of a group member in the composer, at the caret. `uin` is `0` for @全体成员; `name` is without the '@'. */
   mention: (uin: number, name: string) => void;
   /** Opens the chat with a friend. */
   openChat: (uin: number) => void;

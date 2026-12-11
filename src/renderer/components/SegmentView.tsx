@@ -563,6 +563,74 @@ export function VideoView({
   );
 }
 
+/** Renders an `@` mention inline; clickable in group chats to insert the mention into the composer. */
+function MentionView({
+  segment,
+  peer,
+  resolveSenderName,
+  canMentionAll,
+  onMention,
+}: {
+  segment: Extract<Segment, { type: 'mention' }>;
+  peer?: string;
+  resolveSenderName?: (uin: number) => string | undefined;
+  canMentionAll?: boolean;
+  onMention?: (uin: number, name: string) => void;
+}) {
+  const isAll = segment.uin === null || segment.uin === 0;
+  const clickable = Boolean(onMention && (!isAll || canMentionAll));
+  const trigger = () => {
+    if (!onMention) return;
+    if (isAll) {
+      if (!canMentionAll) return;
+      onMention(0, segment.name.replace(/^@/, '') || '全体成员');
+      return;
+    }
+    if (segment.uin === null) return;
+    const name = resolveSenderName?.(segment.uin) || segment.name.replace(/^@/, '') || String(segment.uin);
+    onMention(segment.uin, name);
+  };
+  return (
+    <span
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onClick={
+        clickable
+          ? (event) => {
+              // Dragging across a mention to select text still fires click; let the selection win.
+              const selection = window.getSelection();
+              if (selection && !selection.isCollapsed) return;
+              event.stopPropagation();
+              trigger();
+            }
+          : undefined
+      }
+      onKeyDown={
+        clickable
+          ? (event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              event.stopPropagation();
+              trigger();
+            }
+          : undefined
+      }
+      className={
+        clickable
+          ? 'cursor-pointer rounded-xs font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus'
+          : 'font-medium'
+      }
+      {...{
+        [mentionUinAttr]: isAll ? 'all' : String(segment.uin),
+        [mentionNameAttr]: segment.name,
+        ...(peer ? { [clipboardPeerAttr]: peer } : {}),
+      }}
+    >
+      {segment.name}
+    </span>
+  );
+}
+
 export function SegmentView({
   segment,
   peer,
@@ -574,6 +642,9 @@ export function SegmentView({
   fileContext,
   markdownSource,
   pictureClassName = 'my-1 rounded-lg',
+  resolveSenderName,
+  canMentionAll,
+  onMention,
   onReply,
   onPlusOne,
   onRecall,
@@ -591,6 +662,9 @@ export function SegmentView({
   markdownSource?: MarkdownSource;
   /** Spacing and corners of an inline image, so the bubble around it can inset it evenly. */
   pictureClassName?: string;
+  resolveSenderName?: (uin: number) => string | undefined;
+  canMentionAll?: boolean;
+  onMention?: (uin: number, name: string) => void;
   onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
@@ -602,16 +676,13 @@ export function SegmentView({
       return <LinkedText text={segment.text} pangu={pangu} />;
     case 'mention':
       return (
-        <span
-          className="font-medium"
-          {...{
-            [mentionUinAttr]: segment.uin === null ? 'all' : String(segment.uin),
-            [mentionNameAttr]: segment.name,
-            ...(peer ? { [clipboardPeerAttr]: peer } : {}),
-          }}
-        >
-          {segment.name}
-        </span>
+        <MentionView
+          segment={segment}
+          peer={peer}
+          resolveSenderName={resolveSenderName}
+          canMentionAll={canMentionAll}
+          onMention={onMention}
+        />
       );
     case 'face':
       return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} size={faceSize} />;
@@ -832,6 +903,8 @@ export function ContentBubble({
   fileContext,
   markdownSource,
   resolveSenderName,
+  canMentionAll,
+  onMention,
   onJumpToReply,
   onReply,
   onPlusOne,
@@ -849,6 +922,10 @@ export function ContentBubble({
   markdownSource?: MarkdownSource;
   /** Resolves a quoted sender's current display name in group chats. */
   resolveSenderName?: (uin: number) => string | undefined;
+  /** Whether the current user may mention everyone (`@全体成员`). */
+  canMentionAll?: boolean;
+  /** Inserts a mention into the composer when an `@` segment is clicked; absent in non-group chats and forwarded views. */
+  onMention?: (uin: number, name: string) => void;
   onJumpToReply?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
@@ -948,6 +1025,9 @@ export function ContentBubble({
               fileContext={fileContext}
               markdownSource={markdownSource}
               pictureClassName={insetPictureClass(index === firstVisible, index === lastVisible)}
+              resolveSenderName={resolveSenderName}
+              canMentionAll={canMentionAll}
+              onMention={onMention}
               onReply={onReply}
               onPlusOne={onPlusOne}
               onRecall={onRecall}

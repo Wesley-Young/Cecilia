@@ -39,6 +39,10 @@ interface Props {
   senderMember: GroupMember | undefined;
   /** Resolves a member's current display name in group chats, for reply quotes and recall tips. */
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
+  /** Whether the current user may mention everyone (`@全体成员`) in this group. */
+  canMentionAll: boolean;
+  /** Inserts a mention into the composer when an `@` segment is clicked; absent outside group chats. */
+  onMention: ((uin: number, name: string) => void) | undefined;
   /** The previous message is from the same sender, so the name and avatar are not repeated. */
   continued: boolean;
   /** The next message is from the same sender, so this bubble joins it. */
@@ -318,6 +322,8 @@ export default function MessageBubble(props: Props) {
     message,
     senderMember,
     resolveSenderName,
+    canMentionAll,
+    onMention,
     continued,
     followed,
     separated,
@@ -599,6 +605,8 @@ export default function MessageBubble(props: Props) {
                     : { uin: message.sender.uin, name: senderName || String(message.sender.uin) },
                 }}
                 resolveSenderName={resolveSenderName}
+                canMentionAll={canMentionAll}
+                onMention={onMention}
                 onJumpToReply={onJumpToReply}
                 onReply={onReply}
                 onPlusOne={onPlusOne}

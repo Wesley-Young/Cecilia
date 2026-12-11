@@ -419,7 +419,7 @@ function $isEditorEmpty(): boolean {
 
 /** What the rest of the chat can do to the composer. */
 export interface ComposerHandle {
-  /** Puts a mention at the caret and focuses the composer; `name` is without the '@'. */
+  /** Puts a mention at the caret and focuses the composer; `uin` is `0` for @全体成员 and `name` is without the '@'. */
   mention: (uin: number, name: string) => void;
   /** Inserts a QQ bot inline command (optionally prefixed with a bot mention in group chats) and focuses the composer. */
   insertCommand: (command: string, bot?: { uin: number; name: string }) => void;
@@ -805,7 +805,7 @@ function Editor({
           // Where the caret was last, or at the end when the composer has not been used yet.
           const selection = $getSelection() ?? $getRoot().selectEnd();
           // Followed by a space, as one picked from the @ menu is.
-          selection.insertNodes([$createMentionNode(uin, `@${name}`), $createTextNode(' ')]);
+          selection.insertNodes([$createMentionNode(uin === 0 ? null : uin, `@${name}`), $createTextNode(' ')]);
         });
         editor.focus();
       },
