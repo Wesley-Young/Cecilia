@@ -3,13 +3,14 @@ import {
   AppWindow,
   Copy,
   ExternalLink,
+  Forward,
   Globe,
   Link2,
   ListChecks,
   type LucideIcon,
   Music,
   QrCode,
-  Reply,
+  Quote,
   Rss,
   Undo2,
   User,
@@ -60,12 +61,14 @@ function SourceIcon({ kind, src }: { kind: LightAppSourceKind; src?: string }) {
 export function LightAppCard({
   card,
   onReply,
+  onForward,
   onSelect,
   onRecall,
   className = '',
 }: {
   card: LightAppCardData;
   onReply?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
   className?: string;
@@ -188,6 +191,7 @@ export function LightAppCard({
             if (key === 'copy-link') copyLink();
             if (key === 'copy') copyTitle();
             if (key === 'reply') onReply?.();
+            if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
           }}
@@ -203,7 +207,8 @@ export function LightAppCard({
           {targetUrl && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
           {targetUrl && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
-          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+          {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
+          {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRecall && <Separator />}
           {onRecall && (

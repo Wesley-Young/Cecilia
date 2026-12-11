@@ -1,5 +1,5 @@
 import { Dropdown, Separator } from '@heroui/react';
-import { ListChecks, Reply, RotateCw, Trash2, Undo2 } from 'lucide-react';
+import { Forward, ListChecks, Quote, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
@@ -28,6 +28,7 @@ const maxPreviewLines = 4;
 export function ForwardCard({
   segment,
   onReply,
+  onForward,
   onSelect,
   onRetry,
   onRecall,
@@ -36,6 +37,7 @@ export function ForwardCard({
 }: {
   segment: ForwardSegment;
   onReply?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRetry?: () => void;
   onRecall?: () => void;
@@ -49,7 +51,7 @@ export function ForwardCard({
   const preview = segment.preview.slice(0, maxPreviewLines);
   const footer = segment.summary || '查看转发消息';
   const canOpen = Boolean(openForward && segment.resId);
-  const hasPrimary = Boolean(onReply || onSelect || onRetry);
+  const hasPrimary = Boolean(onReply || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasItems = hasPrimary || hasDanger;
   const hasMenu = hasItems || Boolean(reactionMenu);
@@ -109,13 +111,15 @@ export function ForwardCard({
               onAction={(key) => {
                 setMenuAt(undefined);
                 if (key === 'reply') onReply?.();
+                if (key === 'forward') onForward?.();
                 if (key === 'select') onSelect?.();
                 if (key === 'retry') onRetry?.();
                 if (key === 'recall') onRecall?.();
                 if (key === 'delete') onDelete?.();
               }}
             >
-              {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+              {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
+              {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
               {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
               {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
               {hasPrimary && hasDanger && <Separator />}

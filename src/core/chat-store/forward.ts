@@ -11,6 +11,7 @@ import {
   maxImageSize,
   maxRecordSize,
   maxVideoSize,
+  mergeAdjacentTextSegments,
   type OutgoingForwardNode,
   type OutgoingForwardSegment,
   type OutgoingSegment,
@@ -200,24 +201,62 @@ async function fetchMediaBytes(
   }
 }
 
+export interface ForwardResolveDeps {
+  ctx: ChatContext;
+  client: ChatClient;
+  images: ImageTransfer;
+  resolveMentionName?: (uin: number) => Promise<string | undefined>;
+}
+
+async function degradeMentionText(
+  segment: Extract<Segment, { type: 'mention' }>,
+  nextSegment: Segment | undefined,
+  resolveMentionName?: (uin: number) => Promise<string | undefined>,
+): Promise<string> {
+  let label = segment.name;
+  if (segment.uin === null || segment.uin === 0) {
+    label = label ? (label.startsWith('@') ? label : `@${label}`) : '@全体成员';
+  } else {
+    const stripped = label.replace(/^@/, '');
+    if (resolveMentionName && (!stripped || stripped === String(segment.uin))) {
+      const live = await resolveMentionName(segment.uin);
+      if (live) label = `@${live}`;
+    }
+    label = label ? (label.startsWith('@') ? label : `@${label}`) : `@${segment.uin}`;
+  }
+  const needsSpace = nextSegment?.type === 'text' && nextSegment.text.length > 0 && !/^\s/.test(nextSegment.text);
+  return needsSpace ? `${label} ` : label;
+}
+
 /**
- * Resolves a prepared batch of chat messages into an `OutgoingForwardSegment` ready for cross-session re-upload.
- * All rich media (images, voices, videos) are downloaded into fresh payloads so the target session re-uploads them;
- * mentions are degraded to plain text, replies are dropped, and nested forwards are expanded up to `maxForwardDepth`.
+ * Builds the optimistic local segment snapshot for a single forwarded message: drops `reply`, degrades `mention` to
+ * plain text, and clears `resId` on any `forward` card until the target session assigns its own `resId`.
  */
-export async function buildOutgoingForwardSegment(
-  prepared: PreparedForwardSource,
-  deps: {
-    ctx: ChatContext;
-    client: ChatClient;
-    images: ImageTransfer;
-    resolveMentionName?: (uin: number) => Promise<string | undefined>;
-  },
-): Promise<OutgoingForwardSegment> {
+export async function buildSingleForwardLocalSegments(
+  rawSegments: readonly Segment[],
+  resolveMentionName?: (uin: number) => Promise<string | undefined>,
+): Promise<Segment[]> {
+  const local: Segment[] = [];
+  for (let index = 0; index < rawSegments.length; index += 1) {
+    const segment = rawSegments[index];
+    if (!segment || segment.type === 'reply') continue;
+    if (segment.type === 'mention') {
+      const text = await degradeMentionText(segment, rawSegments[index + 1], resolveMentionName);
+      local.push({ type: 'text', text });
+      continue;
+    }
+    if (segment.type === 'forward') {
+      local.push({ ...segment, resId: '' });
+      continue;
+    }
+    local.push(segment);
+  }
+  return mergeAdjacentTextSegments(local);
+}
+
+function createForwardSegmentResolver(deps: ForwardResolveDeps) {
   const { ctx, client, images, resolveMentionName } = deps;
   const limit = createLimiter(downloadConcurrency);
-  const { sourcePeer, messages, senderNames, meta } = prepared;
-  const sourceGroupUin = sourcePeer.scene === 'group' ? sourcePeer.uin : undefined;
   const fallbackNow = Math.floor(Date.now() / 1000);
 
   const resolveSegments = async (
@@ -225,8 +264,9 @@ export async function buildOutgoingForwardSegment(
     depth: number,
     seenResIds: ReadonlySet<string>,
     allowMentionLookup: boolean,
+    strictTopLevel: boolean,
   ): Promise<OutgoingSegment[]> => {
-    const shown = visibleSegments(rawSegments);
+    const shown = strictTopLevel ? rawSegments : visibleSegments(rawSegments);
     const resolved = await Promise.all(
       shown.map(async (segment, index): Promise<OutgoingSegment | undefined> => {
         switch (segment.type) {
@@ -235,20 +275,12 @@ export async function buildOutgoingForwardSegment(
           case 'text':
             return segment.text ? { type: 'text', text: segment.text } : undefined;
           case 'mention': {
-            let label = segment.name;
-            if (segment.uin === null || segment.uin === 0) {
-              label = label ? (label.startsWith('@') ? label : `@${label}`) : '@全体成员';
-            } else {
-              const stripped = label.replace(/^@/, '');
-              if (allowMentionLookup && resolveMentionName && (!stripped || stripped === String(segment.uin))) {
-                const live = await resolveMentionName(segment.uin);
-                if (live) label = `@${live}`;
-              }
-              label = label ? (label.startsWith('@') ? label : `@${label}`) : `@${segment.uin}`;
-            }
-            const next = shown[index + 1];
-            const needsSpace = next?.type === 'text' && next.text.length > 0 && !/^\s/.test(next.text);
-            return { type: 'text', text: needsSpace ? `${label} ` : label };
+            const text = await degradeMentionText(
+              segment,
+              shown[index + 1],
+              allowMentionLookup ? resolveMentionName : undefined,
+            );
+            return { type: 'text', text };
           }
           case 'face':
             return { type: 'face', faceId: segment.faceId, isLarge: segment.isLarge };
@@ -264,6 +296,7 @@ export async function buildOutgoingForwardSegment(
                 summary: segment.summary,
               };
             }
+            if (strictTopLevel) throw new AppError('bad_request', '该消息不支持转发');
             return { type: 'text', text: segment.summary || '[商城表情]' };
           case 'record': {
             const data = await limit(async () => {
@@ -308,11 +341,16 @@ export async function buildOutgoingForwardSegment(
             };
           }
           case 'forward': {
-            if (!segment.resId || depth >= maxForwardDepth || seenResIds.has(segment.resId)) {
+            if (!segment.resId) {
+              if (strictTopLevel) throw new AppError('bad_request', '该消息不支持转发');
+              return { type: 'text', text: segment.summary || '[聊天记录]' };
+            }
+            if (depth >= maxForwardDepth || seenResIds.has(segment.resId)) {
               return { type: 'text', text: segment.summary || '[聊天记录]' };
             }
             const nested = await limit(() => client.getForwardedMessages(segment.resId));
             if (nested.length === 0) {
+              if (strictTopLevel) throw new AppError('bad_gateway', '无法获取原聊天记录，可能已过期');
               return { type: 'text', text: segment.summary || '[聊天记录]' };
             }
             const nextSeen = new Set(seenResIds);
@@ -324,7 +362,7 @@ export async function buildOutgoingForwardSegment(
                   senderName: item.senderName || '用户',
                   timestamp: item.time > 0 ? item.time : fallbackNow,
                   ...(item.avatarUrl ? { avatarUrl: item.avatarUrl } : {}),
-                  segments: await resolveSegments(item.segments, depth + 1, nextSeen, false),
+                  segments: await resolveSegments(item.segments, depth + 1, nextSeen, false, false),
                 }),
               ),
             );
@@ -350,12 +388,16 @@ export async function buildOutgoingForwardSegment(
             if (segment.payload.trim().startsWith('{')) {
               return { type: 'light-app', payload: segment.payload };
             }
+            if (strictTopLevel) throw new AppError('bad_request', '该消息不支持转发');
             return { type: 'text', text: lightAppSummary(segment.appName, segment.payload) };
           case 'markdown':
+            if (strictTopLevel) throw new AppError('bad_request', '暂不支持转发 Markdown 消息');
             return { type: 'text', text: segment.content };
           case 'file':
+            if (strictTopLevel) throw new AppError('bad_request', '暂不支持转发文件消息');
             return { type: 'text', text: `[文件] ${segment.name}` };
           default:
+            if (strictTopLevel) throw new AppError('bad_request', '该消息不支持转发');
             return { type: 'text', text: summarize([segment]) || '[不支持的消息]' };
         }
       }),
@@ -363,13 +405,43 @@ export async function buildOutgoingForwardSegment(
 
     const compacted = mergeOutgoingText(resolved.filter((item): item is OutgoingSegment => item !== undefined));
     if (compacted.length > 0) return compacted;
+    if (strictTopLevel) throw new AppError('bad_request', '该消息不支持转发');
     return [{ type: 'text', text: summarize(rawSegments) || '[消息]' }];
   };
+
+  return { resolveSegments, fallbackNow };
+}
+
+/**
+ * Resolves a single chat message into `OutgoingSegment[]` ready for cross-session re-upload: drops `reply`, degrades
+ * `mention` to plain text, downloads fresh media payloads (images, voices, videos), and expands forwarded bundles.
+ */
+export async function buildSingleForwardSegments(
+  sourcePeer: Peer,
+  message: ChatMessage,
+  deps: ForwardResolveDeps,
+): Promise<OutgoingSegment[]> {
+  const { resolveSegments } = createForwardSegmentResolver(deps);
+  return resolveSegments(message.segments, 0, new Set(), sourcePeer.scene === 'group', true);
+}
+
+/**
+ * Resolves a prepared batch of chat messages into an `OutgoingForwardSegment` ready for cross-session re-upload.
+ * All rich media (images, voices, videos) are downloaded into fresh payloads so the target session re-uploads them;
+ * mentions are degraded to plain text, replies are dropped, and nested forwards are expanded up to `maxForwardDepth`.
+ */
+export async function buildOutgoingForwardSegment(
+  prepared: PreparedForwardSource,
+  deps: ForwardResolveDeps,
+): Promise<OutgoingForwardSegment> {
+  const { resolveSegments, fallbackNow } = createForwardSegmentResolver(deps);
+  const { sourcePeer, messages, senderNames, meta } = prepared;
+  const sourceGroupUin = sourcePeer.scene === 'group' ? sourcePeer.uin : undefined;
 
   const seenRoot = new Set<string>();
   const nodes = await Promise.all(
     messages.map(async (message, index): Promise<OutgoingForwardNode> => {
-      const segments = await resolveSegments(message.segments, 0, seenRoot, sourcePeer.scene === 'group');
+      const segments = await resolveSegments(message.segments, 0, seenRoot, sourcePeer.scene === 'group', false);
       return {
         senderUin: Math.max(message.sender.uin, 0),
         senderName: senderNames[index] ?? '用户',

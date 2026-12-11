@@ -32,7 +32,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { ArrowUp, Paperclip, Reply, X } from 'lucide-react';
+import { ArrowUp, Paperclip, Quote, X } from 'lucide-react';
 import {
   type DragEvent,
   type Ref,
@@ -122,7 +122,7 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
   const pangu = usePanguRender();
   return (
     <div className="mx-3 mt-3 flex shrink-0 items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs">
-      <Reply className="size-3.5 shrink-0 text-muted" aria-label="回复" />
+      <Quote className="size-3.5 shrink-0 text-muted" aria-label="引用" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
         <span className="text-muted">

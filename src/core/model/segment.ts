@@ -484,6 +484,56 @@ export function isForwardableSegments(segments: readonly Segment[]): boolean {
   return hasContent;
 }
 
+/**
+ * Whether a message's segments can be forwarded as a single standalone message. Replies are stripped and mentions are
+ * degraded to plain text; files, markdown, grey-tip notices, legacy market faces without protocol metadata, and
+ * unknown segments are excluded.
+ */
+export function isSingleForwardableSegments(segments: readonly Segment[]): boolean {
+  if (segments.length === 0) return false;
+  let hasContent = false;
+  for (const segment of segments) {
+    switch (segment.type) {
+      case 'reply':
+        break;
+      case 'text':
+        if (segment.text.trim()) hasContent = true;
+        break;
+      case 'mention':
+      case 'face':
+      case 'image':
+      case 'record':
+      case 'video':
+        hasContent = true;
+        break;
+      case 'forward':
+        if (!segment.resId) return false;
+        hasContent = true;
+        break;
+      case 'market-face':
+        if (!hasMarketFaceMetadata(segment)) return false;
+        hasContent = true;
+        break;
+      case 'light-app':
+        if (!segment.payload.trim().startsWith('{')) return false;
+        hasContent = true;
+        break;
+      case 'file':
+      case 'markdown':
+      case 'nudge':
+      case 'group-member-increase':
+      case 'group-mute':
+      case 'group-whole-mute':
+      case 'group-essence':
+      case 'unknown':
+        return false;
+      default:
+        return unreachable(segment);
+    }
+  }
+  return hasContent;
+}
+
 /** One message node inside an outgoing merged-forward bundle. */
 export interface OutgoingForwardNode {
   /** Sender's QQ uin when known, or `0` for re-forwarded / anonymous nodes. */

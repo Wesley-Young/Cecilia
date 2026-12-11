@@ -18,6 +18,7 @@ import { type MemberRole, memberName } from '#core/model/contact.ts';
 import {
   type ChatMessage,
   isForwardableMessage,
+  isSingleForwardableMessage,
   noticeSegment,
   nudgeSegment,
   recallNotice,
@@ -303,6 +304,8 @@ interface Props {
   selecting?: boolean;
   /** Currently selected local message ids in multi-select mode. */
   selectedIds?: ReadonlySet<number>;
+  /** Opens the target picker to forward one message directly. */
+  onForwardSingle?: (message: ChatMessage) => void;
   /** Enters multi-select mode with `message` pre-selected. */
   onStartSelect?: (message: ChatMessage) => void;
   /** Toggles `message` selection in multi-select mode (supports Shift+Click range selection). */
@@ -331,6 +334,7 @@ export default function MessageList({
   onReedit,
   selecting = false,
   selectedIds,
+  onForwardSingle,
   onStartSelect,
   onToggleSelect,
   onMarqueeSelect,
@@ -1922,6 +1926,7 @@ export default function MessageList({
                   const notice = noticeSegment(row.message);
                   const essenceSeq = notice?.type === 'group-essence' && notice.seq > 0 ? notice.seq : undefined;
                   const selectable = !recalling && isForwardableMessage(row.message);
+                  const singleForwardable = !recalling && isSingleForwardableMessage(row.message);
                   const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
                   return (
                     <MessageBubble
@@ -1941,6 +1946,11 @@ export default function MessageList({
                       selectable={selectable}
                       selected={selected}
                       marqueeSelected={marqueeActive && marqueeHitIds.has(row.message.id)}
+                      onForward={
+                        !selecting && online && singleForwardable && onForwardSingle
+                          ? () => onForwardSingle(row.message)
+                          : undefined
+                      }
                       onSelect={
                         !selecting && online && selectable && onStartSelect
                           ? () => onStartSelect(row.message)

@@ -1,7 +1,7 @@
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light';
-import { Copy, ListChecks, MessageCirclePlus, Reply, RotateCw, Trash2, Undo2 } from 'lucide-react';
+import { Copy, Forward, ListChecks, MessageCirclePlus, Quote, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import {
   type ClipboardEvent,
   Fragment,
@@ -139,6 +139,7 @@ export interface SuperFaceViewProps {
   className?: string;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -157,6 +158,7 @@ export function SuperFaceView({
   className = '',
   onReply,
   onPlusOne,
+  onForward,
   onSelect,
   onRecall,
   onRetry,
@@ -305,6 +307,7 @@ export function SuperFaceView({
           if (key === 'copy') copySummary();
           if (key === 'reply') onReply?.();
           if (key === 'plus-one') onPlusOne?.();
+          if (key === 'forward') onForward?.();
           if (key === 'select') onSelect?.();
           if (key === 'retry') onRetry?.();
           if (key === 'recall') onRecall?.();
@@ -312,8 +315,9 @@ export function SuperFaceView({
         }}
       >
         <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
-        {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+        {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
         {onPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
+        {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
         {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
         {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
         {(onRecall || onDelete) && <Separator />}

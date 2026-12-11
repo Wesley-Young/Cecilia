@@ -146,6 +146,18 @@ export function messageRoutes(store: ChatStore) {
         }),
       )
       .mutation(({ input }) => store.forwardMerged(input.sourcePeer, input.messageIds, input.targetPeers)),
+    forwardSingle: publicProcedure
+      .input(
+        z.object({
+          sourcePeer: peerInput,
+          messageId: z.number().int().positive(),
+          targetPeers: z
+            .array(peerInput)
+            .min(1, '请选择转发目标')
+            .max(maxForwardTargets, `一次最多同时转发给 ${maxForwardTargets} 个会话`),
+        }),
+      )
+      .mutation(({ input }) => store.forwardSingle(input.sourcePeer, input.messageId, input.targetPeers)),
     retry: publicProcedure
       .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
       .mutation(({ input }) => store.retry(input.peer, input.messageId)),

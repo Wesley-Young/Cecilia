@@ -1,7 +1,7 @@
 import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
-import { Download, FolderOpen, Reply, Undo2 } from 'lucide-react';
+import { Download, FolderOpen, Quote, Undo2 } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 
 import type { Peer } from '#core/model/peer.ts';
@@ -244,7 +244,7 @@ export function FileCard({
                 label={saved ? '重新下载' : '下载'}
               />
             )}
-            {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+            {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
             {hasPrimary && onRecall && <Separator />}
             {onRecall && (
               <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

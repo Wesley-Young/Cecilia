@@ -81,6 +81,8 @@ interface Props {
   selected?: boolean;
   /** Whether this message is currently swept by an active drag marquee box. */
   marqueeSelected?: boolean;
+  /** Opens the target picker to forward this single message; absent when not forwardable. */
+  onForward?: (() => void) | undefined;
   /** Enters multi-select mode with this message selected. */
   onSelect?: (() => void) | undefined;
   /** Toggles selection of this message while multi-select mode is active. */
@@ -355,6 +357,7 @@ export default function MessageBubble(props: Props) {
     selectable = false,
     selected = false,
     marqueeSelected = false,
+    onForward,
     onSelect,
     onToggleSelect,
     onPreviewResize,
@@ -471,6 +474,7 @@ export default function MessageBubble(props: Props) {
         onToggleSelect?.(event.shiftKey);
       }
     : undefined;
+  const bubbleForward = selecting ? undefined : onForward;
   const bubbleSelect = selecting ? undefined : onSelect;
 
   return (
@@ -614,6 +618,7 @@ export default function MessageBubble(props: Props) {
                   className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
                   onReply={onReply}
                   onPlusOne={onPlusOne}
+                  onForward={bubbleForward}
                   onSelect={bubbleSelect}
                   onRecall={onRecall}
                   onRetry={onRetry}
@@ -624,6 +629,7 @@ export default function MessageBubble(props: Props) {
                   segment={video}
                   className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
                   onReply={onReply}
+                  onForward={bubbleForward}
                   onSelect={bubbleSelect}
                   onRecall={onRecall}
                 />
@@ -634,6 +640,7 @@ export default function MessageBubble(props: Props) {
                   className={bubbleDim}
                   onReply={onReply}
                   onPlusOne={onPlusOne}
+                  onForward={bubbleForward}
                   onSelect={bubbleSelect}
                   onRecall={onRecall}
                   onRetry={onRetry}
@@ -643,6 +650,7 @@ export default function MessageBubble(props: Props) {
                 <ForwardCard
                   segment={forward}
                   onReply={onReply}
+                  onForward={bubbleForward}
                   onSelect={bubbleSelect}
                   onRetry={onRetry}
                   onRecall={onRecall}
@@ -661,6 +669,7 @@ export default function MessageBubble(props: Props) {
                 <LightAppCard
                   card={lightApp}
                   onReply={onReply}
+                  onForward={bubbleForward}
                   onSelect={bubbleSelect}
                   onRecall={onRecall}
                   className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
@@ -671,6 +680,7 @@ export default function MessageBubble(props: Props) {
                   playbackId={`voice:${message.id}:0`}
                   outgoing={outgoing}
                   onReply={onReply}
+                  onForward={bubbleForward}
                   onSelect={bubbleSelect}
                   onRecall={onRecall}
                   className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
@@ -696,6 +706,7 @@ export default function MessageBubble(props: Props) {
                   onJumpToReply={onJumpToReply}
                   onReply={onReply}
                   onPlusOne={onPlusOne}
+                  onForward={bubbleForward}
                   onSelect={bubbleSelect}
                   onRecall={onRecall}
                   onRetry={onRetry}

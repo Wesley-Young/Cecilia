@@ -1,7 +1,13 @@
 import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';
 import type { MessageReaction } from './reaction.ts';
-import { isForwardableSegments, type NoticeSegment, type NudgeSegment, type Segment } from './segment.ts';
+import {
+  isForwardableSegments,
+  isSingleForwardableSegments,
+  type NoticeSegment,
+  type NudgeSegment,
+  type Segment,
+} from './segment.ts';
 
 export interface Sender {
   uin: number;
@@ -242,4 +248,11 @@ export function isForwardableMessage(message: ChatMessage): boolean {
   if (message.seq === null || message.status !== 'sent') return false;
   if (recallNoticeParts(message) !== undefined || noticeSegment(message) !== undefined) return false;
   return isForwardableSegments(message.segments);
+}
+
+/** Whether a chat message can be forwarded as a single standalone message. */
+export function isSingleForwardableMessage(message: ChatMessage): boolean {
+  if (message.seq === null || message.status !== 'sent') return false;
+  if (recallNoticeParts(message) !== undefined || noticeSegment(message) !== undefined) return false;
+  return isSingleForwardableSegments(message.segments);
 }

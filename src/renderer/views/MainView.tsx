@@ -137,6 +137,7 @@ const ChatPane = memo(function ChatPane({
   const sendNudge = useMutation(core.messages.nudge.mutationOptions());
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
+  const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
@@ -168,7 +169,8 @@ const ChatPane = memo(function ChatPane({
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
   const lastSelectedIdRef = useRef<number | undefined>(undefined);
-  const [forwardDialogOpen, setForwardDialogOpen] = useState(false);
+  const [forwardModal, setForwardModal] = useState<{ kind: 'merged' } | { kind: 'single'; messageId: number }>();
+  const lastForwardHeadingRef = useRef('转发消息');
   const [selectionBarHeight, setSelectionBarHeight] = useState(74);
   const selectionBarRef = useRef<HTMLDivElement>(null);
   const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
@@ -188,13 +190,17 @@ const ChatPane = memo(function ChatPane({
   const { peer, unread, atMeSeq, replyMeSeq, atAllSeq } = conversation;
   const firstUnreadSeq = conversation.firstUnreadSeq ?? 0;
   const { scene, uin } = peer;
+  const startForwardSingle = useCallback((message: ChatMessage) => {
+    setForwardModal({ kind: 'single', messageId: message.id });
+  }, []);
   const startSelect = useCallback((message: ChatMessage) => {
+    setForwardModal(undefined);
     setSelecting(true);
     setSelectedIds(new Set([message.id]));
     lastSelectedIdRef.current = message.id;
   }, []);
   const exitSelect = useCallback(() => {
-    setForwardDialogOpen(false);
+    setForwardModal(undefined);
     setSelecting(false);
     setSelectedIds(new Set());
     lastSelectedIdRef.current = undefined;
@@ -273,7 +279,7 @@ const ChatPane = memo(function ChatPane({
     if (capped) toast(`一次最多合并转发 ${maxForwardMessages} 条消息`);
   }, []);
   useEffect(() => {
-    if (!selecting || forwardDialogOpen) return;
+    if (!selecting || forwardModal !== undefined) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
@@ -281,7 +287,7 @@ const ChatPane = memo(function ChatPane({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [exitSelect, forwardDialogOpen, selecting]);
+  }, [exitSelect, forwardModal, selecting]);
   useEffect(() => {
     if (!selecting) return;
     const element = selectionBarRef.current;
@@ -369,45 +375,71 @@ const ChatPane = memo(function ChatPane({
     onSendMessage({ scene, uin });
   }, [dismissUnread, onSendMessage, scene, uin]);
   const forwardMutate = forwardMerged.mutate;
+  const forwardSingleMutate = forwardSingle.mutate;
   const handleConfirmForward = useCallback(
     (targets: readonly ForwardTargetPeer[]) => {
-      const messageIds = [...selectedIds];
-      if (messageIds.length === 0 || targets.length === 0) return;
-      forwardMutate(
-        {
-          sourcePeer: { scene, uin },
-          messageIds,
-          targetPeers: targets.map((target) => target.peer),
-        },
-        {
-          onSuccess: (sentMessages) => {
-            const targetNames = new Map(targets.map((target) => [peerKey(target.peer), target.name] as const));
-            for (const sent of sentMessages) {
-              const targetName = targetNames.get(peerKey(sent.peer)) ?? String(sent.peer.uin);
-              watchOutgoingForward(sent.id, sent.peer, targetName);
-            }
-            let forwardedToCurrent = false;
-            for (const target of targets) {
-              if (samePeer(target.peer, { scene, uin })) forwardedToCurrent = true;
-              onSendMessage(target.peer);
-            }
-            exitSelect();
-            if (forwardedToCurrent) {
-              dismissUnread();
-              messageList.current?.jumpToBottom();
-            }
-            if (targets.length === 1) {
-              toast(`已转发给 ${targets[0]?.name ?? ''}`);
-            } else {
-              toast(`已转发给 ${targets.length} 个会话`);
-            }
+      if (!forwardModal || targets.length === 0) return;
+      const targetPeers = targets.map((target) => target.peer);
+      const onForwarded = (sentMessages: ChatMessage[], closeSelection: boolean) => {
+        const targetNames = new Map(targets.map((target) => [peerKey(target.peer), target.name] as const));
+        for (const sent of sentMessages) {
+          const targetName = targetNames.get(peerKey(sent.peer)) ?? String(sent.peer.uin);
+          watchOutgoingForward(sent.id, sent.peer, targetName);
+        }
+        let forwardedToCurrent = false;
+        for (const target of targets) {
+          if (samePeer(target.peer, { scene, uin })) forwardedToCurrent = true;
+          onSendMessage(target.peer);
+        }
+        if (closeSelection) exitSelect();
+        else setForwardModal(undefined);
+        if (forwardedToCurrent) {
+          dismissUnread();
+          messageList.current?.jumpToBottom();
+        }
+        if (targets.length === 1) {
+          toast(`已转发给 ${targets[0]?.name ?? ''}`);
+        } else {
+          toast(`已转发给 ${targets.length} 个会话`);
+        }
+      };
+
+      if (forwardModal.kind === 'single') {
+        forwardSingleMutate(
+          { sourcePeer: { scene, uin }, messageId: forwardModal.messageId, targetPeers },
+          {
+            onSuccess: (sentMessages) => onForwarded(sentMessages, false),
+            onError: (error) => toast.danger(errorMessage(error)),
           },
+        );
+        return;
+      }
+
+      const messageIds = [...selectedIds];
+      if (messageIds.length === 0) return;
+      forwardMutate(
+        { sourcePeer: { scene, uin }, messageIds, targetPeers },
+        {
+          onSuccess: (sentMessages) => onForwarded(sentMessages, true),
           onError: (error) => toast.danger(errorMessage(error)),
         },
       );
     },
-    [dismissUnread, exitSelect, forwardMutate, onSendMessage, scene, selectedIds, uin],
+    [
+      dismissUnread,
+      exitSelect,
+      forwardModal,
+      forwardMutate,
+      forwardSingleMutate,
+      onSendMessage,
+      scene,
+      selectedIds,
+      uin,
+    ],
   );
+  if (forwardModal) {
+    lastForwardHeadingRef.current = forwardModal.kind === 'single' ? '转发消息' : `合并转发 ${selectedIds.size} 条消息`;
+  }
   const reedit = useCallback((draft: ComposerDraft) => {
     setReplyTo(draft.replyTo);
     composer.current?.restore(draft);
@@ -525,6 +557,7 @@ const ChatPane = memo(function ChatPane({
               onReedit={reedit}
               selecting={selecting}
               selectedIds={selectedIds}
+              onForwardSingle={startForwardSingle}
               onStartSelect={startSelect}
               onToggleSelect={toggleSelect}
               onMarqueeSelect={handleMarqueeSelect}
@@ -574,7 +607,7 @@ const ChatPane = memo(function ChatPane({
                       variant="primary"
                       size="sm"
                       isDisabled={!online || selectedIds.size === 0}
-                      onPress={() => setForwardDialogOpen(true)}
+                      onPress={() => setForwardModal({ kind: 'merged' })}
                     >
                       <Forward className="size-4" aria-hidden="true" />
                       合并转发
@@ -611,17 +644,15 @@ const ChatPane = memo(function ChatPane({
           />
         )}
         {group && filesMounted && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
-        {selecting && (
-          <ForwardTargetDialog
-            isOpen={forwardDialogOpen}
-            online={online}
-            messageCount={selectedIds.size}
-            conversations={conversations}
-            isSubmitting={forwardMerged.isPending}
-            onClose={() => setForwardDialogOpen(false)}
-            onConfirm={handleConfirmForward}
-          />
-        )}
+        <ForwardTargetDialog
+          isOpen={forwardModal !== undefined}
+          online={online}
+          heading={lastForwardHeadingRef.current}
+          conversations={conversations}
+          isSubmitting={forwardMerged.isPending || forwardSingle.isPending}
+          onClose={() => setForwardModal(undefined)}
+          onConfirm={handleConfirmForward}
+        />
       </section>
     </ChatActionsContext>
   );

@@ -4,13 +4,14 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Forward,
   ImageOff,
   Link2,
   ListChecks,
   MessageCirclePlus,
   Play,
   QrCode,
-  Reply,
+  Quote,
   RotateCw,
   Trash2,
   Undo2,
@@ -172,6 +173,7 @@ function Picture(props: {
   onOpen?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -188,6 +190,7 @@ function Picture(props: {
     onOpen,
     onReply,
     onPlusOne,
+    onForward,
     onSelect,
     onRecall,
     onRetry,
@@ -224,7 +227,7 @@ function Picture(props: {
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
-  const hasPrimary = Boolean(ready || onReply || showPlusOne || onSelect || onRetry);
+  const hasPrimary = Boolean(ready || onReply || showPlusOne || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasItems = hasPrimary || hasDanger;
   const hasMenu = hasItems || Boolean(reactionMenu);
@@ -240,6 +243,7 @@ function Picture(props: {
             if (key === 'copy') copyPicture();
             if (key === 'reply') onReply?.();
             if (key === 'plus-one') onPlusOne?.();
+            if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
@@ -247,10 +251,11 @@ function Picture(props: {
           }}
         >
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
-          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+          {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {showPlusOne && (
             <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />
           )}
+          {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
           {hasPrimary && hasDanger && <Separator />}
@@ -350,6 +355,7 @@ function ImageView({
   onOpen,
   onReply,
   onPlusOne,
+  onForward,
   onSelect,
   onRecall,
   onRetry,
@@ -360,6 +366,7 @@ function ImageView({
   onOpen?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -379,6 +386,7 @@ function ImageView({
       onOpen={onOpen}
       onReply={onReply}
       onPlusOne={onPlusOne}
+      onForward={onForward}
       onSelect={onSelect}
       onRecall={onRecall}
       onRetry={onRetry}
@@ -394,6 +402,7 @@ export function PictureView({
   className,
   onReply,
   onPlusOne,
+  onForward,
   onSelect,
   onRecall,
   onRetry,
@@ -405,6 +414,7 @@ export function PictureView({
   className: string;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -420,6 +430,7 @@ export function PictureView({
         onOpen={onOpen}
         onReply={onReply}
         onPlusOne={onPlusOne}
+        onForward={onForward}
         onSelect={onSelect}
         onRecall={onRecall}
         onRetry={onRetry}
@@ -439,6 +450,7 @@ export function PictureView({
       onOpen={onOpen}
       onReply={onReply}
       onPlusOne={onPlusOne}
+      onForward={onForward}
       onSelect={onSelect}
       onRecall={onRecall}
       onRetry={onRetry}
@@ -452,12 +464,14 @@ export function VideoView({
   segment,
   className,
   onReply,
+  onForward,
   onSelect,
   onRecall,
 }: {
   segment: VideoSegment;
   className: string;
   onReply?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
 }) {
@@ -560,16 +574,18 @@ export function VideoView({
             if (key === 'save') handleSaveVideo();
             if (key === 'open-external') handleOpenExternal();
             if (key === 'reply') onReply?.();
+            if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
           }}
         >
           <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
           <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
-          {(onReply || onSelect || onRecall) && <Separator />}
-          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+          {(onReply || onForward || onSelect || onRecall) && <Separator />}
+          {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
+          {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
-          {(onReply || onSelect) && onRecall && <Separator />}
+          {(onReply || onForward || onSelect) && onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}
@@ -662,6 +678,7 @@ export function SegmentView({
   onMention,
   onReply,
   onPlusOne,
+  onForward,
   onSelect,
   onRecall,
   onRetry,
@@ -683,6 +700,7 @@ export function SegmentView({
   onMention?: (uin: number | null, name: string) => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -711,6 +729,7 @@ export function SegmentView({
           className={pictureClassName}
           onReply={onReply}
           onPlusOne={onPlusOne}
+          onForward={onForward}
           onSelect={onSelect}
           onRecall={onRecall}
           onRetry={onRetry}
@@ -725,6 +744,7 @@ export function SegmentView({
           className="my-1 rounded-lg"
           onReply={onReply}
           onPlusOne={onPlusOne}
+          onForward={onForward}
           onSelect={onSelect}
           onRecall={onRecall}
           onRetry={onRetry}
@@ -739,6 +759,7 @@ export function SegmentView({
           segment={segment}
           className={pictureClassName}
           onReply={onReply}
+          onForward={onForward}
           onSelect={onSelect}
           onRecall={onRecall}
         />
@@ -758,6 +779,7 @@ export function SegmentView({
         <ForwardCard
           segment={segment}
           onReply={onReply}
+          onForward={onForward}
           onSelect={onSelect}
           onRecall={onRecall}
           className="my-(--bubble-gap) rounded-xl border border-separator"
@@ -770,6 +792,7 @@ export function SegmentView({
           <LightAppCard
             card={card}
             onReply={onReply}
+            onForward={onForward}
             onSelect={onSelect}
             onRecall={onRecall}
             className="my-(--bubble-gap) rounded-xl border border-separator"
@@ -937,6 +960,7 @@ export function ContentBubble({
   onJumpToReply,
   onReply,
   onPlusOne,
+  onForward,
   onSelect,
   onRecall,
   onRetry,
@@ -959,6 +983,7 @@ export function ContentBubble({
   onJumpToReply?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
@@ -1061,6 +1086,7 @@ export function ContentBubble({
               onMention={onMention}
               onReply={onReply}
               onPlusOne={onPlusOne}
+              onForward={onForward}
               onSelect={onSelect}
               onRecall={onRecall}
               onRetry={onRetry}
@@ -1086,6 +1112,7 @@ export function ContentBubble({
             if (key === 'copy') copySelection(parts);
             if (key === 'reply') onReply?.();
             if (key === 'plus-one') onPlusOne?.();
+            if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
@@ -1103,8 +1130,9 @@ export function ContentBubble({
           {menu?.linkHref && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
           {menu?.linkHref && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
-          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+          {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
+          {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
           {(onRecall || onDelete) && <Separator />}

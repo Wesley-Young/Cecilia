@@ -146,16 +146,18 @@ export class ChatStore {
       .where('peer_uin', '=', peer.uin);
     const existing = await where.where('seq', '=', message.seq).executeTakeFirst();
     if (existing) {
-      // `deliver` may have filled `seq` before the server's copy arrived, leaving local image fileIds behind;
-      // rows stored before market-face metadata was recorded are also backfilled when fetched again.
-      if (
+      const serialized = JSON.stringify(segments);
+      // `deliver` may have filled `seq` before the server's copy arrived, leaving local image or cross-session
+      // forwarded fileIds/empty forward resIds behind; rows stored before market-face metadata are also backfilled.
+      const shouldRefreshSegments =
         hasLocalImage(existing.segments) ||
         needsMarketFaceBackfill(existing.segments, segments) ||
-        needsForwardResIdBackfill(existing.segments, segments)
-      ) {
+        needsForwardResIdBackfill(existing.segments, segments) ||
+        (live && existing.outgoing === 1 && existing.status === 'sent' && serialized !== existing.segments);
+      if (shouldRefreshSegments) {
         const updated = await this.db
           .updateTable('cecilia_messages')
-          .set({ segments: JSON.stringify(segments) })
+          .set({ segments: serialized })
           .where('id', '=', existing.id)
           .returningAll()
           .executeTakeFirst();
@@ -191,7 +193,7 @@ export class ChatStore {
             client_seq: message.clientSeq,
           })
           .where('id', '=', match.id)
-          .where('seq', 'is', null)
+          .where((eb) => eb.or([eb('seq', 'is', null), eb('seq', '=', message.seq)]))
           .returningAll()
           .executeTakeFirst();
       }
@@ -286,6 +288,11 @@ export class ChatStore {
   /** Bundles selected messages from `sourcePeer` into a merged-forward message sent to one or more `targetPeers`. */
   forwardMerged(sourcePeer: Peer, messageIds: readonly number[], targetPeers: readonly Peer[]): Promise<ChatMessage[]> {
     return this.outgoing.forwardMerged(sourcePeer, messageIds, targetPeers);
+  }
+
+  /** Forwards a single message from `sourcePeer` to one or more `targetPeers`, re-uploading rich media per target. */
+  forwardSingle(sourcePeer: Peer, messageId: number, targetPeers: readonly Peer[]): Promise<ChatMessage[]> {
+    return this.outgoing.forwardSingle(sourcePeer, messageId, targetPeers);
   }
 
   /** Resends a locally failed outgoing message, moving it to the current tail while delivering. */

@@ -34,7 +34,7 @@ const sectionLabels = {
 interface Props {
   isOpen: boolean;
   online: boolean;
-  messageCount: number;
+  heading: string;
   conversations: readonly Conversation[];
   isSubmitting: boolean;
   onClose: () => void;
@@ -42,13 +42,13 @@ interface Props {
 }
 
 /**
- * Target conversation picker for merged forwarding. Lists recent chats first, followed by friends and groups, with
- * pinyin and number search via `SearchIndex` and multi-target selection up to `maxForwardTargets`.
+ * Target conversation picker for single and merged forwarding. Lists recent chats first, followed by friends and
+ * groups, with pinyin and number search via `SearchIndex` and multi-target selection up to `maxForwardTargets`.
  */
 export default function ForwardTargetDialog({
   isOpen,
   online,
-  messageCount,
+  heading,
   conversations,
   isSubmitting,
   onClose,
@@ -173,7 +173,7 @@ export default function ForwardTargetDialog({
       <Modal.Container>
         <Modal.Dialog className="w-[min(28rem,calc(100vw-2rem))] overflow-hidden">
           <Modal.Header>
-            <Modal.Heading className="tabular-nums">合并转发 {messageCount} 条消息</Modal.Heading>
+            <Modal.Heading className="tabular-nums">{heading}</Modal.Heading>
           </Modal.Header>
           <Modal.Body className="flex flex-col gap-3">
             <SearchField
