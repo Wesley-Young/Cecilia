@@ -1,5 +1,10 @@
-import { type StartUploadRequest, shellClient, type UploadPhase } from '@/lib/rpc';
+import type { Peer } from '#core/model/peer.ts';
+import { coreClient, type StartUploadRequest, shellClient, type UploadPhase } from '@/lib/rpc';
 
+/** Size of each chunk streamed from a dropped `File` to the account backend. */
+const droppedChunkSize = 512 * 1024;
+/** Minimum interval between staging progress updates emitted while reading a dropped file, in ms. */
+const stagingProgressIntervalMs = 80;
 /** Sliding window length used to average recent byte throughput, in ms. */
 const speedWindowMs = 3_000;
 /** Minimum elapsed duration required before reporting a transfer speed estimate, in ms. */
@@ -130,4 +135,118 @@ export function uploadPickedFile(
       },
     });
   });
+}
+
+export interface DroppedUploadRequest {
+  peer: Peer;
+  file: File;
+  folderId?: string;
+}
+
+/**
+ * Streams a drag-and-dropped `File` from the sandboxed renderer to the account backend via `coreClient`'s chunked
+ * upload procedures, reporting both staging and protocol upload progress with live transfer speed estimates.
+ */
+export async function uploadDroppedFile(
+  request: DroppedUploadRequest,
+  onProgress?: (progress: UploadProgress) => void,
+): Promise<{ fileId: string }> {
+  const { peer, file, folderId } = request;
+  const size = file.size;
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    throw new Error('不能发送空文件');
+  }
+
+  const estimator = new TransferSpeedEstimator();
+  let uploadId: string | undefined;
+  let finishing = false;
+
+  try {
+    const started = await coreClient.media.beginFileUpload.mutate({
+      peer,
+      fileName: file.name,
+      size,
+      ...(folderId ? { folderId } : {}),
+    });
+    uploadId = started.uploadId;
+
+    onProgress?.({ phase: 'staging', uploaded: 0, total: size, bytesPerSecond: undefined });
+
+    let sent = 0;
+    let lastStagingEmit = 0;
+    while (sent < size) {
+      const end = Math.min(size, sent + droppedChunkSize);
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await file.slice(sent, end).arrayBuffer();
+      } catch {
+        throw new Error('无法读取所选文件，文件可能已被移动或修改');
+      }
+      const chunk = new Uint8Array(buffer);
+      if (chunk.byteLength === 0) {
+        throw new Error('文件在上传过程中发生变化，请重试');
+      }
+      await coreClient.media.appendFileChunk.mutate({ uploadId, chunk });
+      sent += chunk.byteLength;
+      const now = performance.now();
+      if (sent >= size || lastStagingEmit === 0 || now - lastStagingEmit >= stagingProgressIntervalMs) {
+        lastStagingEmit = now;
+        const bytesPerSecond = estimator.update('staging', sent, size, now);
+        onProgress?.({ phase: 'staging', uploaded: sent, total: size, bytesPerSecond });
+      }
+    }
+
+    if (sent !== size) {
+      throw new Error('文件在上传过程中发生变化，请重试');
+    }
+
+    finishing = true;
+    onProgress?.({ phase: 'uploading', uploaded: 0, total: size, bytesPerSecond: undefined });
+    const activeUploadId = uploadId;
+
+    return await new Promise<{ fileId: string }>((resolve, reject) => {
+      let settled = false;
+      let resolvedFileId: string | undefined;
+      let subscription: { unsubscribe: () => void } | undefined;
+      subscription = coreClient.media.finishFileUpload.subscribe(
+        { uploadId: activeUploadId },
+        {
+          onData(event) {
+            if (settled) return;
+            if (event.type === 'progress') {
+              const bytesPerSecond = estimator.update('uploading', event.uploaded, event.total);
+              onProgress?.({
+                phase: 'uploading',
+                uploaded: event.uploaded,
+                total: event.total,
+                bytesPerSecond,
+              });
+              return;
+            }
+            resolvedFileId = event.fileId;
+            settled = true;
+            subscription?.unsubscribe();
+            resolve({ fileId: event.fileId });
+          },
+          onError(error) {
+            if (settled) return;
+            settled = true;
+            subscription?.unsubscribe();
+            reject(error);
+          },
+          onComplete() {
+            if (settled) return;
+            settled = true;
+            if (resolvedFileId) resolve({ fileId: resolvedFileId });
+            else reject(new Error('文件上传中断'));
+          },
+        },
+      );
+    });
+  } catch (error) {
+    if (uploadId && !finishing) {
+      void coreClient.media.abortFileUpload.mutate({ uploadId }).catch(() => undefined);
+    }
+    throw error;
+  }
 }

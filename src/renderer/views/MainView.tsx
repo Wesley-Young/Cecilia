@@ -1,8 +1,8 @@
 import { Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { Users } from 'lucide-react';
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Upload, Users } from 'lucide-react';
+import { type DragEvent, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -33,6 +33,7 @@ import MessageList, {
   type UnreadTarget,
 } from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
+import { imageDragType } from '@/components/SegmentView';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
@@ -115,6 +116,10 @@ function pickMentionTarget(
   return undefined;
 }
 
+/** External OS files dragged from outside the app; in-chat message image drags target the composer only. */
+const carriesExternalFiles = (event: DragEvent) =>
+  event.dataTransfer.types.includes('Files') && !event.dataTransfer.types.includes(imageDragType);
+
 const ChatPane = memo(function ChatPane({
   conversation,
   online,
@@ -153,6 +158,7 @@ const ChatPane = memo(function ChatPane({
   const closeFiles = useCallback(() => setFilesOpen(false), []);
   const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(() => initialDraft?.replyTo);
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
+  const [droppingFiles, setDroppingFiles] = useState(false);
   const [composerHeight, setComposerHeight] = useState(estimateComposerHeight);
   const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
   const recordSent = useCallback((messageId: number, draft: ComposerDraft | null) => {
@@ -297,7 +303,30 @@ const ChatPane = memo(function ChatPane({
 
   return (
     <ChatActionsContext value={actions}>
-      <section className="flex min-w-0 flex-1 flex-col bg-background">
+      <section
+        onDragOver={(event) => {
+          // Ignore React-portal dialog events bubbling from outside this pane's DOM subtree.
+          if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
+          if (!carriesExternalFiles(event)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = online ? 'copy' : 'none';
+          if (online) setDroppingFiles(true);
+        }}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+            setDroppingFiles(false);
+          }
+        }}
+        onDrop={(event) => {
+          if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
+          if (!carriesExternalFiles(event)) return;
+          event.preventDefault();
+          setDroppingFiles(false);
+          if (!online) return;
+          composer.current?.dropFiles(event.dataTransfer, { x: event.clientX, y: event.clientY });
+        }}
+        className="flex min-w-0 flex-1 flex-col bg-background"
+      >
         <header
           className={`app-drag flex h-14 shrink-0 items-center gap-2 border-separator border-b pl-5 ${
             hasCustomWindowControls ? 'pr-[152px]' : 'pr-5'
@@ -337,6 +366,7 @@ const ChatPane = memo(function ChatPane({
             <Composer
               ref={composer}
               peer={peer}
+              peerName={conversation.name}
               disabled={!online}
               replyTo={replyTo}
               initialDraft={initialDraft}
@@ -347,6 +377,19 @@ const ChatPane = memo(function ChatPane({
               onUpToReedit={upToReedit}
               onHeightChange={setComposerHeight}
             />
+            {droppingFiles && online && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-3xl border-2 border-accent border-dashed bg-background/70 backdrop-blur-xs"
+              >
+                <div className="flex flex-col items-center gap-2 rounded-2xl border border-separator bg-surface/95 px-6 py-4 shadow-overlay">
+                  <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
+                    <Upload className="size-5" strokeWidth={1.75} />
+                  </span>
+                  <p className="font-medium text-foreground text-sm">松开以插入图片或发送文件</p>
+                </div>
+              </div>
+            )}
           </div>
           {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
         </div>

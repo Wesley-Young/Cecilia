@@ -1,6 +1,8 @@
 import { Spinner } from '@heroui/react';
+import { useQuery } from '@tanstack/react-query';
 
 import { fileSize, transferSpeed } from '@/lib/format';
+import { shell } from '@/lib/rpc';
 import type { UploadProgress } from '@/lib/upload';
 
 export interface UploadProgressBannerProps {
@@ -28,6 +30,8 @@ export function UploadProgressBanner({
   progress,
   className = '',
 }: UploadProgressBannerProps) {
+  const backend = useQuery(shell.backend.state.queryOptions());
+  const isRemote = backend.data?.mode === 'remote';
   const hasProgress = progress.total > 0 && progress.uploaded > 0;
   const percent = hasProgress ? Math.min(100, Math.round((progress.uploaded / progress.total) * 100)) : undefined;
   const speed = progress.bytesPerSecond !== undefined ? transferSpeed(progress.bytesPerSecond) : '';
@@ -37,7 +41,14 @@ export function UploadProgressBanner({
     : totalLabel
       ? `0 B / ${totalLabel}`
       : '';
-  const statusLabel = percent !== undefined ? `${percent}%` : progress.phase === 'staging' ? '准备传输' : '准备上传';
+  const statusLabel =
+    percent !== undefined
+      ? `${percent}%`
+      : progress.phase === 'staging'
+        ? isRemote
+          ? '准备传输'
+          : '准备文件'
+        : '准备上传';
   const batchLabel = totalFiles > 1 ? `(${index}/${totalFiles}) ` : '';
 
   return (
@@ -55,7 +66,7 @@ export function UploadProgressBanner({
       </div>
       <div className="mt-1 flex items-center justify-between gap-3 pl-5.5 text-[11px] text-accent-soft-foreground/80 leading-4 tabular-nums">
         <span className="flex min-w-0 items-center gap-2 truncate">
-          {progress.phase === 'staging' && <span className="shrink-0">传输至服务端</span>}
+          {progress.phase === 'staging' && <span className="shrink-0">{isRemote ? '传输至服务端' : '准备文件'}</span>}
           {bytesLabel && <span className="truncate">{bytesLabel}</span>}
         </span>
         <span className="shrink-0">{speed}</span>

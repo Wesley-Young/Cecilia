@@ -74,6 +74,7 @@ import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/components/SegmentView';
+import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { formatPanguText } from '@/lib/pangu';
@@ -89,7 +90,7 @@ import {
 } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
 import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender, useToolboxFeature } from '@/lib/toolbox';
-import { type UploadProgress, uploadPickedFile } from '@/lib/upload';
+import { type UploadProgress, uploadDroppedFile, uploadPickedFile } from '@/lib/upload';
 
 type Content = CoreInputs['messages']['send']['content'];
 
@@ -133,6 +134,30 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
 }
 
 const formatOf = (type: string): ImageFormat | undefined => imageFormats.find((format) => type === `image/${format}`);
+
+/** Whether a dropped file can be inserted inline as an image segment rather than sent as a file attachment. */
+const isDroppableImage = (file: File): boolean => formatOf(file.type) !== undefined && file.size <= maxImageSize;
+
+/** Extracts regular files from a drop event, skipping dragged folders via `webkitGetAsEntry`. */
+function extractDroppedFiles(dataTransfer: DataTransfer): { files: File[]; skippedDirectories: number } {
+  const items = [...dataTransfer.items];
+  if (items.length > 0) {
+    const files: File[] = [];
+    let skippedDirectories = 0;
+    for (const item of items) {
+      if (item.kind !== 'file') continue;
+      const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+      if (entry?.isDirectory) {
+        skippedDirectories += 1;
+        continue;
+      }
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+    if (files.length > 0 || skippedDirectories > 0) return { files, skippedDirectories };
+  }
+  return { files: [...dataTransfer.files], skippedDirectories: 0 };
+}
 
 /** Reads a pasted file as an image, or says why it cannot be sent. */
 async function toPastedImage(file: File, subType?: ImageSubType): Promise<PastedImage | string> {
@@ -353,12 +378,8 @@ function $selectAtPoint(editor: LexicalEditor, x: number, y: number) {
   $getRoot().selectEnd();
 }
 
-/**
- * Files dragged from outside the window, or a picture dragged out of a message; text and the editor's own drags are
- * left to the editor.
- */
-const carriesImages = (event: DragEvent) =>
-  event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(imageDragType);
+/** A picture dragged out of a message bubble; OS file drops are handled by the enclosing chat pane. */
+const carriesDraggedImage = (event: DragEvent) => event.dataTransfer.types.includes(imageDragType);
 
 /** Whether the caret is before everything, where Backspace removes the reply instead. */
 function $caretAtStart(): boolean {
@@ -394,10 +415,13 @@ export interface ComposerHandle {
   insertCommand: (command: string, bot?: { uin: number; name: string }) => void;
   /** Replaces the composer content with a cached sent draft and focuses it for editing. */
   restore: (draft: ComposerDraft) => void;
+  /** Handles OS files dropped anywhere in the chat area: inline images insert at `at` (or end), other files prompt. */
+  dropFiles: (dataTransfer: DataTransfer, at?: { x: number; y: number }) => void;
 }
 
 interface Props {
   peer: Peer;
+  peerName: string;
   disabled: boolean;
   replyTo: ChatMessage | undefined;
   /** Unsent draft restored when returning to this conversation. */
@@ -584,6 +608,7 @@ async function resolveRemoteImage(
 
 function Editor({
   peer,
+  peerName,
   disabled,
   replyTo,
   initialDraft,
@@ -607,6 +632,8 @@ function Editor({
   const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
+  const [pendingDropFiles, setPendingDropFiles] = useState<PendingDropFile[]>();
+  const nextDropFileId = useRef(0);
   const [uploadingFile, setUploadingFile] = useState<{
     name: string;
     index: number;
@@ -748,6 +775,23 @@ function Editor({
     [editor, loadPendingImage],
   );
 
+  /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
+  const insertImages = useCallback(
+    async (files: File[], subType?: ImageSubType) => {
+      const results = await Promise.all(files.map((file) => toPastedImage(file, subType)));
+      const images = results.filter((result) => typeof result !== 'string');
+      setPasteError(results.find((result) => typeof result === 'string'));
+      if (images.length === 0) return;
+      for (const image of images) urls.current.add(image.url);
+      editor.update(() => {
+        // The selection is gone when the editor lost focus while the files were read.
+        const selection = $getSelection() ?? $getRoot().selectEnd();
+        selection.insertNodes(images.map($createImageNode));
+      });
+    },
+    [editor],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -781,8 +825,45 @@ function Editor({
       restore(draft) {
         populateEditor(draft, { focus: true });
       },
+      dropFiles(dataTransfer, at) {
+        if (disabled) return;
+        const { files, skippedDirectories } = extractDroppedFiles(dataTransfer);
+        if (skippedDirectories > 0) {
+          toast.danger('不支持发送文件夹');
+        }
+        const imageFiles: File[] = [];
+        const otherFiles: File[] = [];
+        for (const file of files) {
+          if (isDroppableImage(file)) imageFiles.push(file);
+          else otherFiles.push(file);
+        }
+        const validOtherFiles = otherFiles.filter((file) => {
+          if (file.size <= 0) {
+            toast.danger(`${file.name} 为空文件，无法发送`);
+            return false;
+          }
+          return true;
+        });
+        const busy = uploadingFileRef.current !== undefined;
+        const willOpenDialog = validOtherFiles.length > 0 && !busy;
+        if (imageFiles.length > 0) {
+          editor.update(() => {
+            if (at) $selectAtPoint(editor, at.x, at.y);
+            else $getRoot().selectEnd();
+          });
+          if (!willOpenDialog) editor.focus();
+          void insertImages(imageFiles);
+        }
+        if (validOtherFiles.length > 0) {
+          if (busy) {
+            toast('正在发送文件，请稍后再试');
+          } else {
+            setPendingDropFiles(validOtherFiles.map((file) => ({ id: ++nextDropFileId.current, file })));
+          }
+        }
+      },
     }),
-    [editor, populateEditor],
+    [disabled, editor, insertImages, populateEditor],
   );
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -1121,6 +1202,53 @@ function Editor({
     }
   };
 
+  /** Sequentially uploads a batch of files, driving the progress banner and summary toasts. */
+  const runFileUploads = async <T extends { name: string; size: number }>(
+    files: readonly T[],
+    uploadOne: (file: T, onProgress: (progress: UploadProgress) => void) => Promise<{ fileId: string }>,
+    initialPhase: UploadProgress['phase'],
+  ) => {
+    if (files.length === 0) return;
+    let succeeded = 0;
+    let lastSuccessName = '';
+    try {
+      for (const [index, file] of files.entries()) {
+        if (!unmounted.current) {
+          setUploadingFile({
+            name: file.name,
+            index: index + 1,
+            total: files.length,
+            progress: { phase: initialPhase, uploaded: 0, total: file.size, bytesPerSecond: undefined },
+          });
+        }
+        try {
+          await uploadOne(file, (progress) => {
+            if (!unmounted.current) {
+              setUploadingFile((current) => (current ? { ...current, progress } : current));
+            }
+          });
+          succeeded += 1;
+          lastSuccessName = file.name;
+          if (!unmounted.current) onSend?.();
+        } catch (error) {
+          toast.danger(`${file.name} 上传失败：${errorMessage(error)}`);
+        }
+      }
+      if (succeeded === 1) {
+        toast(`已发送 ${lastSuccessName}`);
+      } else if (succeeded > 1) {
+        toast(`已发送 ${succeeded} 个文件`);
+      }
+    } finally {
+      if (!unmounted.current) {
+        setUploadingFile(undefined);
+        requestAnimationFrame(() => {
+          if (editor.getRootElement()?.isConnected) editor.focus();
+        });
+      }
+    }
+  };
+
   /** Picks one or more local files via the main process and streams them to the account process without exposing paths. */
   const pickAndUploadFiles = async () => {
     if (disabled || uploadingFile) return;
@@ -1147,64 +1275,37 @@ function Editor({
     }
     if (valid.length === 0) return;
 
-    let succeeded = 0;
-    let lastSuccessName = '';
-    try {
-      for (const [index, file] of valid.entries()) {
-        if (!unmounted.current) {
-          setUploadingFile({
-            name: file.name,
-            index: index + 1,
-            total: valid.length,
-            progress: { phase: 'uploading', uploaded: 0, total: file.size, bytesPerSecond: undefined },
-          });
-        }
-        try {
-          await uploadPickedFile(
-            {
-              peer: { scene: peer.scene, uin: peer.uin },
-              token: file.token,
-              fileName: file.name,
-            },
-            (progress) => {
-              if (!unmounted.current) {
-                setUploadingFile((current) => (current ? { ...current, progress } : current));
-              }
-            },
-          );
-          succeeded += 1;
-          lastSuccessName = file.name;
-          if (!unmounted.current) onSend?.();
-        } catch (error) {
-          toast.danger(`${file.name} 上传失败：${errorMessage(error)}`);
-        }
-      }
-      if (succeeded === 1) {
-        toast(`已发送 ${lastSuccessName}`);
-      } else if (succeeded > 1) {
-        toast(`已发送 ${succeeded} 个文件`);
-      }
-    } finally {
-      if (!unmounted.current) {
-        setUploadingFile(undefined);
-        requestAnimationFrame(() => {
-          if (editor.getRootElement()?.isConnected) editor.focus();
-        });
-      }
-    }
+    const targetPeer = { scene: peer.scene, uin: peer.uin };
+    await runFileUploads(
+      valid,
+      (file, onProgress) => uploadPickedFile({ peer: targetPeer, token: file.token, fileName: file.name }, onProgress),
+      'uploading',
+    );
   };
 
-  /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
-  const insertImages = async (files: File[], subType?: ImageSubType) => {
-    const results = await Promise.all(files.map((file) => toPastedImage(file, subType)));
-    const images = results.filter((result) => typeof result !== 'string');
-    setPasteError(results.find((result) => typeof result === 'string'));
-    if (images.length === 0) return;
-    for (const image of images) urls.current.add(image.url);
-    editor.update(() => {
-      // The selection is gone when the editor lost focus while the files were read.
-      const selection = $getSelection() ?? $getRoot().selectEnd();
-      selection.insertNodes(images.map($createImageNode));
+  const confirmSendDroppedFiles = (files: File[]) => {
+    setPendingDropFiles(undefined);
+    if (disabled || uploadingFile || files.length === 0) return;
+    const targetPeer = { scene: peer.scene, uin: peer.uin };
+    void runFileUploads(
+      files,
+      (file, onProgress) => uploadDroppedFile({ peer: targetPeer, file }, onProgress),
+      'staging',
+    );
+  };
+
+  const cancelSendDroppedFiles = () => {
+    setPendingDropFiles(undefined);
+    requestAnimationFrame(() => {
+      if (editor.getRootElement()?.isConnected) editor.focus();
+    });
+  };
+
+  const removePendingDropFile = (id: number) => {
+    setPendingDropFiles((current) => {
+      if (!current) return undefined;
+      const next = current.filter((item) => item.id !== id);
+      return next.length > 0 ? next : undefined;
     });
   };
 
@@ -1390,10 +1491,10 @@ function Editor({
           />
         </div>
       )}
-      {/* Files can be dropped anywhere on the floating card, not only on the text. */}
+      {/* Pictures dragged out of a message bubble can be dropped anywhere on the floating card. */}
       <div
         onDragOver={(event) => {
-          if (!carriesImages(event)) return;
+          if (!carriesDraggedImage(event)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
           if (!disabled) setDropping(true);
@@ -1403,30 +1504,23 @@ function Editor({
             setDropping(false);
         }}
         onDrop={(event) => {
-          if (!carriesImages(event)) return;
+          if (!carriesDraggedImage(event)) return;
           event.preventDefault();
           setDropping(false);
           if (disabled) return;
           const shown = event.dataTransfer.getData(imageDragType);
+          if (!shown) return;
           const draggedFileId = event.dataTransfer.getData(imageFileIdDragType) || undefined;
           const rawSubType = event.dataTransfer.getData(imageSubTypeDragType);
           const subType: ImageSubType | undefined =
             rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
-          const files = [...event.dataTransfer.files];
-          const { clientX, clientY } = event;
-          if (shown) {
-            insertShownImage(shown, draggedFileId, subType, { x: clientX, y: clientY });
-          } else {
-            editor.update(() => $selectAtPoint(editor, clientX, clientY));
-            editor.focus();
-            void insertImages(files);
-          }
+          insertShownImage(shown, draggedFileId, subType, { x: event.clientX, y: event.clientY });
         }}
         className="pointer-events-auto relative"
       >
         <div
           className={`flex h-[clamp(9rem,22.5vh,16rem)] flex-col overflow-hidden rounded-3xl border bg-surface/92 text-surface-foreground shadow-overlay backdrop-blur-xl transition-colors ${
-            dropping ? 'border-accent ring-2 ring-accent' : 'border-separator focus-within:border-border'
+            dropping && !disabled ? 'border-accent ring-2 ring-accent' : 'border-separator focus-within:border-border'
           }`}
         >
           {/* The reply comes first in the message, so it scrolls with the text instead of staying on top. */}
@@ -1524,6 +1618,15 @@ function Editor({
         {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
         {slashFaceMenu && <FaceMenu active={pickingFace} />}
       </div>
+      <SendFilesDialog
+        peer={peer}
+        peerName={peerName}
+        files={pendingDropFiles}
+        disabled={disabled}
+        onRemove={removePendingDropFile}
+        onCancel={cancelSendDroppedFiles}
+        onConfirm={confirmSendDroppedFiles}
+      />
     </div>
   );
 }
