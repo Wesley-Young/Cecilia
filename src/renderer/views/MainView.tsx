@@ -2,7 +2,7 @@ import { Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { Users } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -11,7 +11,12 @@ import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
-import Composer, { type ComposerDraft, type ComposerHandle, draftSummary } from '@/components/Composer';
+import Composer, {
+  type ComposerDraft,
+  type ComposerHandle,
+  draftSummary,
+  estimateComposerHeight,
+} from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
 import ContactList, { type ContactSelection } from '@/components/ContactList';
 import ConversationList, { type ConversationListHandle, type PromotedPeer } from '@/components/ConversationList';
@@ -32,10 +37,23 @@ import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
+import { historyInput } from '@/lib/cache';
 import { useMediaQuery } from '@/lib/media';
 import { hasCustomWindowControls } from '@/lib/preferences';
-import { core, errorMessage, shell } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
+
+/** Starts fetching a conversation's newest history page (and group members) immediately on click, before `ChatPane` mounts. */
+function prefetchPeer(peer: Peer) {
+  void queryClient.prefetchInfiniteQuery(
+    core.messages.history.infiniteQueryOptions(historyInput(peer), {
+      getNextPageParam: (page) => page.nextCursor,
+    }),
+  );
+  if (peer.scene === 'group') {
+    void queryClient.prefetchQuery(core.contacts.members.queryOptions({ group: peer.uin }));
+  }
+}
 
 /** Minimum gap between window-focus staleness checks so rapid app switching does not send redundant RPCs. */
 const focusContactCheckInterval = 60_000;
@@ -97,7 +115,7 @@ function pickMentionTarget(
   return undefined;
 }
 
-function ChatPane({
+const ChatPane = memo(function ChatPane({
   conversation,
   online,
   windowFocused,
@@ -113,14 +131,29 @@ function ChatPane({
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const [announcementsMounted, setAnnouncementsMounted] = useState(false);
+  const openAnnouncements = useCallback(() => {
+    setAnnouncementsMounted(true);
+    setAnnouncementsOpen(true);
+  }, []);
   const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
   const [essenceOpen, setEssenceOpen] = useState(false);
+  const [essenceMounted, setEssenceMounted] = useState(false);
+  const openEssence = useCallback(() => {
+    setEssenceMounted(true);
+    setEssenceOpen(true);
+  }, []);
   const closeEssence = useCallback(() => setEssenceOpen(false), []);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [filesMounted, setFilesMounted] = useState(false);
+  const openFiles = useCallback(() => {
+    setFilesMounted(true);
+    setFilesOpen(true);
+  }, []);
   const closeFiles = useCallback(() => setFilesOpen(false), []);
   const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(() => initialDraft?.replyTo);
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
-  const [composerHeight, setComposerHeight] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(estimateComposerHeight);
   const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
   const recordSent = useCallback((messageId: number, draft: ComposerDraft | null) => {
     setRecentSent((prev) => {
@@ -274,9 +307,9 @@ function ChatPane({
             <ChatTitle
               conversation={conversation}
               onShowMembers={docked ? undefined : () => setMembersOpen(true)}
-              onShowAnnouncements={group ? () => setAnnouncementsOpen(true) : undefined}
-              onShowEssence={group ? () => setEssenceOpen(true) : undefined}
-              onShowFiles={group ? () => setFilesOpen(true) : undefined}
+              onShowAnnouncements={group ? openAnnouncements : undefined}
+              onShowEssence={group ? openEssence : undefined}
+              onShowFiles={group ? openFiles : undefined}
             />
           </h2>
           {group && !docked && <MemberToggle group={peer.uin} isSelected={membersOpen} onChange={setMembersOpen} />}
@@ -317,13 +350,15 @@ function ChatPane({
           </div>
           {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
         </div>
-        {group && <GroupAnnouncementsDialog group={peer.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />}
-        {group && <GroupEssenceDialog group={peer.uin} isOpen={essenceOpen} onClose={closeEssence} />}
-        {group && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
+        {group && announcementsMounted && (
+          <GroupAnnouncementsDialog group={peer.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
+        )}
+        {group && essenceMounted && <GroupEssenceDialog group={peer.uin} isOpen={essenceOpen} onClose={closeEssence} />}
+        {group && filesMounted && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
       </section>
     </ChatActionsContext>
   );
-}
+});
 
 function isWindowFocused(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
@@ -354,6 +389,12 @@ export default function MainView({
   const conversationList = useRef<ConversationListHandle>(null);
   const locateUnread = useCallback(() => conversationList.current?.locateUnread(), []);
   const [selectedChat, setSelectedChat] = useState<Peer | undefined>(initialChat);
+  // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
+  const activeChat = useDeferredValue(selectedChat);
+  const selectChat = useCallback((peer: Peer) => {
+    setSelectedChat(peer);
+    prefetchPeer(peer);
+  }, []);
   const [selectedContact, setSelectedContact] = useState<ContactSelection>();
   const selectGroupContact = useCallback((groupUin: number) => {
     setSelectedContact({ kind: 'peer', peer: { scene: 'group', uin: groupUin } });
@@ -415,15 +456,16 @@ export default function MainView({
   }, []);
   const openChat = useCallback((peer: Peer) => {
     setSelectedChat(peer);
+    prefetchPeer(peer);
     setTab('chats');
   }, []);
   useRegisterPeerOpener(openChat);
   useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const listed = selectedChat && conversations.find((conversation) => samePeer(conversation.peer, selectedChat));
+  const listed = activeChat && conversations.find((conversation) => samePeer(conversation.peer, activeChat));
   // A friend or group opened from Contacts or a card may have no conversation yet; sending the first message starts one.
-  const unlistedFriend = selectedChat?.scene === 'friend' && !listed ? selectedChat.uin : undefined;
-  const unlistedGroup = selectedChat?.scene === 'group' && !listed ? selectedChat.uin : undefined;
+  const unlistedFriend = activeChat?.scene === 'friend' && !listed ? activeChat.uin : undefined;
+  const unlistedGroup = activeChat?.scene === 'group' && !listed ? activeChat.uin : undefined;
   const friend = useQuery({
     ...core.contacts.friend.queryOptions({ uin: unlistedFriend ?? 0 }),
     enabled: unlistedFriend !== undefined,
@@ -444,29 +486,30 @@ export default function MainView({
   );
   const lastConversationRef = useRef<Conversation>(undefined);
   if (listed) lastConversationRef.current = listed;
-  const fallbackConversation =
-    selectedChat && lastConversationRef.current && samePeer(lastConversationRef.current.peer, selectedChat)
-      ? { ...lastConversationRef.current, summary: '', time: 0, unread: 0 }
-      : undefined;
-  const current: Conversation | undefined =
-    listed ??
-    (selectedChat && unlistedName !== undefined
-      ? {
-          peer: selectedChat,
-          name: unlistedName,
-          summary: '',
-          time: 0,
-          unread: 0,
-          pinned: false,
-          muted: unlistedMuted,
-          assistant: unlistedAssistant,
-          shielded: unlistedShielded,
-          atMeSeq: 0,
-          replyMeSeq: 0,
-          atAllSeq: 0,
-          firstUnreadSeq: 0,
-        }
-      : fallbackConversation);
+  const current = useMemo<Conversation | undefined>(() => {
+    if (listed) return listed;
+    if (activeChat && unlistedName !== undefined) {
+      return {
+        peer: activeChat,
+        name: unlistedName,
+        summary: '',
+        time: 0,
+        unread: 0,
+        pinned: false,
+        muted: unlistedMuted,
+        assistant: unlistedAssistant,
+        shielded: unlistedShielded,
+        atMeSeq: 0,
+        replyMeSeq: 0,
+        atAllSeq: 0,
+        firstUnreadSeq: 0,
+      };
+    }
+    if (activeChat && lastConversationRef.current && samePeer(lastConversationRef.current.peer, activeChat)) {
+      return { ...lastConversationRef.current, summary: '', time: 0, unread: 0 };
+    }
+    return undefined;
+  }, [listed, activeChat, unlistedName, unlistedMuted, unlistedAssistant, unlistedShielded]);
   return (
     <div className="flex h-full">
       <aside className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
@@ -480,7 +523,7 @@ export default function MainView({
             selected={selectedChat}
             draftPreviews={draftPreviews}
             promoted={promoted}
-            onSelect={setSelectedChat}
+            onSelect={selectChat}
           />
         ) : tab === 'contacts' ? (
           <ContactList online={online} selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />

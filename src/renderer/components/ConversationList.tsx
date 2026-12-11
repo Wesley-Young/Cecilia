@@ -4,9 +4,9 @@ import { CheckCheck, ChevronLeft, ChevronRight, Inbox, MessageSquareOff, Pin, Pi
 import {
   type KeyboardEvent,
   type MouseEvent,
+  memo,
   type PointerEvent,
   type Ref,
-  type UIEvent,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { VList, type VListHandle } from 'virtua';
 
 import { type Conversation, isFoldedInAssistant, isFoldedInShielded } from '#core/model/contact.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
@@ -41,6 +42,9 @@ const highlightDuration = 1500;
 const assistantEntryKey = 'assistant';
 /** Synthetic row key for the folded shielded-groups entry; permanently pinned to the bottom of the main list. */
 const shieldedEntryKey = 'shielded';
+
+/** Estimated row height (button + 2px vertical gap) so `VList` scrolls to off-screen indices accurately. */
+const rowHeightHint = 64;
 
 type FolderKind = 'assistant' | 'shielded';
 
@@ -96,7 +100,7 @@ interface Props {
   onSelect: (peer: Peer) => void;
 }
 
-function ConversationRow({
+const ConversationRow = memo(function ConversationRow({
   conversation,
   active,
   highlighted,
@@ -111,7 +115,7 @@ function ConversationRow({
   highlightSeq: number;
   draft: string | undefined;
   onSelect: (peer: Peer) => void;
-  onTogglePin: () => void;
+  onTogglePin: (peer: Peer, pinned: boolean) => void;
 }) {
   const key = peerKey(conversation.peer);
   const mention = mentionPrefix(conversation);
@@ -121,89 +125,93 @@ function ConversationRow({
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
   return (
-    <li data-peer={key} className="relative isolate">
-      {highlighted && !active && <Flash key={highlightSeq} className="inset-y-0 rounded-xl" />}
-      <button
-        type="button"
-        onClick={() => onSelect(conversation.peer)}
-        onContextMenu={onContextMenu}
-        className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-          active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
-        }`}
-      >
-        {highlighted && active && (
-          <span
-            key={highlightSeq}
-            aria-hidden
-            className="pointer-events-none absolute inset-0 animate-flash rounded-xl bg-accent-foreground/25"
-          />
-        )}
-        <PeerAvatar peer={conversation.peer} name={conversation.name} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-medium text-sm">{conversation.name}</span>
-            {conversation.pinned && (
-              <Pin className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`} aria-label="已置顶" />
-            )}
-            <span className={`ml-auto shrink-0 text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
-              {listTime(conversation.time)}
-            </span>
-          </div>
-          <div className="flex h-5 items-center gap-2">
-            <span className={`truncate text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
-              {draft ? (
-                <>
-                  <span className="text-danger">[草稿]</span> {draft}
-                </>
-              ) : mention ? (
-                <>
-                  <span className={active ? 'font-medium text-accent-foreground' : 'text-danger'}>{mention}</span>{' '}
-                  {conversation.summary}
-                </>
-              ) : (
-                conversation.summary || '\u00a0'
-              )}
-            </span>
-            {conversation.unread > 0 && (
-              <span
-                className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
-                  active
-                    ? conversation.muted
-                      ? 'bg-accent-foreground/20 text-accent-foreground'
-                      : 'bg-accent-foreground text-accent'
-                    : conversation.muted
-                      ? 'bg-muted/20 text-muted'
-                      : 'bg-accent text-accent-foreground'
-                }`}
-              >
-                {conversation.unread > 99 ? '99+' : conversation.unread}
-              </span>
-            )}
-          </div>
-        </div>
-      </button>
-      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-        <Dropdown.Menu
-          aria-label="会话操作"
-          autoFocus="first"
-          className="gap-0.5"
-          onAction={(action) => {
-            setMenuAt(undefined);
-            if (action === 'toggle-pin') onTogglePin();
-          }}
+    <div role="listitem" data-peer={key} className="px-2 pb-0.5">
+      <div className="relative isolate">
+        {highlighted && !active && <Flash key={highlightSeq} className="inset-y-0 rounded-xl" />}
+        <button
+          type="button"
+          onClick={() => onSelect(conversation.peer)}
+          onContextMenu={onContextMenu}
+          className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+            active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
+          }`}
         >
-          <ContextMenuItem
-            id="toggle-pin"
-            icon={conversation.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-            label={conversation.pinned ? '取消置顶' : '置顶会话'}
-          />
-        </Dropdown.Menu>
-      </ContextMenu>
-    </li>
+          {highlighted && active && (
+            <span
+              key={highlightSeq}
+              aria-hidden
+              className="pointer-events-none absolute inset-0 animate-flash rounded-xl bg-accent-foreground/25"
+            />
+          )}
+          <PeerAvatar peer={conversation.peer} name={conversation.name} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-center gap-2">
+              <span className="truncate font-medium text-sm">{conversation.name}</span>
+              {conversation.pinned && (
+                <Pin className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`} aria-label="已置顶" />
+              )}
+              <span className={`ml-auto shrink-0 text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
+                {listTime(conversation.time)}
+              </span>
+            </div>
+            <div className="flex h-5 items-center gap-2">
+              <span className={`truncate text-xs ${active ? 'opacity-80' : 'text-muted'}`}>
+                {draft ? (
+                  <>
+                    <span className="text-danger">[草稿]</span> {draft}
+                  </>
+                ) : mention ? (
+                  <>
+                    <span className={active ? 'font-medium text-accent-foreground' : 'text-danger'}>{mention}</span>{' '}
+                    {conversation.summary}
+                  </>
+                ) : (
+                  conversation.summary || '\u00a0'
+                )}
+              </span>
+              {conversation.unread > 0 && (
+                <span
+                  className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
+                    active
+                      ? conversation.muted
+                        ? 'bg-accent-foreground/20 text-accent-foreground'
+                        : 'bg-accent-foreground text-accent'
+                      : conversation.muted
+                        ? 'bg-muted/20 text-muted'
+                        : 'bg-accent text-accent-foreground'
+                  }`}
+                >
+                  {conversation.unread > 99 ? '99+' : conversation.unread}
+                </span>
+              )}
+            </div>
+          </div>
+        </button>
+        {menuAt && (
+          <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+            <Dropdown.Menu
+              aria-label="会话操作"
+              autoFocus="first"
+              className="gap-0.5"
+              onAction={(action) => {
+                setMenuAt(undefined);
+                if (action === 'toggle-pin') onTogglePin(conversation.peer, !conversation.pinned);
+              }}
+            >
+              <ContextMenuItem
+                id="toggle-pin"
+                icon={conversation.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                label={conversation.pinned ? '取消置顶' : '置顶会话'}
+              />
+            </Dropdown.Menu>
+          </ContextMenu>
+        )}
+      </div>
+    </div>
   );
-}
+});
 
-function AssistantRow({
+const AssistantRow = memo(function AssistantRow({
   summary,
   onOpen,
   onMarkAllRead,
@@ -225,103 +233,110 @@ function AssistantRow({
   };
 
   return (
-    <li data-peer={assistantEntryKey} className="relative isolate">
-      <button
-        type="button"
-        onClick={onOpen}
-        onContextMenu={onContextMenu}
-        className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
-      >
-        <Avatar size="md" color="accent" variant="soft" className="shrink-0">
-          <Avatar.Fallback>
-            <Inbox className="size-5" aria-hidden="true" />
-          </Avatar.Fallback>
-        </Avatar>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate font-medium text-sm">群助手</span>
-            <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-            <span className="ml-auto shrink-0 text-muted text-xs">{listTime(summary.time)}</span>
-          </div>
-          <div className="flex h-5 items-center gap-2">
-            <span className="truncate text-muted text-xs">
-              {summary.draft ? (
-                <>
-                  <span className="text-danger">[草稿]</span> {summary.draft.conversation.name}: {summary.draft.text}
-                </>
-              ) : mention ? (
-                <>
-                  <span className="text-danger">{mention}</span> {preview}
-                </>
-              ) : summary.unreadGroups > 0 ? (
-                <>
-                  <span className="font-medium text-foreground/75">[{summary.unreadGroups}个群有新消息]</span> {preview}
-                </>
-              ) : (
-                preview || '\u00a0'
-              )}
-            </span>
-            {summary.unreadTotal > 0 && (
-              <span className="ml-auto min-w-5 shrink-0 rounded-full bg-muted/20 px-1.5 text-center font-medium text-[11px] text-muted leading-5 tabular-nums">
-                {summary.unreadTotal > 99 ? '99+' : summary.unreadTotal}
-              </span>
-            )}
-          </div>
-        </div>
-      </button>
-      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-        <Dropdown.Menu
-          aria-label="群助手操作"
-          autoFocus="first"
-          className="gap-0.5"
-          onAction={(key) => {
-            setMenuAt(undefined);
-            if (key === 'mark-all-read') onMarkAllRead();
-          }}
+    <div role="listitem" data-peer={assistantEntryKey} className="px-2 pb-0.5">
+      <div className="relative isolate">
+        <button
+          type="button"
+          onClick={onOpen}
+          onContextMenu={onContextMenu}
+          className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
         >
-          <ContextMenuItem id="mark-all-read" icon={<CheckCheck className="size-3.5" />} label="全部标为已读" />
-        </Dropdown.Menu>
-      </ContextMenu>
-    </li>
-  );
-}
-
-function ShieldedRow({ summary, onOpen }: { summary: ShieldedSummary; onOpen: () => void }) {
-  return (
-    <li data-peer={shieldedEntryKey} className="relative isolate">
-      <button
-        type="button"
-        onClick={onOpen}
-        className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
-      >
-        <Avatar size="md" color="default" variant="soft" className="shrink-0">
-          <Avatar.Fallback>
-            <MessageSquareOff className="size-5 text-muted" aria-hidden="true" />
-          </Avatar.Fallback>
-        </Avatar>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate font-medium text-sm">已屏蔽的群</span>
-            <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
-          </div>
-          <div className="flex h-5 items-center gap-2">
-            <span className="truncate text-muted text-xs">
-              {summary.draft ? (
-                <>
-                  <span className="text-danger">[草稿]</span> {summary.draft.conversation.name}: {summary.draft.text}
-                </>
-              ) : (
-                <>
-                  <span className="tabular-nums">{summary.count}</span> 个群聊
-                </>
+          <Avatar size="md" color="accent" variant="soft" className="shrink-0">
+            <Avatar.Fallback>
+              <Inbox className="size-5" aria-hidden="true" />
+            </Avatar.Fallback>
+          </Avatar>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate font-medium text-sm">群助手</span>
+              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+              <span className="ml-auto shrink-0 text-muted text-xs">{listTime(summary.time)}</span>
+            </div>
+            <div className="flex h-5 items-center gap-2">
+              <span className="truncate text-muted text-xs">
+                {summary.draft ? (
+                  <>
+                    <span className="text-danger">[草稿]</span> {summary.draft.conversation.name}: {summary.draft.text}
+                  </>
+                ) : mention ? (
+                  <>
+                    <span className="text-danger">{mention}</span> {preview}
+                  </>
+                ) : summary.unreadGroups > 0 ? (
+                  <>
+                    <span className="font-medium text-foreground/75">[{summary.unreadGroups}个群有新消息]</span>{' '}
+                    {preview}
+                  </>
+                ) : (
+                  preview || '\u00a0'
+                )}
+              </span>
+              {summary.unreadTotal > 0 && (
+                <span className="ml-auto min-w-5 shrink-0 rounded-full bg-muted/20 px-1.5 text-center font-medium text-[11px] text-muted leading-5 tabular-nums">
+                  {summary.unreadTotal > 99 ? '99+' : summary.unreadTotal}
+                </span>
               )}
-            </span>
+            </div>
           </div>
-        </div>
-      </button>
-    </li>
+        </button>
+        {menuAt && (
+          <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+            <Dropdown.Menu
+              aria-label="群助手操作"
+              autoFocus="first"
+              className="gap-0.5"
+              onAction={(key) => {
+                setMenuAt(undefined);
+                if (key === 'mark-all-read') onMarkAllRead();
+              }}
+            >
+              <ContextMenuItem id="mark-all-read" icon={<CheckCheck className="size-3.5" />} label="全部标为已读" />
+            </Dropdown.Menu>
+          </ContextMenu>
+        )}
+      </div>
+    </div>
   );
-}
+});
+
+const ShieldedRow = memo(function ShieldedRow({ summary, onOpen }: { summary: ShieldedSummary; onOpen: () => void }) {
+  return (
+    <div role="listitem" data-peer={shieldedEntryKey} className="px-2 pb-0.5">
+      <div className="relative isolate">
+        <button
+          type="button"
+          onClick={onOpen}
+          className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
+        >
+          <Avatar size="md" color="default" variant="soft" className="shrink-0">
+            <Avatar.Fallback>
+              <MessageSquareOff className="size-5 text-muted" aria-hidden="true" />
+            </Avatar.Fallback>
+          </Avatar>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate font-medium text-sm">已屏蔽的群</span>
+              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+            </div>
+            <div className="flex h-5 items-center gap-2">
+              <span className="truncate text-muted text-xs">
+                {summary.draft ? (
+                  <>
+                    <span className="text-danger">[草稿]</span> {summary.draft.conversation.name}: {summary.draft.text}
+                  </>
+                ) : (
+                  <>
+                    <span className="tabular-nums">{summary.count}</span> 个群聊
+                  </>
+                )}
+              </span>
+            </div>
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+});
 
 export default function ConversationList({ ref, conversations, selected, draftPreviews, promoted, onSelect }: Props) {
   const selectedKey = selected ? peerKey(selected) : undefined;
@@ -379,6 +394,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     }
   }, [activeFolder, viewingFolder]);
 
+  const selectedAssistantDraftKey =
+    selectedKey && assistantKeys.has(selectedKey) && draftPreviews?.has(selectedKey) ? selectedKey : undefined;
+  const selectedShieldedDraftKey =
+    selectedKey && shieldedKeys.has(selectedKey) && draftPreviews?.has(selectedKey) ? selectedKey : undefined;
+
   const assistantSummary = useMemo<AssistantSummary | undefined>(() => {
     const latest = assistantConversations[0];
     if (!latest) return undefined;
@@ -398,7 +418,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       }
       if (!draft && draftPreviews) {
         const key = peerKey(conversation.peer);
-        if (key !== selectedKey) {
+        if (key !== selectedAssistantDraftKey) {
           const text = draftPreviews.get(key);
           if (text) draft = { conversation, text };
         }
@@ -412,7 +432,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       featured: newestAtMe ?? newestAtAll ?? newestUnread ?? latest,
       draft,
     };
-  }, [assistantConversations, draftPreviews, selectedKey]);
+  }, [assistantConversations, draftPreviews, selectedAssistantDraftKey]);
 
   const shieldedSummary = useMemo<ShieldedSummary | undefined>(() => {
     if (shieldedConversations.length === 0) return undefined;
@@ -420,7 +440,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     if (draftPreviews) {
       for (const conversation of shieldedConversations) {
         const key = peerKey(conversation.peer);
-        if (key === selectedKey) continue;
+        if (key === selectedShieldedDraftKey) continue;
         const text = draftPreviews.get(key);
         if (text) {
           draft = { conversation, text };
@@ -429,7 +449,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       }
     }
     return { count: shieldedConversations.length, draft };
-  }, [shieldedConversations, draftPreviews, selectedKey]);
+  }, [shieldedConversations, draftPreviews, selectedShieldedDraftKey]);
 
   const mainEntries = useMemo<ListEntry[]>(() => {
     const entries: ListEntry[] = [];
@@ -503,7 +523,12 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     }),
   );
 
-  const listRef = useRef<HTMLDivElement>(null);
+  const { mutate: mutateAssistantRead } = markAssistantRead;
+  const { mutate: mutatePinned } = setPinned;
+  const handleMarkAssistantRead = useCallback(() => mutateAssistantRead(), [mutateAssistantRead]);
+  const togglePin = useCallback((peer: Peer, pinned: boolean) => mutatePinned({ peer, pinned }), [mutatePinned]);
+
+  const listRef = useRef<VListHandle>(null);
   const pendingScroll = useRef<string | undefined>(selectedKey);
   const pendingLocate = useRef<string>(undefined);
   const lastLocated = useRef<string>(undefined);
@@ -686,21 +711,24 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     }, leaveGrace);
   };
 
-  const onScroll = (event: UIEvent<HTMLDivElement>) => {
-    const next = event.currentTarget.scrollTop > topThreshold;
-    if (next === scrolled.current) return;
-    scrolled.current = next;
-    if (next) {
-      cancelReorder();
-    } else if (!hovered.current) {
-      commitOrder();
-    }
-  };
+  const onScroll = useCallback(
+    (offset: number) => {
+      const next = offset > topThreshold;
+      if (next === scrolled.current) return;
+      scrolled.current = next;
+      if (next) {
+        cancelReorder();
+      } else if (!hovered.current) {
+        commitOrder();
+      }
+    },
+    [cancelReorder, commitOrder],
+  );
 
   const onQueryChange = (next: string) => {
     setQuery(next);
-    if (listRef.current && listRef.current.scrollTop > 0) {
-      listRef.current.scrollTop = 0;
+    if (listRef.current && listRef.current.scrollOffset > 0) {
+      listRef.current.scrollTo(0);
     }
   };
 
@@ -708,14 +736,17 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     setActiveFolder(folder);
     setQuery('');
     scrolled.current = false;
-    if (listRef.current) listRef.current.scrollTop = 0;
+    listRef.current?.scrollTo(0);
   }, []);
+
+  const openAssistant = useCallback(() => openFolder('assistant'), [openFolder]);
+  const openShielded = useCallback(() => openFolder('shielded'), [openFolder]);
 
   const closeFolder = useCallback(() => {
     setActiveFolder(undefined);
     setQuery('');
     scrolled.current = false;
-    if (listRef.current) listRef.current.scrollTop = 0;
+    listRef.current?.scrollTo(0);
   }, []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -758,12 +789,15 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   }, [searching, searchPool, friendsByUin]);
 
   const visible = useMemo<ListEntry[]>(() => (index ? index.search(query) : items), [index, query, items]);
+  const visibleIndexByKey = useMemo(() => new Map(visible.map((entry, idx) => [entry.key, idx] as const)), [visible]);
+  const visibleIndexRef = useRef(visibleIndexByKey);
+  visibleIndexRef.current = visibleIndexByKey;
 
   const focusRow = useCallback(
     (key: string) => {
-      const element = listRef.current?.querySelector(`[data-peer="${CSS.escape(key)}"]`);
-      if (!element) return;
-      element.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
+      const targetIndex = visibleIndexRef.current.get(key);
+      if (targetIndex === undefined) return;
+      listRef.current?.scrollToIndex(targetIndex, { align: 'center', smooth: !reducedMotion });
       setHighlight((prev) => ({ key, seq: (prev?.seq ?? 0) + 1 }));
       clearTimeout(highlightTimer.current);
       highlightTimer.current = setTimeout(() => setHighlight(undefined), highlightDuration);
@@ -774,7 +808,6 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   useEffect(() => {
     if (searching || !pendingScroll.current) return;
     const target = pendingScroll.current;
-    pendingScroll.current = undefined;
     const scrollKey =
       viewingFolder === undefined
         ? assistantKeys.has(target)
@@ -783,8 +816,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
             ? shieldedEntryKey
             : target
         : target;
-    listRef.current?.querySelector(`[data-peer="${CSS.escape(scrollKey)}"]`)?.scrollIntoView({ block: 'nearest' });
-  }, [searching, viewingFolder, assistantKeys, shieldedKeys]);
+    const targetIndex = visibleIndexByKey.get(scrollKey);
+    if (targetIndex === undefined) return;
+    pendingScroll.current = undefined;
+    listRef.current?.scrollToIndex(targetIndex, { align: 'nearest' });
+  }, [searching, viewingFolder, assistantKeys, shieldedKeys, visibleIndexByKey]);
 
   useEffect(() => {
     if (searching || viewingFolder !== undefined || !pendingLocate.current) return;
@@ -793,10 +829,10 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       pendingLocate.current = undefined;
       return;
     }
-    if (!visible.some((entry) => entry.kind === 'conversation' && entry.key === target)) return;
+    if (!visibleIndexByKey.has(target)) return;
     pendingLocate.current = undefined;
     focusRow(target);
-  }, [searching, viewingFolder, conversationByKey, visible, focusRow]);
+  }, [searching, viewingFolder, conversationByKey, visibleIndexByKey, focusRow]);
 
   useImperativeHandle(
     ref,
@@ -826,7 +862,8 @@ export default function ConversationList({ ref, conversations, selected, draftPr
           lastLocated.current = undefined;
           if (inFolder) setActiveFolder(undefined);
           if (query) setQuery('');
-          listRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+          if (reducedMotion) listRef.current?.scrollTo(0);
+          else listRef.current?.scrollToIndex(0, { align: 'start', smooth: true });
           return;
         }
 
@@ -847,13 +884,18 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     [mainConversations, mainEntries, items, viewingFolder, query, searching, reducedMotion, commitOrder, focusRow],
   );
 
-  const selectConversation = (peer: Peer) => {
-    clearTimeout(highlightTimer.current);
-    setHighlight(undefined);
-    onSelect(peer);
-    if (searching) pendingScroll.current = peerKey(peer);
-    if (query) setQuery('');
-  };
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const selectConversation = useCallback(
+    (peer: Peer) => {
+      clearTimeout(highlightTimer.current);
+      setHighlight(undefined);
+      onSelect(peer);
+      if (queryRef.current.trim() !== '') pendingScroll.current = peerKey(peer);
+      if (queryRef.current) setQuery('');
+    },
+    [onSelect],
+  );
 
   const searchLabel =
     viewingFolder === 'assistant' ? '搜索群助手' : viewingFolder === 'shielded' ? '搜索已屏蔽的群' : '搜索会话';
@@ -915,32 +957,37 @@ export default function ConversationList({ ref, conversations, selected, draftPr
         </SearchField.Group>
       </SearchField>
       <div
-        ref={listRef}
         onPointerEnter={onPointerActive}
         onPointerMove={onPointerActive}
         onPointerLeave={onPointerLeave}
-        onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col"
       >
         {visible.length === 0 ? (
           <p className="px-6 py-10 text-center text-muted text-sm">
             {searching ? (viewingFolder ? '没有找到群聊' : '没有找到会话') : '还没有会话，收到的消息会出现在这里'}
           </p>
         ) : (
-          <ul className="flex flex-col gap-0.5 px-2 pb-2">
-            {visible.map((entry) => {
+          <VList
+            ref={listRef}
+            data={visible}
+            itemSize={rowHeightHint}
+            role="list"
+            onScroll={onScroll}
+            className="min-h-0 flex-1 pb-1.5"
+          >
+            {(entry) => {
               if (entry.kind === 'assistant') {
                 return (
                   <AssistantRow
                     key={entry.key}
                     summary={entry.summary}
-                    onOpen={() => openFolder('assistant')}
-                    onMarkAllRead={() => markAssistantRead.mutate()}
+                    onOpen={openAssistant}
+                    onMarkAllRead={handleMarkAssistantRead}
                   />
                 );
               }
               if (entry.kind === 'shielded') {
-                return <ShieldedRow key={entry.key} summary={entry.summary} onOpen={() => openFolder('shielded')} />;
+                return <ShieldedRow key={entry.key} summary={entry.summary} onOpen={openShielded} />;
               }
               const { conversation } = entry;
               const active = selected !== undefined && samePeer(selected, conversation.peer);
@@ -955,11 +1002,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
                   highlightSeq={highlight?.seq ?? 0}
                   draft={draft}
                   onSelect={selectConversation}
-                  onTogglePin={() => setPinned.mutate({ peer: conversation.peer, pinned: !conversation.pinned })}
+                  onTogglePin={togglePin}
                 />
               );
-            })}
-          </ul>
+            }}
+          </VList>
         )}
       </div>
     </div>

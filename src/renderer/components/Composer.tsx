@@ -40,7 +40,6 @@ import {
   useEffect,
   useEffectEvent,
   useImperativeHandle,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -96,6 +95,16 @@ type Content = CoreInputs['messages']['send']['content'];
 
 const pendingSendMessage = '图片加载中，请稍候';
 const imageUrlTimeoutMs = 15_000;
+
+/** Last observed idle composer overlay height, reused across conversation switches to avoid an initial layout jump. */
+let lastMeasuredComposerHeight: number | undefined;
+
+/** Estimates the floating composer overlay's idle height (`clamp(9rem, 22.5vh, 16rem)` + 14px bottom padding) without reading layout. */
+export function estimateComposerHeight(): number {
+  if (lastMeasuredComposerHeight !== undefined) return lastMeasuredComposerHeight;
+  const viewport = typeof window === 'undefined' ? 720 : window.innerHeight;
+  return Math.ceil(Math.min(256, Math.max(144, viewport * 0.225)) + 14);
+}
 
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
@@ -607,6 +616,8 @@ function Editor({
   const containerRef = useRef<HTMLDivElement>(null);
   const onHeightChangeRef = useRef(onHeightChange);
   onHeightChangeRef.current = onHeightChange;
+  const uploadingFileRef = useRef(uploadingFile);
+  uploadingFileRef.current = uploadingFile;
   const unmounted = useRef(false);
   const urls = useRef(new Set<string>());
   const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
@@ -899,19 +910,21 @@ function Editor({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editor, typeToFocus]);
-  // Measure the floating composer overlay so the message list beneath it reserves matching bottom clearance.
-  useLayoutEffect(() => {
+  // Measure the floating composer overlay via ResizeObserver (without a synchronous mount-time reflow) so the message
+  // list beneath it stays clear when the window resizes or the upload banner appears.
+  useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
     let last = -1;
-    const report = () => {
-      const next = Math.ceil(element.getBoundingClientRect().height);
-      if (next === last) return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries.at(-1);
+      const raw = entry?.borderBoxSize?.[0]?.blockSize ?? element.getBoundingClientRect().height;
+      const next = Math.ceil(raw);
+      if (next <= 0 || next === last) return;
       last = next;
+      if (uploadingFileRef.current === undefined) lastMeasuredComposerHeight = next;
       onHeightChangeRef.current?.(next);
-    };
-    report();
-    const observer = new ResizeObserver(report);
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
