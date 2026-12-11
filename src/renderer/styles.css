@@ -400,6 +400,12 @@ body {
   transition: opacity 100ms ease-out;
 }
 
+@starting-style {
+  .overlay-scrollbar[data-visible="true"] {
+    opacity: 0;
+  }
+}
+
 .overlay-scrollbar__thumb {
   position: absolute;
   border: 0;
