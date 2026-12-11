@@ -79,10 +79,12 @@ import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import { formatPanguText } from '@/lib/pangu';
 import {
+  type ComposerToolButton,
+  type ComposerToolbarSide,
   isMac,
   isSendKeyEvent,
   sendShortcutHints,
-  useComposerButtonsVisibility,
+  useComposerToolbarLayout,
   useFocusComposerOnOpen,
   useSendShortcut,
   useSlashFaceMenuEnabled,
@@ -634,7 +636,7 @@ function Editor({
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
-  const buttons = useComposerButtonsVisibility();
+  const toolbar = useComposerToolbarLayout();
   const upToReedit = useToolboxFeature('up-to-reedit');
   const [hasContent, setHasContent] = useState(false);
   const [hasPendingImages, setHasPendingImages] = useState(false);
@@ -1476,8 +1478,47 @@ function Editor({
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
   const placeholder = disabled ? '离线中，暂时无法发送' : `输入消息，${sendShortcutHints[sendShortcut]}`;
-  const hasRightTools = buttons.face || buttons.superFace || buttons.customFace;
-  const hasToolbar = buttons.file || hasRightTools || buttons.send;
+  const hasRightTools = toolbar.right.length > 0;
+  const hasToolbar = toolbar.left.length > 0 || hasRightTools || toolbar.showSend;
+  const renderToolButton = (button: ComposerToolButton, side: ComposerToolbarSide) => {
+    const placement = side === 'left' ? 'top start' : 'top end';
+    switch (button) {
+      case 'file':
+        return (
+          <Button
+            key="file"
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            isDisabled={disabled || uploadingFile !== undefined}
+            isPending={uploadingFile !== undefined}
+            aria-label="发送文件"
+            onPress={() => void pickAndUploadFiles()}
+            className="size-8 rounded-full text-muted hover:text-foreground"
+          >
+            {uploadingFile ? (
+              <Spinner size="sm" color="current" className="size-3.5" />
+            ) : (
+              <Paperclip className="size-4" aria-hidden="true" />
+            )}
+          </Button>
+        );
+      case 'face':
+        return <FacePicker key="face" disabled={disabled} placement={placement} onSelect={insertFace} />;
+      case 'superFace':
+        return <SuperFacePicker key="superFace" disabled={disabled} placement={placement} onSelect={sendSuperFace} />;
+      case 'customFace':
+        return (
+          <CustomFacePicker
+            key="customFace"
+            disabled={disabled}
+            placement={placement}
+            onSelectCustom={(picked) => void sendCustomFace(picked)}
+            onSelectMarket={sendMarketFace}
+          />
+        );
+    }
+  };
   // True floating multi-line card anchored over the message list, with tools and an explicit send button along the
   // bottom edge. Outer margins stay transparent to pointer events so the message list remains interactive behind them.
   return (
@@ -1562,36 +1603,11 @@ function Editor({
               className="flex shrink-0 items-center justify-between gap-2 px-2.5 pt-1 pb-2"
             >
               <div className="flex items-center gap-1">
-                {buttons.file && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    isIconOnly
-                    isDisabled={disabled || uploadingFile !== undefined}
-                    isPending={uploadingFile !== undefined}
-                    aria-label="发送文件"
-                    onPress={() => void pickAndUploadFiles()}
-                    className="size-8 rounded-full text-muted hover:text-foreground"
-                  >
-                    {uploadingFile ? (
-                      <Spinner size="sm" color="current" className="size-3.5" />
-                    ) : (
-                      <Paperclip className="size-4" aria-hidden="true" />
-                    )}
-                  </Button>
-                )}
+                {toolbar.left.map((button) => renderToolButton(button, 'left'))}
               </div>
               <div className="flex items-center gap-1">
-                {buttons.face && <FacePicker disabled={disabled} onSelect={insertFace} />}
-                {buttons.superFace && <SuperFacePicker disabled={disabled} onSelect={sendSuperFace} />}
-                {buttons.customFace && (
-                  <CustomFacePicker
-                    disabled={disabled}
-                    onSelectCustom={(picked) => void sendCustomFace(picked)}
-                    onSelectMarket={sendMarketFace}
-                  />
-                )}
-                {buttons.send && (
+                {toolbar.right.map((button) => renderToolButton(button, 'right'))}
+                {toolbar.showSend && (
                   <Button
                     variant="primary"
                     size="sm"

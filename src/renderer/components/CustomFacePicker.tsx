@@ -377,6 +377,7 @@ function moveGridFocus(event: KeyboardEvent<HTMLDivElement>, container: HTMLDivE
 
 interface Props {
   disabled: boolean;
+  placement?: 'top start' | 'top end';
   onSelectCustom: (picked: PickedCustomFace) => void;
   onSelectMarket: (face: MarketFace) => void;
 }
@@ -385,7 +386,7 @@ interface Props {
  * Toolbar trigger and popover combining the account's favorited custom faces (heart tab) and owned QQ market face
  * packages in a single category bar. Clicking a sticker sends it immediately.
  */
-export default function CustomFacePicker({ disabled, onSelectCustom, onSelectMarket }: Props) {
+export default function CustomFacePicker({ disabled, placement = 'top end', onSelectCustom, onSelectMarket }: Props) {
   const [open, setOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>('custom');
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
@@ -548,7 +549,7 @@ export default function CustomFacePicker({ disabled, onSelectCustom, onSelectMar
       >
         <Sticker className="size-4" />
       </Button>
-      <Popover.Content placement="top end" offset={10} className="app-no-drag w-80">
+      <Popover.Content placement={placement} offset={10} className="app-no-drag w-80">
         <Popover.Dialog aria-label="表情包" className="flex h-[min(20rem,calc(100vh-15rem))] flex-col p-0 text-sm">
           <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2 pb-1">
             <span title={heading} className="min-w-0 truncate font-medium text-muted text-xs">

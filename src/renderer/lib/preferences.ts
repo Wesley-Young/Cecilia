@@ -269,10 +269,17 @@ export const setTypeToFocusComposer = typeToFocusComposer.set;
 /** Whether typing while nothing editable has focus moves the keystroke into the composer (enabled by default). */
 export const useTypeToFocusComposer = typeToFocusComposer.use;
 
-/** Individual action buttons shown along the bottom toolbar of the chat composer. */
-export type ComposerButton = 'file' | 'face' | 'superFace' | 'customFace' | 'send';
+/** Movable tool buttons that can be arranged on either side of the composer toolbar or hidden. */
+export type ComposerToolButton = 'file' | 'face' | 'superFace' | 'customFace';
 
-export const composerButtons: readonly ComposerButton[] = ['file', 'face', 'superFace', 'customFace', 'send'];
+/** Individual action buttons supported by the bottom toolbar of the chat composer. */
+export type ComposerButton = ComposerToolButton | 'send';
+
+export const composerToolButtons: readonly ComposerToolButton[] = ['file', 'face', 'superFace', 'customFace'];
+
+export const composerButtons: readonly ComposerButton[] = [...composerToolButtons, 'send'];
+
+export type ComposerToolbarSide = 'left' | 'right';
 
 export const composerButtonLabels = {
   file: '发送文件',
@@ -282,61 +289,126 @@ export const composerButtonLabels = {
   send: '发送按钮',
 } satisfies Record<ComposerButton, string>;
 
-export type ComposerButtonsVisibility = Record<ComposerButton, boolean>;
+/** Default side a hidden tool button returns to when quickly re-enabled. */
+export const defaultComposerToolSide = {
+  file: 'left',
+  face: 'right',
+  superFace: 'right',
+  customFace: 'right',
+} satisfies Record<ComposerToolButton, ComposerToolbarSide>;
+
+/** Ordered layout of the composer bottom toolbar; when shown, the send button is always pinned to the far right. */
+export interface ComposerToolbarLayout {
+  left: readonly ComposerToolButton[];
+  right: readonly ComposerToolButton[];
+  showSend: boolean;
+}
 
 const composerButtonsStorageKey = 'cecilia:composer-buttons';
 
-const defaultComposerButtons: ComposerButtonsVisibility = {
-  file: true,
-  face: true,
-  superFace: true,
-  customFace: true,
-  send: true,
+export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
+  left: ['file'],
+  right: ['face', 'superFace', 'customFace'],
+  showSend: true,
 };
 
-const composerButtonsListeners = new Set<() => void>();
+function isComposerToolButton(value: unknown): value is ComposerToolButton {
+  return value === 'file' || value === 'face' || value === 'superFace' || value === 'customFace';
+}
 
-function readComposerButtons(): ComposerButtonsVisibility {
+function normalizeComposerToolbarLayout(raw: {
+  left?: readonly unknown[];
+  right?: readonly unknown[];
+  showSend?: unknown;
+}): ComposerToolbarLayout {
+  const seen = new Set<ComposerToolButton>();
+  const left: ComposerToolButton[] = [];
+  const right: ComposerToolButton[] = [];
+  if (Array.isArray(raw.left)) {
+    for (const item of raw.left) {
+      if (isComposerToolButton(item) && !seen.has(item)) {
+        seen.add(item);
+        left.push(item);
+      }
+    }
+  }
+  if (Array.isArray(raw.right)) {
+    for (const item of raw.right) {
+      if (isComposerToolButton(item) && !seen.has(item)) {
+        seen.add(item);
+        right.push(item);
+      }
+    }
+  }
+  const showSend = typeof raw.showSend === 'boolean' ? raw.showSend : defaultComposerToolbarLayout.showSend;
+  return { left, right, showSend };
+}
+
+function sameComposerToolbarLayout(a: ComposerToolbarLayout, b: ComposerToolbarLayout): boolean {
+  return (
+    a.showSend === b.showSend &&
+    a.left.length === b.left.length &&
+    a.right.length === b.right.length &&
+    a.left.every((item, index) => item === b.left[index]) &&
+    a.right.every((item, index) => item === b.right[index])
+  );
+}
+
+/** Whether `layout` matches the built-in default toolbar arrangement. */
+export function isDefaultComposerToolbarLayout(layout: ComposerToolbarLayout): boolean {
+  return sameComposerToolbarLayout(layout, defaultComposerToolbarLayout);
+}
+
+const composerToolbarListeners = new Set<() => void>();
+
+function readComposerToolbarLayout(): ComposerToolbarLayout {
   try {
     const raw = localStorage.getItem(composerButtonsStorageKey);
-    if (!raw) return defaultComposerButtons;
+    if (!raw) return defaultComposerToolbarLayout;
     const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== 'object' || parsed === null) return defaultComposerButtons;
+    if (typeof parsed !== 'object' || parsed === null) return defaultComposerToolbarLayout;
     const record = parsed as Record<string, unknown>;
-    return {
-      file: typeof record.file === 'boolean' ? record.file : defaultComposerButtons.file,
-      face: typeof record.face === 'boolean' ? record.face : defaultComposerButtons.face,
-      superFace: typeof record.superFace === 'boolean' ? record.superFace : defaultComposerButtons.superFace,
-      customFace: typeof record.customFace === 'boolean' ? record.customFace : defaultComposerButtons.customFace,
-      send: typeof record.send === 'boolean' ? record.send : defaultComposerButtons.send,
-    };
+    if (!Array.isArray(record.left) && !Array.isArray(record.right) && typeof record.showSend !== 'boolean') {
+      return defaultComposerToolbarLayout;
+    }
+    return normalizeComposerToolbarLayout({
+      left: Array.isArray(record.left) ? record.left : defaultComposerToolbarLayout.left,
+      right: Array.isArray(record.right) ? record.right : defaultComposerToolbarLayout.right,
+      showSend: record.showSend,
+    });
   } catch {
-    return defaultComposerButtons;
+    return defaultComposerToolbarLayout;
   }
 }
 
-let currentComposerButtons: ComposerButtonsVisibility = readComposerButtons();
+let currentComposerToolbarLayout: ComposerToolbarLayout = readComposerToolbarLayout();
 
-function subscribeComposerButtons(listener: () => void): () => void {
-  composerButtonsListeners.add(listener);
+function subscribeComposerToolbar(listener: () => void): () => void {
+  composerToolbarListeners.add(listener);
   return () => {
-    composerButtonsListeners.delete(listener);
+    composerToolbarListeners.delete(listener);
   };
 }
 
-/** Shows or hides one button in the composer's bottom toolbar, persisted in localStorage. */
-export function setComposerButtonVisible(button: ComposerButton, visible: boolean): void {
-  if (currentComposerButtons[button] === visible) return;
-  currentComposerButtons = { ...currentComposerButtons, [button]: visible };
+/** Updates the composer bottom toolbar layout and persists it in localStorage. */
+export function setComposerToolbarLayout(next: ComposerToolbarLayout): void {
+  const normalized = normalizeComposerToolbarLayout(next);
+  if (sameComposerToolbarLayout(currentComposerToolbarLayout, normalized)) return;
+  currentComposerToolbarLayout = normalized;
   try {
-    localStorage.setItem(composerButtonsStorageKey, JSON.stringify(currentComposerButtons));
+    localStorage.setItem(composerButtonsStorageKey, JSON.stringify(normalized));
   } catch {
     // Keep the in-memory value when storage is unavailable.
   }
-  for (const listener of composerButtonsListeners) listener();
+  for (const listener of composerToolbarListeners) listener();
 }
 
-/** Visibility of each button in the composer's bottom toolbar (all enabled by default). */
-export function useComposerButtonsVisibility(): ComposerButtonsVisibility {
-  return useSyncExternalStore(subscribeComposerButtons, () => currentComposerButtons);
+/** Restores the composer bottom toolbar to its default button arrangement. */
+export function resetComposerToolbarLayout(): void {
+  setComposerToolbarLayout(defaultComposerToolbarLayout);
+}
+
+/** Current arrangement of buttons in the composer's bottom toolbar. */
+export function useComposerToolbarLayout(): ComposerToolbarLayout {
+  return useSyncExternalStore(subscribeComposerToolbar, () => currentComposerToolbarLayout);
 }

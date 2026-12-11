@@ -383,6 +383,7 @@ export function moveGridFocus(
 
 interface PickerShellProps {
   disabled: boolean;
+  placement?: 'top start' | 'top end';
   icon: ReactNode;
   triggerLabel: string;
   dialogLabel: string;
@@ -404,6 +405,7 @@ interface PickerShellProps {
 
 function FacePickerShell({
   disabled,
+  placement = 'top end',
   icon,
   triggerLabel,
   dialogLabel,
@@ -490,7 +492,7 @@ function FacePickerShell({
       >
         {icon}
       </Button>
-      <Popover.Content placement="top end" offset={10} className="app-no-drag w-80">
+      <Popover.Content placement={placement} offset={10} className="app-no-drag w-80">
         <Popover.Dialog aria-label={dialogLabel} className="flex h-[min(18rem,calc(100vh-15rem))] flex-col p-0 text-sm">
           <SearchField
             variant="secondary"
@@ -571,6 +573,7 @@ export interface PickedFace {
 
 interface NormalProps {
   disabled: boolean;
+  placement?: 'top start' | 'top end';
   onSelect: (face: PickedFace, options: { keepOpen: boolean }) => void;
 }
 
@@ -578,10 +581,11 @@ interface NormalProps {
  * Toolbar trigger and popover for inserting small QQ system faces into the composer. Supports pinyin search, recently
  * used faces, and lazy preview loading so opening the catalog only fetches visible faces.
  */
-export default function FacePicker({ disabled, onSelect }: NormalProps) {
+export default function FacePicker({ disabled, placement, onSelect }: NormalProps) {
   return (
     <FacePickerShell
       disabled={disabled}
+      placement={placement}
       icon={<Smile className="size-4" />}
       triggerLabel="表情"
       dialogLabel="选择表情"
@@ -603,16 +607,18 @@ export default function FacePicker({ disabled, onSelect }: NormalProps) {
 
 interface SuperProps {
   disabled: boolean;
+  placement?: 'top start' | 'top end';
   onSelect: (faceId: number) => void;
 }
 
 /**
  * Toolbar trigger and popover for sending Lottie super faces (`isLarge = true`) immediately on click.
  */
-export function SuperFacePicker({ disabled, onSelect }: SuperProps) {
+export function SuperFacePicker({ disabled, placement, onSelect }: SuperProps) {
   return (
     <FacePickerShell
       disabled={disabled}
+      placement={placement}
       icon={<WandSparkles className="size-4" />}
       triggerLabel="超级表情"
       dialogLabel="发送超级表情"
