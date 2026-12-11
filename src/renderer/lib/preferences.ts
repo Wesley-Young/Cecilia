@@ -135,6 +135,49 @@ export function useSidebarHeaderMode(): SidebarHeaderMode {
   return useSyncExternalStore(subscribeSidebarHeader, () => currentSidebarHeaderMode);
 }
 
+/** The window title template the app starts with: its name alone. `@/lib/window-title` defines the syntax. */
+export const defaultWindowTitleTemplate = '{app}';
+export const maxWindowTitleTemplateLength = 200;
+
+const windowTitleStorageKey = 'cecilia:window-title';
+
+const windowTitleListeners = new Set<() => void>();
+
+function readWindowTitleTemplate(): string {
+  try {
+    const raw = localStorage.getItem(windowTitleStorageKey);
+    return raw !== null && raw.length <= maxWindowTitleTemplateLength ? raw : defaultWindowTitleTemplate;
+  } catch {
+    return defaultWindowTitleTemplate;
+  }
+}
+
+let currentWindowTitleTemplate: string = readWindowTitleTemplate();
+
+function subscribeWindowTitle(listener: () => void): () => void {
+  windowTitleListeners.add(listener);
+  return () => {
+    windowTitleListeners.delete(listener);
+  };
+}
+
+/** Updates the window title template and persists it in localStorage. */
+export function setWindowTitleTemplate(next: string): void {
+  if (next === currentWindowTitleTemplate) return;
+  currentWindowTitleTemplate = next;
+  try {
+    localStorage.setItem(windowTitleStorageKey, next);
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of windowTitleListeners) listener();
+}
+
+/** Current window title template, following changes across components. */
+export function useWindowTitleTemplate(): string {
+  return useSyncExternalStore(subscribeWindowTitle, () => currentWindowTitleTemplate);
+}
+
 const slashFaceMenuStorageKey = 'cecilia:slash-face-menu';
 const defaultSlashFaceMenu = false;
 

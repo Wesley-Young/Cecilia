@@ -57,6 +57,7 @@ import { type SettingsSection, settingsSectionLabels } from '@/components/Settin
 import StorageSection from '@/components/StorageSection';
 import ToolboxSection from '@/components/ToolboxSection';
 import UpdateCard from '@/components/UpdateCard';
+import WindowTitleCard from '@/components/WindowTitleCard';
 import {
   hasCustomWindowControls,
   isMac,
@@ -100,6 +101,7 @@ import {
   updateAppearance,
   useAppearance,
 } from '@/lib/theme';
+import type { TitleValues } from '@/lib/window-title';
 
 const colorModeIcons = {
   system: Monitor,
@@ -492,7 +494,7 @@ const previewReply: Extract<Segment, { type: 'reply' }> = {
   segments: [{ type: 'text', text: previewIncomingText }],
 };
 
-function AppearanceSection() {
+function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -818,6 +820,8 @@ function AppearanceSection() {
           ))}
         </RadioGroup>
       </div>
+
+      <WindowTitleCard values={titleValues} />
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <Switch
@@ -1387,10 +1391,12 @@ function AboutSection() {
 interface Props {
   section: SettingsSection;
   state: LoginState;
+  /** What the window title's variables stand for right now. */
+  titleValues: TitleValues;
   onLogout: () => void;
 }
 
-export default function SettingsPane({ section, state, onLogout }: Props) {
+export default function SettingsPane({ section, state, titleValues, onLogout }: Props) {
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <header
@@ -1405,7 +1411,7 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
           {section === 'general' ? (
             <GeneralSection />
           ) : section === 'appearance' ? (
-            <AppearanceSection />
+            <AppearanceSection titleValues={titleValues} />
           ) : section === 'storage' ? (
             <StorageSection />
           ) : section === 'toolbox' ? (
