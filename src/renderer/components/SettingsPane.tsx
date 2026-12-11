@@ -1430,7 +1430,8 @@ export default function SettingsPane({ section, state, titleValues, onLogout }: 
         <h2 className="font-semibold text-base">{settingsSectionLabels[section]}</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-lg px-6 py-6">
+        {/* Rows of several keys need more room than the forms of the other sections. */}
+        <div className={`mx-auto w-full px-6 py-6 ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}>
           {section === 'general' ? (
             <GeneralSection />
           ) : section === 'appearance' ? (

@@ -53,54 +53,63 @@ function ActionRow({
   const label = keybindingActionLabels[action];
   return (
     <div className="flex flex-col gap-1 px-5 py-1.5">
-      <div className="flex min-h-8 items-center gap-3">
-        <span className="min-w-0 flex-1 text-sm">{label}</span>
-        <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-          {chords.length === 0 && !recording && <span className="text-muted text-xs">未设置</span>}
-          {chords.map((chord) => {
-            const text = chordLabel(chord, isMac);
-            return (
-              <span key={chord} className="inline-flex items-center gap-1">
-                <Kbd className="font-mono text-xs">{text}</Kbd>
-                {failed.includes(chord) && (
-                  <Chip size="sm" variant="soft" color="danger">
-                    被其他程序占用
-                  </Chip>
-                )}
-                <CloseButton aria-label={`移除 ${text}`} className="size-5" onPress={() => onRemove(chord)} />
-              </span>
-            );
-          })}
-          {recording ? (
-            // Losing focus ends the recording, so a click elsewhere never leaves it listening.
-            <button
-              type="button"
-              autoFocus
-              {...{ [keyRecorderAttr]: '' }}
-              onBlur={onCancel}
-              onClick={onCancel}
-              className="h-7 cursor-pointer rounded-lg bg-accent-soft px-2.5 text-accent-soft-foreground text-xs outline-none ring-2 ring-focus"
+      {/* The keys drop below the name once both no longer fit on one line. */}
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="mr-auto shrink-0 text-sm">{label}</span>
+        <div className="ml-auto flex min-w-0 max-w-full items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            {chords.length === 0 && !recording && <span className="text-muted text-xs">未设置</span>}
+            {chords.map((chord) => {
+              const text = chordLabel(chord, isMac);
+              return (
+                <span key={chord} className="inline-flex items-center gap-1">
+                  <Kbd className="font-mono text-xs">{text}</Kbd>
+                  {failed.includes(chord) && (
+                    <Chip size="sm" variant="soft" color="danger">
+                      被其他程序占用
+                    </Chip>
+                  )}
+                  <CloseButton aria-label={`移除 ${text}`} className="size-5" onPress={() => onRemove(chord)} />
+                </span>
+              );
+            })}
+            {recording && (
+              // Losing focus ends the recording, so a click elsewhere never leaves it listening.
+              <button
+                type="button"
+                autoFocus
+                {...{ [keyRecorderAttr]: '' }}
+                onBlur={onCancel}
+                onClick={onCancel}
+                className="h-7 cursor-pointer rounded-lg bg-accent-soft px-2.5 text-accent-soft-foreground text-xs outline-none ring-2 ring-focus"
+              >
+                按下快捷键…
+              </button>
+            )}
+          </div>
+          {/* Always shown, so every row ends the same way whatever its keys are. */}
+          <div className="flex shrink-0 items-center">
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              aria-label={`为「${label}」添加快捷键`}
+              onPress={onRecord}
+              isDisabled={chords.length >= maxChordsPerAction}
             >
-              按下快捷键…
-            </button>
-          ) : (
-            chords.length < maxChordsPerAction && (
-              <Button isIconOnly size="sm" variant="ghost" aria-label={`为「${label}」添加快捷键`} onPress={onRecord}>
-                <Plus className="size-4" aria-hidden="true" />
-              </Button>
-            )
-          )}
-          {/* Kept in place while hidden so the keys do not shift when it appears. */}
-          <Button
-            isIconOnly
-            size="sm"
-            variant="ghost"
-            aria-label={`恢复「${label}」的默认快捷键`}
-            onPress={onReset}
-            className={sameChords(chords, defaults[action]) ? 'invisible' : ''}
-          >
-            <RotateCcw className="size-3.5" aria-hidden="true" />
-          </Button>
+              <Plus className="size-4" aria-hidden="true" />
+            </Button>
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              aria-label={`恢复「${label}」的默认快捷键`}
+              onPress={onReset}
+              isDisabled={sameChords(chords, defaults[action])}
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       </div>
       {problem && <p className="text-right text-danger text-xs">{problem}</p>}
