@@ -259,6 +259,7 @@ function booleanPreference(storageKey: string, fallback: boolean) {
 
 const focusComposerOnOpen = booleanPreference('cecilia:focus-composer-on-open', true);
 const typeToFocusComposer = booleanPreference('cecilia:type-to-focus-composer', true);
+const assistantPinned = booleanPreference('cecilia:assistant-pinned', false);
 
 /** Updates whether opening a conversation puts the caret in its composer. */
 export const setFocusComposerOnOpen = focusComposerOnOpen.set;
@@ -268,6 +269,10 @@ export const useFocusComposerOnOpen = focusComposerOnOpen.use;
 export const setTypeToFocusComposer = typeToFocusComposer.set;
 /** Whether typing while nothing editable has focus moves the keystroke into the composer (enabled by default). */
 export const useTypeToFocusComposer = typeToFocusComposer.use;
+/** Updates whether the group assistant entry is pinned. */
+export const setAssistantPinned = assistantPinned.set;
+/** Whether the group assistant entry is pinned; QQ only syncs pins of friends and groups, so this stays local. */
+export const useAssistantPinned = assistantPinned.use;
 
 /** Movable tool buttons that can be arranged on either side of the composer toolbar or hidden. */
 export type ComposerToolButton = 'file' | 'face' | 'superFace' | 'customFace';
