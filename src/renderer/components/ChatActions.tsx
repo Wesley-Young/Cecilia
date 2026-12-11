@@ -17,8 +17,8 @@ export interface BotCommandInvocation {
 
 /** What the people and bot links shown in a chat can lead to, provided by the chat pane. */
 export interface ChatActions {
-  /** Puts a mention of a group member in the composer, at the caret. `name` is without the '@'. */
-  mention: (uin: number, name: string) => void;
+  /** Puts a mention of a group member in the composer, at the caret. `uin` is `null` for @全体成员; `name` is without the '@'. */
+  mention: (uin: number | null, name: string) => void;
   /** Opens the chat with a friend. */
   openChat: (uin: number) => void;
   /** Sends a poke / nudge to a user in the current conversation; absent when offline. */

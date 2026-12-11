@@ -17,6 +17,7 @@ import { type MemberRole, memberName } from '#core/model/contact.ts';
 import { type ChatMessage, noticeSegment, nudgeSegment, recallNotice } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { isRepeatableSegments, summarize } from '#core/model/segment.ts';
+import { useChatActions } from '@/components/ChatActions';
 import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import {
@@ -273,6 +274,7 @@ export default function MessageList({
   onRecordSent,
   onReedit,
 }: Props) {
+  const actions = useChatActions();
   const login = useQuery(core.login.state.queryOptions());
   const members = useQuery({
     ...core.contacts.members.queryOptions({ group: peer.uin }),
@@ -310,6 +312,8 @@ export default function MessageList({
   const now = Date.now();
   const selfRole = selfUin === undefined ? undefined : membersByUin.get(selfUin)?.role;
   const unlimitedRecall = peer.scene === 'group' && (selfRole === 'owner' || selfRole === 'admin');
+  const canMentionAll = unlimitedRecall;
+  const onMention = online && peer.scene === 'group' ? actions?.mention : undefined;
   const canRecall = (message: ChatMessage) => {
     if (!canReply(message)) return false;
     if (message.outgoing) return unlimitedRecall || now < (message.time + recallWindow) * 1000;
@@ -1561,6 +1565,8 @@ export default function MessageList({
                       message={row.message}
                       senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
                       resolveSenderName={resolveSenderName}
+                      canMentionAll={canMentionAll}
+                      onMention={onMention}
                       continued={row.continued}
                       followed={row.followed}
                       separated={row.separated}
