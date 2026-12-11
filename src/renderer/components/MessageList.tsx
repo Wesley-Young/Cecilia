@@ -2,6 +2,7 @@ import { Button, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Undo2, X } from 'lucide-react';
 import {
+  type MouseEvent as ReactMouseEvent,
   type Ref,
   useCallback,
   useEffect,
@@ -14,7 +15,13 @@ import {
 import { VList, type VListHandle } from 'virtua';
 
 import { type MemberRole, memberName } from '#core/model/contact.ts';
-import { type ChatMessage, noticeSegment, nudgeSegment, recallNotice } from '#core/model/message.ts';
+import {
+  type ChatMessage,
+  isForwardableMessage,
+  noticeSegment,
+  nudgeSegment,
+  recallNotice,
+} from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { isRepeatableSegments, summarize } from '#core/model/segment.ts';
 import { useChatActions } from '@/components/ChatActions';
@@ -61,6 +68,43 @@ export const minUnreadJumpCount = 6;
 const unreadJumpTopOffset = 20;
 /** Maximum seq gap accepted when matching a non-exact oldest unread message in a fetched context window. */
 const unreadFallbackSeqWindow = 30;
+/** Pointer travel in px before a drag inside the chat area activates marquee selection. */
+const marqueeDragThreshold = 6;
+/** Edge band in px near the top or bottom of the message list where marquee dragging auto-scrolls. */
+const marqueeAutoScrollEdge = 56;
+/** Interactive elements that never initiate a marquee drag when outside multi-select mode. */
+const marqueeIgnoreNormalSelector =
+  'button, a, img, video, audio, input, textarea, select, [role="button"], [role="slider"], [role="menu"], [role="dialog"], .selectable, [data-marquee-ignore]';
+/** Elements that never initiate a marquee drag even while multi-select mode is active. */
+const marqueeIgnoreSelectingSelector = 'input, textarea, select, [role="menu"], [role="dialog"], [data-marquee-ignore]';
+
+interface MarqueeDrag {
+  active: boolean;
+  startClientX: number;
+  startClientY: number;
+  startViewportX: number;
+  /** Key of the row under the drag start so prepending older pages (`shift`) keeps the anchor locked in place. */
+  anchorRowKey: string | undefined;
+  anchorOffsetInRow: number;
+  fallbackAnchorContentY: number;
+  currentClientX: number;
+  currentClientY: number;
+  rafId: number | undefined;
+  lastFrameAt: number;
+  cleanup: () => void;
+}
+
+function sameNumberSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
 
 /** Grey-tip notices do not group with surrounding message bubbles or carry replies. */
 const isNotice = (message: ChatMessage) => recallNotice(message) !== undefined || noticeSegment(message) !== undefined;
@@ -255,6 +299,18 @@ interface Props {
   onRecordSent?: (messageId: number, draft: ComposerDraft | null) => void;
   /** Restores a cached recalled message into the composer for re-editing. */
   onReedit?: (draft: ComposerDraft) => void;
+  /** Whether multi-select mode is active for merged forwarding. */
+  selecting?: boolean;
+  /** Currently selected local message ids in multi-select mode. */
+  selectedIds?: ReadonlySet<number>;
+  /** Enters multi-select mode with `message` pre-selected. */
+  onStartSelect?: (message: ChatMessage) => void;
+  /** Toggles `message` selection in multi-select mode (supports Shift+Click range selection). */
+  onToggleSelect?: (message: ChatMessage, shiftKey: boolean, orderedMessages: readonly ChatMessage[]) => void;
+  /** Commits messages swept by a drag marquee box (entering multi-select or adding to the current selection). */
+  onMarqueeSelect?: (messageIds: readonly number[]) => void;
+  /** Prunes any selected ids whose messages are no longer forwardable (e.g. recalled while selected). */
+  onPruneSelection?: (invalidIds: readonly number[]) => void;
 }
 
 export default function MessageList({
@@ -273,6 +329,12 @@ export default function MessageList({
   recentSent,
   onRecordSent,
   onReedit,
+  selecting = false,
+  selectedIds,
+  onStartSelect,
+  onToggleSelect,
+  onMarqueeSelect,
+  onPruneSelection,
 }: Props) {
   const actions = useChatActions();
   const login = useQuery(core.login.state.queryOptions());
@@ -448,6 +510,17 @@ export default function MessageList({
     [contextHistory.data],
   );
   const messages = inContextMode ? contextMessages : liveMessages;
+  // Drop selected messages that get recalled or otherwise become unforwardable while multi-select mode is open.
+  useEffect(() => {
+    if (!selecting || !selectedIds || selectedIds.size === 0 || !onPruneSelection) return;
+    const invalid: number[] = [];
+    for (const message of messages) {
+      if (selectedIds.has(message.id) && !isForwardableMessage(message)) {
+        invalid.push(message.id);
+      }
+    }
+    if (invalid.length > 0) onPruneSelection(invalid);
+  }, [messages, onPruneSelection, selectedIds, selecting]);
   // Release recalling markers only after the message turns into a recall grey-tip (or leaves the view) so a successful
   // recall never flashes back to full opacity between the RPC response and the `store/message` push.
   useEffect(() => {
@@ -561,6 +634,18 @@ export default function MessageList({
   );
 
   const list = useRef<VListHandle>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const marqueeBoxRef = useRef<HTMLDivElement>(null);
+  const marqueeDragRef = useRef<MarqueeDrag | null>(null);
+  const marqueeHitIdsRef = useRef<ReadonlySet<number>>(new Set());
+  const suppressNextClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [marqueeActive, setMarqueeActive] = useState(false);
+  const [marqueeHitIds, setMarqueeHitIds] = useState<ReadonlySet<number>>(() => new Set());
+  const bottomInsetRef = useRef(bottomInset);
+  bottomInsetRef.current = bottomInset;
+  const onMarqueeSelectRef = useRef(onMarqueeSelect);
+  onMarqueeSelectRef.current = onMarqueeSelect;
   const atBottom = useRef(true);
   const lastOffset = useRef(0);
   const previous = useRef<{ listKey: string; pages: number; first?: string; last?: string }>({
@@ -608,6 +693,12 @@ export default function MessageList({
     () => () => {
       clearTimeout(enterTimer.current);
       clearTimeout(highlightTimer.current);
+      clearTimeout(suppressClickTimerRef.current);
+      if (marqueeDragRef.current) {
+        marqueeDragRef.current.cleanup();
+        if (marqueeDragRef.current.rafId !== undefined) cancelAnimationFrame(marqueeDragRef.current.rafId);
+        marqueeDragRef.current = null;
+      }
       if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
       if (pinBottomRaf.current !== undefined) cancelAnimationFrame(pinBottomRaf.current);
       if (mentionJumpRaf.current !== undefined) cancelAnimationFrame(mentionJumpRaf.current);
@@ -1374,9 +1465,270 @@ export default function MessageList({
     viewportCenterRow,
   ]);
 
+  const loadBoundaryPagesRef = useRef({ loadOlder: () => {}, loadNewer: () => {} });
+  loadBoundaryPagesRef.current = {
+    loadOlder: () => {
+      if (inContextMode) {
+        if (contextHistory.hasPreviousPage && !contextHistory.isFetchingPreviousPage) {
+          void contextHistory.fetchPreviousPage();
+        }
+      } else if (history.hasNextPage && !history.isFetchingNextPage) {
+        void history.fetchNextPage();
+      }
+    },
+    loadNewer: () => {
+      if (inContextMode && contextHistory.hasNextPage && !contextHistory.isFetchingNextPage) {
+        void contextHistory.fetchNextPage();
+      }
+    },
+  };
+
+  const syncMarquee = useCallback((currentRows: readonly Row[] = rowsRef.current) => {
+    const drag = marqueeDragRef.current;
+    const viewport = viewportRef.current;
+    const handle = list.current;
+    if (!drag?.active || !viewport || !handle) return;
+
+    const rect = viewport.getBoundingClientRect();
+    const scrollOffset = handle.scrollOffset;
+    let anchorContentY = drag.fallbackAnchorContentY;
+    if (drag.anchorRowKey !== undefined) {
+      const anchorIndex = currentRows.findIndex((row) => row.key === drag.anchorRowKey);
+      if (anchorIndex !== -1) anchorContentY = handle.getItemOffset(anchorIndex) + drag.anchorOffsetInRow;
+    }
+
+    const currentViewportX = clamp(drag.currentClientX - rect.left, 0, rect.width);
+    const currentViewportY = clamp(drag.currentClientY - rect.top, 0, rect.height);
+    const currentContentY = scrollOffset + currentViewportY;
+    const minContentY = Math.min(anchorContentY, currentContentY);
+    const maxContentY = Math.max(anchorContentY, currentContentY);
+
+    const box = marqueeBoxRef.current;
+    if (box) {
+      const anchorViewportY = anchorContentY - scrollOffset;
+      const top = clamp(Math.min(anchorViewportY, currentViewportY), 0, rect.height);
+      const bottom = clamp(Math.max(anchorViewportY, currentViewportY), 0, rect.height);
+      const left = Math.min(drag.startViewportX, currentViewportX);
+      const right = Math.max(drag.startViewportX, currentViewportX);
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+      box.style.width = `${Math.max(2, right - left)}px`;
+      box.style.height = `${Math.max(2, bottom - top)}px`;
+    }
+
+    const hits = new Set<number>();
+    for (let index = 0; index < currentRows.length; index += 1) {
+      const row = currentRows[index];
+      if (row?.kind !== 'message') continue;
+      if (recallingIdsRef.current.has(row.message.id) || !isForwardableMessage(row.message)) continue;
+      const itemTop = handle.getItemOffset(index);
+      const itemSize = handle.getItemSize(index);
+      const contentInset = row.separated ? 0 : row.continued ? 4 : 16;
+      const visualTop = itemTop + Math.min(contentInset, itemSize * 0.5);
+      const visualBottom = itemTop + itemSize;
+      if (visualBottom > minContentY && visualTop < maxContentY) {
+        hits.add(row.message.id);
+      }
+    }
+
+    if (!sameNumberSet(hits, marqueeHitIdsRef.current)) {
+      marqueeHitIdsRef.current = hits;
+      setMarqueeHitIds(hits);
+    }
+  }, []);
+
+  // Position the marquee box on mount and recompute hits whenever older/newer pages prepend or append mid-drag.
+  useLayoutEffect(() => {
+    if (marqueeActive && marqueeDragRef.current?.active) syncMarquee(rows);
+  }, [marqueeActive, rows, syncMarquee]);
+
+  const finishMarquee = useCallback((commit: boolean) => {
+    const drag = marqueeDragRef.current;
+    if (!drag) return;
+    marqueeDragRef.current = null;
+    drag.cleanup();
+    if (drag.rafId !== undefined) cancelAnimationFrame(drag.rafId);
+    const wasActive = drag.active;
+    const hitIds = wasActive ? [...marqueeHitIdsRef.current] : [];
+    marqueeHitIdsRef.current = new Set();
+    if (wasActive) {
+      setMarqueeActive(false);
+      setMarqueeHitIds(new Set());
+      suppressNextClickRef.current = true;
+      clearTimeout(suppressClickTimerRef.current);
+      suppressClickTimerRef.current = setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 0);
+      if (commit && hitIds.length > 0) {
+        onMarqueeSelectRef.current?.(hitIds);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!online) finishMarquee(false);
+  }, [finishMarquee, online]);
+
+  const prevMarqueeListKeyRef = useRef(listKey);
+  useEffect(() => {
+    if (prevMarqueeListKeyRef.current !== listKey) {
+      prevMarqueeListKeyRef.current = listKey;
+      finishMarquee(false);
+    }
+  }, [finishMarquee, listKey]);
+
+  const onViewportMouseDown = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (!online || !onMarqueeSelectRef.current) return;
+      const viewport = viewportRef.current;
+      const handle = list.current;
+      const currentRows = rowsRef.current;
+      if (!viewport || !handle || currentRows.length === 0) return;
+
+      const target =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
+      if (target) {
+        const ignoreSelector = selecting ? marqueeIgnoreSelectingSelector : marqueeIgnoreNormalSelector;
+        if (target.closest(ignoreSelector)) return;
+      }
+
+      const scrollEl = viewport.firstElementChild as HTMLElement | null;
+      if (scrollEl) {
+        const scrollRect = scrollEl.getBoundingClientRect();
+        // Ignore clicks on a classic vertical scrollbar track.
+        if (event.clientX >= scrollRect.left + scrollEl.clientWidth) return;
+      }
+
+      const rect = viewport.getBoundingClientRect();
+      const startViewportX = clamp(event.clientX - rect.left, 0, rect.width);
+      const startViewportY = clamp(event.clientY - rect.top, 0, rect.height);
+      const startContentY = handle.scrollOffset + startViewportY;
+      let anchorRowKey: string | undefined;
+      let anchorOffsetInRow = 0;
+      for (let index = 0; index < currentRows.length; index += 1) {
+        const top = handle.getItemOffset(index);
+        const size = handle.getItemSize(index);
+        if (startContentY <= top + size || index === currentRows.length - 1) {
+          anchorRowKey = currentRows[index]?.key;
+          anchorOffsetInRow = startContentY - top;
+          break;
+        }
+      }
+
+      const drag: MarqueeDrag = {
+        active: false,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startViewportX,
+        anchorRowKey,
+        anchorOffsetInRow,
+        fallbackAnchorContentY: startContentY,
+        currentClientX: event.clientX,
+        currentClientY: event.clientY,
+        rafId: undefined,
+        lastFrameAt: performance.now(),
+        cleanup: () => {},
+      };
+      marqueeDragRef.current = drag;
+
+      const stepAutoScroll = (now: number) => {
+        if (marqueeDragRef.current !== drag || !drag.active) return;
+        const dt = Math.min(48, Math.max(4, now - drag.lastFrameAt));
+        drag.lastFrameAt = now;
+        const currentViewport = viewportRef.current;
+        const currentHandle = list.current;
+        if (currentViewport && currentHandle) {
+          const vpRect = currentViewport.getBoundingClientRect();
+          const relY = drag.currentClientY - vpRect.top;
+          const effectiveBottom = Math.max(marqueeAutoScrollEdge * 2, vpRect.height - bottomInsetRef.current);
+          let delta = 0;
+          if (relY < marqueeAutoScrollEdge) {
+            const intensity = Math.min(2, (marqueeAutoScrollEdge - relY) / marqueeAutoScrollEdge);
+            delta = -(4 + 14 * intensity * intensity) * (dt / 16.67);
+          } else if (relY > effectiveBottom - marqueeAutoScrollEdge) {
+            const intensity = Math.min(2, (relY - (effectiveBottom - marqueeAutoScrollEdge)) / marqueeAutoScrollEdge);
+            delta = (4 + 14 * intensity * intensity) * (dt / 16.67);
+          }
+          if (delta !== 0) {
+            currentHandle.scrollBy(delta);
+            if (delta < 0 && currentHandle.scrollOffset < loadThreshold) {
+              loadBoundaryPagesRef.current.loadOlder();
+            } else if (
+              delta > 0 &&
+              currentHandle.scrollSize - (currentHandle.scrollOffset + currentHandle.viewportSize) < loadThreshold
+            ) {
+              loadBoundaryPagesRef.current.loadNewer();
+            }
+          }
+          syncMarquee();
+        }
+        drag.rafId = requestAnimationFrame(stepAutoScroll);
+      };
+
+      const cleanupListeners = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        window.removeEventListener('keydown', onKeyDown, true);
+        window.removeEventListener('blur', onBlur);
+      };
+      drag.cleanup = cleanupListeners;
+
+      const onMouseMove = (moveEvent: MouseEvent) => {
+        if (marqueeDragRef.current !== drag) {
+          cleanupListeners();
+          return;
+        }
+        drag.currentClientX = moveEvent.clientX;
+        drag.currentClientY = moveEvent.clientY;
+        if (!drag.active) {
+          const distance = Math.hypot(moveEvent.clientX - drag.startClientX, moveEvent.clientY - drag.startClientY);
+          if (distance < marqueeDragThreshold) return;
+          drag.active = true;
+          drag.lastFrameAt = performance.now();
+          window.getSelection()?.removeAllRanges();
+          setMarqueeActive(true);
+          drag.rafId = requestAnimationFrame(stepAutoScroll);
+        }
+        moveEvent.preventDefault();
+        syncMarquee();
+      };
+
+      const onMouseUp = () => {
+        cleanupListeners();
+        finishMarquee(true);
+      };
+
+      const onKeyDown = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key !== 'Escape') return;
+        if (!drag.active) return;
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        cleanupListeners();
+        finishMarquee(false);
+      };
+
+      const onBlur = () => {
+        cleanupListeners();
+        finishMarquee(true);
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+      window.addEventListener('keydown', onKeyDown, true);
+      window.addEventListener('blur', onBlur);
+    },
+    [finishMarquee, online, selecting, syncMarquee],
+  );
+
   const onScroll = (offset: number) => {
     const handle = list.current;
     if (!handle) return;
+    if (marqueeDragRef.current?.active) syncMarquee();
     const scrollingUp = offset < lastOffset.current;
     lastOffset.current = offset;
     const distanceFromBottom = handle.scrollSize - (offset + handle.viewportSize);
@@ -1539,7 +1891,17 @@ export default function MessageList({
         loadNext={loadNewerPictures}
         resolveJumpToMessage={resolveJumpToMessage}
       >
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={viewportRef}
+          onMouseDown={onViewportMouseDown}
+          onClickCapture={(event) => {
+            if (!suppressNextClickRef.current) return;
+            suppressNextClickRef.current = false;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+          className={`relative flex min-h-0 flex-1 flex-col ${marqueeActive ? 'select-none' : ''}`}
+        >
           <VList key={listKey} ref={list} data={listRows} shift={shift} onScroll={onScroll} className="flex-1">
             {(row, rowIndex) =>
               row.kind === 'spacer' ? (
@@ -1559,6 +1921,8 @@ export default function MessageList({
                   const recalling = recallingIds.has(row.message.id);
                   const notice = noticeSegment(row.message);
                   const essenceSeq = notice?.type === 'group-essence' && notice.seq > 0 ? notice.seq : undefined;
+                  const selectable = !recalling && isForwardableMessage(row.message);
+                  const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
                   return (
                     <MessageBubble
                       key={row.key}
@@ -1566,16 +1930,32 @@ export default function MessageList({
                       senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
                       resolveSenderName={resolveSenderName}
                       canMentionAll={canMentionAll}
-                      onMention={onMention}
+                      onMention={selecting ? undefined : onMention}
                       continued={row.continued}
                       followed={row.followed}
                       separated={row.separated}
                       highlighted={row.message.id === highlighted}
                       entering={entering.has(row.key)}
                       recalling={recalling}
-                      onJumpToReply={row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)}
+                      selecting={selecting}
+                      selectable={selectable}
+                      selected={selected}
+                      marqueeSelected={marqueeActive && marqueeHitIds.has(row.message.id)}
+                      onSelect={
+                        !selecting && online && selectable && onStartSelect
+                          ? () => onStartSelect(row.message)
+                          : undefined
+                      }
+                      onToggleSelect={
+                        selecting && selectable && onToggleSelect
+                          ? (shiftKey) => onToggleSelect(row.message, shiftKey, messages)
+                          : undefined
+                      }
+                      onJumpToReply={
+                        selecting || row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)
+                      }
                       onJumpToEssence={
-                        essenceSeq === undefined
+                        selecting || essenceSeq === undefined
                           ? undefined
                           : () =>
                               void jumpToSeq(essenceSeq, {
@@ -1584,7 +1964,7 @@ export default function MessageList({
                               })
                       }
                       onReply={
-                        !recalling && canReply(row.message)
+                        !selecting && !recalling && canReply(row.message)
                           ? () => {
                               const liveName = resolveSenderName?.(row.message.sender.uin);
                               onReply(
@@ -1595,16 +1975,30 @@ export default function MessageList({
                             }
                           : undefined
                       }
-                      onPlusOne={!recalling && canPlusOne(row.message) ? () => repeatMessage(row.message) : undefined}
+                      onPlusOne={
+                        !selecting && !recalling && canPlusOne(row.message)
+                          ? () => repeatMessage(row.message)
+                          : undefined
+                      }
                       onToggleReaction={
-                        !recalling && canReact(row.message)
+                        !selecting && !recalling && canReact(row.message)
                           ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
                           : undefined
                       }
-                      onRecall={!recalling && canRecall(row.message) ? () => recallMessage(row.message) : undefined}
-                      onRetry={canRetry(row.message) ? () => retryMessage(row.message) : undefined}
-                      onDelete={isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined}
-                      onReedit={reeditDraft && onReedit ? () => onReedit(resolveReeditDraft(reeditDraft)) : undefined}
+                      onRecall={
+                        !selecting && !recalling && canRecall(row.message)
+                          ? () => recallMessage(row.message)
+                          : undefined
+                      }
+                      onRetry={!selecting && canRetry(row.message) ? () => retryMessage(row.message) : undefined}
+                      onDelete={
+                        !selecting && isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined
+                      }
+                      onReedit={
+                        !selecting && reeditDraft && onReedit
+                          ? () => onReedit(resolveReeditDraft(reeditDraft))
+                          : undefined
+                      }
                       onPreviewResize={onPreviewResize}
                     />
                   );
@@ -1612,13 +2006,21 @@ export default function MessageList({
               )
             }
           </VList>
+          {marqueeActive && (
+            <div
+              ref={marqueeBoxRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute z-20 rounded-sm border border-accent/60 bg-accent/15"
+            />
+          )}
           {(activeMentionDirection === 'above' || unreadPill) && (
-            <div className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">
+            <div data-marquee-ignore className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">
               {activeMentionDirection === 'above' ? mentionPill : unreadPill}
             </div>
           )}
           {(showBottomMention || showReturnButton || showBottomButton) && (
             <div
+              data-marquee-ignore
               style={{ bottom: bottomInset + bottomGap }}
               className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
             >

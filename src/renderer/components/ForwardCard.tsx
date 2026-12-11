@@ -1,5 +1,5 @@
 import { Dropdown, Separator } from '@heroui/react';
-import { Reply, Undo2 } from 'lucide-react';
+import { ListChecks, Reply, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
@@ -28,12 +28,18 @@ const maxPreviewLines = 4;
 export function ForwardCard({
   segment,
   onReply,
+  onSelect,
+  onRetry,
   onRecall,
+  onDelete,
   className = '',
 }: {
   segment: ForwardSegment;
   onReply?: () => void;
+  onSelect?: () => void;
+  onRetry?: () => void;
   onRecall?: () => void;
+  onDelete?: () => void;
   className?: string;
 }) {
   const openForward = useForwardViewer();
@@ -42,7 +48,10 @@ export function ForwardCard({
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
   const footer = segment.summary || '查看转发消息';
-  const hasItems = Boolean(onReply || onRecall);
+  const canOpen = Boolean(openForward && segment.resId);
+  const hasPrimary = Boolean(onReply || onSelect || onRetry);
+  const hasDanger = Boolean(onRecall || onDelete);
+  const hasItems = hasPrimary || hasDanger;
   const hasMenu = hasItems || Boolean(reactionMenu);
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -73,14 +82,14 @@ export function ForwardCard({
   );
   const ring = hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `block w-64 max-w-full overflow-hidden bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
-  const card = !openForward ? (
+  const card = !canOpen ? (
     <div onContextMenu={onContextMenu} className={base}>
       {content}
     </div>
   ) : (
     <button
       type="button"
-      onClick={() => openForward({ resId: segment.resId, title })}
+      onClick={() => openForward?.({ resId: segment.resId, title })}
       onContextMenu={onContextMenu}
       className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
     >
@@ -100,13 +109,21 @@ export function ForwardCard({
               onAction={(key) => {
                 setMenuAt(undefined);
                 if (key === 'reply') onReply?.();
+                if (key === 'select') onSelect?.();
+                if (key === 'retry') onRetry?.();
                 if (key === 'recall') onRecall?.();
+                if (key === 'delete') onDelete?.();
               }}
             >
               {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
-              {onReply && onRecall && <Separator />}
+              {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
+              {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+              {hasPrimary && hasDanger && <Separator />}
               {onRecall && (
                 <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+              )}
+              {onDelete && (
+                <ContextMenuItem id="delete" variant="danger" icon={<Trash2 className="size-3.5" />} label="删除" />
               )}
             </Dropdown.Menu>
           )}

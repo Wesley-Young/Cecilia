@@ -1,5 +1,5 @@
 import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
-import { Pause, Play, Reply, Undo2 } from 'lucide-react';
+import { ListChecks, Pause, Play, Reply, Undo2 } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useRef, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
@@ -38,6 +38,7 @@ export function VoiceMessage({
   outgoing = false,
   embedded = false,
   onReply,
+  onSelect,
   onRecall,
   className = '',
 }: {
@@ -48,6 +49,7 @@ export function VoiceMessage({
   /** True when rendered inside an existing `ContentBubble` alongside a reply quote or other segments. */
   embedded?: boolean;
   onReply?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
   className?: string;
 }) {
@@ -140,7 +142,7 @@ export function VoiceMessage({
     }
   };
 
-  const hasItems = Boolean(onReply || onRecall);
+  const hasItems = Boolean(onReply || onSelect || onRecall);
   const hasMenu = !embedded && (hasItems || Boolean(reactionMenu));
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -250,11 +252,13 @@ export function VoiceMessage({
             onAction={(key) => {
               setMenuAt(undefined);
               if (key === 'reply') onReply?.();
+              if (key === 'select') onSelect?.();
               if (key === 'recall') onRecall?.();
             }}
           >
             {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
-            {onReply && onRecall && <Separator />}
+            {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
+            {(onReply || onSelect) && onRecall && <Separator />}
             {onRecall && (
               <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
             )}

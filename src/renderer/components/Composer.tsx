@@ -433,6 +433,8 @@ interface Props {
   peer: Peer;
   peerName: string;
   disabled: boolean;
+  /** Hides the floating composer (e.g. during message multi-select) while preserving its draft state. */
+  hidden?: boolean;
   replyTo: ChatMessage | undefined;
   /** Unsent draft restored when returning to this conversation. */
   initialDraft?: ComposerDraft;
@@ -620,6 +622,7 @@ function Editor({
   peer,
   peerName,
   disabled,
+  hidden = false,
   replyTo,
   initialDraft,
   onDraftChange,
@@ -980,7 +983,7 @@ function Editor({
   }, [editor]);
   // Typing while nothing editable has focus sends the keystroke into the composer.
   useEffect(() => {
-    if (!typeToFocus) return;
+    if (!typeToFocus || hidden) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const root = editor.getRootElement();
       if (!root?.isConnected || !editor.isEditable() || !isTypingKey(event)) return;
@@ -996,7 +999,7 @@ function Editor({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editor, typeToFocus]);
+  }, [editor, hidden, typeToFocus]);
   // Measure the floating composer overlay via ResizeObserver (without a synchronous mount-time reflow) so the message
   // list beneath it stays clear when the window resizes or the upload banner appears.
   useEffect(() => {
@@ -1523,7 +1526,11 @@ function Editor({
   // True floating multi-line card anchored over the message list, with tools and an explicit send button along the
   // bottom edge. Outer margins stay transparent to pointer events so the message list remains interactive behind them.
   return (
-    <div ref={containerRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5">
+    <div
+      ref={containerRef}
+      aria-hidden={hidden || undefined}
+      className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5 ${hidden ? 'hidden' : ''}`}
+    >
       {uploadingFile && (
         <div className="pointer-events-auto mb-2 overflow-hidden rounded-2xl border border-separator bg-surface/92 shadow-overlay backdrop-blur-xl">
           <UploadProgressBanner

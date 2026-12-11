@@ -73,6 +73,12 @@ function needsMarketFaceBackfill(existingJson: string, incoming: readonly Segmen
   return existing.some((segment) => segment.type === 'market-face' && !hasMarketFaceMetadata(segment));
 }
 
+/** Whether an existing stored row holds an outgoing merged-forward card missing its server `resId`. */
+function needsForwardResIdBackfill(existingJson: string, incoming: readonly Segment[]): boolean {
+  if (!existingJson.includes('"resId":""')) return false;
+  return incoming.some((segment) => segment.type === 'forward' && segment.resId.length > 0);
+}
+
 /**
  * The local message database. Messages from the server and messages sent from here end up as one row each: a sent
  * message is saved before it goes out, and the server's echo is matched to it by `random` (and `clientSeq`, which
@@ -113,7 +119,7 @@ export class ChatStore {
     });
     this.quotes = new QuoteResolver(ctx, kysely, client);
     this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
-    this.outgoing = new OutgoingCoordinator(ctx, kysely, client, faces, this.images, this.reactions, {
+    this.outgoing = new OutgoingCoordinator(ctx, kysely, client, contacts, faces, this.images, this.reactions, {
       senderName: (peer, uin) => this.senderName(peer, uin),
       withSenderNames: (peer, messages) => this.withSenderNames(peer, messages),
       latestSeq: (peer) => this.latestSeq(peer),
@@ -142,7 +148,11 @@ export class ChatStore {
     if (existing) {
       // `deliver` may have filled `seq` before the server's copy arrived, leaving local image fileIds behind;
       // rows stored before market-face metadata was recorded are also backfilled when fetched again.
-      if (hasLocalImage(existing.segments) || needsMarketFaceBackfill(existing.segments, segments)) {
+      if (
+        hasLocalImage(existing.segments) ||
+        needsMarketFaceBackfill(existing.segments, segments) ||
+        needsForwardResIdBackfill(existing.segments, segments)
+      ) {
         const updated = await this.db
           .updateTable('cecilia_messages')
           .set({ segments: JSON.stringify(segments) })
@@ -271,6 +281,11 @@ export class ChatStore {
   /** Repeats a sent group message whose segments can all be sent again (optional reply, text, mentions, faces, images, and market faces). */
   repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
     return this.outgoing.repeat(peer, messageId);
+  }
+
+  /** Bundles selected messages from `sourcePeer` into a merged-forward message sent to one or more `targetPeers`. */
+  forwardMerged(sourcePeer: Peer, messageIds: readonly number[], targetPeers: readonly Peer[]): Promise<ChatMessage[]> {
+    return this.outgoing.forwardMerged(sourcePeer, messageIds, targetPeers);
   }
 
   /** Resends a locally failed outgoing message, moving it to the current tail while delivering. */

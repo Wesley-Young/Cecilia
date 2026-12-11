@@ -1,7 +1,7 @@
 import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';
 import type { MessageReaction } from './reaction.ts';
-import type { NoticeSegment, NudgeSegment, Segment } from './segment.ts';
+import { isForwardableSegments, type NoticeSegment, type NudgeSegment, type Segment } from './segment.ts';
 
 export interface Sender {
   uin: number;
@@ -235,4 +235,11 @@ export function noticeSegment(message: ChatMessage): NoticeSegment | undefined {
     default:
       return undefined;
   }
+}
+
+/** Whether a chat message can be included in a merged-forward bundle. */
+export function isForwardableMessage(message: ChatMessage): boolean {
+  if (message.seq === null || message.status !== 'sent') return false;
+  if (recallNoticeParts(message) !== undefined || noticeSegment(message) !== undefined) return false;
+  return isForwardableSegments(message.segments);
 }

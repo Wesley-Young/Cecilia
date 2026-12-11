@@ -6,6 +6,7 @@ import {
   ExternalLink,
   ImageOff,
   Link2,
+  ListChecks,
   MessageCirclePlus,
   Play,
   QrCode,
@@ -171,6 +172,7 @@ function Picture(props: {
   onOpen?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
   onDelete?: () => void;
@@ -186,6 +188,7 @@ function Picture(props: {
     onOpen,
     onReply,
     onPlusOne,
+    onSelect,
     onRecall,
     onRetry,
     onDelete,
@@ -221,7 +224,7 @@ function Picture(props: {
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
-  const hasPrimary = Boolean(ready || onReply || showPlusOne || onRetry);
+  const hasPrimary = Boolean(ready || onReply || showPlusOne || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasItems = hasPrimary || hasDanger;
   const hasMenu = hasItems || Boolean(reactionMenu);
@@ -237,6 +240,7 @@ function Picture(props: {
             if (key === 'copy') copyPicture();
             if (key === 'reply') onReply?.();
             if (key === 'plus-one') onPlusOne?.();
+            if (key === 'select') onSelect?.();
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
             if (key === 'delete') onDelete?.();
@@ -247,6 +251,7 @@ function Picture(props: {
           {showPlusOne && (
             <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />
           )}
+          {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
           {hasPrimary && hasDanger && <Separator />}
           {onRecall && (
@@ -345,6 +350,7 @@ function ImageView({
   onOpen,
   onReply,
   onPlusOne,
+  onSelect,
   onRecall,
   onRetry,
   onDelete,
@@ -354,6 +360,7 @@ function ImageView({
   onOpen?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
   onDelete?: () => void;
@@ -372,6 +379,7 @@ function ImageView({
       onOpen={onOpen}
       onReply={onReply}
       onPlusOne={onPlusOne}
+      onSelect={onSelect}
       onRecall={onRecall}
       onRetry={onRetry}
       onDelete={onDelete}
@@ -386,6 +394,7 @@ export function PictureView({
   className,
   onReply,
   onPlusOne,
+  onSelect,
   onRecall,
   onRetry,
   onDelete,
@@ -396,6 +405,7 @@ export function PictureView({
   className: string;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
   onDelete?: () => void;
@@ -410,6 +420,7 @@ export function PictureView({
         onOpen={onOpen}
         onReply={onReply}
         onPlusOne={onPlusOne}
+        onSelect={onSelect}
         onRecall={onRecall}
         onRetry={onRetry}
         onDelete={onDelete}
@@ -428,6 +439,7 @@ export function PictureView({
       onOpen={onOpen}
       onReply={onReply}
       onPlusOne={onPlusOne}
+      onSelect={onSelect}
       onRecall={onRecall}
       onRetry={onRetry}
       onDelete={onDelete}
@@ -440,11 +452,13 @@ export function VideoView({
   segment,
   className,
   onReply,
+  onSelect,
   onRecall,
 }: {
   segment: VideoSegment;
   className: string;
   onReply?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
 }) {
   const openVideo = useVideoViewer();
@@ -546,14 +560,16 @@ export function VideoView({
             if (key === 'save') handleSaveVideo();
             if (key === 'open-external') handleOpenExternal();
             if (key === 'reply') onReply?.();
+            if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
           }}
         >
           <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
           <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
-          {(onReply || onRecall) && <Separator />}
+          {(onReply || onSelect || onRecall) && <Separator />}
           {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
-          {onReply && onRecall && <Separator />}
+          {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
+          {(onReply || onSelect) && onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}
@@ -646,6 +662,7 @@ export function SegmentView({
   onMention,
   onReply,
   onPlusOne,
+  onSelect,
   onRecall,
   onRetry,
   onDelete,
@@ -666,6 +683,7 @@ export function SegmentView({
   onMention?: (uin: number | null, name: string) => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
   onDelete?: () => void;
@@ -693,6 +711,7 @@ export function SegmentView({
           className={pictureClassName}
           onReply={onReply}
           onPlusOne={onPlusOne}
+          onSelect={onSelect}
           onRecall={onRecall}
           onRetry={onRetry}
           onDelete={onDelete}
@@ -706,6 +725,7 @@ export function SegmentView({
           className="my-1 rounded-lg"
           onReply={onReply}
           onPlusOne={onPlusOne}
+          onSelect={onSelect}
           onRecall={onRecall}
           onRetry={onRetry}
           onDelete={onDelete}
@@ -714,7 +734,15 @@ export function SegmentView({
     case 'record':
       return <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />;
     case 'video':
-      return <VideoView segment={segment} className={pictureClassName} onReply={onReply} onRecall={onRecall} />;
+      return (
+        <VideoView
+          segment={segment}
+          className={pictureClassName}
+          onReply={onReply}
+          onSelect={onSelect}
+          onRecall={onRecall}
+        />
+      );
     case 'file':
       return (
         <FileCard
@@ -730,6 +758,7 @@ export function SegmentView({
         <ForwardCard
           segment={segment}
           onReply={onReply}
+          onSelect={onSelect}
           onRecall={onRecall}
           className="my-(--bubble-gap) rounded-xl border border-separator"
         />
@@ -741,6 +770,7 @@ export function SegmentView({
           <LightAppCard
             card={card}
             onReply={onReply}
+            onSelect={onSelect}
             onRecall={onRecall}
             className="my-(--bubble-gap) rounded-xl border border-separator"
           />
@@ -907,6 +937,7 @@ export function ContentBubble({
   onJumpToReply,
   onReply,
   onPlusOne,
+  onSelect,
   onRecall,
   onRetry,
   onDelete,
@@ -928,6 +959,7 @@ export function ContentBubble({
   onJumpToReply?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
   onRetry?: () => void;
   onDelete?: () => void;
@@ -1029,6 +1061,7 @@ export function ContentBubble({
               onMention={onMention}
               onReply={onReply}
               onPlusOne={onPlusOne}
+              onSelect={onSelect}
               onRecall={onRecall}
               onRetry={onRetry}
               onDelete={onDelete}
@@ -1053,6 +1086,7 @@ export function ContentBubble({
             if (key === 'copy') copySelection(parts);
             if (key === 'reply') onReply?.();
             if (key === 'plus-one') onPlusOne?.();
+            if (key === 'select') onSelect?.();
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
             if (key === 'delete') onDelete?.();
@@ -1071,6 +1105,7 @@ export function ContentBubble({
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
           {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
           {onPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
+          {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
           {(onRecall || onDelete) && <Separator />}
           {onRecall && (

@@ -1,20 +1,25 @@
 import type { KyselyService } from '@fraqjs/plugin-kysely';
 import type { Updateable } from 'kysely';
 
-import type { ChatClient } from '#core/client/service.ts';
+import type { ChatClient, SendResult } from '#core/client/service.ts';
+import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { FaceService } from '#core/faces/service.ts';
-import type { ChatMessage } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { type ChatMessage, compareMessages, isForwardableMessage } from '#core/model/message.ts';
+import { type Peer, peerKey } from '#core/model/peer.ts';
 import {
   hasMarketFaceMetadata,
   isRepeatableSegments,
+  maxForwardMessages,
+  maxForwardTargets,
   mergeAdjacentTextSegments,
+  type OutgoingForwardSegment,
   type OutgoingSegment,
   type Segment,
   toLocalSegments,
 } from '#core/model/segment.ts';
+import { buildOutgoingForwardSegment, type PreparedForwardSource, prepareForwardSource } from './forward.ts';
 import { hasLocalImage, type ImageTransfer } from './images.ts';
 import type { ReactionCoordinator } from './reactions.ts';
 import { type MessageRow, type MessageTable, toChatMessage } from './schema.ts';
@@ -54,23 +59,30 @@ function canRetrySegments(segments: readonly Segment[]): boolean {
   return hasContent;
 }
 
+/** Maximum failed/in-flight merged forwards retained in memory for same-session retry. */
+const maxPendingForwards = 50;
+
 /**
  * Coordinates the lifecycle of locally initiated outgoing messages: optimistic persistence (`sending`), background
- * delivery and echo deduplication, `+1` repeat, failed-message retry/deletion, and startup interruption recovery.
+ * delivery and echo deduplication, `+1` repeat, merged forward, failed-message retry/deletion, and startup
+ * interruption recovery.
  */
 export class OutgoingCoordinator {
   private readonly ctx: ChatContext;
   private readonly kysely: KyselyService;
   private readonly client: ChatClient;
+  private readonly contacts: ContactService;
   private readonly faces: FaceService;
   private readonly images: ImageTransfer;
   private readonly reactions: ReactionCoordinator;
   private readonly messages: MessageStoreAccess;
+  private readonly pendingForwards = new Map<number, PreparedForwardSource>();
 
   constructor(
     ctx: ChatContext,
     kysely: KyselyService,
     client: ChatClient,
+    contacts: ContactService,
     faces: FaceService,
     images: ImageTransfer,
     reactions: ReactionCoordinator,
@@ -79,6 +91,7 @@ export class OutgoingCoordinator {
     this.ctx = ctx;
     this.kysely = kysely;
     this.client = client;
+    this.contacts = contacts;
     this.faces = faces;
     this.images = images;
     this.reactions = reactions;
@@ -206,6 +219,115 @@ export class OutgoingCoordinator {
     return message;
   }
 
+  /** Bundles selected messages from `sourcePeer` into a merged-forward message sent to one or more `targetPeers`. */
+  async forwardMerged(
+    sourcePeer: Peer,
+    messageIds: readonly number[],
+    targetPeers: readonly Peer[],
+  ): Promise<ChatMessage[]> {
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+
+    const uniqueIds = [...new Set(messageIds)];
+    if (uniqueIds.length === 0) throw new AppError('bad_request', '请先选择要转发的消息');
+    if (uniqueIds.length > maxForwardMessages) {
+      throw new AppError('bad_request', `一次最多合并转发 ${maxForwardMessages} 条消息`);
+    }
+
+    const uniqueTargets: Peer[] = [];
+    const seenTargets = new Set<string>();
+    for (const target of targetPeers) {
+      const key = peerKey(target);
+      if (seenTargets.has(key)) continue;
+      seenTargets.add(key);
+      uniqueTargets.push({ scene: target.scene, uin: target.uin });
+    }
+    if (uniqueTargets.length === 0) throw new AppError('bad_request', '请选择转发目标');
+    if (uniqueTargets.length > maxForwardTargets) {
+      throw new AppError('bad_request', `一次最多同时转发给 ${maxForwardTargets} 个会话`);
+    }
+
+    const sourceRows = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', sourcePeer.scene)
+      .where('peer_uin', '=', sourcePeer.uin)
+      .where('id', 'in', uniqueIds)
+      .execute();
+    if (sourceRows.length !== uniqueIds.length) {
+      throw new AppError('not_found', '部分所选消息已不存在');
+    }
+
+    const namedSources = await this.messages.withSenderNames(sourcePeer, sourceRows.map(toChatMessage));
+    const ordered = namedSources.toSorted(compareMessages);
+    if (ordered.some((message) => !isForwardableMessage(message))) {
+      throw new AppError('bad_request', '所选消息包含不支持合并转发的内容');
+    }
+
+    const prepared = prepareForwardSource(sourcePeer, ordered, this.contacts, self.nickname);
+    const { meta } = prepared;
+    const localForward: Segment = {
+      type: 'forward',
+      resId: '',
+      title: meta.title,
+      preview: [...meta.preview],
+      summary: meta.summary,
+    };
+
+    // Download source media at most once across all targets; each target's `sendMessage` still re-uploads freshly.
+    let sharedBundle: Promise<OutgoingForwardSegment> | undefined;
+    const resolveBundle = () => {
+      sharedBundle ??= this.buildForwardSegment(prepared);
+      return sharedBundle;
+    };
+
+    const inserted: ChatMessage[] = [];
+    for (const targetPeer of uniqueTargets) {
+      const clientSeq = randomInt(1, 0x10000);
+      const random = randomInt(1, 2 ** 31 - 1);
+      const name =
+        (targetPeer.scene === 'group' && (await this.messages.senderName(targetPeer, self.uin))) || self.nickname;
+      const anchorSeq = await this.messages.latestSeq(targetPeer);
+      const row = await this.db
+        .insertInto('cecilia_messages')
+        .values({
+          scene: targetPeer.scene,
+          peer_uin: targetPeer.uin,
+          seq: null,
+          anchor_seq: anchorSeq,
+          time: Math.floor(Date.now() / 1000),
+          sender_uin: self.uin,
+          sender_name: name,
+          segments: JSON.stringify([localForward]),
+          status: 'sending',
+          outgoing: 1,
+          client_seq: clientSeq,
+          random,
+          recall_operator_uin: null,
+          recall_operator_name: null,
+          recall_by_self: null,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      const [named] = await this.messages.withSenderNames(targetPeer, [toChatMessage(row)]);
+      const message = named ?? toChatMessage(row);
+      this.rememberPendingForward(message.id, prepared);
+      this.ctx.emit('store/message', message);
+      this.deliver(
+        message.id,
+        targetPeer,
+        async () => [await resolveBundle()],
+        clientSeq,
+        random,
+        (result) => (result.forwardResId ? [{ ...localForward, resId: result.forwardResId }] : undefined),
+      ).catch((error: unknown) =>
+        this.ctx.logger.error(`Cannot save the forwarded message sent to ${targetPeer.scene} ${targetPeer.uin}`, error),
+      );
+      inserted.push(message);
+    }
+    return inserted;
+  }
+
   /** Resends a locally failed outgoing message, moving it to the current tail while delivering. */
   async retry(peer: Peer, messageId: number): Promise<ChatMessage> {
     const self = this.client.self;
@@ -222,7 +344,8 @@ export class OutgoingCoordinator {
     if (!source.outgoing || source.status !== 'failed' || source.seq !== null) {
       throw new AppError('bad_request', '仅支持重发发送失败的消息');
     }
-    if (!canRetrySegments(source.segments)) {
+    const pendingForward = this.pendingForwards.get(messageId);
+    if (!pendingForward && !canRetrySegments(source.segments)) {
       throw new AppError('bad_request', '该消息不支持重新发送');
     }
 
@@ -252,9 +375,25 @@ export class OutgoingCoordinator {
     this.deliver(
       message.id,
       peer,
-      () => this.resolveOutgoingSegments(source.segments, '该消息不支持重新发送'),
+      pendingForward
+        ? async () => [await this.buildForwardSegment(pendingForward)]
+        : () => this.resolveOutgoingSegments(source.segments, '该消息不支持重新发送'),
       clientSeq,
       random,
+      pendingForward
+        ? (result) =>
+            result.forwardResId
+              ? [
+                  {
+                    type: 'forward',
+                    resId: result.forwardResId,
+                    title: pendingForward.meta.title,
+                    preview: [...pendingForward.meta.preview],
+                    summary: pendingForward.meta.summary,
+                  },
+                ]
+              : undefined
+        : undefined,
     ).catch((error: unknown) =>
       this.ctx.logger.error(`Cannot save the message resent to ${peer.scene} ${peer.uin}`, error),
     );
@@ -284,6 +423,7 @@ export class OutgoingCoordinator {
       if (!existing) return;
       throw new AppError('bad_request', '仅支持删除发送失败的消息');
     }
+    this.pendingForwards.delete(messageId);
     const latest = await this.messages.latestMessage(peer);
     this.ctx.emit('store/message-deleted', { peer, id: messageId, latest });
     if (hasLocalImage(deleted.segments)) {
@@ -371,18 +511,47 @@ export class OutgoingCoordinator {
     };
   }
 
+  private rememberPendingForward(messageId: number, prepared: PreparedForwardSource) {
+    this.pendingForwards.delete(messageId);
+    this.pendingForwards.set(messageId, prepared);
+    while (this.pendingForwards.size > maxPendingForwards) {
+      const oldest = this.pendingForwards.keys().next().value;
+      if (oldest === undefined) break;
+      this.pendingForwards.delete(oldest);
+    }
+  }
+
+  private buildForwardSegment(prepared: PreparedForwardSource): Promise<OutgoingForwardSegment> {
+    return buildOutgoingForwardSegment(prepared, {
+      ctx: this.ctx,
+      client: this.client,
+      images: this.images,
+      resolveMentionName:
+        prepared.sourcePeer.scene === 'group' ? (uin) => this.messages.senderName(prepared.sourcePeer, uin) : undefined,
+    });
+  }
+
   private async deliver(
     id: number,
     peer: Peer,
     segments: OutgoingSegment[] | (() => Promise<OutgoingSegment[]>),
     clientSeq: number,
     random: number,
+    patchOnSuccess?: (result: SendResult) => Segment[] | undefined,
   ) {
     let outcome: Updateable<MessageTable>;
     try {
       const resolved = typeof segments === 'function' ? await segments() : segments;
       const result = await this.client.sendMessage(peer, resolved, clientSeq, random);
-      outcome = { seq: result.seq, anchor_seq: null, time: result.time, status: 'sent' };
+      this.pendingForwards.delete(id);
+      const patchedSegments = patchOnSuccess?.(result);
+      outcome = {
+        seq: result.seq,
+        anchor_seq: null,
+        time: result.time,
+        status: 'sent',
+        ...(patchedSegments ? { segments: JSON.stringify(patchedSegments) } : {}),
+      };
     } catch (error) {
       this.ctx.logger.warn(`Cannot send to ${peer.scene} ${peer.uin}`, error);
       outcome = { status: 'failed' };
@@ -406,6 +575,7 @@ export class OutgoingCoordinator {
           .returning('id')
           .executeTakeFirst();
         if (deleted) {
+          this.pendingForwards.delete(id);
           const latest = await this.messages.latestMessage(peer);
           this.ctx.emit('store/message-deleted', { peer, id, latest });
         }

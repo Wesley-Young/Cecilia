@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { ChatStore } from '#core/chat-store/service.ts';
 import {
   imageFormats,
+  maxForwardMessages,
+  maxForwardTargets,
   maxImageSize,
   maxImageSummaryLength,
   maxMessageTextLength,
@@ -129,6 +131,21 @@ export function messageRoutes(store: ChatStore) {
     repeat: publicProcedure
       .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
       .mutation(({ input }) => store.repeat(input.peer, input.messageId)),
+    forward: publicProcedure
+      .input(
+        z.object({
+          sourcePeer: peerInput,
+          messageIds: z
+            .array(z.number().int().positive())
+            .min(1, '请先选择要转发的消息')
+            .max(maxForwardMessages, `一次最多合并转发 ${maxForwardMessages} 条消息`),
+          targetPeers: z
+            .array(peerInput)
+            .min(1, '请选择转发目标')
+            .max(maxForwardTargets, `一次最多同时转发给 ${maxForwardTargets} 个会话`),
+        }),
+      )
+      .mutation(({ input }) => store.forwardMerged(input.sourcePeer, input.messageIds, input.targetPeers)),
     retry: publicProcedure
       .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
       .mutation(({ input }) => store.retry(input.peer, input.messageId)),

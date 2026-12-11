@@ -28,6 +28,8 @@ export interface LogoutOptions {
 export interface SendResult {
   seq: number;
   time: number;
+  /** Server-assigned `resId` when the message contains a root merged-forward bundle. */
+  forwardResId?: string;
 }
 
 export interface PinnedPeers {
@@ -168,8 +170,18 @@ export abstract class ChatClient {
   /** A temporary URL for an image segment's `fileId`; it expires after a while. */
   abstract getImageUrl(fileId: string): Promise<string>;
 
+  /** A downloadable raster image URL used when re-uploading an existing image (`+1` / merged forward). */
+  getUploadableImageUrl(fileId: string): Promise<string> {
+    return this.getImageUrl(fileId);
+  }
+
   /** A temporary URL for a video segment's cover thumbnail; it expires after a while. */
   abstract getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string>;
+
+  /** A downloadable raster thumbnail URL used when re-uploading an existing video in a merged forward. */
+  getUploadableVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
+    return this.getVideoThumbnailUrl(fileId, thumbFileId);
+  }
 
   /** A temporary download URL for a video segment's `fileId`; it expires after a while. */
   abstract getVideoUrl(fileId: string): Promise<string>;

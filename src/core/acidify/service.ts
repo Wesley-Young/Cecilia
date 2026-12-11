@@ -148,6 +148,78 @@ function hasUsableSession(session: SessionStore | undefined, uin: number): boole
   return session !== undefined && Number(session.uin) === uin && hasCredentials(session);
 }
 
+const toInt8Array = (data: Uint8Array) => new Int8Array(data.buffer, data.byteOffset, data.byteLength);
+
+function buildOutgoingSegments(builder: BotOutgoingMessageBuilder, segments: readonly OutgoingSegment[]) {
+  for (const segment of segments) {
+    switch (segment.type) {
+      case 'text':
+        builder.text(segment.text);
+        break;
+      case 'mention':
+        builder.mention(segment.uin == null ? null : BigInt(segment.uin), segment.name);
+        break;
+      case 'face':
+        builder.face(segment.faceId, segment.isLarge ?? false);
+        break;
+      case 'reply':
+        builder.reply(BigInt(segment.seq));
+        break;
+      case 'image': {
+        const subType = segment.subType ?? 'normal';
+        const summary = segment.summary?.trim() || defaultImageSummary(subType);
+        builder.image(
+          toInt8Array(segment.data),
+          fromImageFormat(segment.format),
+          segment.width,
+          segment.height,
+          fromImageSubType(subType),
+          summary,
+        );
+        break;
+      }
+      case 'record':
+        builder.record(toInt8Array(segment.data), BigInt(Math.max(1, Math.round(segment.duration))));
+        break;
+      case 'video':
+        builder.video(
+          toInt8Array(segment.data),
+          Math.max(1, Math.round(segment.width)),
+          Math.max(1, Math.round(segment.height)),
+          BigInt(Math.max(1, Math.round(segment.duration))),
+          toInt8Array(segment.thumb),
+          fromImageFormat(segment.thumbFormat),
+        );
+        break;
+      case 'market-face':
+        builder.marketFace(segment.emojiId, segment.emojiPackageId, segment.key, segment.summary?.trim() || undefined);
+        break;
+      case 'light-app':
+        builder.lightApp(segment.payload);
+        break;
+      case 'forward':
+        builder.forward((forward) => {
+          forward.title = segment.title;
+          forward.preview = [...segment.preview];
+          forward.summary = segment.summary;
+          forward.prompt = segment.prompt;
+          for (const node of segment.nodes) {
+            forward.node(
+              BigInt(node.senderUin),
+              node.senderName,
+              (inner) => buildOutgoingSegments(inner, node.segments),
+              BigInt(node.timestamp),
+              node.senderUid ?? null,
+              node.avatarUrl ?? null,
+              node.sourceGroupUin != null ? BigInt(node.sourceGroupUin) : null,
+            );
+          }
+        });
+        break;
+    }
+  }
+}
+
 /** Validated settings needed to construct a fresh single-use Bot for each login attempt. */
 interface BotConfig {
   uin: number;
@@ -891,52 +963,16 @@ export class AcidifyClient extends ChatClient {
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {
     const bot = this.online();
     const uin = BigInt(peer.uin);
-    const build = (builder: BotOutgoingMessageBuilder) => {
-      for (const segment of segments) {
-        switch (segment.type) {
-          case 'text':
-            builder.text(segment.text);
-            break;
-          case 'mention':
-            builder.mention(segment.uin == null ? null : BigInt(segment.uin), segment.name);
-            break;
-          case 'face':
-            builder.face(segment.faceId, segment.isLarge ?? false);
-            break;
-          case 'reply':
-            builder.reply(BigInt(segment.seq));
-            break;
-          case 'image': {
-            const { data } = segment;
-            const raw = new Int8Array(data.buffer, data.byteOffset, data.byteLength);
-            const subType = segment.subType ?? 'normal';
-            const summary = segment.summary?.trim() || defaultImageSummary(subType);
-            builder.image(
-              raw,
-              fromImageFormat(segment.format),
-              segment.width,
-              segment.height,
-              fromImageSubType(subType),
-              summary,
-            );
-            break;
-          }
-          case 'market-face':
-            builder.marketFace(
-              segment.emojiId,
-              segment.emojiPackageId,
-              segment.key,
-              segment.summary?.trim() || undefined,
-            );
-            break;
-        }
-      }
-    };
+    const build = (builder: BotOutgoingMessageBuilder) => buildOutgoingSegments(builder, segments);
     const result =
       peer.scene === 'friend'
         ? await bot.sendFriendMessageRich(uin, BigInt(clientSeq), random, build)
         : await bot.sendGroupMessageRich(uin, BigInt(clientSeq), random, build);
-    return { seq: Number(result.sequence), time: Number(result.sendTime) };
+    return {
+      seq: Number(result.sequence),
+      time: Number(result.sendTime),
+      ...(result.forwardResId ? { forwardResId: result.forwardResId } : {}),
+    };
   }
 
   async getHistory(peer: Peer, limit: number, startSeq?: number): Promise<RemoteMessage[]> {

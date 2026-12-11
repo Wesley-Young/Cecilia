@@ -30,8 +30,24 @@ const conversationBatchMs = 150;
 const pendingConversations = new Map<string, Conversation>();
 /** Peers this window just started sending to, so their conversation row updates without waiting for the batch. */
 const urgentPeers = new Set<string>();
+/** Outgoing merged-forward messages initiated by this window, keyed by local message id -> target display name. */
+const watchedForwards = new Map<number, { peer: Peer; targetName: string }>();
+const forwardFailureListeners = new Set<(event: { peer: Peer; targetName: string }) => void>();
 let conversationTimer: ReturnType<typeof setTimeout> | undefined;
 let lastConversationFlush = 0;
+
+/** Tracks a newly initiated merged-forward message so background failures can be surfaced even when viewing another chat. */
+export function watchOutgoingForward(messageId: number, peer: Peer, targetName: string) {
+  watchedForwards.set(messageId, { peer, targetName });
+}
+
+/** Subscribes to background failure notifications for merged-forward messages started by this window. */
+export function subscribeForwardFailure(listener: (event: { peer: Peer; targetName: string }) => void): () => void {
+  forwardFailureListeners.add(listener);
+  return () => {
+    forwardFailureListeners.delete(listener);
+  };
+}
 
 /** Pinned first, then newest first; the same order the account process lists them in. */
 function byListOrder(a: Conversation, b: Conversation) {
@@ -51,6 +67,7 @@ function clearPendingConversations() {
  */
 export function resetAccountCache() {
   clearPendingConversations();
+  watchedForwards.clear();
   clearActiveUploads();
   clearVoiceCache();
   clearVideoCache();
@@ -150,6 +167,13 @@ function applyConversationDeleted(peer: Peer) {
 }
 
 function applyMessage(message: ChatMessage) {
+  const watchedForward = watchedForwards.get(message.id);
+  if (watchedForward && message.status !== 'sending') {
+    watchedForwards.delete(message.id);
+    if (message.status === 'failed') {
+      for (const listener of forwardFailureListeners) listener(watchedForward);
+    }
+  }
   if (message.outgoing && (message.status === 'sending' || noticeSegment(message) !== undefined)) {
     urgentPeers.add(peerKey(message.peer));
   }
@@ -215,6 +239,7 @@ function applyMessage(message: ChatMessage) {
 }
 
 function applyMessageDeleted(peer: Peer, id: number) {
+  watchedForwards.delete(id);
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(peer)), (data) => {
     if (!data) return data;
     let changed = false;

@@ -1,0 +1,391 @@
+import type { ChatClient } from '#core/client/service.ts';
+import type { ContactService } from '#core/contacts/service.ts';
+import type { ChatContext } from '#core/context.ts';
+import { AppError } from '#core/errors.ts';
+import { lightAppSummary } from '#core/model/light-app.ts';
+import type { ChatMessage, ForwardedMessage } from '#core/model/message.ts';
+import type { Peer } from '#core/model/peer.ts';
+import {
+  hasMarketFaceMetadata,
+  maxForwardDepth,
+  maxImageSize,
+  maxRecordSize,
+  maxVideoSize,
+  type OutgoingForwardNode,
+  type OutgoingForwardSegment,
+  type OutgoingSegment,
+  type Segment,
+  sniffImageFormat,
+  summarize,
+  visibleSegments,
+} from '#core/model/segment.ts';
+import type { ImageTransfer } from './images.ts';
+
+/** Maximum preview lines carried on a merged-forward card, matching `ForwardCard`. */
+const maxPreviewLines = 4;
+/** Maximum length of one preview summary line before truncation. */
+const maxPreviewLineLength = 80;
+/** Maximum concurrent source media downloads while building a merged-forward bundle. */
+const downloadConcurrency = 4;
+/** Idle timeout for voice and thumbnail downloads, in ms. */
+const shortMediaTimeoutMs = 30_000;
+/** Idle timeout for video downloads, in ms. */
+const videoDownloadTimeoutMs = 60_000;
+
+export interface ForwardCardMetadata {
+  title: string;
+  preview: string[];
+  summary: string;
+  prompt: string;
+}
+
+export interface PreparedForwardSource {
+  sourcePeer: Peer;
+  messages: readonly ChatMessage[];
+  senderNames: readonly string[];
+  meta: ForwardCardMetadata;
+}
+
+/** Simple FIFO concurrency limiter that never holds permits across recursive nested forward resolution. */
+function createLimiter(limit: number) {
+  let active = 0;
+  const queue: Array<() => void> = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active >= limit) {
+      await new Promise<void>((resolve) => queue.push(resolve));
+    }
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      const next = queue.shift();
+      if (next) next();
+    }
+  };
+}
+
+function truncateLine(text: string, maxLength: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= maxLength) return text;
+  return `${chars.slice(0, maxLength - 1).join('')}…`;
+}
+
+function mergeOutgoingText(segments: readonly OutgoingSegment[]): OutgoingSegment[] {
+  const merged: OutgoingSegment[] = [];
+  for (const segment of segments) {
+    if (segment.type === 'text') {
+      if (!segment.text) continue;
+      const previous = merged.at(-1);
+      if (previous?.type === 'text') previous.text += segment.text;
+      else merged.push({ type: 'text', text: segment.text });
+      continue;
+    }
+    merged.push(segment);
+  }
+  return merged;
+}
+
+function buildPreviewLines(entries: readonly { senderName: string; segments: readonly Segment[] }[]): string[] {
+  return entries.slice(0, maxPreviewLines).map(({ senderName, segments }) => {
+    const body = summarize(segments) || '[消息]';
+    return truncateLine(`${senderName}: ${body}`, maxPreviewLineLength);
+  });
+}
+
+/**
+ * Resolves display names and card metadata for a batch of source messages. In friend chats, prefers the friend's
+ * public nickname over the local remark so private remarks are not leaked to third-party recipients.
+ */
+export function prepareForwardSource(
+  sourcePeer: Peer,
+  messages: readonly ChatMessage[],
+  contacts: ContactService,
+  selfNickname: string,
+): PreparedForwardSource {
+  const friendPublicName =
+    sourcePeer.scene === 'friend' ? contacts.friend(sourcePeer.uin)?.nickname || contacts.nameOf(sourcePeer) || '' : '';
+  const senderNames = messages.map((message) => {
+    if (sourcePeer.scene === 'friend') {
+      if (message.outgoing) return selfNickname || message.sender.name || String(message.sender.uin);
+      return friendPublicName || message.sender.name || String(sourcePeer.uin);
+    }
+    return message.sender.name || (message.sender.uin > 0 ? String(message.sender.uin) : '群成员');
+  });
+  const title =
+    sourcePeer.scene === 'group'
+      ? '群聊的聊天记录'
+      : friendPublicName && selfNickname
+        ? `${friendPublicName}和${selfNickname}的聊天记录`
+        : '聊天记录';
+  const preview = buildPreviewLines(
+    messages.map((message, index) => ({
+      senderName: senderNames[index] ?? '用户',
+      segments: message.segments,
+    })),
+  );
+  const meta: ForwardCardMetadata = {
+    title,
+    preview,
+    summary: `查看${messages.length}条转发消息`,
+    prompt: '[聊天记录]',
+  };
+  return { sourcePeer, messages, senderNames, meta };
+}
+
+/** Downloads remote media bytes (voice, video, video cover) for cross-session re-upload with timeout and size caps. */
+async function fetchMediaBytes(
+  ctx: ChatContext,
+  url: string,
+  options: { maxBytes: number; timeoutMs: number; label: string },
+): Promise<Uint8Array> {
+  const { maxBytes, timeoutMs, label } = options;
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const armTimeout = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  };
+
+  try {
+    let response: Response;
+    armTimeout();
+    try {
+      response = await fetch(url, { signal: controller.signal });
+    } catch (error) {
+      if (timedOut) {
+        ctx.logger.warn(`${label} download timed out while waiting for headers`);
+        throw new AppError('bad_gateway', `${label}下载超时，请重试`);
+      }
+      ctx.logger.warn(`Cannot download ${label}`, error);
+      throw new AppError('bad_gateway', `${label}下载失败`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new AppError('bad_gateway', `${label}下载失败`);
+    }
+
+    const compressed = response.headers.has('content-encoding');
+    const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
+    if (Number.isFinite(headerLength) && headerLength > maxBytes) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new AppError('bad_request', `${label}过大，无法转发`);
+    }
+
+    let buffer: ArrayBuffer;
+    armTimeout();
+    try {
+      buffer = await response.arrayBuffer();
+    } catch (error) {
+      if (timedOut) {
+        ctx.logger.warn(`${label} download timed out while reading body`);
+        throw new AppError('bad_gateway', `${label}下载超时，请重试`);
+      }
+      ctx.logger.warn(`Cannot read downloaded ${label}`, error);
+      throw new AppError('bad_gateway', `${label}下载失败`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (buffer.byteLength === 0) throw new AppError('bad_gateway', `${label}下载失败`);
+    if (buffer.byteLength > maxBytes) throw new AppError('bad_request', `${label}过大，无法转发`);
+    return new Uint8Array(buffer);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Resolves a prepared batch of chat messages into an `OutgoingForwardSegment` ready for cross-session re-upload.
+ * All rich media (images, voices, videos) are downloaded into fresh payloads so the target session re-uploads them;
+ * mentions are degraded to plain text, replies are dropped, and nested forwards are expanded up to `maxForwardDepth`.
+ */
+export async function buildOutgoingForwardSegment(
+  prepared: PreparedForwardSource,
+  deps: {
+    ctx: ChatContext;
+    client: ChatClient;
+    images: ImageTransfer;
+    resolveMentionName?: (uin: number) => Promise<string | undefined>;
+  },
+): Promise<OutgoingForwardSegment> {
+  const { ctx, client, images, resolveMentionName } = deps;
+  const limit = createLimiter(downloadConcurrency);
+  const { sourcePeer, messages, senderNames, meta } = prepared;
+  const sourceGroupUin = sourcePeer.scene === 'group' ? sourcePeer.uin : undefined;
+  const fallbackNow = Math.floor(Date.now() / 1000);
+
+  const resolveSegments = async (
+    rawSegments: readonly Segment[],
+    depth: number,
+    seenResIds: ReadonlySet<string>,
+    allowMentionLookup: boolean,
+  ): Promise<OutgoingSegment[]> => {
+    const shown = visibleSegments(rawSegments);
+    const resolved = await Promise.all(
+      shown.map(async (segment, index): Promise<OutgoingSegment | undefined> => {
+        switch (segment.type) {
+          case 'reply':
+            return undefined;
+          case 'text':
+            return segment.text ? { type: 'text', text: segment.text } : undefined;
+          case 'mention': {
+            let label = segment.name;
+            if (segment.uin === null || segment.uin === 0) {
+              label = label ? (label.startsWith('@') ? label : `@${label}`) : '@全体成员';
+            } else {
+              const stripped = label.replace(/^@/, '');
+              if (allowMentionLookup && resolveMentionName && (!stripped || stripped === String(segment.uin))) {
+                const live = await resolveMentionName(segment.uin);
+                if (live) label = `@${live}`;
+              }
+              label = label ? (label.startsWith('@') ? label : `@${label}`) : `@${segment.uin}`;
+            }
+            const next = shown[index + 1];
+            const needsSpace = next?.type === 'text' && next.text.length > 0 && !/^\s/.test(next.text);
+            return { type: 'text', text: needsSpace ? `${label} ` : label };
+          }
+          case 'face':
+            return { type: 'face', faceId: segment.faceId, isLarge: segment.isLarge };
+          case 'image':
+            return limit(() => images.readForOutgoing(segment));
+          case 'market-face':
+            if (hasMarketFaceMetadata(segment)) {
+              return {
+                type: 'market-face',
+                emojiId: segment.emojiId,
+                emojiPackageId: segment.emojiPackageId,
+                key: segment.key,
+                summary: segment.summary,
+              };
+            }
+            return { type: 'text', text: segment.summary || '[商城表情]' };
+          case 'record': {
+            const data = await limit(async () => {
+              const url = await client.getRecordUrl(segment.fileId);
+              return fetchMediaBytes(ctx, url, {
+                maxBytes: maxRecordSize,
+                timeoutMs: shortMediaTimeoutMs,
+                label: '语音',
+              });
+            });
+            return { type: 'record', data, duration: Math.max(1, Math.round(segment.duration || 1)) };
+          }
+          case 'video': {
+            const [data, thumb] = await Promise.all([
+              limit(async () => {
+                const url = await client.getVideoUrl(segment.fileId);
+                return fetchMediaBytes(ctx, url, {
+                  maxBytes: maxVideoSize,
+                  timeoutMs: videoDownloadTimeoutMs,
+                  label: '视频',
+                });
+              }),
+              limit(async () => {
+                const thumbUrl = await client.getUploadableVideoThumbnailUrl(segment.fileId, segment.thumbFileId);
+                return fetchMediaBytes(ctx, thumbUrl, {
+                  maxBytes: maxImageSize,
+                  timeoutMs: shortMediaTimeoutMs,
+                  label: '视频封面',
+                });
+              }),
+            ]);
+            const thumbFormat = sniffImageFormat(thumb);
+            if (!thumbFormat) throw new AppError('bad_request', '不支持的视频封面格式');
+            return {
+              type: 'video',
+              data,
+              width: Math.max(1, Math.round(segment.width || 640)),
+              height: Math.max(1, Math.round(segment.height || 360)),
+              duration: Math.max(1, Math.round(segment.duration || 1)),
+              thumb,
+              thumbFormat,
+            };
+          }
+          case 'forward': {
+            if (!segment.resId || depth >= maxForwardDepth || seenResIds.has(segment.resId)) {
+              return { type: 'text', text: segment.summary || '[聊天记录]' };
+            }
+            const nested = await limit(() => client.getForwardedMessages(segment.resId));
+            if (nested.length === 0) {
+              return { type: 'text', text: segment.summary || '[聊天记录]' };
+            }
+            const nextSeen = new Set(seenResIds);
+            nextSeen.add(segment.resId);
+            const nestedNodes = await Promise.all(
+              nested.map(
+                async (item: ForwardedMessage): Promise<OutgoingForwardNode> => ({
+                  senderUin: 0,
+                  senderName: item.senderName || '用户',
+                  timestamp: item.time > 0 ? item.time : fallbackNow,
+                  ...(item.avatarUrl ? { avatarUrl: item.avatarUrl } : {}),
+                  segments: await resolveSegments(item.segments, depth + 1, nextSeen, false),
+                }),
+              ),
+            );
+            const nestedPreview =
+              segment.preview.length > 0
+                ? [...segment.preview.slice(0, maxPreviewLines)]
+                : buildPreviewLines(
+                    nested.map((item) => ({
+                      senderName: item.senderName || '用户',
+                      segments: item.segments,
+                    })),
+                  );
+            return {
+              type: 'forward',
+              title: segment.title || '聊天记录',
+              preview: nestedPreview,
+              summary: segment.summary || `查看${nestedNodes.length}条转发消息`,
+              prompt: '[聊天记录]',
+              nodes: nestedNodes,
+            };
+          }
+          case 'light-app':
+            if (segment.payload.trim().startsWith('{')) {
+              return { type: 'light-app', payload: segment.payload };
+            }
+            return { type: 'text', text: lightAppSummary(segment.appName, segment.payload) };
+          case 'markdown':
+            return { type: 'text', text: segment.content };
+          case 'file':
+            return { type: 'text', text: `[文件] ${segment.name}` };
+          default:
+            return { type: 'text', text: summarize([segment]) || '[不支持的消息]' };
+        }
+      }),
+    );
+
+    const compacted = mergeOutgoingText(resolved.filter((item): item is OutgoingSegment => item !== undefined));
+    if (compacted.length > 0) return compacted;
+    return [{ type: 'text', text: summarize(rawSegments) || '[消息]' }];
+  };
+
+  const seenRoot = new Set<string>();
+  const nodes = await Promise.all(
+    messages.map(async (message, index): Promise<OutgoingForwardNode> => {
+      const segments = await resolveSegments(message.segments, 0, seenRoot, sourcePeer.scene === 'group');
+      return {
+        senderUin: Math.max(message.sender.uin, 0),
+        senderName: senderNames[index] ?? '用户',
+        timestamp: message.time > 0 ? message.time : fallbackNow,
+        ...(sourceGroupUin !== undefined ? { sourceGroupUin } : {}),
+        segments,
+      };
+    }),
+  );
+
+  return {
+    type: 'forward',
+    title: meta.title,
+    preview: [...meta.preview],
+    summary: meta.summary,
+    prompt: meta.prompt,
+    nodes,
+  };
+}

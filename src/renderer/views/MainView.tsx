@@ -1,13 +1,14 @@
-import { Chip, toast } from '@heroui/react';
+import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { Upload, Users } from 'lucide-react';
+import { Forward, Upload, Users } from 'lucide-react';
 import { type DragEvent, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
-import type { ChatMessage } from '#core/model/message.ts';
+import { type ChatMessage, isForwardableMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
+import { maxForwardMessages } from '#core/model/segment.ts';
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
@@ -21,6 +22,7 @@ import ContactDetail from '@/components/ContactDetail';
 import ContactList, { type ContactSelection } from '@/components/ContactList';
 import ConversationList, { type ConversationListHandle, type PromotedPeer } from '@/components/ConversationList';
 import { useRegisterPeerOpener } from '@/components/ExternalLinkDialog';
+import ForwardTargetDialog, { type ForwardTargetPeer } from '@/components/ForwardTargetDialog';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import GroupEssenceDialog from '@/components/GroupEssenceDialog';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
@@ -38,7 +40,7 @@ import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
-import { historyInput } from '@/lib/cache';
+import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { useMediaQuery } from '@/lib/media';
 import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
@@ -96,6 +98,7 @@ function MemberToggle(props: { group: number; isSelected: boolean; onChange: (se
 
 interface ChatPaneProps {
   conversation: Conversation;
+  conversations: readonly Conversation[];
   online: boolean;
   windowFocused: boolean;
   initialDraft: ComposerDraft | undefined;
@@ -122,6 +125,7 @@ const carriesExternalFiles = (event: DragEvent) =>
 
 const ChatPane = memo(function ChatPane({
   conversation,
+  conversations,
   online,
   windowFocused,
   initialDraft,
@@ -132,6 +136,7 @@ const ChatPane = memo(function ChatPane({
   const markRead = useMutation(core.conversations.markRead.mutationOptions());
   const sendNudge = useMutation(core.messages.nudge.mutationOptions());
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
+  const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const docked = useMediaQuery(dockedQuery);
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
@@ -160,6 +165,12 @@ const ChatPane = memo(function ChatPane({
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
   const [droppingFiles, setDroppingFiles] = useState(false);
   const [composerHeight, setComposerHeight] = useState(estimateComposerHeight);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
+  const lastSelectedIdRef = useRef<number | undefined>(undefined);
+  const [forwardDialogOpen, setForwardDialogOpen] = useState(false);
+  const [selectionBarHeight, setSelectionBarHeight] = useState(74);
+  const selectionBarRef = useRef<HTMLDivElement>(null);
   const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
   const recordSent = useCallback((messageId: number, draft: ComposerDraft | null) => {
     setRecentSent((prev) => {
@@ -177,6 +188,116 @@ const ChatPane = memo(function ChatPane({
   const { peer, unread, atMeSeq, replyMeSeq, atAllSeq } = conversation;
   const firstUnreadSeq = conversation.firstUnreadSeq ?? 0;
   const { scene, uin } = peer;
+  const startSelect = useCallback((message: ChatMessage) => {
+    setSelecting(true);
+    setSelectedIds(new Set([message.id]));
+    lastSelectedIdRef.current = message.id;
+  }, []);
+  const exitSelect = useCallback(() => {
+    setForwardDialogOpen(false);
+    setSelecting(false);
+    setSelectedIds(new Set());
+    lastSelectedIdRef.current = undefined;
+  }, []);
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+    lastSelectedIdRef.current = undefined;
+  }, []);
+  const toggleSelect = useCallback(
+    (message: ChatMessage, shiftKey: boolean, orderedMessages: readonly ChatMessage[]) => {
+      let capped = false;
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (shiftKey && lastSelectedIdRef.current !== undefined) {
+          const anchorIndex = orderedMessages.findIndex((item) => item.id === lastSelectedIdRef.current);
+          const targetIndex = orderedMessages.findIndex((item) => item.id === message.id);
+          if (anchorIndex !== -1 && targetIndex !== -1) {
+            const [start, end] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
+            for (let index = start; index <= end; index += 1) {
+              const candidate = orderedMessages[index];
+              if (!candidate || !isForwardableMessage(candidate)) continue;
+              if (next.has(candidate.id)) continue;
+              if (next.size >= maxForwardMessages) {
+                capped = true;
+                break;
+              }
+              next.add(candidate.id);
+            }
+            return next;
+          }
+        }
+        if (next.has(message.id)) {
+          next.delete(message.id);
+          return next;
+        }
+        if (next.size >= maxForwardMessages) {
+          capped = true;
+          return prev;
+        }
+        next.add(message.id);
+        return next;
+      });
+      lastSelectedIdRef.current = message.id;
+      if (capped) toast(`一次最多合并转发 ${maxForwardMessages} 条消息`);
+    },
+    [],
+  );
+  const pruneSelection = useCallback((invalidIds: readonly number[]) => {
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of invalidIds) {
+        if (next.delete(id)) changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+  const handleMarqueeSelect = useCallback((ids: readonly number[]) => {
+    if (ids.length === 0) return;
+    let capped = false;
+    setSelecting(true);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (next.has(id)) continue;
+        if (next.size >= maxForwardMessages) {
+          capped = true;
+          break;
+        }
+        next.add(id);
+      }
+      return next;
+    });
+    const lastId = ids.at(-1);
+    if (lastId !== undefined) lastSelectedIdRef.current = lastId;
+    if (capped) toast(`一次最多合并转发 ${maxForwardMessages} 条消息`);
+  }, []);
+  useEffect(() => {
+    if (!selecting || forwardDialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      exitSelect();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [exitSelect, forwardDialogOpen, selecting]);
+  useEffect(() => {
+    if (!selecting) return;
+    const element = selectionBarRef.current;
+    if (!element) return;
+    let last = -1;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries.at(-1);
+      const raw = entry?.borderBoxSize?.[0]?.blockSize ?? element.getBoundingClientRect().height;
+      const next = Math.ceil(raw);
+      if (next <= 0 || next === last) return;
+      last = next;
+      setSelectionBarHeight(next);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [selecting]);
   const saveDraft = useCallback(
     (draft: ComposerDraft | undefined) => onDraftChange({ scene, uin }, draft),
     [onDraftChange, scene, uin],
@@ -247,6 +368,46 @@ const ChatPane = memo(function ChatPane({
     messageList.current?.jumpToBottom();
     onSendMessage({ scene, uin });
   }, [dismissUnread, onSendMessage, scene, uin]);
+  const forwardMutate = forwardMerged.mutate;
+  const handleConfirmForward = useCallback(
+    (targets: readonly ForwardTargetPeer[]) => {
+      const messageIds = [...selectedIds];
+      if (messageIds.length === 0 || targets.length === 0) return;
+      forwardMutate(
+        {
+          sourcePeer: { scene, uin },
+          messageIds,
+          targetPeers: targets.map((target) => target.peer),
+        },
+        {
+          onSuccess: (sentMessages) => {
+            const targetNames = new Map(targets.map((target) => [peerKey(target.peer), target.name] as const));
+            for (const sent of sentMessages) {
+              const targetName = targetNames.get(peerKey(sent.peer)) ?? String(sent.peer.uin);
+              watchOutgoingForward(sent.id, sent.peer, targetName);
+            }
+            let forwardedToCurrent = false;
+            for (const target of targets) {
+              if (samePeer(target.peer, { scene, uin })) forwardedToCurrent = true;
+              onSendMessage(target.peer);
+            }
+            exitSelect();
+            if (forwardedToCurrent) {
+              dismissUnread();
+              messageList.current?.jumpToBottom();
+            }
+            if (targets.length === 1) {
+              toast(`已转发给 ${targets[0]?.name ?? ''}`);
+            } else {
+              toast(`已转发给 ${targets.length} 个会话`);
+            }
+          },
+          onError: (error) => toast.danger(errorMessage(error)),
+        },
+      );
+    },
+    [dismissUnread, exitSelect, forwardMutate, onSendMessage, scene, selectedIds, uin],
+  );
   const reedit = useCallback((draft: ComposerDraft) => {
     setReplyTo(draft.replyTo);
     composer.current?.restore(draft);
@@ -306,7 +467,7 @@ const ChatPane = memo(function ChatPane({
       <section
         onDragOver={(event) => {
           // Ignore React-portal dialog events bubbling from outside this pane's DOM subtree.
-          if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
+          if (selecting || !(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
           if (!carriesExternalFiles(event)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = online ? 'copy' : 'none';
@@ -318,7 +479,7 @@ const ChatPane = memo(function ChatPane({
           }
         }}
         onDrop={(event) => {
-          if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
+          if (selecting || !(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
           if (!carriesExternalFiles(event)) return;
           event.preventDefault();
           setDroppingFiles(false);
@@ -351,7 +512,7 @@ const ChatPane = memo(function ChatPane({
               peer={peer}
               peerName={conversation.name}
               unread={unread}
-              bottomInset={composerHeight}
+              bottomInset={selecting ? selectionBarHeight : composerHeight}
               mentionTarget={mentionTarget}
               onDismissMention={dismissMention}
               unreadTarget={unreadTarget}
@@ -362,12 +523,19 @@ const ChatPane = memo(function ChatPane({
               recentSent={recentSent}
               onRecordSent={recordSent}
               onReedit={reedit}
+              selecting={selecting}
+              selectedIds={selectedIds}
+              onStartSelect={startSelect}
+              onToggleSelect={toggleSelect}
+              onMarqueeSelect={handleMarqueeSelect}
+              onPruneSelection={pruneSelection}
             />
             <Composer
               ref={composer}
               peer={peer}
               peerName={conversation.name}
               disabled={!online}
+              hidden={selecting}
               replyTo={replyTo}
               initialDraft={initialDraft}
               onDraftChange={saveDraft}
@@ -377,6 +545,44 @@ const ChatPane = memo(function ChatPane({
               onUpToReedit={upToReedit}
               onHeightChange={setComposerHeight}
             />
+            {selecting && (
+              <div
+                ref={selectionBarRef}
+                role="toolbar"
+                aria-label="多选操作"
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
+              >
+                <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-separator bg-surface/92 px-4 py-2.5 text-surface-foreground shadow-overlay backdrop-blur-xl">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium text-sm tabular-nums">已选 {selectedIds.size} 条</span>
+                    {selectedIds.size >= maxForwardMessages && (
+                      <Chip variant="soft" color="accent" size="sm" className="shrink-0">
+                        已达上限
+                      </Chip>
+                    )}
+                    {selectedIds.size > 0 && (
+                      <Button variant="ghost" size="sm" onPress={clearSelection} className="shrink-0">
+                        清空
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button variant="secondary" size="sm" onPress={exitSelect}>
+                      取消
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      isDisabled={!online || selectedIds.size === 0}
+                      onPress={() => setForwardDialogOpen(true)}
+                    >
+                      <Forward className="size-4" aria-hidden="true" />
+                      合并转发
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
             {droppingFiles && online && (
               <div
                 aria-hidden="true"
@@ -405,6 +611,17 @@ const ChatPane = memo(function ChatPane({
           />
         )}
         {group && filesMounted && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
+        {selecting && (
+          <ForwardTargetDialog
+            isOpen={forwardDialogOpen}
+            online={online}
+            messageCount={selectedIds.size}
+            conversations={conversations}
+            isSubmitting={forwardMerged.isPending}
+            onClose={() => setForwardDialogOpen(false)}
+            onConfirm={handleConfirmForward}
+          />
+        )}
       </section>
     </ChatActionsContext>
   );
@@ -511,6 +728,7 @@ export default function MainView({
   }, []);
   useRegisterPeerOpener(openChat);
   useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
+  useEffect(() => subscribeForwardFailure(({ targetName }) => toast.danger(`转发给 ${targetName} 失败`)), []);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const listed = activeChat && conversations.find((conversation) => samePeer(conversation.peer, activeChat));
   // A friend or group opened from Contacts or a card may have no conversation yet; sending the first message starts one.
@@ -606,6 +824,7 @@ export default function MainView({
         <ChatPane
           key={peerKey(current.peer)}
           conversation={current}
+          conversations={conversations}
           online={state.kind === 'online'}
           windowFocused={windowFocused}
           initialDraft={drafts.get(peerKey(current.peer))}

@@ -360,6 +360,21 @@ export function sniffImageFormat(data: Uint8Array): ImageFormat | undefined {
 /** The largest image that can be sent, in bytes. */
 export const maxImageSize = 30 * 1024 * 1024;
 
+/** The largest voice record that can be re-uploaded in a merged forward, in bytes. */
+export const maxRecordSize = 10 * 1024 * 1024;
+
+/** The largest video that can be re-uploaded in a merged forward, in bytes. */
+export const maxVideoSize = 100 * 1024 * 1024;
+
+/** Maximum number of messages that can be bundled into one merged forward. */
+export const maxForwardMessages = 100;
+
+/** Maximum number of target conversations selected in one merged-forward operation. */
+export const maxForwardTargets = 9;
+
+/** Maximum nesting depth allowed when re-forwarding nested chat bundles. */
+export const maxForwardDepth = 3;
+
 /** Maximum length of a custom summary attached to an outgoing image. */
 export const maxImageSummaryLength = 100;
 
@@ -429,6 +444,72 @@ export function isRepeatableSegments(segments: readonly Segment[]): boolean {
   return hasContent && textLength <= maxMessageTextLength;
 }
 
+/**
+ * Whether a message's segments can be selected for merged forwarding. File messages and grey-tip notices are excluded;
+ * replies are stripped when building the bundle, so at least one other content segment must be present.
+ */
+export function isForwardableSegments(segments: readonly Segment[]): boolean {
+  if (segments.length === 0) return false;
+  let hasContent = false;
+  for (const segment of segments) {
+    switch (segment.type) {
+      case 'reply':
+        break;
+      case 'file':
+      case 'nudge':
+      case 'group-member-increase':
+      case 'group-mute':
+      case 'group-whole-mute':
+      case 'group-essence':
+        return false;
+      case 'text':
+        if (segment.text.length > 0) hasContent = true;
+        break;
+      case 'mention':
+      case 'face':
+      case 'image':
+      case 'record':
+      case 'video':
+      case 'forward':
+      case 'market-face':
+      case 'light-app':
+      case 'markdown':
+      case 'unknown':
+        hasContent = true;
+        break;
+      default:
+        return unreachable(segment);
+    }
+  }
+  return hasContent;
+}
+
+/** One message node inside an outgoing merged-forward bundle. */
+export interface OutgoingForwardNode {
+  /** Sender's QQ uin when known, or `0` for re-forwarded / anonymous nodes. */
+  senderUin: number;
+  senderName: string;
+  /** Unix time in seconds. */
+  timestamp: number;
+  /** Optional explicit sender UID. */
+  senderUid?: string;
+  /** Optional server-provided obfuscated avatar URL (passthrough for nested forwarded messages). */
+  avatarUrl?: string;
+  /** Source group UIN when forwarding from a group chat, helping UID lookup across sessions. */
+  sourceGroupUin?: number;
+  segments: OutgoingSegment[];
+}
+
+/** An outgoing merged-forward bundle segment. */
+export interface OutgoingForwardSegment {
+  type: 'forward';
+  title: string;
+  preview: string[];
+  summary: string;
+  prompt: string;
+  nodes: OutgoingForwardNode[];
+}
+
 /** A segment the client can send. */
 export type OutgoingSegment =
   | { type: 'text'; text: string }
@@ -445,13 +526,25 @@ export type OutgoingSegment =
       subType?: ImageSubType;
       summary?: string;
     }
+  | { type: 'record'; data: Uint8Array; duration: number }
+  | {
+      type: 'video';
+      data: Uint8Array;
+      width: number;
+      height: number;
+      duration: number;
+      thumb: Uint8Array;
+      thumbFormat: ImageFormat;
+    }
   | {
       type: 'market-face';
       emojiId: string;
       emojiPackageId: number;
       key: string;
       summary?: string;
-    };
+    }
+  | { type: 'light-app'; payload: string }
+  | OutgoingForwardSegment;
 
 const unreachable = (value: never): never => {
   throw new Error(`Unhandled segment ${JSON.stringify(value)}`);
@@ -571,6 +664,18 @@ export function toLocalSegments(segments: readonly OutgoingSegment[]): Segment[]
       case 'image':
         // Showing it needs a file the store saves first.
         return [];
+      case 'record':
+        return [{ type: 'record', fileId: '', duration: segment.duration }];
+      case 'video':
+        return [
+          {
+            type: 'video',
+            fileId: '',
+            duration: segment.duration,
+            width: segment.width,
+            height: segment.height,
+          },
+        ];
       case 'market-face':
         return [
           {
@@ -580,6 +685,18 @@ export function toLocalSegments(segments: readonly OutgoingSegment[]): Segment[]
             emojiId: segment.emojiId,
             emojiPackageId: segment.emojiPackageId,
             key: segment.key,
+          },
+        ];
+      case 'light-app':
+        return [{ type: 'light-app', appName: '', payload: segment.payload }];
+      case 'forward':
+        return [
+          {
+            type: 'forward',
+            resId: '',
+            title: segment.title,
+            preview: [...segment.preview],
+            summary: segment.summary,
           },
         ];
       default:

@@ -1,5 +1,5 @@
 import { Dropdown, Separator, Spinner } from '@heroui/react';
-import { CircleAlert, RotateCw, Trash2 } from 'lucide-react';
+import { Check, CircleAlert, RotateCw, Trash2 } from 'lucide-react';
 import { type MouseEvent, useMemo, useRef, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
@@ -73,6 +73,18 @@ interface Props {
   onDelete: (() => void) | undefined;
   /** Restores this recalled outgoing message into the composer; absent when not cached or not self-recalled. */
   onReedit: (() => void) | undefined;
+  /** Whether multi-select mode is active in the message list. */
+  selecting?: boolean;
+  /** Whether this message can be included in a merged forward. */
+  selectable?: boolean;
+  /** Whether this message is currently selected in multi-select mode. */
+  selected?: boolean;
+  /** Whether this message is currently swept by an active drag marquee box. */
+  marqueeSelected?: boolean;
+  /** Enters multi-select mode with this message selected. */
+  onSelect?: (() => void) | undefined;
+  /** Toggles selection of this message while multi-select mode is active. */
+  onToggleSelect?: ((shiftKey: boolean) => void) | undefined;
   /** Called when an inline link preview card grows so the list can stay pinned to the bottom. */
   onPreviewResize?: () => void;
 }
@@ -339,6 +351,12 @@ export default function MessageBubble(props: Props) {
     onRetry,
     onDelete,
     onReedit,
+    selecting = false,
+    selectable = false,
+    selected = false,
+    marqueeSelected = false,
+    onSelect,
+    onToggleSelect,
     onPreviewResize,
   } = props;
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -439,225 +457,295 @@ export default function MessageBubble(props: Props) {
         onOpenMore: (at) => setPickerTarget({ kind: 'point', at }),
       }
     : undefined;
+  const hasFileSegment = message.segments.some((segment) => segment.type === 'file');
+  const unselectableReason = hasFileSegment ? '文件消息暂不支持合并转发' : '该消息暂不支持合并转发';
+  const isRowSelected = selected || marqueeSelected;
+  const highlightBounds = `${separated ? '-top-1.5' : continued ? 'top-0.75' : 'top-3.5'} ${
+    followed ? '-bottom-0.75' : '-bottom-1.5'
+  }`;
+  const rowSelect = selecting
+    ? (event: MouseEvent) => {
+        if (!selectable) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onToggleSelect?.(event.shiftKey);
+      }
+    : undefined;
+  const bubbleSelect = selecting ? undefined : onSelect;
+
   return (
     <div
-      onMouseDown={onReply && onMouseDown}
-      onDoubleClick={onReply && onDoubleClick}
-      className={`relative isolate flex gap-2.5 px-5 ${separated ? 'pt-0' : continued ? 'pt-1.5' : 'pt-5'} ${outgoing ? 'flex-row-reverse' : ''} ${enter}`}
+      role={selecting && selectable ? 'checkbox' : undefined}
+      aria-checked={selecting && selectable ? isRowSelected : undefined}
+      tabIndex={selecting && selectable ? 0 : undefined}
+      title={selecting && !selectable ? unselectableReason : undefined}
+      onClick={rowSelect}
+      onKeyDown={
+        selecting && selectable
+          ? (event) => {
+              if (event.key === ' ' || event.key === 'Enter') {
+                event.preventDefault();
+                onToggleSelect?.(event.shiftKey);
+              }
+            }
+          : undefined
+      }
+      onMouseDown={!selecting && onReply ? onMouseDown : undefined}
+      onDoubleClick={!selecting && onReply ? onDoubleClick : undefined}
+      className={`group/row relative isolate flex gap-3 px-5 outline-none ${
+        separated ? 'pt-0' : continued ? 'pt-1.5' : 'pt-5'
+      } ${selecting ? `select-none ${selectable ? 'cursor-pointer' : 'cursor-not-allowed opacity-55'}` : ''} ${enter}`}
     >
       {/* 2px past the bubble on each side. */}
       {highlighted && <Flash className={`-bottom-0.5 ${separated ? '-top-0.5' : continued ? 'top-1' : 'top-4.5'}`} />}
-      <div className="w-8 shrink-0">
-        {!continued && (
-          <PersonButton
-            chat={message.peer}
-            uin={message.sender.uin}
-            name={senderName}
-            placement={outgoing ? 'left top' : 'right top'}
-            nudgeOnDoubleClick
-            className="flex rounded-full"
-          >
-            <PeerAvatar peer={{ scene: 'friend', uin: message.sender.uin }} name={senderName} size="sm" />
-          </PersonButton>
-        )}
-      </div>
-      {/* At most 70% of the row, and no wider than reads comfortably at the message font size. */}
-      <div className={`flex min-w-0 max-w-(--bubble-max-w) flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
-        {showName && (
-          <div className="mb-1 flex max-w-full items-center gap-1">
-            {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
-            {isRobotUin(message.sender.uin) && <RobotIcon />}
-            <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
-          </div>
-        )}
-        <MessageReactionMenuContext.Provider value={reactionMenu}>
-          <div className="relative flex max-w-full">
-            {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends or recalls. */}
-            {outgoing && message.status === 'sending' && (
-              <Spinner size="sm" className="absolute right-full bottom-2 mr-1.5" />
-            )}
-            {recalling && (
-              <span
-                role="status"
-                title="正在撤回"
-                aria-label="正在撤回"
-                className={`absolute bottom-2 flex items-center ${outgoing ? 'right-full mr-1.5' : 'left-full ml-1.5'}`}
-              >
-                <Spinner size="sm" />
-              </span>
-            )}
-            {outgoing && message.status === 'failed' && (
-              <>
-                <button
-                  type="button"
-                  aria-label="发送失败"
-                  title="发送失败"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setFailedMenuAt({ x: rect.left, y: rect.bottom + 4 });
-                  }}
-                  className={`absolute right-full bottom-1 mr-0.5 flex size-6 cursor-pointer items-center justify-center rounded-full text-danger outline-none transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus ${
-                    failedMenuAt ? 'bg-danger/10' : ''
-                  }`}
+      {(isRowSelected || (selecting && selectable)) && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 -z-10 transition-colors ${highlightBounds} ${
+            isRowSelected ? 'bg-accent-soft/45' : 'group-hover/row:bg-default-hover/45'
+          } group-focus-visible/row:ring-2 group-focus-visible/row:ring-focus group-focus-visible/row:ring-inset`}
+        />
+      )}
+      {selecting && (
+        <span
+          aria-hidden="true"
+          className={`mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+            isRowSelected
+              ? 'border-accent bg-accent text-accent-foreground'
+              : selectable
+                ? 'border-separator bg-surface'
+                : 'border-separator/60 bg-default/40'
+          }`}
+        >
+          {isRowSelected && <Check className="size-3" strokeWidth={2.5} />}
+        </span>
+      )}
+      <div
+        className={`flex min-w-0 flex-1 gap-2.5 ${outgoing ? 'flex-row-reverse' : ''} ${
+          selecting ? 'pointer-events-none' : ''
+        }`}
+      >
+        <div className="w-8 shrink-0">
+          {!continued && (
+            <PersonButton
+              chat={message.peer}
+              uin={message.sender.uin}
+              name={senderName}
+              placement={outgoing ? 'left top' : 'right top'}
+              nudgeOnDoubleClick
+              className="flex rounded-full"
+            >
+              <PeerAvatar peer={{ scene: 'friend', uin: message.sender.uin }} name={senderName} size="sm" />
+            </PersonButton>
+          )}
+        </div>
+        {/* At most 70% of the row, and no wider than reads comfortably at the message font size. */}
+        <div className={`flex min-w-0 max-w-(--bubble-max-w) flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
+          {showName && (
+            <div className="mb-1 flex max-w-full items-center gap-1">
+              {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
+              {isRobotUin(message.sender.uin) && <RobotIcon />}
+              <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
+            </div>
+          )}
+          <MessageReactionMenuContext.Provider value={selecting ? undefined : reactionMenu}>
+            <div className="relative flex max-w-full">
+              {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends or recalls. */}
+              {outgoing && message.status === 'sending' && (
+                <Spinner size="sm" className="absolute right-full bottom-2 mr-1.5" />
+              )}
+              {recalling && (
+                <span
+                  role="status"
+                  title="正在撤回"
+                  aria-label="正在撤回"
+                  className={`absolute bottom-2 flex items-center ${outgoing ? 'right-full mr-1.5' : 'left-full ml-1.5'}`}
                 >
-                  <CircleAlert className="size-4" />
-                </button>
-                <ContextMenu at={failedMenuAt} onClose={() => setFailedMenuAt(undefined)}>
-                  <Dropdown.Menu
-                    aria-label="发送失败操作"
-                    autoFocus="first"
-                    className="gap-0.5"
-                    disabledKeys={onRetry ? undefined : ['retry']}
-                    onAction={(key) => {
-                      setFailedMenuAt(undefined);
-                      if (key === 'retry') onRetry?.();
-                      if (key === 'delete') onDelete?.();
+                  <Spinner size="sm" />
+                </span>
+              )}
+              {outgoing && message.status === 'failed' && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="发送失败"
+                    title="发送失败"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      setFailedMenuAt({ x: rect.left, y: rect.bottom + 4 });
                     }}
+                    className={`absolute right-full bottom-1 mr-0.5 flex size-6 cursor-pointer items-center justify-center rounded-full text-danger outline-none transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus ${
+                      failedMenuAt ? 'bg-danger/10' : ''
+                    }`}
                   >
-                    <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />
-                    {onDelete && <Separator />}
-                    {onDelete && (
-                      <ContextMenuItem
-                        id="delete"
-                        variant="danger"
-                        icon={<Trash2 className="size-3.5" />}
-                        label="删除"
-                      />
-                    )}
-                  </Dropdown.Menu>
-                </ContextMenu>
-              </>
-            )}
-            {picture ? (
-              <PictureView
-                segment={picture}
-                id={pictureItemId(message.id, 0)}
-                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-                onReply={onReply}
-                onPlusOne={onPlusOne}
-                onRecall={onRecall}
-                onRetry={onRetry}
-                onDelete={onDelete}
-              />
-            ) : video ? (
-              <VideoView
-                segment={video}
-                className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-                onReply={onReply}
-                onRecall={onRecall}
-              />
-            ) : superFace ? (
-              <SuperFaceView
-                segment={superFace}
-                standalone
-                className={bubbleDim}
-                onReply={onReply}
-                onPlusOne={onPlusOne}
-                onRecall={onRecall}
-                onRetry={onRetry}
-                onDelete={onDelete}
-              />
-            ) : forward ? (
-              <ForwardCard
-                segment={forward}
-                onReply={onReply}
-                onRecall={onRecall}
-                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-              />
-            ) : file ? (
-              <FileCard
-                segment={file}
-                context={fileContext}
-                onReply={onReply}
-                onRecall={onRecall}
-                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-              />
-            ) : lightApp ? (
-              <LightAppCard
-                card={lightApp}
-                onReply={onReply}
-                onRecall={onRecall}
-                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-              />
-            ) : record ? (
-              <VoiceMessage
-                segment={record}
-                playbackId={`voice:${message.id}:0`}
-                outgoing={outgoing}
-                onReply={onReply}
-                onRecall={onRecall}
-                className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
-                  outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-                } ${bubbleDim}`}
-              />
-            ) : (
-              <ContentBubble
-                segments={message.segments}
-                messageKey={message.id}
-                outgoing={outgoing}
-                fileContext={fileContext}
-                markdownSource={{
-                  chat: message.peer,
-                  message,
-                  bot: outgoing
-                    ? undefined
-                    : { uin: message.sender.uin, name: senderName || String(message.sender.uin) },
-                }}
-                resolveSenderName={resolveSenderName}
-                canMentionAll={canMentionAll}
-                onMention={onMention}
-                onJumpToReply={onJumpToReply}
-                onReply={onReply}
-                onPlusOne={onPlusOne}
-                onRecall={onRecall}
-                onRetry={onRetry}
-                onDelete={onDelete}
-                className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
-                  outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-                } ${bubbleDim}`}
-              />
-            )}
-          </div>
-        </MessageReactionMenuContext.Provider>
-        {!standalone && (
-          <LinkPreviewList
-            segments={message.segments}
-            outgoing={outgoing}
-            onResize={onPreviewResize}
-            className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
-          />
-        )}
-        {hasReactions && (
-          <ReactionBar
-            peer={message.peer}
-            seq={message.seq}
-            reactions={message.reactions}
-            outgoing={outgoing}
-            canReact={onToggleReaction !== undefined}
-            addButtonRef={addButtonRef}
-            resolveSenderName={resolveSenderName}
-            onToggle={(code, type, isAdd) => {
-              if (isAdd) recordRecentReaction(code, type);
-              onToggleReaction?.(code, type, isAdd);
-            }}
-            onOpenPicker={() => setPickerTarget({ kind: 'button' })}
-            className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
-          />
-        )}
-        {pickerTarget && onToggleReaction && (
-          <ReactionPicker
-            open
-            onOpenChange={(open) => {
-              if (!open) setPickerTarget(null);
-            }}
-            {...(pickerTarget.kind === 'point'
-              ? { at: pickerTarget.at }
-              : { triggerRef: addButtonRef, placement: outgoing ? 'top end' : 'top start' })}
-            addedKeys={addedReactionKeys}
-            onSelect={pickReaction}
-          />
-        )}
+                    <CircleAlert className="size-4" />
+                  </button>
+                  <ContextMenu at={failedMenuAt} onClose={() => setFailedMenuAt(undefined)}>
+                    <Dropdown.Menu
+                      aria-label="发送失败操作"
+                      autoFocus="first"
+                      className="gap-0.5"
+                      disabledKeys={onRetry ? undefined : ['retry']}
+                      onAction={(key) => {
+                        setFailedMenuAt(undefined);
+                        if (key === 'retry') onRetry?.();
+                        if (key === 'delete') onDelete?.();
+                      }}
+                    >
+                      <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />
+                      {onDelete && <Separator />}
+                      {onDelete && (
+                        <ContextMenuItem
+                          id="delete"
+                          variant="danger"
+                          icon={<Trash2 className="size-3.5" />}
+                          label="删除"
+                        />
+                      )}
+                    </Dropdown.Menu>
+                  </ContextMenu>
+                </>
+              )}
+              {picture ? (
+                <PictureView
+                  segment={picture}
+                  id={pictureItemId(message.id, 0)}
+                  className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
+                  onReply={onReply}
+                  onPlusOne={onPlusOne}
+                  onSelect={bubbleSelect}
+                  onRecall={onRecall}
+                  onRetry={onRetry}
+                  onDelete={onDelete}
+                />
+              ) : video ? (
+                <VideoView
+                  segment={video}
+                  className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
+                  onReply={onReply}
+                  onSelect={bubbleSelect}
+                  onRecall={onRecall}
+                />
+              ) : superFace ? (
+                <SuperFaceView
+                  segment={superFace}
+                  standalone
+                  className={bubbleDim}
+                  onReply={onReply}
+                  onPlusOne={onPlusOne}
+                  onSelect={bubbleSelect}
+                  onRecall={onRecall}
+                  onRetry={onRetry}
+                  onDelete={onDelete}
+                />
+              ) : forward ? (
+                <ForwardCard
+                  segment={forward}
+                  onReply={onReply}
+                  onSelect={bubbleSelect}
+                  onRetry={onRetry}
+                  onRecall={onRecall}
+                  onDelete={onDelete}
+                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
+                />
+              ) : file ? (
+                <FileCard
+                  segment={file}
+                  context={fileContext}
+                  onReply={onReply}
+                  onRecall={onRecall}
+                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
+                />
+              ) : lightApp ? (
+                <LightAppCard
+                  card={lightApp}
+                  onReply={onReply}
+                  onSelect={bubbleSelect}
+                  onRecall={onRecall}
+                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
+                />
+              ) : record ? (
+                <VoiceMessage
+                  segment={record}
+                  playbackId={`voice:${message.id}:0`}
+                  outgoing={outgoing}
+                  onReply={onReply}
+                  onSelect={bubbleSelect}
+                  onRecall={onRecall}
+                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                    outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
+                  } ${bubbleDim}`}
+                />
+              ) : (
+                <ContentBubble
+                  segments={message.segments}
+                  messageKey={message.id}
+                  outgoing={outgoing}
+                  fileContext={fileContext}
+                  markdownSource={{
+                    chat: message.peer,
+                    message,
+                    bot: outgoing
+                      ? undefined
+                      : { uin: message.sender.uin, name: senderName || String(message.sender.uin) },
+                  }}
+                  resolveSenderName={resolveSenderName}
+                  canMentionAll={canMentionAll}
+                  onMention={onMention}
+                  onJumpToReply={onJumpToReply}
+                  onReply={onReply}
+                  onPlusOne={onPlusOne}
+                  onSelect={bubbleSelect}
+                  onRecall={onRecall}
+                  onRetry={onRetry}
+                  onDelete={onDelete}
+                  className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                    outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
+                  } ${bubbleDim}`}
+                />
+              )}
+            </div>
+          </MessageReactionMenuContext.Provider>
+          {!standalone && (
+            <LinkPreviewList
+              segments={message.segments}
+              outgoing={outgoing}
+              onResize={onPreviewResize}
+              className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
+            />
+          )}
+          {hasReactions && (
+            <ReactionBar
+              peer={message.peer}
+              seq={message.seq}
+              reactions={message.reactions}
+              outgoing={outgoing}
+              canReact={!selecting && onToggleReaction !== undefined}
+              addButtonRef={addButtonRef}
+              resolveSenderName={resolveSenderName}
+              onToggle={(code, type, isAdd) => {
+                if (isAdd) recordRecentReaction(code, type);
+                onToggleReaction?.(code, type, isAdd);
+              }}
+              onOpenPicker={() => setPickerTarget({ kind: 'button' })}
+              className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
+            />
+          )}
+          {!selecting && pickerTarget && onToggleReaction && (
+            <ReactionPicker
+              open
+              onOpenChange={(open) => {
+                if (!open) setPickerTarget(null);
+              }}
+              {...(pickerTarget.kind === 'point'
+                ? { at: pickerTarget.at }
+                : { triggerRef: addButtonRef, placement: outgoing ? 'top end' : 'top start' })}
+              addedKeys={addedReactionKeys}
+              onSelect={pickReaction}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

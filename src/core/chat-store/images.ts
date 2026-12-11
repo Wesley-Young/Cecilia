@@ -134,7 +134,7 @@ export class ImageTransfer {
       data = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
       fallbackFormat = ext as ImageFormat;
     } else {
-      const src = await this.client.getImageUrl(segment.fileId);
+      const src = await this.client.getUploadableImageUrl(segment.fileId);
       data = await this.fetchBytes(src);
     }
     const format = sniffImageFormat(data) ?? fallbackFormat;

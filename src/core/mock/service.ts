@@ -860,6 +860,62 @@ function synthesizeMockStickerPng(bg: readonly [number, number, number], variant
   return `data:image/png;base64,${png.toString('base64')}`;
 }
 
+function hslToRgb(h: number, s: number, l: number): readonly [number, number, number] {
+  const hue = (((h % 360) + 360) % 360) / 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hue * 6) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] =
+    hue < 1 / 6
+      ? [c, x, 0]
+      : hue < 2 / 6
+        ? [x, c, 0]
+        : hue < 3 / 6
+          ? [0, c, x]
+          : hue < 4 / 6
+            ? [0, x, c]
+            : hue < 5 / 6
+              ? [x, 0, c]
+              : [c, 0, x];
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+/** Synthesizes a valid RGBA gradient PNG so mock SVG placeholders can flow through the real re-upload pipeline. */
+function synthesizeMockPicturePng(picture: Partial<Picture>): string {
+  const srcWidth = picture.width && picture.width > 0 ? picture.width : 120;
+  const srcHeight = picture.height && picture.height > 0 ? picture.height : 90;
+  const maxSide = 96;
+  const scale = maxSide / Math.max(srcWidth, srcHeight);
+  const width = Math.max(16, Math.round(srcWidth * scale));
+  const height = Math.max(16, Math.round(srcHeight * scale));
+  const hue = picture.hue ?? 205;
+  const [r1, g1, b1] = hslToRgb(hue, 0.62, 0.62);
+  const [r2, g2, b2] = hslToRgb(hue + 48, 0.6, 0.44);
+  const raw = new Uint8Array(height * (1 + width * 4));
+  for (let y = 0; y < height; y++) {
+    const row = y * (1 + width * 4);
+    raw[row] = 0;
+    for (let x = 0; x < width; x++) {
+      const t = (x / Math.max(1, width - 1) + y / Math.max(1, height - 1)) / 2;
+      const pixel = row + 1 + x * 4;
+      raw[pixel] = Math.round(r1 + (r2 - r1) * t);
+      raw[pixel + 1] = Math.round(g1 + (g2 - g1) * t);
+      raw[pixel + 2] = Math.round(b1 + (b2 - b1) * t);
+      raw[pixel + 3] = 255;
+    }
+  }
+  const ihdr = new Uint8Array(13);
+  const view = new DataView(ihdr.buffer);
+  view.setUint32(0, width, false);
+  view.setUint32(4, height, false);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const idat = new Uint8Array(deflateSync(raw));
+  const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const png = Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IDAT', idat), pngChunk('IEND', new Uint8Array(0))]);
+  return `data:image/png;base64,${png.toString('base64')}`;
+}
+
 const mockCustomFacePalette: readonly (readonly [number, number, number])[] = [
   [255, 214, 102],
   [255, 168, 168],
@@ -1851,6 +1907,9 @@ export class MockClient extends ChatClient {
   private loggedInBefore = true;
   private nudgeCounter = 0;
   private uploadCounter = 0;
+  private forwardCounter = 0;
+  /** Merged-forward bundles sent during this mock session, keyed by synthetic `resId`. */
+  private readonly sentForwards = new Map<string, ForwardedMessage[]>();
   /** Group files uploaded during this mock session, keyed by `${group}:${folderId}`, newest first. */
   private readonly uploadedGroupFiles = new Map<string, GroupFile[]>();
   private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
@@ -2206,6 +2265,115 @@ export class MockClient extends ChatClient {
     return [];
   }
 
+  private materializeOutgoingSegments(
+    peer: Peer,
+    segments: readonly OutgoingSegment[],
+    inForward: boolean,
+  ): { segments: Segment[]; rootForwardResId?: string } {
+    let rootForwardResId: string | undefined;
+    const echoed = segments.flatMap((segment): Segment[] => {
+      switch (segment.type) {
+        case 'reply':
+          return inForward ? [] : [this.quote(peer, segment.seq)];
+        case 'mention':
+          if (inForward) {
+            const label = segment.name.startsWith('@') ? segment.name : `@${segment.name}`;
+            return [{ type: 'text', text: label }];
+          }
+          return toLocalSegments([segment]);
+        case 'face': {
+          const detail = mockFaceDetails.find((candidate) => candidate.qSid === String(segment.faceId));
+          return [
+            {
+              type: 'face',
+              faceId: segment.faceId,
+              summary: detail ? faceSummary(detail) : '[表情]',
+              isLarge: segment.isLarge ?? false,
+            },
+          ];
+        }
+        case 'market-face':
+          return [
+            {
+              type: 'market-face',
+              url: mockMarketFaceUrl(segment.emojiId),
+              summary: segment.summary?.trim() || '[商城表情]',
+              emojiId: segment.emojiId,
+              emojiPackageId: segment.emojiPackageId,
+              key: segment.key,
+            },
+          ];
+        case 'image': {
+          // Where the server would store the image, the mock keeps it in the file id.
+          const fileId = `data:image/${segment.format};base64,${Buffer.from(segment.data).toString('base64')}`;
+          const subType = segment.subType ?? 'normal';
+          return [
+            {
+              type: 'image',
+              fileId,
+              width: segment.width,
+              height: segment.height,
+              summary: segment.summary?.trim() || defaultImageSummary(subType),
+              subType,
+            },
+          ];
+        }
+        case 'record': {
+          const fileId = `data:audio/silk;base64,${Buffer.from(segment.data).toString('base64')}`;
+          return [{ type: 'record', fileId, duration: segment.duration }];
+        }
+        case 'video': {
+          const fileId = `data:video/webm;base64,${Buffer.from(segment.data).toString('base64')}`;
+          const thumbFileId = `data:image/${segment.thumbFormat};base64,${Buffer.from(segment.thumb).toString('base64')}`;
+          return [
+            {
+              type: 'video',
+              fileId,
+              thumbFileId,
+              duration: segment.duration,
+              width: segment.width,
+              height: segment.height,
+            },
+          ];
+        }
+        case 'light-app': {
+          let appName = '';
+          try {
+            const parsed = JSON.parse(segment.payload) as { app?: unknown };
+            if (typeof parsed.app === 'string') appName = parsed.app;
+          } catch {
+            // Keep empty appName on malformed payloads.
+          }
+          return [{ type: 'light-app', appName, payload: segment.payload }];
+        }
+        case 'forward': {
+          const resId = `mock-forward-sent-${++this.forwardCounter}`;
+          if (!inForward && rootForwardResId === undefined) rootForwardResId = resId;
+          const items: ForwardedMessage[] = segment.nodes.map((node, index) => ({
+            seq: index + 1,
+            senderName: node.senderName,
+            avatarUrl: node.avatarUrl ?? '',
+            time: node.timestamp,
+            segments: this.materializeOutgoingSegments(peer, node.segments, true).segments,
+          }));
+          this.sentForwards.set(resId, items);
+          return [
+            {
+              type: 'forward',
+              resId,
+              title: segment.title,
+              preview: [...segment.preview],
+              summary: segment.summary,
+            },
+          ];
+        }
+        default:
+          return toLocalSegments([segment]);
+      }
+    });
+    return { segments: echoed, ...(rootForwardResId ? { rootForwardResId } : {}) };
+  }
+
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {
     this.ensureOnline();
     await delay(250);
@@ -2223,46 +2391,7 @@ export class MockClient extends ChatClient {
     const seq = this.nextSeq(peer);
     const time = this.mockNow();
     // Like the server, it sends the quoted message along with a reply.
-    const echoed = segments.flatMap((segment): Segment[] => {
-      if (segment.type === 'reply') return [this.quote(peer, segment.seq)];
-      if (segment.type === 'face') {
-        const detail = mockFaceDetails.find((candidate) => candidate.qSid === String(segment.faceId));
-        return [
-          {
-            type: 'face',
-            faceId: segment.faceId,
-            summary: detail ? faceSummary(detail) : '[表情]',
-            isLarge: segment.isLarge ?? false,
-          },
-        ];
-      }
-      if (segment.type === 'market-face') {
-        return [
-          {
-            type: 'market-face',
-            url: mockMarketFaceUrl(segment.emojiId),
-            summary: segment.summary?.trim() || '[商城表情]',
-            emojiId: segment.emojiId,
-            emojiPackageId: segment.emojiPackageId,
-            key: segment.key,
-          },
-        ];
-      }
-      if (segment.type !== 'image') return toLocalSegments([segment]);
-      // Where the server would store the image, the mock keeps it in the file id.
-      const fileId = `data:image/${segment.format};base64,${Buffer.from(segment.data).toString('base64')}`;
-      const subType = segment.subType ?? 'normal';
-      return [
-        {
-          type: 'image',
-          fileId,
-          width: segment.width,
-          height: segment.height,
-          summary: segment.summary?.trim() || defaultImageSummary(subType),
-          subType,
-        },
-      ];
-    });
+    const { segments: echoed, rootForwardResId } = this.materializeOutgoingSegments(peer, segments, false);
     // The server echoes messages sent from this account back to every device, this one included.
     const selfMember =
       peer.scene === 'group'
@@ -2282,19 +2411,19 @@ export class MockClient extends ChatClient {
     const replyPreview = text || summarize(echoed);
     if (text.trim() === '/remote-read') {
       this.simulateRemoteRead(peer);
-      return { seq, time };
+      return { seq, time, ...(rootForwardResId ? { forwardResId: rootForwardResId } : {}) };
     }
     if (this.triggerMockUnreadBurst(peer, text.trim())) {
-      return { seq, time };
+      return { seq, time, ...(rootForwardResId ? { forwardResId: rootForwardResId } : {}) };
     }
     if (peer.scene === 'group' && this.triggerMockGroupNotice(peer.uin, seq, text.trim())) {
-      return { seq, time };
+      return { seq, time, ...(rootForwardResId ? { forwardResId: rootForwardResId } : {}) };
     }
     this.later(1200, () => this.receive(peer, [{ type: 'text', text: `收到：${replyPreview}` }]));
     if (peer.scene === 'group') {
       this.later(2000, () => this.simulateIncomingReaction(peer.uin, seq));
     }
-    return { seq, time };
+    return { seq, time, ...(rootForwardResId ? { forwardResId: rootForwardResId } : {}) };
   }
 
   /**
@@ -2817,6 +2946,14 @@ export class MockClient extends ChatClient {
     return placeholderImage(JSON.parse(fileId) as Picture);
   }
 
+  override async getUploadableImageUrl(fileId: string): Promise<string> {
+    this.ensureOnline();
+    await delay(120);
+    if (fileId.startsWith('data:') && !fileId.startsWith('data:image/svg+xml')) return fileId;
+    if (fileId.startsWith('{')) return synthesizeMockPicturePng(JSON.parse(fileId) as Picture);
+    return synthesizeMockPicturePng({ width: 120, height: 90, hue: 205 });
+  }
+
   async getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
     this.ensureOnline();
     await delay(260);
@@ -2825,6 +2962,16 @@ export class MockClient extends ChatClient {
     if (resourceId.startsWith('data:')) return resourceId;
     if (resourceId.startsWith('{')) return placeholderImage(JSON.parse(resourceId) as Picture);
     return placeholderImage({ width: 1280, height: 720, sticker: false, hue: 205 });
+  }
+
+  override async getUploadableVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
+    this.ensureOnline();
+    await delay(120);
+    const resourceId = thumbFileId ?? fileId;
+    if (resourceId.includes('fail')) throw new AppError('bad_gateway', '模拟的视频封面加载失败');
+    if (resourceId.startsWith('data:') && !resourceId.startsWith('data:image/svg+xml')) return resourceId;
+    if (resourceId.startsWith('{')) return synthesizeMockPicturePng(JSON.parse(resourceId) as Picture);
+    return synthesizeMockPicturePng({ width: 1280, height: 720, hue: 205 });
   }
 
   async getVideoUrl(fileId: string): Promise<string> {
@@ -2852,6 +2999,7 @@ export class MockClient extends ChatClient {
     this.ensureOnline();
     await delay(250);
     if (fileId.includes('fail')) throw new AppError('bad_gateway', '模拟的语音下载失败');
+    if (fileId.startsWith('data:')) return fileId;
     const [, rawDuration, rawVariant] = fileId.split(':');
     const duration = Number(rawDuration) || 4;
     const variant = Number(rawVariant) || 0;
@@ -3229,6 +3377,8 @@ export class MockClient extends ChatClient {
   async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {
     this.ensureOnline();
     await delay(250);
+    const sent = this.sentForwards.get(resId);
+    if (sent) return sent;
     const now = Math.floor(Date.now() / 1000);
     if (resId === 'mock-forward-nested') {
       return [

@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Globe,
   Link2,
+  ListChecks,
   type LucideIcon,
   Music,
   QrCode,
@@ -59,11 +60,13 @@ function SourceIcon({ kind, src }: { kind: LightAppSourceKind; src?: string }) {
 export function LightAppCard({
   card,
   onReply,
+  onSelect,
   onRecall,
   className = '',
 }: {
   card: LightAppCardData;
   onReply?: () => void;
+  onSelect?: () => void;
   onRecall?: () => void;
   className?: string;
 }) {
@@ -185,6 +188,7 @@ export function LightAppCard({
             if (key === 'copy-link') copyLink();
             if (key === 'copy') copyTitle();
             if (key === 'reply') onReply?.();
+            if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
           }}
         >
@@ -200,6 +204,7 @@ export function LightAppCard({
           {targetUrl && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
           {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+          {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
