@@ -1,6 +1,6 @@
 import { Button, Dropdown, Modal, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Copy, FoldVertical, ImageOff, UnfoldVertical, X } from 'lucide-react';
+import { Copy, FoldVertical, ImageOff, UnfoldVertical, X } from 'lucide-react';
 import {
   createContext,
   type MouseEvent,
@@ -154,53 +154,6 @@ interface View {
 }
 
 const fitted: View = { scale: 1, x: 0, y: 0 };
-
-function NavZone({
-  side,
-  label,
-  disabled,
-  insetRight,
-  onPress,
-}: {
-  side: 'left' | 'right';
-  label: string;
-  disabled: boolean;
-  /** Leaves the scrollbar strip along the right edge unobstructed in long-image mode. */
-  insetRight?: boolean;
-  onPress: () => void;
-}) {
-  const isLeft = side === 'left';
-  const position = isLeft
-    ? 'left-0 w-16 justify-start pl-3 sm:w-20 sm:pl-4 md:w-24'
-    : insetRight
-      ? 'right-3 w-12 justify-end sm:right-4 sm:w-16 md:w-20'
-      : 'right-0 w-16 justify-end pr-3 sm:w-20 sm:pr-4 md:w-24';
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-disabled={disabled}
-      onClick={(event) => {
-        // Keep clicks on the disabled end from reaching the stage backdrop and closing the viewer.
-        event.stopPropagation();
-        if (!disabled) onPress();
-      }}
-      className={`group absolute inset-y-14 z-10 flex select-none items-center outline-none ${position} ${
-        disabled ? 'cursor-default' : 'cursor-pointer'
-      }`}
-    >
-      <span
-        className={`flex size-10 items-center justify-center rounded-full bg-viewer/70 text-viewer-foreground/85 ring-1 ring-viewer-foreground/15 transition ${
-          disabled
-            ? 'opacity-25'
-            : 'group-hover:scale-105 group-hover:bg-viewer/90 group-hover:text-viewer-foreground group-hover:ring-viewer-foreground/35 group-active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-focus'
-        }`}
-      >
-        {isLeft ? <ChevronLeft className="size-5" /> : <ChevronRight className="size-5" />}
-      </span>
-    </button>
-  );
-}
 
 interface StageProps {
   item: GalleryItem;
@@ -367,7 +320,7 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
           event.preventDefault();
           return;
         }
-        // Forward wheel scrolling over the side navigation overlays to the scroll container.
+        // Forward wheel scrolling over floating controls to the scroll container.
         if (scroller.current && event.target instanceof Node && !scroller.current.contains(event.target)) {
           event.preventDefault();
           const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
@@ -470,9 +423,7 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
             onClick={(event) => event.target === event.currentTarget && !menuAt && onClose()}
             className={
               longMode
-                ? `flex min-h-full w-full flex-col items-center py-16 ${
-                    total > 1 ? 'px-16 sm:px-20 md:px-24' : 'px-8 sm:px-14'
-                  }`
+                ? 'flex min-h-full w-full flex-col items-center px-8 py-16 sm:px-14'
                 : 'flex size-full items-center justify-center'
             }
           >
@@ -516,16 +467,12 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
         )}
       </div>
       {total > 1 && (
-        <>
-          <span
-            aria-live="polite"
-            className="pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 select-none items-center rounded-full bg-viewer/70 px-3 text-viewer-foreground/85 text-xs tabular-nums ring-1 ring-viewer-foreground/15"
-          >
-            {index + 1} / {total}
-          </span>
-          <NavZone side="left" label="上一张" disabled={!prevItem} onPress={onPrev} />
-          <NavZone side="right" label="下一张" disabled={!nextItem} insetRight={longMode} onPress={onNext} />
-        </>
+        <span
+          aria-live="polite"
+          className="pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 select-none items-center rounded-full bg-viewer/70 px-3 text-viewer-foreground/85 text-xs tabular-nums ring-1 ring-viewer-foreground/15"
+        >
+          {index + 1} / {total}
+        </span>
       )}
       {isLongImage && (
         <button
