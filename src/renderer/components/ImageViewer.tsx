@@ -1,6 +1,6 @@
 import { Button, Dropdown, Modal, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, FoldVertical, ImageOff, UnfoldVertical, X } from 'lucide-react';
+import { Copy, FoldVertical, ImageOff, LocateFixed, UnfoldVertical, X } from 'lucide-react';
 import {
   createContext,
   type MouseEvent,
@@ -35,6 +35,8 @@ export interface GalleryItem {
   /** Stable identifier within the current chat or forwarded-message context. */
   id: string;
   segment: ViewerImage;
+  /** Enclosing message identifier (e.g. local message id or server seq) for jumping back to the source message. */
+  messageKey?: string | number | undefined;
 }
 
 /** Builds the stable gallery id for a picture at `segmentIndex` inside a message identified by `messageKey`. */
@@ -52,7 +54,7 @@ export function collectPictures<T>(
     for (const [segmentIndex, segment] of getSegments(message).entries()) {
       const baseId = pictureItemId(messageKey, segmentIndex);
       if (isPicture(segment)) {
-        items.push({ id: baseId, segment });
+        items.push({ id: baseId, segment, messageKey });
         continue;
       }
       if (segment.type === 'markdown') {
@@ -60,6 +62,7 @@ export function collectPictures<T>(
           items.push({
             id: markdownImageItemId(baseId, imageIndex),
             segment: { type: 'url', url: image.url, summary: image.alt },
+            messageKey,
           });
         }
       }
@@ -80,6 +83,25 @@ const longImageAspect = 2.5;
 const longImageMinHeight = 600;
 /** Target reading width in long-image mode, capped by the picture's natural width and the window. */
 const longImageWidth = 640;
+/** Minimum wait after a boundary fetch settles before another fetch in the same direction can start. */
+const boundaryLoadCooldownMs = 600;
+/** Longer wait when a fetched page yielded no new images, preventing rapid probing across text-only spans. */
+const emptyPageCooldownMs = 1000;
+/** Backoff after a failed boundary fetch before retrying. */
+const errorLoadCooldownMs = 2500;
+/** How long an edge status note (e.g. no images in the fetched page) stays visible in the top pill. */
+const boundaryNoticeMs = 2000;
+
+export interface GalleryBoundaryLoader {
+  /** Whether more pages exist past this edge. */
+  hasMore: boolean;
+  /** Whether a page fetch in this direction is currently in flight. */
+  isLoading: boolean;
+  /** Fetches a single page past this edge; throws on failure. */
+  load: () => Promise<void>;
+}
+
+type StepDirection = 'prev' | 'next';
 
 const ViewerContext = createContext<((item: GalleryItem) => void) | undefined>(undefined);
 
@@ -94,12 +116,78 @@ interface OpenState {
 
 /**
  * Hosts the viewer above a list whose rows come and go: a picture that scrolls out of the list while it is open
- * does not close it. `items` defines the navigable gallery for this context without loading additional messages.
+ * does not close it. `items` defines the navigable gallery for this context; optional `loadPrev` / `loadNext`
+ * loaders fetch at most one adjacent page at a time when keyboard navigation reaches an edge.
  */
-export function ImageViewerProvider({ items, children }: { items: readonly GalleryItem[]; children: ReactNode }) {
+export function ImageViewerProvider({
+  items,
+  loadPrev,
+  loadNext,
+  resolveJumpToMessage,
+  children,
+}: {
+  items: readonly GalleryItem[];
+  /** Loads one page of older/earlier items before the start of `items` (left edge). */
+  loadPrev?: GalleryBoundaryLoader;
+  /** Loads one page of newer/later items after the end of `items` (right edge). */
+  loadNext?: GalleryBoundaryLoader;
+  /** Returns a jump handler for the current item when it corresponds to a message in the enclosing chat. */
+  resolveJumpToMessage?: (item: GalleryItem) => (() => void) | undefined;
+  children: ReactNode;
+}) {
   const [shown, setShown] = useState<OpenState>();
-  const open = useCallback((item: GalleryItem) => setShown({ id: item.id, fallback: item }), []);
-  const close = useCallback(() => setShown(undefined), []);
+  const [pendingStep, setPendingStep] = useState<StepDirection>();
+  const [loadingSide, setLoadingSide] = useState<StepDirection>();
+  const [notice, setNotice] = useState<string>();
+
+  const mountedRef = useRef(true);
+  const inFlightRef = useRef(false);
+  const loadingSideRef = useRef<StepDirection>(undefined);
+  const pendingStepRef = useRef<StepDirection>(undefined);
+  const cooldownUntilRef = useRef<{ prev: number; next: number }>({ prev: 0, next: 0 });
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const clearNotice = useCallback(() => {
+    clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = undefined;
+    setNotice(undefined);
+  }, []);
+
+  const showNotice = useCallback((text: string) => {
+    clearTimeout(noticeTimerRef.current);
+    setNotice(text);
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = undefined;
+      if (mountedRef.current) setNotice(undefined);
+    }, boundaryNoticeMs);
+  }, []);
+
+  const clearPendingStep = useCallback(() => {
+    pendingStepRef.current = undefined;
+    setPendingStep(undefined);
+  }, []);
+
+  const open = useCallback(
+    (item: GalleryItem) => {
+      clearPendingStep();
+      clearNotice();
+      setShown({ id: item.id, fallback: item });
+    },
+    [clearNotice, clearPendingStep],
+  );
+  const close = useCallback(() => {
+    clearPendingStep();
+    clearNotice();
+    setShown(undefined);
+  }, [clearNotice, clearPendingStep]);
 
   const index = shown ? items.findIndex((item) => item.id === shown.id) : -1;
   const current = shown ? (index >= 0 ? items[index] : shown.fallback) : undefined;
@@ -107,12 +195,138 @@ export function ImageViewerProvider({ items, children }: { items: readonly Galle
   const prevItem = index > 0 ? items[index - 1] : undefined;
   const nextItem = index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
 
-  const goPrev = useCallback(() => {
-    if (prevItem) setShown({ id: prevItem.id, fallback: prevItem });
-  }, [prevItem]);
-  const goNext = useCallback(() => {
-    if (nextItem) setShown({ id: nextItem.id, fallback: nextItem });
-  }, [nextItem]);
+  const prevBoundaryBusy = loadingSide === 'prev' || (loadPrev?.isLoading ?? false);
+  const nextBoundaryBusy = loadingSide === 'next' || (loadNext?.isLoading ?? false);
+
+  const triggerLoad = useCallback(
+    (direction: StepDirection, { stepWhenLoaded }: { stepWhenLoaded: boolean }) => {
+      const loader = direction === 'prev' ? loadPrev : loadNext;
+      if (!loader?.hasMore) return;
+
+      // Piggyback on an in-flight request in the same direction instead of firing a duplicate fetch.
+      const alreadyLoadingSameSide = (inFlightRef.current && loadingSideRef.current === direction) || loader.isLoading;
+      if (alreadyLoadingSameSide) {
+        if (stepWhenLoaded) {
+          clearNotice();
+          pendingStepRef.current = direction;
+          setPendingStep(direction);
+        }
+        return;
+      }
+
+      if (inFlightRef.current) return;
+      if (Date.now() < cooldownUntilRef.current[direction]) return;
+
+      if (stepWhenLoaded) {
+        clearNotice();
+        pendingStepRef.current = direction;
+        setPendingStep(direction);
+      }
+
+      inFlightRef.current = true;
+      loadingSideRef.current = direction;
+      setLoadingSide(direction);
+
+      void loader
+        .load()
+        .then(
+          () => {
+            cooldownUntilRef.current[direction] = Date.now() + boundaryLoadCooldownMs;
+          },
+          (error: unknown) => {
+            cooldownUntilRef.current[direction] = Date.now() + errorLoadCooldownMs;
+            if (mountedRef.current && pendingStepRef.current === direction) {
+              clearPendingStep();
+              toast.danger(errorMessage(error));
+            }
+          },
+        )
+        .finally(() => {
+          inFlightRef.current = false;
+          loadingSideRef.current = undefined;
+          if (mountedRef.current) setLoadingSide(undefined);
+        });
+    },
+    [clearNotice, clearPendingStep, loadNext, loadPrev],
+  );
+
+  // When a boundary load completes, advance if a new adjacent picture appeared; otherwise stop without looping.
+  useEffect(() => {
+    if (!shown || !pendingStep) return;
+    if (index < 0) {
+      clearPendingStep();
+      return;
+    }
+    const target = pendingStep === 'prev' ? prevItem : nextItem;
+    if (target) {
+      clearPendingStep();
+      clearNotice();
+      setShown({ id: target.id, fallback: target });
+      return;
+    }
+    const busy = pendingStep === 'prev' ? prevBoundaryBusy : nextBoundaryBusy;
+    if (!busy) {
+      const direction = pendingStep;
+      clearPendingStep();
+      cooldownUntilRef.current[direction] = Math.max(
+        cooldownUntilRef.current[direction],
+        Date.now() + emptyPageCooldownMs,
+      );
+      const hasMore = direction === 'prev' ? (loadPrev?.hasMore ?? false) : (loadNext?.hasMore ?? false);
+      showNotice(hasMore ? '暂未加载到更多图片' : '没有更多图片了');
+    }
+  }, [
+    clearNotice,
+    clearPendingStep,
+    index,
+    loadNext?.hasMore,
+    loadPrev?.hasMore,
+    nextBoundaryBusy,
+    nextItem,
+    pendingStep,
+    prevBoundaryBusy,
+    prevItem,
+    showNotice,
+    shown,
+  ]);
+
+  const goPrev = useCallback(
+    (repeat = false) => {
+      if (prevItem) {
+        clearPendingStep();
+        clearNotice();
+        setShown({ id: prevItem.id, fallback: prevItem });
+        if (!repeat && index === 1) {
+          triggerLoad('prev', { stepWhenLoaded: false });
+        }
+        return;
+      }
+      if (!repeat && index >= 0) {
+        triggerLoad('prev', { stepWhenLoaded: true });
+      }
+    },
+    [clearNotice, clearPendingStep, index, prevItem, triggerLoad],
+  );
+
+  const goNext = useCallback(
+    (repeat = false) => {
+      if (nextItem) {
+        clearPendingStep();
+        clearNotice();
+        setShown({ id: nextItem.id, fallback: nextItem });
+        if (!repeat && index === items.length - 2) {
+          triggerLoad('next', { stepWhenLoaded: false });
+        }
+        return;
+      }
+      if (!repeat && index >= 0) {
+        triggerLoad('next', { stepWhenLoaded: true });
+      }
+    },
+    [clearNotice, clearPendingStep, index, items.length, nextItem, triggerLoad],
+  );
+
+  const jumpToCurrentMessage = current ? resolveJumpToMessage?.(current) : undefined;
 
   return (
     <ViewerContext value={open}>
@@ -134,8 +348,11 @@ export function ImageViewerProvider({ items, children }: { items: readonly Galle
                 total={total}
                 prevItem={prevItem}
                 nextItem={nextItem}
+                loadingMore={pendingStep !== undefined}
+                notice={notice}
                 onPrev={goPrev}
                 onNext={goNext}
+                onJumpToMessage={jumpToCurrentMessage}
                 onClose={close}
               />
             )}
@@ -161,8 +378,11 @@ interface StageProps {
   total: number;
   prevItem: GalleryItem | undefined;
   nextItem: GalleryItem | undefined;
-  onPrev: () => void;
-  onNext: () => void;
+  loadingMore: boolean;
+  notice: string | undefined;
+  onPrev: (repeat?: boolean) => void;
+  onNext: (repeat?: boolean) => void;
+  onJumpToMessage: (() => void) | undefined;
   onClose: () => void;
 }
 
@@ -177,7 +397,19 @@ type DragState =
   | { id: string; mode: 'scroll'; pointerY: number; scrollTop: number };
 
 /** The picture, fitted in the window (or fixed-width scrollable for long images); drag to pan/scroll, wheel to zoom. */
-function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose }: StageProps) {
+function Stage({
+  item,
+  index,
+  total,
+  prevItem,
+  nextItem,
+  loadingMore,
+  notice,
+  onPrev,
+  onNext,
+  onJumpToMessage,
+  onClose,
+}: StageProps) {
   const stage = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
@@ -209,7 +441,8 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
     naturalSize.height / naturalSize.width >= longImageAspect;
   const longMode = isLongImage && exitedLongId !== item.id;
   const longDisplayWidth = naturalSize ? Math.min(naturalSize.width, longImageWidth) : longImageWidth;
-  const menuAt = ready && menuState?.id === item.id ? menuState.at : undefined;
+  const hasMenuActions = ready || onJumpToMessage !== undefined;
+  const menuAt = hasMenuActions && menuState?.id === item.id ? menuState.at : undefined;
 
   const focusViewer = useCallback(() => {
     (scroller.current ?? stage.current)?.focus({ preventScroll: true });
@@ -343,18 +576,18 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
       if (menuAt || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        onPrev();
+        onPrev(event.repeat);
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        onNext();
+        onNext(event.repeat);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [menuAt, onPrev, onNext]);
 
-  const onContextMenu = (event: MouseEvent<HTMLImageElement>) => {
-    if (!ready) return;
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    if (!hasMenuActions) return;
     event.preventDefault();
     event.stopPropagation();
     setMenuState({ id: item.id, at: { x: event.clientX, y: event.clientY } });
@@ -390,7 +623,7 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
 
   return (
     // Clicking the dimmed area around the picture closes the viewer; Esc does too.
-    <div ref={stage} className="relative size-full overflow-hidden outline-none">
+    <div ref={stage} onContextMenu={onContextMenu} className="relative size-full overflow-hidden outline-none">
       <div
         ref={scroller}
         tabIndex={-1}
@@ -448,7 +681,6 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
-                onContextMenu={onContextMenu}
                 // Double-click returns to the fitted view, or zooms in from it (disabled in long-image mode).
                 onDoubleClick={(event) =>
                   ready && !longMode && (view === fitted ? zoom(2, event.clientX, event.clientY) : setView(fitted))
@@ -466,12 +698,21 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
           </div>
         )}
       </div>
-      {total > 1 && (
+      {(loadingMore || notice || total > 1) && (
         <span
           aria-live="polite"
-          className="pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 select-none items-center rounded-full bg-viewer/70 px-3 text-viewer-foreground/85 text-xs tabular-nums ring-1 ring-viewer-foreground/15"
+          className="pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 select-none items-center gap-1.5 rounded-full bg-viewer/70 px-3 text-viewer-foreground/85 text-xs tabular-nums ring-1 ring-viewer-foreground/15"
         >
-          {index + 1} / {total}
+          {loadingMore ? (
+            <>
+              <Spinner size="sm" color="current" className="size-3.5" />
+              <span>加载中</span>
+            </>
+          ) : notice ? (
+            notice
+          ) : (
+            `${index + 1} / ${total}`
+          )}
         </span>
       )}
       {isLongImage && (
@@ -512,11 +753,20 @@ function Stage({ item, index, total, prevItem, nextItem, onPrev, onNext, onClose
           autoFocus="first"
           className="gap-0.5"
           onAction={(key) => {
-            closeMenu();
-            if (key === 'copy') copyPicture();
+            if (key === 'copy') {
+              closeMenu();
+              copyPicture();
+            } else if (key === 'jump' && onJumpToMessage) {
+              setMenuState(undefined);
+              onClose();
+              onJumpToMessage();
+            }
           }}
         >
-          <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+          {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
+          {onJumpToMessage && (
+            <ContextMenuItem id="jump" icon={<LocateFixed className="size-3.5" />} label="跳转到原消息" />
+          )}
         </Dropdown.Menu>
       </ContextMenu>
     </div>

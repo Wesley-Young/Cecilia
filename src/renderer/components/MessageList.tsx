@@ -19,7 +19,12 @@ import type { Peer } from '#core/model/peer.ts';
 import { isRepeatableSegments, summarize } from '#core/model/segment.ts';
 import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
-import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
+import {
+  collectPictures,
+  type GalleryBoundaryLoader,
+  type GalleryItem,
+  ImageViewerProvider,
+} from '@/components/ImageViewer';
 import MessageBubble, { enterClass } from '@/components/MessageBubble';
 import { historyAroundInput, historyInput } from '@/lib/cache';
 import { messageTime } from '@/lib/format';
@@ -216,6 +221,8 @@ const mentionLabels = {
 export interface MessageListHandle {
   /** Exits any anchored context window and jumps straight to the newest message. */
   jumpToBottom: () => void;
+  /** Jumps to a specific message seq (scrolling in place or opening a context window around it). */
+  jumpToSeq: (seq: number) => Promise<void>;
   /** Whether the list is currently pinned to the live tail (not scrolled up or in an anchored context window). */
   isAtLiveBottom: () => boolean;
   /**
@@ -501,6 +508,52 @@ export default function MessageList({
         (message) => message.segments,
       ),
     [messages],
+  );
+  const fetchLiveOlder = history.fetchNextPage;
+  const fetchContextOlder = contextHistory.fetchPreviousPage;
+  const fetchContextNewer = contextHistory.fetchNextPage;
+  const loadOlderPictures = useMemo<GalleryBoundaryLoader>(
+    () =>
+      inContextMode
+        ? {
+            hasMore: contextHistory.hasPreviousPage,
+            isLoading: contextHistory.isFetchingPreviousPage,
+            load: async () => {
+              const result = await fetchContextOlder();
+              if (result.isError) throw result.error;
+            },
+          }
+        : {
+            hasMore: history.hasNextPage,
+            isLoading: history.isFetchingNextPage,
+            load: async () => {
+              const result = await fetchLiveOlder();
+              if (result.isError) throw result.error;
+            },
+          },
+    [
+      contextHistory.hasPreviousPage,
+      contextHistory.isFetchingPreviousPage,
+      fetchContextOlder,
+      fetchLiveOlder,
+      history.hasNextPage,
+      history.isFetchingNextPage,
+      inContextMode,
+    ],
+  );
+  const loadNewerPictures = useMemo<GalleryBoundaryLoader | undefined>(
+    () =>
+      inContextMode
+        ? {
+            hasMore: contextHistory.hasNextPage,
+            isLoading: contextHistory.isFetchingNextPage,
+            load: async () => {
+              const result = await fetchContextNewer();
+              if (result.isError) throw result.error;
+            },
+          }
+        : undefined,
+    [contextHistory.hasNextPage, contextHistory.isFetchingNextPage, fetchContextNewer, inContextMode],
   );
 
   const list = useRef<VListHandle>(null);
@@ -1019,12 +1072,6 @@ export default function MessageList({
 
   const isAtLiveBottom = useCallback(() => atBottom.current && atLiveTailRef.current, []);
 
-  useImperativeHandle(ref, () => ({ jumpToBottom, isAtLiveBottom, recallLatestForReedit }), [
-    isAtLiveBottom,
-    jumpToBottom,
-    recallLatestForReedit,
-  ]);
-
   const openContextAt = useCallback(
     async (
       targetSeq: number,
@@ -1212,6 +1259,36 @@ export default function MessageList({
       openContextAt,
       viewportCenterRow,
     ],
+  );
+
+  const jumpToMessageSeq = useCallback(
+    async (seq: number) => {
+      await jumpToSeq(seq);
+    },
+    [jumpToSeq],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({ jumpToBottom, jumpToSeq: jumpToMessageSeq, isAtLiveBottom, recallLatestForReedit }),
+    [isAtLiveBottom, jumpToBottom, jumpToMessageSeq, recallLatestForReedit],
+  );
+
+  const resolveJumpToMessage = useCallback(
+    (item: GalleryItem) => {
+      if (typeof item.messageKey !== 'number') return undefined;
+      const messageId = item.messageKey;
+      const targetIndex = rowIndexById.get(messageId);
+      if (targetIndex === undefined) return undefined;
+      return () => {
+        const center = viewportCenterRow();
+        const smooth = center !== undefined && Math.abs(center - targetIndex) <= smoothJumpThreshold;
+        if (!isRowVisible(targetIndex)) atBottom.current = false;
+        list.current?.scrollToIndex(targetIndex, { align: 'center', offset: centerOffset, smooth });
+        flashMessage(messageId);
+      };
+    },
+    [centerOffset, flashMessage, isRowVisible, rowIndexById, viewportCenterRow],
   );
 
   const jumpToUnread = useCallback(async () => {
@@ -1456,7 +1533,12 @@ export default function MessageList({
 
   return (
     <ForwardViewerProvider>
-      <ImageViewerProvider items={pictures}>
+      <ImageViewerProvider
+        items={pictures}
+        loadPrev={loadOlderPictures}
+        loadNext={loadNewerPictures}
+        resolveJumpToMessage={resolveJumpToMessage}
+      >
         <div className="relative flex min-h-0 flex-1 flex-col">
           <VList key={listKey} ref={list} data={listRows} shift={shift} onScroll={onScroll} className="flex-1">
             {(row, rowIndex) =>

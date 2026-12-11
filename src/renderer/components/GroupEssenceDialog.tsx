@@ -20,7 +20,12 @@ import { type ChatActions, ChatActionsContext, useChatActions } from '@/componen
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView } from '@/components/FaceView';
-import { type GalleryItem, ImageViewerProvider, useImageViewer } from '@/components/ImageViewer';
+import {
+  type GalleryBoundaryLoader,
+  type GalleryItem,
+  ImageViewerProvider,
+  useImageViewer,
+} from '@/components/ImageViewer';
 import { LinkedText } from '@/components/LinkedText';
 import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
@@ -446,7 +451,15 @@ function EssenceCard({
   );
 }
 
-function GroupEssenceContent({ group, onClose }: { group: number; onClose: () => void }) {
+function GroupEssenceContent({
+  group,
+  onClose,
+  onJumpToMessage,
+}: {
+  group: number;
+  onClose: () => void;
+  onJumpToMessage?: (seq: number) => void;
+}) {
   const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
   const parentActions = useChatActions();
   const dialogActions = useMemo<ChatActions | undefined>(
@@ -506,14 +519,39 @@ function GroupEssenceContent({ group, onClose }: { group: number; onClose: () =>
         const key = essenceMessageKey(message, messageIndex);
         return message.segments.flatMap((segment, segmentIndex) =>
           segment.type === 'image' && segment.url
-            ? [{ id: essenceImageId(key, segmentIndex), segment: { type: 'url', url: segment.url, summary: '[图片]' } }]
+            ? [
+                {
+                  id: essenceImageId(key, segmentIndex),
+                  segment: { type: 'url', url: segment.url, summary: '[图片]' },
+                  messageKey: message.seq > 0 ? message.seq : undefined,
+                },
+              ]
             : [],
         );
       }),
     [items],
   );
+  const resolveJumpToMessage = useCallback(
+    (item: GalleryItem) => {
+      if (!onJumpToMessage || typeof item.messageKey !== 'number') return undefined;
+      const seq = item.messageKey;
+      return () => onJumpToMessage(seq);
+    },
+    [onJumpToMessage],
+  );
 
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = essence;
+  const loadMorePictures = useMemo<GalleryBoundaryLoader>(
+    () => ({
+      hasMore: hasNextPage,
+      isLoading: isFetchingNextPage,
+      load: async () => {
+        const result = await fetchNextPage();
+        if (result.isError) throw result.error;
+      },
+    }),
+    [fetchNextPage, hasNextPage, isFetchingNextPage],
+  );
   const maybeLoadMore = useCallback(() => {
     const element = scrollerRef.current;
     if (!element || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
@@ -555,7 +593,7 @@ function GroupEssenceContent({ group, onClose }: { group: number; onClose: () =>
     );
   } else {
     body = (
-      <ImageViewerProvider items={pictures}>
+      <ImageViewerProvider items={pictures} loadNext={loadMorePictures} resolveJumpToMessage={resolveJumpToMessage}>
         <div ref={scrollerRef} onScroll={maybeLoadMore} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <div className="flex flex-col gap-3">
             {items.map((message, index) => {
@@ -622,15 +660,16 @@ interface Props {
   group: number;
   isOpen: boolean;
   onClose: () => void;
+  onJumpToMessage?: (seq: number) => void;
 }
 
 /** Modal lazy-paginated viewer for a group's essence messages, with inline faces, links, and zoomable images. */
-export default function GroupEssenceDialog({ group, isOpen, onClose }: Props) {
+export default function GroupEssenceDialog({ group, isOpen, onClose, onJumpToMessage }: Props) {
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
       <Modal.Container size="lg" scroll="inside">
         <Modal.Dialog className="h-[min(80vh,600px)] overflow-hidden rounded-2xl bg-background p-0">
-          {isOpen && <GroupEssenceContent group={group} onClose={onClose} />}
+          {isOpen && <GroupEssenceContent group={group} onClose={onClose} onJumpToMessage={onJumpToMessage} />}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

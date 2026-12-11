@@ -353,7 +353,17 @@ const ChatPane = memo(function ChatPane({
         {group && announcementsMounted && (
           <GroupAnnouncementsDialog group={peer.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
         )}
-        {group && essenceMounted && <GroupEssenceDialog group={peer.uin} isOpen={essenceOpen} onClose={closeEssence} />}
+        {group && essenceMounted && (
+          <GroupEssenceDialog
+            group={peer.uin}
+            isOpen={essenceOpen}
+            onClose={closeEssence}
+            onJumpToMessage={(seq) => {
+              closeEssence();
+              void messageList.current?.jumpToSeq(seq);
+            }}
+          />
+        )}
         {group && filesMounted && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
       </section>
     </ChatActionsContext>
