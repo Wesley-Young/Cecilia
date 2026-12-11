@@ -526,7 +526,7 @@ function Stage({
     }
   }, [longSessionKey]);
 
-  // Focus the scroll container when entering long-image mode so ArrowUp/ArrowDown/PageUp/PageDown/Space work immediately.
+  // Focus the scroll container when entering long-image mode so ArrowUp/ArrowDown/PageUp/PageDown work immediately.
   useEffect(() => {
     if (longSessionKey && !menuAt) {
       focusViewer();
@@ -613,18 +613,23 @@ function Stage({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (menuAt || jumping || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (menuAt || jumping || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+        return;
+      }
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         onPrev(event.repeat);
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
         onNext(event.repeat);
+      } else if (event.key === ' ' && !event.repeat && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [jumping, menuAt, onPrev, onNext]);
+  }, [jumping, menuAt, onClose, onNext, onPrev]);
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     if (!hasMenuActions || jumping) return;
@@ -662,7 +667,7 @@ function Stage({
   const onPointerUp = () => setDragState(undefined);
 
   return (
-    // Clicking the dimmed area around the picture closes the viewer; Esc does too.
+    // Clicking the dimmed area around the picture closes the viewer; Esc and Space do too.
     <div ref={stage} onContextMenu={onContextMenu} className="relative size-full overflow-hidden outline-none">
       <div
         ref={scroller}
