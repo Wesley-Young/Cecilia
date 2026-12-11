@@ -17,6 +17,7 @@ import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import { reloadAppearanceStylesheet } from '@/lib/theme';
+import { clearActiveUploads } from '@/lib/upload';
 import { clearVideoCache } from '@/lib/video-cache';
 import { clearVoiceCache } from '@/lib/voice-player';
 import LoginView from '@/views/LoginView';
@@ -143,6 +144,7 @@ export default function App() {
   // Reaching the login screen invalidates any remembered conversation and releases cached voice/video media.
   useEffect(() => {
     if (!showLogin) return;
+    clearActiveUploads();
     clearVoiceCache();
     clearVideoCache();
     if (isMac) queryClient.setQueryData(shell.window.restoredChat.queryKey(), null);

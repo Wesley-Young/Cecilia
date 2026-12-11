@@ -90,7 +90,15 @@ import {
 } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
 import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender, useToolboxFeature } from '@/lib/toolbox';
-import { type UploadProgress, uploadDroppedFile, uploadPickedFile } from '@/lib/upload';
+import {
+  hasPeerUpload,
+  startUploadBatch,
+  type UploadBatchItem,
+  type UploadProgress,
+  uploadDroppedFile,
+  uploadPickedFile,
+  usePeerUpload,
+} from '@/lib/upload';
 
 type Content = CoreInputs['messages']['send']['content'];
 
@@ -634,12 +642,7 @@ function Editor({
   const [dropping, setDropping] = useState(false);
   const [pendingDropFiles, setPendingDropFiles] = useState<PendingDropFile[]>();
   const nextDropFileId = useRef(0);
-  const [uploadingFile, setUploadingFile] = useState<{
-    name: string;
-    index: number;
-    total: number;
-    progress: UploadProgress;
-  }>();
+  const uploadingFile = usePeerUpload(peer, 'chat');
   const containerRef = useRef<HTMLDivElement>(null);
   const onHeightChangeRef = useRef(onHeightChange);
   onHeightChangeRef.current = onHeightChange;
@@ -844,7 +847,7 @@ function Editor({
           }
           return true;
         });
-        const busy = uploadingFileRef.current !== undefined;
+        const busy = hasPeerUpload(peer, 'chat');
         const willOpenDialog = validOtherFiles.length > 0 && !busy;
         if (imageFiles.length > 0) {
           editor.update(() => {
@@ -863,7 +866,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, insertImages, populateEditor],
+    [disabled, editor, insertImages, peer, populateEditor],
   );
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -1014,6 +1017,21 @@ function Editor({
   useEffect(() => {
     if (replyTo) editor.focus();
   }, [editor, replyTo]);
+
+  // Return focus to the composer when an upload batch completes while this conversation is active.
+  const wasUploadingRef = useRef(false);
+  useEffect(() => {
+    const active = uploadingFile !== undefined;
+    if (wasUploadingRef.current && !active) {
+      requestAnimationFrame(() => {
+        const activeElement = document.activeElement;
+        const focusSafe =
+          activeElement === null || activeElement === document.body || containerRef.current?.contains(activeElement);
+        if (focusSafe && editor.isEditable() && editor.getRootElement()?.isConnected) editor.focus();
+      });
+    }
+    wasUploadingRef.current = active;
+  }, [editor, uploadingFile]);
 
   const submit = async () => {
     if (disabled || !hasContent) return;
@@ -1202,56 +1220,31 @@ function Editor({
     }
   };
 
-  /** Sequentially uploads a batch of files, driving the progress banner and summary toasts. */
-  const runFileUploads = async <T extends { name: string; size: number }>(
-    files: readonly T[],
-    uploadOne: (file: T, onProgress: (progress: UploadProgress) => void) => Promise<{ fileId: string }>,
-    initialPhase: UploadProgress['phase'],
-  ) => {
-    if (files.length === 0) return;
-    let succeeded = 0;
-    let lastSuccessName = '';
-    try {
-      for (const [index, file] of files.entries()) {
-        if (!unmounted.current) {
-          setUploadingFile({
-            name: file.name,
-            index: index + 1,
-            total: files.length,
-            progress: { phase: initialPhase, uploaded: 0, total: file.size, bytesPerSecond: undefined },
-          });
-        }
-        try {
-          await uploadOne(file, (progress) => {
-            if (!unmounted.current) {
-              setUploadingFile((current) => (current ? { ...current, progress } : current));
-            }
-          });
-          succeeded += 1;
-          lastSuccessName = file.name;
-          if (!unmounted.current) onSend?.();
-        } catch (error) {
-          toast.danger(`${file.name} 上传失败：${errorMessage(error)}`);
-        }
-      }
-      if (succeeded === 1) {
-        toast(`已发送 ${lastSuccessName}`);
-      } else if (succeeded > 1) {
-        toast(`已发送 ${succeeded} 个文件`);
-      }
-    } finally {
-      if (!unmounted.current) {
-        setUploadingFile(undefined);
-        requestAnimationFrame(() => {
-          if (editor.getRootElement()?.isConnected) editor.focus();
-        });
-      }
+  /** Sequentially uploads a batch of files in the shared upload store so progress survives conversation switches. */
+  const runFileUploads = async (items: readonly UploadBatchItem[], initialPhase: UploadProgress['phase']) => {
+    const result = await startUploadBatch({
+      peer: { scene: peer.scene, uin: peer.uin },
+      scope: 'chat',
+      initialPhase,
+      items,
+      onFileSuccess: () => {
+        if (!unmounted.current) onSend?.();
+      },
+      onFileError: (fileName, error) => {
+        toast.danger(`${fileName} 上传失败：${errorMessage(error)}`);
+      },
+    });
+    if (!result.started || result.aborted) return;
+    if (result.succeeded === 1) {
+      toast(`已发送 ${result.lastSuccessName}`);
+    } else if (result.succeeded > 1) {
+      toast(`已发送 ${result.succeeded} 个文件`);
     }
   };
 
   /** Picks one or more local files via the main process and streams them to the account process without exposing paths. */
   const pickAndUploadFiles = async () => {
-    if (disabled || uploadingFile) return;
+    if (disabled || hasPeerUpload(peer, 'chat')) return;
     let picked: Awaited<ReturnType<typeof shellClient.uploads.pickFiles.mutate>>;
     try {
       picked = await shellClient.uploads.pickFiles.mutate({ title: '选择要发送的文件' });
@@ -1277,19 +1270,29 @@ function Editor({
 
     const targetPeer = { scene: peer.scene, uin: peer.uin };
     await runFileUploads(
-      valid,
-      (file, onProgress) => uploadPickedFile({ peer: targetPeer, token: file.token, fileName: file.name }, onProgress),
+      valid.map((file) => ({
+        name: file.name,
+        size: file.size,
+        upload: (onProgress, signal) =>
+          uploadPickedFile({ peer: targetPeer, token: file.token, fileName: file.name }, onProgress, signal),
+        onSkip: () => {
+          void shellClient.uploads.release.mutate({ tokens: [file.token] }).catch(() => undefined);
+        },
+      })),
       'uploading',
     );
   };
 
   const confirmSendDroppedFiles = (files: File[]) => {
     setPendingDropFiles(undefined);
-    if (disabled || uploadingFile || files.length === 0) return;
+    if (disabled || hasPeerUpload(peer, 'chat') || files.length === 0) return;
     const targetPeer = { scene: peer.scene, uin: peer.uin };
     void runFileUploads(
-      files,
-      (file, onProgress) => uploadDroppedFile({ peer: targetPeer, file }, onProgress),
+      files.map((file) => ({
+        name: file.name,
+        size: file.size,
+        upload: (onProgress, signal) => uploadDroppedFile({ peer: targetPeer, file }, onProgress, signal),
+      })),
       'staging',
     );
   };
@@ -1483,7 +1486,7 @@ function Editor({
         <div className="pointer-events-auto mb-2 overflow-hidden rounded-2xl border border-separator bg-surface/92 shadow-overlay backdrop-blur-xl">
           <UploadProgressBanner
             verb="正在发送"
-            fileName={uploadingFile.name}
+            fileName={uploadingFile.fileName}
             index={uploadingFile.index}
             totalFiles={uploadingFile.total}
             progress={uploadingFile.progress}

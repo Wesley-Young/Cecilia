@@ -8,6 +8,7 @@ import type { MessageReaction } from '#core/model/reaction.ts';
 import type { FileDownloadState } from '#core/model/segment.ts';
 import { resetKnownFriendCategories } from './contacts.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
+import { clearActiveUploads } from './upload.ts';
 import { clearVideoCache } from './video-cache.ts';
 import { clearVoiceCache } from './voice-player.ts';
 
@@ -50,6 +51,7 @@ function clearPendingConversations() {
  */
 export function resetAccountCache() {
   clearPendingConversations();
+  clearActiveUploads();
   clearVoiceCache();
   clearVideoCache();
   resetKnownFriendCategories();

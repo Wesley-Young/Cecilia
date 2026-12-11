@@ -15,7 +15,7 @@ import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { fileSize, listTime } from '@/lib/format';
 import { core, coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
-import { type UploadProgress, uploadPickedFile } from '@/lib/upload';
+import { hasPeerUpload, startUploadBatch, uploadPickedFile, usePeerUpload } from '@/lib/upload';
 
 interface Crumb {
   folderId: string;
@@ -273,25 +273,10 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   const [path, setPath] = useState<Crumb[]>([rootCrumb]);
   const [query, setQuery] = useState('');
   const [resolving, setResolving] = useState<ReadonlySet<string>>(() => new Set());
-  const [uploading, setUploading] = useState<{
-    fileName: string;
-    folderId: string;
-    folderName: string;
-    index: number;
-    total: number;
-    progress: UploadProgress;
-  }>();
-  const unmounted = useRef(false);
+  const uploading = usePeerUpload(peer, 'group-files');
   const listRef = useRef<VListHandle>(null);
   const current = path.at(-1) ?? rootCrumb;
   const canGoBack = path.length > 1;
-
-  useEffect(() => {
-    unmounted.current = false;
-    return () => {
-      unmounted.current = true;
-    };
-  }, []);
 
   const login = useQuery(core.login.state.queryOptions());
   const online = login.data?.kind === 'online';
@@ -476,7 +461,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   };
 
   const uploadToFolder = async (folderId: string, folderName: string) => {
-    if (!online || uploading) return;
+    if (!online || hasPeerUpload(peer, 'group-files')) return;
     let picked: Awaited<ReturnType<typeof shellClient.uploads.pickFiles.mutate>>;
     try {
       picked = await shellClient.uploads.pickFiles.mutate({
@@ -502,48 +487,29 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
     }
     if (valid.length === 0) return;
 
-    let succeeded = 0;
-    let lastSuccessName = '';
-    try {
-      for (const [index, file] of valid.entries()) {
-        if (!unmounted.current) {
-          setUploading({
-            fileName: file.name,
-            folderId,
-            folderName,
-            index: index + 1,
-            total: valid.length,
-            progress: { phase: 'uploading', uploaded: 0, total: file.size, bytesPerSecond: undefined },
-          });
-        }
-        try {
-          await uploadPickedFile(
-            {
-              peer,
-              token: file.token,
-              fileName: file.name,
-              folderId,
-            },
-            (progress) => {
-              if (!unmounted.current) {
-                setUploading((current) => (current ? { ...current, progress } : current));
-              }
-            },
-          );
-          succeeded += 1;
-          lastSuccessName = file.name;
-        } catch (error) {
-          toast.danger(`${file.name} 上传失败：${errorMessage(error)}`);
-        }
-      }
-      if (succeeded > 0) {
-        const destination = folderId === '/' ? '' : ` 到 ${folderName}`;
-        if (succeeded === 1) toast(`已上传 ${lastSuccessName}${destination}`);
-        else toast(`已上传 ${succeeded} 个文件${destination}`);
-      }
-    } finally {
-      if (!unmounted.current) setUploading(undefined);
-    }
+    const result = await startUploadBatch({
+      peer,
+      scope: 'group-files',
+      initialPhase: 'uploading',
+      folderId,
+      folderName,
+      items: valid.map((file) => ({
+        name: file.name,
+        size: file.size,
+        upload: (onProgress, signal) =>
+          uploadPickedFile({ peer, token: file.token, fileName: file.name, folderId }, onProgress, signal),
+        onSkip: () => {
+          void shellClient.uploads.release.mutate({ tokens: [file.token] }).catch(() => undefined);
+        },
+      })),
+      onFileError: (fileName, error) => {
+        toast.danger(`${fileName} 上传失败：${errorMessage(error)}`);
+      },
+    });
+    if (!result.started || result.aborted || result.succeeded === 0) return;
+    const destination = folderId === '/' ? '' : ` 到 ${folderName}`;
+    if (result.succeeded === 1) toast(`已上传 ${result.lastSuccessName}${destination}`);
+    else toast(`已上传 ${result.succeeded} 个文件${destination}`);
   };
 
   let body: ReactNode;

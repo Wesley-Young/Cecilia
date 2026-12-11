@@ -1,4 +1,6 @@
-import type { Peer } from '#core/model/peer.ts';
+import { useCallback, useSyncExternalStore } from 'react';
+
+import { type Peer, peerKey } from '#core/model/peer.ts';
 import { coreClient, type StartUploadRequest, shellClient, type UploadPhase } from '@/lib/rpc';
 
 /** Size of each chunk streamed from a dropped `File` to the account backend. */
@@ -12,12 +14,24 @@ const minSampleSpanMs = 50;
 /** EWMA weight given to each new sliding-window throughput measurement. */
 const ewmaAlpha = 0.7;
 
+export type UploadScope = 'chat' | 'group-files';
+
 export interface UploadProgress {
   phase: UploadPhase;
   uploaded: number;
   total: number;
   /** Smoothed transfer speed in bytes/sec for the active phase, or undefined before enough samples arrive. */
   bytesPerSecond: number | undefined;
+}
+
+/** Live state of an in-flight file upload batch, persisted across conversation switches and dialog unmounts. */
+export interface ActiveUpload {
+  fileName: string;
+  folderId?: string;
+  folderName?: string;
+  index: number;
+  total: number;
+  progress: UploadProgress;
 }
 
 interface SpeedSample {
@@ -83,18 +97,37 @@ class TransferSpeedEstimator {
   }
 }
 
+function abortError(): DOMException {
+  return new DOMException('Aborted', 'AbortError');
+}
+
 /**
  * Starts uploading a dialog-picked file through the main process and streams throttled byte progress with live
- * transfer speed estimates until the upload finishes or fails.
+ * transfer speed estimates until the upload finishes, fails, or aborts.
  */
 export function uploadPickedFile(
   request: StartUploadRequest,
   onProgress?: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<{ fileId: string }> {
   const estimator = new TransferSpeedEstimator();
   return new Promise<{ fileId: string }>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
     let settled = false;
     let subscription: { unsubscribe: () => void } | undefined;
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      subscription?.unsubscribe();
+      reject(abortError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     subscription = shellClient.uploads.start.subscribe(request, {
       onData(event) {
         if (settled) return;
@@ -109,6 +142,7 @@ export function uploadPickedFile(
           return;
         }
         settled = true;
+        cleanup();
         subscription?.unsubscribe();
         if (event.type === 'error') {
           reject(new Error(event.message));
@@ -119,18 +153,21 @@ export function uploadPickedFile(
       onConnectionStateChange(state) {
         if (settled || !state.error) return;
         settled = true;
+        cleanup();
         subscription?.unsubscribe();
         reject(state.error);
       },
       onError(error) {
         if (settled) return;
         settled = true;
+        cleanup();
         subscription?.unsubscribe();
         reject(error);
       },
       onComplete() {
         if (settled) return;
         settled = true;
+        cleanup();
         reject(new Error('文件上传中断'));
       },
     });
@@ -150,12 +187,14 @@ export interface DroppedUploadRequest {
 export async function uploadDroppedFile(
   request: DroppedUploadRequest,
   onProgress?: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<{ fileId: string }> {
   const { peer, file, folderId } = request;
   const size = file.size;
   if (!Number.isSafeInteger(size) || size <= 0) {
     throw new Error('不能发送空文件');
   }
+  if (signal?.aborted) throw abortError();
 
   const estimator = new TransferSpeedEstimator();
   let uploadId: string | undefined;
@@ -169,12 +208,14 @@ export async function uploadDroppedFile(
       ...(folderId ? { folderId } : {}),
     });
     uploadId = started.uploadId;
+    if (signal?.aborted) throw abortError();
 
     onProgress?.({ phase: 'staging', uploaded: 0, total: size, bytesPerSecond: undefined });
 
     let sent = 0;
     let lastStagingEmit = 0;
     while (sent < size) {
+      if (signal?.aborted) throw abortError();
       const end = Math.min(size, sent + droppedChunkSize);
       let buffer: ArrayBuffer;
       try {
@@ -182,6 +223,7 @@ export async function uploadDroppedFile(
       } catch {
         throw new Error('无法读取所选文件，文件可能已被移动或修改');
       }
+      if (signal?.aborted) throw abortError();
       const chunk = new Uint8Array(buffer);
       if (chunk.byteLength === 0) {
         throw new Error('文件在上传过程中发生变化，请重试');
@@ -199,15 +241,30 @@ export async function uploadDroppedFile(
     if (sent !== size) {
       throw new Error('文件在上传过程中发生变化，请重试');
     }
+    if (signal?.aborted) throw abortError();
 
     finishing = true;
     onProgress?.({ phase: 'uploading', uploaded: 0, total: size, bytesPerSecond: undefined });
     const activeUploadId = uploadId;
 
     return await new Promise<{ fileId: string }>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(abortError());
+        return;
+      }
       let settled = false;
       let resolvedFileId: string | undefined;
       let subscription: { unsubscribe: () => void } | undefined;
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        subscription?.unsubscribe();
+        reject(abortError());
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
       subscription = coreClient.media.finishFileUpload.subscribe(
         { uploadId: activeUploadId },
         {
@@ -225,18 +282,21 @@ export async function uploadDroppedFile(
             }
             resolvedFileId = event.fileId;
             settled = true;
+            cleanup();
             subscription?.unsubscribe();
             resolve({ fileId: event.fileId });
           },
           onError(error) {
             if (settled) return;
             settled = true;
+            cleanup();
             subscription?.unsubscribe();
             reject(error);
           },
           onComplete() {
             if (settled) return;
             settled = true;
+            cleanup();
             if (resolvedFileId) resolve({ fileId: resolvedFileId });
             else reject(new Error('文件上传中断'));
           },
@@ -248,5 +308,162 @@ export async function uploadDroppedFile(
       void coreClient.media.abortFileUpload.mutate({ uploadId }).catch(() => undefined);
     }
     throw error;
+  }
+}
+
+interface ActiveUploadEntry {
+  state: ActiveUpload;
+  controller: AbortController;
+}
+
+const activeUploads = new Map<string, ActiveUploadEntry>();
+const listeners = new Map<string, Set<() => void>>();
+
+const uploadKey = (scope: UploadScope, peer: Peer) => `${scope}:${peerKey(peer)}`;
+
+function notify(key: string) {
+  const bucket = listeners.get(key);
+  if (!bucket) return;
+  for (const listener of bucket) listener();
+}
+
+function subscribeUpload(key: string, listener: () => void) {
+  let bucket = listeners.get(key);
+  if (!bucket) {
+    bucket = new Set();
+    listeners.set(key, bucket);
+  }
+  bucket.add(listener);
+  return () => {
+    bucket.delete(listener);
+    if (bucket.size === 0) listeners.delete(key);
+  };
+}
+
+/** Subscribes a component to the active upload batch for one conversation and scope, surviving unmounts. */
+export function usePeerUpload(peer: Peer, scope: UploadScope = 'chat'): ActiveUpload | undefined {
+  const key = uploadKey(scope, peer);
+  return useSyncExternalStore(
+    useCallback((listener) => subscribeUpload(key, listener), [key]),
+    () => activeUploads.get(key)?.state,
+  );
+}
+
+/** Whether an upload batch is currently running for the given conversation and scope. */
+export function hasPeerUpload(peer: Peer, scope: UploadScope = 'chat'): boolean {
+  return activeUploads.has(uploadKey(scope, peer));
+}
+
+/** Aborts and clears all active upload batches (called on logout, account switches, or port reconnects). */
+export function clearActiveUploads() {
+  if (activeUploads.size === 0) return;
+  const keys = [...activeUploads.keys()];
+  for (const entry of activeUploads.values()) {
+    entry.controller.abort();
+  }
+  activeUploads.clear();
+  for (const key of keys) notify(key);
+}
+
+export interface UploadBatchItem {
+  name: string;
+  size: number;
+  upload: (onProgress: (progress: UploadProgress) => void, signal: AbortSignal) => Promise<{ fileId: string }>;
+  /** Called if the batch is aborted or rejected before this item starts uploading (e.g. to release picked tokens). */
+  onSkip?: () => void;
+}
+
+export interface UploadBatchOptions {
+  peer: Peer;
+  scope: UploadScope;
+  initialPhase: UploadPhase;
+  folderId?: string;
+  folderName?: string;
+  items: readonly UploadBatchItem[];
+  onFileSuccess?: (fileName: string) => void;
+  onFileError?: (fileName: string, error: unknown) => void;
+}
+
+export interface UploadBatchResult {
+  started: boolean;
+  aborted: boolean;
+  succeeded: number;
+  lastSuccessName: string;
+}
+
+/**
+ * Runs a sequential upload batch inside the module-level store so progress survives conversation switches and modal
+ * unmounts. At most one batch runs per `(scope, peer)` key at a time.
+ */
+export async function startUploadBatch(options: UploadBatchOptions): Promise<UploadBatchResult> {
+  const { peer, scope, initialPhase, folderId, folderName, items, onFileSuccess, onFileError } = options;
+  const key = uploadKey(scope, peer);
+  if (items.length === 0 || activeUploads.has(key)) {
+    for (const item of items) item.onSkip?.();
+    return { started: false, aborted: false, succeeded: 0, lastSuccessName: '' };
+  }
+
+  const first = items[0];
+  if (!first) return { started: false, aborted: false, succeeded: 0, lastSuccessName: '' };
+
+  const controller = new AbortController();
+  const entry: ActiveUploadEntry = {
+    controller,
+    state: {
+      fileName: first.name,
+      ...(folderId !== undefined ? { folderId } : {}),
+      ...(folderName !== undefined ? { folderName } : {}),
+      index: 1,
+      total: items.length,
+      progress: { phase: initialPhase, uploaded: 0, total: first.size, bytesPerSecond: undefined },
+    },
+  };
+  activeUploads.set(key, entry);
+  notify(key);
+
+  let succeeded = 0;
+  let lastSuccessName = '';
+  let nextIndex = 0;
+
+  try {
+    for (const [index, item] of items.entries()) {
+      if (controller.signal.aborted) break;
+      nextIndex = index + 1;
+      if (index > 0 && activeUploads.get(key) === entry) {
+        entry.state = {
+          ...entry.state,
+          fileName: item.name,
+          index: index + 1,
+          progress: { phase: initialPhase, uploaded: 0, total: item.size, bytesPerSecond: undefined },
+        };
+        notify(key);
+      }
+      try {
+        await item.upload((progress) => {
+          if (activeUploads.get(key) === entry && !controller.signal.aborted) {
+            entry.state = { ...entry.state, progress };
+            notify(key);
+          }
+        }, controller.signal);
+        if (controller.signal.aborted) break;
+        succeeded += 1;
+        lastSuccessName = item.name;
+        onFileSuccess?.(item.name);
+      } catch (error) {
+        if (controller.signal.aborted) break;
+        onFileError?.(item.name, error);
+      }
+    }
+    return { started: true, aborted: controller.signal.aborted, succeeded, lastSuccessName };
+  } finally {
+    if (controller.signal.aborted) {
+      for (let index = nextIndex; index < items.length; index++) {
+        items[index]?.onSkip?.();
+      }
+    }
+    if (activeUploads.get(key) === entry) {
+      activeUploads.delete(key);
+      notify(key);
+    }
   }
 }
