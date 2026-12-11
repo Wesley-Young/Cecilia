@@ -25,7 +25,7 @@ const mentionLabels = {
   'at-all': '[@全体成员]',
 } satisfies Record<AlertMentionKind, string>;
 
-const supportedPlatform = process.platform === 'darwin' || process.platform === 'win32';
+const supportedPlatform = process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux';
 
 /** Short, Windows-WinRT-safe (< 64 char) group identifier shared across notifications for the same conversation. */
 function groupIdOf(peer: Peer): string {
@@ -35,6 +35,15 @@ function groupIdOf(peer: Peer): string {
 /** Short, Windows-WinRT-safe (< 64 char) notification identifier for one message seq. */
 function notificationIdOf(peer: Peer, seq: number): string {
   return `${groupIdOf(peer)}-${seq}`;
+}
+
+/**
+ * Escapes markup in a Linux notification body. Electron hands the body to the freedesktop notification server verbatim,
+ * and servers advertising `body-markup` (GNOME, KDE, dunst, mako, …) parse it, so a bare `&` or `<` would otherwise
+ * garble or drop the notification. The summary (title) is plain text per the spec and is left untouched.
+ */
+function escapeBodyMarkup(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function sanitizeBody(raw: string): string {
@@ -57,9 +66,9 @@ export interface NotificationServiceOptions {
 }
 
 /**
- * Displays native OS desktop notifications on Windows 10+ and macOS from live account alert signals.
- * Runs entirely in the main process so notifications keep working while the macOS window is closed or the Windows
- * window is hidden in the system tray, and supports both local and remote account backends.
+ * Displays native OS desktop notifications on Windows 10+, macOS and Linux (freedesktop notification server) from live
+ * account alert signals. Runs entirely in the main process so notifications keep working while the macOS window is
+ * closed or the Windows/Linux window is hidden in the system tray, and supports both local and remote account backends.
  */
 export class NotificationService {
   static readonly token = serviceToken<NotificationService>('cecilia/NotificationService');
@@ -175,8 +184,9 @@ export class NotificationService {
     let icon: string | undefined;
     try {
       // On macOS, Electron turns `icon` into a `UNNotificationAttachment` (media preview with an expand chevron),
-      // so only attach peer avatars on Windows where `icon` fills the left-side logo slot.
-      if (process.platform === 'win32') {
+      // so only attach peer avatars on Windows, where `icon` fills the left-side logo slot, and on Linux, where it is
+      // sent as the notification's `image-data`.
+      if (process.platform !== 'darwin') {
         icon = await this.avatars.resolve(alert.peer);
       }
       if (
@@ -270,7 +280,7 @@ export class NotificationService {
       id,
       groupId,
       title,
-      body,
+      body: process.platform === 'linux' ? escapeBodyMarkup(body) : body,
       silent,
       ...(icon !== undefined ? { icon } : {}),
     };

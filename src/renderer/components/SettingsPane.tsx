@@ -330,7 +330,8 @@ function GeneralSection() {
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const traySelected = isMac ? (prefs.data?.showTrayIcon ?? true) : (prefs.data?.closeToTray ?? true);
-  const supportsNotifications = info.data?.platform === 'darwin' || info.data?.platform === 'win32';
+  const supportsNotifications =
+    info.data?.platform === 'darwin' || info.data?.platform === 'win32' || info.data?.platform === 'linux';
   const notifications = prefs.data?.notifications;
   const notificationsEnabled = notifications?.enabled ?? true;
   const showNotificationPreview = notifications?.showPreview ?? true;

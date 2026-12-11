@@ -210,9 +210,9 @@ export class WindowService {
     this.show();
   }
 
-  /** Flashes the Windows taskbar button when a notification arrives while the window is unfocused. */
+  /** Flashes the taskbar button (Windows) or sets the urgency hint (Linux) when a notification arrives unfocused. */
   flashAttention() {
-    if (process.platform !== 'win32') return;
+    if (process.platform !== 'win32' && process.platform !== 'linux') return;
     if (!this.window || this.window.isDestroyed() || this.isFocused()) return;
     this.window.flashFrame(true);
   }
@@ -369,7 +369,7 @@ export class WindowService {
     window.on('leave-full-screen', onStateChange);
     window.on('resize', onStateChange);
     window.on('focus', () => {
-      if (process.platform === 'win32') window.flashFrame(false);
+      if (process.platform === 'win32' || process.platform === 'linux') window.flashFrame(false);
       if (this.viewingChat !== null) this.emitFocusChat(this.viewingChat);
     });
 
