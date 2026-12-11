@@ -5,7 +5,9 @@ import {
   chordOf,
   defaultKeybindings,
   type KeybindingAction,
+  type KeybindingContext,
   type Keybindings,
+  keybindingActions,
   keybindingContexts,
   keybindingOverrides,
   resolveKeybindings,
@@ -15,6 +17,8 @@ import { queryClient, shell, shellClient } from '@/lib/rpc';
 
 export const keybindingActionLabels = {
   'window.toggle': '显示 / 隐藏主窗口',
+  'window.close': '关闭窗口',
+  'window.minimize': '最小化窗口',
   'chat.next': '下一个会话',
   'chat.previous': '上一个会话',
   'chat.nextUnread': '下一个未读会话',
@@ -63,6 +67,7 @@ export const keybindingGroups: readonly { label: string; hint?: string; actions:
   },
   { label: '页面', actions: ['nav.chats', 'nav.contacts', 'nav.settings', 'nav.search', 'nav.exitFolder'] },
   { label: '输入框', actions: ['composer.send', 'composer.newline', 'composer.reedit', 'composer.cancelReply'] },
+  { label: '窗口', actions: ['window.close', 'window.minimize'] },
   { label: '界面缩放', actions: ['view.zoomIn', 'view.zoomOut', 'view.zoomReset'] },
   { label: '图片查看器', actions: ['image.previous', 'image.next', 'image.close'] },
   {
@@ -119,6 +124,19 @@ export function useKeybindingAction(action: KeybindingAction, handler: ActionHan
 /** Marks the control that is recording a key for the settings; while it has focus no key does anything else. */
 export const keyRecorderAttr = 'data-key-recorder';
 
+/** The viewers that are open, the one on top last. */
+const viewers: KeybindingContext[] = [];
+
+/** Declares that a viewer listening for the keys of `context` is open for as long as the component is mounted. */
+export function useKeybindingViewer(context: KeybindingContext) {
+  useEffect(() => {
+    viewers.push(context);
+    return () => {
+      viewers.splice(viewers.lastIndexOf(context), 1);
+    };
+  }, [context]);
+}
+
 /** Listens for the keys of the actions that components offer through `useKeybindingAction`. */
 export function useKeybindingDispatcher() {
   const bindings = useKeybindings();
@@ -129,18 +147,29 @@ export function useKeybindingDispatcher() {
       if (event.defaultPrevented || event.isComposing || event.key === 'Process') return;
       const chord = chordOf(event);
       if (!chord || document.activeElement?.hasAttribute(keyRecorderAttr)) return;
-      // A dialog, menu or viewer on top owns the keyboard; a toast is announced as a dialog but takes no keys.
-      if (
-        document.querySelector('[aria-modal="true"], [role="dialog"], [role="alertdialog"]:not(.toast), [role="menu"]')
-      ) {
-        return;
-      }
+      // A toast is announced as a dialog but takes no keys.
+      const covered =
+        document.querySelector(
+          '[aria-modal="true"], [role="dialog"], [role="alertdialog"]:not(.toast), [role="menu"]',
+        ) !== null;
+      const viewer = viewers.at(-1);
+      const bindings = latest.current;
       for (const [action, stack] of handlers) {
-        // Window-wide keys act before whatever has focus, as menu shortcuts do: a text field would otherwise keep
-        // Ctrl+U and the like for itself. The others wait until the focused control has passed on the key.
-        if ((keybindingContexts[action] === 'window') !== early) continue;
+        const context = keybindingContexts[action];
+        // Keys heard everywhere in the window act before whatever has focus, as menu shortcuts do: a text field would
+        // otherwise keep Ctrl+U and the like for itself. The others wait until the focused control has passed on the
+        // key.
+        if ((context === 'window' || context === 'frame') !== early) continue;
+        // A dialog, menu or viewer on top owns the keyboard. Only the window's own keys reach past it, and not the
+        // ones the viewer uses itself.
+        if (covered) {
+          if (context !== 'frame') continue;
+          if (keybindingActions.some((it) => keybindingContexts[it] === viewer && bindings[it].includes(chord))) {
+            continue;
+          }
+        }
         const handler = stack.at(-1);
-        if (!handler || !latest.current[action].includes(chord) || handler() === false) continue;
+        if (!handler || !bindings[action].includes(chord) || handler() === false) continue;
         event.preventDefault();
         event.stopPropagation();
         return;

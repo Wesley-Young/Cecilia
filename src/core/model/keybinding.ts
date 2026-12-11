@@ -1,10 +1,19 @@
 /**
- * Where an action's keys are listened for. `system` keys work while the window is in the background and `window` keys
- * anywhere inside it; the others only while their part of the interface has the keyboard, so two of those can share a
- * key.
+ * Where an action's keys are listened for, from the widest reach down:
+ *
+ * - `system`: anywhere, also while the window is in the background.
+ * - `menu`: the application menu, which hears them wherever the keyboard is inside the window.
+ * - `frame`: the window itself, also above a dialog; a viewer's own use of a key comes first.
+ * - `window`: anywhere inside the window, except while a dialog, menu or viewer has the keyboard.
+ * - The others: only while their part of the interface has the keyboard.
+ *
+ * One key press does one thing, so two actions share a key only where they never listen together: see
+ * `contextsOverlap`.
  */
 export type KeybindingContext =
   | 'system'
+  | 'menu'
+  | 'frame'
   | 'window'
   | 'selection'
   | 'sidebar'
@@ -18,6 +27,8 @@ export type KeybindingContext =
  */
 const actions = {
   'window.toggle': { context: 'system', keys: [] },
+  'window.close': { context: 'frame', keys: ['Mod+KeyW'] },
+  'window.minimize': { context: 'frame', keys: ['Mod+KeyM'] },
   'chat.next': { context: 'window', keys: ['Ctrl+Tab'] },
   'chat.previous': { context: 'window', keys: ['Ctrl+Shift+Tab'] },
   'chat.nextUnread': { context: 'window', keys: [] },
@@ -34,9 +45,9 @@ const actions = {
   'composer.newline': { context: 'composer', keys: ['Mod+Enter'] },
   'composer.reedit': { context: 'composer', keys: ['ArrowUp'] },
   'composer.cancelReply': { context: 'composer', keys: ['Escape'] },
-  'view.zoomIn': { context: 'window', keys: ['Mod+Shift+Equal'] },
-  'view.zoomOut': { context: 'window', keys: ['Mod+Minus'] },
-  'view.zoomReset': { context: 'window', keys: ['Mod+Digit0'] },
+  'view.zoomIn': { context: 'menu', keys: ['Mod+Shift+Equal'] },
+  'view.zoomOut': { context: 'menu', keys: ['Mod+Minus'] },
+  'view.zoomReset': { context: 'menu', keys: ['Mod+Digit0'] },
   'image.previous': { context: 'image-viewer', keys: ['ArrowLeft'] },
   'image.next': { context: 'image-viewer', keys: ['ArrowRight'] },
   'image.close': { context: 'image-viewer', keys: ['Space'] },
@@ -185,7 +196,7 @@ function reservedChords(mac: boolean): ReadonlySet<string> {
   return new Set([
     'Tab',
     'Shift+Tab',
-    ...['Mod+KeyC', 'Mod+KeyX', 'Mod+KeyV', 'Mod+KeyA', 'Mod+KeyZ', 'Mod+KeyW', 'Mod+KeyM'].map(mod),
+    ...['Mod+KeyC', 'Mod+KeyX', 'Mod+KeyV', 'Mod+KeyA', 'Mod+KeyZ'].map(mod),
     ...(mac
       ? ['Shift+Meta+KeyZ', 'Alt+Shift+Meta+KeyV', 'Alt+Meta+KeyI', 'Ctrl+Meta+KeyF', 'Meta+KeyH', 'Alt+Meta+KeyH']
       : ['Ctrl+KeyY', 'Ctrl+Shift+KeyV', 'Ctrl+Shift+KeyI', 'F11', 'Alt+F4']),
@@ -205,9 +216,24 @@ export function chordProblem(chord: string, context: KeybindingContext, mac: boo
   if (context === 'image-viewer' || context === 'video-viewer') return undefined;
   if (parsed.modifiers.has('Ctrl') || parsed.modifiers.has('Alt') || parsed.modifiers.has('Meta')) return undefined;
   if (context === 'system') return 'needs-modifier';
-  // Window-wide keys also fire while typing anywhere, where even the arrows and Enter are taken.
-  const spare = context === 'window' ? /^F\d+$/ : nonTypingKey;
+  // Keys heard everywhere in the window also fire while typing, where even the arrows and Enter are taken.
+  const spare = context === 'window' || context === 'frame' || context === 'menu' ? /^F\d+$/ : nonTypingKey;
   return spare.test(parsed.code) ? undefined : 'needs-modifier';
+}
+
+const isViewer = (context: KeybindingContext) => context === 'image-viewer' || context === 'video-viewer';
+
+/** Whether actions in the two contexts can hear the same key press, so that they cannot both be bound to it. */
+function contextsOverlap(a: KeybindingContext, b: KeybindingContext): boolean {
+  if (a === b) return true;
+  return [
+    [a, b],
+    [b, a],
+  ].some(([one, other]) => {
+    if (one === 'system' || one === 'menu') return true;
+    // An open viewer takes its keys first, so the same key can do something else once it is closed.
+    return (one === 'frame' || one === 'window') && !isViewer(other);
+  });
 }
 
 /**
@@ -224,11 +250,7 @@ export function bindChord(
   const context = keybindingContexts[action];
   for (const other of keybindingActions) {
     if (other === action || !bindings[other].includes(chord)) continue;
-    // Window-wide and system-wide keys are heard everywhere; the rest only clash within their own context.
-    const otherContext = keybindingContexts[other];
-    const overlap =
-      context === otherContext || [context, otherContext].some((it) => it === 'system' || it === 'window');
-    if (!overlap) continue;
+    if (!contextsOverlap(context, keybindingContexts[other])) continue;
     next[other] = bindings[other].filter((item) => item !== chord);
     taken.push(other);
   }

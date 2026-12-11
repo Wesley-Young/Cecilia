@@ -18,7 +18,7 @@ import { chordOf } from '#core/model/keybinding.ts';
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { copyImage } from '@/lib/clipboard';
-import { useKeybindings } from '@/lib/keybindings';
+import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { extractMarkdownImages, markdownImageItemId } from '@/lib/markdown';
 import { core, errorMessage } from '@/lib/rpc';
 
@@ -614,6 +614,7 @@ function Stage({
   }, [longMode, menuAt, ready, zoom]);
 
   const bindings = useKeybindings();
+  useKeybindingViewer('image-viewer');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (menuAt || jumping || event.isComposing) return;

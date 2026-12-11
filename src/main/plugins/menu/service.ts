@@ -96,7 +96,8 @@ export class MenuService {
       {
         label: '文件',
         submenu: [
-          { label: '关闭窗口', role: 'close' },
+          // No accelerator: the page listens for the key, so that an open viewer can use it for itself.
+          { label: '关闭窗口', click: (_item, window) => window?.close() },
           ...(!mac
             ? [
                 { type: 'separator' as const },
@@ -146,7 +147,7 @@ export class MenuService {
         label: '窗口',
         ...(mac ? { role: 'window' as const } : {}),
         submenu: [
-          { label: '最小化', role: 'minimize' },
+          { label: '最小化', click: (_item, window) => window?.minimize() },
           ...(mac
             ? [
                 { label: '缩放', role: 'zoom' as const },

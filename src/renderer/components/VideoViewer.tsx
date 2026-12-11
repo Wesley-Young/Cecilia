@@ -31,7 +31,7 @@ import { chordOf, type KeybindingAction } from '#core/model/keybinding.ts';
 import type { VideoSegment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { fileSize, videoDuration } from '@/lib/format';
-import { useKeybindings } from '@/lib/keybindings';
+import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { errorMessage } from '@/lib/rpc';
 import {
   type CachedVideo,
@@ -455,6 +455,7 @@ function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose
 
   // Keyboard shortcuts while the video modal is open.
   const bindings = useKeybindings();
+  useKeybindingViewer('video-viewer');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (menuAt || rateMenuOpen) return;
