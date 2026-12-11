@@ -247,6 +247,24 @@ export class WindowService {
     return result.canceled ? [] : result.filePaths;
   }
 
+  /** Opens the native save-file dialog attached to the main window; returns the chosen local path or null. */
+  async saveFileDialog(options?: {
+    title?: string;
+    defaultPath?: string;
+    filters?: Electron.FileFilter[];
+  }): Promise<string | null> {
+    const dialogOptions: Electron.SaveDialogOptions = {
+      title: options?.title ?? '保存文件',
+      ...(options?.defaultPath ? { defaultPath: options.defaultPath } : {}),
+      ...(options?.filters ? { filters: options.filters } : {}),
+    };
+    const result =
+      this.window && !this.window.isDestroyed()
+        ? await dialog.showSaveDialog(this.window, dialogOptions)
+        : await dialog.showSaveDialog(dialogOptions);
+    return result.canceled || !result.filePath ? null : result.filePath;
+  }
+
   minimize() {
     this.window?.minimize();
   }

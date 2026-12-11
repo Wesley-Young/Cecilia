@@ -2,6 +2,7 @@ import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Copy,
+  Download,
   ExternalLink,
   ImageOff,
   Link2,
@@ -40,6 +41,7 @@ import { LightAppCard } from '@/components/LightAppCard';
 import { LinkedText } from '@/components/LinkedText';
 import { type MarkdownSource, MarkdownView } from '@/components/MarkdownView';
 import { useMessageReactionMenu } from '@/components/ReactionBar';
+import { useVideoViewer } from '@/components/VideoViewer';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import {
   type ClipboardPart,
@@ -60,6 +62,7 @@ import { videoDuration } from '@/lib/format';
 import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
 import { usePanguRender } from '@/lib/toolbox';
+import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
 
 export { isPicture, type PictureSegment };
 
@@ -432,7 +435,7 @@ export function PictureView({
   );
 }
 
-/** A video cover preview with a centered play icon; clicking notifies that playback is not yet supported. */
+/** A video cover preview with a centered play icon; clicking opens the video player modal. */
 export function VideoView({
   segment,
   className,
@@ -444,13 +447,13 @@ export function VideoView({
   onReply?: () => void;
   onRecall?: () => void;
 }) {
+  const openVideo = useVideoViewer();
   const url = useQuery(
     core.media.videoThumbnailUrl.queryOptions(
       { fileId: segment.fileId, ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}) },
       { staleTime: imageUrlLifetime },
     ),
   );
-  const reactionMenu = useMessageReactionMenu();
   const imageRef = useRef<HTMLImageElement>(null);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
@@ -473,8 +476,21 @@ export function VideoView({
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
 
-  const hasItems = Boolean(onReply || onRecall);
-  const hasMenu = hasItems || Boolean(reactionMenu);
+  const handleSaveVideo = () => {
+    void saveVideoFile(segment.fileId)
+      .then((result) => {
+        if (result.saved) toast(result.fileName ? `已保存 ${result.fileName}` : '已保存视频');
+      })
+      .catch((error: unknown) => {
+        if (!isAbortError(error)) toast.danger(errorMessage(error));
+      });
+  };
+
+  const handleOpenExternal = () => {
+    void openVideoExternal(segment.fileId).catch((error: unknown) => {
+      if (!isAbortError(error)) toast.danger(errorMessage(error));
+    });
+  };
 
   return (
     <>
@@ -483,9 +499,9 @@ export function VideoView({
         aria-label={duration ? `视频，时长 ${duration}` : '视频'}
         onClick={(event) => {
           event.stopPropagation();
-          toast('暂不支持播放视频');
+          openVideo?.({ segment, posterSrc: ready ? src : undefined });
         }}
-        onContextMenu={hasMenu ? openMenu : undefined}
+        onContextMenu={openMenu}
         className={`group relative block max-w-full cursor-pointer overflow-hidden ${ready ? '' : 'bg-current/10'} outline-none focus-visible:ring-2 focus-visible:ring-focus ${menuAt ? 'ring-2 ring-focus' : ''} ${className}`}
         style={{ width, aspectRatio: `${width} / ${height}` }}
       >
@@ -520,28 +536,29 @@ export function VideoView({
           </span>
         )}
       </button>
-      {hasMenu && (
-        <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-          {hasItems && (
-            <Dropdown.Menu
-              aria-label="视频操作"
-              autoFocus="first"
-              className="gap-0.5"
-              onAction={(key) => {
-                setMenuAt(undefined);
-                if (key === 'reply') onReply?.();
-                if (key === 'recall') onRecall?.();
-              }}
-            >
-              {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
-              {onReply && onRecall && <Separator />}
-              {onRecall && (
-                <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
-              )}
-            </Dropdown.Menu>
+      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+        <Dropdown.Menu
+          aria-label="视频操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(key) => {
+            setMenuAt(undefined);
+            if (key === 'save') handleSaveVideo();
+            if (key === 'open-external') handleOpenExternal();
+            if (key === 'reply') onReply?.();
+            if (key === 'recall') onRecall?.();
+          }}
+        >
+          <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
+          <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
+          {(onReply || onRecall) && <Separator />}
+          {onReply && <ContextMenuItem id="reply" icon={<Reply className="size-3.5" />} label="引用" />}
+          {onReply && onRecall && <Separator />}
+          {onRecall && (
+            <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}
-        </ContextMenu>
-      )}
+        </Dropdown.Menu>
+      </ContextMenu>
     </>
   );
 }

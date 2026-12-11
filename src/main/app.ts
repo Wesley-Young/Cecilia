@@ -62,6 +62,7 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(MediaCachePlugin, {
     facesDir,
     profilesDir,
+    downloadsDir: config.dirs.downloads,
   });
   ctx.install(DownloadsPlugin, {
     downloadsDir: config.dirs.downloads,

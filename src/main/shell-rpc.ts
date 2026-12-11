@@ -22,6 +22,7 @@ import {
 } from '#main/plugins/github/schema.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
+import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
 import {
   accentPresets,
@@ -265,6 +266,10 @@ export interface MediaCacheSession {
   reloadCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
+  getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null>;
+  cacheVideo(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent>;
+  openVideoExternal(accountId: string, fileId: string): Promise<void>;
+  saveVideo(accountId: string, fileId: string, suggestedName?: string): Promise<SaveVideoResult>;
   downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent>;
 }
 
@@ -565,6 +570,24 @@ export function createShellRouter(
       cacheVoice: t.procedure
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
         .mutation(({ input }) => media.cacheVoice(input.accountId, input.fileId, input.url)),
+      videoCached: t.procedure
+        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
+        .query(({ input }) => media.getVideoCached(input.accountId, input.fileId)),
+      cacheVideo: t.procedure
+        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
+        .subscription(({ input, signal }) => media.cacheVideo(input.accountId, input.fileId, input.url, signal)),
+      openVideoExternal: t.procedure
+        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
+        .mutation(({ input }) => media.openVideoExternal(input.accountId, input.fileId)),
+      saveVideo: t.procedure
+        .input(
+          z.object({
+            accountId: accountIdSchema,
+            fileId: z.string().min(1),
+            suggestedName: z.string().trim().min(1).max(200).optional(),
+          }),
+        )
+        .mutation(({ input }) => media.saveVideo(input.accountId, input.fileId, input.suggestedName)),
       downloadImage: t.procedure
         .input(z.object({ src: z.string().regex(/^https?:\/\//) }))
         .subscription(({ input, signal }) => media.downloadImage(input.src, signal)),

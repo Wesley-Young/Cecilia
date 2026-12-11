@@ -8,6 +8,7 @@ import type { MessageReaction } from '#core/model/reaction.ts';
 import type { FileDownloadState } from '#core/model/segment.ts';
 import { resetKnownFriendCategories } from './contacts.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
+import { clearVideoCache } from './video-cache.ts';
 import { clearVoiceCache } from './voice-player.ts';
 
 // Every change pushed by the account process lands in the query cache here, so screens only read queries.
@@ -50,6 +51,7 @@ function clearPendingConversations() {
 export function resetAccountCache() {
   clearPendingConversations();
   clearVoiceCache();
+  clearVideoCache();
   resetKnownFriendCategories();
   queryClient.removeQueries({ queryKey: core.contacts.pathKey() });
   queryClient.removeQueries({ queryKey: core.messages.pathKey() });

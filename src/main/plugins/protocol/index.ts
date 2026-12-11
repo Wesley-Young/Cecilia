@@ -25,10 +25,12 @@ import {
   facesPrefix,
   rpcEndpoint,
   stagedPrefix,
+  videoPrefix,
   voicePrefix,
 } from './scheme.ts';
 import { AppProtocol, type ProtocolOptions } from './service.ts';
 import { createStagedHandler } from './staged.ts';
+import { createVideoHandler } from './video.ts';
 import { createVoiceHandler } from './voice.ts';
 
 export const ProtocolPlugin = definePlugin({
@@ -65,6 +67,7 @@ export const ProtocolPlugin = definePlugin({
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);
     const serveVoice = createVoiceHandler(options.profilesDir, voicePrefix);
+    const serveVideo = createVideoHandler(options.profilesDir, videoPrefix);
     const serveStaged = createStagedHandler((token) => ctx.media.takeStagedImage(token), stagedPrefix);
     const serveAsset = createAssetHandler(options);
     protocol.handle(appScheme, async (request) => {
@@ -88,6 +91,7 @@ export const ProtocolPlugin = definePlugin({
       if (url.pathname.startsWith(facesPrefix)) return serveFace(request, url);
       if (url.pathname.startsWith(customFacesPrefix)) return serveCustomFace(request, url);
       if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
+      if (url.pathname.startsWith(videoPrefix)) return serveVideo(request, url);
       if (url.pathname.startsWith(stagedPrefix)) return serveStaged(request, url);
       return serveAsset(request, url);
     });

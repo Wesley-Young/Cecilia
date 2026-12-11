@@ -924,6 +924,10 @@ export class AcidifyClient extends ChatClient {
     return bot.getVideoThumbnailDownloadUrl(fileId);
   }
 
+  async getVideoUrl(fileId: string): Promise<string> {
+    return this.online().getDownloadUrl(fileId);
+  }
+
   async getRecordUrl(fileId: string): Promise<string> {
     const url = await this.online().getDownloadUrl(fileId);
     try {

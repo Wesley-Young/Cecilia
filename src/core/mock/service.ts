@@ -1167,6 +1167,137 @@ function mockRecord(at: number): Segment {
 
 const mockVideoDurations = [14, 42, 75, 198] as const;
 
+/** Pre-encoded VP8 keyframes (320x180 landscape and 180x320 portrait) for playable WebM mock clips. */
+const mockVp8Frames = {
+  landscape: [
+    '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',
+  ],
+  portrait: [
+    'kBsAnQEqtABAAQYHCIWFiJmEiBgDu4MlCT6C/pSx9Bf/4u+m/J/7X+A603o9Rz+cD+HN4D5gegD/zT8EWQ7JK1YXUcI7mbdpNZid7zGuiivg3yquqKi6zE73mNn3RwfqOEd0Z1BP6wLsQO95jXGgoM8aR3J16JzlS3AarUrWUClYLnBwQSlwGS36MmBgKcKhJ5uu444wSKIiRWjGs3XxI82V6J0Jjt8yoHFMx/yLFOtmKsMFuW+kxXb1Tah1GjrnjSO+OVpOd7zGuMa9QOsxO8gVgVAEwahzG4BQRdukzpjiEtlkbQD+sLiG0tJNRTUGyqN3tLMZkP6ysIXYu4MTC8LVC0B8pXM8Hv1cvXGQvuLKvkThMtphijjkyv0oUwq91Q6yzsbmp6SxeoV++czSizpkR726EwywZUr/rjZpsjF2HfZ+aymRKxxSs4JlvQ/rF/TgZEdUOcC2pTzHjHjV80OQcwJTzTA8SgkUVPnCwbEBxHVydBA6Tz/DHYSRwKA6XZR9cjbdzd/3t687+hH8WzFkeK7HZerX87uzU4WRWhS+ZEq5w43Hav5UrQJf9C0QE2cubunMMMPTHyEICe8S+4WBBg71sBMdJtCcGh0T9OC1G7YwvTSZz9WhEf4a6ljt78imsQfs0c/RvICEsdVBgTtT04m/c0tFBUSx1Zx1Safd2NOnoXiuahU05eoiNTm4/LaBKC1rWjtIZ4bYb/z6RojHtqP6pd4wnH1/wsBd6Gg8jEaH5XHExFj8Vk3KGrfeVmGRAlk7H6VHfVSo/pPxWLkZCUsjnQBFjIapSQtBSubbSWyN5LoUpDE/VYIFosWhZ9QvRMA=',
+    'sBoAnQEqtABAAQQHCIWFiJmEiBgDu4MlCw7B2Ex8dP8vYQRK/IGA/IbsA7YHns1LTKCnRzFk34/TWSPFulOAuu22+zNMP4APjGg8psPSDI/YZFPUWmQAOFjWwrFAqmjglPTOU8kBrN+A+5pYd7wk7E58nhgISR/csMuOPhyiCxoeGcMtsIceGseSbw4nYLRcMkaya+CeWPAlB95SQwRfZ4CC3gS+wZ5rhwkedg38CAS6s8f45dHkYkkJeQMesSUCcG2ohlhQA5dE4bDB6VYeXrks7Kl3QLhtQJPbCDkMgP6re0k6A0PDDJ6zGFKInQ0hH7dpG/R16pxFYkDE2Uqj9y2pPAzNNcD5MYIc8OjBOEZIBkAdRgFKnawbZaT/u3NQ/NODsS6bhwY2MdwTOezLtFXZZx9PAyjchVEg3iSpdLLcdTf4BKlNg26hZ2SO5aVdDxKeDJgEh0/2QNPp4twkaMYyzS6fItpqH+fbqdf1LrVE8zA4yrH7wrGAQAVrod1p3mx8NlxC9uLwzLGLTnJyrk0E8XQpK268FJa5ODNLKQiHAJADJLDnUX70/3X+lK5l16YC+D8eDYlZmqfInaY37WPxqdV8G/VFZg5EK3bK/V0ozxXQY6QomBHc13bwSx+8es2Jey1Wta1nu0YIGLia0SZLSyoyEtfkpqCleMmdrz1wwbtxwPjlI/PN8ox9CYs/7TmVbeZGvIM96ljFhuKRpvpHA8RGbCfqoG7qzxzWD6wh2+IyuI5uZXZ58kf+WAFqIh++TCZJJiDKPFQPNsTDYsUQH9ahGqdog27jQRCqrqaRrGmsP6SxxOKha6CvbrTb0Ya2AZRcLGfg512Bn5ejgyPQ6HTdLlusQI3XIBnwrv0I0LbaOBdhkUtFBocM549cjKeKGM/MkkGzGB8rMS3tG9jZIeA=',
+    '8BgAnQEqtABAAQWHCIWFiJmEiBgDu4MlCiulTHWE1///+n+eigDvC6ZjR8FuimnsNiOB2bFpClrb7FH2sT0pyP8irB7+wMAuyXfl+NJqlGIdF9YnpGWnFAMGrpr5qtXINifYQMNY0ZqRSSdc1ePfulZ9W0K81imbdAM4uMwnrfNSZXdbJfFIP5/+PPl27yx8cqVHjeRhe/uvLEoSkdJCnLWeRworfdzWi68Ih8iuRE2hZ2A0wte1jk1cMIycOjWt8xpHDKJLplePO3cgAkp3ikD+qmG2nogLGjYufOGI5xgWdKQy2srZKrlv3XRBSC1nL4co/WpXFNmjsczboIdpUQOqLBdw73EFXPHeunc80zvLbLyNcK6Ws7ysDKZiGQYiU9ay+g2/SW5VKKlFiLVj1///frJscxZQZppIpuaLaM5DZ0c+JIss+FDancc4eb2/v/pEqhY3jkfC5xoPAbyc89Q3dK0PM7kNBOd0hjegzXQ7yeQNluTlMmt/TkiOZsQmpeD/reN8LO/nFbYi/mRpvvD6Ip+L3yMCAPyTHRoH+vxTa2+VnGqSU7NKY1mG7Ga0gRD57/RLM9cJEL63DN1JF9gkxpOb4lGTka4UZNgFGY3LEWSebKQ7d+Ux54lAzl9SQeNXK0JNAI3RLNv4QpUQ8mLmg3Pp6GzBEXNhSN+baBM3YXQjpj58elGSlaCSVNaOwQz5CF8sx6GCqBAM3GK+pi5N6eZ3ItG2DgjpVaYjroLwkC1/iA0nEEj6fVDvHOVmjUttA45mRt5wCE664EWQnTHPB9IcAXJmvgH3HzDe+XHBISG/6tTTmlLfHN4A',
+  ],
+} as const;
+
+function ebmlVint(value: number): Uint8Array {
+  if (value < 0x7f) return Uint8Array.from([0x80 | value]);
+  if (value < 0x3fff) return Uint8Array.from([0x40 | (value >> 8), value & 0xff]);
+  if (value < 0x1fffff) return Uint8Array.from([0x20 | (value >> 16), (value >> 8) & 0xff, value & 0xff]);
+  return Uint8Array.from([0x10 | (value >> 24), (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]);
+}
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const part of parts) total += part.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+function ebmlEl(id: readonly number[], data: Uint8Array): Uint8Array {
+  return concatBytes([Uint8Array.from(id), ebmlVint(data.byteLength), data]);
+}
+
+function ebmlUint(id: readonly number[], value: number): Uint8Array {
+  const bytes: number[] = [];
+  let remaining = value;
+  do {
+    bytes.unshift(remaining & 0xff);
+    remaining = Math.floor(remaining / 256);
+  } while (remaining > 0);
+  return ebmlEl(id, Uint8Array.from(bytes));
+}
+
+function ebmlFloat64(id: readonly number[], value: number): Uint8Array {
+  const buf = new Uint8Array(8);
+  new DataView(buf.buffer).setFloat64(0, value, false);
+  return ebmlEl(id, buf);
+}
+
+function ebmlAscii(id: readonly number[], text: string): Uint8Array {
+  return ebmlEl(id, Uint8Array.from(Buffer.from(text, 'ascii')));
+}
+
+/** Muxes pre-encoded VP8 keyframes into a seekable WebM clip of `durationSec` seconds for mock video playback. */
+function synthesizeMockWebm(portrait: boolean, durationSec: number): Uint8Array {
+  const [width, height] = portrait ? [180, 320] : [320, 180];
+  const frames = (portrait ? mockVp8Frames.portrait : mockVp8Frames.landscape).map((b64) =>
+    Uint8Array.from(Buffer.from(b64, 'base64')),
+  );
+  const seconds = Math.max(2, Math.min(30, Math.round(durationSec)));
+  const durationMs = seconds * 1000;
+
+  const header = ebmlEl(
+    [0x1a, 0x45, 0xdf, 0xa3],
+    concatBytes([
+      ebmlUint([0x42, 0x86], 1),
+      ebmlUint([0x42, 0xf7], 1),
+      ebmlUint([0x42, 0xf2], 4),
+      ebmlUint([0x42, 0xf3], 8),
+      ebmlAscii([0x42, 0x82], 'webm'),
+      ebmlUint([0x42, 0x87], 4),
+      ebmlUint([0x42, 0x85], 2),
+    ]),
+  );
+
+  const info = ebmlEl(
+    [0x15, 0x49, 0xa9, 0x66],
+    concatBytes([
+      ebmlUint([0x2a, 0xd7, 0xb1], 1_000_000),
+      ebmlFloat64([0x44, 0x89], durationMs),
+      ebmlAscii([0x4d, 0x80], 'Cecilia'),
+      ebmlAscii([0x57, 0x41], 'Cecilia'),
+    ]),
+  );
+
+  const videoTrack = ebmlEl([0xe0], concatBytes([ebmlUint([0xb0], width), ebmlUint([0xba], height)]));
+  const tracks = ebmlEl(
+    [0x16, 0x54, 0xae, 0x6b],
+    ebmlEl(
+      [0xae],
+      concatBytes([
+        ebmlUint([0xd7], 1),
+        ebmlUint([0x73, 0xc5], 1),
+        ebmlUint([0x83], 1),
+        ebmlAscii([0x86], 'V_VP8'),
+        videoTrack,
+      ]),
+    ),
+  );
+
+  const clusters: Uint8Array[] = [];
+  const cuePoints: Uint8Array[] = [];
+  let clusterOffset = info.byteLength + tracks.byteLength;
+  for (let sec = 0; sec <= seconds; sec += 1) {
+    const timecode = sec * 1000;
+    const frame = frames[sec % frames.length] ?? frames[0];
+    if (!frame) continue;
+    const block = ebmlEl([0xa3], concatBytes([Uint8Array.from([0x81, 0x00, 0x00, 0x80]), frame]));
+    const cluster = ebmlEl([0x1f, 0x43, 0xb6, 0x75], concatBytes([ebmlUint([0xe7], timecode), block]));
+    cuePoints.push(
+      ebmlEl(
+        [0xbb],
+        concatBytes([
+          ebmlUint([0xb3], timecode),
+          ebmlEl([0xb7], concatBytes([ebmlUint([0xf7], 1), ebmlUint([0xf1], clusterOffset)])),
+        ]),
+      ),
+    );
+    clusters.push(cluster);
+    clusterOffset += cluster.byteLength;
+  }
+
+  const cues = ebmlEl([0x1c, 0x53, 0xbb, 0x6b], concatBytes(cuePoints));
+  const segment = ebmlEl([0x18, 0x53, 0x80, 0x67], concatBytes([info, tracks, ...clusters, cues]));
+  return concatBytes([header, segment]);
+}
+
 /** A landscape or portrait video whose `thumbFileId` encodes the mock cover artwork. */
 function mockVideo(at: number): Segment {
   const index = Math.floor(Math.abs(at) / 10) % mockVideoDurations.length;
@@ -2643,6 +2774,27 @@ export class MockClient extends ChatClient {
     if (resourceId.startsWith('data:')) return resourceId;
     if (resourceId.startsWith('{')) return placeholderImage(JSON.parse(resourceId) as Picture);
     return placeholderImage({ width: 1280, height: 720, sticker: false, hue: 205 });
+  }
+
+  async getVideoUrl(fileId: string): Promise<string> {
+    this.ensureOnline();
+    await delay(260);
+    if (fileId.includes('fail')) throw new AppError('bad_gateway', '模拟的视频下载失败');
+    if (fileId.startsWith('data:')) return fileId;
+    let portrait = false;
+    let duration = 14;
+    if (fileId === 'mock-video:showcase-sunset') {
+      duration = 24;
+    } else if (fileId.startsWith('mock-video:')) {
+      const at = Number(fileId.slice('mock-video:'.length));
+      if (Number.isFinite(at)) {
+        const index = Math.floor(Math.abs(at) / 10) % mockVideoDurations.length;
+        portrait = index % 2 === 1;
+        duration = mockVideoDurations[index] ?? 14;
+      }
+    }
+    const webm = synthesizeMockWebm(portrait, duration);
+    return `data:video/webm;base64,${Buffer.from(webm.buffer, webm.byteOffset, webm.byteLength).toString('base64')}`;
   }
 
   async getRecordUrl(fileId: string): Promise<string> {

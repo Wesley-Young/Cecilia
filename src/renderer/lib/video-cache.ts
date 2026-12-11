@@ -1,0 +1,164 @@
+import { coreClient, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
+
+export type CachedVideo = NonNullable<ShellOutputs['media']['videoCached']>;
+export type SaveVideoResult = ShellOutputs['media']['saveVideo'];
+
+export interface VideoDownloadProgress {
+  received: number;
+  total: number;
+}
+
+const maxCachedVideos = 64;
+const cachedVideos = new Map<string, CachedVideo>();
+
+function getRemembered(fileId: string): CachedVideo | undefined {
+  const entry = cachedVideos.get(fileId);
+  if (!entry) return undefined;
+  cachedVideos.delete(fileId);
+  cachedVideos.set(fileId, entry);
+  return entry;
+}
+
+function remember(fileId: string, entry: CachedVideo) {
+  cachedVideos.delete(fileId);
+  cachedVideos.set(fileId, entry);
+  while (cachedVideos.size > maxCachedVideos) {
+    const oldestKey = cachedVideos.keys().next().value;
+    if (oldestKey === undefined) break;
+    cachedVideos.delete(oldestKey);
+  }
+}
+
+async function activeAccountId(): Promise<string> {
+  const cached = queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId;
+  if (cached) return cached;
+  const fresh = (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
+  if (!fresh) throw new Error('尚未选择账号');
+  return fresh;
+}
+
+function subscribeCacheVideo(
+  accountId: string,
+  fileId: string,
+  url: string,
+  options: { signal?: AbortSignal; onProgress?: (progress: VideoDownloadProgress) => void },
+): Promise<CachedVideo> {
+  const { signal, onProgress } = options;
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    let settled = false;
+    let subscription: { unsubscribe: () => void } | undefined;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      subscription?.unsubscribe();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    subscription = shellClient.media.cacheVideo.subscribe(
+      { accountId, fileId, url },
+      {
+        onData(event) {
+          if (settled) return;
+          if (event.type === 'progress') {
+            onProgress?.({ received: event.received, total: event.total });
+            return;
+          }
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          subscription?.unsubscribe();
+          resolve({ src: event.src, mimeType: event.mimeType, size: event.size });
+        },
+        onError(error) {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+        onComplete() {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          reject(new Error('视频下载中断'));
+        },
+      },
+    );
+  });
+}
+
+/** Clears the in-memory video cache map (called on logout or account switches). */
+export function clearVideoCache() {
+  cachedVideos.clear();
+}
+
+/** Drops one entry from the in-memory map so the next load re-checks disk or re-fetches from the server. */
+export function forgetVideoCacheEntry(fileId: string) {
+  cachedVideos.delete(fileId);
+}
+
+/**
+ * Resolves a video's local `/video/...` URL, hitting memory and disk caches first and otherwise fetching a fresh
+ * temporary download URL from the account process and streaming it into the main-process cache with progress events.
+ */
+export async function ensureVideoCached(
+  fileId: string,
+  options: { signal?: AbortSignal; onProgress?: (progress: VideoDownloadProgress) => void } = {},
+): Promise<CachedVideo> {
+  const { signal, onProgress } = options;
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const inMemory = getRemembered(fileId);
+  if (inMemory) return inMemory;
+
+  const accountId = await activeAccountId();
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const onDisk = await shellClient.media.videoCached.query({ accountId, fileId });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (onDisk) {
+    remember(fileId, onDisk);
+    return onDisk;
+  }
+
+  const remoteUrl = await coreClient.media.videoUrl.query({ fileId });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const stored = await subscribeCacheVideo(accountId, fileId, remoteUrl, { signal, onProgress });
+  remember(fileId, stored);
+  return stored;
+}
+
+/** Ensures the video is cached locally, then launches it in the OS default media player. */
+export async function openVideoExternal(
+  fileId: string,
+  options: { signal?: AbortSignal; onProgress?: (progress: VideoDownloadProgress) => void } = {},
+): Promise<void> {
+  await ensureVideoCached(fileId, options);
+  const accountId = await activeAccountId();
+  await shellClient.media.openVideoExternal.mutate({ accountId, fileId });
+}
+
+/** Ensures the video is cached locally, then opens the native Save dialog to export a copy. */
+export async function saveVideoFile(
+  fileId: string,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (progress: VideoDownloadProgress) => void;
+    suggestedName?: string;
+  } = {},
+): Promise<SaveVideoResult> {
+  await ensureVideoCached(fileId, options);
+  const accountId = await activeAccountId();
+  return shellClient.media.saveVideo.mutate({
+    accountId,
+    fileId,
+    ...(options.suggestedName ? { suggestedName: options.suggestedName } : {}),
+  });
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
