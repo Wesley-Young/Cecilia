@@ -92,13 +92,17 @@ import {
   colorModeLabels,
   colorModes,
   defaultMessageFontSize,
+  defaultZoom,
   isBackgroundTint,
   isColorMode,
   isValidCssFontFamily,
   maxMessageFontSize,
+  maxZoom,
   minMessageFontSize,
+  minZoom,
   updateAppearance,
   useAppearance,
+  zoomStep,
 } from '@/lib/theme';
 
 const colorModeIcons = {
@@ -509,6 +513,17 @@ function AppearanceSection() {
   const background = appearance?.background ?? 'neutral';
   const messageFontSize = appearance?.messageFontSize ?? defaultMessageFontSize;
   const uiFont = appearance?.uiFont ?? '';
+  // Zooming rescales the page under the pointer, so a drag only previews the value and releasing applies it.
+  const [zoomDraft, setZoomDraft] = useState<number>();
+  const savedZoom =
+    updatePrefs.isPending && updatePrefs.variables?.zoom !== undefined
+      ? updatePrefs.variables.zoom
+      : (prefs.data?.zoom ?? defaultZoom);
+  const zoom = zoomDraft ?? savedZoom;
+  const commitZoom = (next: number) => {
+    setZoomDraft(undefined);
+    if (next !== savedZoom) updatePrefs.mutate({ zoom: next });
+  };
   const sidebarHeader = useSidebarHeaderMode();
   const [hoveredAccent, setHoveredAccent] = useState<AccentColor>();
   // Follows the saved font until the user starts typing.
@@ -716,6 +731,42 @@ function AppearanceSection() {
             onChange={(hue) => save({ backgroundHue: hue }).catch(() => {})}
           />
         )}
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface px-5 pt-4 pb-5">
+        <Slider
+          value={zoom}
+          minValue={minZoom}
+          maxValue={maxZoom}
+          step={zoomStep}
+          isDisabled={prefs.data === undefined}
+          onChange={(value) => {
+            if (typeof value === 'number') setZoomDraft(value);
+          }}
+          onChangeEnd={(value) => {
+            if (typeof value === 'number') commitZoom(value);
+          }}
+          className="w-full gap-3"
+        >
+          {/* Fixed to the button's height so showing or hiding "恢复默认" never shifts the track. */}
+          <div className="col-span-full flex min-h-9 items-center justify-between gap-4 md:min-h-8">
+            <Label className="font-semibold text-sm">界面缩放</Label>
+            <div className="flex items-center gap-3">
+              {zoom !== defaultZoom && (
+                <Button variant="ghost" size="sm" onPress={() => commitZoom(defaultZoom)}>
+                  恢复默认
+                </Button>
+              )}
+              <Slider.Output className="text-muted text-xs tabular-nums">
+                {({ state }) => `${state.values[0]}%`}
+              </Slider.Output>
+            </div>
+          </div>
+          <Slider.Track>
+            <Slider.Fill />
+            <Slider.Thumb />
+          </Slider.Track>
+        </Slider>
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-separator bg-surface">

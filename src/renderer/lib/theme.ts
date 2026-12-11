@@ -60,6 +60,12 @@ export const minMessageFontSize = 12;
 export const maxMessageFontSize = 20;
 export const defaultMessageFontSize = 14;
 
+/** Interface zoom range in percent; 100 is the actual size. */
+export const minZoom = 50;
+export const maxZoom = 200;
+export const zoomStep = 10;
+export const defaultZoom = 100;
+
 /** Validates a CSS `font-family` value; empty means use the system default. */
 export function isValidCssFontFamily(value: string): boolean {
   const trimmed = value.trim();
