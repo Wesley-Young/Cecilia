@@ -64,7 +64,7 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
     if (!state) return '正在获取状态…';
     switch (state.kind) {
       case 'unsupported':
-        return state.reason === 'dev' ? '开发模式不支持自动更新' : '当前构建未通过安装器安装，不支持自动更新';
+        return state.reason === 'dev' ? '开发模式不支持自动更新' : '非安装版不支持自动更新';
       case 'idle':
         return prefs.data?.autoCheckUpdates ? '已开启自动检查更新' : updateStatusLabels.idle;
       case 'checking':
@@ -85,7 +85,7 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
       case 'ready':
         return (
           <>
-            <span className="font-mono text-foreground">v{state.version}</span> 已下载，重启后完成更新
+            <span className="font-mono text-foreground">v{state.version}</span> 已下载，重启即可更新
           </>
         );
       case 'error':
@@ -240,7 +240,7 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
                 <Switch.Thumb />
               </Switch.Control>
             </Switch.Content>
-            <Description className="ps-0">检查更新时包含尚未正式发布的预发布版本</Description>
+            <Description className="ps-0">包括预发布版本</Description>
           </Switch>
         </div>
       )}

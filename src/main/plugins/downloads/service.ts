@@ -344,7 +344,7 @@ export class DownloadService {
         await shell.trashItem(resolved);
       } catch (error) {
         this.logger.warn(`Cannot move downloaded file to trash (${resolved})`, error);
-        throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法移到废纸篓，请检查文件是否正被占用' });
+        throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法移到废纸篓，文件可能正被占用' });
       }
     }
 

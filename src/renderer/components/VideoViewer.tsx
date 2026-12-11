@@ -727,8 +727,8 @@ function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose
             <p className="font-medium text-sm">无法在此窗口播放该视频</p>
             <p className="text-viewer-foreground/75 text-xs leading-relaxed">
               {decodeError === 'unsupported'
-                ? '视频包含当前播放环境不支持的编解码格式，可以使用系统播放器观看。'
-                : '视频解码过程中出现错误，可重试或改用系统播放器打开。'}
+                ? '不支持该视频编码，可用系统播放器打开。'
+                : '视频解码出错，可重试或用系统播放器打开。'}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">

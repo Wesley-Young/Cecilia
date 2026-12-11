@@ -24,7 +24,7 @@ function EmptyDetail() {
   return (
     <section className="app-drag flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-background text-muted">
       <Users className="size-10 opacity-40" />
-      <p className="text-sm">选择一个联系人查看资料</p>
+      <p className="text-sm">选择一个联系人</p>
     </section>
   );
 }

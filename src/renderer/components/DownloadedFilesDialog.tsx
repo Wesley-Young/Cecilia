@@ -142,7 +142,7 @@ function DownloadedFilesContent({ accountId, onClose }: { accountId: string; onC
     body = (
       <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
         <p className="font-medium text-sm">暂无已下载文件</p>
-        <p className="text-muted text-xs">聊天中下载的文件会保存在系统下载目录</p>
+        <p className="text-muted text-xs">保存在系统下载目录</p>
       </div>
     );
   } else if (filtered.length === 0) {

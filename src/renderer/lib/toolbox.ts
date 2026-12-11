@@ -21,22 +21,22 @@ export interface ToolboxFeatureMeta {
 export const toolboxFeatureMeta = {
   'github-preview': {
     label: 'GitHub 链接内联预览',
-    description: '在消息下方预览 GitHub 仓库、Issue、PR 等',
+    description: '预览仓库、Issue 和 PR',
     defaultEnabled: false,
   },
   'auto-pangu': {
     label: 'Auto Pangu',
-    description: '在中文和西文、数字间自动插入空格',
+    description: '在中文与西文、数字间加空格',
     defaultEnabled: false,
   },
   'image-summary': {
     label: '自定义图片外显',
-    description: '发送图片或动画表情时自动覆盖 summary',
+    description: '替换发送图片和动画表情时的外显文字',
     defaultEnabled: false,
   },
   'up-to-reedit': {
     label: '消息快速撤回',
-    description: '输入框为空时，按 ↑ 键撤回刚发送的上一条消息并重新编辑',
+    description: '输入框为空时按 ↑ 撤回上一条消息并重新编辑',
     defaultEnabled: false,
   },
 } satisfies Record<ToolboxFeatureId, ToolboxFeatureMeta>;

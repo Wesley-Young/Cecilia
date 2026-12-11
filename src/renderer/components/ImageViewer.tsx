@@ -284,7 +284,7 @@ export function ImageViewerProvider({
         Date.now() + emptyPageCooldownMs,
       );
       const hasMore = direction === 'prev' ? (loadPrev?.hasMore ?? false) : (loadNext?.hasMore ?? false);
-      showNotice(hasMore ? '暂未加载到更多图片' : '没有更多图片了');
+      showNotice(hasMore ? '没有更多图片' : '没有更多图片了');
     }
   }, [
     clearNotice,

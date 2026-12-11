@@ -277,7 +277,7 @@ export class AccountManager extends AccountBackend {
   async testRemote(input: TestRemoteInput): Promise<TestRemoteResult> {
     const url = normalizeRemoteUrl(input.url);
     if (!url) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: '请输入有效的 http:// 或 https:// 远端服务地址' });
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '地址须以 http:// 或 https:// 开头' });
     }
     let token = input.token?.trim() || undefined;
     if (!token && input.useSavedToken) {
@@ -324,7 +324,7 @@ export class AccountManager extends AccountBackend {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '模拟模式不支持切换服务端连接' });
     }
     if (this.overriddenByEnv) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: '当前会话由环境变量指定服务端连接，无法在界面中修改' });
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '服务端由环境变量指定，无法修改' });
     }
     if (this.switching) {
       throw new TRPCError({ code: 'CONFLICT', message: '正在切换服务端连接，请稍候' });
@@ -341,7 +341,7 @@ export class AccountManager extends AccountBackend {
 
       const url = normalizeRemoteUrl(input.url);
       if (!url) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: '请输入有效的 http:// 或 https:// 远端服务地址' });
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '地址须以 http:// 或 https:// 开头' });
       }
       const insecure = input.insecure ?? false;
       const trimmedToken = input.token?.trim();

@@ -59,7 +59,7 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (isQmShareUrl(url)) {
-        toast('不支持在浏览器中打开 QQ 分享链接，请使用手机 QQ 扫码');
+        toast('QQ 分享链接请用手机 QQ 扫码打开');
         return;
       }
       if (!getConfirmExternalLinks()) {
@@ -108,7 +108,7 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
                 <AlertDialog.Heading>即将打开外部链接</AlertDialog.Heading>
               </AlertDialog.Header>
               <AlertDialog.Body>
-                <p>外部链接可能存在钓鱼或恶意内容，请确认来源可信后再打开。</p>
+                <p>请确认链接来源可信。</p>
                 {pendingUrl && (
                   <p className="selectable mt-3 max-h-28 overflow-y-auto break-all rounded-xl border border-separator bg-default/50 px-3 py-2 font-mono text-foreground text-xs leading-relaxed">
                     {pendingUrl}
@@ -124,7 +124,7 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
                     <Checkbox.Control>
                       <Checkbox.Indicator />
                     </Checkbox.Control>
-                    <Label className="text-foreground text-sm">我已知晓，不再提示</Label>
+                    <Label className="text-foreground text-sm">不再提示</Label>
                   </Checkbox.Content>
                 </Checkbox>
                 {openExternal.error && <p className="mt-2 text-danger text-xs">{errorMessage(openExternal.error)}</p>}

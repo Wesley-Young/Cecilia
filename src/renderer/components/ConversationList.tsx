@@ -1042,11 +1042,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       >
         {visible.length === 0 ? (
           <p className="px-6 py-10 text-center text-muted text-sm">
-            {searching
-              ? viewingFolder
-                ? '没有找到群聊'
-                : '没有找到会话或联系人'
-              : '还没有会话，收到的消息会出现在这里'}
+            {searching ? (viewingFolder ? '没有找到群聊' : '没有找到会话或联系人') : '还没有会话'}
           </p>
         ) : (
           <VList

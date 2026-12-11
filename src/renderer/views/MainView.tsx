@@ -459,7 +459,7 @@ const ChatPane = memo(function ChatPane({
         const mentionBot = scene === 'group' ? bot : undefined;
         if (enter) {
           if (!online) {
-            toast.danger('离线中，暂时无法发送');
+            toast.danger('离线中');
             return;
           }
           const targetPeer: Peer = { scene, uin };
@@ -869,7 +869,7 @@ export default function MainView({
           <div className="app-drag h-14 shrink-0" />
           <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
             <AppLogo size="lg" trackPointer className="shadow-sm" />
-            <p className="text-sm">选择一个会话开始聊天</p>
+            <p className="text-sm">选择一个会话</p>
           </div>
         </section>
       )}

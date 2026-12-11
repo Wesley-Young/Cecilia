@@ -26,7 +26,7 @@ import MainView from '@/views/MainView';
 type CustomCssNoticeKind = NonNullable<ShellOutputs['customCss']['state']['notice']>['kind'];
 
 const customCssNoticeLabels = {
-  'auto-reverted': '自定义 CSS 确认超时，已自动撤销',
+  'auto-reverted': '未确认，已撤销自定义 CSS',
   'reverted-externally': '已撤销自定义 CSS 更改',
   'disabled-externally': '已停用自定义 CSS',
 } satisfies Record<CustomCssNoticeKind, string>;

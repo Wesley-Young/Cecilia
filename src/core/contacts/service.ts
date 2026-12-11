@@ -939,7 +939,7 @@ export class ContactService {
     const me = selfUin === undefined ? undefined : members?.get(selfUin);
     const target = members?.get(uin);
     if (me && target && !canMuteMember(me, target)) {
-      throw new AppError('precondition_failed', '权限不足，无法调整该成员的禁言状态');
+      throw new AppError('precondition_failed', '无权禁言该成员');
     }
     await this.client.setMemberMute(group, uin, duration);
     const latestMembers = this.members.get(group);

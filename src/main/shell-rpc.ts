@@ -124,7 +124,7 @@ async function openExternalUrl(raw: string) {
   }
   const host = parsed.hostname.toLowerCase();
   if (host === 'qm.qq.com' || (host === 'qun.qq.com' && parsed.pathname.startsWith('/universal-share/share'))) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持在浏览器中打开 QQ 分享链接，请使用手机 QQ 扫码' });
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'QQ 分享链接请用手机 QQ 扫码打开' });
   }
   await shell.openExternal(parsed.href);
 }
@@ -543,7 +543,7 @@ export function createShellRouter(
             if (!normalizeProxyUrl(input.proxyUrl)) {
               throw new TRPCError({
                 code: 'BAD_REQUEST',
-                message: '代理地址格式无效，请使用 http://、https://、socks4:// 或 socks5://（不含认证信息与路径）',
+                message: '代理地址须以 http://、https://、socks4:// 或 socks5:// 开头，不含认证信息和路径',
               });
             }
           }

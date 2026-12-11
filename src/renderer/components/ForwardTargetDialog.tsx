@@ -288,7 +288,7 @@ export default function ForwardTargetDialog({
             </div>
 
             {!online ? (
-              <p className="shrink-0 text-danger text-xs">离线中，暂时无法发送</p>
+              <p className="shrink-0 text-danger text-xs">离线中</p>
             ) : limitReached ? (
               <p className="shrink-0 text-muted text-xs tabular-nums">一次最多同时转发给 {maxForwardTargets} 个会话</p>
             ) : null}

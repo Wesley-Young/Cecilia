@@ -160,7 +160,7 @@ export default function BackendCard({
 
   const validateUrl = (): boolean => {
     if (!isValidRemoteUrl(trimmedUrl)) {
-      setUrlError('请输入有效的 http:// 或 https:// 远端服务地址');
+      setUrlError('地址须以 http:// 或 https:// 开头');
       return false;
     }
     setUrlError(undefined);
@@ -255,7 +255,7 @@ export default function BackendCard({
       {state?.overriddenByEnv && (
         <div className="flex flex-col gap-2 pt-1">
           {state.url && <span className="selectable truncate font-mono text-muted text-xs">{state.url}</span>}
-          <p className="text-muted text-xs">当前会话由启动环境变量指定远端服务</p>
+          <p className="text-muted text-xs">由环境变量指定</p>
         </div>
       )}
 
@@ -308,7 +308,7 @@ export default function BackendCard({
             </div>
             <Input
               className="font-mono"
-              placeholder={hasSavedToken && !clearToken ? '已保存，留空保持不变' : '可选'}
+              placeholder={hasSavedToken && !clearToken ? '已保存，留空不变' : '可选'}
               spellCheck={false}
               autoComplete="off"
             />
@@ -326,7 +326,7 @@ export default function BackendCard({
                 <Switch.Thumb />
               </Switch.Control>
             </Switch.Content>
-            <Description className="ps-0">仅在使用自签证书的私有服务端时开启</Description>
+            <Description className="ps-0">仅用于自签证书</Description>
           </Switch>
 
           {!locked && (

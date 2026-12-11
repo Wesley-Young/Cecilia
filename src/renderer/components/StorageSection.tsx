@@ -445,7 +445,7 @@ export default function StorageSection() {
           </div>
         )}
 
-        <p className="text-muted text-xs">清理后不会删除聊天记录与已下载文件</p>
+        <p className="text-muted text-xs">不影响聊天记录和已下载文件</p>
       </div>
 
       {data.activeProfileId !== null && (

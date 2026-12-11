@@ -77,7 +77,7 @@ export default function AddAccountForm({
       </TextField>
       <TextField variant={variant} type="password" value={signToken} onChange={setSignToken}>
         <Label>签名服务 Token</Label>
-        <Input placeholder={canReuseToken ? '留空则沿用当前账号的 Token' : ''} />
+        <Input placeholder={canReuseToken ? '留空沿用当前 Token' : ''} />
       </TextField>
       <Select
         variant={variant}

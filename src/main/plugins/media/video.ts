@@ -467,10 +467,10 @@ export class VideoCache {
     try {
       parsed = new URL(url);
     } catch {
-      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取视频下载地址，视频可能已过期' });
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取视频，可能已过期' });
     }
     if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) {
-      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取视频下载地址，视频可能已过期' });
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取视频，可能已过期' });
     }
 
     const timeoutController = new AbortController();

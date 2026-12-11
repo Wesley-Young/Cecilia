@@ -252,7 +252,7 @@ function NetworkProxyCard() {
         <span id="network-proxy-label" className="font-semibold text-sm">
           网络代理
         </span>
-        <span className="text-muted text-xs">用于软件更新、签名服务与 GitHub 链接预览</span>
+        <span className="text-muted text-xs">用于更新、签名服务和 GitHub 预览</span>
       </div>
       <ToggleButtonGroup
         aria-labelledby="network-proxy-label"
@@ -432,7 +432,6 @@ function GeneralSection() {
               <Switch.Thumb />
             </Switch.Control>
           </Switch.Content>
-          <Description className="ps-0">焦点不在输入框时，直接打字也会输入到当前聊天</Description>
         </Switch>
       </div>
 
@@ -444,7 +443,7 @@ function GeneralSection() {
               <Switch.Thumb />
             </Switch.Control>
           </Switch.Content>
-          <Description className="ps-0">输入 / 唤起表情候选菜单，通过表情名称或拼音简写快速插入</Description>
+          <Description className="ps-0">输入 / 后按名称或拼音搜索表情</Description>
         </Switch>
       </div>
 
@@ -458,7 +457,6 @@ function GeneralSection() {
               <Switch.Thumb />
             </Switch.Control>
           </Switch.Content>
-          <Description className="ps-0">点击消息中的链接时提醒安全风险</Description>
         </Switch>
       </div>
 
@@ -475,9 +473,7 @@ function GeneralSection() {
               <Switch.Thumb />
             </Switch.Control>
           </Switch.Content>
-          <Description className="ps-0">
-            {isMac ? '在顶部菜单栏显示 Cecilia 图标' : '点击关闭按钮时隐藏到系统托盘，保持后台在线'}
-          </Description>
+          <Description className="ps-0">{isMac ? '在菜单栏显示图标' : '保持后台在线'}</Description>
         </Switch>
       </div>
 
@@ -834,7 +830,7 @@ function AppearanceSection() {
         >
           <Label className="font-semibold text-sm">界面字体</Label>
           <Input className="font-mono" placeholder='"PingFang SC", sans-serif' spellCheck={false} />
-          <Description>使用 CSS font-family 语法，留空恢复系统默认</Description>
+          <Description>CSS font-family 语法，留空使用系统字体</Description>
           <FieldError>{fontError}</FieldError>
         </TextField>
         <div className="flex justify-end gap-2 pt-1">
@@ -884,7 +880,7 @@ function AppearanceSection() {
               <Switch.Thumb />
             </Switch.Control>
           </Switch.Content>
-          <Description className="ps-0">允许高动态范围图片和视频以更高亮度显示</Description>
+          <Description className="ps-0">图片和视频以更高亮度显示</Description>
         </Switch>
       </div>
 
@@ -1066,7 +1062,7 @@ function CustomCssCard() {
             <Switch.Thumb />
           </Switch.Control>
         </Switch.Content>
-        {state?.bypassed && <Description className="ps-0">本次启动已通过 --no-custom-css 临时跳过</Description>}
+        {state?.bypassed && <Description className="ps-0">本次启动已用 --no-custom-css 跳过</Description>}
       </Switch>
 
       <TextField variant="secondary" value={currentDraft} onChange={setDraft} isDisabled={state === undefined || busy}>
@@ -1083,11 +1079,7 @@ function CustomCssCard() {
           }}
           className="min-h-28 resize-y font-mono text-xs leading-relaxed"
         />
-        <Description>
-          {isMac
-            ? '样式异常时可按 ⌘⌥⇧0、从菜单栏图标停用，或使用 --no-custom-css 启动'
-            : '样式异常时可按 Ctrl+Alt+Shift+0、从托盘菜单停用，或使用 --no-custom-css 启动'}
-        </Description>
+        <Description>{isMac ? '出问题时按 ⌘⌥⇧0 停用' : '出问题时按 Ctrl+Alt+Shift+0 停用'}</Description>
       </TextField>
 
       {pending ? (
@@ -1288,7 +1280,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
       </div>
 
       {info.data?.mock ? (
-        <p className="px-1 text-muted text-sm">当前为模拟账号，无需配置登录参数。</p>
+        <p className="px-1 text-muted text-sm">模拟账号无需配置。</p>
       ) : configurable ? (
         <>
           <div className="rounded-2xl border border-separator bg-surface p-5">

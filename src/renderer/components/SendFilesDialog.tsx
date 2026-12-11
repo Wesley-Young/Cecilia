@@ -95,7 +95,7 @@ export default function SendFilesDialog({ peer, peerName, files, disabled, onRem
                 </div>
               </>
             )}
-            {disabled && <p className="text-danger text-xs">离线中，暂时无法发送</p>}
+            {disabled && <p className="text-danger text-xs">离线中</p>}
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" onPress={onCancel}>

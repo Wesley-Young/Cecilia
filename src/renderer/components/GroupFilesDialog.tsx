@@ -477,7 +477,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
     const valid = picked.filter((file) => {
       if (file.size <= 0) {
         skippedTokens.push(file.token);
-        toast.danger(`${file.name} 为空文件，无法上传`);
+        toast.danger(`${file.name} 是空文件`);
         return false;
       }
       return true;

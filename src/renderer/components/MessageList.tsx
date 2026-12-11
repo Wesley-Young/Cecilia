@@ -1162,7 +1162,7 @@ export default function MessageList({
       const cached = recentSent.get(candidate.id);
       if (cached === null) return false;
       if (cached !== undefined || draftFromSegments(candidate.segments) !== null) {
-        toast('消息仍在发送中，请发送后再按 ↑ 键');
+        toast('上一条消息还在发送');
         return true;
       }
       return false;

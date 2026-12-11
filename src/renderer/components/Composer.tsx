@@ -105,7 +105,7 @@ import {
 
 type Content = CoreInputs['messages']['send']['content'];
 
-const pendingSendMessage = '图片加载中，请稍候';
+const pendingSendMessage = '图片加载中';
 const imageUrlTimeoutMs = 15_000;
 
 /** Last observed idle composer overlay height, reused across conversation switches to avoid an initial layout jump. */
@@ -574,7 +574,7 @@ function fetchImageUrl(fileId: string, options: { signal: AbortSignal; staleTime
       cb();
     };
     const onAbort = () => finish(() => reject(new DOMException('Aborted', 'AbortError')));
-    const timer = setTimeout(() => finish(() => reject(new Error('获取图片地址超时，请重试'))), imageUrlTimeoutMs);
+    const timer = setTimeout(() => finish(() => reject(new Error('获取图片超时'))), imageUrlTimeoutMs);
     signal.addEventListener('abort', onAbort, { once: true });
     queryClient.fetchQuery({ ...core.media.imageUrl.queryOptions({ fileId }), staleTime }).then(
       (url) => finish(() => resolve(url)),
@@ -852,7 +852,7 @@ function Editor({
         }
         const validOtherFiles = otherFiles.filter((file) => {
           if (file.size <= 0) {
-            toast.danger(`${file.name} 为空文件，无法发送`);
+            toast.danger(`${file.name} 是空文件`);
             return false;
           }
           return true;
@@ -869,7 +869,7 @@ function Editor({
         }
         if (validOtherFiles.length > 0) {
           if (busy) {
-            toast('正在发送文件，请稍后再试');
+            toast('正在发送文件');
           } else {
             setPendingDropFiles(validOtherFiles.map((file) => ({ id: ++nextDropFileId.current, file })));
           }
@@ -1268,7 +1268,7 @@ function Editor({
     const valid = picked.filter((file) => {
       if (file.size <= 0) {
         skippedTokens.push(file.token);
-        toast.danger(`${file.name} 为空文件，无法发送`);
+        toast.danger(`${file.name} 是空文件`);
         return false;
       }
       return true;
@@ -1485,7 +1485,7 @@ function Editor({
   }, [editor]);
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
-  const placeholder = disabled ? '离线中，暂时无法发送' : `输入消息，${sendShortcutHints[sendShortcut]}`;
+  const placeholder = disabled ? '离线中' : sendShortcutHints[sendShortcut];
   const hasRightTools = toolbar.right.length > 0;
   const hasToolbar = toolbar.left.length > 0 || hasRightTools || toolbar.showSend;
   const renderToolButton = (button: ComposerToolButton, side: ComposerToolbarSide) => {
