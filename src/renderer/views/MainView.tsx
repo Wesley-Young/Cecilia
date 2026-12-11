@@ -21,7 +21,12 @@ import GroupEssenceDialog from '@/components/GroupEssenceDialog';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
-import MessageList, { type MentionTarget, type MessageListHandle } from '@/components/MessageList';
+import MessageList, {
+  type MentionTarget,
+  type MessageListHandle,
+  minUnreadJumpCount,
+  type UnreadTarget,
+} from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
@@ -131,6 +136,7 @@ function ChatPane({
     });
   }, []);
   const { peer, unread, atMeSeq, replyMeSeq, atAllSeq } = conversation;
+  const firstUnreadSeq = conversation.firstUnreadSeq ?? 0;
   const { scene, uin } = peer;
   const saveDraft = useCallback(
     (draft: ComposerDraft | undefined) => onDraftChange({ scene, uin }, draft),
@@ -149,17 +155,59 @@ function ChatPane({
     });
   }, [atAllSeq, atMeSeq, replyMeSeq]);
   const dismissMention = useCallback(() => setMentionTarget(undefined), []);
+  const [unreadTarget, setUnreadTarget] = useState<UnreadTarget | undefined>(() =>
+    unread > 0 && firstUnreadSeq > 0 ? { count: unread, seq: firstUnreadSeq } : undefined,
+  );
+  const hasUnreadTargetRef = useRef(unreadTarget !== undefined);
+  hasUnreadTargetRef.current = unreadTarget !== undefined;
+  const dismissedUnreadRef = useRef(false);
+  const markReadCalledRef = useRef(false);
+  const dismissUnread = useCallback(() => {
+    dismissedUnreadRef.current = true;
+    setUnreadTarget(undefined);
+  }, []);
+  const composer = useRef<ComposerHandle>(null);
+  const messageList = useRef<MessageListHandle>(null);
+  useEffect(() => {
+    if (unread === 0 || firstUnreadSeq === 0) {
+      // Preserve the snapshotted unread anchor after our own `markRead` clears `unread`; clear it if another device
+      // read the conversation before this window ever marked it read locally.
+      if (!markReadCalledRef.current) setUnreadTarget(undefined);
+      return;
+    }
+    const atLiveBottom = messageList.current?.isAtLiveBottom() ?? true;
+    // Unread messages arriving while scrolled up belong to the bottom-right jump button, not the top-right pill.
+    if (!atLiveBottom) return;
+    if (!windowFocused) {
+      // Keep an earlier undismissed anchor intact instead of overwriting it when a few messages trickle in unfocused.
+      if (markReadCalledRef.current && hasUnreadTargetRef.current) return;
+      markReadCalledRef.current = false;
+      dismissedUnreadRef.current = false;
+      setUnreadTarget((prev) =>
+        prev && prev.count === unread && prev.seq === firstUnreadSeq ? prev : { count: unread, seq: firstUnreadSeq },
+      );
+      return;
+    }
+    if (markReadCalledRef.current || dismissedUnreadRef.current) return;
+    setUnreadTarget((prev) => {
+      if (!prev && unread < minUnreadJumpCount) return prev;
+      if (prev && prev.count === unread && prev.seq === firstUnreadSeq) return prev;
+      return { count: unread, seq: firstUnreadSeq };
+    });
+  }, [firstUnreadSeq, unread, windowFocused]);
   const { mutate } = markRead;
   const onReachEnd = useCallback(() => {
     if (!windowFocused) return;
-    if (unread > 0 || atMeSeq > 0 || replyMeSeq > 0 || atAllSeq > 0) mutate({ peer });
+    if (unread > 0 || atMeSeq > 0 || replyMeSeq > 0 || atAllSeq > 0) {
+      markReadCalledRef.current = true;
+      mutate({ peer });
+    }
   }, [atAllSeq, atMeSeq, mutate, peer, replyMeSeq, unread, windowFocused]);
-  const composer = useRef<ComposerHandle>(null);
-  const messageList = useRef<MessageListHandle>(null);
   const handleSend = useCallback(() => {
+    dismissUnread();
     messageList.current?.jumpToBottom();
     onSendMessage({ scene, uin });
-  }, [onSendMessage, scene, uin]);
+  }, [dismissUnread, onSendMessage, scene, uin]);
   const reedit = useCallback((draft: ComposerDraft) => {
     setReplyTo(draft.replyTo);
     composer.current?.restore(draft);
@@ -197,6 +245,7 @@ function ChatPane({
             { peer: targetPeer, content, reply: reply && message ? message.seq : undefined },
             {
               onSuccess: () => {
+                dismissUnread();
                 messageList.current?.jumpToBottom();
                 onSendMessage(targetPeer);
               },
@@ -209,7 +258,7 @@ function ChatPane({
         composer.current?.insertCommand(command, mentionBot);
       },
     }),
-    [nudgeMutate, onOpenChat, onSendMessage, online, scene, sendBotCommandMutate, uin],
+    [dismissUnread, nudgeMutate, onOpenChat, onSendMessage, online, scene, sendBotCommandMutate, uin],
   );
   useEffect(() => () => stopVoicePlayback(), []);
 
@@ -243,6 +292,8 @@ function ChatPane({
               bottomInset={composerHeight}
               mentionTarget={mentionTarget}
               onDismissMention={dismissMention}
+              unreadTarget={unreadTarget}
+              onDismissUnread={dismissUnread}
               onReachEnd={onReachEnd}
               onReply={setReplyTo}
               onSend={handleSend}
@@ -413,6 +464,7 @@ export default function MainView({
           atMeSeq: 0,
           replyMeSeq: 0,
           atAllSeq: 0,
+          firstUnreadSeq: 0,
         }
       : fallbackConversation);
   return (

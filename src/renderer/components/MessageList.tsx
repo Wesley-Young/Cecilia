@@ -49,6 +49,12 @@ const highlightDuration = 1500;
 const enterDuration = 180;
 /** Largest delay accepted by `setTimeout` before 32-bit signed overflow. */
 const maxTimeout = 2_147_483_647;
+/** Minimum unread count before the top-right "jump to oldest unread" pill can appear. */
+export const minUnreadJumpCount = 6;
+/** Top breathing room in px when aligning the oldest unread message to the start of the viewport. */
+const unreadJumpTopOffset = 20;
+/** Maximum seq gap accepted when matching a non-exact oldest unread message in a fetched context window. */
+const unreadFallbackSeqWindow = 30;
 
 /** Grey-tip notices do not group with surrounding message bubbles or carry replies. */
 const isNotice = (message: ChatMessage) => recallNotice(message) !== undefined || noticeSegment(message) !== undefined;
@@ -142,6 +148,25 @@ interface PendingJump {
   id?: number;
   smooth: boolean;
   highlight: boolean;
+  align?: 'start' | 'center';
+  match?: 'exact' | 'first-at-or-after';
+}
+
+interface JumpOptions {
+  origin?: JumpOrigin;
+  originRowIndex?: number;
+  align?: 'start' | 'center';
+  match?: 'exact' | 'first-at-or-after';
+  notFoundMessage?: string;
+}
+
+type JumpOutcome = 'jumped' | 'not_found' | 'aborted';
+
+function findRowIndexAtOrAfter(rows: readonly Row[], targetSeq: number): number | undefined {
+  for (const [index, row] of rows.entries()) {
+    if (row.kind === 'message' && row.message.seq !== null && row.message.seq >= targetSeq) return index;
+  }
+  return undefined;
 }
 
 function toRows(messages: ChatMessage[]): Row[] {
@@ -175,6 +200,11 @@ export interface MentionTarget {
   seq: number;
 }
 
+export interface UnreadTarget {
+  count: number;
+  seq: number;
+}
+
 type MentionDirection = 'above' | 'below';
 
 const mentionLabels = {
@@ -186,6 +216,8 @@ const mentionLabels = {
 export interface MessageListHandle {
   /** Exits any anchored context window and jumps straight to the newest message. */
   jumpToBottom: () => void;
+  /** Whether the list is currently pinned to the live tail (not scrolled up or in an anchored context window). */
+  isAtLiveBottom: () => boolean;
   /**
    * Recalls the latest restorable outgoing message sent by this client near the live tail and restores it into the
    * composer in parallel. Returns true when the key press was handled (including reminding while still sending).
@@ -203,6 +235,8 @@ interface Props {
   bottomInset?: number;
   mentionTarget?: MentionTarget;
   onDismissMention?: () => void;
+  unreadTarget?: UnreadTarget;
+  onDismissUnread?: () => void;
   onReachEnd: () => void;
   /** Starts a reply to a message, on a double click on its row. */
   onReply: (message: ChatMessage) => void;
@@ -223,6 +257,8 @@ export default function MessageList({
   bottomInset = 0,
   mentionTarget,
   onDismissMention,
+  unreadTarget,
+  onDismissUnread,
   onReachEnd,
   onReply,
   onSend,
@@ -488,6 +524,10 @@ export default function MessageList({
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [revealedMention, setRevealedMention] = useState<{ seq: number; direction: MentionDirection }>();
   const checkedMentionSeq = useRef<number | undefined>(undefined);
+  const [revealedUnreadSeq, setRevealedUnreadSeq] = useState<number>();
+  const [jumpingUnread, setJumpingUnread] = useState(false);
+  const [jumpingMention, setJumpingMention] = useState(false);
+  const mentionJumpRaf = useRef<number>(undefined);
   const [jumpStack, setJumpStack] = useState<JumpOrigin[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
   const jumpToken = useRef(0);
@@ -513,6 +553,7 @@ export default function MessageList({
       clearTimeout(highlightTimer.current);
       if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
       if (pinBottomRaf.current !== undefined) cancelAnimationFrame(pinBottomRaf.current);
+      if (mentionJumpRaf.current !== undefined) cancelAnimationFrame(mentionJumpRaf.current);
     },
     [],
   );
@@ -550,7 +591,9 @@ export default function MessageList({
     if (jump) {
       const targetIndex =
         jump.seq !== undefined
-          ? rowIndexBySeq.get(jump.seq)
+          ? jump.match === 'first-at-or-after'
+            ? (rowIndexBySeq.get(jump.seq) ?? findRowIndexAtOrAfter(rows, jump.seq))
+            : rowIndexBySeq.get(jump.seq)
           : jump.id !== undefined
             ? rowIndexById.get(jump.id)
             : undefined;
@@ -558,7 +601,12 @@ export default function MessageList({
         const targetRow = rows[targetIndex];
         pendingJump.current = undefined;
         atBottom.current = false;
-        list.current?.scrollToIndex(targetIndex, { align: 'center', offset: centerOffset, smooth: jump.smooth });
+        const align = jump.align ?? 'center';
+        list.current?.scrollToIndex(targetIndex, {
+          align,
+          offset: align === 'start' ? -unreadJumpTopOffset : centerOffset,
+          smooth: jump.smooth,
+        });
         if (jump.highlight && targetRow?.kind === 'message') flashMessage(targetRow.message.id);
         return;
       }
@@ -825,6 +873,82 @@ export default function MessageList({
     return () => cancelAnimationFrame(rafId);
   }, [loaded, mentionTarget, revealedMention?.seq, syncMention]);
 
+  const hasOlderPages = inContextMode ? contextHistory.hasPreviousPage : history.hasNextPage;
+  const eligibleUnreadTarget =
+    unreadTarget && unreadTarget.count >= minUnreadJumpCount && unreadTarget.seq > 0 ? unreadTarget : undefined;
+
+  const unreadPosition = useCallback(
+    (seq: number): 'above' | 'visible' | 'below' => {
+      if (rows.length === 0) return 'visible';
+      const handle = list.current;
+      let index = rowIndexBySeq.get(seq);
+      if (index === undefined) {
+        if (newestSeq !== undefined && seq > newestSeq) return 'below';
+        if (oldestSeq !== undefined && seq < oldestSeq) {
+          if (hasOlderPages) return 'above';
+          index = findRowIndexAtOrAfter(rows, seq);
+        } else {
+          index = findRowIndexAtOrAfter(rows, seq);
+        }
+      }
+      if (index !== undefined && handle) {
+        const top = handle.getItemOffset(index);
+        const size = handle.getItemSize(index);
+        const bottom = top + size;
+        const viewportTop = handle.scrollOffset;
+        const visibleBottom = viewportTop + Math.max(0, handle.viewportSize - bottomInset);
+        if (bottom <= viewportTop) return 'above';
+        if (top >= visibleBottom) return 'below';
+        return 'visible';
+      }
+      return 'above';
+    },
+    [bottomInset, hasOlderPages, newestSeq, oldestSeq, rowIndexBySeq, rows],
+  );
+
+  const syncUnread = useCallback(
+    (seq: number, isRevealed: boolean) => {
+      const position = unreadPosition(seq);
+      if (position === 'above') {
+        setRevealedUnreadSeq((prev) => (prev === seq ? prev : seq));
+        return;
+      }
+      // Dismiss once the reader has scrolled to or past the oldest unread message, or on initial entry once local
+      // `markRead` has settled (`unread === 0`) so a later window resize cannot resurrect the pill.
+      if (isRevealed || unread === 0) {
+        setRevealedUnreadSeq(undefined);
+        onDismissUnread?.();
+      }
+    },
+    [onDismissUnread, unread, unreadPosition],
+  );
+
+  // Reveal the unread jump pill only when the oldest unread message sits strictly above the viewport; otherwise dismiss
+  // it once read state has settled so small unread batches stay quiet.
+  useEffect(() => {
+    if (!eligibleUnreadTarget) {
+      setRevealedUnreadSeq(undefined);
+      return;
+    }
+    if (!loaded || jumpingUnread || jumpingMention) return;
+    let rafId: number | undefined;
+    let tries = 0;
+    const check = () => {
+      rafId = undefined;
+      const handle = list.current;
+      if ((!handle || handle.viewportSize === 0) && tries < 3) {
+        tries += 1;
+        rafId = requestAnimationFrame(check);
+        return;
+      }
+      syncUnread(eligibleUnreadTarget.seq, revealedUnreadSeq === eligibleUnreadTarget.seq);
+    };
+    rafId = requestAnimationFrame(check);
+    return () => {
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+    };
+  }, [eligibleUnreadTarget, jumpingMention, jumpingUnread, loaded, revealedUnreadSeq, syncUnread]);
+
   const jumpToBottom = useCallback(() => {
     jumpToken.current += 1;
     pendingJump.current = undefined;
@@ -893,38 +1017,76 @@ export default function MessageList({
     return true;
   }, [inContextMode, liveMessages, onReedit, online, recentSent, resolveReeditDraft, startRecall]);
 
-  useImperativeHandle(ref, () => ({ jumpToBottom, recallLatestForReedit }), [jumpToBottom, recallLatestForReedit]);
+  const isAtLiveBottom = useCallback(() => atBottom.current && atLiveTailRef.current, []);
+
+  useImperativeHandle(ref, () => ({ jumpToBottom, isAtLiveBottom, recallLatestForReedit }), [
+    isAtLiveBottom,
+    jumpToBottom,
+    recallLatestForReedit,
+  ]);
 
   const openContextAt = useCallback(
-    async (targetSeq: number, token: number, onBeforeSwitch?: () => void): Promise<boolean> => {
+    async (
+      targetSeq: number,
+      token: number,
+      options?: {
+        onBeforeSwitch?: () => void;
+        align?: 'start' | 'center';
+        match?: 'exact' | 'first-at-or-after';
+        notFoundMessage?: string;
+      },
+    ): Promise<JumpOutcome> => {
       try {
         const data = await queryClient.fetchInfiniteQuery(contextOptions(targetSeq));
-        if (jumpToken.current !== token) return false;
-        const found = data.pages.some((page) => page.messages.some((message) => message.seq === targetSeq));
-        if (!found) {
+        if (jumpToken.current !== token) return 'aborted';
+        const allMessages = data.pages.flatMap((page) => page.messages);
+        const hasOlder = data.pages[0]?.hasOlder ?? false;
+        let resolvedSeq: number | undefined;
+        if (options?.match === 'first-at-or-after') {
+          const candidate = allMessages.find((message) => message.seq !== null && message.seq >= targetSeq);
+          if (candidate?.seq != null) {
+            const exact = candidate.seq === targetSeq;
+            const bracketed = allMessages.some((message) => message.seq !== null && message.seq < targetSeq);
+            const nearOnline = online && (bracketed || candidate.seq - targetSeq <= unreadFallbackSeqWindow);
+            const earliestOffline = !hasOlder && !online && bracketed;
+            if (exact || nearOnline || earliestOffline) {
+              resolvedSeq = candidate.seq;
+            }
+          }
+        } else if (allMessages.some((message) => message.seq === targetSeq)) {
+          resolvedSeq = targetSeq;
+        }
+        if (resolvedSeq === undefined) {
           queryClient.removeQueries({
             queryKey: core.messages.historyAround.infiniteQueryKey(historyAroundInput(peer, targetSeq)),
           });
-          toast(online ? '未找到原消息' : '离线中，无法加载更早的消息');
-          return false;
+          toast(online ? (options?.notFoundMessage ?? '未找到原消息') : '离线中，无法加载更早的消息');
+          return 'not_found';
         }
-        onBeforeSwitch?.();
+        options?.onBeforeSwitch?.();
         ignoreBottomClearUntil.current = Date.now() + 400;
-        pendingJump.current = { seq: targetSeq, smooth: false, highlight: true };
+        pendingJump.current = {
+          seq: resolvedSeq,
+          smooth: false,
+          highlight: true,
+          align: options?.align ?? 'center',
+        };
         setScrolledUp(false);
         setAnchorSeq(targetSeq);
-        return true;
+        return 'jumped';
       } catch (error) {
         if (jumpToken.current === token) toast.danger(errorMessage(error));
-        return false;
+        return 'aborted';
       }
     },
     [contextOptions, online, peer],
   );
 
   const jumpToSeq = useCallback(
-    async (targetSeq: number, origin?: JumpOrigin, originRowIndex?: number) => {
+    async (targetSeq: number, options?: JumpOptions): Promise<JumpOutcome> => {
       const token = ++jumpToken.current;
+      const { origin, originRowIndex, align = 'center', match = 'exact', notFoundMessage } = options ?? {};
+      const scrollOffsetForAlign = align === 'start' ? -unreadJumpTopOffset : centerOffset;
       const pushOrigin = () => {
         if (!origin) return;
         if (origin.seq === 0 && inContextMode) return;
@@ -936,9 +1098,17 @@ export default function MessageList({
       };
 
       // 1. Target is already loaded in the current list.
-      const existingIndex = rowIndexBySeqRef.current.get(targetSeq);
+      const currentRows = rowsRef.current;
+      const exactIndex = rowIndexBySeqRef.current.get(targetSeq);
+      const existingIndex =
+        exactIndex ??
+        (match === 'first-at-or-after' &&
+        oldestSeq !== undefined &&
+        (targetSeq >= oldestSeq || (!hasOlderPages && online))
+          ? findRowIndexAtOrAfter(currentRows, targetSeq)
+          : undefined);
       if (existingIndex !== undefined) {
-        const targetRow = rowsRef.current[existingIndex];
+        const targetRow = currentRows[existingIndex];
         if (targetRow?.kind === 'message') {
           if (origin && !isRowVisible(existingIndex)) {
             pushOrigin();
@@ -947,9 +1117,9 @@ export default function MessageList({
           const center = originRowIndex ?? viewportCenterRow();
           const smooth = center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
           atBottom.current = false;
-          list.current?.scrollToIndex(existingIndex, { align: 'center', offset: centerOffset, smooth });
+          list.current?.scrollToIndex(existingIndex, { align, offset: scrollOffsetForAlign, smooth });
           flashMessage(targetRow.message.id);
-          return;
+          return 'jumped';
         }
       }
 
@@ -964,68 +1134,112 @@ export default function MessageList({
       ) {
         for (let step = 0; step < maxNearFetchPages; step += 1) {
           const result = await history.fetchNextPage();
-          if (jumpToken.current !== token) return;
+          if (jumpToken.current !== token) return 'aborted';
           if (result.isError) {
             toast.danger(errorMessage(result.error));
-            return;
+            return 'aborted';
           }
           const allPages = result.data?.pages ?? [];
-          const found = allPages.some((page) => page.messages.some((message) => message.seq === targetSeq));
-          if (found) {
+          const ordered = allPages.toReversed().flatMap((page) => page.messages);
+          const oldestFetched = allPages.at(-1)?.messages.find((message) => message.seq !== null)?.seq;
+          const exactFound = ordered.some((message) => message.seq === targetSeq);
+          const reachedPast = !result.hasNextPage || (oldestFetched != null && oldestFetched <= targetSeq);
+          const resolved = exactFound
+            ? targetSeq
+            : match === 'first-at-or-after' &&
+                ((oldestFetched != null && oldestFetched <= targetSeq) || (!result.hasNextPage && online))
+              ? (ordered.find((message) => message.seq !== null && message.seq >= targetSeq)?.seq ?? undefined)
+              : undefined;
+          if (resolved !== undefined) {
             pushOrigin();
             ignoreBottomClearUntil.current = Date.now() + 400;
-            const loadedIndex = rowIndexBySeqRef.current.get(targetSeq);
+            const loadedIndex = rowIndexBySeqRef.current.get(resolved);
             if (loadedIndex !== undefined) {
               const targetRow = rowsRef.current[loadedIndex];
               atBottom.current = false;
-              list.current?.scrollToIndex(loadedIndex, { align: 'center', offset: centerOffset, smooth: false });
+              list.current?.scrollToIndex(loadedIndex, { align, offset: scrollOffsetForAlign, smooth: false });
               if (targetRow?.kind === 'message') flashMessage(targetRow.message.id);
             } else {
-              pendingJump.current = { seq: targetSeq, smooth: false, highlight: true };
+              pendingJump.current = { seq: resolved, smooth: false, highlight: true, align };
             }
-            return;
+            return 'jumped';
           }
-          const oldestFetched = allPages.at(-1)?.messages.find((message) => message.seq !== null)?.seq;
-          if (!result.hasNextPage || (oldestFetched != null && oldestFetched <= targetSeq)) {
-            toast(online ? '未找到原消息' : '离线中，无法加载更早的消息');
-            return;
+          if (reachedPast) {
+            toast(online ? (notFoundMessage ?? '未找到原消息') : '离线中，无法加载更早的消息');
+            return 'not_found';
           }
         }
       }
 
       // 2b. In context mode, if the target is already in the cached live history, switch back to live mode directly.
-      if (inContextMode && liveMessages.some((message) => message.seq === targetSeq)) {
-        if (origin) {
-          pushOrigin();
-          ignoreBottomClearUntil.current = Date.now() + 400;
+      if (inContextMode) {
+        const liveOldest = liveMessages.find((message) => message.seq !== null)?.seq;
+        const resolvedLive = liveMessages.some((message) => message.seq === targetSeq)
+          ? targetSeq
+          : match === 'first-at-or-after' && liveOldest != null && targetSeq >= liveOldest
+            ? (liveMessages.find((message) => message.seq !== null && message.seq >= targetSeq)?.seq ?? undefined)
+            : undefined;
+        if (resolvedLive !== undefined) {
+          if (origin) {
+            pushOrigin();
+            ignoreBottomClearUntil.current = Date.now() + 400;
+          }
+          pendingJump.current = { seq: resolvedLive, smooth: false, highlight: true, align };
+          setScrolledUp(false);
+          setAnchorSeq(undefined);
+          return 'jumped';
         }
-        pendingJump.current = { seq: targetSeq, smooth: false, highlight: true };
-        setScrolledUp(false);
-        setAnchorSeq(undefined);
-        return;
       }
 
       // 3. Far jump (or outside the current context window): open a bidirectional window around `targetSeq`.
-      await openContextAt(targetSeq, token, origin ? pushOrigin : undefined);
+      return openContextAt(targetSeq, token, {
+        onBeforeSwitch: origin ? pushOrigin : undefined,
+        align,
+        match,
+        notFoundMessage,
+      });
     },
     [
       centerOffset,
       flashMessage,
+      hasOlderPages,
       history,
       inContextMode,
       isRowVisible,
       liveMessages,
+      oldestSeq,
       online,
       openContextAt,
       viewportCenterRow,
     ],
   );
 
+  const jumpToUnread = useCallback(async () => {
+    if (!eligibleUnreadTarget || jumpingUnread) return;
+    setJumpingUnread(true);
+    try {
+      const outcome = await jumpToSeq(eligibleUnreadTarget.seq, {
+        align: 'start',
+        match: 'first-at-or-after',
+        notFoundMessage: '最早的未读消息已无法加载',
+      });
+      if (outcome === 'jumped' || (outcome === 'not_found' && online)) {
+        setRevealedUnreadSeq(undefined);
+        onDismissUnread?.();
+      }
+    } finally {
+      setJumpingUnread(false);
+    }
+  }, [eligibleUnreadTarget, jumpToSeq, jumpingUnread, onDismissUnread, online]);
+
   const jumpToReply = useCallback(
     async (from: MessageRow, fromRowIndex: number) => {
       const targetSeq = from.replySeq;
       if (targetSeq === undefined) return;
-      await jumpToSeq(targetSeq, { seq: from.message.seq ?? 0, id: from.message.id }, fromRowIndex);
+      await jumpToSeq(targetSeq, {
+        origin: { seq: from.message.seq ?? 0, id: from.message.id },
+        originRowIndex: fromRowIndex,
+      });
     },
     [jumpToSeq],
   );
@@ -1068,8 +1282,8 @@ export default function MessageList({
 
     // 3. Unwinding a multi-hop jump to another older context window.
     if (origin.seq > 0) {
-      const ok = await openContextAt(origin.seq, token);
-      if (ok) return;
+      const outcome = await openContextAt(origin.seq, token);
+      if (outcome === 'jumped') return;
     }
     jumpToBottom();
   }, [
@@ -1108,6 +1322,9 @@ export default function MessageList({
     }
     if (mentionTarget && revealedMention?.seq === mentionTarget.seq) {
       syncMention(mentionTarget.seq);
+    }
+    if (eligibleUnreadTarget && revealedUnreadSeq === eligibleUnreadTarget.seq && !jumpingUnread && !jumpingMention) {
+      syncUnread(eligibleUnreadTarget.seq, true);
     }
     if (offset < loadThreshold) {
       if (inContextMode) {
@@ -1164,8 +1381,16 @@ export default function MessageList({
         <button
           type="button"
           onClick={() => {
-            void jumpToSeq(mentionTarget.seq);
+            const seq = mentionTarget.seq;
+            setJumpingMention(true);
             onDismissMention?.();
+            void jumpToSeq(seq).finally(() => {
+              if (mentionJumpRaf.current !== undefined) cancelAnimationFrame(mentionJumpRaf.current);
+              mentionJumpRaf.current = requestAnimationFrame(() => {
+                mentionJumpRaf.current = undefined;
+                setJumpingMention(false);
+              });
+            });
           }}
           className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-danger text-xs transition-colors hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
@@ -1187,6 +1412,47 @@ export default function MessageList({
       </div>
     ) : null;
   const showBottomMention = activeMentionDirection === 'below';
+  // At/reply/@all alerts take strict precedence over the unread jump button so they never compete or overlap.
+  const showTopUnread =
+    !mentionTarget &&
+    !jumpingMention &&
+    eligibleUnreadTarget !== undefined &&
+    revealedUnreadSeq === eligibleUnreadTarget.seq;
+  const unreadCountLabel = eligibleUnreadTarget
+    ? eligibleUnreadTarget.count > 999
+      ? '999+'
+      : String(eligibleUnreadTarget.count)
+    : '';
+  const unreadPill =
+    showTopUnread && eligibleUnreadTarget ? (
+      <div className="pointer-events-auto flex items-center overflow-hidden rounded-full border border-separator bg-surface shadow-overlay">
+        <button
+          type="button"
+          disabled={jumpingUnread}
+          onClick={() => void jumpToUnread()}
+          className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-accent-soft-foreground text-xs transition-colors hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-wait disabled:opacity-70"
+        >
+          {jumpingUnread ? (
+            <Spinner size="sm" className="size-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <ArrowUp className="size-3.5 shrink-0" aria-hidden="true" />
+          )}
+          <span className="tabular-nums">{unreadCountLabel} 条新消息</span>
+        </button>
+        <button
+          type="button"
+          aria-label="关闭未读提示"
+          disabled={jumpingUnread}
+          onClick={() => {
+            setRevealedUnreadSeq(undefined);
+            onDismissUnread?.();
+          }}
+          className="flex cursor-pointer items-center justify-center border-separator border-l px-2 py-1.5 text-muted transition-colors hover:bg-default-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
+        >
+          <X className="size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    ) : null;
 
   return (
     <ForwardViewerProvider>
@@ -1228,7 +1494,10 @@ export default function MessageList({
                         essenceSeq === undefined
                           ? undefined
                           : () =>
-                              void jumpToSeq(essenceSeq, { seq: row.message.seq ?? 0, id: row.message.id }, rowIndex)
+                              void jumpToSeq(essenceSeq, {
+                                origin: { seq: row.message.seq ?? 0, id: row.message.id },
+                                originRowIndex: rowIndex,
+                              })
                       }
                       onReply={
                         !recalling && canReply(row.message)
@@ -1259,8 +1528,10 @@ export default function MessageList({
               )
             }
           </VList>
-          {activeMentionDirection === 'above' && (
-            <div className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">{mentionPill}</div>
+          {(activeMentionDirection === 'above' || unreadPill) && (
+            <div className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">
+              {activeMentionDirection === 'above' ? mentionPill : unreadPill}
+            </div>
           )}
           {(showBottomMention || showReturnButton || showBottomButton) && (
             <div

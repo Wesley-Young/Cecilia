@@ -106,6 +106,8 @@ export interface Conversation {
   replyMeSeq: number;
   /** Seq of the latest unread message mentioning everyone (@all); 0 when none. */
   atAllSeq: number;
+  /** Seq of the oldest unread message; 0 when none or unknown. */
+  firstUnreadSeq?: number;
 }
 
 export function isGroupMuted(group: Pick<Group, 'msgMask'>): boolean {

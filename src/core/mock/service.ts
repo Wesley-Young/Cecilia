@@ -2284,6 +2284,9 @@ export class MockClient extends ChatClient {
       this.simulateRemoteRead(peer);
       return { seq, time };
     }
+    if (this.triggerMockUnreadBurst(peer, text.trim())) {
+      return { seq, time };
+    }
     if (peer.scene === 'group' && this.triggerMockGroupNotice(peer.uin, seq, text.trim())) {
       return { seq, time };
     }
@@ -2292,6 +2295,54 @@ export class MockClient extends ChatClient {
       this.later(2000, () => this.simulateIncomingReaction(peer.uin, seq));
     }
     return { seq, time };
+  }
+
+  /**
+   * Simulates a burst of unread messages in another group when a developer sends `/unread [count] [@me|@all|reply]`
+   * in mock mode so the top-right unread jump button and mention priority can be exercised easily.
+   */
+  private triggerMockUnreadBurst(exclude: Peer, command: string): boolean {
+    const match = /^\/unread(?:\s+(\d+))?(?:\s+(@me|@all|reply))?$/i.exec(command);
+    if (!match) return false;
+    const count = Math.min(250, Math.max(1, Number(match[1] ?? 45)));
+    const mentionKind = match[2]?.toLowerCase() as '@me' | '@all' | 'reply' | undefined;
+    const targetGroup = exclude.scene === 'group' && exclude.uin === 20002 ? 20005 : 20002;
+    const target: Peer = { scene: 'group', uin: targetGroup };
+    const mentionIndex = mentionKind ? Math.floor(count * 0.6) : -1;
+    this.later(200, () => {
+      if (this.state.kind !== 'online') return;
+      for (let i = 0; i < count; i += 1) {
+        const label = `未读测试消息 #${i + 1}/${count}：${lines[i % lines.length] ?? ''}`;
+        let segments: Segment[];
+        if (i === mentionIndex && mentionKind === '@me') {
+          segments = [
+            { type: 'mention', uin: self.uin, name: self.nickname },
+            { type: 'text', text: ` ${label}` },
+          ];
+        } else if (i === mentionIndex && mentionKind === '@all') {
+          segments = [
+            { type: 'mention', uin: null, name: '全体成员' },
+            { type: 'text', text: ` ${label}` },
+          ];
+        } else if (i === mentionIndex && mentionKind === 'reply') {
+          segments = [
+            {
+              type: 'reply',
+              seq: Math.max(1, this.latestSeq(target)),
+              senderUin: self.uin,
+              senderName: self.nickname,
+              time: this.mockNow() - 60,
+              segments: [{ type: 'text', text: '之前发过的一条消息' }],
+            },
+            { type: 'text', text: label },
+          ];
+        } else {
+          segments = [{ type: 'text', text: label }];
+        }
+        this.receive(target, segments);
+      }
+    });
+    return true;
   }
 
   /** Emits mock group grey-tip events when a developer sends a `/…` trigger phrase in a group chat. */

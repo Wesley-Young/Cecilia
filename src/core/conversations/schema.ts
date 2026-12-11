@@ -27,6 +27,8 @@ export interface ConversationTable {
   reply_me_seq: number;
   /** Seq of the latest unread message mentioning everyone (@all); 0 when none. */
   at_all_seq: number;
+  /** Seq of the oldest unread message; 0 when none or unknown. */
+  first_unread_seq: number;
   /** Highest message seq known to be read locally or on another device; 0 when unknown. */
   read_seq: number;
   /** Highest read message time in Unix seconds (used for friend reads when `read_seq` is 0); 0 when unknown. */
@@ -57,6 +59,7 @@ export function toConversation(row: ConversationRow): Conversation {
     atMeSeq: row.at_me_seq,
     replyMeSeq: row.reply_me_seq,
     atAllSeq: row.at_all_seq,
+    firstUnreadSeq: row.first_unread_seq,
   };
 }
 
@@ -147,6 +150,81 @@ export const conversationSchema: SchemaDefinition = {
           set read_seq = last_seq, read_time = last_seq_time
           where unread = 0 and last_seq > 0
         `.execute(db);
+      },
+    },
+    '008_first_unread': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('first_unread_seq', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+        await sql`
+          update cecilia_conversations
+          set first_unread_seq = read_seq + 1
+          where unread > 0 and read_seq > 0 and last_seq > read_seq
+        `.execute(db);
+        const messagesTable = await sql<{ name: string }>`
+          select name from sqlite_master where type = 'table' and name = 'cecilia_messages'
+        `.execute(db);
+        if (messagesTable.rows.length === 0) return;
+        const rows = await sql<{ scene: Scene; peer_uin: number; unread: number; read_seq: number }>`
+          select scene, peer_uin, unread, read_seq
+          from cecilia_conversations
+          where unread > 0
+        `.execute(db);
+        for (const row of rows.rows) {
+          if (row.read_seq > 0) {
+            const firstAfterRead = await sql<{ seq: number | null }>`
+              select min(seq) as seq
+              from cecilia_messages
+              where scene = ${row.scene}
+                and peer_uin = ${row.peer_uin}
+                and seq is not null
+                and seq > ${row.read_seq}
+            `.execute(db);
+            if (firstAfterRead.rows[0]?.seq === row.read_seq + 1) {
+              const firstIncoming = await sql<{ seq: number | null }>`
+                select min(seq) as seq
+                from cecilia_messages
+                where scene = ${row.scene}
+                  and peer_uin = ${row.peer_uin}
+                  and seq is not null
+                  and seq > ${row.read_seq}
+                  and outgoing = 0
+                  and status = 'sent'
+              `.execute(db);
+              const seq = firstIncoming.rows[0]?.seq;
+              if (seq != null && seq > 0) {
+                await sql`
+                  update cecilia_conversations
+                  set first_unread_seq = ${seq}
+                  where scene = ${row.scene} and peer_uin = ${row.peer_uin}
+                `.execute(db);
+              }
+            }
+          } else {
+            const offset = Math.max(0, row.unread - 1);
+            const nth = await sql<{ seq: number }>`
+              select seq
+              from cecilia_messages
+              where scene = ${row.scene}
+                and peer_uin = ${row.peer_uin}
+                and seq is not null
+                and outgoing = 0
+                and status = 'sent'
+              order by seq desc
+              limit 1 offset ${offset}
+            `.execute(db);
+            const seq = nth.rows[0]?.seq;
+            if (seq != null && seq > 0) {
+              await sql`
+                update cecilia_conversations
+                set first_unread_seq = ${seq}
+                where scene = ${row.scene} and peer_uin = ${row.peer_uin}
+              `.execute(db);
+            }
+          }
+        }
       },
     },
   },

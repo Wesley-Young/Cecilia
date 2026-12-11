@@ -221,6 +221,29 @@ export class ConversationService {
     return Math.min(currentUnread, rawGap, stats.incoming + unfetchedGap);
   }
 
+  /**
+   * Resolves the earliest unread message seq strictly after `readSeq` up to `lastSeq`.
+   * Prefers the earliest local incoming message when there is no unfetched gap right after `readSeq`;
+   * otherwise returns `readSeq + 1` so jumping fetches from the start of the gap.
+   */
+  private async firstUnreadAfter(peer: Peer, readSeq: number, lastSeq: number): Promise<number> {
+    if (lastSeq <= readSeq) return 0;
+    const stats = await this.db
+      .selectFrom('cecilia_messages')
+      .select([
+        sql<number | null>`min(seq)`.as('min_seq'),
+        sql<number | null>`min(case when outgoing = 0 and status = 'sent' then seq else null end)`.as('min_incoming'),
+      ])
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', '>', readSeq)
+      .where('seq', '<=', lastSeq)
+      .executeTakeFirst();
+    if (!stats || stats.min_seq === null) return readSeq > 0 ? readSeq + 1 : 0;
+    if (readSeq > 0 && stats.min_seq > readSeq + 1) return readSeq + 1;
+    return stats.min_incoming ?? (readSeq > 0 ? readSeq + 1 : 0);
+  }
+
   /** Takes in a message the store saved live: a new one, or one whose status changed. */
   update(message: ChatMessage) {
     const { peer } = message;
@@ -280,6 +303,12 @@ export class ConversationService {
           ? Math.max(existing?.summary_seq ?? 0, message.seq)
           : Math.max(existing?.summary_seq ?? 0, message.anchorSeq ?? existing?.last_seq ?? 0);
       const nextUnread = shielded === 1 ? 0 : (existing?.unread ?? 0) + (counts ? 1 : 0);
+      const nextFirstUnreadSeq =
+        nextUnread === 0
+          ? 0
+          : counts && ((existing?.unread ?? 0) === 0 || (existing?.first_unread_seq ?? 0) === 0)
+            ? (message.seq ?? 0)
+            : (existing?.first_unread_seq ?? 0);
       const advancesReadCursor =
         message.seq !== null && (alreadyRead || (message.outgoing && message.status === 'sent' && nextUnread === 0));
       const nextReadSeq = advancesReadCursor && message.seq !== null ? Math.max(baseReadSeq, message.seq) : baseReadSeq;
@@ -301,6 +330,7 @@ export class ConversationService {
         at_me_seq: counts && atMe ? (message.seq ?? 0) : existingAtMe,
         reply_me_seq: counts && replyMe ? (message.seq ?? 0) : existingReplyMe,
         at_all_seq: counts && atAll ? (message.seq ?? 0) : existingAtAll,
+        first_unread_seq: nextFirstUnreadSeq,
         read_seq: nextReadSeq,
         read_time: nextReadTime,
         read_dirty: existing?.read_dirty ?? 0,
@@ -415,6 +445,7 @@ export class ConversationService {
         at_me_seq: existing?.at_me_seq ?? 0,
         reply_me_seq: existing?.reply_me_seq ?? 0,
         at_all_seq: existing?.at_all_seq ?? 0,
+        first_unread_seq: existing?.first_unread_seq ?? 0,
         read_seq: Math.max(existing?.read_seq ?? 0, pendingRead?.readSeq ?? 0),
         read_time: Math.max(existing?.read_time ?? 0, pendingRead?.readTime ?? 0),
         read_dirty: existing?.read_dirty ?? 0,
@@ -440,6 +471,7 @@ export class ConversationService {
         at_me_seq: 0,
         reply_me_seq: 0,
         at_all_seq: 0,
+        first_unread_seq: 0,
         read_seq: nextReadSeq,
         read_time: nextReadTime,
         read_dirty: needsReport ? 1 : existing.read_dirty,
@@ -501,12 +533,14 @@ export class ConversationService {
       let nextAtMeSeq = existing.at_me_seq;
       let nextReplyMeSeq = existing.reply_me_seq;
       let nextAtAllSeq = existing.at_all_seq;
+      let nextFirstUnreadSeq = existing.first_unread_seq;
 
       if (fullyRead) {
         nextUnread = 0;
         nextAtMeSeq = 0;
         nextReplyMeSeq = 0;
         nextAtAllSeq = 0;
+        nextFirstUnreadSeq = 0;
       } else if (nextReadSeq > 0) {
         if (nextAtMeSeq > 0 && nextAtMeSeq <= nextReadSeq) nextAtMeSeq = 0;
         if (nextReplyMeSeq > 0 && nextReplyMeSeq <= nextReadSeq) nextReplyMeSeq = 0;
@@ -517,6 +551,9 @@ export class ConversationService {
             nextAtMeSeq = 0;
             nextReplyMeSeq = 0;
             nextAtAllSeq = 0;
+            nextFirstUnreadSeq = 0;
+          } else if (nextFirstUnreadSeq === 0 || nextFirstUnreadSeq <= nextReadSeq) {
+            nextFirstUnreadSeq = await this.firstUnreadAfter(peer, nextReadSeq, existing.last_seq);
           }
         }
       }
@@ -528,7 +565,8 @@ export class ConversationService {
         nextUnread === existing.unread &&
         nextAtMeSeq === existing.at_me_seq &&
         nextReplyMeSeq === existing.reply_me_seq &&
-        nextAtAllSeq === existing.at_all_seq
+        nextAtAllSeq === existing.at_all_seq &&
+        nextFirstUnreadSeq === existing.first_unread_seq
       ) {
         return;
       }
@@ -539,6 +577,7 @@ export class ConversationService {
         at_me_seq: nextAtMeSeq,
         reply_me_seq: nextReplyMeSeq,
         at_all_seq: nextAtAllSeq,
+        first_unread_seq: nextFirstUnreadSeq,
         read_seq: nextReadSeq,
         read_time: nextReadTime,
         read_dirty: nextReadDirty,
@@ -695,6 +734,7 @@ export class ConversationService {
       const at_me_seq = shielded === 1 ? 0 : existing.at_me_seq;
       const reply_me_seq = shielded === 1 ? 0 : existing.reply_me_seq;
       const at_all_seq = shielded === 1 ? 0 : existing.at_all_seq;
+      const first_unread_seq = shielded === 1 ? 0 : existing.first_unread_seq;
       if (
         name !== existing.name ||
         muted !== existing.muted ||
@@ -703,7 +743,8 @@ export class ConversationService {
         unread !== existing.unread ||
         at_me_seq !== existing.at_me_seq ||
         reply_me_seq !== existing.reply_me_seq ||
-        at_all_seq !== existing.at_all_seq
+        at_all_seq !== existing.at_all_seq ||
+        first_unread_seq !== existing.first_unread_seq
       ) {
         await this.save({
           ...existing,
@@ -715,6 +756,7 @@ export class ConversationService {
           at_me_seq,
           reply_me_seq,
           at_all_seq,
+          first_unread_seq,
         });
       }
     });
@@ -754,6 +796,7 @@ export class ConversationService {
         at_me_seq: 0,
         reply_me_seq: 0,
         at_all_seq: 0,
+        first_unread_seq: 0,
         read_seq: pendingRead?.readSeq ?? 0,
         read_time: pendingRead?.readTime ?? 0,
         read_dirty: 0,
@@ -811,11 +854,13 @@ export class ConversationService {
         let at_me_seq = shielded === 1 ? 0 : existing.at_me_seq;
         let reply_me_seq = shielded === 1 ? 0 : existing.reply_me_seq;
         let at_all_seq = shielded === 1 ? 0 : existing.at_all_seq;
+        let first_unread_seq = shielded === 1 ? 0 : existing.first_unread_seq;
         if (shielded === 0 && readSeq >= existing.last_seq) {
           unread = 0;
           at_me_seq = 0;
           reply_me_seq = 0;
           at_all_seq = 0;
+          first_unread_seq = 0;
         } else if (shielded === 0 && readSeq > existing.read_seq) {
           if (at_me_seq > 0 && at_me_seq <= readSeq) at_me_seq = 0;
           if (reply_me_seq > 0 && reply_me_seq <= readSeq) reply_me_seq = 0;
@@ -826,6 +871,9 @@ export class ConversationService {
               at_me_seq = 0;
               reply_me_seq = 0;
               at_all_seq = 0;
+              first_unread_seq = 0;
+            } else if (first_unread_seq === 0 || first_unread_seq <= readSeq) {
+              first_unread_seq = await this.firstUnreadAfter(peer, readSeq, existing.last_seq);
             }
           }
         }
@@ -838,6 +886,7 @@ export class ConversationService {
           at_me_seq !== existing.at_me_seq ||
           reply_me_seq !== existing.reply_me_seq ||
           at_all_seq !== existing.at_all_seq ||
+          first_unread_seq !== existing.first_unread_seq ||
           readSeq !== existing.read_seq ||
           nextReadDirty !== existing.read_dirty
         ) {
@@ -851,6 +900,7 @@ export class ConversationService {
             at_me_seq,
             reply_me_seq,
             at_all_seq,
+            first_unread_seq,
             read_seq: readSeq,
             read_dirty: nextReadDirty,
           });
@@ -921,6 +971,32 @@ export class ConversationService {
         }
       }
 
+      let firstUnreadSeq = 0;
+      if (unread > 0) {
+        const earliestIncoming = incomingAfterRead[0]?.seq ?? 0;
+        if (existing && existing.unread > 0 && existing.first_unread_seq > readSeq) {
+          firstUnreadSeq =
+            readSeq === 0 && earliestIncoming > 0
+              ? Math.min(existing.first_unread_seq, earliestIncoming)
+              : existing.first_unread_seq;
+        } else if (batchMessages.length > 0 && (batchMessages[0]?.seq ?? nextLastSeq) <= readSeq + 1) {
+          firstUnreadSeq = earliestIncoming || (readSeq > 0 ? readSeq + 1 : 0);
+        } else if (readSeq > 0) {
+          firstUnreadSeq = readSeq + 1;
+        } else if (existing && existing.last_seq > 0 && nextLastSeq > existing.last_seq) {
+          const earliestPastLocal = batchMessages.find(
+            (message) =>
+              message.seq !== null && message.seq > existing.last_seq && !message.outgoing && message.status === 'sent',
+          )?.seq;
+          firstUnreadSeq =
+            batchMessages.length > 0 && (batchMessages[0]?.seq ?? nextLastSeq) <= existing.last_seq + 1
+              ? (earliestPastLocal ?? existing.last_seq + 1)
+              : existing.last_seq + 1;
+        } else {
+          firstUnreadSeq = earliestIncoming || Math.max(1, nextLastSeq - unread + 1);
+        }
+      }
+
       const row: ConversationRow = {
         scene: peer.scene,
         peer_uin: peer.uin,
@@ -938,6 +1014,7 @@ export class ConversationService {
         at_me_seq: atMeSeq,
         reply_me_seq: replyMeSeq,
         at_all_seq: atAllSeq,
+        first_unread_seq: firstUnreadSeq,
         read_seq: readSeq,
         read_time: existingReadTime,
         read_dirty: nextReadDirty,
@@ -989,16 +1066,24 @@ export class ConversationService {
             existing.last_seq_time > 0 &&
             (nextReadSeq === 0 ? nextReadTime >= existing.last_seq_time : nextReadTime > existing.last_seq_time));
         let unread = existing.unread;
+        let firstUnreadSeq = existing.first_unread_seq;
         if (fullyRead) {
           unread = 0;
+          firstUnreadSeq = 0;
           nextReadSeq = Math.max(nextReadSeq, existing.last_seq);
         } else if (nextReadSeq > existing.read_seq && unread > 0) {
           unread = await this.countUnreadAfter(peer, nextReadSeq, existing.last_seq, unread);
+          if (unread === 0) {
+            firstUnreadSeq = 0;
+          } else if (firstUnreadSeq === 0 || firstUnreadSeq <= nextReadSeq) {
+            firstUnreadSeq = await this.firstUnreadAfter(peer, nextReadSeq, existing.last_seq);
+          }
         }
         if (
           name !== existing.name ||
           muted !== existing.muted ||
           unread !== existing.unread ||
+          firstUnreadSeq !== existing.first_unread_seq ||
           nextReadSeq !== existing.read_seq ||
           nextReadTime !== existing.read_time ||
           nextReadDirty !== existing.read_dirty
@@ -1008,6 +1093,7 @@ export class ConversationService {
             name,
             muted,
             unread,
+            first_unread_seq: firstUnreadSeq,
             read_seq: nextReadSeq,
             read_time: nextReadTime,
             read_dirty: nextReadDirty,
@@ -1062,6 +1148,7 @@ export class ConversationService {
         (effectiveReadSeq === 0 ? effectiveReadTime >= nextLastSeqTime : effectiveReadTime > nextLastSeqTime);
 
       let unread: number;
+      let firstUnreadSeq = 0;
       if (isReadBySeq || isReadByTime) {
         unread = 0;
         if (nextLastSeq > 0) effectiveReadSeq = Math.max(effectiveReadSeq, nextLastSeq);
@@ -1090,6 +1177,40 @@ export class ConversationService {
         } else {
           unread = existing?.unread ?? 0;
         }
+
+        if (unread > 0) {
+          const earliestIncoming = incomingAfterRead[0]?.seq ?? 0;
+          if (existing && existing.unread > 0 && existing.first_unread_seq > effectiveReadSeq) {
+            firstUnreadSeq =
+              effectiveReadSeq === 0 && earliestIncoming > 0
+                ? Math.min(existing.first_unread_seq, earliestIncoming)
+                : existing.first_unread_seq;
+          } else if (session.isComplete && batchMessages.length > 0) {
+            firstUnreadSeq = earliestIncoming || (effectiveReadSeq > 0 ? effectiveReadSeq + 1 : 0);
+          } else if (existing && existing.last_seq > 0 && existing.last_seq >= effectiveReadSeq) {
+            const earliestPastLocal = batchMessages.find(
+              (message) =>
+                message.seq !== null &&
+                message.seq > existing.last_seq &&
+                !message.outgoing &&
+                message.status === 'sent',
+            )?.seq;
+            firstUnreadSeq =
+              earliestPastLocal ??
+              (nextLastSeq > existing.last_seq
+                ? existing.last_seq + 1
+                : effectiveReadSeq > 0
+                  ? effectiveReadSeq + 1
+                  : 0);
+          } else if (
+            effectiveReadSeq > 0 &&
+            (batchMessages.length === 0 || (batchMessages[0]?.seq ?? nextLastSeq) > effectiveReadSeq + 1)
+          ) {
+            firstUnreadSeq = effectiveReadSeq + 1;
+          } else {
+            firstUnreadSeq = earliestIncoming || (effectiveReadSeq > 0 ? effectiveReadSeq + 1 : 0);
+          }
+        }
       }
 
       const row: ConversationRow = {
@@ -1109,6 +1230,7 @@ export class ConversationService {
         at_me_seq: 0,
         reply_me_seq: 0,
         at_all_seq: 0,
+        first_unread_seq: firstUnreadSeq,
         read_seq: effectiveReadSeq,
         read_time: effectiveReadTime,
         read_dirty: nextReadDirty,
@@ -1140,6 +1262,7 @@ export class ConversationService {
           at_me_seq: row.at_me_seq,
           reply_me_seq: row.reply_me_seq,
           at_all_seq: row.at_all_seq,
+          first_unread_seq: row.first_unread_seq,
           read_seq: row.read_seq,
           read_time: row.read_time,
           read_dirty: row.read_dirty,
