@@ -721,6 +721,16 @@ export default function MessageList({
     pageCount > previous.current.pages &&
     first !== previous.current.first;
 
+  // Pins the tail again on the next rendered frame, once rows that changed height have been laid out.
+  const pinBottomNextFrame = useCallback(() => {
+    if (!atBottom.current || !atLiveTailRef.current || pinBottomRaf.current !== undefined) return;
+    pinBottomRaf.current = requestAnimationFrame(() => {
+      pinBottomRaf.current = undefined;
+      if (!atBottom.current || !atLiveTailRef.current || listRowsCountRef.current === 0) return;
+      list.current?.scrollToIndex(listRowsCountRef.current - 1, { align: 'end' });
+    });
+  }, []);
+
   // Rows that arrive after the first page rise into place and, unless the reader scrolled up, keep the view at the end.
   // An incoming message can sort before an unsent outgoing one (whose seq is still null), leaving `last` unchanged
   // while new rows appear above it — so arrival is checked against all known keys rather than `last` alone.
@@ -819,6 +829,10 @@ export default function MessageList({
       atBottom.current = true;
       setScrolledUp(false);
       list.current?.scrollToIndex(listRows.length - 1, { align: 'end' });
+      // virtua follows the new rows' measured heights only until 150ms pass without a measurement. A hidden or
+      // covered window renders no frames and measures nothing, so that scroll settles on estimated heights; the
+      // frame that comes with the window being shown again takes the view to the real end.
+      pinBottomNextFrame();
       return;
     }
 
@@ -866,6 +880,7 @@ export default function MessageList({
     listRows.length,
     loaded,
     pageCount,
+    pinBottomNextFrame,
     rowIndexById,
     rowIndexBySeq,
     rows,
@@ -906,14 +921,6 @@ export default function MessageList({
       if (rafId !== undefined) cancelAnimationFrame(rafId);
     };
   }, [bottomInset]);
-  const onPreviewResize = useCallback(() => {
-    if (!atBottom.current || !atLiveTailRef.current || pinBottomRaf.current !== undefined) return;
-    pinBottomRaf.current = requestAnimationFrame(() => {
-      pinBottomRaf.current = undefined;
-      if (!atBottom.current || !atLiveTailRef.current || listRowsCountRef.current === 0) return;
-      list.current?.scrollToIndex(listRowsCountRef.current - 1, { align: 'end' });
-    });
-  }, []);
 
   const viewportCenterRow = useCallback(() => {
     const handle = list.current;
@@ -2009,7 +2016,7 @@ export default function MessageList({
                           ? () => onReedit(resolveReeditDraft(reeditDraft))
                           : undefined
                       }
-                      onPreviewResize={onPreviewResize}
+                      onPreviewResize={pinBottomNextFrame}
                     />
                   );
                 })()
