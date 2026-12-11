@@ -79,6 +79,12 @@ export default function App() {
       },
     }),
   );
+  useSubscription(
+    shell.prefs.zoomUpdates.subscriptionOptions(undefined, {
+      onData: ({ zoom }) =>
+        queryClient.setQueryData(shell.prefs.get.queryKey(), (prev) => (prev ? { ...prev, zoom } : prev)),
+    }),
+  );
   const info = useQuery(shell.system.info.queryOptions());
   const backend = useQuery(shell.backend.state.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());

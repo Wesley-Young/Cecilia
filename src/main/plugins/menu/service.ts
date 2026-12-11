@@ -2,6 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import { app, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import { defaultZoom, type ShellPrefsStore, snapZoom, zoomStep } from '#main/plugins/prefs/service.ts';
 import type { UpdaterService } from '#main/plugins/updater/service.ts';
 
 export interface MenuOptions {
@@ -19,14 +20,16 @@ export class MenuService {
   private readonly options: MenuOptions;
   private readonly updater: UpdaterService;
   private readonly customCss: CustomCssService;
+  private readonly prefs: ShellPrefsStore;
   private lastMenuKey = '';
   private offUpdater: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
 
-  constructor(options: MenuOptions, updater: UpdaterService, customCss: CustomCssService) {
+  constructor(options: MenuOptions, updater: UpdaterService, customCss: CustomCssService, prefs: ShellPrefsStore) {
     this.options = options;
     this.updater = updater;
     this.customCss = customCss;
+    this.prefs = prefs;
   }
 
   start() {
@@ -117,9 +120,10 @@ export class MenuService {
             : []),
           { label: '开发者工具', role: 'toggleDevTools' },
           { type: 'separator' },
-          { label: '实际大小', role: 'resetZoom' },
-          { label: '放大', role: 'zoomIn' },
-          { label: '缩小', role: 'zoomOut' },
+          // Not the zoom roles: those change the page's zoom without saving it, so the settings would not follow.
+          { label: '实际大小', accelerator: 'CommandOrControl+0', click: () => this.setZoom(defaultZoom) },
+          { label: '放大', accelerator: 'CommandOrControl+Plus', click: () => this.stepZoom(1) },
+          { label: '缩小', accelerator: 'CommandOrControl+-', click: () => this.stepZoom(-1) },
           { type: 'separator' },
           { label: '切换全屏', role: 'togglefullscreen' },
         ],
@@ -151,6 +155,14 @@ export class MenuService {
     ];
 
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  }
+
+  private setZoom(zoom: number) {
+    void this.prefs.update({ zoom });
+  }
+
+  private stepZoom(direction: 1 | -1) {
+    this.setZoom(snapZoom((this.prefs.get().zoom ?? defaultZoom) + direction * zoomStep));
   }
 
   dispose() {

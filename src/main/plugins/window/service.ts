@@ -5,7 +5,7 @@ import { type Peer, samePeer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
-import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import { type ColorMode, type ShellPrefsStore, snapZoom } from '#main/plugins/prefs/service.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
@@ -77,7 +77,10 @@ export class WindowService {
       this.pendingOpenChat = null;
     });
     this.applyColorMode(this.prefs.get().colorMode);
-    this.offPrefs = this.prefs.onChange((prefs) => this.applyColorMode(prefs.colorMode));
+    this.offPrefs = this.prefs.onChange((prefs) => {
+      this.applyColorMode(prefs.colorMode);
+      if (prefs.zoom !== null) this.window?.webContents.setZoomFactor(prefs.zoom / 100);
+    });
     this.offCustomCss = this.customCss.onStateChange((state) => {
       if (state) this.syncCustomCss();
     });
@@ -89,6 +92,17 @@ export class WindowService {
   private applyColorMode(mode: ColorMode) {
     if (nativeTheme.themeSource !== mode) nativeTheme.themeSource = mode;
     this.syncBackgroundColor();
+  }
+
+  /** Applies the saved zoom to a freshly loaded page. */
+  private syncZoom(contents: Electron.WebContents) {
+    const { zoom } = this.prefs.get();
+    if (zoom !== null) {
+      contents.setZoomFactor(zoom / 100);
+      return;
+    }
+    // Versions without the setting zoomed by shortcut only, and Chromium kept that zoom for this origin: adopt it.
+    void this.prefs.update({ zoom: snapZoom(contents.getZoomFactor() * 100) });
   }
 
   private syncBackgroundColor() {
@@ -407,10 +421,11 @@ export class WindowService {
         void this.customCss.disable(true);
       }
     });
-    // Re-inject custom CSS on every fresh document load before ready-to-show.
+    // Re-inject custom CSS and reapply the zoom on every fresh document load before ready-to-show.
     window.webContents.on('dom-ready', () => {
       this.resetInsertedCss();
       this.syncCustomCss();
+      this.syncZoom(window.webContents);
     });
     // Every load (including a reload) starts a fresh page that needs its own port.
     window.webContents.on('did-finish-load', () => this.accounts.connect(window.webContents));

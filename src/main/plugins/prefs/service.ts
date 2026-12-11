@@ -27,6 +27,17 @@ export const minMessageFontSize = 12;
 export const maxMessageFontSize = 20;
 export const defaultMessageFontSize = 14;
 
+/** Interface zoom range in percent, in steps of `zoomStep`; 100 is the actual size. */
+export const minZoom = 50;
+export const maxZoom = 200;
+export const zoomStep = 10;
+export const defaultZoom = 100;
+
+/** The nearest zoom within the range. */
+export function snapZoom(percent: number): number {
+  return Math.min(maxZoom, Math.max(minZoom, Math.round(percent / zoomStep) * zoomStep));
+}
+
 /** Colors, fonts and sizes the window's stylesheet is generated from. */
 export interface AppearancePrefs {
   accent: AccentColor;
@@ -110,6 +121,10 @@ export function isHexColor(value: unknown): value is string {
 
 function isMessageFontSize(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= minMessageFontSize && (value as number) <= maxMessageFontSize;
+}
+
+function isZoom(value: unknown): value is number {
+  return Number.isInteger(value) && snapZoom(value as number) === value;
 }
 
 function isHue(value: unknown): value is number {
@@ -239,6 +254,11 @@ export function normalizeProxyUrl(raw: string): string | null {
 export interface ShellPrefs {
   /** Window and page color scheme: follow OS, force light, or force dark. */
   colorMode: ColorMode;
+  /**
+   * Interface zoom in percent. `null` until one is saved, so the window can adopt the zoom Chromium kept for versions
+   * that zoomed by shortcut only.
+   */
+  zoom: number | null;
   /** macOS: whether the menu bar icon is shown. */
   showTrayIcon: boolean;
   /** Windows / Linux: whether closing the main window hides it to the system tray instead of quitting. */
@@ -276,6 +296,7 @@ export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notificat
 
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
+  zoom: null,
   showTrayIcon: true,
   closeToTray: true,
   autoCheckUpdates: true,
@@ -300,6 +321,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
   const rawBackendMode = isBackendMode(record.backendMode) ? record.backendMode : defaults.backendMode;
   return {
     colorMode: isColorMode(record.colorMode) ? record.colorMode : defaults.colorMode,
+    zoom: isZoom(record.zoom) ? record.zoom : defaults.zoom,
     showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaults.showTrayIcon,
     closeToTray: typeof record.closeToTray === 'boolean' ? record.closeToTray : defaults.closeToTray,
     autoCheckUpdates:
@@ -374,6 +396,7 @@ export class ShellPrefsStore {
     const nextBackendMode = requestedBackend === 'remote' && !nextRemoteUrl ? 'local' : requestedBackend;
     const next: ShellPrefs = {
       colorMode: patch.colorMode ?? this.current.colorMode,
+      zoom: patch.zoom ?? this.current.zoom,
       showTrayIcon: patch.showTrayIcon ?? this.current.showTrayIcon,
       closeToTray: patch.closeToTray ?? this.current.closeToTray,
       autoCheckUpdates: patch.autoCheckUpdates ?? this.current.autoCheckUpdates,
@@ -390,6 +413,7 @@ export class ShellPrefsStore {
     };
     if (
       next.colorMode === this.current.colorMode &&
+      next.zoom === this.current.zoom &&
       next.showTrayIcon === this.current.showTrayIcon &&
       next.closeToTray === this.current.closeToTray &&
       next.autoCheckUpdates === this.current.autoCheckUpdates &&

@@ -30,14 +30,17 @@ import {
   maxMessageFontSize,
   maxVideoCacheMb,
   maxVoiceCacheMb,
+  maxZoom,
   minFaceCachePackages,
   minMessageFontSize,
   minVideoCacheMb,
   minVoiceCacheMb,
+  minZoom,
   normalizeProxyUrl,
   normalizeUiFont,
   type ShellPrefs,
   type ShellPrefsPatch,
+  zoomStep,
 } from '#main/plugins/prefs/service.ts';
 import { type QmPreviewResult, type QmTarget, qmTargetSchema } from '#main/plugins/qm/schema.ts';
 import {
@@ -222,6 +225,7 @@ export interface AppearanceSession {
 
 export interface ShellPrefsSession {
   get(): ShellPrefs;
+  onChange(listener: (prefs: ShellPrefs) => void): () => void;
   update(patch: ShellPrefsPatch): Promise<ShellPrefs>;
 }
 
@@ -475,10 +479,26 @@ export function createShellRouter(
     },
     prefs: {
       get: t.procedure.query(() => prefs.get()),
+      /** The zoom also changes from the View menu and its shortcuts; the settings follow it. */
+      zoomUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => ({ zoom: prefs.get().zoom }),
+          (listener) => {
+            let last = prefs.get().zoom;
+            return prefs.onChange(({ zoom }) => {
+              if (zoom === last) return;
+              last = zoom;
+              listener({ zoom });
+            });
+          },
+          signal,
+        ),
+      ),
       update: t.procedure
         .input(
           z.object({
             colorMode: z.enum(['system', 'light', 'dark']).optional(),
+            zoom: z.number().int().min(minZoom).max(maxZoom).multipleOf(zoomStep).optional(),
             showTrayIcon: z.boolean().optional(),
             closeToTray: z.boolean().optional(),
             autoCheckUpdates: z.boolean().optional(),
