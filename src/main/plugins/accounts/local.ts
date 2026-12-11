@@ -458,6 +458,25 @@ export class LocalAccountBackend implements AccountRunner {
     window.postMessage(corePortChannel, null, [port2]);
   }
 
+  onSystemResume(sleepMs?: number) {
+    if (this.stopping || this.transitioning) return;
+    if (this.child) {
+      this.child.postMessage({
+        type: 'system-resume',
+        ...(sleepMs !== undefined ? { sleepMs } : {}),
+      } satisfies HostMessage);
+      return;
+    }
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = undefined;
+      this.restarts = 0;
+      void this.startCurrentChild().catch((error: unknown) => {
+        this.logger.error('Failed to restart account process on system resume', error);
+      });
+    }
+  }
+
   async dispose() {
     this.stopping = true;
     this.statusListeners.clear();

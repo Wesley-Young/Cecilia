@@ -9,7 +9,11 @@ import { publicProcedure } from '../procedures.ts';
 /** What the interface follows to stay current without polling. */
 export type ChatUpdate =
   | { type: 'login'; state: LoginState }
+  /** Whether post-online RegisterProxy info sync is currently running. */
+  | { type: 'sync'; syncing: boolean }
   | { type: 'message'; message: ChatMessage }
+  /** Non-live messages were synced into SQLite for these peers; cached history queries should refresh. */
+  | { type: 'messages-synced'; peers: Peer[] }
   | { type: 'message-deleted'; peer: Peer; id: number }
   | {
       type: 'reactions';
@@ -51,7 +55,9 @@ export type ChatUpdate =
 export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate) => void): () => void {
   const unsubscribe = [
     ctx.on('client/login', (state) => push({ type: 'login', state })),
+    ctx.on('sync/state', ({ syncing }) => push({ type: 'sync', syncing })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
+    ctx.on('store/messages-synced', ({ peers }) => push({ type: 'messages-synced', peers })),
     ctx.on('store/message-deleted', ({ peer, id }) => push({ type: 'message-deleted', peer, id })),
     ctx.on('store/reactions', (payload) => push({ type: 'reactions', ...payload })),
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),

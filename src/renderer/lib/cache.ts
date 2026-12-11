@@ -60,6 +60,7 @@ export function resetAccountCache() {
   queryClient.removeQueries({ queryKey: core.media.pathKey() });
   queryClient.removeQueries({ queryKey: core.faces.pathKey() });
   void queryClient.resetQueries({ queryKey: core.login.pathKey() });
+  void queryClient.resetQueries({ queryKey: core.sync.pathKey() });
   void queryClient.resetQueries({ queryKey: core.conversations.pathKey() });
   void queryClient.resetQueries({ queryKey: core.settings.pathKey() });
   void queryClient.invalidateQueries({ queryKey: shell.accounts.state.queryKey() });
@@ -325,7 +326,12 @@ export function applyUpdate(update: ChatUpdate) {
         void queryClient.invalidateQueries({ queryKey: core.messages.essence.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.media.groupFiles.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.faces.detail.pathKey() });
+      } else {
+        queryClient.setQueryData(core.sync.state.queryKey(), { syncing: false });
       }
+      break;
+    case 'sync':
+      queryClient.setQueryData(core.sync.state.queryKey(), { syncing: update.syncing });
       break;
     case 'conversation':
       applyConversation(update.conversation);
@@ -336,6 +342,17 @@ export function applyUpdate(update: ChatUpdate) {
     case 'message':
       applyMessage(update.message);
       break;
+    case 'messages-synced': {
+      const peerKeys = new Set(update.peers.map(peerKey));
+      if (peerKeys.size === 0) break;
+      const matchesPeer = (query: { queryKey: readonly unknown[] }) => {
+        const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+        return meta?.input?.peer !== undefined && peerKeys.has(peerKey(meta.input.peer));
+      };
+      void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey(), predicate: matchesPeer });
+      void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey(), predicate: matchesPeer });
+      break;
+    }
     case 'message-deleted':
       applyMessageDeleted(update.peer, update.id);
       break;

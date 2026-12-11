@@ -70,7 +70,9 @@ export type HostMessage =
   | { type: 'connect' }
   | { type: 'stop' }
   | { type: 'secret-result'; id: number; value?: string | undefined; error?: string }
-  | { type: 'upload-local-file'; id: number; request: LocalFileUploadRequest };
+  | { type: 'upload-local-file'; id: number; request: LocalFileUploadRequest }
+  /** Host resumed from system sleep; `sleepMs` is the elapsed sleep duration when known. */
+  | { type: 'system-resume'; sleepMs?: number | undefined };
 
 /** Account process → main process. */
 export type AccountMessage =

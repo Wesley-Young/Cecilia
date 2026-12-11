@@ -23,6 +23,8 @@ import { bridgePortToHttp2, Http2FileUploadTransport } from './h2-bridge.ts';
 import { corePortChannel } from './local.ts';
 import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
+const remoteResumeReconnectThresholdMs = 15_000;
+
 export interface RemoteAccountOptions {
   url: string;
   token?: string | undefined;
@@ -117,6 +119,15 @@ export class RemoteAccountBackend implements AccountRunner {
     if (this.stopping) return;
     this.connectionError = undefined;
     this.client.reconnectNow();
+  }
+
+  onSystemResume(sleepMs?: number) {
+    if (this.stopping) return;
+    if (this.connectionState !== 'connected' || sleepMs === undefined || sleepMs >= remoteResumeReconnectThresholdMs) {
+      const duration = sleepMs === undefined ? 'unknown duration' : `${Math.round(sleepMs / 1000)}s`;
+      this.logger.info(`System resumed after ${duration}; refreshing remote HTTP/2 connection`);
+      this.client.reconnectOnResume();
+    }
   }
 
   /** Fetches the initial control snapshot once so windows open with the active remote profile already known. */

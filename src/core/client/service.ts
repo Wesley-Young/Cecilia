@@ -83,6 +83,12 @@ export abstract class ChatClient {
   /** Reconnects with new account settings, going offline first. The mock has nothing to configure. */
   abstract applySettings(settings: AccountSettings): Promise<void>;
 
+  /**
+   * Notifies the client that the host machine resumed from system sleep (`sleepMs` is the elapsed sleep duration when
+   * known). Real protocol clients drop stale sockets and re-authenticate so offline messages are synced immediately.
+   */
+  handleSystemResume(_sleepMs?: number): void {}
+
   abstract getFriends(forceUpdate?: boolean): Promise<Friend[]>;
   abstract getGroups(forceUpdate?: boolean): Promise<Group[]>;
   abstract getGroupMembers(group: number, forceUpdate?: boolean): Promise<GroupMember[]>;

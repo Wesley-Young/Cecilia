@@ -5,6 +5,7 @@ import { ContactService } from '#core/contacts/service.ts';
 import { definePlugin } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
 import { FaceService } from '#core/faces/service.ts';
+import { SyncService } from '#core/sync/service.ts';
 import { createCoreRouter } from './router.ts';
 import { CoreRpc } from './service.ts';
 
@@ -16,6 +17,7 @@ export const RpcPlugin = definePlugin({
     contacts: ContactService,
     conversations: ConversationService,
     faces: FaceService,
+    sync: SyncService,
     account: AccountService,
   },
   provides: [CoreRpc],
@@ -27,6 +29,7 @@ export const RpcPlugin = definePlugin({
       contacts: ctx.contacts,
       conversations: ctx.conversations,
       faces: ctx.faces,
+      sync: ctx.sync,
       account: ctx.account,
     });
     ctx.provide(CoreRpc, new CoreRpc(router, ctx.logger));

@@ -4,11 +4,14 @@ import {
   type BotFaceDetail,
   BotFriendSyncRange,
   BotGroupSyncRange,
+  BotOnlineException,
   type BotOutgoingMessageBuilder,
   CoroutineScope,
   LagrangeUrlSignProvider,
   LogHandler,
   LogLevel,
+  ServiceException,
+  SessionRenewalException,
   SessionStore,
   StreamMediaSource,
   UnexpectedUinException,
@@ -92,7 +95,20 @@ const sessionKey = 'session';
 /** Poll interval for QR code state queries (1s, the minimum accepted by acidify). */
 const qrQueryInterval = 1_000n;
 /** Delays between reconnect attempts after going offline; the last one repeats. */
-const retryDelays = [5_000, 15_000, 60_000, 300_000];
+const retryDelays = [2_000, 5_000, 15_000, 60_000, 300_000];
+/**
+ * Minimum sleep duration before forcing a full session reconnect on wake-up. Exceeds acidify's 10s heartbeat interval
+ * so brief screen locks do not churn an intact socket, while real sleep cycles always rebuild the connection and run
+ * `InfoSync`.
+ */
+const resumeReconnectThresholdMs = 15_000;
+
+class SessionExpiredError extends Error {
+  constructor(message = '登录态已过期，请重新登录') {
+    super(message);
+    this.name = 'SessionExpiredError';
+  }
+}
 
 const mismatchMessage = (actualUin: bigint, expectedUin: number | bigint) =>
   `登录的账号 ${actualUin} 与设置的 ${expectedUin} 不一致`;
@@ -478,17 +494,18 @@ export class AcidifyClient extends ChatClient {
   }
 
   /** Detaches and stops the active bot connection, cancelling any scheduled reconnect. */
-  private async disconnect() {
+  private async disconnect(sendOffline = true) {
     clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     const connection = this.connection;
     if (!connection) return;
-    await this.destroyConnection(connection);
+    await this.destroyConnection(connection, sendOffline);
   }
 
   login(): Promise<void> {
     if (this.disposed || !this.config || this.state.kind === 'online') return Promise.resolve();
     if (!this.loggingIn) {
-      const attempt = this.doLogin().finally(() => {
+      const attempt = this.doLogin(false).finally(() => {
         if (this.loggingIn === attempt) this.loggingIn = undefined;
       });
       this.loggingIn = attempt;
@@ -496,17 +513,85 @@ export class AcidifyClient extends ChatClient {
     return this.loggingIn;
   }
 
-  private async doLogin() {
+  private reconnect(sendOfflineOnDisconnect = false): Promise<void> {
+    if (this.disposed || !this.config || this.state.kind === 'online') return Promise.resolve();
+    if (!this.loggingIn) {
+      const attempt = this.doLogin(true, sendOfflineOnDisconnect).finally(() => {
+        if (this.loggingIn === attempt) this.loggingIn = undefined;
+      });
+      this.loggingIn = attempt;
+    }
+    return this.loggingIn;
+  }
+
+  override handleSystemResume(sleepMs?: number): void {
+    if (this.disposed || !this.config) return;
+    if (this.state.kind === 'offline') {
+      this.ctx.logger.info('System resumed while offline; retrying login immediately');
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+      this.retries = 0;
+      void this.reconnect(false);
+      return;
+    }
+    const longSleep = sleepMs === undefined || sleepMs >= resumeReconnectThresholdMs;
+    if (!longSleep) return;
+    if (this.state.kind === 'online' || (this.state.kind === 'logging-in' && this.state.withSession)) {
+      const duration = sleepMs === undefined ? 'unknown duration' : `${Math.round(sleepMs / 1000)}s`;
+      this.ctx.logger.info(`System resumed after ${duration}; reconnecting session to sync missed messages`);
+      this.generation += 1;
+      this.loggingIn = undefined;
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+      this.retries = 0;
+      const attempt = this.doLogin(true, false).finally(() => {
+        if (this.loggingIn === attempt) this.loggingIn = undefined;
+      });
+      this.loggingIn = attempt;
+    }
+  }
+
+  /**
+   * Re-authenticates a saved session without falling back to an unsolicited QR code on transient network errors (such
+   * as Wi-Fi still associating after system wake-up). Only explicit server ticket rejections advance to EasyLogin or
+   * fail permanently.
+   */
+  private async authenticateSession(bot: Bot, sessionStore: SessionStore): Promise<void> {
+    if (sessionStore.a2.length > 0) {
+      try {
+        await bot.online(false);
+        return;
+      } catch (error) {
+        if (!(error instanceof BotOnlineException) && !(error instanceof ServiceException)) {
+          throw error;
+        }
+        this.ctx.logger.warn('Saved session rejected during reconnect; attempting EasyLogin', error);
+      }
+    }
+    if (sessionStore.encryptedA1.length > 0) {
+      await bot.renewSession();
+      return;
+    }
+    throw new SessionExpiredError();
+  }
+
+  private async doLogin(autoReconnect = false, sendOfflineOnDisconnect = true) {
     const config = this.config;
     if (!config || this.disposed) return;
     const generation = this.generation;
     clearTimeout(this.retryTimer);
-    await this.disconnect();
+    this.retryTimer = undefined;
+    await this.disconnect(sendOfflineOnDisconnect);
     if (this.disposed || this.generation !== generation) return;
 
     const saved = await this.loadSessionStore(config.uin);
     if (this.disposed || this.generation !== generation) return;
     this.hasSession = hasUsableSession(saved, config.uin);
+    if (autoReconnect && !this.hasSession) {
+      this.retries = 0;
+      this.setState({ kind: 'idle', withSession: false });
+      return;
+    }
     this.setState({ kind: 'logging-in', withSession: this.hasSession });
 
     const connection = this.createConnection(config, saved ?? SessionStore.empty());
@@ -515,7 +600,8 @@ export class AcidifyClient extends ChatClient {
 
     try {
       const expectedUin = BigInt(uin);
-      if (this.hasSession) await bot.login(qrQueryInterval, false, expectedUin);
+      if (autoReconnect) await this.authenticateSession(bot, connection.sessionStore);
+      else if (this.hasSession) await bot.login(qrQueryInterval, false, expectedUin);
       else await bot.qrCodeLogin(qrQueryInterval, false, expectedUin);
       if (Number(bot.uin) !== uin) {
         const actualUin = bot.uin;
@@ -540,7 +626,7 @@ export class AcidifyClient extends ChatClient {
       this.setState({ kind: 'online', self: { uin, nickname: info.nickname } });
     } catch (error) {
       // Tear down the single-use bot instance before reporting failure or scheduling a retry.
-      if (this.connection === connection) await this.destroyConnection(connection);
+      if (this.connection === connection) await this.destroyConnection(connection, !autoReconnect);
       else connection.scope.cancel();
       // The settings changed, logout ran, or the client stopped meanwhile; the newer flow owns the state now.
       if (this.disposed || this.generation !== generation) return;
@@ -560,8 +646,17 @@ export class AcidifyClient extends ChatClient {
         });
         return;
       }
+      if (error instanceof SessionRenewalException || error instanceof SessionExpiredError) {
+        this.retries = 0;
+        this.setState({
+          kind: 'failed',
+          message: error.message || '登录态已过期，请重新登录',
+          withSession: this.hasSession,
+        });
+        return;
+      }
       // A dropped connection with a valid session is worth retrying; anything else needs the user.
-      if (this.hasSession && this.retries > 0) this.scheduleRetry(describe(error));
+      if (this.hasSession && (autoReconnect || this.retries > 0)) this.scheduleRetry(describe(error));
       else this.setState({ kind: 'failed', message: describe(error), withSession: this.hasSession });
     }
   }
@@ -572,7 +667,7 @@ export class AcidifyClient extends ChatClient {
     this.retries += 1;
     this.setState({ kind: 'offline', reason, retryAt: Date.now() + delay });
     clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => void this.login(), delay);
+    this.retryTimer = setTimeout(() => void this.reconnect(false), delay);
   }
 
   async logout(options: LogoutOptions = {}) {

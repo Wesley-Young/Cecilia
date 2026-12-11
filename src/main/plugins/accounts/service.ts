@@ -91,6 +91,7 @@ export interface AccountRunner extends AccountsSession {
     onProgress?: FileUploadProgressCallback,
   ): Promise<{ fileId: string }>;
   openFileUploadTransport(): FileUploadTransport | undefined;
+  onSystemResume(sleepMs?: number): void;
   dispose(): Promise<void>;
 }
 
@@ -134,6 +135,9 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
 
   /** Opens a dedicated chunked upload transport to the active account backend, or undefined when unavailable. */
   abstract openFileUploadTransport(): FileUploadTransport | undefined;
+
+  /** Notifies the active backend that the host machine resumed from system sleep. */
+  abstract onSystemResume(sleepMs?: number): void;
 
   abstract dispose(): Promise<void>;
 }

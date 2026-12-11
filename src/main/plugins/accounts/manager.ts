@@ -1,6 +1,6 @@
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-import type { WebContents } from 'electron';
+import { powerMonitor, type WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
 import { type AccountsState, type AddAccountInput, ProfileStore } from '#account/profiles.ts';
@@ -28,6 +28,8 @@ import {
 
 const remoteTokenSecretKey = 'remote-backend-token';
 const testTimeoutMs = 6_000;
+/** Brief settle delay after OS resume so Wi-Fi/DHCP can re-associate and rapid Dark Wakes coalesce. */
+const systemResumeDebounceMs = 1_500;
 
 export interface AccountManagerOptions {
   appVersion: string;
@@ -74,6 +76,25 @@ export class AccountManager extends AccountBackend {
   private started = false;
   private switching = false;
   private stopping = false;
+  private suspendedAt: number | undefined;
+  private resumeTimer: NodeJS.Timeout | undefined;
+  private readonly onPowerSuspend = () => {
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = undefined;
+    // Keep the earliest suspend timestamp until a resume is actually dispatched so brief Dark Wakes do not hide a long sleep.
+    if (this.suspendedAt === undefined) this.suspendedAt = Date.now();
+  };
+  private readonly onPowerResume = () => {
+    if (this.stopping) return;
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = setTimeout(() => {
+      this.resumeTimer = undefined;
+      if (this.stopping) return;
+      const sleepMs = this.suspendedAt !== undefined ? Math.max(0, Date.now() - this.suspendedAt) : undefined;
+      this.suspendedAt = undefined;
+      this.active?.onSystemResume(sleepMs);
+    }, systemResumeDebounceMs);
+  };
 
   constructor(
     options: AccountManagerOptions,
@@ -168,8 +189,17 @@ export class AccountManager extends AccountBackend {
   }
 
   start() {
-    this.started = true;
+    if (!this.started) {
+      this.started = true;
+      powerMonitor.on('suspend', this.onPowerSuspend);
+      powerMonitor.on('resume', this.onPowerResume);
+    }
     this.active?.start();
+  }
+
+  onSystemResume(sleepMs?: number) {
+    if (this.stopping) return;
+    this.active?.onSystemResume(sleepMs);
   }
 
   getStatus(): AccountStatus {
@@ -386,6 +416,13 @@ export class AccountManager extends AccountBackend {
 
   async dispose(): Promise<void> {
     this.stopping = true;
+    if (this.started) {
+      powerMonitor.off('suspend', this.onPowerSuspend);
+      powerMonitor.off('resume', this.onPowerResume);
+    }
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = undefined;
+    this.suspendedAt = undefined;
     this.detachRunnerListeners();
     this.statusListeners.clear();
     this.alertListeners.clear();

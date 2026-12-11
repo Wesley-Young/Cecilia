@@ -8,7 +8,7 @@ import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels } from '@/components/BackendCard';
 import PeerAvatar from '@/components/PeerAvatar';
 import { hasCustomWindowControls, useSidebarHeaderMode } from '@/lib/preferences';
-import { errorMessage, queryClient, shell } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const sidebarHeaderClass = hasCustomWindowControls
   ? 'app-drag flex h-14 shrink-0 items-center gap-3 px-4'
@@ -16,14 +16,15 @@ const sidebarHeaderClass = hasCustomWindowControls
 
 /**
  * Top-left header of the sidebar: shows either the signed-in account or the Cecilia logo while online. Before login
- * finishes (or while offline), the connection status occupies the second line so the list below never shifts.
- * Clicking the header opens a quick account switcher dropdown: when showing the active account's avatar it lists only
- * the remaining accounts; otherwise it lists every account with the current one marked.
+ * finishes, while offline, or while post-online info sync is running, the live status occupies the second line so the
+ * list below never shifts. Clicking the header opens a quick account switcher dropdown: when showing the active
+ * account's avatar it lists only the remaining accounts; otherwise it lists every account with the current one marked.
  */
 export default function SidebarHeader({ state }: { state: LoginState }) {
   const mode = useSidebarHeaderMode();
   const backend = useQuery(shell.backend.state.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());
+  const sync = useQuery({ ...core.sync.state.queryOptions(), enabled: state.kind === 'online' });
   const reconnect = useMutation({
     ...shell.backend.reconnect.mutationOptions(),
     onError: (error) => toast.danger(errorMessage(error)),
@@ -75,8 +76,20 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
   let triggerLabel = '切换账号';
 
   if (state.kind === 'online') {
+    const syncing = sync.data?.syncing === true;
     if (mode === 'brand') {
-      content = (
+      content = syncing ? (
+        <>
+          <AppLogo size="sm" />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate font-medium text-sm leading-5">Cecilia</span>
+            <span className="flex items-center gap-1.5 text-[11px] text-muted leading-4">
+              <Spinner size="sm" color="current" className="size-3" />
+              <span className="truncate">正在同步…</span>
+            </span>
+          </div>
+        </>
+      ) : (
         <>
           <AppLogo size="sm" />
           <span className="min-w-0 flex-1 truncate font-semibold text-base tracking-tight">Cecilia</span>
@@ -95,7 +108,14 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
           />
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-medium text-sm leading-5">{self.nickname}</span>
-            <span className="truncate font-mono text-[11px] text-muted leading-4">{self.uin}</span>
+            {syncing ? (
+              <span className="flex items-center gap-1.5 text-[11px] text-muted leading-4">
+                <Spinner size="sm" color="current" className="size-3" />
+                <span className="truncate">正在同步…</span>
+              </span>
+            ) : (
+              <span className="truncate font-mono text-[11px] text-muted leading-4">{self.uin}</span>
+            )}
           </div>
         </>
       );

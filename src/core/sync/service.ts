@@ -6,7 +6,7 @@ import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import type { ConversationService } from '#core/conversations/service.ts';
 import type { ChatMessage } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { type Peer, peerKey } from '#core/model/peer.ts';
 import type {
   FriendSyncRange,
   GroupSyncRange,
@@ -38,6 +38,7 @@ export class SyncService {
   private readonly store: ChatStore;
   private readonly conversations: ConversationService;
   private generation = 0;
+  private syncing = false;
   private disposed = false;
 
   constructor(
@@ -56,10 +57,25 @@ export class SyncService {
     this.conversations = conversations;
   }
 
+  get isSyncing(): boolean {
+    return this.syncing;
+  }
+
+  private setSyncing(next: boolean) {
+    if (this.syncing === next) return;
+    this.syncing = next;
+    if (!this.disposed) this.ctx.emit('sync/state', { syncing: next });
+  }
+
   /** Invalidates any in-flight sync from a previous connection when login state changes. */
   onLoginStateChanged(online: boolean) {
     this.generation += 1;
-    if (online) void this.syncOnOnline(this.generation);
+    if (!online) {
+      this.setSyncing(false);
+      return;
+    }
+    this.setSyncing(true);
+    void this.syncOnOnline(this.generation);
   }
 
   private isStale(generation: number): boolean {
@@ -67,61 +83,66 @@ export class SyncService {
   }
 
   private async syncOnOnline(generation: number) {
-    const cursor = await this.settings.loadSyncCursor();
-    if (this.isStale(generation)) return;
-
-    // Fetch contacts and RegisterProxy info sync concurrently so contact names/masks are ready before writing rows.
-    const contactsReady = Promise.all([
-      this.contacts.listFriends().catch((error: unknown) => {
-        this.ctx.logger.warn('Cannot refresh friends before applying info sync', error);
-      }),
-      this.contacts.listGroups().catch((error: unknown) => {
-        this.ctx.logger.warn('Cannot refresh groups before applying info sync', error);
-      }),
-    ]);
-
-    let snapshot: InfoSyncSnapshot;
     try {
-      snapshot = await this.client.syncInfo(cursor);
-    } catch (error) {
-      this.ctx.logger.warn('Post-online info sync failed; falling back to pinned sync', error);
-      await contactsReady;
-      if (!this.isStale(generation)) {
-        try {
-          await this.conversations.syncPinned();
-        } catch (pinError) {
-          this.ctx.logger.warn('Cannot sync pinned conversations after info sync failure', pinError);
+      const cursor = await this.settings.loadSyncCursor();
+      if (this.isStale(generation)) return;
+
+      // Fetch contacts and RegisterProxy info sync concurrently so contact names/masks are ready before writing rows.
+      const contactsReady = Promise.all([
+        this.contacts.listFriends().catch((error: unknown) => {
+          this.ctx.logger.warn('Cannot refresh friends before applying info sync', error);
+        }),
+        this.contacts.listGroups().catch((error: unknown) => {
+          this.ctx.logger.warn('Cannot refresh groups before applying info sync', error);
+        }),
+      ]);
+
+      let snapshot: InfoSyncSnapshot;
+      try {
+        snapshot = await this.client.syncInfo(cursor);
+      } catch (error) {
+        this.ctx.logger.warn('Post-online info sync failed; falling back to pinned sync', error);
+        await contactsReady;
+        if (!this.isStale(generation)) {
+          try {
+            await this.conversations.syncPinned();
+          } catch (pinError) {
+            this.ctx.logger.warn('Cannot sync pinned conversations after info sync failure', pinError);
+          }
+          await this.conversations.flushPendingReads();
         }
-        await this.conversations.flushPendingReads();
+        return;
       }
-      return;
+
+      await contactsReady;
+      if (this.isStale(generation)) return;
+
+      await this.applyFirstView(snapshot, generation);
+      if (this.isStale(generation)) return;
+
+      await this.conversations.flushPendingReads();
+      if (this.isStale(generation)) return;
+
+      // Advance the saved cursor only after first-view messages and conversations have landed in SQLite.
+      try {
+        await this.settings.saveSyncCursor(snapshot.cursor);
+      } catch (error) {
+        this.ctx.logger.warn('Cannot persist info sync cursor', error);
+      }
+
+      await this.replenishGaps(snapshot, generation);
+    } finally {
+      if (this.generation === generation) this.setSyncing(false);
     }
-
-    await contactsReady;
-    if (this.isStale(generation)) return;
-
-    await this.applyFirstView(snapshot, generation);
-    if (this.isStale(generation)) return;
-
-    await this.conversations.flushPendingReads();
-    if (this.isStale(generation)) return;
-
-    // Advance the saved cursor only after first-view messages and conversations have landed in SQLite.
-    try {
-      await this.settings.saveSyncCursor(snapshot.cursor);
-    } catch (error) {
-      this.ctx.logger.warn('Cannot persist info sync cursor', error);
-    }
-
-    await this.replenishGaps(snapshot, generation);
   }
 
   private async applyFirstView(snapshot: InfoSyncSnapshot, generation: number) {
     const unknownPeers = new Map<string, Peer>();
+    const syncedPeers = new Map<string, Peer>();
     const trackUnknown = (peer: Peer) => {
       if (peer.uin <= 0) return;
       const known = peer.scene === 'friend' ? this.contacts.friend(peer.uin) : this.contacts.group(peer.uin);
-      if (!known) unknownPeers.set(`${peer.scene}:${peer.uin}`, peer);
+      if (!known) unknownPeers.set(peerKey(peer), peer);
     };
 
     const groupBatches = new Map<number, { messages: ChatMessage[]; latest: ChatMessage | undefined }>();
@@ -131,6 +152,7 @@ export class SyncService {
       const peer: Peer = { scene: 'group', uin: batch.groupUin };
       trackUnknown(peer);
       const ingested = await this.store.ingestSynced(peer, batch.messages);
+      if (ingested.inserted) syncedPeers.set(peerKey(peer), peer);
       groupBatches.set(batch.groupUin, ingested);
     }
 
@@ -160,10 +182,14 @@ export class SyncService {
       const peer: Peer = { scene: 'friend', uin: session.peerUin };
       trackUnknown(peer);
       const ingested = await this.store.ingestSynced(peer, session.messages);
+      if (ingested.inserted) syncedPeers.set(peerKey(peer), peer);
       await this.conversations.applySyncFriend(session, ingested.latest, ingested.messages);
     }
 
     if (this.isStale(generation)) return;
+    if (syncedPeers.size > 0) {
+      this.ctx.emit('store/messages-synced', { peers: [...syncedPeers.values()] });
+    }
     if (snapshot.pinnedChats !== null) {
       for (const uin of snapshot.pinnedChats.friends) trackUnknown({ scene: 'friend', uin });
       for (const uin of snapshot.pinnedChats.groups) trackUnknown({ scene: 'group', uin });
@@ -219,11 +245,17 @@ export class SyncService {
       try {
         const batches = await this.client.batchSyncGroupMessages(chunk);
         if (this.isStale(generation)) return;
+        const syncedPeers = new Map<string, Peer>();
         for (const batch of batches) {
           const node = groupNodeByUin.get(batch.groupUin);
           if (!node || batch.messages.length === 0) continue;
-          const ingested = await this.store.ingestSynced({ scene: 'group', uin: batch.groupUin }, batch.messages);
+          const peer: Peer = { scene: 'group', uin: batch.groupUin };
+          const ingested = await this.store.ingestSynced(peer, batch.messages);
+          if (ingested.inserted) syncedPeers.set(peerKey(peer), peer);
           await this.conversations.applySyncGroup(node, ingested.latest, ingested.messages);
+        }
+        if (syncedPeers.size > 0 && !this.isStale(generation)) {
+          this.ctx.emit('store/messages-synced', { peers: [...syncedPeers.values()] });
         }
       } catch (error) {
         this.ctx.logger.warn(`Cannot batch-sync ${chunk.length} group gap(s)`, error);
@@ -250,11 +282,17 @@ export class SyncService {
       try {
         const batches = await this.client.batchSyncFriendMessages(chunk);
         if (this.isStale(generation)) return;
+        const syncedPeers = new Map<string, Peer>();
         for (const batch of batches) {
           const session = friendSessionByUin.get(batch.peerUin);
           if (!session || batch.messages.length === 0) continue;
-          const ingested = await this.store.ingestSynced({ scene: 'friend', uin: batch.peerUin }, batch.messages);
+          const peer: Peer = { scene: 'friend', uin: batch.peerUin };
+          const ingested = await this.store.ingestSynced(peer, batch.messages);
+          if (ingested.inserted) syncedPeers.set(peerKey(peer), peer);
           await this.conversations.applySyncFriend(session, ingested.latest, ingested.messages);
+        }
+        if (syncedPeers.size > 0 && !this.isStale(generation)) {
+          this.ctx.emit('store/messages-synced', { peers: [...syncedPeers.values()] });
         }
       } catch (error) {
         this.ctx.logger.warn(`Cannot batch-sync ${chunk.length} friend gap(s)`, error);
@@ -265,5 +303,6 @@ export class SyncService {
   dispose() {
     this.disposed = true;
     this.generation += 1;
+    this.syncing = false;
   }
 }

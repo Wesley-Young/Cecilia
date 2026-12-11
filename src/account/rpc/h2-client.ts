@@ -40,6 +40,8 @@ export interface Http2CoreClientOptions {
   pingIntervalMs?: number | undefined;
   /** Maximum wait for a PING ACK before declaring the session dead (default 5s). */
   pingTimeoutMs?: number | undefined;
+  /** Maximum wait for TCP/TLS HTTP/2 handshake before tearing down and retrying (default 10s). */
+  connectTimeoutMs?: number | undefined;
   /** Maximum time an incoming unary call waits for a connecting session before failing (default 5s). */
   connectWaitMs?: number | undefined;
   logger?: Logger | undefined;
@@ -73,6 +75,7 @@ export class Http2TransportError extends Error {
 const reconnectDelaysMs = [500, 1_000, 2_000, 5_000, 10_000, 30_000];
 const defaultPingIntervalMs = 15_000;
 const defaultPingTimeoutMs = 5_000;
+const defaultConnectTimeoutMs = 10_000;
 const defaultConnectWaitMs = 5_000;
 
 interface ActiveRawStream {
@@ -175,6 +178,7 @@ export class Http2CoreClient {
   private readonly connectOptions: http2.SecureClientSessionOptions;
   private readonly pingIntervalMs: number;
   private readonly pingTimeoutMs: number;
+  private readonly connectTimeoutMs: number;
   private readonly connectWaitMs: number;
   private readonly logger: Logger | undefined;
 
@@ -192,8 +196,10 @@ export class Http2CoreClient {
 
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  private connectTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private pingWatchdog: ReturnType<typeof setTimeout> | undefined;
+  private halted = false;
   private disposed = false;
 
   constructor(options: Http2CoreClientOptions) {
@@ -211,6 +217,7 @@ export class Http2CoreClient {
     };
     this.pingIntervalMs = options.pingIntervalMs ?? defaultPingIntervalMs;
     this.pingTimeoutMs = options.pingTimeoutMs ?? defaultPingTimeoutMs;
+    this.connectTimeoutMs = options.connectTimeoutMs ?? defaultConnectTimeoutMs;
     this.connectWaitMs = options.connectWaitMs ?? defaultConnectWaitMs;
     this.logger = options.logger;
   }
@@ -238,6 +245,7 @@ export class Http2CoreClient {
   /** Cancels any backoff timer and immediately initiates a fresh HTTP/2 connection attempt. */
   reconnectNow() {
     if (this.disposed) return;
+    this.halted = false;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     this.reconnectAttempt = 0;
@@ -246,6 +254,12 @@ export class Http2CoreClient {
       this.teardownSession(current, false);
     }
     this.openSession(true);
+  }
+
+  /** Rebuilds the HTTP/2 session after system resume unless auto-reconnect was halted by a fatal protocol mismatch. */
+  reconnectOnResume() {
+    if (this.disposed || this.halted) return;
+    this.reconnectNow();
   }
 
   /** Performs a lightweight health, auth, and protocol compatibility probe over the active HTTP/2 session. */
@@ -623,6 +637,8 @@ export class Http2CoreClient {
     this.disposed = true;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
+    clearTimeout(this.connectTimer);
+    this.connectTimer = undefined;
     this.stopPing();
 
     for (const sub of this.subscriptions) {
@@ -672,6 +688,7 @@ export class Http2CoreClient {
 
   /** Stops automatic reconnect loops after a non-recoverable protocol mismatch until the user retries or reconfigures. */
   private haltOnFatalError(message: string) {
+    this.halted = true;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     const current = this.session;
@@ -698,17 +715,27 @@ export class Http2CoreClient {
     if (this.disposed) return;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
+    clearTimeout(this.connectTimer);
+    this.connectTimer = undefined;
     this.setState(reconnecting ? 'reconnecting' : 'connecting');
 
     const session = http2.connect(this.origin, this.connectOptions);
     this.session = session;
     this.sessionReady = false;
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = undefined;
+      if (this.session !== session || this.sessionReady || this.disposed) return;
+      this.logger?.warn(`Remote HTTP/2 connect timed out after ${this.connectTimeoutMs}ms; resetting session`);
+      this.teardownSession(session, true, '连接远端服务超时');
+    }, this.connectTimeoutMs);
 
     session.once('connect', () => {
       if (this.session !== session || this.disposed) {
         if (!session.destroyed) session.destroy();
         return;
       }
+      clearTimeout(this.connectTimer);
+      this.connectTimer = undefined;
       this.sessionReady = true;
       this.reconnectAttempt = 0;
       this.setState('connected');
@@ -748,6 +775,8 @@ export class Http2CoreClient {
     if (this.session !== session) return;
     this.session = undefined;
     this.sessionReady = false;
+    clearTimeout(this.connectTimer);
+    this.connectTimer = undefined;
     this.stopPing();
 
     for (const sub of this.subscriptions) {
@@ -811,6 +840,11 @@ export class Http2CoreClient {
   private acquireSession(signal?: AbortSignal): Promise<http2.ClientHttp2Session> {
     if (this.disposed) {
       return Promise.reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已关闭'));
+    }
+    if (this.halted) {
+      return Promise.reject(
+        new Http2TransportError('INCOMPATIBLE_PROTOCOL', this.lastErrorMessage ?? '客户端与远端服务版本不兼容'),
+      );
     }
     if (signal?.aborted) {
       return Promise.reject(new Http2TransportError('SERVICE_UNAVAILABLE', '请求已取消'));

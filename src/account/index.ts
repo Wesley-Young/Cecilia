@@ -3,6 +3,7 @@ import type { MessagePortMain } from 'electron';
 
 import { bundledAppInfoOptions } from '#core/acidify/app-info.ts';
 import { ChatStore } from '#core/chat-store/service.ts';
+import { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import { createAccount } from './app.ts';
@@ -26,6 +27,7 @@ const describe = (value: unknown) =>
 
 const secrets = new HostSecrets();
 let rpc: PortRpcServer<{ logger: Logger }> | undefined;
+let client: ChatClient | undefined;
 let store: ChatStore | undefined;
 /** Windows that connect before the context has started wait here. */
 const waitingPorts: MessagePortMain[] = [];
@@ -61,6 +63,8 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   stop = async () => {
     rpc?.dispose();
     rpc = undefined;
+    client = undefined;
+    store = undefined;
     stopStatus?.();
     stopStatus = undefined;
     stopAlerts?.();
@@ -75,6 +79,7 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
     createContext: () => ({ logger: coreRpc.logger }),
     onError: (error, path) => coreRpc.logger.error(`RPC ${path} failed`, error),
   });
+  client = ctx.resolve(ChatClient);
   store = ctx.resolve(ChatStore);
   for (const port of waitingPorts.splice(0)) rpc.connect(port);
   stopStatus = await trackAccountStatus(ctx, (status) => {
@@ -180,6 +185,9 @@ parent.on('message', (event: { data: HostMessage; ports: MessagePortMain[] }) =>
       break;
     case 'upload-local-file':
       void handleLocalFileUpload(message.id, message.request);
+      break;
+    case 'system-resume':
+      client?.handleSystemResume(message.sleepMs);
       break;
     case 'stop':
       shutdown();

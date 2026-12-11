@@ -232,14 +232,16 @@ export class ChatStore {
   async ingestSynced(
     peer: Peer,
     messages: RemoteMessage[],
-  ): Promise<{ messages: ChatMessage[]; latest: ChatMessage | undefined }> {
+  ): Promise<{ messages: ChatMessage[]; latest: ChatMessage | undefined; inserted: boolean }> {
     const savedBySeq = new Map<number, ChatMessage>();
+    let inserted = false;
     if (messages.length > 0) {
       const snapshotRev = peer.scene === 'group' ? this.reactions.beginSnapshot() : undefined;
       for (const message of messages) {
         const saved = await this.receive(message, false, snapshotRev);
         if (saved && saved.seq !== null) savedBySeq.set(saved.seq, saved);
       }
+      inserted = savedBySeq.size > 0;
       const missingSeqs = messages.map((message) => message.seq).filter((seq) => !savedBySeq.has(seq));
       if (missingSeqs.length > 0) {
         const rows = await this.db
@@ -258,7 +260,7 @@ export class ChatStore {
     const ordered = [...savedBySeq.values()].sort(compareMessages);
     const named = ordered.length > 0 ? await this.withSenderNames(peer, ordered) : [];
     const latest = await this.latestSentMessage(peer);
-    return { messages: named, latest };
+    return { messages: named, latest, inserted };
   }
 
   /** Saves the message as sending and returns it right away; the outcome follows as a `store/message` event. */

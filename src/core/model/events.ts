@@ -57,6 +57,10 @@ export type ChatEvents = {
   /** Group notifications changed on the server. */
   'contacts/group-notifications': undefined;
   'store/message': ChatMessage;
+  /** Non-live messages landed in SQLite via RegisterProxy info sync or gap-fill; cached histories for these peers are stale. */
+  'store/messages-synced': { peers: Peer[] };
+  /** Whether post-online RegisterProxy info sync (including gap-fill) is currently running. */
+  'sync/state': { syncing: boolean };
   /** A locally unsent (failed or duplicate pending) message was removed; `latest` is the peer's newest remaining message. */
   'store/message-deleted': { peer: Peer; id: number; latest: ChatMessage | undefined };
   /** Reconciled reaction summaries for one group message; `invalidateUsers` tells caches which user lists went stale. */
