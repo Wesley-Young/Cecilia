@@ -16,7 +16,7 @@ import {
 } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
-import { type Conversation, isFoldedInAssistant, isFoldedInShielded } from '#core/model/contact.ts';
+import { type Conversation, friendName, isFoldedInAssistant, isFoldedInShielded } from '#core/model/contact.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import Flash from '@/components/Flash';
@@ -77,7 +77,9 @@ interface ShieldedSummary {
 type ListEntry =
   | { kind: 'conversation'; key: string; conversation: Conversation }
   | { kind: 'assistant'; key: typeof assistantEntryKey; summary: AssistantSummary }
-  | { kind: 'shielded'; key: typeof shieldedEntryKey; summary: ShieldedSummary };
+  | { kind: 'shielded'; key: typeof shieldedEntryKey; summary: ShieldedSummary }
+  /** A friend or group without a conversation yet; offered only while searching the main list. */
+  | { kind: 'contact'; key: string; peer: Peer; name: string; names: readonly string[] };
 
 export interface PromotedPeer {
   key: string;
@@ -338,6 +340,39 @@ const ShieldedRow = memo(function ShieldedRow({ summary, onOpen }: { summary: Sh
   );
 });
 
+/** A friend or group found by searching that has no conversation yet; its number stands where a summary would be. */
+const ContactRow = memo(function ContactRow({
+  peer,
+  name,
+  active,
+  onSelect,
+}: {
+  peer: Peer;
+  name: string;
+  active: boolean;
+  onSelect: (peer: Peer) => void;
+}) {
+  return (
+    <div role="listitem" data-peer={peerKey(peer)} className="px-2 pb-0.5">
+      <button
+        type="button"
+        onClick={() => onSelect(peer)}
+        className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+          active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
+        }`}
+      >
+        <PeerAvatar peer={peer} name={name} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate font-medium text-sm">{name}</span>
+          <span className={`h-5 truncate font-mono text-xs leading-5 ${active ? 'opacity-80' : 'text-muted'}`}>
+            {peer.uin}
+          </span>
+        </div>
+      </button>
+    </div>
+  );
+});
+
 export default function ConversationList({ ref, conversations, selected, draftPreviews, promoted, onSelect }: Props) {
   const selectedKey = selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
@@ -512,6 +547,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     () => new Map((friends.data ?? []).map((friend) => [friend.uin, friend])),
     [friends.data],
   );
+  const groups = useQuery(core.contacts.groups.queryOptions());
   const markAssistantRead = useMutation(
     core.conversations.markAssistantRead.mutationOptions({
       onError: (error) => toast.danger(errorMessage(error)),
@@ -767,16 +803,31 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   }, [orderState, viewingFolder, latestKeys, entryByKey, activeEntries]);
 
   const searching = query.trim() !== '';
+  // Friends and groups without a conversation yet, so that searching the main list can start one.
+  const contactEntries = useMemo<ListEntry[]>(() => {
+    if (!searching || viewingFolder !== undefined) return [];
+    const entries: ListEntry[] = [];
+    const add = (peer: Peer, name: string, names: readonly string[]) => {
+      const key = peerKey(peer);
+      if (!conversationByKey.has(key)) entries.push({ kind: 'contact', key, peer, name, names });
+    };
+    for (const friend of friends.data ?? []) {
+      add({ scene: 'friend', uin: friend.uin }, friendName(friend), [friend.remark, friend.nickname, friend.qid]);
+    }
+    for (const group of groups.data ?? []) add({ scene: 'group', uin: group.uin }, group.name, [group.name]);
+    return entries;
+  }, [searching, viewingFolder, friends.data, groups.data, conversationByKey]);
   const searchPool = useMemo<ListEntry[]>(() => {
     if (viewingFolder === 'assistant') return assistantEntries;
     if (viewingFolder === 'shielded') return shieldedEntries;
-    return [...mainEntries, ...assistantEntries, ...shieldedEntries];
-  }, [viewingFolder, mainEntries, assistantEntries, shieldedEntries]);
+    return [...mainEntries, ...assistantEntries, ...shieldedEntries, ...contactEntries];
+  }, [viewingFolder, mainEntries, assistantEntries, shieldedEntries, contactEntries]);
   const index = useMemo(() => {
     if (!searching) return undefined;
     return new SearchIndex(searchPool, (entry) => {
       if (entry.kind === 'assistant') return { names: ['群助手'] };
       if (entry.kind === 'shielded') return { names: ['已屏蔽的群', '屏蔽'] };
+      if (entry.kind === 'contact') return { names: entry.names, number: entry.peer.uin };
       const { conversation } = entry;
       const friend = conversation.peer.scene === 'friend' ? friendsByUin.get(conversation.peer.uin) : undefined;
       return {
@@ -896,9 +947,17 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     },
     [onSelect],
   );
+  // Has no row to scroll back to once the search clears.
+  const selectContact = useCallback(
+    (peer: Peer) => {
+      onSelect(peer);
+      setQuery('');
+    },
+    [onSelect],
+  );
 
   const searchLabel =
-    viewingFolder === 'assistant' ? '搜索群助手' : viewingFolder === 'shielded' ? '搜索已屏蔽的群' : '搜索会话';
+    viewingFolder === 'assistant' ? '搜索群助手' : viewingFolder === 'shielded' ? '搜索已屏蔽的群' : '搜索会话和联系人';
   const searchPlaceholder =
     viewingFolder === 'assistant' ? '搜索群助手' : viewingFolder === 'shielded' ? '搜索已屏蔽的群' : '搜索';
 
@@ -946,6 +1005,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
           if (!searching || !first) return;
           if (first.kind === 'assistant') openFolder('assistant');
           else if (first.kind === 'shielded') openFolder('shielded');
+          else if (first.kind === 'contact') selectContact(first.peer);
           else selectConversation(first.conversation.peer);
         }}
         className="shrink-0 px-2 pb-1.5"
@@ -964,7 +1024,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       >
         {visible.length === 0 ? (
           <p className="px-6 py-10 text-center text-muted text-sm">
-            {searching ? (viewingFolder ? '没有找到群聊' : '没有找到会话') : '还没有会话，收到的消息会出现在这里'}
+            {searching
+              ? viewingFolder
+                ? '没有找到群聊'
+                : '没有找到会话或联系人'
+              : '还没有会话，收到的消息会出现在这里'}
           </p>
         ) : (
           <VList
@@ -988,6 +1052,17 @@ export default function ConversationList({ ref, conversations, selected, draftPr
               }
               if (entry.kind === 'shielded') {
                 return <ShieldedRow key={entry.key} summary={entry.summary} onOpen={openShielded} />;
+              }
+              if (entry.kind === 'contact') {
+                return (
+                  <ContactRow
+                    key={entry.key}
+                    peer={entry.peer}
+                    name={entry.name}
+                    active={selected !== undefined && samePeer(selected, entry.peer)}
+                    onSelect={selectContact}
+                  />
+                );
               }
               const { conversation } = entry;
               const active = selected !== undefined && samePeer(selected, conversation.peer);
