@@ -23,6 +23,7 @@ import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { listTime } from '@/lib/format';
 import { useMediaQuery } from '@/lib/media';
+import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -221,13 +222,13 @@ const AssistantRow = memo(function AssistantRow({
   onMarkAllRead: () => void;
 }) {
   const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const pinned = useAssistantPinned();
   const mention = mentionPrefix(summary.featured);
   const preview = summary.featured.summary
     ? `${summary.featured.name}: ${summary.featured.summary}`
     : summary.featured.name;
 
   const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
-    if (summary.unreadTotal === 0) return;
     event.preventDefault();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
@@ -250,6 +251,7 @@ const AssistantRow = memo(function AssistantRow({
             <div className="flex items-center gap-1.5">
               <span className="truncate font-medium text-sm">群助手</span>
               <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+              {pinned && <Pin className="size-3 shrink-0 text-muted" aria-label="已置顶" />}
               <span className="ml-auto shrink-0 text-muted text-xs">{listTime(summary.time)}</span>
             </div>
             <div className="flex h-5 items-center gap-2">
@@ -287,10 +289,18 @@ const AssistantRow = memo(function AssistantRow({
               className="gap-0.5"
               onAction={(key) => {
                 setMenuAt(undefined);
-                if (key === 'mark-all-read') onMarkAllRead();
+                if (key === 'toggle-pin') setAssistantPinned(!pinned);
+                else if (key === 'mark-all-read') onMarkAllRead();
               }}
             >
-              <ContextMenuItem id="mark-all-read" icon={<CheckCheck className="size-3.5" />} label="全部标为已读" />
+              <ContextMenuItem
+                id="toggle-pin"
+                icon={pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                label={pinned ? '取消置顶' : '置顶群助手'}
+              />
+              {summary.unreadTotal > 0 && (
+                <ContextMenuItem id="mark-all-read" icon={<CheckCheck className="size-3.5" />} label="全部标为已读" />
+              )}
             </Dropdown.Menu>
           </ContextMenu>
         )}
@@ -342,6 +352,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   const selectedKey = selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
   const [query, setQuery] = useState('');
+  const assistantPinned = useAssistantPinned();
 
   const {
     mainConversations,
@@ -455,11 +466,13 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     const entries: ListEntry[] = [];
     let insertedAssistant = !assistantSummary;
     for (const conversation of mainConversations) {
+      // A pinned assistant sorts by time among the pinned conversations, ahead of every unpinned one.
       if (
         !insertedAssistant &&
-        !conversation.pinned &&
         assistantSummary &&
-        assistantSummary.time >= conversation.time
+        (assistantPinned
+          ? !conversation.pinned || assistantSummary.time >= conversation.time
+          : !conversation.pinned && assistantSummary.time >= conversation.time)
       ) {
         entries.push({ kind: 'assistant', key: assistantEntryKey, summary: assistantSummary });
         insertedAssistant = true;
@@ -473,7 +486,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       entries.push({ kind: 'shielded', key: shieldedEntryKey, summary: shieldedSummary });
     }
     return entries;
-  }, [mainConversations, assistantSummary, shieldedSummary]);
+  }, [mainConversations, assistantSummary, shieldedSummary, assistantPinned]);
 
   const assistantEntries = useMemo<ListEntry[]>(
     () =>
@@ -544,6 +557,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   const viewingFolderRef = useRef(viewingFolder);
   const orderRef = useRef(orderState);
   const prevByKey = useRef(conversationByKey);
+  const prevAssistantPinned = useRef(assistantPinned);
   const pendingPromote = useRef<{ key: string; expiresAt: number }>(undefined);
   const hovered = useRef(false);
   const scrolled = useRef(false);
@@ -596,6 +610,8 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     viewingFolderRef.current = viewingFolder;
     const prev = prevByKey.current;
     prevByKey.current = conversationByKey;
+    const assistantRepinned = prevAssistantPinned.current !== assistantPinned;
+    prevAssistantPinned.current = assistantPinned;
     const current = orderRef.current.keys;
     const viewChanged = orderRef.current.folder !== viewingFolder;
 
@@ -659,6 +675,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       latestKeys.length === 0 ||
       removed ||
       structureChanged ||
+      assistantRepinned ||
       selectedAdded ||
       urgentReorder ||
       promotedLanded
@@ -685,6 +702,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     viewingFolder,
     assistantKeys,
     shieldedKeys,
+    assistantPinned,
     cancelReorder,
     commitOrder,
   ]);
