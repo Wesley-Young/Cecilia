@@ -1,6 +1,18 @@
 import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, Play, QrCode, RefreshCw, Sparkles, Video, X } from 'lucide-react';
+import {
+  Copy,
+  ExternalLink,
+  ImageOff,
+  Link2,
+  LocateFixed,
+  Play,
+  QrCode,
+  RefreshCw,
+  Sparkles,
+  Video,
+  X,
+} from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -255,12 +267,16 @@ function EssenceCard({
   messageKey,
   sender,
   operator,
+  jumping,
+  onJump,
 }: {
   peer: Peer;
   message: GroupEssenceMessage;
   messageKey: string;
   sender: string;
   operator: string;
+  jumping: boolean;
+  onJump?: () => void;
 }) {
   const openLink = useExternalLink();
   const pangu = usePanguRender();
@@ -282,7 +298,7 @@ function EssenceCard({
   };
 
   return (
-    <article className="rounded-2xl border border-separator bg-surface px-4 py-3.5">
+    <article className="group/card rounded-2xl border border-separator bg-surface px-4 py-3.5">
       <div className="flex min-w-0 items-center gap-2.5">
         {message.senderUin > 0 && (
           <PersonButton
@@ -327,6 +343,19 @@ function EssenceCard({
             </time>
           )}
         </div>
+        {onJump && (
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            isDisabled={jumping}
+            aria-label="跳转到原消息"
+            onPress={onJump}
+            className="shrink-0 text-muted opacity-40 transition-opacity hover:bg-default-hover hover:text-foreground focus-visible:opacity-100 group-hover/card:opacity-100"
+          >
+            <LocateFixed className="size-3.5" aria-hidden="true" />
+          </Button>
+        )}
       </div>
 
       {blocks.length > 0 && (
@@ -379,7 +408,7 @@ function EssenceCard({
               aria-label="精华消息操作"
               autoFocus="first"
               className="gap-0.5"
-              disabledKeys={menu?.parts.length ? undefined : ['copy']}
+              disabledKeys={[...(menu?.parts.length ? [] : ['copy']), ...(jumping ? ['jump'] : [])]}
               onAction={(key) => {
                 const parts = menu?.parts ?? [];
                 const linkHref = menu?.linkHref;
@@ -391,6 +420,7 @@ function EssenceCard({
                 if (key === 'copy' && parts.length > 0) {
                   copyParts(parts).catch(() => toast.danger('复制失败'));
                 }
+                if (key === 'jump') onJump?.();
               }}
             >
               {menu?.linkHref &&
@@ -406,6 +436,7 @@ function EssenceCard({
               )}
               {menu?.linkHref && <Separator />}
               <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
+              {onJump && <ContextMenuItem id="jump" icon={<LocateFixed className="size-3.5" />} label="跳转到原消息" />}
             </Dropdown.Menu>
           </ContextMenu>
         </>
@@ -453,12 +484,14 @@ function EssenceCard({
 
 function GroupEssenceContent({
   group,
+  jumping,
   onClose,
   onJumpToMessage,
 }: {
   group: number;
+  jumping: boolean;
   onClose: () => void;
-  onJumpToMessage?: (seq: number) => void;
+  onJumpToMessage?: (seq: number) => Promise<boolean>;
 }) {
   const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
   const parentActions = useChatActions();
@@ -606,6 +639,8 @@ function GroupEssenceContent({
                   messageKey={key}
                   sender={nameOf(message.senderUin, message.senderName)}
                   operator={nameOf(message.operatorUin, message.operatorName)}
+                  jumping={jumping}
+                  onJump={onJumpToMessage && message.seq > 0 ? () => void onJumpToMessage(message.seq) : undefined}
                 />
               );
             })}
@@ -660,16 +695,68 @@ interface Props {
   group: number;
   isOpen: boolean;
   onClose: () => void;
-  onJumpToMessage?: (seq: number) => void;
+  onJumpToMessage?: (seq: number) => Promise<boolean>;
 }
 
 /** Modal lazy-paginated viewer for a group's essence messages, with inline faces, links, and zoomable images. */
 export default function GroupEssenceDialog({ group, isOpen, onClose, onJumpToMessage }: Props) {
+  const [jumping, setJumping] = useState(false);
+  const jumpingRef = useRef(false);
+  const jumpSessionRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      jumpSessionRef.current += 1;
+      jumpingRef.current = false;
+      setJumping(false);
+    }
+  }, [isOpen]);
+
+  const handleJump = useCallback(
+    async (seq: number): Promise<boolean> => {
+      if (!onJumpToMessage || jumpingRef.current) return false;
+      const session = jumpSessionRef.current;
+      jumpingRef.current = true;
+      setJumping(true);
+      try {
+        const jumped = await onJumpToMessage(seq);
+        if (jumped && mountedRef.current && jumpSessionRef.current === session) onClose();
+        return jumped;
+      } finally {
+        if (jumpSessionRef.current === session) {
+          jumpingRef.current = false;
+          if (mountedRef.current) setJumping(false);
+        }
+      }
+    },
+    [onClose, onJumpToMessage],
+  );
+
   return (
-    <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
+    <Modal.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && onClose()}
+      isDismissable
+      className={`app-no-drag ${jumping ? 'cursor-wait **:cursor-wait!' : ''}`}
+    >
       <Modal.Container size="lg" scroll="inside">
         <Modal.Dialog className="h-[min(80vh,600px)] overflow-hidden rounded-2xl bg-background p-0">
-          {isOpen && <GroupEssenceContent group={group} onClose={onClose} onJumpToMessage={onJumpToMessage} />}
+          {isOpen && (
+            <GroupEssenceContent
+              group={group}
+              jumping={jumping}
+              onClose={onClose}
+              onJumpToMessage={onJumpToMessage ? handleJump : undefined}
+            />
+          )}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

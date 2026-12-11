@@ -358,10 +358,7 @@ const ChatPane = memo(function ChatPane({
             group={peer.uin}
             isOpen={essenceOpen}
             onClose={closeEssence}
-            onJumpToMessage={(seq) => {
-              closeEssence();
-              void messageList.current?.jumpToSeq(seq);
-            }}
+            onJumpToMessage={(seq) => messageList.current?.jumpToSeq(seq) ?? Promise.resolve(false)}
           />
         )}
         {group && filesMounted && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}

@@ -221,8 +221,8 @@ const mentionLabels = {
 export interface MessageListHandle {
   /** Exits any anchored context window and jumps straight to the newest message. */
   jumpToBottom: () => void;
-  /** Jumps to a specific message seq (scrolling in place or opening a context window around it). */
-  jumpToSeq: (seq: number) => Promise<void>;
+  /** Jumps to a specific message seq (scrolling in place or opening a context window around it). Returns true if jumped. */
+  jumpToSeq: (seq: number) => Promise<boolean>;
   /** Whether the list is currently pinned to the live tail (not scrolled up or in an anchored context window). */
   isAtLiveBottom: () => boolean;
   /**
@@ -1261,12 +1261,7 @@ export default function MessageList({
     ],
   );
 
-  const jumpToMessageSeq = useCallback(
-    async (seq: number) => {
-      await jumpToSeq(seq);
-    },
-    [jumpToSeq],
-  );
+  const jumpToMessageSeq = useCallback(async (seq: number) => (await jumpToSeq(seq)) === 'jumped', [jumpToSeq]);
 
   useImperativeHandle(
     ref,
@@ -1286,6 +1281,7 @@ export default function MessageList({
         if (!isRowVisible(targetIndex)) atBottom.current = false;
         list.current?.scrollToIndex(targetIndex, { align: 'center', offset: centerOffset, smooth });
         flashMessage(messageId);
+        return true;
       };
     },
     [centerOffset, flashMessage, isRowVisible, rowIndexById, viewportCenterRow],

@@ -101,6 +101,8 @@ export interface GalleryBoundaryLoader {
   load: () => Promise<void>;
 }
 
+export type JumpToMessageAction = () => boolean | Promise<boolean>;
+
 type StepDirection = 'prev' | 'next';
 
 const ViewerContext = createContext<((item: GalleryItem) => void) | undefined>(undefined);
@@ -132,18 +134,21 @@ export function ImageViewerProvider({
   /** Loads one page of newer/later items after the end of `items` (right edge). */
   loadNext?: GalleryBoundaryLoader;
   /** Returns a jump handler for the current item when it corresponds to a message in the enclosing chat. */
-  resolveJumpToMessage?: (item: GalleryItem) => (() => void) | undefined;
+  resolveJumpToMessage?: (item: GalleryItem) => JumpToMessageAction | undefined;
   children: ReactNode;
 }) {
   const [shown, setShown] = useState<OpenState>();
   const [pendingStep, setPendingStep] = useState<StepDirection>();
   const [loadingSide, setLoadingSide] = useState<StepDirection>();
   const [notice, setNotice] = useState<string>();
+  const [jumping, setJumping] = useState(false);
 
   const mountedRef = useRef(true);
   const inFlightRef = useRef(false);
   const loadingSideRef = useRef<StepDirection>(undefined);
   const pendingStepRef = useRef<StepDirection>(undefined);
+  const jumpingRef = useRef(false);
+  const jumpSessionRef = useRef(0);
   const cooldownUntilRef = useRef<{ prev: number; next: number }>({ prev: 0, next: 0 });
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -177,6 +182,9 @@ export function ImageViewerProvider({
 
   const open = useCallback(
     (item: GalleryItem) => {
+      jumpSessionRef.current += 1;
+      jumpingRef.current = false;
+      setJumping(false);
       clearPendingStep();
       clearNotice();
       setShown({ id: item.id, fallback: item });
@@ -184,6 +192,9 @@ export function ImageViewerProvider({
     [clearNotice, clearPendingStep],
   );
   const close = useCallback(() => {
+    jumpSessionRef.current += 1;
+    jumpingRef.current = false;
+    setJumping(false);
     clearPendingStep();
     clearNotice();
     setShown(undefined);
@@ -327,6 +338,32 @@ export function ImageViewerProvider({
   );
 
   const jumpToCurrentMessage = current ? resolveJumpToMessage?.(current) : undefined;
+  const handleJump = useCallback(() => {
+    if (!jumpToCurrentMessage || jumpingRef.current) return;
+    const result = jumpToCurrentMessage();
+    if (result instanceof Promise) {
+      const session = jumpSessionRef.current;
+      jumpingRef.current = true;
+      setJumping(true);
+      void result
+        .then(
+          (jumped) => {
+            if (mountedRef.current && jumpSessionRef.current === session && jumped) {
+              close();
+            }
+          },
+          () => {},
+        )
+        .finally(() => {
+          if (jumpSessionRef.current === session) {
+            jumpingRef.current = false;
+            if (mountedRef.current) setJumping(false);
+          }
+        });
+      return;
+    }
+    if (result) close();
+  }, [close, jumpToCurrentMessage]);
 
   return (
     <ViewerContext value={open}>
@@ -334,7 +371,7 @@ export function ImageViewerProvider({
       <Modal.Backdrop
         isOpen={current !== undefined}
         onOpenChange={(isOpen) => !isOpen && close()}
-        className="app-no-drag bg-viewer"
+        className={`app-no-drag bg-viewer ${jumping ? 'cursor-wait **:cursor-wait!' : ''}`}
       >
         <Modal.Container size="full">
           <Modal.Dialog
@@ -349,10 +386,11 @@ export function ImageViewerProvider({
                 prevItem={prevItem}
                 nextItem={nextItem}
                 loadingMore={pendingStep !== undefined}
+                jumping={jumping}
                 notice={notice}
                 onPrev={goPrev}
                 onNext={goNext}
-                onJumpToMessage={jumpToCurrentMessage}
+                onJumpToMessage={jumpToCurrentMessage ? handleJump : undefined}
                 onClose={close}
               />
             )}
@@ -379,6 +417,7 @@ interface StageProps {
   prevItem: GalleryItem | undefined;
   nextItem: GalleryItem | undefined;
   loadingMore: boolean;
+  jumping: boolean;
   notice: string | undefined;
   onPrev: (repeat?: boolean) => void;
   onNext: (repeat?: boolean) => void;
@@ -404,6 +443,7 @@ function Stage({
   prevItem,
   nextItem,
   loadingMore,
+  jumping,
   notice,
   onPrev,
   onNext,
@@ -573,7 +613,7 @@ function Stage({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (menuAt || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (menuAt || jumping || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
         onPrev(event.repeat);
@@ -584,10 +624,10 @@ function Stage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [menuAt, onPrev, onNext]);
+  }, [jumping, menuAt, onPrev, onNext]);
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-    if (!hasMenuActions) return;
+    if (!hasMenuActions || jumping) return;
     event.preventDefault();
     event.stopPropagation();
     setMenuState({ id: item.id, at: { x: event.clientX, y: event.clientY } });
@@ -627,7 +667,7 @@ function Stage({
       <div
         ref={scroller}
         tabIndex={-1}
-        onClick={(event) => !longMode && event.target === event.currentTarget && !menuAt && onClose()}
+        onClick={(event) => !longMode && event.target === event.currentTarget && !menuAt && !jumping && onClose()}
         className={
           longMode
             ? 'size-full overflow-y-auto overflow-x-hidden outline-none scheme-dark'
@@ -653,7 +693,7 @@ function Stage({
           </div>
         ) : (
           <div
-            onClick={(event) => event.target === event.currentTarget && !menuAt && onClose()}
+            onClick={(event) => event.target === event.currentTarget && !menuAt && !jumping && onClose()}
             className={
               longMode
                 ? 'flex min-h-full w-full flex-col items-center px-8 py-16 sm:px-14'
@@ -758,7 +798,6 @@ function Stage({
               copyPicture();
             } else if (key === 'jump' && onJumpToMessage) {
               setMenuState(undefined);
-              onClose();
               onJumpToMessage();
             }
           }}
