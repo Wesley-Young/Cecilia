@@ -693,7 +693,7 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
           })}
         </div>
         {accent === 'custom' && appearance && (
-          <CustomAccentEditor
+          <PickedColorEditor
             value={appearance.customAccent}
             onChange={(hex) => save({ accent: 'custom', customAccent: hex }).catch(() => {})}
           />
@@ -734,9 +734,12 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
               ))}
             </ToggleButtonGroup>
             {background === 'custom' && appearance && (
-              <BackgroundHueSlider
-                value={appearance.backgroundHue}
-                onChange={(hue) => save({ backgroundHue: hue }).catch(() => {})}
+              <PickedColorEditor
+                // Each mode has a background of its own; the sliders start over when the other one is shown.
+                key={dark ? 'dark' : 'light'}
+                caption={dark ? '深色模式的背景' : '浅色模式的背景'}
+                value={dark ? appearance.backgroundDark : appearance.backgroundLight}
+                onChange={(hex) => save(dark ? { backgroundDark: hex } : { backgroundLight: hex }).catch(() => {})}
               />
             )}
           </>
@@ -970,14 +973,25 @@ function ThemeSelect({
   );
 }
 
-const customAccentChannels = [
+const pickedColorChannels = [
   { channel: 'hue', label: '色相' },
   { channel: 'saturation', label: '饱和度' },
   { channel: 'brightness', label: '明度' },
 ] as const;
 
-/** HSB sliders and hex field for the custom accent; the main process tunes any picked color for contrast. */
-function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+/**
+ * HSB sliders and hex field for a picked accent or background; the main process tunes any picked color for contrast.
+ */
+function PickedColorEditor({
+  caption,
+  value,
+  onChange,
+}: {
+  /** Says which color this is, where the heading above does not. */
+  caption?: string;
+  value: string;
+  onChange: (hex: string) => void;
+}) {
   // Multiple HSB values map to the same hex (hue 0 and 360, or any hue at 0% saturation or 0% brightness).
   // Keep the editor's own HSB color while its hex still matches the stored value so thumbs do not snap.
   const [local, setLocal] = useState(() => parseColor(value).toFormat('hsb'));
@@ -991,7 +1005,8 @@ function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex
 
   return (
     <div className="mt-5 flex flex-col gap-3.5">
-      {customAccentChannels.map(({ channel, label }) => (
+      {caption && <span className="text-muted text-xs">{caption}</span>}
+      {pickedColorChannels.map(({ channel, label }) => (
         <ColorSlider key={channel} channel={channel} colorSpace="hsb" value={color} onChange={updateColor}>
           <Label className="text-sm">{label}</Label>
           <ColorSlider.Output className="text-muted text-xs" />
@@ -1016,32 +1031,6 @@ function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex
         </ColorField.Group>
       </ColorField>
     </div>
-  );
-}
-
-/** Hue for the custom background tint; only the hue is picked, so contrast stays as tuned in every mode. */
-function BackgroundHueSlider({ value, onChange }: { value: number; onChange: (hue: number) => void }) {
-  // Kept locally like the accent slider, so the thumb does not jump while a save is in flight.
-  const [local, setLocal] = useState(value);
-  const hue = Math.round(local) % 360 === value ? local : value;
-  return (
-    <ColorSlider
-      channel="hue"
-      colorSpace="hsb"
-      value={parseColor(`hsb(${hue}, 100%, 100%)`)}
-      onChange={(next) => {
-        const raw = next.getChannelValue('hue');
-        setLocal(raw);
-        onChange(Math.round(raw) % 360);
-      }}
-      className="mt-5"
-    >
-      <Label className="text-sm">色相</Label>
-      <ColorSlider.Output className="text-muted text-xs" />
-      <ColorSlider.Track>
-        <ColorSlider.Thumb />
-      </ColorSlider.Track>
-    </ColorSlider>
   );
 }
 

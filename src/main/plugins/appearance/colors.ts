@@ -1,4 +1,4 @@
-import { type AccentPreset, type AppearancePrefs, accentPresets } from '#main/plugins/prefs/service.ts';
+import type { AccentPreset, AppearancePrefs } from '#main/plugins/prefs/service.ts';
 import { type Theme, themes } from './themes.ts';
 
 type Mode = 'light' | 'dark';
@@ -241,7 +241,10 @@ function mutedText(background: string, foreground: string): string {
   return mix(background, foreground, 0.85);
 }
 
-function themeSurfaces(theme: Theme): Record<SurfaceToken, string> {
+/** The two colors every surface is mixed from: a built-in theme's, or a picked background with the mode's text. */
+type Palette = Pick<Theme, 'dark' | 'background' | 'foreground'>;
+
+function themeSurfaces(theme: Palette): Record<SurfaceToken, string> {
   const { background, foreground } = theme;
   const steps = themeSteps[theme.dark ? 'dark' : 'light'];
   return {
@@ -257,6 +260,29 @@ function themeSurfaces(theme: Theme): Record<SurfaceToken, string> {
     separator: mix(background, foreground, steps.separator),
     muted: mutedText(background, foreground),
   };
+}
+
+/** The lightness a picked background is kept within, so the mode's text and its `dark:` styles still suit it. */
+const backgroundLightness = { light: [0.86, 1], dark: [0, 0.36] } as const;
+const maxBackgroundChroma = 0.12;
+
+/** A picked background as a theme of its own, read with the mode's usual text color. */
+function pickedBackground(prefs: AppearancePrefs, mode: Mode): Palette {
+  const [l, c, h] = hexToOklch(mode === 'dark' ? prefs.backgroundDark : prefs.backgroundLight);
+  const [min, max] = backgroundLightness[mode];
+  return {
+    dark: mode === 'dark',
+    background: oklchToHex([Math.min(Math.max(l, min), max), Math.min(c, maxBackgroundChroma), h]),
+    foreground: mode === 'dark' ? lightForegroundHex : darkForegroundHex,
+  };
+}
+
+/**
+ * HeroUI's page color with a trace of `hue`: what the picked backgrounds start from, and what the hue that earlier
+ * versions stored turns into.
+ */
+export function tintedBackground(hue: number, mode: Mode): string {
+  return oklchToHex([surfaceLadder[mode].background, tintChroma[mode].background, hue]);
 }
 
 /** Window background before the page paints: the page background in light mode, the surface in dark mode. */
@@ -292,11 +318,9 @@ function modeAccent(input: AppearanceInput, mode: Mode): AccentTokens {
   return themed ? themeAccent(themed) : accentTokens(ownAccent(input)[mode]);
 }
 
-/** The hue surfaces are tinted with, or `null` for HeroUI's own neutrals. */
-function tintHue(input: AppearanceInput): number | null {
-  const { background, backgroundHue } = input.prefs;
-  if (background === 'neutral') return null;
-  return background === 'custom' ? backgroundHue : ownAccent(input).light[2];
+/** What a mode's surfaces are mixed from, where they are not HeroUI's ladder. */
+function paletteOf(prefs: AppearancePrefs, mode: Mode): Palette | undefined {
+  return themeOf(prefs, mode) ?? (prefs.background === 'custom' ? pickedBackground(prefs, mode) : undefined);
 }
 
 /** HeroUI's own page background, which a mode shows while nothing tints it. */
@@ -307,17 +331,19 @@ const neutralBackground = {
 
 /** The page background of one mode under the app's own colors, whichever theme that mode has. */
 function ownBackground(input: AppearanceInput, mode: Mode): string {
-  const hue = tintHue(input);
-  if (hue === null) return neutralBackground[mode];
-  return css([surfaceLadder[mode].background, tintChroma[mode].background, hue]);
+  const { background } = input.prefs;
+  if (background === 'neutral') return neutralBackground[mode];
+  if (background === 'custom') return pickedBackground(input.prefs, mode).background;
+  return css([surfaceLadder[mode].background, tintChroma[mode].background, ownAccent(input).light[2]]);
 }
 
-/** The surfaces of one mode, where they differ from HeroUI's: a built-in theme's, or else the tinted ladder. */
+/** The surfaces of one mode, where they differ from HeroUI's. */
 function modeSurfaces(input: AppearanceInput, mode: Mode): Partial<Record<SurfaceToken, string>> {
-  const theme = themeOf(input.prefs, mode);
-  if (theme) return themeSurfaces(theme);
-  const hue = tintHue(input);
-  if (hue === null) return {};
+  const palette = paletteOf(input.prefs, mode);
+  if (palette) return themeSurfaces(palette);
+  if (input.prefs.background === 'neutral') return {};
+  // Following the accent keeps HeroUI's ladder and only gives it the accent's hue.
+  const hue = ownAccent(input).light[2];
   const ladder = surfaceLadder[mode];
   return Object.fromEntries(
     (Object.keys(ladder) as SurfaceToken[]).map((token) => [token, css([ladder[token], tintChroma[mode][token], hue])]),
@@ -379,7 +405,7 @@ export function appearanceCss(input: AppearanceInput): string {
     }
     rules.push(rule(selector, tokens));
     // The preset swatches in the settings show the theme's own colors.
-    for (const preset of accentPresets) {
+    for (const preset of Object.keys(presetAccents) as AccentPreset[]) {
       const color = theme?.accents[preset];
       if (!color) continue;
       const swatch = themeAccent(color);
@@ -398,9 +424,8 @@ export function appearanceCss(input: AppearanceInput): string {
 export function windowBackground(input: AppearanceInput, dark: boolean): string {
   const mode = dark ? 'dark' : 'light';
   const token = windowBackgroundToken[mode];
-  const theme = themeOf(input.prefs, mode);
-  if (theme) return themeSurfaces(theme)[token];
-  const hue = tintHue(input);
-  if (hue === null) return neutralWindowBackground[mode];
-  return oklchToHex([surfaceLadder[mode][token], tintChroma[mode][token], hue]);
+  const palette = paletteOf(input.prefs, mode);
+  if (palette) return themeSurfaces(palette)[token];
+  if (input.prefs.background === 'neutral') return neutralWindowBackground[mode];
+  return oklchToHex([surfaceLadder[mode][token], tintChroma[mode][token], ownAccent(input).light[2]]);
 }

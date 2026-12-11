@@ -5,6 +5,7 @@ import {
   normalizeKeybindingOverrides,
   sameKeybindingOverrides,
 } from '#core/model/keybinding.ts';
+import { tintedBackground } from '#main/plugins/appearance/colors.ts';
 import { defaultTheme, isThemeChoice } from '#main/plugins/appearance/themes.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -26,7 +27,7 @@ export type AccentPreset = (typeof accentPresets)[number];
 /** A preset, the OS accent color, or a color the user picked. */
 export type AccentColor = AccentPreset | 'system' | 'custom';
 
-/** How the neutral surfaces are tinted: not at all, with the accent's hue, or with a hue the user picked. */
+/** Where the surfaces get their color: HeroUI's neutrals, those with the accent's hue, or a background the user picked. */
 export type BackgroundTint = 'neutral' | 'accent' | 'custom';
 
 /** Message text size range in px; the default 14 matches the rest of the interface. */
@@ -51,8 +52,9 @@ export interface AppearancePrefs {
   /** The picked accent as `#rrggbb`, kept while another accent is chosen. */
   customAccent: string;
   background: BackgroundTint;
-  /** Hue in degrees (0–359) for the `custom` background tint. */
-  backgroundHue: number;
+  /** The picked background of each mode as `#rrggbb`, for the `custom` tint. */
+  backgroundLight: string;
+  backgroundDark: string;
   /** The built-in theme used in light mode and the one used in dark mode, or `default` for the app's own colors. */
   lightTheme: string;
   darkTheme: string;
@@ -68,7 +70,8 @@ const defaultAppearance: AppearancePrefs = {
   accent: 'blue',
   customAccent: '#7c5cff',
   background: 'neutral',
-  backgroundHue: 30,
+  backgroundLight: tintedBackground(30, 'light'),
+  backgroundDark: tintedBackground(30, 'dark'),
   lightTheme: defaultTheme,
   darkTheme: defaultTheme,
   uiFont: '',
@@ -165,11 +168,16 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
   if (!raw || typeof raw !== 'object') return base;
   const record = raw as Record<string, unknown>;
   const uiFont = typeof record.uiFont === 'string' ? normalizeUiFont(record.uiFont) : null;
+  // Earlier versions stored a hue for the custom background instead of a color per mode.
+  const legacyHue = isHue(record.backgroundHue) ? record.backgroundHue : null;
+  const pickedBackground = (value: unknown, mode: 'light' | 'dark', kept: string) =>
+    isHexColor(value) ? value.toLowerCase() : legacyHue === null ? kept : tintedBackground(legacyHue, mode);
   return {
     accent: isAccentColor(record.accent) ? record.accent : base.accent,
     customAccent: isHexColor(record.customAccent) ? record.customAccent.toLowerCase() : base.customAccent,
     background: isBackgroundTint(record.background) ? record.background : base.background,
-    backgroundHue: isHue(record.backgroundHue) ? record.backgroundHue : base.backgroundHue,
+    backgroundLight: pickedBackground(record.backgroundLight, 'light', base.backgroundLight),
+    backgroundDark: pickedBackground(record.backgroundDark, 'dark', base.backgroundDark),
     lightTheme: isThemeChoice(record.lightTheme, false) ? record.lightTheme : base.lightTheme,
     darkTheme: isThemeChoice(record.darkTheme, true) ? record.darkTheme : base.darkTheme,
     uiFont: uiFont ?? base.uiFont,
