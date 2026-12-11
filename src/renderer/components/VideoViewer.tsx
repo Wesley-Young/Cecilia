@@ -103,7 +103,7 @@ export function VideoViewerProvider({ resetKey, children }: { resetKey: string; 
         onOpenChange={(isOpen) => !isOpen && close()}
         className="app-no-drag bg-viewer"
       >
-        <Modal.Container size="full">
+        <Modal.Container size="full" className="viewer-zoom">
           <Modal.Dialog
             aria-label="视频播放"
             className="size-full max-w-none rounded-none bg-transparent p-0 shadow-none"

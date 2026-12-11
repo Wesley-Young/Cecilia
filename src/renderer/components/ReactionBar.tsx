@@ -9,6 +9,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -406,6 +407,7 @@ function ReactionPill({
   canReact,
   resolveSenderName,
   onToggle,
+  isNew,
 }: {
   peer: Peer;
   seq: number | null;
@@ -414,8 +416,21 @@ function ReactionPill({
   canReact: boolean;
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
   onToggle: (code: string, type: number, isAdd: boolean) => void;
+  /** Whether the reaction arrived after the bar mounted, so the pill pops in rather than just being there. */
+  isNew: boolean;
 }) {
   const pillRef = useRef<HTMLButtonElement>(null);
+  // Someone else joining in bumps the pill without remounting it, which would drop its hover and popover state.
+  const previousCount = useRef(reaction.count);
+  useLayoutEffect(() => {
+    const grew = reaction.count > previousCount.current;
+    previousCount.current = reaction.count;
+    if (!grew || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    pillRef.current?.animate([{ scale: 0.85 }, { scale: 1 }], {
+      duration: 260,
+      easing: 'cubic-bezier(0.3, 1.5, 0.6, 1)',
+    });
+  }, [reaction.count]);
   const [hovered, setHovered] = useState(false);
   const [usersMode, setUsersMode] = useState<'hover' | 'pinned' | null>(null);
   const prefetchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -653,8 +668,8 @@ function ReactionPill({
           scheduleHoverClose();
         }}
         className={`inline-flex h-6 items-center gap-1 rounded-full text-xs leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${pillPadding} ${
-          canReact ? 'cursor-pointer' : 'cursor-default opacity-80'
-        } ${
+          isNew ? 'motion-safe:animate-pop' : ''
+        } ${canReact ? 'cursor-pointer' : 'cursor-default opacity-80'} ${
           reaction.isAdded
             ? 'bg-accent-soft text-accent-soft-foreground ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover'
             : 'bg-default/65 text-foreground ring-1 ring-inset ring-separator hover:bg-default-hover'
@@ -764,6 +779,8 @@ export default function ReactionBar({
     }
     return `表情 #${reaction.code}`;
   };
+  // Pills already there when the message comes into view stay put; only ones added afterwards pop in.
+  const [initialKeys] = useState(() => new Set(reactions.map((reaction) => reactionKey(reaction.code, reaction.type))));
 
   return (
     <div
@@ -779,6 +796,7 @@ export default function ReactionBar({
           canReact={canReact}
           resolveSenderName={resolveSenderName}
           onToggle={onToggle}
+          isNew={!initialKeys.has(reactionKey(reaction.code, reaction.type))}
         />
       ))}
       {canReact && (

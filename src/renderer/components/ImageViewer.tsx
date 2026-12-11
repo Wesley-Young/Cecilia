@@ -373,7 +373,7 @@ export function ImageViewerProvider({
         onOpenChange={(isOpen) => !isOpen && close()}
         className={`app-no-drag bg-viewer ${jumping ? 'cursor-wait **:cursor-wait!' : ''}`}
       >
-        <Modal.Container size="full">
+        <Modal.Container size="full" className="viewer-zoom">
           <Modal.Dialog
             aria-label="图片预览"
             className="size-full max-w-none rounded-none bg-transparent p-0 shadow-none"

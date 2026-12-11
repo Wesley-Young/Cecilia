@@ -77,7 +77,7 @@ function MentionList({ options, selectedIndex, onSelect, onHighlight }: ListProp
     <div
       role="listbox"
       aria-label="提及成员"
-      className="app-no-drag absolute bottom-full left-3 z-20 mb-2 max-h-72 w-64 overflow-y-auto rounded-xl bg-overlay p-1 text-overlay-foreground shadow-overlay"
+      className="app-no-drag absolute bottom-full left-3 z-20 mb-2 max-h-72 w-64 origin-bottom-left motion-safe:animate-rise-in overflow-y-auto rounded-xl bg-overlay p-1 text-overlay-foreground shadow-overlay"
     >
       {options.map((option, index) => (
         // The editor keeps focus and handles the keys; the pointer only highlights and picks.

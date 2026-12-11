@@ -21,6 +21,7 @@ import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
+import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { listTime } from '@/lib/format';
 import { useMediaQuery } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
@@ -122,6 +123,7 @@ const ConversationRow = memo(function ConversationRow({
 }) {
   const key = peerKey(conversation.peer);
   const mention = mentionPrefix(conversation);
+  const unreadIncreases = useIncreaseCount(conversation.unread);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -135,7 +137,7 @@ const ConversationRow = memo(function ConversationRow({
           type="button"
           onClick={() => onSelect(conversation.peer)}
           onContextMenu={onContextMenu}
-          className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+          className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
             active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
           }`}
         >
@@ -174,7 +176,8 @@ const ConversationRow = memo(function ConversationRow({
               </span>
               {conversation.unread > 0 && (
                 <span
-                  className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
+                  key={unreadIncreases}
+                  className={`ml-auto min-w-5 ${unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''} shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
                     active
                       ? conversation.muted
                         ? 'bg-accent-foreground/20 text-accent-foreground'
@@ -242,7 +245,7 @@ const AssistantRow = memo(function AssistantRow({
           type="button"
           onClick={onOpen}
           onContextMenu={onContextMenu}
-          className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
+          className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
         >
           <Avatar size="md" color="accent" variant="soft" className="shrink-0">
             <Avatar.Fallback>
@@ -318,7 +321,7 @@ const ShieldedRow = memo(function ShieldedRow({ summary, onOpen }: { summary: Sh
         <button
           type="button"
           onClick={onOpen}
-          className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
+          className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar"
         >
           <Avatar size="md" color="default" variant="soft" className="shrink-0">
             <Avatar.Fallback>
@@ -367,7 +370,7 @@ const ContactRow = memo(function ContactRow({
       <button
         type="button"
         onClick={() => onSelect(peer)}
-        className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+        className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
           active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
         }`}
       >

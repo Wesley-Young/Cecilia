@@ -815,20 +815,28 @@ export default function MainView({
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
         <SidebarHeader state={state} />
-        {tab === 'chats' ? (
-          <ConversationList
-            ref={conversationList}
-            conversations={conversations}
-            selected={selectedChat}
-            draftPreviews={draftPreviews}
-            promoted={promoted}
-            onSelect={selectChat}
-          />
-        ) : tab === 'contacts' ? (
-          <ContactList online={online} selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />
-        ) : (
-          <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
-        )}
+        {/* Keyed by tab, so each tab's list fades in when it takes over the sidebar. */}
+        <div key={tab} className="flex min-h-0 flex-1 flex-col motion-safe:animate-fade-in">
+          {tab === 'chats' ? (
+            <ConversationList
+              ref={conversationList}
+              conversations={conversations}
+              selected={selectedChat}
+              draftPreviews={draftPreviews}
+              promoted={promoted}
+              onSelect={selectChat}
+            />
+          ) : tab === 'contacts' ? (
+            <ContactList
+              online={online}
+              selected={selectedContact}
+              onSelect={setSelectedContact}
+              onOpenChat={openChat}
+            />
+          ) : (
+            <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
+          )}
+        </div>
         <SidebarTabs
           active={tab}
           unreadCount={unreadCount}
@@ -837,42 +845,48 @@ export default function MainView({
           onChatsReclick={locateUnread}
         />
       </aside>
-      {tab === 'settings' ? (
-        <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />
-      ) : tab === 'contacts' ? (
-        selectedContact?.kind === 'notifications' ? (
-          <NotificationsPane
-            key={selectedContact.scene}
-            scene={selectedContact.scene}
+      {/* Keyed by what it shows, so switching tabs or chats fades the new view in. */}
+      <div
+        key={tab === 'chats' ? (current ? peerKey(current.peer) : 'empty') : tab}
+        className="flex min-w-0 flex-1 motion-safe:animate-fade-in"
+      >
+        {tab === 'settings' ? (
+          <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />
+        ) : tab === 'contacts' ? (
+          selectedContact?.kind === 'notifications' ? (
+            <NotificationsPane
+              key={selectedContact.scene}
+              scene={selectedContact.scene}
+              online={state.kind === 'online'}
+              onSelectGroup={selectGroupContact}
+            />
+          ) : (
+            <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
+          )
+        ) : current ? (
+          // Everything in it, from the draft to the message being replied to, belongs to one conversation.
+          <ChatPane
+            key={peerKey(current.peer)}
+            conversation={current}
+            conversations={conversations}
             online={state.kind === 'online'}
-            onSelectGroup={selectGroupContact}
+            windowFocused={windowFocused}
+            initialDraft={drafts.get(peerKey(current.peer))}
+            onDraftChange={setDraft}
+            onOpenChat={openChat}
+            onSendMessage={promotePeer}
           />
         ) : (
-          <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
-        )
-      ) : current ? (
-        // Everything in it, from the draft to the message being replied to, belongs to one conversation.
-        <ChatPane
-          key={peerKey(current.peer)}
-          conversation={current}
-          conversations={conversations}
-          online={state.kind === 'online'}
-          windowFocused={windowFocused}
-          initialDraft={drafts.get(peerKey(current.peer))}
-          onDraftChange={setDraft}
-          onOpenChat={openChat}
-          onSendMessage={promotePeer}
-        />
-      ) : (
-        <section className="flex flex-1 flex-col">
-          {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
-          <div className="app-drag h-14 shrink-0" />
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
-            <AppLogo size="lg" trackPointer className="shadow-sm" />
-            <p className="text-sm">选择一个会话</p>
-          </div>
-        </section>
-      )}
+          <section className="flex flex-1 flex-col">
+            {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
+            <div className="app-drag h-14 shrink-0" />
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
+              <AppLogo size="lg" trackPointer className="shadow-sm" />
+              <p className="text-sm">选择一个会话</p>
+            </div>
+          </section>
+        )}
+      </div>
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
     </div>
   );

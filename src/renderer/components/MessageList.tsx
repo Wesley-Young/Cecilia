@@ -35,6 +35,7 @@ import {
   ImageViewerProvider,
 } from '@/components/ImageViewer';
 import MessageBubble, { enterClass } from '@/components/MessageBubble';
+import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { historyAroundInput, historyInput } from '@/lib/cache';
 import { messageTime } from '@/lib/format';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
@@ -647,6 +648,7 @@ export default function MessageList({
   const [marqueeActive, setMarqueeActive] = useState(false);
   const [marqueeHitIds, setMarqueeHitIds] = useState<ReadonlySet<number>>(() => new Set());
   const bottomInsetRef = useRef(bottomInset);
+  const unreadIncreases = useIncreaseCount(unread);
   bottomInsetRef.current = bottomInset;
   const onMarqueeSelectRef = useRef(onMarqueeSelect);
   onMarqueeSelectRef.current = onMarqueeSelect;
@@ -2035,49 +2037,54 @@ export default function MessageList({
               {activeMentionDirection === 'above' ? mentionPill : unreadPill}
             </div>
           )}
-          {(showBottomMention || showReturnButton || showBottomButton) && (
+          <div
+            data-marquee-ignore
+            style={{ bottom: bottomInset + bottomGap }}
+            className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
+          >
+            {showBottomMention && mentionPill}
+            {showReturnButton && (
+              <Button
+                size="sm"
+                variant="secondary"
+                isIconOnly
+                aria-label="返回原位"
+                onPress={() => void returnToOrigin()}
+                className="pointer-events-auto rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+              >
+                <Undo2 className="size-4" aria-hidden="true" />
+              </Button>
+            )}
+            {/* Always mounted so it can shrink away; while hidden it keeps its spot at the right end without taking
+                  room from the pills beside it. */}
             <div
-              data-marquee-ignore
-              style={{ bottom: bottomInset + bottomGap }}
-              className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
+              inert={!showBottomButton}
+              data-hidden={!showBottomButton}
+              className="pop-toggle pointer-events-auto relative data-[hidden=true]:absolute data-[hidden=true]:right-0"
             >
-              {showBottomMention && mentionPill}
-              {showReturnButton && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isIconOnly
-                  aria-label="返回原位"
-                  onPress={() => void returnToOrigin()}
-                  className="pointer-events-auto rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+              <Button
+                size="sm"
+                variant="secondary"
+                isIconOnly
+                aria-label={unread > 0 ? `回到底部，${unread} 条新消息` : '回到底部'}
+                onPress={jumpToBottom}
+                className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+              >
+                <ArrowDown className="size-4" aria-hidden="true" />
+              </Button>
+              {unread > 0 && (
+                <span
+                  key={unreadIncreases}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute -top-1.5 -right-1 min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums ${
+                    unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''
+                  }`}
                 >
-                  <Undo2 className="size-4" aria-hidden="true" />
-                </Button>
-              )}
-              {showBottomButton && (
-                <div className="pointer-events-auto relative">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    isIconOnly
-                    aria-label={unread > 0 ? `回到底部，${unread} 条新消息` : '回到底部'}
-                    onPress={jumpToBottom}
-                    className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
-                  >
-                    <ArrowDown className="size-4" aria-hidden="true" />
-                  </Button>
-                  {unread > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -top-1.5 -right-1 min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums"
-                    >
-                      {unread > 99 ? '99+' : unread}
-                    </span>
-                  )}
-                </div>
+                  {unread > 99 ? '99+' : unread}
+                </span>
               )}
             </div>
-          )}
+          </div>
         </div>
       </ImageViewerProvider>
     </ForwardViewerProvider>
