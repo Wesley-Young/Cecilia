@@ -41,8 +41,8 @@ interface Props {
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
   /** Whether the current user may mention everyone (`@全体成员`) in this group. */
   canMentionAll: boolean;
-  /** Inserts a mention into the composer when an `@` segment is clicked; absent outside group chats. */
-  onMention: ((uin: number, name: string) => void) | undefined;
+  /** Inserts a mention into the composer when an `@` segment is clicked; absent when offline or outside group chats. */
+  onMention: ((uin: number | null, name: string) => void) | undefined;
   /** The previous message is from the same sender, so the name and avatar are not repeated. */
   continued: boolean;
   /** The next message is from the same sender, so this bubble joins it. */

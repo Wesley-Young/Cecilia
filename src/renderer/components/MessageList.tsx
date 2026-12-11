@@ -313,7 +313,7 @@ export default function MessageList({
   const selfRole = selfUin === undefined ? undefined : membersByUin.get(selfUin)?.role;
   const unlimitedRecall = peer.scene === 'group' && (selfRole === 'owner' || selfRole === 'admin');
   const canMentionAll = unlimitedRecall;
-  const onMention = peer.scene === 'group' ? actions?.mention : undefined;
+  const onMention = online && peer.scene === 'group' ? actions?.mention : undefined;
   const canRecall = (message: ChatMessage) => {
     if (!canReply(message)) return false;
     if (message.outgoing) return unlimitedRecall || now < (message.time + recallWindow) * 1000;

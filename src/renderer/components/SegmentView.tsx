@@ -575,18 +575,17 @@ function MentionView({
   peer?: string;
   resolveSenderName?: (uin: number) => string | undefined;
   canMentionAll?: boolean;
-  onMention?: (uin: number, name: string) => void;
+  onMention?: (uin: number | null, name: string) => void;
 }) {
   const isAll = segment.uin === null || segment.uin === 0;
   const clickable = Boolean(onMention && (!isAll || canMentionAll));
   const trigger = () => {
     if (!onMention) return;
-    if (isAll) {
+    if (segment.uin === null || segment.uin === 0) {
       if (!canMentionAll) return;
-      onMention(0, segment.name.replace(/^@/, '') || '全体成员');
+      onMention(null, segment.name.replace(/^@/, '') || '全体成员');
       return;
     }
-    if (segment.uin === null) return;
     const name = resolveSenderName?.(segment.uin) || segment.name.replace(/^@/, '') || String(segment.uin);
     onMention(segment.uin, name);
   };
@@ -664,7 +663,7 @@ export function SegmentView({
   pictureClassName?: string;
   resolveSenderName?: (uin: number) => string | undefined;
   canMentionAll?: boolean;
-  onMention?: (uin: number, name: string) => void;
+  onMention?: (uin: number | null, name: string) => void;
   onReply?: () => void;
   onPlusOne?: () => void;
   onRecall?: () => void;
@@ -924,8 +923,8 @@ export function ContentBubble({
   resolveSenderName?: (uin: number) => string | undefined;
   /** Whether the current user may mention everyone (`@全体成员`). */
   canMentionAll?: boolean;
-  /** Inserts a mention into the composer when an `@` segment is clicked; absent in non-group chats and forwarded views. */
-  onMention?: (uin: number, name: string) => void;
+  /** Inserts a mention into the composer when an `@` segment is clicked; absent when offline, in non-group chats, or in forwarded views. */
+  onMention?: (uin: number | null, name: string) => void;
   onJumpToReply?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
