@@ -1,7 +1,7 @@
-import { Button, Chip, Spinner, toast } from '@heroui/react';
+import { Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { RotateCw, Users, WifiOff } from 'lucide-react';
+import { Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
@@ -9,7 +9,6 @@ import type { LoginState } from '#core/model/login.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import AppLogo from '@/components/AppLogo';
-import { backendConnectionLabels } from '@/components/BackendCard';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
 import Composer, { type ComposerDraft, type ComposerHandle, draftSummary } from '@/components/Composer';
@@ -24,101 +23,17 @@ import LogoutDialog from '@/components/LogoutDialog';
 import MemberPanel from '@/components/MemberPanel';
 import MessageList, { type MentionTarget, type MessageListHandle } from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
-import PeerAvatar from '@/components/PeerAvatar';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
+import SidebarHeader from '@/components/SidebarHeader';
 import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
 import { useMediaQuery } from '@/lib/media';
-import { hasCustomWindowControls, useSidebarHeaderMode } from '@/lib/preferences';
+import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, errorMessage, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 
-const sidebarHeaderClass = hasCustomWindowControls
-  ? 'app-drag flex h-14 shrink-0 items-center gap-3 px-4'
-  : 'flex h-12 shrink-0 items-center gap-3 px-4 pb-3';
 /** Minimum gap between window-focus staleness checks so rapid app switching does not send redundant RPCs. */
 const focusContactCheckInterval = 60_000;
-
-/**
- * Top-left header of the sidebar: shows either the signed-in account or the Cecilia logo while online. Before login
- * finishes (or while offline), the connection status occupies the second line so the list below never shifts.
- */
-function SidebarHeader({ state }: { state: LoginState }) {
-  const mode = useSidebarHeaderMode();
-  const backend = useQuery(shell.backend.state.queryOptions());
-  const reconnect = useMutation({
-    ...shell.backend.reconnect.mutationOptions(),
-    onError: (error) => toast.danger(errorMessage(error)),
-  });
-  const remoteDisconnected = backend.data?.mode === 'remote' && backend.data.connection !== 'connected';
-  if (remoteDisconnected && backend.data) {
-    const busy = backend.data.connection === 'connecting' || backend.data.connection === 'reconnecting';
-    return (
-      <div className={sidebarHeaderClass}>
-        <AppLogo size="sm" />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-sm leading-5">Cecilia</span>
-          <span className="flex items-center gap-1.5 text-[11px] text-warning-soft-foreground leading-4">
-            {busy ? <Spinner size="sm" color="current" className="size-3" /> : <WifiOff className="size-3 shrink-0" />}
-            <span className="truncate">{backend.data.error ?? backendConnectionLabels[backend.data.connection]}</span>
-          </span>
-        </div>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label="重新连接远端服务"
-          isPending={reconnect.isPending}
-          onPress={() => reconnect.mutate()}
-          className="app-no-drag size-7 shrink-0"
-        >
-          <RotateCw className="size-3.5" aria-hidden="true" />
-        </Button>
-      </div>
-    );
-  }
-  if (state.kind === 'online') {
-    if (mode === 'brand') {
-      return (
-        <div className={sidebarHeaderClass}>
-          <AppLogo size="sm" />
-          <span className="truncate font-semibold text-base tracking-tight">Cecilia</span>
-        </div>
-      );
-    }
-    const { self } = state;
-    return (
-      <div className={sidebarHeaderClass}>
-        <PeerAvatar peer={{ scene: 'friend', uin: self.uin }} name={self.nickname} size="sm" previewable />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-sm leading-5">{self.nickname}</span>
-          <span className="truncate font-mono text-[11px] text-muted leading-4">{self.uin}</span>
-        </div>
-      </div>
-    );
-  }
-  const offline = state.kind === 'offline';
-  const loggingIn = state.kind === 'logging-in';
-  const status = offline ? `连接已断开${state.retryAt ? '，正在重连' : ''}` : loggingIn ? '正在登录…' : '未登录';
-  return (
-    <div className={sidebarHeaderClass}>
-      <AppLogo size="sm" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium text-sm leading-5">Cecilia</span>
-        <span
-          className={`flex items-center gap-1.5 text-[11px] leading-4 ${offline ? 'text-warning-soft-foreground' : 'text-muted'}`}
-        >
-          {loggingIn ? (
-            <Spinner size="sm" color="current" className="size-3" />
-          ) : (
-            <WifiOff className="size-3 shrink-0" />
-          )}
-          <span className="truncate">{status}</span>
-        </span>
-      </div>
-    </div>
-  );
-}
 
 /** The member column stays beside the messages from this window width: the sidebar's 288px and 720px for the chat. */
 const dockedQuery = '(min-width: 1008px)';
