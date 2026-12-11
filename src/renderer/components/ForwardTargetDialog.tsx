@@ -20,7 +20,6 @@ interface Candidate {
   key: string;
   peer: Peer;
   name: string;
-  secondary?: string;
   searchNames: readonly string[];
   section: 'recent' | 'friend' | 'group';
 }
@@ -80,14 +79,12 @@ export default function ForwardTargetDialog({
       if (conv.peer.scene === 'friend') {
         const friend = friendByUin.get(conv.peer.uin);
         const name = friend ? friendName(friend) : conv.name || String(conv.peer.uin);
-        const secondary = friend?.remark && friend.nickname !== friend.remark ? friend.nickname : undefined;
         const searchNames = friend ? [friend.remark, friend.nickname, conv.name] : [conv.name];
-        list.push({ key, peer: conv.peer, name, secondary, searchNames, section: 'recent' });
+        list.push({ key, peer: conv.peer, name, searchNames, section: 'recent' });
       } else {
         const group = groupByUin.get(conv.peer.uin);
         const name = group?.name || conv.name || String(conv.peer.uin);
-        const secondary = group ? `${group.memberCount} 位成员` : undefined;
-        list.push({ key, peer: conv.peer, name, secondary, searchNames: [name, conv.name], section: 'recent' });
+        list.push({ key, peer: conv.peer, name, searchNames: [name, conv.name], section: 'recent' });
       }
     }
 
@@ -98,8 +95,7 @@ export default function ForwardTargetDialog({
       if (seen.has(key)) continue;
       seen.add(key);
       const name = friendName(friend);
-      const secondary = friend.remark && friend.nickname !== friend.remark ? friend.nickname : undefined;
-      list.push({ key, peer, name, secondary, searchNames: [friend.remark, friend.nickname], section: 'friend' });
+      list.push({ key, peer, name, searchNames: [friend.remark, friend.nickname], section: 'friend' });
     }
 
     const sortedGroups = [...(groupsQuery.data ?? [])].sort((a, b) => compareNames(a.name, b.name));
@@ -112,7 +108,6 @@ export default function ForwardTargetDialog({
         key,
         peer,
         name: group.name,
-        secondary: `${group.memberCount} 位成员`,
         searchNames: [group.name],
         section: 'group',
       });
@@ -170,12 +165,12 @@ export default function ForwardTargetDialog({
       isDismissable={!isSubmitting}
       className="app-no-drag"
     >
-      <Modal.Container>
-        <Modal.Dialog className="w-[min(28rem,calc(100vw-2rem))] overflow-hidden">
-          <Modal.Header>
+      <Modal.Container scroll="inside">
+        <Modal.Dialog className="h-[min(80vh,600px)] w-[min(28rem,calc(100vw-2rem))] overflow-hidden">
+          <Modal.Header className="shrink-0">
             <Modal.Heading className="tabular-nums">{heading}</Modal.Heading>
           </Modal.Header>
-          <Modal.Body className="flex flex-col gap-3">
+          <Modal.Body className="flex flex-col gap-3 overflow-visible">
             <SearchField
               aria-label="搜索转发目标"
               value={query}
@@ -200,7 +195,7 @@ export default function ForwardTargetDialog({
             </SearchField>
 
             {selected.length > 0 && (
-              <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
+              <div className="flex max-h-20 shrink-0 flex-wrap gap-1.5 overflow-y-auto">
                 {selected.map((target) => {
                   const key = peerKey(target.peer);
                   return (
@@ -225,7 +220,7 @@ export default function ForwardTargetDialog({
               </div>
             )}
 
-            <div className="h-64 overflow-y-auto rounded-xl border border-separator bg-background/60 p-1.5">
+            <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-separator bg-background/60 p-1.5">
               {loadingContacts ? (
                 <div className="flex h-full items-center justify-center">
                   <Spinner />
@@ -270,17 +265,12 @@ export default function ForwardTargetDialog({
                           aria-checked={checked}
                           disabled={disabled}
                           onClick={() => toggleTarget(candidate)}
-                          className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-45 ${
+                          className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-45 ${
                             checked ? 'bg-accent-soft/75 text-foreground' : 'hover:bg-default-hover'
                           }`}
                         >
                           <PeerAvatar peer={candidate.peer} name={candidate.name} size="sm" />
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate font-medium text-sm leading-snug">{candidate.name}</span>
-                            {candidate.secondary && (
-                              <span className="truncate text-muted text-xs leading-tight">{candidate.secondary}</span>
-                            )}
-                          </span>
+                          <span className="min-w-0 flex-1 truncate font-medium text-sm">{candidate.name}</span>
                           <span
                             aria-hidden="true"
                             className={`flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
@@ -298,12 +288,12 @@ export default function ForwardTargetDialog({
             </div>
 
             {!online ? (
-              <p className="text-danger text-xs">离线中，暂时无法发送</p>
+              <p className="shrink-0 text-danger text-xs">离线中，暂时无法发送</p>
             ) : limitReached ? (
-              <p className="text-muted text-xs tabular-nums">一次最多同时转发给 {maxForwardTargets} 个会话</p>
+              <p className="shrink-0 text-muted text-xs tabular-nums">一次最多同时转发给 {maxForwardTargets} 个会话</p>
             ) : null}
           </Modal.Body>
-          <Modal.Footer>
+          <Modal.Footer className="shrink-0">
             <Button variant="secondary" isDisabled={isSubmitting} onPress={onClose}>
               取消
             </Button>
