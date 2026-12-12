@@ -2,6 +2,7 @@ import { Avatar, Button, Dropdown, SearchField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
 import {
+  type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
   memo,
@@ -31,6 +32,7 @@ import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { listTime } from '@/lib/format';
+import { carriesDraggedImage, carriesDroppableImage, type DroppedImage, readDroppedImage } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
 import { useMediaQuery } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
@@ -123,30 +125,40 @@ function msgMaskOf(conversation: Conversation): GroupMsgMask {
 interface Props {
   ref?: Ref<ConversationListHandle>;
   conversations: Conversation[];
+  online: boolean;
   selected: Peer | undefined;
   /** Unsent draft previews keyed by `peerKey(peer)`. */
   draftPreviews?: ReadonlyMap<string, string>;
   /** Set when this window sends a message, so that conversation moves to the top right away. */
   promoted?: PromotedPeer;
   onSelect: (peer: Peer) => void;
+  onDropImage: (peer: Peer, image: DroppedImage) => void;
 }
 
 const ConversationRow = memo(function ConversationRow({
   conversation,
   active,
+  dropping,
   highlighted,
   highlightSeq,
   draft,
   onSelect,
+  onDragOver,
+  onDragLeave,
+  onDrop,
   onTogglePin,
   onSetMsgMask,
 }: {
   conversation: Conversation;
   active: boolean;
+  dropping: boolean;
   highlighted: boolean;
   highlightSeq: number;
   draft: string | undefined;
   onSelect: (peer: Peer) => void;
+  onDragOver: (key: string, event: DragEvent<HTMLButtonElement>) => void;
+  onDragLeave: (key: string, event: DragEvent<HTMLButtonElement>) => void;
+  onDrop: (peer: Peer, event: DragEvent<HTMLButtonElement>) => void;
   onTogglePin: (peer: Peer, pinned: boolean) => void;
   onSetMsgMask: (group: number, msgMask: GroupMsgMask) => void;
 }) {
@@ -167,8 +179,17 @@ const ConversationRow = memo(function ConversationRow({
           type="button"
           onClick={() => onSelect(conversation.peer)}
           onContextMenu={onContextMenu}
+          onDragOver={(event) => onDragOver(key, event)}
+          onDragLeave={(event) => onDragLeave(key, event)}
+          onDrop={(event) => onDrop(conversation.peer, event)}
           className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-            active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
+            active
+              ? dropping
+                ? 'bg-accent text-accent-foreground ring-2 ring-accent-foreground/75 ring-inset'
+                : 'bg-accent text-accent-foreground'
+              : dropping
+                ? 'bg-accent-soft ring-2 ring-accent ring-inset'
+                : 'hover:bg-default-hover'
           }`}
         >
           {highlighted && active && (
@@ -409,20 +430,38 @@ const ContactRow = memo(function ContactRow({
   peer,
   name,
   active,
+  dropping,
   onSelect,
+  onDragOver,
+  onDragLeave,
+  onDrop,
 }: {
   peer: Peer;
   name: string;
   active: boolean;
+  dropping: boolean;
   onSelect: (peer: Peer) => void;
+  onDragOver: (key: string, event: DragEvent<HTMLButtonElement>) => void;
+  onDragLeave: (key: string, event: DragEvent<HTMLButtonElement>) => void;
+  onDrop: (peer: Peer, event: DragEvent<HTMLButtonElement>) => void;
 }) {
+  const key = peerKey(peer);
   return (
-    <div role="listitem" data-peer={peerKey(peer)} className="px-2 pb-0.5">
+    <div role="listitem" data-peer={key} className="px-2 pb-0.5">
       <button
         type="button"
         onClick={() => onSelect(peer)}
+        onDragOver={(event) => onDragOver(key, event)}
+        onDragLeave={(event) => onDragLeave(key, event)}
+        onDrop={(event) => onDrop(peer, event)}
         className={`flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-          active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
+          active
+            ? dropping
+              ? 'bg-accent text-accent-foreground ring-2 ring-accent-foreground/75 ring-inset'
+              : 'bg-accent text-accent-foreground'
+            : dropping
+              ? 'bg-accent-soft ring-2 ring-accent ring-inset'
+              : 'hover:bg-default-hover'
         }`}
       >
         <PeerAvatar peer={peer} name={name} />
@@ -437,7 +476,16 @@ const ContactRow = memo(function ContactRow({
   );
 });
 
-export default function ConversationList({ ref, conversations, selected, draftPreviews, promoted, onSelect }: Props) {
+export default function ConversationList({
+  ref,
+  conversations,
+  online,
+  selected,
+  draftPreviews,
+  promoted,
+  onSelect,
+  onDropImage,
+}: Props) {
   const selectedKey = selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
   const [query, setQuery] = useState('');
@@ -661,7 +709,9 @@ export default function ConversationList({ ref, conversations, selected, draftPr
   const prevAssistantPinned = useRef(assistantPinned);
   const pendingPromote = useRef<{ key: string; expiresAt: number }>(undefined);
   const hovered = useRef(false);
+  const dragging = useRef(false);
   const scrolled = useRef(false);
+  const [droppingKey, setDroppingKey] = useState<string>();
   const debounceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const maxWaitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -682,6 +732,17 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     }
   }, [cancelReorder]);
 
+  const endDrag = useCallback(() => {
+    setDroppingKey(undefined);
+    if (!dragging.current) return;
+    dragging.current = false;
+    if (!hovered.current && !scrolled.current) commitOrder();
+  }, [commitOrder]);
+
+  useEffect(() => {
+    if (!online) setDroppingKey(undefined);
+  }, [online]);
+
   useEffect(() => {
     if (!promoted) return;
     pendingPromote.current = { key: promoted.key, expiresAt: Date.now() + promoteTimeout };
@@ -691,18 +752,21 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     const onBlur = () => {
       clearTimeout(leaveTimer.current);
       leaveTimer.current = undefined;
+      endDrag();
       if (!hovered.current) return;
       hovered.current = false;
       if (!scrolled.current) commitOrder();
     };
     window.addEventListener('blur', onBlur);
+    window.addEventListener('dragend', endDrag);
     return () => {
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('dragend', endDrag);
       cancelReorder();
       clearTimeout(leaveTimer.current);
       clearTimeout(highlightTimer.current);
     };
-  }, [cancelReorder, commitOrder]);
+  }, [cancelReorder, commitOrder, endDrag]);
 
   // Keep summaries and unread badges fresh in place while deferring row reordering during message bursts and
   // pointer/scroll interaction.
@@ -785,7 +849,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       return;
     }
 
-    if (hovered.current || scrolled.current) {
+    if (hovered.current || dragging.current || scrolled.current) {
       cancelReorder();
       return;
     }
@@ -826,7 +890,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     leaveTimer.current = setTimeout(() => {
       leaveTimer.current = undefined;
       hovered.current = false;
-      if (!scrolled.current) commitOrder();
+      if (!dragging.current && !scrolled.current) commitOrder();
     }, leaveGrace);
   };
 
@@ -837,7 +901,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       scrolled.current = next;
       if (next) {
         cancelReorder();
-      } else if (!hovered.current) {
+      } else if (!hovered.current && !dragging.current) {
         commitOrder();
       }
     },
@@ -1083,6 +1147,58 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     },
     [onSelect],
   );
+  const onRowDragOver = useCallback(
+    (key: string, event: DragEvent<HTMLButtonElement>) => {
+      if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
+      if (!carriesDroppableImage(event.dataTransfer)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = online ? 'copy' : 'none';
+      if (!dragging.current) {
+        dragging.current = true;
+        cancelReorder();
+      }
+      if (online) setDroppingKey((current) => (current === key ? current : key));
+    },
+    [cancelReorder, online],
+  );
+  const onRowDragLeave = useCallback((key: string, event: DragEvent<HTMLButtonElement>) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+    setDroppingKey((current) => (current === key ? undefined : current));
+  }, []);
+  const handleDropImage = useCallback(
+    (peer: Peer, event: DragEvent<HTMLButtonElement>, isContact: boolean) => {
+      if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
+      if (!carriesDraggedImage(event.dataTransfer) && !event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      endDrag();
+      if (!online) return;
+      const result = readDroppedImage(event.dataTransfer);
+      if (typeof result === 'string') {
+        toast.danger(result);
+        return;
+      }
+      if (!result) return;
+      if (isContact) {
+        onDropImage(peer, result);
+        setQuery('');
+        return;
+      }
+      clearTimeout(highlightTimer.current);
+      setHighlight(undefined);
+      onDropImage(peer, result);
+      if (queryRef.current.trim() !== '') pendingScroll.current = peerKey(peer);
+      if (queryRef.current) setQuery('');
+    },
+    [endDrag, onDropImage, online],
+  );
+  const onConversationDrop = useCallback(
+    (peer: Peer, event: DragEvent<HTMLButtonElement>) => handleDropImage(peer, event, false),
+    [handleDropImage],
+  );
+  const onContactDrop = useCallback(
+    (peer: Peer, event: DragEvent<HTMLButtonElement>) => handleDropImage(peer, event, true),
+    [handleDropImage],
+  );
 
   const searchLabel =
     viewingFolder === 'assistant' ? '搜索群助手' : viewingFolder === 'shielded' ? '搜索已屏蔽的群' : '搜索会话和联系人';
@@ -1148,6 +1264,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
         onPointerEnter={onPointerActive}
         onPointerMove={onPointerActive}
         onPointerLeave={onPointerLeave}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+            endDrag();
+          }
+        }}
         className="flex min-h-0 flex-1 flex-col"
       >
         {visible.length === 0 ? (
@@ -1184,7 +1305,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
                     peer={entry.peer}
                     name={entry.name}
                     active={selected !== undefined && samePeer(selected, entry.peer)}
+                    dropping={droppingKey === entry.key}
                     onSelect={selectContact}
+                    onDragOver={onRowDragOver}
+                    onDragLeave={onRowDragLeave}
+                    onDrop={onContactDrop}
                   />
                 );
               }
@@ -1197,10 +1322,14 @@ export default function ConversationList({ ref, conversations, selected, draftPr
                   key={entry.key}
                   conversation={conversation}
                   active={active}
+                  dropping={droppingKey === entry.key}
                   highlighted={highlighted}
                   highlightSeq={highlight?.seq ?? 0}
                   draft={draft}
                   onSelect={selectConversation}
+                  onDragOver={onRowDragOver}
+                  onDragLeave={onRowDragLeave}
+                  onDrop={onConversationDrop}
                   onTogglePin={togglePin}
                   onSetMsgMask={changeMsgMask}
                 />

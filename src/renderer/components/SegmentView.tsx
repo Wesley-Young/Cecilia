@@ -62,6 +62,7 @@ import {
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
 import { videoDuration } from '@/lib/format';
+import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
 import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
 import { usePanguRender } from '@/lib/toolbox';
@@ -81,12 +82,6 @@ const marketFaceSize = 120;
 const defaultVideoSize = { width: imageBox, height: Math.round((imageBox * 9) / 16) };
 /** Minimum short side so the centered play icon and duration badge never clip on tiny videos. */
 const minVideoSide = 88;
-/** Carries the address of a picture dragged out of a message, so the composer can insert the picture itself. */
-export const imageDragType = 'application/x-cecilia-image';
-/** Carries the `fileId` of a picture dragged out of a message so an expired URL can be refreshed on drop. */
-export const imageFileIdDragType = 'application/x-cecilia-image-file-id';
-/** Carries the `ImageSubType` of a picture dragged out of a message so stickers stay stickers when re-sent. */
-export const imageSubTypeDragType = 'application/x-cecilia-image-subtype';
 
 const isCopyShortcut = (event: KeyboardEvent) =>
   event.key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;

@@ -34,7 +34,6 @@ import {
 } from 'lexical';
 import { ArrowUp, Paperclip, Quote, X } from 'lucide-react';
 import {
-  type DragEvent,
   type MouseEvent,
   type Ref,
   useCallback,
@@ -49,14 +48,7 @@ import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
 import { chordLabel, chordOf } from '#core/model/keybinding.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import {
-  type ImageFormat,
-  type ImageSubType,
-  imageFormats,
-  maxImageSize,
-  maxMessageTextLength,
-  type Segment,
-} from '#core/model/segment.ts';
+import { type ImageSubType, maxImageSize, maxMessageTextLength, type Segment } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
@@ -75,10 +67,16 @@ import {
 import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
-import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/components/SegmentView';
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
+import {
+  carriesDraggedImage,
+  type DroppedImage,
+  extractDroppedFiles,
+  imageFormatOf,
+  readDraggedImage,
+} from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
 import { formatPanguText } from '@/lib/pangu';
 import {
@@ -167,36 +165,13 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
   );
 }
 
-const formatOf = (type: string): ImageFormat | undefined => imageFormats.find((format) => type === `image/${format}`);
-
 /** Whether a dropped file can be inserted inline as an image segment rather than sent as a file attachment. */
-const isDroppableImage = (file: File): boolean => formatOf(file.type) !== undefined && file.size <= maxImageSize;
-
-/** Extracts regular files from a drop event, skipping dragged folders via `webkitGetAsEntry`. */
-function extractDroppedFiles(dataTransfer: DataTransfer): { files: File[]; skippedDirectories: number } {
-  const items = [...dataTransfer.items];
-  if (items.length > 0) {
-    const files: File[] = [];
-    let skippedDirectories = 0;
-    for (const item of items) {
-      if (item.kind !== 'file') continue;
-      const entry = typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
-      if (entry?.isDirectory) {
-        skippedDirectories += 1;
-        continue;
-      }
-      const file = item.getAsFile();
-      if (file) files.push(file);
-    }
-    if (files.length > 0 || skippedDirectories > 0) return { files, skippedDirectories };
-  }
-  return { files: [...dataTransfer.files], skippedDirectories: 0 };
-}
+const isDroppableImage = (file: File): boolean => imageFormatOf(file.type) !== undefined && file.size <= maxImageSize;
 
 /** Reads a pasted file as an image, or says why it cannot be sent. */
 async function toPastedImage(file: File, subType?: ImageSubType): Promise<PastedImage | string> {
   if (!file.type.startsWith('image/')) return '只能插入图片';
-  const format = formatOf(file.type);
+  const format = imageFormatOf(file.type);
   if (!format) return '不支持这种图片格式';
   if (file.size > maxImageSize) return '图片不能超过 30 MB';
   let bitmap: ImageBitmap;
@@ -412,9 +387,6 @@ function $selectAtPoint(editor: LexicalEditor, x: number, y: number) {
   $getRoot().selectEnd();
 }
 
-/** A picture dragged out of a message bubble; OS file drops are handled by the enclosing chat pane. */
-const carriesDraggedImage = (event: DragEvent) => event.dataTransfer.types.includes(imageDragType);
-
 /** Whether the caret is before everything, where Backspace removes the reply instead. */
 function $caretAtStart(): boolean {
   const selection = $getSelection();
@@ -451,6 +423,10 @@ export interface ComposerHandle {
   restore: (draft: ComposerDraft) => void;
   /** Handles OS files dropped anywhere in the chat area: inline images insert at `at` (or end), other files prompt. */
   dropFiles: (dataTransfer: DataTransfer, at?: { x: number; y: number }) => void;
+  /** Inserts an image payload dropped onto a conversation item at the end of the composer and focuses it. */
+  insertDroppedImage: (image: DroppedImage) => void;
+  /** Focuses the composer editor when editable and mounted. */
+  focus: () => void;
 }
 
 interface Props {
@@ -804,6 +780,10 @@ function Editor({
     async (files: File[], subType?: ImageSubType) => {
       const results = await Promise.all(files.map((file) => toPastedImage(file, subType)));
       const images = results.filter((result) => typeof result !== 'string');
+      if (unmounted.current) {
+        for (const image of images) URL.revokeObjectURL(image.url);
+        return;
+      }
       setPasteError(results.find((result) => typeof result === 'string'));
       if (images.length === 0) return;
       for (const image of images) urls.current.add(image.url);
@@ -814,6 +794,40 @@ function Editor({
       });
     },
     [editor],
+  );
+
+  /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */
+  const insertShownImage = useCallback(
+    (src: string, fileId?: string, subType?: ImageSubType, at?: { x: number; y: number }) => {
+      let pendingId: string | undefined;
+      setPasteError(undefined);
+      editor.update(
+        () => {
+          if (at) $selectAtPoint(editor, at.x, at.y);
+          else $getRoot().selectEnd();
+          const selection = $getSelection() ?? $getRoot().selectEnd();
+          const id = `pending-${++nextPendingId.current}`;
+          const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
+          activeLoads.current.set(id, entry);
+          const node = $createPendingImageNode({
+            id,
+            previewUrl: src,
+            ...(fileId ? { fileId } : {}),
+            ...(subType ? { subType } : {}),
+          });
+          entry.nodeKey = node.getKey();
+          pendingId = id;
+          selection.insertNodes([node]);
+        },
+        {
+          onUpdate: () => {
+            if (pendingId) void loadPendingImage(pendingId, { src, fileId, subType });
+          },
+        },
+      );
+      editor.focus();
+    },
+    [editor, loadPendingImage],
   );
 
   useImperativeHandle(
@@ -887,8 +901,25 @@ function Editor({
           }
         }
       },
+      insertDroppedImage(image) {
+        if (disabled) return;
+        if (image.kind === 'shown-image') {
+          insertShownImage(image.src, image.fileId, image.subType);
+          return;
+        }
+        editor.update(() => {
+          $getRoot().selectEnd();
+        });
+        editor.focus();
+        void insertImages(image.files);
+      },
+      focus() {
+        if (!disabled && editor.isEditable() && editor.getRootElement()?.isConnected) {
+          editor.focus();
+        }
+      },
     }),
-    [disabled, editor, insertImages, peer, populateEditor],
+    [disabled, editor, insertImages, insertShownImage, peer, populateEditor],
   );
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -1334,36 +1365,6 @@ function Editor({
     });
   };
 
-  /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */
-  const insertShownImage = (src: string, fileId?: string, subType?: ImageSubType, at?: { x: number; y: number }) => {
-    let pendingId: string | undefined;
-    setPasteError(undefined);
-    editor.update(
-      () => {
-        if (at) $selectAtPoint(editor, at.x, at.y);
-        const selection = $getSelection() ?? $getRoot().selectEnd();
-        const id = `pending-${++nextPendingId.current}`;
-        const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
-        activeLoads.current.set(id, entry);
-        const node = $createPendingImageNode({
-          id,
-          previewUrl: src,
-          ...(fileId ? { fileId } : {}),
-          ...(subType ? { subType } : {}),
-        });
-        entry.nodeKey = node.getKey();
-        pendingId = id;
-        selection.insertNodes([node]);
-      },
-      {
-        onUpdate: () => {
-          if (pendingId) void loadPendingImage(pendingId, { src, fileId, subType });
-        },
-      },
-    );
-    editor.focus();
-  };
-
   /** Inserts structured clipboard parts right away; inline images appear as loading placeholders and resolve in place. */
   const insertClipboardParts = (parts: ClipboardPart[]) => {
     const currentPeer = peerKey(peer);
@@ -1585,7 +1586,7 @@ function Editor({
       {/* Pictures dragged out of a message bubble can be dropped anywhere on the floating bar. */}
       <div
         onDragOver={(event) => {
-          if (!carriesDraggedImage(event)) return;
+          if (!carriesDraggedImage(event.dataTransfer)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
           if (!disabled) setDropping(true);
@@ -1595,17 +1596,13 @@ function Editor({
             setDropping(false);
         }}
         onDrop={(event) => {
-          if (!carriesDraggedImage(event)) return;
+          if (!carriesDraggedImage(event.dataTransfer)) return;
           event.preventDefault();
           setDropping(false);
           if (disabled) return;
-          const shown = event.dataTransfer.getData(imageDragType);
-          if (!shown) return;
-          const draggedFileId = event.dataTransfer.getData(imageFileIdDragType) || undefined;
-          const rawSubType = event.dataTransfer.getData(imageSubTypeDragType);
-          const subType: ImageSubType | undefined =
-            rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
-          insertShownImage(shown, draggedFileId, subType, { x: event.clientX, y: event.clientY });
+          const dragged = readDraggedImage(event.dataTransfer);
+          if (!dragged) return;
+          insertShownImage(dragged.src, dragged.fileId, dragged.subType, { x: event.clientX, y: event.clientY });
         }}
         className="pointer-events-auto relative"
       >

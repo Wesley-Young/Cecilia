@@ -2,7 +2,7 @@ import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { Forward, Upload, Users } from 'lucide-react';
-import { type DragEvent, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import { type Conversation, friendName, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -36,12 +36,12 @@ import MessageList, {
   type UnreadTarget,
 } from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
-import { imageDragType } from '@/components/SegmentView';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
 import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTabs';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
+import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
 import { useMediaQuery } from '@/lib/media';
 import { hasCustomWindowControls, useComposerMessageFlow } from '@/lib/preferences';
@@ -110,6 +110,8 @@ interface ChatPaneProps {
   online: boolean;
   windowFocused: boolean;
   initialDraft: ComposerDraft | undefined;
+  pendingImageDropSeq: number;
+  takePendingImageDrop: (key: string) => DroppedImage | undefined;
   onDraftChange: (peer: Peer, draft: ComposerDraft | undefined) => void;
   onOpenChat: (peer: Peer) => void;
   onSendMessage: (peer: Peer) => void;
@@ -127,16 +129,14 @@ function pickMentionTarget(
   return undefined;
 }
 
-/** External OS files dragged from outside the app; in-chat message image drags target the composer only. */
-const carriesExternalFiles = (event: DragEvent) =>
-  event.dataTransfer.types.includes('Files') && !event.dataTransfer.types.includes(imageDragType);
-
 const ChatPane = memo(function ChatPane({
   conversation,
   conversations,
   online,
   windowFocused,
   initialDraft,
+  pendingImageDropSeq,
+  takePendingImageDrop,
   onDraftChange,
   onOpenChat,
   onSendMessage,
@@ -336,6 +336,24 @@ const ChatPane = memo(function ChatPane({
   }, []);
   const composer = useRef<ComposerHandle>(null);
   const messageList = useRef<MessageListHandle>(null);
+  const focusComposerAfterExitSelectRef = useRef(false);
+  const chatKey = peerKey(peer);
+  useEffect(() => {
+    if (pendingImageDropSeq === 0) return;
+    const dropped = takePendingImageDrop(chatKey);
+    if (!dropped || !online) return;
+    if (selecting) {
+      focusComposerAfterExitSelectRef.current = true;
+      exitSelect();
+    }
+    composer.current?.insertDroppedImage(dropped);
+  }, [chatKey, exitSelect, online, pendingImageDropSeq, selecting, takePendingImageDrop]);
+  useEffect(() => {
+    if (!selecting && focusComposerAfterExitSelectRef.current) {
+      focusComposerAfterExitSelectRef.current = false;
+      composer.current?.focus();
+    }
+  }, [selecting]);
   useEffect(() => {
     if (unread === 0 || firstUnreadSeq === 0) {
       // Preserve the snapshotted unread anchor after our own `markRead` clears `unread`; clear it if another device
@@ -505,7 +523,7 @@ const ChatPane = memo(function ChatPane({
         onDragOver={(event) => {
           // Ignore React-portal dialog events bubbling from outside this pane's DOM subtree.
           if (selecting || !(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
-          if (!carriesExternalFiles(event)) return;
+          if (!carriesExternalFiles(event.dataTransfer)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = online ? 'copy' : 'none';
           if (online) setDroppingFiles(true);
@@ -517,7 +535,7 @@ const ChatPane = memo(function ChatPane({
         }}
         onDrop={(event) => {
           if (selecting || !(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
-          if (!carriesExternalFiles(event)) return;
+          if (!carriesExternalFiles(event.dataTransfer)) return;
           event.preventDefault();
           setDroppingFiles(false);
           if (!online) return;
@@ -695,9 +713,25 @@ export default function MainView({
   const [selectedChat, setSelectedChat] = useState<Peer | undefined>(initialChat);
   // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
   const activeChat = useDeferredValue(selectedChat);
+  const pendingImageDropRef = useRef<{ peerKey: string; payload: DroppedImage } | undefined>(undefined);
+  const [pendingImageDropSeq, setPendingImageDropSeq] = useState(0);
   const selectChat = useCallback((peer: Peer) => {
+    pendingImageDropRef.current = undefined;
     setSelectedChat(peer);
     prefetchPeer(peer);
+  }, []);
+  const dropImageOnChat = useCallback((peer: Peer, payload: DroppedImage) => {
+    pendingImageDropRef.current = { peerKey: peerKey(peer), payload };
+    setPendingImageDropSeq((seq) => seq + 1);
+    setSelectedChat(peer);
+    prefetchPeer(peer);
+    setTab('chats');
+  }, []);
+  const takePendingImageDrop = useCallback((key: string): DroppedImage | undefined => {
+    const pending = pendingImageDropRef.current;
+    if (!pending || pending.peerKey !== key) return undefined;
+    pendingImageDropRef.current = undefined;
+    return pending.payload;
   }, []);
   const [selectedContact, setSelectedContact] = useState<ContactSelection>();
   const selectGroupContact = useCallback((groupUin: number) => {
@@ -759,6 +793,7 @@ export default function MainView({
     setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));
   }, []);
   const openChat = useCallback((peer: Peer) => {
+    pendingImageDropRef.current = undefined;
     setSelectedChat(peer);
     prefetchPeer(peer);
     setTab('chats');
@@ -774,7 +809,15 @@ export default function MainView({
       ? undefined
       : () => sidebar.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(),
   );
-  useKeybindingAction('chat.close', selectedChat ? () => setSelectedChat(undefined) : undefined);
+  useKeybindingAction(
+    'chat.close',
+    selectedChat
+      ? () => {
+          pendingImageDropRef.current = undefined;
+          setSelectedChat(undefined);
+        }
+      : undefined,
+  );
   // The conversation list only exists on its own page; from another one, the key comes back to it first.
   const inList = (run: (list: ConversationListHandle) => void) => () => {
     if (conversationList.current) run(conversationList.current);
@@ -857,10 +900,12 @@ export default function MainView({
             <ConversationList
               ref={conversationList}
               conversations={conversations}
+              online={online}
               selected={selectedChat}
               draftPreviews={draftPreviews}
               promoted={promoted}
               onSelect={selectChat}
+              onDropImage={dropImageOnChat}
             />
           ) : tab === 'contacts' ? (
             <ContactList
@@ -913,6 +958,8 @@ export default function MainView({
             online={state.kind === 'online'}
             windowFocused={windowFocused}
             initialDraft={drafts.get(peerKey(current.peer))}
+            pendingImageDropSeq={pendingImageDropSeq}
+            takePendingImageDrop={takePendingImageDrop}
             onDraftChange={setDraft}
             onOpenChat={openChat}
             onSendMessage={promotePeer}
