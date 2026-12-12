@@ -4,7 +4,7 @@ import { type KeyboardEvent, useRef } from 'react';
 export type SidebarTab = 'chats' | 'contacts' | 'settings';
 
 const tabs: readonly SidebarTab[] = ['chats', 'contacts', 'settings'];
-const tabLabels = { chats: '会话', contacts: '联系人', settings: '设置' } satisfies Record<SidebarTab, string>;
+export const tabLabels = { chats: '会话', contacts: '联系人', settings: '设置' } satisfies Record<SidebarTab, string>;
 
 const tabIcons = {
   chats: MessagesSquare,

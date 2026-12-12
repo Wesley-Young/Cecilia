@@ -14,6 +14,7 @@ import SettingsForm from '@/components/SettingsForm';
 import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
+import { useWindowTitle } from '@/lib/window-title';
 
 const qrCaptions = {
   waiting: '使用手机 QQ 扫码登录',
@@ -358,6 +359,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
   const backend = useQuery(shell.backend.state.queryOptions());
   const [remoteDialogOpen, setRemoteDialogOpen] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  useWindowTitle({ state });
 
   const reconnect = useMutation({
     ...shell.backend.reconnect.mutationOptions(),

@@ -39,12 +39,13 @@ import { imageDragType } from '@/components/SegmentView';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
-import SidebarTabs, { type SidebarTab } from '@/components/SidebarTabs';
+import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTabs';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { useMediaQuery } from '@/lib/media';
 import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
+import { useWindowTitle } from '@/lib/window-title';
 
 /** Starts fetching a conversation's newest history page (and group members) immediately on click, before `ChatPane` mounts. */
 function prefetchPeer(peer: Peer) {
@@ -809,6 +810,7 @@ export default function MainView({
     }
     return undefined;
   }, [listed, activeChat, unlistedName, unlistedMuted, unlistedAssistant, unlistedShielded]);
+  const titleValues = useWindowTitle({ state, conversations, chat: current, tab: tabLabels[tab] });
   return (
     <div className="flex h-full">
       <aside className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
@@ -838,7 +840,12 @@ export default function MainView({
         />
       </aside>
       {tab === 'settings' ? (
-        <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />
+        <SettingsPane
+          section={settingsSection}
+          state={state}
+          titleValues={titleValues}
+          onLogout={() => setLogoutOpen(true)}
+        />
       ) : tab === 'contacts' ? (
         selectedContact?.kind === 'notifications' ? (
           <NotificationsPane

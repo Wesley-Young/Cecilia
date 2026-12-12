@@ -387,7 +387,6 @@ export class WindowService {
       if (this.viewingChat !== null) this.emitFocusChat(this.viewingChat);
     });
 
-    window.on('page-title-updated', (event) => event.preventDefault());
     // Only app:// pages load inside the window; http(s) links open in the system browser.
     window.webContents.setWindowOpenHandler(({ url }) => {
       openExternal(url);
