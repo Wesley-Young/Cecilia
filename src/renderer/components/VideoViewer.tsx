@@ -162,6 +162,8 @@ function VideoStage({
   const [busyAction, setBusyAction] = useState<'save' | 'open'>();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [rateMenuOpen, setRateMenuOpen] = useState(false);
+  const [toggleFeedback, setToggleFeedback] = useState<{ kind: 'play' | 'pause'; seq: number }>();
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const readyVideo = loadState.status === 'ready' ? loadState.video : undefined;
 
@@ -176,7 +178,13 @@ function VideoStage({
     }, controlsHideDelayMs);
   }, []);
 
-  useEffect(() => () => clearTimeout(hideTimerRef.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(hideTimerRef.current);
+      clearTimeout(feedbackTimerRef.current);
+    },
+    [],
+  );
 
   const startLoad = useCallback(() => {
     loadAbortRef.current?.abort();
@@ -342,7 +350,11 @@ function VideoStage({
   const togglePlay = useCallback(() => {
     const element = videoRef.current;
     if (!element || decodeError) return;
-    if (element.paused || element.ended) {
+    const willPlay = element.paused || element.ended;
+    clearTimeout(feedbackTimerRef.current);
+    setToggleFeedback((prev) => ({ kind: willPlay ? 'play' : 'pause', seq: (prev?.seq ?? 0) + 1 }));
+    feedbackTimerRef.current = setTimeout(() => setToggleFeedback(undefined), 400);
+    if (willPlay) {
       if (element.ended) element.currentTime = 0;
       void element.play().catch(() => undefined);
     } else {
@@ -730,6 +742,21 @@ function VideoStage({
               fullscreen ? 'size-full' : 'max-h-[calc(100vh-5rem)] max-w-[calc(100vw-3rem)] rounded-lg'
             }`}
           />
+          {toggleFeedback && !buffering && (
+            <span
+              key={toggleFeedback.seq}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center"
+            >
+              <span className="flex size-14 items-center justify-center rounded-full bg-viewer/65 text-viewer-foreground shadow-sm backdrop-blur-xs motion-safe:animate-pulse-out motion-reduce:hidden">
+                {toggleFeedback.kind === 'play' ? (
+                  <Play className="size-6 translate-x-0.5 fill-current" />
+                ) : (
+                  <Pause className="size-6 fill-current" />
+                )}
+              </span>
+            </span>
+          )}
           {buffering && (
             <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <span className="flex size-12 items-center justify-center rounded-full bg-viewer/65 text-viewer-foreground backdrop-blur-xs">
@@ -786,8 +813,8 @@ function VideoStage({
             setControlsVisible(true);
           }}
           onPointerLeave={scheduleHideControls}
-          className={`absolute inset-x-4 bottom-4 z-20 mx-auto flex max-w-2xl flex-col gap-2 rounded-2xl bg-viewer/80 px-4 py-2.5 text-viewer-foreground ring-1 ring-viewer-foreground/15 backdrop-blur-md transition-opacity duration-200 ${
-            showChrome ? 'opacity-100' : 'pointer-events-none opacity-0'
+          className={`absolute inset-x-4 bottom-4 z-20 mx-auto flex max-w-2xl flex-col gap-2 rounded-2xl bg-viewer/80 px-4 py-2.5 text-viewer-foreground ring-1 ring-viewer-foreground/15 backdrop-blur-md transition-[opacity,translate] duration-220 ease-spring-gentle motion-reduce:transition-none ${
+            showChrome ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
           }`}
         >
           {/* Scrubbable progress bar */}
@@ -819,8 +846,12 @@ function VideoStage({
             </div>
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-viewer-foreground opacity-0 shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-              style={{ left: `${playedRatio * 100}%`, opacity: dragRatio !== null ? 1 : undefined }}
+              className={`pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-viewer-foreground shadow-sm transition-[opacity,scale] duration-180 ease-spring motion-reduce:transition-none ${
+                dragRatio !== null
+                  ? 'scale-110 opacity-100'
+                  : 'scale-50 opacity-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100'
+              }`}
+              style={{ left: `${playedRatio * 100}%` }}
             />
           </div>
 

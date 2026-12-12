@@ -191,7 +191,7 @@ export function VoiceMessage({
           event.stopPropagation();
           handleToggle();
         }}
-        className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${buttonTone}`}
+        className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${buttonTone}`}
       >
         {loading ? (
           <Spinner size="sm" color="current" />
@@ -224,7 +224,7 @@ export function VoiceMessage({
             <div
               aria-hidden="true"
               style={{ left: progressPercent }}
-              className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current shadow-xs"
+              className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current shadow-xs motion-safe:animate-pop"
             />
           </div>
         </div>

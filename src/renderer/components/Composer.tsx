@@ -144,7 +144,7 @@ export function estimateComposerHeight(): number {
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
   const pangu = usePanguRender();
   return (
-    <div className="mx-2 mt-2 flex shrink-0 animate-bar-enter items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs">
+    <div className="mx-2 mt-2 flex shrink-0 items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs motion-safe:animate-bar-enter">
       <Quote className="size-3.5 shrink-0 text-muted" aria-label="引用" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
@@ -1562,6 +1562,14 @@ function Editor({
       editor.focus();
     }
   };
+  const lastReplyRef = useRef<ChatMessage | undefined>(undefined);
+  if (replyTo) lastReplyRef.current = replyTo;
+  const shownReply = replyTo ?? lastReplyRef.current;
+
+  const lastUploadRef = useRef<typeof uploadingFile>(undefined);
+  if (uploadingFile) lastUploadRef.current = uploadingFile;
+  const shownUpload = uploadingFile ?? lastUploadRef.current;
+
   // A floating card anchored over the message list that grows with the text up to a cap, with the tools along its bottom
   // edge. Outer margins stay transparent to pointer events so
   // the message list remains interactive behind them.
@@ -1572,18 +1580,22 @@ function Editor({
       data-hidden={hidden}
       className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
     >
-      {uploadingFile && (
-        <div className="pointer-events-auto mb-2 animate-bar-enter overflow-hidden rounded-2xl border border-separator bg-surface shadow-overlay">
-          <UploadProgressBanner
-            verb="正在发送"
-            fileName={uploadingFile.fileName}
-            index={uploadingFile.index}
-            totalFiles={uploadingFile.total}
-            progress={uploadingFile.progress}
-            className="border-b-0"
-          />
+      <div inert={!uploadingFile} data-open={Boolean(uploadingFile)} className="collapsible-row pointer-events-auto">
+        <div className="collapsible-row__inner">
+          {shownUpload && (
+            <div className="mb-2 overflow-hidden rounded-2xl border border-separator bg-surface shadow-overlay">
+              <UploadProgressBanner
+                verb="正在发送"
+                fileName={shownUpload.fileName}
+                index={shownUpload.index}
+                totalFiles={shownUpload.total}
+                progress={shownUpload.progress}
+                className="border-b-0"
+              />
+            </div>
+          )}
         </div>
-      )}
+      </div>
       {/* Pictures dragged out of a message bubble can be dropped anywhere on the floating bar. */}
       <div
         onDragOver={(event) => {
@@ -1612,12 +1624,16 @@ function Editor({
             dropping && !disabled ? 'border-accent ring-2 ring-accent' : 'border-separator focus-within:border-border'
           }`}
         >
-          {replyTo && <ReplyBar key={replyTo.id} message={replyTo} onCancel={onCancelReply} />}
+          <div inert={!replyTo} data-open={Boolean(replyTo)} className="collapsible-row">
+            <div className="collapsible-row__inner">
+              {shownReply && <ReplyBar key={shownReply.id} message={shownReply} onCancel={onCancelReply} />}
+            </div>
+          </div>
           {/* Keep the minimum height on the editor+toolbar body so toggling the reply bar expands upward without shifting the input. */}
           <div className="flex min-h-[calc(clamp(4.5rem,11.25vh,8rem)-2px)] flex-col">
             {/* The text spans the full width and fills the height above the tools, so a click anywhere there lands in it. */}
             <div className="flex max-h-[min(40vh,16rem)] min-h-0 flex-1 flex-col overflow-y-auto">
-              <div className="relative flex flex-1 flex-col">
+              <div className="relative flex flex-1 flex-col motion-safe:animate-fade-in">
                 <ContentEditable
                   aria-label="消息"
                   aria-placeholder={placeholder}
@@ -1655,7 +1671,7 @@ function Editor({
                           if (editor.getRootElement()?.isConnected) editor.focus();
                         });
                       }}
-                      className={`${hasRightTools ? 'ml-1 ' : ''}size-8 rounded-full transition-[opacity,scale] duration-150 data-[disabled=true]:scale-90`}
+                      className={`${hasRightTools ? 'ml-1 ' : ''}size-8 rounded-full transition-[opacity,scale,background-color] duration-220 ease-spring data-[disabled=true]:scale-85`}
                     >
                       {hasPendingImages ? (
                         <Spinner size="sm" color="current" className="size-3.5" />

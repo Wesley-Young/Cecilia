@@ -162,7 +162,7 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
           ) : (
             <ChevronDown
               aria-hidden="true"
-              className="size-3.5 shrink-0 text-muted transition-[color,transform] duration-150 group-hover:text-foreground group-aria-expanded:rotate-180 group-disabled:opacity-40"
+              className="size-3.5 shrink-0 text-muted transition-[color,transform] duration-200 ease-spring-gentle group-hover:text-foreground group-aria-expanded:rotate-180 group-disabled:opacity-40"
             />
           )}
         </Dropdown.Trigger>

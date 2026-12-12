@@ -58,7 +58,7 @@ function AnnouncementImage({ id, url }: { id: string; url: string }) {
         draggable={false}
         onLoad={() => setLoaded(url)}
         onError={() => setBroken(url)}
-        className={`block max-h-56 max-w-full object-contain ${ready ? '' : 'opacity-0'}`}
+        className={`block max-h-56 max-w-full object-contain transition-opacity duration-200 ease-out ${ready ? 'opacity-100' : 'opacity-0'}`}
       />
     </button>
   );

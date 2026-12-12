@@ -1281,7 +1281,7 @@ function CustomCssCard() {
       </TextField>
 
       {pending ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3.5 py-2.5 motion-safe:animate-bar-enter">
           <span className="text-xs tabular-nums">已预览新样式，{remainingSeconds} 秒后自动撤销（Esc 立即撤销）</span>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" isDisabled={busy} onPress={() => revertCss.mutate()}>
@@ -1646,7 +1646,10 @@ export default function SettingsPane({ section, state, titleValues, onLogout }: 
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Rows of several keys need more room than the forms of the other sections. */}
-        <div className={`mx-auto w-full px-6 py-6 ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}>
+        <div
+          key={section}
+          className={`mx-auto w-full px-6 py-6 motion-safe:animate-view-enter ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}
+        >
           {section === 'general' ? (
             <GeneralSection titleValues={titleValues} />
           ) : section === 'chat' ? (

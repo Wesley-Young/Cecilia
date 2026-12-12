@@ -278,19 +278,19 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
                 <QrCode
                   value={state.url}
                   label="登录二维码"
-                  className={`size-48 transition-opacity ${ended ? 'opacity-20' : ''}`}
+                  className={`size-48 transition-[opacity,scale] duration-200 ease-snappy ${ended ? 'scale-95 opacity-20' : ''}`}
                 />
               ) : (
                 <img
                   src={state.image}
                   alt="登录二维码"
-                  className={`size-48 transition-opacity ${ended ? 'opacity-20' : ''}`}
+                  className={`size-48 transition-[opacity,scale] duration-200 ease-snappy ${ended ? 'scale-95 opacity-20' : ''}`}
                 />
               )}
             </div>
             <p className="text-sm text-muted">{qrCaptions[state.state]}</p>
             {ended && (
-              <Button variant="primary" onPress={login}>
+              <Button variant="primary" onPress={login} className="motion-safe:animate-pop">
                 刷新二维码
               </Button>
             )}
@@ -393,60 +393,64 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
     }
   }
 
+  const transitionKey = `${effectiveMode}:${effectiveMode === 'login' ? state.kind : ''}`;
+
   return (
     <>
-      <div className="flex w-full flex-col items-center gap-3">{heading}</div>
-      {body}
-      {effectiveMode === 'login' && error && <p className="text-center text-sm text-danger">{errorMessage(error)}</p>}
-      {effectiveMode === 'login' &&
-        (state.kind === 'idle' || state.kind === 'failed') &&
-        (configurable || hasCredentials) && (
-          <div className="flex items-center gap-2">
-            {configurable ? (
-              <>
-                <Button variant="ghost" size="sm" onPress={() => setMode('settings')} isDisabled={actionBusy}>
-                  账号设置
+      <div key={transitionKey} className="flex w-full flex-col items-center gap-6 motion-safe:animate-view-enter">
+        <div className="flex w-full flex-col items-center gap-3">{heading}</div>
+        {body}
+        {effectiveMode === 'login' && error && <p className="text-center text-sm text-danger">{errorMessage(error)}</p>}
+        {effectiveMode === 'login' &&
+          (state.kind === 'idle' || state.kind === 'failed') &&
+          (configurable || hasCredentials) && (
+            <div className="flex items-center gap-2">
+              {configurable ? (
+                <>
+                  <Button variant="ghost" size="sm" onPress={() => setMode('settings')} isDisabled={actionBusy}>
+                    账号设置
+                  </Button>
+                  <Button variant="ghost" size="sm" onPress={() => setMode('accounts')} isDisabled={actionBusy}>
+                    切换账号
+                  </Button>
+                  {hasCredentials && (
+                    <Dropdown>
+                      <Button size="sm" variant="ghost" isIconOnly aria-label="更多账号操作" isDisabled={actionBusy}>
+                        <Ellipsis className="size-4 text-muted" aria-hidden="true" />
+                      </Button>
+                      <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag min-w-36 rounded-xl">
+                        <Dropdown.Menu
+                          aria-label="当前账号操作"
+                          className="gap-0.5"
+                          onAction={(key) => {
+                            if (key === 'clear-credentials') setClearCredentialsOpen(true);
+                          }}
+                        >
+                          <ContextMenuItem
+                            id="clear-credentials"
+                            variant="danger"
+                            icon={<KeyRound className="size-3.5" aria-hidden="true" />}
+                            label="清除登录凭据"
+                          />
+                        </Dropdown.Menu>
+                      </Dropdown.Popover>
+                    </Dropdown>
+                  )}
+                </>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-danger"
+                  onPress={() => setClearCredentialsOpen(true)}
+                  isDisabled={actionBusy}
+                >
+                  清除登录凭据
                 </Button>
-                <Button variant="ghost" size="sm" onPress={() => setMode('accounts')} isDisabled={actionBusy}>
-                  切换账号
-                </Button>
-                {hasCredentials && (
-                  <Dropdown>
-                    <Button size="sm" variant="ghost" isIconOnly aria-label="更多账号操作" isDisabled={actionBusy}>
-                      <Ellipsis className="size-4 text-muted" aria-hidden="true" />
-                    </Button>
-                    <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag min-w-36 rounded-xl">
-                      <Dropdown.Menu
-                        aria-label="当前账号操作"
-                        className="gap-0.5"
-                        onAction={(key) => {
-                          if (key === 'clear-credentials') setClearCredentialsOpen(true);
-                        }}
-                      >
-                        <ContextMenuItem
-                          id="clear-credentials"
-                          variant="danger"
-                          icon={<KeyRound className="size-3.5" aria-hidden="true" />}
-                          label="清除登录凭据"
-                        />
-                      </Dropdown.Menu>
-                    </Dropdown.Popover>
-                  </Dropdown>
-                )}
-              </>
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-danger"
-                onPress={() => setClearCredentialsOpen(true)}
-                isDisabled={actionBusy}
-              >
-                清除登录凭据
-              </Button>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          )}
+      </div>
       <ClearCredentialsDialog
         isOpen={clearCredentialsOpen}
         onClose={() => setClearCredentialsOpen(false)}
@@ -559,7 +563,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
       <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6">
         <div className="my-auto flex w-80 flex-col items-center gap-6 py-4">
           {remoteDisconnected && backendState && (
-            <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2">
+            <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 motion-safe:animate-bar-enter">
               <span className="min-w-0 truncate text-warning-soft-foreground text-xs">
                 {backendState.error ?? backendConnectionLabels[backendState.connection]}
               </span>

@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Undo2, X } from 'lucide-react';
 import {
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
@@ -61,7 +62,7 @@ const maxNearFetchPages = 4;
 /** How long the message jumped to flashes, in ms; the length of `animate-flash`. */
 const highlightDuration = 1500;
 /** How long a new message takes to rise into place, in ms; the length of `animate-message-enter`. */
-const enterDuration = 180;
+const enterDuration = 220;
 /** Largest delay accepted by `setTimeout` before 32-bit signed overflow. */
 const maxTimeout = 2_147_483_647;
 /** Minimum unread count before the top-right "jump to oldest unread" pill can appear. */
@@ -284,6 +285,8 @@ interface Props {
   peer: Peer;
   /** Current display name of the conversation peer, used to keep friend names fresh in live messages. */
   peerName?: string;
+  /** Vertical direction from the previously open conversation (`1` moved down, `-1` moved up, `0` initial/other). */
+  enterDirection?: -1 | 0 | 1;
   unread?: number;
   /** Height reserved at the bottom of the list for the floating composer overlay, in pixels. */
   bottomInset?: number;
@@ -323,6 +326,7 @@ export default function MessageList({
   ref,
   peer,
   peerName,
+  enterDirection = 0,
   unread = 0,
   bottomInset = 0,
   bottomClip = 0,
@@ -1790,11 +1794,14 @@ export default function MessageList({
     }
   };
 
+  const lastTopPillRef = useRef<ReactNode>(null);
+  const lastBottomMentionRef = useRef<ReactNode>(null);
+
   if (activeQuery.isPending) {
     return (
       <div
         style={{ marginBottom: bottomClip, paddingBottom: bottomInset }}
-        className="flex min-h-0 flex-1 items-center justify-center"
+        className="flex min-h-0 flex-1 items-center justify-center motion-safe:animate-fade-in"
       >
         <Spinner />
       </div>
@@ -1840,7 +1847,7 @@ export default function MessageList({
               });
             });
           }}
-          className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-danger text-xs transition-colors hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-danger text-xs press-scale hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           {activeMentionDirection === 'below' ? (
             <ArrowDown className="size-3.5 shrink-0" aria-hidden="true" />
@@ -1878,7 +1885,7 @@ export default function MessageList({
           type="button"
           disabled={jumpingUnread}
           onClick={() => void jumpToUnread()}
-          className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-accent-soft-foreground text-xs transition-colors hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-wait disabled:opacity-70"
+          className="flex cursor-pointer items-center gap-1.5 py-1.5 pr-2.5 pl-3 font-medium text-accent-soft-foreground text-xs press-scale hover:bg-default-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-wait disabled:opacity-70"
         >
           {jumpingUnread ? (
             <Spinner size="sm" className="size-3.5 shrink-0" aria-hidden="true" />
@@ -1901,6 +1908,16 @@ export default function MessageList({
         </button>
       </div>
     ) : null;
+  const topPill = activeMentionDirection === 'above' ? mentionPill : unreadPill;
+  const showTopPill = topPill !== null;
+  if (topPill !== null) lastTopPillRef.current = topPill;
+  if (showBottomMention && mentionPill !== null) lastBottomMentionRef.current = mentionPill;
+
+  const listEnterMotion = inContextMode
+    ? 'motion-safe:animate-chat-enter-down'
+    : enterDirection < 0
+      ? 'motion-safe:animate-chat-enter-down'
+      : 'motion-safe:animate-chat-enter-up';
 
   return (
     <ForwardViewerProvider peer={peer}>
@@ -1922,116 +1939,120 @@ export default function MessageList({
           }}
           className={`relative flex min-h-0 flex-1 flex-col ${marqueeActive ? 'select-none' : ''}`}
         >
-          <VList key={listKey} ref={list} data={listRows} shift={shift} onScroll={onScroll} className="flex-1">
-            {(row, rowIndex) =>
-              row.kind === 'spacer' ? (
-                <div key={row.key} aria-hidden="true" style={{ height: bottomInset + bottomGap }} />
-              ) : row.kind === 'time' ? (
-                <p
-                  key={row.key}
-                  className={`pt-7 pb-3 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
-                >
-                  {messageTime(row.time)}
-                </p>
-              ) : (
-                (() => {
-                  const reeditDraft = isSelfRecall(row.message)
-                    ? (recentSent?.get(row.message.id) ?? undefined)
-                    : undefined;
-                  const recalling = recallingIds.has(row.message.id);
-                  const notice = noticeSegment(row.message);
-                  const essenceSeq = notice?.type === 'group-essence' && notice.seq > 0 ? notice.seq : undefined;
-                  const selectable = !recalling && isForwardableMessage(row.message);
-                  const singleForwardable = !recalling && isSingleForwardableMessage(row.message);
-                  const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
-                  return (
-                    <MessageBubble
-                      key={row.key}
-                      message={row.message}
-                      senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
-                      resolveSenderName={resolveSenderName}
-                      canMentionAll={canMentionAll}
-                      onMention={selecting ? undefined : onMention}
-                      continued={row.continued}
-                      followed={row.followed}
-                      separated={row.separated}
-                      highlighted={row.message.id === highlighted}
-                      entering={entering.has(row.key)}
-                      recalling={recalling}
-                      selecting={selecting}
-                      selectable={selectable}
-                      selected={selected}
-                      marqueeSelected={marqueeActive && marqueeHitIds.has(row.message.id)}
-                      onForward={
-                        !selecting && online && singleForwardable && onForwardSingle
-                          ? () => onForwardSingle(row.message)
-                          : undefined
-                      }
-                      onSelect={
-                        !selecting && online && selectable && onStartSelect
-                          ? () => onStartSelect(row.message)
-                          : undefined
-                      }
-                      onToggleSelect={
-                        selecting && selectable && onToggleSelect
-                          ? (shiftKey) => onToggleSelect(row.message, shiftKey, messages)
-                          : undefined
-                      }
-                      onJumpToReply={
-                        selecting || row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)
-                      }
-                      onJumpToEssence={
-                        selecting || essenceSeq === undefined
-                          ? undefined
-                          : () =>
-                              void jumpToSeq(essenceSeq, {
-                                origin: { seq: row.message.seq ?? 0, id: row.message.id },
-                                originRowIndex: rowIndex,
-                              })
-                      }
-                      onReply={
-                        !selecting && !recalling && canReply(row.message)
-                          ? () => {
-                              const liveName = resolveSenderName?.(row.message.sender.uin);
-                              onReply(
-                                liveName && liveName !== row.message.sender.name
-                                  ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
-                                  : row.message,
-                              );
-                            }
-                          : undefined
-                      }
-                      onPlusOne={
-                        !selecting && !recalling && canPlusOne(row.message)
-                          ? () => repeatMessage(row.message)
-                          : undefined
-                      }
-                      onToggleReaction={
-                        !selecting && !recalling && canReact(row.message)
-                          ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
-                          : undefined
-                      }
-                      onRecall={
-                        !selecting && !recalling && canRecall(row.message)
-                          ? () => recallMessage(row.message)
-                          : undefined
-                      }
-                      onRetry={!selecting && canRetry(row.message) ? () => retryMessage(row.message) : undefined}
-                      onDelete={
-                        !selecting && isFailedOutgoing(row.message) ? () => deleteFailedMessage(row.message) : undefined
-                      }
-                      onReedit={
-                        !selecting && reeditDraft && onReedit
-                          ? () => onReedit(resolveReeditDraft(reeditDraft))
-                          : undefined
-                      }
-                      onPreviewResize={pinBottomNextFrame}
-                    />
-                  );
-                })()
-              )
-            }
-          </VList>
+          <div key={listKey} className={`flex min-h-0 flex-1 flex-col ${listEnterMotion}`}>
+            <VList ref={list} data={listRows} shift={shift} onScroll={onScroll} className="flex-1">
+              {(row, rowIndex) =>
+                row.kind === 'spacer' ? (
+                  <div key={row.key} aria-hidden="true" style={{ height: bottomInset + bottomGap }} />
+                ) : row.kind === 'time' ? (
+                  <p
+                    key={row.key}
+                    className={`pt-7 pb-3 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
+                  >
+                    {messageTime(row.time)}
+                  </p>
+                ) : (
+                  (() => {
+                    const reeditDraft = isSelfRecall(row.message)
+                      ? (recentSent?.get(row.message.id) ?? undefined)
+                      : undefined;
+                    const recalling = recallingIds.has(row.message.id);
+                    const notice = noticeSegment(row.message);
+                    const essenceSeq = notice?.type === 'group-essence' && notice.seq > 0 ? notice.seq : undefined;
+                    const selectable = !recalling && isForwardableMessage(row.message);
+                    const singleForwardable = !recalling && isSingleForwardableMessage(row.message);
+                    const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
+                    return (
+                      <MessageBubble
+                        key={row.key}
+                        message={row.message}
+                        senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
+                        resolveSenderName={resolveSenderName}
+                        canMentionAll={canMentionAll}
+                        onMention={selecting ? undefined : onMention}
+                        continued={row.continued}
+                        followed={row.followed}
+                        separated={row.separated}
+                        highlighted={row.message.id === highlighted}
+                        entering={entering.has(row.key)}
+                        recalling={recalling}
+                        selecting={selecting}
+                        selectable={selectable}
+                        selected={selected}
+                        marqueeSelected={marqueeActive && marqueeHitIds.has(row.message.id)}
+                        onForward={
+                          !selecting && online && singleForwardable && onForwardSingle
+                            ? () => onForwardSingle(row.message)
+                            : undefined
+                        }
+                        onSelect={
+                          !selecting && online && selectable && onStartSelect
+                            ? () => onStartSelect(row.message)
+                            : undefined
+                        }
+                        onToggleSelect={
+                          selecting && selectable && onToggleSelect
+                            ? (shiftKey) => onToggleSelect(row.message, shiftKey, messages)
+                            : undefined
+                        }
+                        onJumpToReply={
+                          selecting || row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)
+                        }
+                        onJumpToEssence={
+                          selecting || essenceSeq === undefined
+                            ? undefined
+                            : () =>
+                                void jumpToSeq(essenceSeq, {
+                                  origin: { seq: row.message.seq ?? 0, id: row.message.id },
+                                  originRowIndex: rowIndex,
+                                })
+                        }
+                        onReply={
+                          !selecting && !recalling && canReply(row.message)
+                            ? () => {
+                                const liveName = resolveSenderName?.(row.message.sender.uin);
+                                onReply(
+                                  liveName && liveName !== row.message.sender.name
+                                    ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
+                                    : row.message,
+                                );
+                              }
+                            : undefined
+                        }
+                        onPlusOne={
+                          !selecting && !recalling && canPlusOne(row.message)
+                            ? () => repeatMessage(row.message)
+                            : undefined
+                        }
+                        onToggleReaction={
+                          !selecting && !recalling && canReact(row.message)
+                            ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
+                            : undefined
+                        }
+                        onRecall={
+                          !selecting && !recalling && canRecall(row.message)
+                            ? () => recallMessage(row.message)
+                            : undefined
+                        }
+                        onRetry={!selecting && canRetry(row.message) ? () => retryMessage(row.message) : undefined}
+                        onDelete={
+                          !selecting && isFailedOutgoing(row.message)
+                            ? () => deleteFailedMessage(row.message)
+                            : undefined
+                        }
+                        onReedit={
+                          !selecting && reeditDraft && onReedit
+                            ? () => onReedit(resolveReeditDraft(reeditDraft))
+                            : undefined
+                        }
+                        onPreviewResize={pinBottomNextFrame}
+                      />
+                    );
+                  })()
+                )
+              }
+            </VList>
+          </div>
           {marqueeActive && (
             <div
               ref={marqueeBoxRef}
@@ -2039,29 +2060,44 @@ export default function MessageList({
               className="pointer-events-none absolute z-20 rounded-sm border border-accent/60 bg-accent/15"
             />
           )}
-          {(activeMentionDirection === 'above' || unreadPill) && (
-            <div data-marquee-ignore className="pointer-events-none absolute top-3 right-4 z-10 flex items-center">
-              {activeMentionDirection === 'above' ? mentionPill : unreadPill}
-            </div>
-          )}
+          <div
+            data-marquee-ignore
+            inert={!showTopPill}
+            data-hidden={!showTopPill}
+            data-edge="top"
+            className="pill-toggle pointer-events-none absolute top-3 right-4 z-10 flex items-center"
+          >
+            {topPill ?? lastTopPillRef.current}
+          </div>
           <div
             data-marquee-ignore
             style={{ bottom: bottomInset + bottomGap }}
             className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
           >
-            {showBottomMention && mentionPill}
-            {showReturnButton && (
+            <div
+              inert={!showBottomMention}
+              data-hidden={!showBottomMention}
+              data-edge="bottom"
+              className="pill-toggle data-[hidden=true]:absolute data-[hidden=true]:right-0"
+            >
+              {showBottomMention ? mentionPill : lastBottomMentionRef.current}
+            </div>
+            <div
+              inert={!showReturnButton}
+              data-hidden={!showReturnButton}
+              className="pop-toggle pointer-events-auto data-[hidden=true]:absolute data-[hidden=true]:right-0"
+            >
               <Button
                 size="sm"
                 variant="secondary"
                 isIconOnly
                 aria-label="返回原位"
                 onPress={() => void returnToOrigin()}
-                className="pointer-events-auto rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+                className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
               >
                 <Undo2 className="size-4" aria-hidden="true" />
               </Button>
-            )}
+            </div>
             {/* Always mounted so it can shrink away; while hidden it keeps its spot at the right end without taking
                   room from the pills beside it. */}
             <div

@@ -151,7 +151,12 @@ function MemberPanelContent({ group, isOpen }: Props) {
   }
 
   return (
-    <aside aria-label="群成员" className="flex h-full min-h-0 w-52 flex-col border-separator border-l bg-background">
+    <aside
+      aria-label="群成员"
+      className={`flex h-full min-h-0 w-52 flex-col border-separator border-l bg-background transition-[opacity,translate] duration-220 ease-spring-gentle motion-reduce:transition-none ${
+        isOpen ? 'translate-x-0 opacity-100' : 'translate-x-3 opacity-0'
+      }`}
+    >
       <div className="flex h-12 shrink-0 items-center gap-2 pt-1 pr-2 pl-3">
         <h3 className="font-semibold text-sm">成员</h3>
       </div>
@@ -162,7 +167,7 @@ function MemberPanelContent({ group, isOpen }: Props) {
           <SearchField.ClearButton />
         </SearchField.Group>
       </SearchField>
-      {body}
+      <div className="flex min-h-0 flex-1 flex-col motion-safe:animate-fade-in">{body}</div>
     </aside>
   );
 }
@@ -176,7 +181,7 @@ export default function MemberPanel({ group, isOpen }: Props) {
     <div
       inert={!isOpen}
       aria-hidden={!isOpen}
-      className={`min-h-0 shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none ${
+      className={`min-h-0 shrink-0 overflow-hidden transition-[width] duration-260 ease-spring-gentle motion-reduce:transition-none ${
         isOpen ? 'w-52' : 'w-0'
       }`}
     >

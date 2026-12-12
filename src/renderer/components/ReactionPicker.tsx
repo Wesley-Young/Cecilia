@@ -60,7 +60,7 @@ function FaceReactionCell({
       aria-label={item.label}
       aria-pressed={added}
       onClick={() => onPick(String(item.faceId), reactionTypeFace)}
-      className={`flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+      className={`flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg outline-none face-pop focus-visible:ring-2 focus-visible:ring-focus ${
         added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >
@@ -99,7 +99,7 @@ function EmojiReactionCell({
       aria-label={item.label}
       aria-pressed={added}
       onClick={() => onPick(item.code, reactionTypeEmoji)}
-      className={`flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg text-[19px] leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+      className={`flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg text-[19px] leading-none outline-none face-pop focus-visible:ring-2 focus-visible:ring-focus ${
         added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >

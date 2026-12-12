@@ -23,7 +23,7 @@ import { core, errorMessage } from '@/lib/rpc';
 
 function EmptyDetail() {
   return (
-    <section className="app-drag flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-background text-muted">
+    <section className="app-drag flex min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-background text-muted motion-safe:animate-view-enter">
       <Users className="size-10 opacity-40" />
       <p className="text-sm">选择一个联系人</p>
     </section>
@@ -81,7 +81,11 @@ function RemarkRow({ friend, online }: { friend: Friend; online: boolean }) {
       <dt className="shrink-0 text-muted">备注</dt>
       <dd className="flex min-w-0 flex-1 items-center justify-end">
         {editing ? (
-          <form onSubmit={submit} className="flex w-full max-w-64 items-center gap-1.5" noValidate>
+          <form
+            onSubmit={submit}
+            className="flex w-full max-w-64 items-center gap-1.5 motion-safe:animate-fade-in"
+            noValidate
+          >
             <TextField
               variant="secondary"
               aria-label="好友备注"
@@ -200,7 +204,7 @@ function CategoryRow({ friend, friends, online }: { friend: Friend; friends: rea
             ) : (
               <ChevronDown
                 aria-hidden="true"
-                className="size-3.5 shrink-0 text-muted transition-colors group-hover:text-foreground group-disabled:opacity-40"
+                className="size-3.5 shrink-0 text-muted transition-[color,transform] duration-200 ease-spring-gentle group-hover:text-foreground group-aria-expanded:rotate-180 group-disabled:opacity-40"
               />
             )}
           </Dropdown.Trigger>
@@ -256,7 +260,7 @@ function FriendDetail({
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <div className="app-drag h-14 shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-2 pb-10">
+        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-2 pb-10 motion-safe:animate-view-enter">
           <div className="flex items-start gap-4">
             <PeerAvatar peer={{ scene: 'friend', uin: friend.uin }} name={name} size="xl" previewable />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -322,7 +326,7 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <div className="app-drag h-14 shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-2 pb-10">
+        <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-2 pb-10 motion-safe:animate-view-enter">
           <div className="flex items-start gap-4">
             <PeerAvatar peer={{ scene: 'group', uin: group.uin }} name={name} size="xl" previewable />
             <div className="flex min-w-0 flex-1 flex-col gap-1">

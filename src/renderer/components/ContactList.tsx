@@ -174,7 +174,9 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
                   onClick={() => toggleCategory(row.id)}
                   className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left text-muted text-xs outline-none press-scale hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
                 >
-                  <ChevronRight className={`size-3.5 shrink-0 transition-transform ${row.open ? 'rotate-90' : ''}`} />
+                  <ChevronRight
+                    className={`size-3.5 shrink-0 transition-transform duration-200 ease-spring-gentle ${row.open ? 'rotate-90' : ''}`}
+                  />
                   <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
                   <span className="shrink-0 opacity-70">{row.count}</span>
                 </button>

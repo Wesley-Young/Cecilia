@@ -481,6 +481,8 @@ export default function ConversationList({
 }: Props) {
   const selectedKey = selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
+  const prevViewingFolderRef = useRef<FolderKind | undefined>(undefined);
+  const folderMotionRef = useRef<'enter' | 'back' | undefined>(undefined);
   const [query, setQuery] = useState('');
   const assistantPinned = useAssistantPinned();
 
@@ -527,6 +529,16 @@ export default function ConversationList({
       : activeFolder === 'shielded' && shieldedConversations.length > 0
         ? 'shielded'
         : undefined;
+  if (prevViewingFolderRef.current !== viewingFolder) {
+    folderMotionRef.current = viewingFolder !== undefined ? 'enter' : 'back';
+    prevViewingFolderRef.current = viewingFolder;
+  }
+  const folderMotion =
+    folderMotionRef.current === 'enter'
+      ? 'motion-safe:animate-slide-in-right'
+      : folderMotionRef.current === 'back'
+        ? 'motion-safe:animate-slide-in-left'
+        : '';
 
   useEffect(() => {
     if (activeFolder !== undefined && viewingFolder === undefined) {
@@ -1210,7 +1222,7 @@ export default function ConversationList({
     viewingFolder === 'assistant' ? '搜索群助手' : viewingFolder === 'shielded' ? '搜索已屏蔽的群' : '搜索';
 
   return (
-    <div onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
+    <div key={viewingFolder ?? 'main'} onKeyDown={onKeyDown} className={`flex min-h-0 flex-1 flex-col ${folderMotion}`}>
       {viewingFolder !== undefined && (
         <div className="flex shrink-0 items-center gap-1 px-3 pb-1.5">
           <Button

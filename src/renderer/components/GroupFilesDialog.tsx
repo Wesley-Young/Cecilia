@@ -418,17 +418,22 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
     return [...visible, { kind: 'footer', key: 'footer' }];
   }, [visible, showFooter]);
 
+  const [navDirection, setNavDirection] = useState<-1 | 0 | 1>(0);
+
   const openFolder = (folder: GroupFolder) => {
+    setNavDirection(1);
     setPath((previous) => [...previous, { folderId: folder.folderId, name: folder.name }]);
     setQuery('');
   };
 
   const goBack = () => {
+    setNavDirection(-1);
     setPath((previous) => (previous.length > 1 ? previous.slice(0, -1) : previous));
     setQuery('');
   };
 
   const jumpTo = (index: number) => {
+    setNavDirection(-1);
     setPath((previous) => previous.slice(0, index + 1));
     setQuery('');
   };
@@ -623,17 +628,27 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
     );
   }
 
+  const folderMotion =
+    navDirection > 0
+      ? 'motion-safe:animate-slide-in-right'
+      : navDirection < 0
+        ? 'motion-safe:animate-slide-in-left'
+        : '';
+
   return (
     <>
       <header className="grid h-12 shrink-0 grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 border-separator border-b bg-surface px-3.5">
         <div className="flex items-center">
-          {canGoBack && (
+          <div inert={!canGoBack} data-hidden={!canGoBack} className="pop-toggle">
             <Button variant="ghost" size="sm" isIconOnly aria-label="返回上一级" onPress={goBack}>
               <ChevronLeft className="size-4" />
             </Button>
-          )}
+          </div>
         </div>
-        <Modal.Heading className="truncate text-center font-medium text-foreground text-sm">
+        <Modal.Heading
+          key={current.folderId}
+          className={`truncate text-center font-medium text-foreground text-sm ${folderMotion}`}
+        >
           {current.name}
         </Modal.Heading>
         <div className="flex items-center justify-end gap-1">
@@ -715,9 +730,12 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
           index={uploading.index}
           totalFiles={uploading.total}
           progress={uploading.progress}
+          className="motion-safe:animate-bar-enter"
         />
       )}
-      {body}
+      <div key={current.folderId} className={`flex min-h-0 flex-1 flex-col ${folderMotion}`}>
+        {body}
+      </div>
     </>
   );
 }

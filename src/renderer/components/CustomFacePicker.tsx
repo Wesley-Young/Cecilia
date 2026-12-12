@@ -145,7 +145,7 @@ function CustomFaceCell({
       data-sticker-cell
       aria-label={broken ? '重新加载表情' : `发送收藏表情 ${index + 1}`}
       onClick={onClick}
-      className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg p-1 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+      className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg p-1 outline-none face-pop hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
     >
       {broken ? (
         <ImageOff aria-hidden="true" className="size-5 text-muted/60" />
@@ -221,7 +221,7 @@ function MarketFaceCell({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={onClick}
-      className={`flex w-full min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg p-1 outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus ${
+      className={`flex w-full min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg p-1 outline-none face-pop hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus ${
         canSend ? '' : 'opacity-50'
       }`}
     >
@@ -271,7 +271,7 @@ function MarketPackageTab({
       title={label}
       tabIndex={selected ? 0 : -1}
       onClick={onSelect}
-      className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+      className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
         selected
           ? 'bg-accent-soft text-accent-soft-foreground'
           : 'text-muted hover:bg-default-hover hover:text-foreground'
@@ -499,75 +499,77 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
             }}
             className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
           >
-            {activePackage ? (
-              marketFacesQuery.isPending ? (
+            <div key={String(activeCategory)} className="h-full motion-safe:animate-fade-in">
+              {activePackage ? (
+                marketFacesQuery.isPending ? (
+                  <div className="flex h-full items-center justify-center">
+                    <Spinner size="sm" aria-label="正在加载表情包" />
+                  </div>
+                ) : marketFacesQuery.isError ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+                    <p className="text-danger text-xs">{errorMessage(marketFacesQuery.error)}</p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => void marketFacesQuery.refetch()}
+                      isPending={marketFacesQuery.isFetching}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                ) : marketFaces.length === 0 ? (
+                  <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
+                    该表情包暂无可用表情
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-4 gap-1">
+                    {marketFaces.map((face) => (
+                      <MarketFaceCell
+                        key={`${face.emojiPackageId}:${face.emojiId}`}
+                        face={face}
+                        observe={observe}
+                        reducedMotion={reducedMotion}
+                        onPick={pickMarket}
+                      />
+                    ))}
+                  </div>
+                )
+              ) : customListQuery.isPending ? (
                 <div className="flex h-full items-center justify-center">
-                  <Spinner size="sm" aria-label="正在加载表情包" />
+                  <Spinner size="sm" aria-label="正在加载收藏表情" />
                 </div>
-              ) : marketFacesQuery.isError ? (
+              ) : customListQuery.isError ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                  <p className="text-danger text-xs">{errorMessage(marketFacesQuery.error)}</p>
+                  <p className="text-danger text-xs">{errorMessage(customListQuery.error)}</p>
                   <Button
                     variant="secondary"
                     size="sm"
-                    onPress={() => void marketFacesQuery.refetch()}
-                    isPending={marketFacesQuery.isFetching}
+                    onPress={() => void customListQuery.refetch()}
+                    isPending={customListQuery.isFetching}
                   >
                     重试
                   </Button>
                 </div>
-              ) : marketFaces.length === 0 ? (
+              ) : urls.length === 0 ? (
                 <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
-                  该表情包暂无可用表情
+                  还没有收藏的表情包
                 </div>
               ) : (
-                <div className="grid grid-cols-4 gap-1">
-                  {marketFaces.map((face) => (
-                    <MarketFaceCell
-                      key={`${face.emojiPackageId}:${face.emojiId}`}
-                      face={face}
+                <div className="grid grid-cols-5 gap-1">
+                  {urls.map((url, index) => (
+                    <CustomFaceCell
+                      key={url}
+                      accountId={accountId}
+                      url={url}
+                      index={index}
+                      refreshGeneration={refreshGeneration}
                       observe={observe}
-                      reducedMotion={reducedMotion}
-                      onPick={pickMarket}
+                      onPick={pickCustom}
                     />
                   ))}
                 </div>
-              )
-            ) : customListQuery.isPending ? (
-              <div className="flex h-full items-center justify-center">
-                <Spinner size="sm" aria-label="正在加载收藏表情" />
-              </div>
-            ) : customListQuery.isError ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                <p className="text-danger text-xs">{errorMessage(customListQuery.error)}</p>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => void customListQuery.refetch()}
-                  isPending={customListQuery.isFetching}
-                >
-                  重试
-                </Button>
-              </div>
-            ) : urls.length === 0 ? (
-              <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
-                还没有收藏的表情包
-              </div>
-            ) : (
-              <div className="grid grid-cols-5 gap-1">
-                {urls.map((url, index) => (
-                  <CustomFaceCell
-                    key={url}
-                    accountId={accountId}
-                    url={url}
-                    index={index}
-                    refreshGeneration={refreshGeneration}
-                    observe={observe}
-                    onPick={pickCustom}
-                  />
-                ))}
-              </div>
-            )}
+              )}
+            </div>
           </div>
           <div className="shrink-0 border-separator border-t px-2 py-1.5">
             <div
@@ -587,7 +589,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
                 title="收藏表情"
                 tabIndex={activeCategory === 'custom' ? 0 : -1}
                 onClick={() => selectCategory('custom')}
-                className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+                className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
                   activeCategory === 'custom'
                     ? 'bg-accent-soft text-accent-soft-foreground'
                     : 'text-muted hover:bg-default-hover hover:text-foreground'
