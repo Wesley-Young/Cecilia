@@ -15,12 +15,14 @@ import {
   RefreshCw,
   Smile,
   Sticker,
+  UserRound,
   Users,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
 import type { ClearableCacheCategoryId, StorageFolderTarget } from '#main/plugins/storage/schema.ts';
 import DownloadedFilesDialog from '@/components/DownloadedFilesDialog';
+import { invalidateAvatarCache } from '@/components/PeerAvatar';
 import { fileSize } from '@/lib/format';
 import { errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import { clearVideoCache } from '@/lib/video-cache';
@@ -37,8 +39,9 @@ const categoryLabels = {
   'custom-faces': '收藏表情缓存',
   'other-accounts': '其他账号缓存',
   faces: '系统表情包',
+  avatars: '头像缓存',
   web: '图片与网页缓存',
-  previews: '预览与通知缓存',
+  previews: '链接预览缓存',
 } satisfies Record<CategoryId, string>;
 
 const categoryIcons = {
@@ -47,6 +50,7 @@ const categoryIcons = {
   'custom-faces': Sticker,
   'other-accounts': Users,
   faces: Smile,
+  avatars: UserRound,
   web: Image,
   previews: Link2,
 } satisfies Record<CategoryId, typeof Film>;
@@ -57,6 +61,7 @@ const categoryTileClass = {
   'custom-faces': 'bg-file-slide text-file-slide-foreground',
   'other-accounts': 'bg-file-archive text-file-archive-foreground',
   faces: 'bg-file-sheet text-file-sheet-foreground',
+  avatars: 'bg-file-package text-file-package-foreground',
   web: 'bg-file-image text-file-image-foreground',
   previews: 'bg-file-doc text-file-doc-foreground',
 } satisfies Record<CategoryId, string>;
@@ -67,6 +72,7 @@ const categoryBarClass = {
   'custom-faces': 'bg-file-slide-foreground',
   'other-accounts': 'bg-file-archive-foreground',
   faces: 'bg-file-sheet-foreground',
+  avatars: 'bg-file-package-foreground',
   web: 'bg-file-image-foreground',
   previews: 'bg-file-doc-foreground',
 } satisfies Record<CategoryId, string>;
@@ -77,6 +83,7 @@ const categoryUnitLabels = {
   'custom-faces': '张图片',
   'other-accounts': '个文件',
   faces: '个资源包',
+  avatars: '个文件',
   web: '',
   previews: '项',
 } satisfies Record<CategoryId, string>;
@@ -108,7 +115,7 @@ const folderRows = [
 ] as const satisfies readonly { target: StorageFolderTarget; label: string; icon: typeof FolderOpen }[];
 
 function categoryDetail(item: CategoryStats): string | undefined {
-  if (item.id === 'web') return '聊天图片与头像';
+  if (item.id === 'web') return '聊天图片';
   if (item.count === null || item.count <= 0) return undefined;
   return `${item.count} ${categoryUnitLabels[item.id]}`;
 }
@@ -130,6 +137,9 @@ function invalidateRendererCaches(cleared: readonly ClearableCategoryId[] | unde
   if (all || set.has('faces')) {
     void queryClient.invalidateQueries({ queryKey: shell.media.faceBase.pathKey() });
     void queryClient.invalidateQueries({ queryKey: shell.media.faceAdv.pathKey() });
+  }
+  if (all || set.has('avatars')) {
+    invalidateAvatarCache();
   }
   if (all || set.has('previews')) {
     void queryClient.invalidateQueries({ queryKey: shell.github.preview.pathKey() });

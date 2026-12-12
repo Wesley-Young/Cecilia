@@ -1,5 +1,5 @@
 import { Avatar } from '@heroui/react';
-import { createContext, memo, type ReactNode, useContext } from 'react';
+import { createContext, memo, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
 
 import type { Peer } from '#core/model/peer.ts';
 import { useImageViewer } from '@/components/ImageViewer';
@@ -8,12 +8,39 @@ import { mockAvatarUrl } from '@/lib/mock-avatar';
 
 type AvatarMode = 'pending' | 'mock' | 'remote';
 
-const AvatarModeContext = createContext<AvatarMode>('pending');
+interface AvatarContextValue {
+  mode: AvatarMode;
+  version: number;
+}
+
+const AvatarModeContext = createContext<AvatarContextValue>({ mode: 'pending', version: 0 });
+
+let avatarCacheVersion = 0;
+const avatarCacheListeners = new Set<() => void>();
+
+function subscribeAvatarCache(listener: () => void) {
+  avatarCacheListeners.add(listener);
+  return () => {
+    avatarCacheListeners.delete(listener);
+  };
+}
+
+function getAvatarCacheVersion() {
+  return avatarCacheVersion;
+}
+
+/** Forces mounted peer avatars to re-fetch from the main-process cache after clearing local avatar storage. */
+export function invalidateAvatarCache() {
+  avatarCacheVersion += 1;
+  for (const listener of avatarCacheListeners) listener();
+}
 
 /** Shares whether the app runs against the mock client so individual avatars do not each subscribe to `useQuery`. */
 export function PeerAvatarModeProvider({ mock, children }: { mock: boolean | undefined; children: ReactNode }) {
   const mode: AvatarMode = mock === undefined ? 'pending' : mock ? 'mock' : 'remote';
-  return <AvatarModeContext value={mode}>{children}</AvatarModeContext>;
+  const version = useSyncExternalStore(subscribeAvatarCache, getAvatarCacheVersion);
+  const value = useMemo(() => ({ mode, version }), [mode, version]);
+  return <AvatarModeContext value={value}>{children}</AvatarModeContext>;
 }
 
 interface PeerAvatarProps {
@@ -29,12 +56,12 @@ interface PeerAvatarProps {
 const PeerAvatar = memo(
   function PeerAvatar({ peer, name, size = 'md', previewable = false, className = '' }: PeerAvatarProps) {
     // The mock's made-up uins belong to real accounts, whose avatars it should not show.
-    const mode = useContext(AvatarModeContext);
+    const { mode, version } = useContext(AvatarModeContext);
     const openViewer = useImageViewer();
     const isMock = mode === 'mock';
     const remote = mode === 'remote';
     const canPreview = previewable && remote && openViewer !== undefined;
-    const src = remote ? avatarUrl(peer) : isMock ? mockAvatarUrl(peer, name) : undefined;
+    const src = remote ? avatarUrl(peer, 100, version) : isMock ? mockAvatarUrl(peer, name) : undefined;
     const heroSize = size === '2xs' || size === 'xs' ? 'sm' : size === 'xl' ? 'lg' : size;
     const extraClass =
       size === '2xs'
@@ -65,7 +92,7 @@ const PeerAvatar = memo(
           event.stopPropagation();
           openViewer({
             id: `avatar:${peer.scene}:${peer.uin}`,
-            segment: { type: 'url', url: avatarUrl(peer, 640), summary: label },
+            segment: { type: 'url', url: avatarUrl(peer, 640, version), summary: label },
           });
         }}
         className={`app-no-drag flex shrink-0 cursor-zoom-in rounded-full outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-focus ${className}`}

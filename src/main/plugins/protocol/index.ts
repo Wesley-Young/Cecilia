@@ -17,12 +17,14 @@ import { UploadService } from '#main/plugins/uploads/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
 import { createShellRouter } from '#main/shell-rpc.ts';
 import { createAssetHandler } from './assets.ts';
+import { createAvatarHandler } from './avatars.ts';
 import { createCustomFaceHandler } from './custom-faces.ts';
 import { createFaceHandler } from './faces.ts';
 import {
   appearancePath,
   appHost,
   appScheme,
+  avatarsPrefix,
   customFacesPrefix,
   facesPrefix,
   rpcEndpoint,
@@ -71,6 +73,9 @@ export const ProtocolPlugin = definePlugin({
       ctx.shortcuts,
     );
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
+    const serveAvatar = createAvatarHandler((peer, size, ifNoneMatch) =>
+      ctx.media.resolveAvatar(peer, size, ifNoneMatch),
+    );
     const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);
     const serveVoice = createVoiceHandler(options.profilesDir, voicePrefix);
     const serveVideo = createVideoHandler(options.profilesDir, videoPrefix);
@@ -95,6 +100,7 @@ export const ProtocolPlugin = definePlugin({
         });
       }
       if (url.pathname.startsWith(facesPrefix)) return serveFace(request, url);
+      if (url.pathname.startsWith(avatarsPrefix)) return serveAvatar(request, url);
       if (url.pathname.startsWith(customFacesPrefix)) return serveCustomFace(request, url);
       if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
       if (url.pathname.startsWith(videoPrefix)) return serveVideo(request, url);

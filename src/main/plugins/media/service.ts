@@ -1,8 +1,10 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
+import type { Peer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CacheLimitPrefs, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
+import { AvatarCache, type AvatarResponse, type AvatarSize, type CachedAvatar } from './avatars.ts';
 import { CustomFaceAssetCache } from './custom-faces.ts';
 import { type FaceAdvRequest, FaceAssetCache, type FaceBaseRequest } from './faces.ts';
 import { type ImageDownloadEvent, ImageDownloader, type StagedImage } from './images.ts';
@@ -11,22 +13,25 @@ import { type CachedVoice, VoiceCache } from './voice.ts';
 
 export interface MediaCacheOptions {
   facesDir: string;
+  avatarsDir: string;
   profilesDir: string;
   downloadsDir: string;
+  mock: boolean;
 }
 
 const bytesPerMiB = 1024 * 1024;
 
 /**
- * Local client-side media asset cache owned by the main process: global system face packages, per-profile custom
- * face images, decoded SILK V3 voice WAVs, cached chat videos, and staged remote image downloads. All fetches connect
- * directly to CDN without routing through the proxy session.
+ * Local client-side media asset cache owned by the main process: global system face packages, global peer avatars,
+ * per-profile custom face images, decoded SILK V3 voice WAVs, cached chat videos, and staged remote image downloads.
+ * All fetches connect directly to CDN without routing through the proxy session.
  */
 export class MediaCacheService {
   static readonly token = serviceToken<MediaCacheService>('cecilia/MediaCacheService');
   private readonly prefs: ShellPrefsStore;
   private readonly accounts: AccountBackend;
   private readonly faces: FaceAssetCache;
+  private readonly avatars: AvatarCache;
   private readonly customFaces: CustomFaceAssetCache;
   private readonly voice: VoiceCache;
   private readonly video: VideoCache;
@@ -44,6 +49,7 @@ export class MediaCacheService {
     this.accounts = accounts;
     const limits = prefs.get().cacheLimits;
     this.faces = new FaceAssetCache(options.facesDir, logger, limits.faceMaxPackages);
+    this.avatars = new AvatarCache(options.avatarsDir, options.mock, logger);
     this.customFaces = new CustomFaceAssetCache(options.profilesDir, logger);
     this.voice = new VoiceCache(options.profilesDir, logger, limits.voiceMaxMb * bytesPerMiB);
     this.video = new VideoCache(
@@ -70,7 +76,20 @@ export class MediaCacheService {
   }
 
   async waitForPruning(): Promise<void> {
-    await Promise.all([this.faces.waitForPruning(), this.voice.waitForPruning(), this.video.waitForPruning()]);
+    await Promise.all([
+      this.faces.waitForPruning(),
+      this.avatars.waitForPruning(),
+      this.voice.waitForPruning(),
+      this.video.waitForPruning(),
+    ]);
+  }
+
+  resolveAvatar(peer: Peer, size: AvatarSize, ifNoneMatch?: string): Promise<AvatarResponse | undefined> {
+    return this.avatars.resolve(peer, size, ifNoneMatch);
+  }
+
+  getAvatar(peer: Peer, size: AvatarSize): Promise<CachedAvatar | undefined> {
+    return this.avatars.get(peer, size);
   }
 
   getFaceBase(request: FaceBaseRequest) {
@@ -125,6 +144,10 @@ export class MediaCacheService {
     return this.faces.clear();
   }
 
+  clearAvatars(): Promise<void> {
+    return this.avatars.clear();
+  }
+
   clearCustomFaces(accountId: string): Promise<void> {
     return this.customFaces.clear(accountId);
   }
@@ -141,6 +164,7 @@ export class MediaCacheService {
     this.offPrefs?.();
     this.offPrefs = undefined;
     this.faces.dispose();
+    this.avatars.dispose();
     this.customFaces.dispose();
     this.voice.dispose();
     this.video.dispose();

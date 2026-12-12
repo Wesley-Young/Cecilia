@@ -2,6 +2,8 @@ import type { Logger } from '@fraqjs/kernel';
 import { nativeImage } from 'electron';
 
 import type { Peer } from '#core/model/peer.ts';
+import { avatarCacheTtlMs } from '#main/plugins/media/avatars.ts';
+import type { MediaCacheService } from '#main/plugins/media/service.ts';
 
 import { randomBytes } from 'node:crypto';
 import { access, mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -9,14 +11,8 @@ import { join } from 'node:path';
 
 /** Maximum time `resolve()` waits for a cold avatar download before falling back so notifications appear promptly. */
 const resolveWaitMs = 800;
-/** Hard network timeout for downloading a peer avatar from QQ's CDN. */
-const fetchTimeoutMs = 5_000;
-/** Cached avatars are considered fresh for 24 hours; older entries are returned immediately and refreshed in the background. */
-const avatarTtlMs = 24 * 60 * 60 * 1_000;
 /** Wait before retrying a failed avatar fetch for the same peer. */
 const failureCooldownMs = 5 * 60 * 1_000;
-/** Maximum accepted avatar response size (2 MiB). */
-const maxAvatarBytes = 2 * 1024 * 1024;
 /** Maximum cached avatar files kept on disk. */
 const maxCachedFiles = 300;
 /** Only prune the cache directory at most once every 10 minutes. */
@@ -27,20 +23,15 @@ function peerFileKey(peer: Peer): string {
   return `${peer.scene === 'group' ? 'g' : 'f'}-${peer.uin}`;
 }
 
-function avatarCdnUrl(peer: Peer): string {
-  return peer.scene === 'group'
-    ? `https://p.qlogo.cn/gh/${peer.uin}/${peer.uin}/100`
-    : `https://q1.qlogo.cn/g?b=qq&nk=${peer.uin}&s=100`;
-}
-
 /**
- * Local disk cache for peer avatars shown on desktop notifications. Downloads directly from QQ's avatar CDN without
- * going through `NetworkService`'s proxy session, normalizes bytes to PNG via `nativeImage`, and never blocks
+ * Local disk cache for peer notification icons (`100`px PNGs). Fetches raw avatar bytes via `MediaCacheService`
+ * (sharing the main-process 1-hour avatar cache), normalizes to PNG via `nativeImage`, and never blocks
  * notification delivery beyond `resolveWaitMs`.
  */
 export class NotificationAvatarCache {
   private readonly cacheDir: string;
   private readonly mock: boolean;
+  private readonly media: MediaCacheService;
   private readonly logger: Logger;
   private readonly controller = new AbortController();
   private readonly memory = new Map<string, { path: string; mtimeMs: number }>();
@@ -50,9 +41,10 @@ export class NotificationAvatarCache {
   private lastPrunedAt = 0;
   private pruning: Promise<void> | undefined;
 
-  constructor(cacheDir: string, mock: boolean, logger: Logger) {
+  constructor(cacheDir: string, mock: boolean, media: MediaCacheService, logger: Logger) {
     this.cacheDir = cacheDir;
     this.mock = mock;
+    this.media = media;
     this.logger = logger;
   }
 
@@ -73,7 +65,7 @@ export class NotificationAvatarCache {
         () => false,
       );
       if (exists) {
-        if (now - cached.mtimeMs >= avatarTtlMs) {
+        if (now - cached.mtimeMs >= avatarCacheTtlMs) {
           this.kickDownload(key, peer, path);
         }
         return cached.path;
@@ -85,7 +77,7 @@ export class NotificationAvatarCache {
       const stats = await stat(path);
       if (stats.isFile() && stats.size > 0) {
         this.memory.set(key, { path, mtimeMs: stats.mtimeMs });
-        if (now - stats.mtimeMs >= avatarTtlMs) {
+        if (now - stats.mtimeMs >= avatarCacheTtlMs) {
           this.kickDownload(key, peer, path);
         } else {
           const date = new Date(now);
@@ -151,28 +143,15 @@ export class NotificationAvatarCache {
   private async download(key: string, peer: Peer, finalPath: string): Promise<string | undefined> {
     if (this.controller.signal.aborted) return undefined;
     const gen = this.clearGeneration;
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(fetchTimeoutMs)]);
-    let response: Response;
-    try {
-      response = await fetch(avatarCdnUrl(peer), { signal });
-    } catch {
+    const avatar = await this.media.getAvatar(peer, 100);
+    if (!avatar) {
       if (!this.controller.signal.aborted) this.failedAt.set(key, Date.now());
-      return undefined;
-    }
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      this.failedAt.set(key, Date.now());
       return undefined;
     }
 
     let bytes: Buffer;
     try {
-      const raw = Buffer.from(await response.arrayBuffer());
-      if (raw.byteLength === 0 || raw.byteLength > maxAvatarBytes) {
-        this.failedAt.set(key, Date.now());
-        return undefined;
-      }
-      const image = nativeImage.createFromBuffer(raw);
+      const image = nativeImage.createFromBuffer(Buffer.from(avatar.data));
       if (image.isEmpty()) {
         this.failedAt.set(key, Date.now());
         return undefined;

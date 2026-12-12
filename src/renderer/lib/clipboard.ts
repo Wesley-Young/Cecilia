@@ -318,7 +318,7 @@ async function rasterizeToPngDataUrl(dataUrl: string): Promise<string> {
  */
 export async function copyImage(input: CopyImageInput): Promise<void> {
   const { src, fileId, summary, subType } = input;
-  const htmlSrc = fileId && src.startsWith('data:') ? undefined : src;
+  const htmlSrc = (fileId && src.startsWith('data:')) || src.startsWith('/') ? undefined : src;
   const html = partsToHtml([
     {
       type: 'image',

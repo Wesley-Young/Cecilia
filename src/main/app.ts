@@ -36,6 +36,7 @@ export function createShell(config: AppConfig): ShellContext {
   const facesDir = join(config.dirs.data, 'faces');
   const githubPreviewCacheFile = join(config.dirs.data, 'cache', 'github-previews.json');
   const qmPreviewCacheFile = join(config.dirs.data, 'cache', 'qm-previews.json');
+  const avatarsDir = join(config.dirs.data, 'cache', 'avatars');
   const notificationAvatarsDir = join(config.dirs.data, 'cache', 'notification-avatars');
   const ctx = ShellContext.create(undefined);
   ctx.install(ShellPrefsPlugin, {
@@ -66,8 +67,10 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(MediaCachePlugin, {
     facesDir,
+    avatarsDir,
     profilesDir,
     downloadsDir: config.dirs.downloads,
+    mock: config.account.mock,
   });
   ctx.install(DownloadsPlugin, {
     downloadsDir: config.dirs.downloads,
@@ -117,6 +120,7 @@ export function createShell(config: AppConfig): ShellContext {
     logsDir: config.dirs.logs,
     downloadsDir: config.dirs.downloads,
     facesDir,
+    avatarsDir,
     profilesDir,
     notificationAvatarsDir,
     githubPreviewCacheFile,

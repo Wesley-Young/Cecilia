@@ -4,6 +4,7 @@ import { session, shell } from 'electron';
 
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { GitHubPreviewService } from '#main/plugins/github/service.ts';
+import { isCachedAvatarFile } from '#main/plugins/media/avatars.ts';
 import { isCachedCustomFaceFile } from '#main/plugins/media/custom-faces.ts';
 import type { MediaCacheService } from '#main/plugins/media/service.ts';
 import type { NotificationService } from '#main/plugins/notifications/service.ts';
@@ -26,6 +27,7 @@ export interface StorageServiceOptions {
   logsDir: string;
   downloadsDir: string;
   facesDir: string;
+  avatarsDir: string;
   profilesDir: string;
   notificationAvatarsDir: string;
   githubPreviewCacheFile: string;
@@ -168,15 +170,17 @@ export class StorageService {
     const localProfiles = await this.listLocalProfileIds();
     const otherProfileIds = localProfiles.filter((id) => id !== activeProfileId);
 
-    const [activeMedia, otherMediaList, faces, webBytes, avatars, githubCache, qmCache] = await Promise.all([
-      activeProfileId ? this.scanProfileMedia(activeProfileId) : Promise.resolve(null),
-      Promise.all(otherProfileIds.map((id) => this.scanProfileMedia(id))),
-      scanFacesDir(this.options.facesDir),
-      this.getWebCacheBytes(),
-      scanFlatDir(this.options.notificationAvatarsDir, (name) => notificationAvatarPattern.test(name)),
-      scanFile(this.options.githubPreviewCacheFile),
-      scanFile(this.options.qmPreviewCacheFile),
-    ]);
+    const [activeMedia, otherMediaList, faces, avatars, notificationAvatars, webBytes, githubCache, qmCache] =
+      await Promise.all([
+        activeProfileId ? this.scanProfileMedia(activeProfileId) : Promise.resolve(null),
+        Promise.all(otherProfileIds.map((id) => this.scanProfileMedia(id))),
+        scanFacesDir(this.options.facesDir),
+        scanFlatDir(this.options.avatarsDir, isCachedAvatarFile),
+        scanFlatDir(this.options.notificationAvatarsDir, (name) => notificationAvatarPattern.test(name)),
+        this.getWebCacheBytes(),
+        scanFile(this.options.githubPreviewCacheFile),
+        scanFile(this.options.qmPreviewCacheFile),
+      ]);
 
     let otherBytes = 0;
     let otherFiles = 0;
@@ -191,8 +195,10 @@ export class StorageService {
       }
     }
 
-    const previewsBytes = avatars.bytes + githubCache.bytes + qmCache.bytes;
-    const previewsCount = avatars.count + githubCache.count + qmCache.count;
+    const avatarsBytes = avatars.bytes + notificationAvatars.bytes;
+    const avatarsCount = avatars.count + notificationAvatars.count;
+    const previewsBytes = githubCache.bytes + qmCache.bytes;
+    const previewsCount = githubCache.count + qmCache.count;
 
     const categories: CacheCategoryStats[] = [
       {
@@ -223,6 +229,12 @@ export class StorageService {
         id: 'faces',
         bytes: faces.bytes,
         count: faces.count,
+        scope: 'global',
+      },
+      {
+        id: 'avatars',
+        bytes: avatarsBytes,
+        count: avatarsCount,
         scope: 'global',
       },
       {
@@ -294,6 +306,9 @@ export class StorageService {
     if (targets.has('faces')) {
       tasks.push(this.media.clearFaces());
     }
+    if (targets.has('avatars')) {
+      tasks.push(this.media.clearAvatars(), this.notifications.clearAvatarCache());
+    }
     if (targets.has('web')) {
       tasks.push(
         session.defaultSession.clearCache().catch((error: unknown) => {
@@ -302,7 +317,7 @@ export class StorageService {
       );
     }
     if (targets.has('previews')) {
-      tasks.push(this.notifications.clearAvatarCache(), this.github.clearCache(), this.qm.clearCache());
+      tasks.push(this.github.clearCache(), this.qm.clearCache());
     }
 
     await Promise.all(tasks);

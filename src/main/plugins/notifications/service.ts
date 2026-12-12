@@ -4,6 +4,7 @@ import { Notification, type NotificationConstructorOptions } from 'electron';
 import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import type { AccountAlertEvent, AccountBackend } from '#main/plugins/accounts/service.ts';
+import type { MediaCacheService } from '#main/plugins/media/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
 import { NotificationAvatarCache } from './avatars.ts';
@@ -101,12 +102,13 @@ export class NotificationService {
     accounts: AccountBackend,
     window: WindowService,
     prefs: ShellPrefsStore,
+    media: MediaCacheService,
     logger: Logger,
   ) {
     this.accounts = accounts;
     this.window = window;
     this.prefs = prefs;
-    this.avatars = new NotificationAvatarCache(options.cacheDir, options.mock, logger);
+    this.avatars = new NotificationAvatarCache(options.cacheDir, options.mock, media, logger);
     this.logger = logger;
   }
 

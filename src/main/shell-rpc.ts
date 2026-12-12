@@ -22,6 +22,7 @@ import {
   type GitHubTarget,
   githubTargetSchema,
 } from '#main/plugins/github/schema.ts';
+import type { AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
@@ -44,6 +45,8 @@ import {
   type ShellPrefsPatch,
   zoomStep,
 } from '#main/plugins/prefs/service.ts';
+import { parseAvatarPath } from '#main/plugins/protocol/avatars.ts';
+import { appOrigin, avatarsPrefix } from '#main/plugins/protocol/scheme.ts';
 import { type QmPreviewResult, type QmTarget, qmTargetSchema } from '#main/plugins/qm/schema.ts';
 import {
   type ClearableCacheCategoryId,
@@ -156,7 +159,7 @@ async function writeClipboardImage(image: Electron.NativeImage, html?: string) {
  * Electron's `nativeImage` only decodes PNG and JPEG; for other formats (GIF, WebP, etc.) this returns the
  * downloaded bytes as a data URL so the renderer can rasterize the first frame to PNG and call back.
  */
-async function copyImage(src: string, html?: string): Promise<CopyImageResult> {
+async function copyImage(src: string, media: MediaCacheSession, html?: string): Promise<CopyImageResult> {
   if (src.startsWith('data:')) {
     const image = nativeImage.createFromDataURL(src);
     if (image.isEmpty()) return { status: 'decode' };
@@ -164,24 +167,42 @@ async function copyImage(src: string, html?: string): Promise<CopyImageResult> {
     return { status: 'copied' };
   }
 
-  let response: Response;
-  try {
-    response = await net.fetch(src);
-  } catch {
-    throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
-  }
-  if (!response.ok) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
+  let buffer: Buffer;
+  let headerMime: string | undefined;
+  if (src.startsWith(avatarsPrefix)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(src, appOrigin);
+    } catch {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的图片地址' });
+    }
+    const target = parseAvatarPath(parsed.pathname);
+    if (!target) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的图片地址' });
+    const avatar = await media.getAvatar(target.peer, target.size);
+    if (!avatar) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
+    buffer = Buffer.from(avatar.data);
+    headerMime = avatar.contentType;
+  } else {
+    let response: Response;
+    try {
+      response = await net.fetch(src);
+    } catch {
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
+    }
+    if (!response.ok) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
 
-  const headerLength = response.headers.has('content-encoding')
-    ? Number.NaN
-    : Number(response.headers.get('content-length'));
-  if (Number.isFinite(headerLength) && headerLength > maxImageSize) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: '图片不能超过 30 MB' });
-  }
+    const headerLength = response.headers.has('content-encoding')
+      ? Number.NaN
+      : Number(response.headers.get('content-length'));
+    if (Number.isFinite(headerLength) && headerLength > maxImageSize) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '图片不能超过 30 MB' });
+    }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.byteLength > maxImageSize) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: '图片不能超过 30 MB' });
+    buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.byteLength > maxImageSize) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '图片不能超过 30 MB' });
+    }
+    headerMime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
   }
 
   const image = nativeImage.createFromBuffer(buffer);
@@ -191,7 +212,6 @@ async function copyImage(src: string, html?: string): Promise<CopyImageResult> {
   }
 
   const format = sniffImageFormat(buffer);
-  const headerMime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
   const mimeType = format ? imageMimeTypes[format] : headerMime?.startsWith('image/') ? headerMime : undefined;
   if (!mimeType) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
   return { status: 'decode', dataUrl: `data:${mimeType};base64,${buffer.toString('base64')}` };
@@ -285,6 +305,7 @@ export interface CustomCssSession {
 }
 
 export interface MediaCacheSession {
+  getAvatar(peer: Peer, size: AvatarSize): Promise<CachedAvatar | undefined>;
   getFaceBase(request: FaceBaseRequest): Promise<FaceBaseAsset>;
   getFaceAdv(request: FaceAdvRequest): Promise<FaceAdvAsset>;
   getCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
@@ -610,8 +631,8 @@ export function createShellRouter(
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.
       copyImage: t.procedure
-        .input(z.object({ src: z.string().regex(/^(https:|data:image\/)/), html: z.string().optional() }))
-        .mutation(({ input }) => copyImage(input.src, input.html)),
+        .input(z.object({ src: z.string().regex(/^(\/avatars\/|https:|data:image\/)/), html: z.string().optional() }))
+        .mutation(({ input }) => copyImage(input.src, media, input.html)),
     },
     media: {
       faceBase: t.procedure

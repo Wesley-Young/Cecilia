@@ -2,10 +2,9 @@ import type { MemberRole } from '#core/model/contact.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { formatMuteDuration } from '#core/model/segment.ts';
 
-export function avatarUrl(peer: Peer, size: 100 | 640 = 100): string {
-  return peer.scene === 'group'
-    ? `https://p.qlogo.cn/gh/${peer.uin}/${peer.uin}/${size}`
-    : `https://q1.qlogo.cn/g?b=qq&nk=${peer.uin}&s=${size}`;
+export function avatarUrl(peer: Peer, size: 100 | 640 = 100, version = 0): string {
+  const base = `/avatars/${peer.scene}/${peer.uin}/${size}`;
+  return version > 0 ? `${base}?v=${version}` : base;
 }
 
 const sameDay = (a: Date, b: Date) =>
