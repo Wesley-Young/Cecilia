@@ -18,7 +18,7 @@ import { type Segment, summarize, visibleSegments } from '#core/model/segment.ts
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
-import { faceAdvInput, faceBaseInput, useFaceDetail } from '@/lib/faces';
+import { faceAdvInput, faceBaseInput, useAnimatedFace, useFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
 import { formatPanguText } from '@/lib/pangu';
 import { shell } from '@/lib/rpc';
@@ -410,43 +410,10 @@ function NormalFaceView({
   mode: 'animated' | 'preview';
   size: InlineFaceSize;
 }) {
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const animate = mode === 'animated' && !reducedMotion;
-  const windowActive = useWindowActive(animate);
-  const [inViewport, viewportRef] = useInViewport(animate);
-  const shouldPlay = animate && windowActive && inViewport;
-
-  const { detail, isPending: detailPending } = useFaceDetail(faceId);
+  const { detail, src, loading, markBroken, ref } = useAnimatedFace(faceId, mode === 'animated');
   const resolvedSummary = detail && (!summary || summary === '[表情]') ? faceSummary(detail) : summary;
-  const baseQuery = useQuery(
-    shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
-  );
-  const advQuery = useQuery(
-    shell.media.faceAdv.queryOptions(faceAdvInput(detail), { enabled: shouldPlay && Boolean(detail?.advUrl) }),
-  );
-
-  const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
-  const isBroken = (src: string | null | undefined): src is string =>
-    typeof src === 'string' && brokenSrcs.includes(src);
-  const markBroken = (src: string) => {
-    setBrokenSrcs((previous) => (previous.includes(src) ? previous : [...previous, src]));
-  };
-
-  const basePng = baseQuery.data?.png ?? null;
-  const baseLargePng = baseQuery.data?.largePng ?? null;
-  const advApng = advQuery.data?.apng ?? null;
-
-  // Swap APNG back to static PNG whenever offscreen or unfocused to halt Chromium's animated image repainting.
-  const candidates = shouldPlay ? [advApng, basePng, baseLargePng] : [basePng, baseLargePng, advApng];
-  const src = candidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
-  const loading =
-    !src &&
-    (detailPending ||
-      (Boolean(detail?.baseUrl) && baseQuery.isPending) ||
-      (shouldPlay && Boolean(detail?.advUrl) && advQuery.isPending));
 
   const boxClass = inlineSizeClass[size];
-  const ref = animate ? viewportRef : undefined;
   const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: resolvedSummary };
   if (loading) {
     return (

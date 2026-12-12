@@ -19,13 +19,13 @@ import {
   $setSelection,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
+  COPY_COMMAND,
+  CUT_COMMAND,
   defineExtension,
   HISTORY_MERGE_TAG,
   INSERT_LINE_BREAK_COMMAND,
-  KEY_ARROW_UP_COMMAND,
   KEY_BACKSPACE_COMMAND,
-  KEY_ENTER_COMMAND,
-  KEY_ESCAPE_COMMAND,
+  KEY_DOWN_COMMAND,
   type LexicalEditor,
   type LexicalNode,
   type NodeKey,
@@ -46,6 +46,7 @@ import {
 } from 'react';
 
 import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
+import { chordLabel, chordOf } from '#core/model/keybinding.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import {
@@ -78,16 +79,14 @@ import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/comp
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
+import { useKeybindings } from '@/lib/keybindings';
 import { formatPanguText } from '@/lib/pangu';
 import {
   type ComposerToolButton,
   type ComposerToolbarSide,
   isMac,
-  isSendKeyEvent,
-  sendShortcutHints,
   useComposerToolbarLayout,
   useFocusComposerOnOpen,
-  useSendShortcut,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
 } from '@/lib/preferences';
@@ -113,6 +112,27 @@ let lastMeasuredComposerHeight: number | undefined;
 
 /** The selection bar's height: a 36px line, 8px padding and a 1px border on each side, and 14px below. */
 export const selectionBarHeight = 36 + 2 * 8 + 2 + 14;
+
+/**
+ * The pictures last copied or cut out of a composer, by the object URL the clipboard names them with. Pasting takes
+ * the file from here instead of fetching that URL: the production CSP forbids the fetch, and the URL is revoked once
+ * its conversation closes.
+ */
+let copiedImages: ReadonlyMap<string, PastedImage> = new Map();
+
+/** Remembers the pictures in a selection about to be copied or cut, and leaves the command to its handler. */
+function $rememberCopiedImages(): boolean {
+  const selection = $getSelection();
+  // No other selection puts anything on the clipboard.
+  if (!$isRangeSelection(selection) || selection.isCollapsed()) return false;
+  const images = new Map<string, PastedImage>();
+  for (const node of selection.getNodes()) {
+    const image = $isImageNode(node) ? node.getImage() : undefined;
+    if (image) images.set(image.url, image);
+  }
+  copiedImages = images;
+  return false;
+}
 
 /** Estimates the floating composer overlay's idle height (`clamp(4.5rem, 11.25vh, 8rem)` + 14px bottom padding) without reading layout. */
 export function estimateComposerHeight(): number {
@@ -346,7 +366,7 @@ function readDraft(editor: LexicalEditor, replyTo: ChatMessage | undefined): Com
             parts.push({ type: 'image', image });
           } else {
             const pending = node.getPending();
-            const src = pending?.previewUrl && !pending.previewUrl.startsWith('blob:') ? pending.previewUrl : undefined;
+            const src = pending?.previewUrl;
             if (pending && (pending.fileId || src)) {
               hasVisibleContent = true;
               parts.push({
@@ -484,20 +504,12 @@ function canTakeKeystrokeFrom(active: Element | null, key: string): boolean {
   return true;
 }
 
-/** Downloads one image URL (blob, data, or remote) into a File, streaming byte progress and supporting abort. */
+/** Downloads one image URL (data or remote) into a File, streaming byte progress and supporting abort. */
 function downloadImageFile(
   src: string,
   options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
 ): Promise<File> {
   const { signal, onProgress } = options;
-  if (src.startsWith('blob:')) {
-    return (async () => {
-      const response = await fetch(src, { signal });
-      if (!response.ok) throw new Error('图片已失效');
-      const blob = await response.blob();
-      return new File([blob], 'image', { type: blob.type });
-    })();
-  }
   if (src.startsWith('data:')) {
     return (async () => {
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -639,7 +651,7 @@ function Editor({
 }: Props) {
   const [editor] = useLexicalComposerContext();
   const send = useMutation(core.messages.send.mutationOptions());
-  const sendShortcut = useSendShortcut();
+  const bindings = useKeybindings();
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
@@ -1356,7 +1368,11 @@ function Editor({
   const insertClipboardParts = (parts: ClipboardPart[]) => {
     const currentPeer = peerKey(peer);
     const pendingJobs: Array<{ id: string; part: Extract<ClipboardPart, { type: 'image' }> }> = [];
-    setPasteError(undefined);
+    // A picture copied out of a composer is named by an object URL, and only the last copy's files are kept.
+    const expired = parts.some(
+      (part) => part.type === 'image' && part.src?.startsWith('blob:') && !copiedImages.has(part.src),
+    );
+    setPasteError(expired ? '图片已失效' : undefined);
 
     // `PASTE_COMMAND` already runs inside a Lexical update, so nested `editor.update` callbacks are queued; kick off
     // downloads in `onUpdate` once the placeholder nodes and their keys have actually been created and committed.
@@ -1379,6 +1395,16 @@ function Editor({
               nodes.push($createMentionNode(part.uin, part.name));
             } else {
               appendText(part.name);
+            }
+          } else if (part.type === 'image' && part.src?.startsWith('blob:')) {
+            const copied = copiedImages.get(part.src);
+            if (copied) {
+              // This composer revokes the URLs it made, so the picture gets one of its own.
+              const url = URL.createObjectURL(copied.file);
+              urls.current.add(url);
+              nodes.push($createImageNode({ ...copied, url }));
+            } else {
+              appendText(part.summary);
             }
           } else if (part.type === 'image') {
             const id = `pending-${++nextPendingId.current}`;
@@ -1411,20 +1437,33 @@ function Editor({
     );
   };
 
-  const onEnter = useEffectEvent((event: KeyboardEvent | null) => {
-    // Enter while an IME is composing picks a candidate instead.
-    if (!event || event.isComposing) return false;
-    // With a typeahead list open, Enter picks an option instead of sending.
-    if (mentioning.current || pickingFace.current) return false;
-    if (isSendKeyEvent(event, sendShortcut)) {
+  // The composer's own actions, on the keys the settings give them. An open typeahead list keeps Enter, Esc and the
+  // arrows for itself, and Enter while an IME is composing picks a candidate.
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.isComposing || event.key === 'Process' || mentioning.current || pickingFace.current) return false;
+    const chord = chordOf(event);
+    if (!chord) return false;
+    if (bindings['composer.send'].includes(chord)) {
       event.preventDefault();
       void submit();
       return true;
     }
-    // Cmd/Ctrl+Enter does not trigger a native beforeinput newline, so insert the line break explicitly.
-    if (isMac ? event.metaKey : event.ctrlKey) {
+    // Only a bare or shifted Enter breaks the line natively, so any other key has to do it explicitly.
+    if (bindings['composer.newline'].includes(chord)) {
       event.preventDefault();
       return editor.dispatchCommand(INSERT_LINE_BREAK_COMMAND, false);
+    }
+    if (replyTo && bindings['composer.cancelReply'].includes(chord)) {
+      event.preventDefault();
+      onCancelReply();
+      return true;
+    }
+    if (bindings['composer.reedit'].includes(chord)) {
+      if (!upToReedit || !onUpToReedit || disabled || event.repeat) return false;
+      if (replyTo || activeLoads.current.size > 0 || !$isEditorEmpty()) return false;
+      if (!onUpToReedit()) return false;
+      event.preventDefault();
+      return true;
     }
     return false;
   });
@@ -1433,24 +1472,6 @@ function Editor({
     if (!replyTo || !$caretAtStart()) return false;
     event.preventDefault();
     onCancelReply();
-    return true;
-  });
-  const onEscape = useEffectEvent((event: KeyboardEvent) => {
-    // With a typeahead list open or an IME composing, Esc dismisses that first.
-    if (!replyTo || event.isComposing || mentioning.current || pickingFace.current) return false;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
-    event.preventDefault();
-    onCancelReply();
-    return true;
-  });
-  const onArrowUp = useEffectEvent((event: KeyboardEvent) => {
-    if (!upToReedit || !onUpToReedit || disabled) return false;
-    if (event.repeat || event.isComposing || event.key === 'Process') return false;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
-    if (mentioning.current || pickingFace.current || replyTo || activeLoads.current.size > 0) return false;
-    if (!$isEditorEmpty()) return false;
-    if (!onUpToReedit()) return false;
-    event.preventDefault();
     return true;
   });
   const onPaste = useEffectEvent((event: ClipboardEvent | InputEvent | KeyboardEvent) => {
@@ -1473,11 +1494,11 @@ function Editor({
   });
   useEffect(() => {
     const unregister = [
-      editor.registerCommand(KEY_ENTER_COMMAND, (event) => onEnter(event), COMMAND_PRIORITY_HIGH),
-      editor.registerCommand(KEY_ARROW_UP_COMMAND, (event) => onArrowUp(event), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(KEY_DOWN_COMMAND, (event) => onKeyDown(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, (event) => onBackspace(event), COMMAND_PRIORITY_HIGH),
-      editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => onEscape(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, (event) => onPaste(event), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(COPY_COMMAND, $rememberCopiedImages, COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(CUT_COMMAND, $rememberCopiedImages, COMMAND_PRIORITY_HIGH),
     ];
     return () => {
       for (const done of unregister) done();
@@ -1485,7 +1506,13 @@ function Editor({
   }, [editor]);
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
-  const placeholder = disabled ? '离线中' : sendShortcutHints[sendShortcut];
+  const [sendKey] = bindings['composer.send'];
+  const [newlineKey] = bindings['composer.newline'];
+  const keyHints = [
+    ...(sendKey ? [`${chordLabel(sendKey, isMac)} 发送`] : []),
+    ...(newlineKey ? [`${chordLabel(newlineKey, isMac)} 换行`] : []),
+  ];
+  const placeholder = disabled ? '离线中' : keyHints.length > 0 ? keyHints.join('，') : '输入消息';
   const hasRightTools = toolbar.right.length > 0;
   const hasToolbar = toolbar.left.length > 0 || hasRightTools || toolbar.showSend;
   const renderToolButton = (button: ComposerToolButton, side: ComposerToolbarSide) => {

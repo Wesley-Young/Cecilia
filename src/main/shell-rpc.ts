@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
+import { keybindingActions, maxChordsPerAction } from '#core/model/keybinding.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type FileDownloadState, type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 import type {
@@ -12,6 +13,7 @@ import type {
   TestRemoteInput,
   TestRemoteResult,
 } from '#main/plugins/accounts/service.ts';
+import { isThemeChoice, themeSummaries } from '#main/plugins/appearance/themes.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
 import type { DownloadedFileEntry, DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import {
@@ -229,6 +231,11 @@ export interface ShellPrefsSession {
   update(patch: ShellPrefsPatch): Promise<ShellPrefs>;
 }
 
+export interface GlobalShortcutSession {
+  /** The system-wide shortcuts that could not be registered, usually because another program holds them. */
+  getFailed(): string[];
+}
+
 export interface GitHubPreviewSession {
   preview(target: GitHubTarget): Promise<GitHubPreviewResult>;
   getStatus(): GitHubStatus;
@@ -413,6 +420,7 @@ export function createShellRouter(
   uploads: UploadsSession,
   appearance: AppearanceSession,
   storage: StorageSession,
+  shortcuts: GlobalShortcutSession,
 ) {
   return t.router({
     system: {
@@ -421,6 +429,7 @@ export function createShellRouter(
         .input(z.object({ url: z.string().min(1) }))
         .mutation(({ input }) => openExternalUrl(input.url)),
       accentColor: t.procedure.query(() => appearance.getSystemAccent()),
+      themes: t.procedure.query(() => themeSummaries),
       accentColorUpdates: t.procedure.subscription(({ signal }) =>
         listenState(
           () => appearance.getSystemAccent(),
@@ -499,6 +508,9 @@ export function createShellRouter(
           z.object({
             colorMode: z.enum(['system', 'light', 'dark']).optional(),
             zoom: z.number().int().min(minZoom).max(maxZoom).multipleOf(zoomStep).optional(),
+            keybindings: z
+              .partialRecord(z.enum(keybindingActions), z.array(z.string().max(48)).max(maxChordsPerAction))
+              .optional(),
             showTrayIcon: z.boolean().optional(),
             closeToTray: z.boolean().optional(),
             autoCheckUpdates: z.boolean().optional(),
@@ -510,7 +522,10 @@ export function createShellRouter(
                 accent: z.enum([...accentPresets, 'system', 'custom']),
                 customAccent: z.string().regex(/^#[0-9a-f]{6}$/i),
                 background: z.enum(['neutral', 'accent', 'custom']),
-                backgroundHue: z.number().int().min(0).max(359),
+                backgroundLight: z.string().regex(/^#[0-9a-f]{6}$/i),
+                backgroundDark: z.string().regex(/^#[0-9a-f]{6}$/i),
+                lightTheme: z.string().refine((value) => isThemeChoice(value, false)),
+                darkTheme: z.string().refine((value) => isThemeChoice(value, true)),
                 uiFont: z.string().max(300),
                 messageFontSize: z.number().int().min(minMessageFontSize).max(maxMessageFontSize),
                 hdr: z.boolean(),
@@ -555,6 +570,9 @@ export function createShellRouter(
           }
           return prefs.update(input);
         }),
+    },
+    shortcuts: {
+      failed: t.procedure.query(() => shortcuts.getFailed()),
     },
     window: {
       restoredChat: t.procedure.query(() => window.getRestoredChat()),

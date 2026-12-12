@@ -14,9 +14,11 @@ import {
   useState,
 } from 'react';
 
+import { chordOf } from '#core/model/keybinding.ts';
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { copyImage } from '@/lib/clipboard';
+import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { extractMarkdownImages, markdownImageItemId } from '@/lib/markdown';
 import { core, errorMessage } from '@/lib/rpc';
 
@@ -611,25 +613,31 @@ function Stage({
     return () => element.removeEventListener('wheel', onWheel);
   }, [longMode, menuAt, ready, zoom]);
 
+  const bindings = useKeybindings();
+  useKeybindingViewer('image-viewer');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (menuAt || jumping || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
-        return;
-      }
-      if (event.key === 'ArrowLeft') {
+      if (menuAt || jumping || event.isComposing) return;
+      const chord = chordOf(event);
+      if (!chord) return;
+      if (bindings['image.previous'].includes(chord)) {
         event.preventDefault();
         onPrev(event.repeat);
-      } else if (event.key === 'ArrowRight') {
+      } else if (bindings['image.next'].includes(chord)) {
         event.preventDefault();
         onNext(event.repeat);
-      } else if (event.key === ' ' && !event.repeat && !(event.target instanceof HTMLButtonElement)) {
+      } else if (
+        bindings['image.close'].includes(chord) &&
+        !event.repeat &&
+        !(event.target instanceof HTMLButtonElement)
+      ) {
         event.preventDefault();
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [jumping, menuAt, onClose, onNext, onPrev]);
+  }, [bindings, jumping, menuAt, onClose, onNext, onPrev]);
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     if (!hasMenuActions || jumping) return;

@@ -1,6 +1,6 @@
 import { Avatar, Button, Dropdown, SearchField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCheck, ChevronLeft, ChevronRight, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
+import { Bell, Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -16,13 +16,22 @@ import {
 } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
-import { type Conversation, friendName, isFoldedInAssistant, isFoldedInShielded } from '#core/model/contact.ts';
+import {
+  type Conversation,
+  friendName,
+  type GroupMsgMask,
+  groupMsgMasks,
+  isFoldedInAssistant,
+  isFoldedInShielded,
+} from '#core/model/contact.ts';
+import { chordOf } from '#core/model/keybinding.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
-import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { listTime } from '@/lib/format';
+import { useKeybindings } from '@/lib/keybindings';
 import { useMediaQuery } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
 import { core, errorMessage } from '@/lib/rpc';
@@ -91,6 +100,24 @@ export interface PromotedPeer {
 export interface ConversationListHandle {
   /** Scrolls to and flashes the next unmuted unread conversation, or scrolls to the top when none are unread. */
   locateUnread: () => void;
+  /** Opens the conversation after (`1`) or before (`-1`) the selected one in the list on screen, wrapping around. */
+  selectAdjacent: (offset: 1 | -1) => void;
+  /** Opens the next unmuted unread conversation of the main list after the selected one, if there is one. */
+  selectNextUnread: () => void;
+}
+
+const groupMsgMaskLabels = {
+  notify: '接收并提醒',
+  receive: '接收不提醒',
+  assistant: '收进群助手',
+  shield: '屏蔽消息',
+} satisfies Record<GroupMsgMask, string>;
+
+/** The mask a group conversation's flags stand for. */
+function msgMaskOf(conversation: Conversation): GroupMsgMask {
+  if (conversation.shielded) return 'shield';
+  if (conversation.assistant) return 'assistant';
+  return conversation.muted ? 'receive' : 'notify';
 }
 
 interface Props {
@@ -112,6 +139,7 @@ const ConversationRow = memo(function ConversationRow({
   draft,
   onSelect,
   onTogglePin,
+  onSetMsgMask,
 }: {
   conversation: Conversation;
   active: boolean;
@@ -120,10 +148,12 @@ const ConversationRow = memo(function ConversationRow({
   draft: string | undefined;
   onSelect: (peer: Peer) => void;
   onTogglePin: (peer: Peer, pinned: boolean) => void;
+  onSetMsgMask: (group: number, msgMask: GroupMsgMask) => void;
 }) {
   const key = peerKey(conversation.peer);
   const mention = mentionPrefix(conversation);
   const unreadIncreases = useIncreaseCount(conversation.unread);
+  const msgMask = conversation.peer.scene === 'group' ? msgMaskOf(conversation) : undefined;
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -209,6 +239,27 @@ const ConversationRow = memo(function ConversationRow({
                 icon={conversation.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
                 label={conversation.pinned ? '取消置顶' : '置顶会话'}
               />
+              {msgMask && (
+                <ContextSubmenu id="msg-mask" icon={<Bell className="size-3.5" />} label="消息提醒">
+                  <Dropdown.Menu
+                    aria-label="选择消息提醒方式"
+                    className="gap-0.5"
+                    onAction={(key) => {
+                      setMenuAt(undefined);
+                      if (key !== msgMask) onSetMsgMask(conversation.peer.uin, key as GroupMsgMask);
+                    }}
+                  >
+                    {groupMsgMasks.map((mask) => (
+                      <ContextMenuItem
+                        key={mask}
+                        id={mask}
+                        icon={mask === msgMask ? <Check className="size-3.5" /> : <span className="size-3.5" />}
+                        label={groupMsgMaskLabels[mask]}
+                      />
+                    ))}
+                  </Dropdown.Menu>
+                </ContextSubmenu>
+              )}
             </Dropdown.Menu>
           </ContextMenu>
         )}
@@ -574,11 +625,22 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
+  const setGroupMsgMask = useMutation(
+    core.contacts.setGroupMsgMask.mutationOptions({
+      onSuccess: (_, { msgMask }) => toast(`已设为${groupMsgMaskLabels[msgMask]}`),
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
 
   const { mutate: mutateAssistantRead } = markAssistantRead;
   const { mutate: mutatePinned } = setPinned;
+  const { mutate: mutateMsgMask } = setGroupMsgMask;
   const handleMarkAssistantRead = useCallback(() => mutateAssistantRead(), [mutateAssistantRead]);
   const togglePin = useCallback((peer: Peer, pinned: boolean) => mutatePinned({ peer, pinned }), [mutatePinned]);
+  const changeMsgMask = useCallback(
+    (group: number, msgMask: GroupMsgMask) => mutateMsgMask({ group, msgMask }),
+    [mutateMsgMask],
+  );
 
   const listRef = useRef<VListHandle>(null);
   const pendingScroll = useRef<string | undefined>(selectedKey);
@@ -806,8 +868,10 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     listRef.current?.scrollTo(0);
   }, []);
 
+  const bindings = useKeybindings();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (viewingFolder !== undefined && event.key === 'Escape' && !query) {
+    const chord = chordOf(event);
+    if (viewingFolder !== undefined && chord && bindings['nav.exitFolder'].includes(chord) && !query) {
       event.preventDefault();
       closeFolder();
     }
@@ -906,9 +970,40 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     focusRow(target);
   }, [searching, viewingFolder, conversationByKey, visibleIndexByKey, focusRow]);
 
-  useImperativeHandle(
-    ref,
-    () => ({
+  useImperativeHandle(ref, () => {
+    /** Opens `conversation` and brings its row into view. */
+    const open = (conversation: Conversation) => {
+      const key = peerKey(conversation.peer);
+      onSelect(conversation.peer);
+      if (query) setQuery('');
+      const index = searching ? undefined : visibleIndexRef.current.get(key);
+      // Not on screen yet: the row shows once the search or the folder it was opened from is gone.
+      if (index === undefined) pendingScroll.current = key;
+      else listRef.current?.scrollToIndex(index, { align: 'nearest' });
+    };
+    return {
+      selectAdjacent: (offset) => {
+        const keys = items.flatMap((entry) => (entry.kind === 'conversation' ? [entry.key] : []));
+        const at = selectedKey === undefined ? -1 : keys.indexOf(selectedKey);
+        // From a conversation that is not in this list, start at the end the key leads away from.
+        const next = at === -1 ? (offset === 1 ? 0 : keys.length - 1) : (at + offset + keys.length) % keys.length;
+        const target = conversationByKey.get(keys[next] ?? '');
+        if (target) open(target);
+      },
+      selectNextUnread: () => {
+        const listed = mainEntries.flatMap((entry) => (entry.kind === 'conversation' ? [entry.conversation] : []));
+        const at = listed.findIndex((conversation) => peerKey(conversation.peer) === selectedKey);
+        const target = [...listed.slice(at + 1), ...listed.slice(0, at + 1)].find(
+          (conversation) =>
+            !conversation.muted && conversation.unread > 0 && peerKey(conversation.peer) !== selectedKey,
+        );
+        if (!target) {
+          toast('没有未读会话');
+          return;
+        }
+        if (viewingFolder !== undefined) setActiveFolder(undefined);
+        open(target);
+      },
       locateUnread: () => {
         const inFolder = viewingFolder !== undefined;
         const displayedKeys =
@@ -952,9 +1047,21 @@ export default function ConversationList({ ref, conversations, selected, draftPr
           focusRow(target);
         }
       },
-    }),
-    [mainConversations, mainEntries, items, viewingFolder, query, searching, reducedMotion, commitOrder, focusRow],
-  );
+    };
+  }, [
+    mainConversations,
+    mainEntries,
+    items,
+    viewingFolder,
+    query,
+    searching,
+    reducedMotion,
+    commitOrder,
+    focusRow,
+    selectedKey,
+    conversationByKey,
+    onSelect,
+  ]);
 
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -1095,6 +1202,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
                   draft={draft}
                   onSelect={selectConversation}
                   onTogglePin={togglePin}
+                  onSetMsgMask={changeMsgMask}
                 />
               );
             }}

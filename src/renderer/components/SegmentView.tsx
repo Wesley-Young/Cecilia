@@ -28,6 +28,7 @@ import {
   type VideoSegment,
 } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import CoverImage from '@/components/CoverImage';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import { FileCard, type FileContext } from '@/components/FileCard';
@@ -205,7 +206,7 @@ function Picture(props: {
   const ready = src !== undefined && src === loaded && !failed;
   // Regular images need a readable image URL to `+1`, whereas market faces resend from stored protocol metadata.
   const showPlusOne = Boolean(onPlusOne) && (!failed || !fileId);
-  const box = `block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
+  const box = `relative block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
   const style = { width, aspectRatio: `${width} / ${height}` };
   const imageAttrs = {
     ...(fileId ? { [imageFileIdAttr]: fileId } : {}),
@@ -286,7 +287,8 @@ function Picture(props: {
     );
   }
   const image = src && (
-    <img
+    <CoverImage
+      frame={width / height}
       src={src}
       alt={alt}
       onLoad={() => setLoaded(src)}
@@ -298,7 +300,6 @@ function Picture(props: {
         event.dataTransfer.setData(imageSubTypeDragType, subType);
         event.dataTransfer.effectAllowed = 'copy';
       }}
-      className="size-full object-cover"
     />
   );
   if (!ready) {
@@ -339,7 +340,7 @@ function Picture(props: {
         onDoubleClick={open}
         onKeyDown={onKeyDown}
         onContextMenu={openMenu}
-        className={`${box} relative cursor-default outline-none focus:ring-2 focus:ring-focus ${menuAt ? 'ring-2 ring-focus' : ''}`}
+        className={`${box} cursor-default outline-none focus:ring-2 focus:ring-focus ${menuAt ? 'ring-2 ring-focus' : ''}`}
         style={style}
       >
         {image}
@@ -852,7 +853,7 @@ function QuoteThumbnail({ segment }: { segment: QuoteThumbnailSegment }) {
   return (
     <span className="relative block size-8 shrink-0 overflow-hidden rounded-[3px] bg-current/10">
       {src && src !== broken && (
-        <img src={src} alt="" draggable={false} onError={() => setBroken(src)} className="size-full object-cover" />
+        <CoverImage frame={1} src={src} alt="" draggable={false} onError={() => setBroken(src)} />
       )}
       {segment.type === 'video' && (
         <span

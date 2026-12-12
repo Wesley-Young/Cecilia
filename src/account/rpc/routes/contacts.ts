@@ -1,7 +1,13 @@
 import { z } from 'zod';
 
 import type { ContactService } from '#core/contacts/service.ts';
-import { isValidMuteDuration, maxMemberTitleBytes, maxServerCategoryId, utf8ByteLength } from '#core/model/contact.ts';
+import {
+  groupMsgMasks,
+  isValidMuteDuration,
+  maxMemberTitleBytes,
+  maxServerCategoryId,
+  utf8ByteLength,
+} from '#core/model/contact.ts';
 import { publicProcedure } from '../procedures.ts';
 
 const uin = z.number().int().positive();
@@ -92,6 +98,9 @@ export function contactRoutes(contacts: ContactService) {
           input.reason ?? '',
         ),
       ),
+    setGroupMsgMask: publicProcedure
+      .input(z.object({ group: uin, msgMask: z.enum(groupMsgMasks) }))
+      .mutation(({ input }) => contacts.setGroupMsgMask(input.group, input.msgMask)),
     /** An empty remark clears it. */
     setFriendRemark: publicProcedure
       .input(z.object({ uin, remark: z.string().trim() }))

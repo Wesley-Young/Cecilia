@@ -20,7 +20,10 @@ export interface Friend {
   doNotDisturb: boolean;
 }
 
-export type GroupMsgMask = 'notify' | 'assistant' | 'shield' | 'receive';
+/** In the order a menu offers them. */
+export const groupMsgMasks = ['notify', 'receive', 'assistant', 'shield'] as const;
+/** How a group's messages reach this account: notified, received silently, folded into the assistant, or dropped. */
+export type GroupMsgMask = (typeof groupMsgMasks)[number];
 
 export interface Group {
   uin: number;

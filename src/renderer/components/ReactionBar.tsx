@@ -35,13 +35,10 @@ import {
   type RecentReaction,
   useRecentReactions,
 } from '@/lib/emoji-reactions';
-import { faceAdvInput, faceBaseInput, useFaceDetail } from '@/lib/faces';
-import { useMediaQuery } from '@/lib/media';
-import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
+import { useAnimatedFace, useFaceDetail } from '@/lib/faces';
+import { core, errorMessage, queryClient } from '@/lib/rpc';
 
 const numericId = /^\d+$/;
-/** Brief delay before fetching uncached APNG assets on pointer sweep. */
-const hoverApngDelayMs = 80;
 /** Delay before hover prefetches reactor users, so sweeping across pills makes no requests. */
 const hoverPrefetchDelayMs = 60;
 /** Intentional dwell delay before opening the reactor list on hover. */
@@ -91,61 +88,18 @@ export const useMessageReactionMenu = () => useContext(MessageReactionMenuContex
 function FaceReactionIcon({
   faceId,
   label,
-  hovered,
   sizeClass = 'size-4',
 }: {
   faceId: number;
   label: string;
-  hovered: boolean;
   sizeClass?: string;
 }) {
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const [animate, setAnimate] = useState(false);
-  const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
-  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  const { detail, isPending: detailPending } = useFaceDetail(faceId);
-  const qSid = detail?.qSid ?? '';
-  const advUrl = detail?.advUrl ?? '';
-
-  useEffect(() => {
-    clearTimeout(timerRef.current);
-    timerRef.current = undefined;
-    if (!hovered || reducedMotion) {
-      setAnimate(false);
-      return;
-    }
-    if (advUrl && queryClient.getQueryData(shell.media.faceAdv.queryKey({ qSid, url: advUrl })) !== undefined) {
-      setAnimate(true);
-      return;
-    }
-    timerRef.current = setTimeout(() => setAnimate(true), hoverApngDelayMs);
-    return () => clearTimeout(timerRef.current);
-  }, [hovered, reducedMotion, qSid, advUrl]);
-
-  const baseQuery = useQuery(
-    shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
-  );
-  const advQuery = useQuery(
-    shell.media.faceAdv.queryOptions(faceAdvInput(detail), { enabled: animate && Boolean(advUrl) }),
-  );
-
-  const isBroken = (src: string | null | undefined): src is string =>
-    typeof src === 'string' && brokenSrcs.includes(src);
-  const markBroken = (src: string) => {
-    setBrokenSrcs((previous) => (previous.includes(src) ? previous : [...previous, src]));
-  };
-
-  const basePng = baseQuery.data?.png ?? null;
-  const baseLargePng = baseQuery.data?.largePng ?? null;
-  const advApng = animate ? (advQuery.data?.apng ?? null) : null;
-  // Render APNG while hovered (unless reduced motion is set), otherwise keep the lightweight static PNG.
-  const candidates = animate ? [advApng, basePng, baseLargePng] : [basePng, baseLargePng];
-  const src = candidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
+  const { src, loading, markBroken, ref } = useAnimatedFace(faceId);
 
   if (src) {
     return (
       <img
+        ref={ref}
         src={src}
         alt=""
         draggable={false}
@@ -155,36 +109,31 @@ function FaceReactionIcon({
       />
     );
   }
-  if (detailPending || (Boolean(detail?.baseUrl) && baseQuery.isPending)) {
-    return <span aria-hidden="true" className={`${sizeClass} shrink-0 rounded-full bg-current/10`} />;
+  if (loading) {
+    return <span ref={ref} aria-hidden="true" className={`${sizeClass} shrink-0 rounded-full bg-current/10`} />;
   }
-  return <span className="max-w-12 truncate text-[11px]">{label}</span>;
+  return (
+    <span ref={ref} className="max-w-12 truncate text-[11px]">
+      {label}
+    </span>
+  );
 }
 
 function ReactionIcon({
   code,
   type,
   label,
-  hovered,
   size = 'sm',
 }: {
   code: string;
   type: number;
   label: string;
-  hovered: boolean;
   size?: 'sm' | 'md';
 }) {
   if (type === reactionTypeFace && numericId.test(code)) {
     const faceId = Number(code);
     if (Number.isSafeInteger(faceId)) {
-      return (
-        <FaceReactionIcon
-          faceId={faceId}
-          label={label}
-          hovered={hovered}
-          sizeClass={size === 'md' ? 'size-5' : 'size-4'}
-        />
-      );
+      return <FaceReactionIcon faceId={faceId} label={label} sizeClass={size === 'md' ? 'size-5' : 'size-4'} />;
     }
   }
   if (type === reactionTypeEmoji) {
@@ -211,7 +160,6 @@ function QuickReactionButton({
   added: boolean;
   onPick: () => void;
 }) {
-  const [hovered, setHovered] = useState(false);
   const rawFaceId = item.type === reactionTypeFace && numericId.test(item.code) ? Number(item.code) : null;
   const resolvedFaceId = rawFaceId !== null && Number.isSafeInteger(rawFaceId) ? rawFaceId : null;
   const { detail: faceDetail } = useFaceDetail(resolvedFaceId);
@@ -222,8 +170,6 @@ function QuickReactionButton({
       title={resolvedLabel}
       aria-label={resolvedLabel}
       aria-pressed={added}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       onClick={(event) => {
         event.stopPropagation();
         onPick();
@@ -232,7 +178,7 @@ function QuickReactionButton({
         added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >
-      <ReactionIcon code={item.code} type={item.type} label={resolvedLabel} hovered={hovered} size="md" />
+      <ReactionIcon code={item.code} type={item.type} label={resolvedLabel} size="md" />
     </button>
   );
 }
@@ -431,7 +377,6 @@ function ReactionPill({
       easing: 'cubic-bezier(0.3, 1.5, 0.6, 1)',
     });
   }, [reaction.count]);
-  const [hovered, setHovered] = useState(false);
   const [usersMode, setUsersMode] = useState<'hover' | 'pinned' | null>(null);
   const prefetchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const openTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -659,14 +604,8 @@ function ReactionPill({
         onPointerDown={handlePointerDown}
         onClick={handleClick}
         onContextMenu={handleContextMenu}
-        onMouseEnter={() => {
-          setHovered(true);
-          scheduleHoverOpen();
-        }}
-        onMouseLeave={() => {
-          setHovered(false);
-          scheduleHoverClose();
-        }}
+        onMouseEnter={scheduleHoverOpen}
+        onMouseLeave={scheduleHoverClose}
         className={`inline-flex h-6 items-center gap-1 rounded-full text-xs leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${pillPadding} ${
           isNew ? 'motion-safe:animate-pop' : ''
         } ${canReact ? 'cursor-pointer' : 'cursor-default opacity-80'} ${
@@ -675,7 +614,7 @@ function ReactionPill({
             : 'bg-default/65 text-foreground ring-1 ring-inset ring-separator hover:bg-default-hover'
         }`}
       >
-        <ReactionIcon code={reaction.code} type={reaction.type} label={resolvedLabel} hovered={hovered} />
+        <ReactionIcon code={reaction.code} type={reaction.type} label={resolvedLabel} />
         {previewUins.length > 0 && (
           <span aria-hidden="true" className="flex items-center -space-x-1">
             {previewUins.map((uin) => (

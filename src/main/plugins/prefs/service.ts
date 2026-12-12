@@ -1,5 +1,13 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
+import {
+  type KeybindingOverrides,
+  normalizeKeybindingOverrides,
+  sameKeybindingOverrides,
+} from '#core/model/keybinding.ts';
+import { tintedBackground } from '#main/plugins/appearance/colors.ts';
+import { defaultTheme, isThemeChoice } from '#main/plugins/appearance/themes.ts';
+
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -19,7 +27,7 @@ export type AccentPreset = (typeof accentPresets)[number];
 /** A preset, the OS accent color, or a color the user picked. */
 export type AccentColor = AccentPreset | 'system' | 'custom';
 
-/** How the neutral surfaces are tinted: not at all, with the accent's hue, or with a hue the user picked. */
+/** Where the surfaces get their color: HeroUI's neutrals, those with the accent's hue, or a background the user picked. */
 export type BackgroundTint = 'neutral' | 'accent' | 'custom';
 
 /** Message text size range in px; the default 14 matches the rest of the interface. */
@@ -44,8 +52,12 @@ export interface AppearancePrefs {
   /** The picked accent as `#rrggbb`, kept while another accent is chosen. */
   customAccent: string;
   background: BackgroundTint;
-  /** Hue in degrees (0–359) for the `custom` background tint. */
-  backgroundHue: number;
+  /** The picked background of each mode as `#rrggbb`, for the `custom` tint. */
+  backgroundLight: string;
+  backgroundDark: string;
+  /** The built-in theme used in light mode and the one used in dark mode, or `default` for the app's own colors. */
+  lightTheme: string;
+  darkTheme: string;
   /** CSS `font-family` for the interface; empty means the system default. */
   uiFont: string;
   /** Message text size in px. */
@@ -58,7 +70,10 @@ const defaultAppearance: AppearancePrefs = {
   accent: 'blue',
   customAccent: '#7c5cff',
   background: 'neutral',
-  backgroundHue: 30,
+  backgroundLight: tintedBackground(30, 'light'),
+  backgroundDark: tintedBackground(30, 'dark'),
+  lightTheme: defaultTheme,
+  darkTheme: defaultTheme,
   uiFont: '',
   messageFontSize: defaultMessageFontSize,
   hdr: false,
@@ -153,11 +168,18 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
   if (!raw || typeof raw !== 'object') return base;
   const record = raw as Record<string, unknown>;
   const uiFont = typeof record.uiFont === 'string' ? normalizeUiFont(record.uiFont) : null;
+  // Earlier versions stored a hue for the custom background instead of a color per mode.
+  const legacyHue = isHue(record.backgroundHue) ? record.backgroundHue : null;
+  const pickedBackground = (value: unknown, mode: 'light' | 'dark', kept: string) =>
+    isHexColor(value) ? value.toLowerCase() : legacyHue === null ? kept : tintedBackground(legacyHue, mode);
   return {
     accent: isAccentColor(record.accent) ? record.accent : base.accent,
     customAccent: isHexColor(record.customAccent) ? record.customAccent.toLowerCase() : base.customAccent,
     background: isBackgroundTint(record.background) ? record.background : base.background,
-    backgroundHue: isHue(record.backgroundHue) ? record.backgroundHue : base.backgroundHue,
+    backgroundLight: pickedBackground(record.backgroundLight, 'light', base.backgroundLight),
+    backgroundDark: pickedBackground(record.backgroundDark, 'dark', base.backgroundDark),
+    lightTheme: isThemeChoice(record.lightTheme, false) ? record.lightTheme : base.lightTheme,
+    darkTheme: isThemeChoice(record.darkTheme, true) ? record.darkTheme : base.darkTheme,
     uiFont: uiFont ?? base.uiFont,
     messageFontSize: isMessageFontSize(record.messageFontSize) ? record.messageFontSize : base.messageFontSize,
     hdr: typeof record.hdr === 'boolean' ? record.hdr : base.hdr,
@@ -259,6 +281,8 @@ export interface ShellPrefs {
    * that zoomed by shortcut only.
    */
   zoom: number | null;
+  /** Keyboard shortcuts that differ from the defaults, by action. */
+  keybindings: KeybindingOverrides;
   /** macOS: whether the menu bar icon is shown. */
   showTrayIcon: boolean;
   /** Windows / Linux: whether closing the main window hides it to the system tray instead of quitting. */
@@ -297,6 +321,7 @@ export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notificat
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
   zoom: null,
+  keybindings: {},
   showTrayIcon: true,
   closeToTray: true,
   autoCheckUpdates: true,
@@ -322,6 +347,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
   return {
     colorMode: isColorMode(record.colorMode) ? record.colorMode : defaults.colorMode,
     zoom: isZoom(record.zoom) ? record.zoom : defaults.zoom,
+    keybindings: normalizeKeybindingOverrides(record.keybindings),
     showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaults.showTrayIcon,
     closeToTray: typeof record.closeToTray === 'boolean' ? record.closeToTray : defaults.closeToTray,
     autoCheckUpdates:
@@ -375,6 +401,7 @@ export class ShellPrefsStore {
       appearance: { ...this.current.appearance },
       notifications: { ...this.current.notifications },
       cacheLimits: { ...this.current.cacheLimits },
+      keybindings: { ...this.current.keybindings },
     };
   }
 
@@ -397,6 +424,9 @@ export class ShellPrefsStore {
     const next: ShellPrefs = {
       colorMode: patch.colorMode ?? this.current.colorMode,
       zoom: patch.zoom ?? this.current.zoom,
+      // Replaced as a whole, so that leaving an action out restores its default keys.
+      keybindings:
+        patch.keybindings === undefined ? this.current.keybindings : normalizeKeybindingOverrides(patch.keybindings),
       showTrayIcon: patch.showTrayIcon ?? this.current.showTrayIcon,
       closeToTray: patch.closeToTray ?? this.current.closeToTray,
       autoCheckUpdates: patch.autoCheckUpdates ?? this.current.autoCheckUpdates,
@@ -414,6 +444,7 @@ export class ShellPrefsStore {
     if (
       next.colorMode === this.current.colorMode &&
       next.zoom === this.current.zoom &&
+      sameKeybindingOverrides(next.keybindings, this.current.keybindings) &&
       next.showTrayIcon === this.current.showTrayIcon &&
       next.closeToTray === this.current.closeToTray &&
       next.autoCheckUpdates === this.current.autoCheckUpdates &&

@@ -30,7 +30,7 @@ import {
   type BotUserInfo,
   type FriendNudgeEvent,
   type GroupMemberRole,
-  type GroupMsgMask,
+  GroupMsgMask,
   type GroupNudgeEvent,
   ImageFormat,
   ImageSubType,
@@ -333,6 +333,19 @@ const groupMsgMasks = {
 
 export function toGroupMsgMask(mask: GroupMsgMask): MsgMask {
   return groupMsgMasks[mask.name];
+}
+
+export function fromGroupMsgMask(mask: MsgMask): GroupMsgMask {
+  switch (mask) {
+    case 'notify':
+      return GroupMsgMask.NOTIFY;
+    case 'assistant':
+      return GroupMsgMask.ASSISTANT;
+    case 'shield':
+      return GroupMsgMask.SHIELD;
+    case 'receive':
+      return GroupMsgMask.RECEIVE;
+  }
 }
 
 export function toFriend(friend: BotFriend): Friend {

@@ -9,9 +9,11 @@ import {
   FieldError,
   Input,
   Label,
+  ListBox,
   parseColor,
   Radio,
   RadioGroup,
+  Select,
   Separator,
   Slider,
   Spinner,
@@ -48,6 +50,7 @@ import AppLogo from '@/components/AppLogo';
 import BackendCard from '@/components/BackendCard';
 import ComposerButtonsEditor from '@/components/ComposerButtonsEditor';
 import { ContextMenuItem } from '@/components/ContextMenu';
+import KeybindingsSection from '@/components/KeybindingsSection';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
 import RemoveAccountDialog from '@/components/RemoveAccountDialog';
@@ -57,17 +60,13 @@ import { type SettingsSection, settingsSectionLabels } from '@/components/Settin
 import StorageSection from '@/components/StorageSection';
 import ToolboxSection from '@/components/ToolboxSection';
 import UpdateCard from '@/components/UpdateCard';
+import WindowTitleCard from '@/components/WindowTitleCard';
 import {
   hasCustomWindowControls,
   isMac,
-  isSendShortcut,
   isSidebarHeaderMode,
-  sendShortcutActionLabels,
-  sendShortcutNewlineLabels,
-  sendShortcuts,
   setConfirmExternalLinks,
   setFocusComposerOnOpen,
-  setSendShortcut,
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
   setTypeToFocusComposer,
@@ -75,7 +74,6 @@ import {
   sidebarHeaderModes,
   useConfirmExternalLinks,
   useFocusComposerOnOpen,
-  useSendShortcut,
   useSidebarHeaderMode,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
@@ -92,6 +90,7 @@ import {
   colorModeLabels,
   colorModes,
   defaultMessageFontSize,
+  defaultTheme,
   defaultZoom,
   isBackgroundTint,
   isColorMode,
@@ -100,10 +99,13 @@ import {
   maxZoom,
   minMessageFontSize,
   minZoom,
+  type ThemeSummary,
   updateAppearance,
   useAppearance,
+  useDarkMode,
   zoomStep,
 } from '@/lib/theme';
+import type { TitleValues } from '@/lib/window-title';
 
 const colorModeIcons = {
   system: Monitor,
@@ -321,7 +323,6 @@ function NetworkProxyCard() {
 }
 
 function GeneralSection() {
-  const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const confirmExternalLinks = useConfirmExternalLinks();
   const focusOnOpen = useFocusComposerOnOpen();
@@ -392,29 +393,6 @@ function GeneralSection() {
           )}
         </div>
       )}
-
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <RadioGroup
-          variant="secondary"
-          value={sendShortcut}
-          onChange={(value) => {
-            if (isSendShortcut(value)) setSendShortcut(value);
-          }}
-        >
-          <Label className="font-semibold text-sm">发送消息</Label>
-          {sendShortcuts.map((id) => (
-            <Radio key={id} value={id}>
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                <Label>{sendShortcutActionLabels[id]}</Label>
-              </Radio.Content>
-              <Description>{sendShortcutNewlineLabels[id]}</Description>
-            </Radio>
-          ))}
-        </RadioGroup>
-      </div>
 
       <div className="flex flex-col gap-5 rounded-2xl border border-separator bg-surface p-5">
         <Switch isSelected={focusOnOpen} onChange={setFocusComposerOnOpen} className="w-full">
@@ -493,7 +471,7 @@ const previewReply: Extract<Segment, { type: 'reply' }> = {
   segments: [{ type: 'text', text: previewIncomingText }],
 };
 
-function AppearanceSection() {
+function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -509,6 +487,10 @@ function AppearanceSection() {
   const accent = appearance?.accent ?? 'blue';
   const background = appearance?.background ?? 'neutral';
   const messageFontSize = appearance?.messageFontSize ?? defaultMessageFontSize;
+  const themes = useQuery({ ...shell.system.themes.queryOptions(), staleTime: Number.POSITIVE_INFINITY }).data ?? [];
+  const lightTheme = appearance?.lightTheme ?? defaultTheme;
+  const darkTheme = appearance?.darkTheme ?? defaultTheme;
+  const dark = useDarkMode();
   const uiFont = appearance?.uiFont ?? '';
   // Zooming rescales the page under the pointer, so a drag only previews the value and releasing applies it.
   const [zoomDraft, setZoomDraft] = useState<number>();
@@ -636,6 +618,26 @@ function AppearanceSection() {
         </ToggleButtonGroup>
       </div>
 
+      <div className="flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-5">
+        <span className="font-semibold text-sm">主题</span>
+        <ThemeSelect
+          label="浅色模式"
+          dark={false}
+          value={lightTheme}
+          themes={themes}
+          isDisabled={appearance === undefined}
+          onChange={(id) => save({ lightTheme: id }).catch(() => {})}
+        />
+        <ThemeSelect
+          label="深色模式"
+          dark
+          value={darkTheme}
+          themes={themes}
+          isDisabled={appearance === undefined}
+          onChange={(id) => save({ darkTheme: id }).catch(() => {})}
+        />
+      </div>
+
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <div className="flex items-baseline justify-between gap-4">
           <span id="accent-color-label" className="font-semibold text-sm">
@@ -687,46 +689,56 @@ function AppearanceSection() {
           })}
         </div>
         {accent === 'custom' && appearance && (
-          <CustomAccentEditor
+          <PickedColorEditor
             value={appearance.customAccent}
             onChange={(hex) => save({ accent: 'custom', customAccent: hex }).catch(() => {})}
           />
         )}
-        <Separator className="my-5" />
-        <span id="background-tint-label" className="font-semibold text-sm">
-          背景
-        </span>
-        <ToggleButtonGroup
-          aria-labelledby="background-tint-label"
-          selectionMode="single"
-          disallowEmptySelection
-          fullWidth
-          isDisabled={appearance === undefined}
-          selectedKeys={[background]}
-          onSelectionChange={(keys) => {
-            const [next] = keys;
-            if (typeof next === 'string' && isBackgroundTint(next) && next !== background) {
-              save({ background: next }).catch(() => {});
-            }
-          }}
-          className="mt-4"
-        >
-          {backgroundTints.map((id, index) => (
-            <ToggleButton key={id} id={id}>
-              {index > 0 && (
-                <ToggleButtonGroup.Separator
-                  className={id === background || backgroundTints[index - 1] === background ? 'opacity-0' : undefined}
-                />
-              )}
-              {backgroundTintLabels[id]}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        {background === 'custom' && appearance && (
-          <BackgroundHueSlider
-            value={appearance.backgroundHue}
-            onChange={(hue) => save({ backgroundHue: hue }).catch(() => {})}
-          />
+        {/* A built-in theme brings its own surfaces, so the tint is offered only while the mode on screen has none. */}
+        {(dark ? darkTheme : lightTheme) === defaultTheme && (
+          <>
+            <Separator className="my-5" />
+            <span id="background-tint-label" className="font-semibold text-sm">
+              背景
+            </span>
+            <ToggleButtonGroup
+              aria-labelledby="background-tint-label"
+              selectionMode="single"
+              disallowEmptySelection
+              fullWidth
+              isDisabled={appearance === undefined}
+              selectedKeys={[background]}
+              onSelectionChange={(keys) => {
+                const [next] = keys;
+                if (typeof next === 'string' && isBackgroundTint(next) && next !== background) {
+                  save({ background: next }).catch(() => {});
+                }
+              }}
+              className="mt-4"
+            >
+              {backgroundTints.map((id, index) => (
+                <ToggleButton key={id} id={id}>
+                  {index > 0 && (
+                    <ToggleButtonGroup.Separator
+                      className={
+                        id === background || backgroundTints[index - 1] === background ? 'opacity-0' : undefined
+                      }
+                    />
+                  )}
+                  {backgroundTintLabels[id]}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            {background === 'custom' && appearance && (
+              <PickedColorEditor
+                // Each mode has a background of its own; the sliders start over when the other one is shown.
+                key={dark ? 'dark' : 'light'}
+                caption={dark ? '深色模式的背景' : '浅色模式的背景'}
+                value={dark ? appearance.backgroundDark : appearance.backgroundLight}
+                onChange={(hex) => save(dark ? { backgroundDark: hex } : { backgroundLight: hex }).catch(() => {})}
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -867,6 +879,8 @@ function AppearanceSection() {
         </RadioGroup>
       </div>
 
+      <WindowTitleCard values={titleValues} />
+
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <Switch
           isSelected={appearance?.hdr ?? false}
@@ -889,14 +903,91 @@ function AppearanceSection() {
   );
 }
 
-const customAccentChannels = [
+/** Picks the built-in theme of one color mode; the first choice keeps the app's own colors. */
+function ThemeSelect({
+  label,
+  dark,
+  value,
+  themes,
+  isDisabled,
+  onChange,
+}: {
+  label: string;
+  dark: boolean;
+  value: string;
+  themes: readonly ThemeSummary[];
+  isDisabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const mode = dark ? 'dark' : 'light';
+  const choices = [
+    // The app's own colors follow the accent and the background tint; the main process publishes them per mode.
+    {
+      id: defaultTheme,
+      label: 'Cecilia',
+      background: `var(--cecilia-${mode}-background)`,
+      accent: `var(--cecilia-${mode}-accent)`,
+    },
+    ...themes.filter((theme) => theme.dark === dark),
+  ];
+  return (
+    <Select
+      variant="secondary"
+      selectedKey={value}
+      isDisabled={isDisabled}
+      onSelectionChange={(key) => {
+        if (key !== null && key !== value) onChange(String(key));
+      }}
+      className="flex-row items-center justify-between gap-4"
+    >
+      <Label className="text-sm">{label}</Label>
+      <Select.Trigger className="w-60">
+        <Select.Value />
+        <Select.Indicator />
+      </Select.Trigger>
+      <Select.Popover className="app-no-drag">
+        <ListBox>
+          {choices.map((theme) => (
+            <ListBox.Item key={theme.id} id={theme.id} textValue={theme.label}>
+              {/* One element, so the trigger shows the selected theme the same way as its row here. */}
+              <span className="flex min-w-0 items-center gap-2.5">
+                {/* The theme's page with its accent on it; these are the theme's colors, not the page's. */}
+                <span
+                  aria-hidden="true"
+                  className="flex size-5 shrink-0 items-center justify-center rounded-md inset-ring inset-ring-foreground/15"
+                  style={{ backgroundColor: theme.background }}
+                >
+                  <span className="size-2 rounded-full" style={{ backgroundColor: theme.accent }} />
+                </span>
+                <span className="truncate">{theme.label}</span>
+              </span>
+            </ListBox.Item>
+          ))}
+        </ListBox>
+      </Select.Popover>
+    </Select>
+  );
+}
+
+const pickedColorChannels = [
   { channel: 'hue', label: '色相' },
   { channel: 'saturation', label: '饱和度' },
   { channel: 'brightness', label: '明度' },
 ] as const;
 
-/** HSB sliders and hex field for the custom accent; the main process tunes any picked color for contrast. */
-function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+/**
+ * HSB sliders and hex field for a picked accent or background; the main process tunes any picked color for contrast.
+ */
+function PickedColorEditor({
+  caption,
+  value,
+  onChange,
+}: {
+  /** Says which color this is, where the heading above does not. */
+  caption?: string;
+  value: string;
+  onChange: (hex: string) => void;
+}) {
   // Multiple HSB values map to the same hex (hue 0 and 360, or any hue at 0% saturation or 0% brightness).
   // Keep the editor's own HSB color while its hex still matches the stored value so thumbs do not snap.
   const [local, setLocal] = useState(() => parseColor(value).toFormat('hsb'));
@@ -910,7 +1001,8 @@ function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex
 
   return (
     <div className="mt-5 flex flex-col gap-3.5">
-      {customAccentChannels.map(({ channel, label }) => (
+      {caption && <span className="text-muted text-xs">{caption}</span>}
+      {pickedColorChannels.map(({ channel, label }) => (
         <ColorSlider key={channel} channel={channel} colorSpace="hsb" value={color} onChange={updateColor}>
           <Label className="text-sm">{label}</Label>
           <ColorSlider.Output className="text-muted text-xs" />
@@ -935,32 +1027,6 @@ function CustomAccentEditor({ value, onChange }: { value: string; onChange: (hex
         </ColorField.Group>
       </ColorField>
     </div>
-  );
-}
-
-/** Hue for the custom background tint; only the hue is picked, so contrast stays as tuned in every mode. */
-function BackgroundHueSlider({ value, onChange }: { value: number; onChange: (hue: number) => void }) {
-  // Kept locally like the accent slider, so the thumb does not jump while a save is in flight.
-  const [local, setLocal] = useState(value);
-  const hue = Math.round(local) % 360 === value ? local : value;
-  return (
-    <ColorSlider
-      channel="hue"
-      colorSpace="hsb"
-      value={parseColor(`hsb(${hue}, 100%, 100%)`)}
-      onChange={(next) => {
-        const raw = next.getChannelValue('hue');
-        setLocal(raw);
-        onChange(Math.round(raw) % 360);
-      }}
-      className="mt-5"
-    >
-      <Label className="text-sm">色相</Label>
-      <ColorSlider.Output className="text-muted text-xs" />
-      <ColorSlider.Track>
-        <ColorSlider.Thumb />
-      </ColorSlider.Track>
-    </ColorSlider>
   );
 }
 
@@ -1431,10 +1497,12 @@ function AboutSection() {
 interface Props {
   section: SettingsSection;
   state: LoginState;
+  /** What the window title's variables stand for right now. */
+  titleValues: TitleValues;
   onLogout: () => void;
 }
 
-export default function SettingsPane({ section, state, onLogout }: Props) {
+export default function SettingsPane({ section, state, titleValues, onLogout }: Props) {
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <header
@@ -1445,11 +1513,14 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
         <h2 className="font-semibold text-base">{settingsSectionLabels[section]}</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-lg px-6 py-6">
+        {/* Rows of several keys need more room than the forms of the other sections. */}
+        <div className={`mx-auto w-full px-6 py-6 ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}>
           {section === 'general' ? (
             <GeneralSection />
           ) : section === 'appearance' ? (
-            <AppearanceSection />
+            <AppearanceSection titleValues={titleValues} />
+          ) : section === 'shortcuts' ? (
+            <KeybindingsSection />
           ) : section === 'storage' ? (
             <StorageSection />
           ) : section === 'toolbox' ? (
