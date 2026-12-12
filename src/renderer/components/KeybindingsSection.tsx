@@ -18,7 +18,7 @@ import {
   sameChords,
 } from '#core/model/keybinding.ts';
 import { keybindingActionLabels, keybindingGroups, keyRecorderAttr, useKeybindings } from '@/lib/keybindings';
-import { isMac } from '@/lib/preferences';
+import { isMac, useUpToReeditEnabled } from '@/lib/preferences';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const defaults = defaultKeybindings(isMac);
@@ -32,6 +32,7 @@ function ActionRow({
   action,
   chords,
   failed,
+  note,
   recording,
   problem,
   onRecord,
@@ -43,6 +44,8 @@ function ActionRow({
   chords: readonly string[];
   /** The chords the system refused to register. */
   failed: readonly string[];
+  /** Optional muted note clarifying a prerequisite for this action. */
+  note?: string;
   recording: boolean;
   problem: string | undefined;
   onRecord: () => void;
@@ -55,7 +58,10 @@ function ActionRow({
     <div className="flex flex-col gap-1 px-5 py-1.5">
       {/* The keys drop below the name once both no longer fit on one line. */}
       <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="mr-auto shrink-0 text-sm">{label}</span>
+        <div className="mr-auto flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-sm">{label}</span>
+          {note && <span className="truncate text-muted text-xs">{note}</span>}
+        </div>
         <div className="ml-auto flex min-w-0 max-w-full items-center gap-3">
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
             {chords.length === 0 && !recording && <span className="text-muted text-xs">未设置</span>}
@@ -120,6 +126,7 @@ function ActionRow({
 export default function KeybindingsSection() {
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const bindings = useKeybindings();
+  const upToReedit = useUpToReeditEnabled();
   const failed = useQuery(shell.shortcuts.failed.queryOptions()).data ?? [];
   const save = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -199,6 +206,7 @@ export default function KeybindingsSection() {
               action={action}
               chords={bindings[action]}
               failed={failed}
+              note={action === 'composer.reedit' && !upToReedit ? '未在「聊天」中开启' : undefined}
               recording={recording === action}
               problem={problem?.action === action ? problem.text : undefined}
               onRecord={() => {

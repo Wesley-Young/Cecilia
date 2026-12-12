@@ -199,27 +199,30 @@ export default function BackendCard({
       }
     >
       {!bare && (
-        <div className="flex items-center justify-between gap-2">
-          <span id="account-backend-label" className="font-semibold text-sm">
-            服务端连接
-          </span>
-          <div className="flex items-center gap-1.5">
-            {state?.overriddenByEnv && (
-              <Chip size="sm" variant="soft" color="default" className="h-5 px-2 text-[11px]">
-                环境变量指定
-              </Chip>
-            )}
-            {state?.mode === 'remote' && (
-              <Chip
-                size="sm"
-                variant="soft"
-                color={backendConnectionColors[state.connection]}
-                className="h-5 px-2 text-[11px]"
-              >
-                {backendConnectionLabels[state.connection]}
-              </Chip>
-            )}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <span id="account-backend-label" className="font-semibold text-sm">
+              服务端连接
+            </span>
+            <div className="flex items-center gap-1.5">
+              {state?.overriddenByEnv && (
+                <Chip size="sm" variant="soft" color="default" className="h-5 px-2 text-[11px]">
+                  环境变量指定
+                </Chip>
+              )}
+              {state?.mode === 'remote' && (
+                <Chip
+                  size="sm"
+                  variant="soft"
+                  color={backendConnectionColors[state.connection]}
+                  className="h-5 px-2 text-[11px]"
+                >
+                  {backendConnectionLabels[state.connection]}
+                </Chip>
+              )}
+            </div>
           </div>
+          <span className="text-muted text-xs">切换本机或远程服务，对全部账号生效</span>
         </div>
       )}
 

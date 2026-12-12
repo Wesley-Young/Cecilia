@@ -283,6 +283,57 @@ const focusComposerOnOpen = booleanPreference('cecilia:focus-composer-on-open', 
 const typeToFocusComposer = booleanPreference('cecilia:type-to-focus-composer', true);
 const assistantPinned = booleanPreference('cecilia:assistant-pinned', false);
 
+const upToReeditStorageKey = 'cecilia:up-to-reedit';
+const legacyToolboxStorageKey = 'cecilia:toolbox';
+const defaultUpToReedit = false;
+const upToReeditListeners = new Set<() => void>();
+
+function readUpToReedit(): boolean {
+  try {
+    const raw = localStorage.getItem(upToReeditStorageKey);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    // Preserve the choice from earlier versions where this option lived in Toolbox.
+    const legacyRaw = localStorage.getItem(legacyToolboxStorageKey);
+    if (legacyRaw) {
+      const parsed: unknown = JSON.parse(legacyRaw);
+      if (parsed && typeof parsed === 'object') {
+        const value = (parsed as Record<string, unknown>)['up-to-reedit'];
+        if (typeof value === 'boolean') return value;
+      }
+    }
+  } catch {
+    // Fall back to the default when storage is unavailable or corrupted.
+  }
+  return defaultUpToReedit;
+}
+
+let currentUpToReedit: boolean = readUpToReedit();
+
+function subscribeUpToReedit(listener: () => void): () => void {
+  upToReeditListeners.add(listener);
+  return () => {
+    upToReeditListeners.delete(listener);
+  };
+}
+
+/** Updates whether pressing the reedit shortcut in an empty composer recalls and edits the previous message. */
+export function setUpToReeditEnabled(next: boolean): void {
+  if (next === currentUpToReedit) return;
+  currentUpToReedit = next;
+  try {
+    localStorage.setItem(upToReeditStorageKey, String(next));
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of upToReeditListeners) listener();
+}
+
+/** Whether pressing the reedit shortcut in an empty composer recalls and edits the previous message (off by default). */
+export function useUpToReeditEnabled(): boolean {
+  return useSyncExternalStore(subscribeUpToReedit, () => currentUpToReedit);
+}
+
 /** Updates whether opening a conversation puts the caret in its composer. */
 export const setFocusComposerOnOpen = focusComposerOnOpen.set;
 /** Whether opening a conversation puts the caret in its composer (enabled by default). */

@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { chordLabel } from '#core/model/keybinding.ts';
 import type { LoginState } from '#core/model/login.ts';
 import type { Segment } from '#core/model/segment.ts';
 import AccountList from '@/components/AccountList';
@@ -61,6 +62,7 @@ import StorageSection from '@/components/StorageSection';
 import ToolboxSection from '@/components/ToolboxSection';
 import UpdateCard from '@/components/UpdateCard';
 import WindowTitleCard from '@/components/WindowTitleCard';
+import { useKeybindings } from '@/lib/keybindings';
 import {
   composerMessageFlowLabels,
   composerMessageFlows,
@@ -74,6 +76,7 @@ import {
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
   setTypeToFocusComposer,
+  setUpToReeditEnabled,
   sidebarHeaderModeLabels,
   sidebarHeaderModes,
   useComposerMessageFlow,
@@ -82,6 +85,7 @@ import {
   useSidebarHeaderMode,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
+  useUpToReeditEnabled,
 } from '@/lib/preferences';
 import { core, errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import {
@@ -327,11 +331,8 @@ function NetworkProxyCard() {
   );
 }
 
-function GeneralSection() {
-  const slashFaceMenu = useSlashFaceMenuEnabled();
-  const confirmExternalLinks = useConfirmExternalLinks();
-  const focusOnOpen = useFocusComposerOnOpen();
-  const typeToFocus = useTypeToFocusComposer();
+function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
+  const sidebarHeader = useSidebarHeaderMode();
   const info = useQuery(shell.system.info.queryOptions());
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
@@ -399,50 +400,6 @@ function GeneralSection() {
         </div>
       )}
 
-      <div className="flex flex-col gap-5 rounded-2xl border border-separator bg-surface p-5">
-        <Switch isSelected={focusOnOpen} onChange={setFocusComposerOnOpen} className="w-full">
-          <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-semibold text-sm">打开聊天时聚焦输入框</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
-        <Switch isSelected={typeToFocus} onChange={setTypeToFocusComposer} className="w-full">
-          <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-semibold text-sm">打字时自动聚焦输入框</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
-      </div>
-
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <Switch isSelected={slashFaceMenu} onChange={setSlashFaceMenuEnabled} className="w-full">
-          <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-semibold text-sm">斜杠快捷输入表情</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-          <Description className="ps-0">输入 / 后按名称或拼音搜索表情</Description>
-        </Switch>
-      </div>
-
-      <ComposerButtonsEditor />
-
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <Switch isSelected={confirmExternalLinks} onChange={setConfirmExternalLinks} className="w-full">
-          <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-semibold text-sm">打开外部链接前提示</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
-      </div>
-
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <Switch
           isSelected={traySelected}
@@ -460,7 +417,137 @@ function GeneralSection() {
         </Switch>
       </div>
 
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <RadioGroup
+          variant="secondary"
+          value={sidebarHeader}
+          onChange={(value) => {
+            if (isSidebarHeaderMode(value)) setSidebarHeaderMode(value);
+          }}
+        >
+          <Label className="font-semibold text-sm">窗口左上角展示</Label>
+          {sidebarHeaderModes.map((id) => (
+            <Radio key={id} value={id}>
+              <Radio.Content>
+                <Radio.Control>
+                  <Radio.Indicator />
+                </Radio.Control>
+                <Label>{sidebarHeaderModeLabels[id]}</Label>
+              </Radio.Content>
+            </Radio>
+          ))}
+        </RadioGroup>
+      </div>
+
+      <WindowTitleCard values={titleValues} />
+
       <NetworkProxyCard />
+    </div>
+  );
+}
+
+function ChatSection() {
+  const focusOnOpen = useFocusComposerOnOpen();
+  const typeToFocus = useTypeToFocusComposer();
+  const slashFaceMenu = useSlashFaceMenuEnabled();
+  const upToReedit = useUpToReeditEnabled();
+  const composerMessageFlow = useComposerMessageFlow();
+  const confirmExternalLinks = useConfirmExternalLinks();
+  const bindings = useKeybindings();
+  const reeditChords = bindings['composer.reedit'].map((chord) => chordLabel(chord, isMac));
+  const reeditDescription =
+    reeditChords.length > 0
+      ? `输入框为空时按 ${reeditChords.join(' / ')} 撤回上一条消息并重新编辑`
+      : '需在「快捷键」中为「重新编辑上一条」设置按键';
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-5 rounded-2xl border border-separator bg-surface p-5">
+        <h3 className="font-semibold text-sm">输入交互</h3>
+        <Switch isSelected={focusOnOpen} onChange={setFocusComposerOnOpen} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-medium text-sm">打开聊天时聚焦输入框</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+        <Switch isSelected={typeToFocus} onChange={setTypeToFocusComposer} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-medium text-sm">打字时自动聚焦输入框</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+        <Separator />
+        <Switch isSelected={slashFaceMenu} onChange={setSlashFaceMenuEnabled} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-medium text-sm">斜杠快捷输入表情</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">输入 / 后按名称或拼音搜索表情</Description>
+        </Switch>
+        <Switch isSelected={upToReedit} onChange={setUpToReeditEnabled} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-medium text-sm">消息快速撤回</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">{reeditDescription}</Description>
+        </Switch>
+      </div>
+
+      <ComposerButtonsEditor />
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <span id="composer-message-flow-label" className="font-semibold text-sm">
+          消息经过输入框
+        </span>
+        <ToggleButtonGroup
+          aria-labelledby="composer-message-flow-label"
+          selectionMode="single"
+          disallowEmptySelection
+          fullWidth
+          selectedKeys={[composerMessageFlow]}
+          onSelectionChange={(keys) => {
+            const [next] = keys;
+            if (typeof next === 'string' && isComposerMessageFlow(next) && next !== composerMessageFlow) {
+              setComposerMessageFlow(next);
+            }
+          }}
+          className="mt-4"
+        >
+          {composerMessageFlows.map((id, index) => (
+            <ToggleButton key={id} id={id}>
+              {index > 0 && (
+                <ToggleButtonGroup.Separator
+                  className={
+                    id === composerMessageFlow || composerMessageFlows[index - 1] === composerMessageFlow
+                      ? 'opacity-0'
+                      : undefined
+                  }
+                />
+              )}
+              {composerMessageFlowLabels[id]}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={confirmExternalLinks} onChange={setConfirmExternalLinks} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">打开外部链接前提示</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+      </div>
     </div>
   );
 }
@@ -476,7 +563,7 @@ const previewReply: Extract<Segment, { type: 'reply' }> = {
   segments: [{ type: 'text', text: previewIncomingText }],
 };
 
-function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
+function AppearanceSection() {
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -508,8 +595,6 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
     setZoomDraft(undefined);
     if (next !== savedZoom) updatePrefs.mutate({ zoom: next });
   };
-  const sidebarHeader = useSidebarHeaderMode();
-  const composerMessageFlow = useComposerMessageFlow();
   const [hoveredAccent, setHoveredAccent] = useState<AccentColor>();
   // Follows the saved font until the user starts typing.
   const [editedFont, setEditedFont] = useState<string>();
@@ -588,7 +673,7 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="rounded-2xl border border-separator bg-surface p-5">
+      <div className="flex flex-col rounded-2xl border border-separator bg-surface p-5">
         <span id="color-mode-label" className="font-semibold text-sm">
           颜色模式
         </span>
@@ -622,26 +707,28 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
             );
           })}
         </ToggleButtonGroup>
-      </div>
 
-      <div className="flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-5">
-        <span className="font-semibold text-sm">主题</span>
-        <ThemeSelect
-          label="浅色模式"
-          dark={false}
-          value={lightTheme}
-          themes={themes}
-          isDisabled={appearance === undefined}
-          onChange={(id) => save({ lightTheme: id }).catch(() => {})}
-        />
-        <ThemeSelect
-          label="深色模式"
-          dark
-          value={darkTheme}
-          themes={themes}
-          isDisabled={appearance === undefined}
-          onChange={(id) => save({ darkTheme: id }).catch(() => {})}
-        />
+        <Separator className="my-5" />
+
+        <div className="flex flex-col gap-4">
+          <span className="font-semibold text-sm">主题</span>
+          <ThemeSelect
+            label="浅色模式"
+            dark={false}
+            value={lightTheme}
+            themes={themes}
+            isDisabled={appearance === undefined}
+            onChange={(id) => save({ lightTheme: id }).catch(() => {})}
+          />
+          <ThemeSelect
+            label="深色模式"
+            dark
+            value={darkTheme}
+            themes={themes}
+            isDisabled={appearance === undefined}
+            onChange={(id) => save({ darkTheme: id }).catch(() => {})}
+          />
+        </div>
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
@@ -862,65 +949,6 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
           </Button>
         </div>
       </form>
-
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <span id="composer-message-flow-label" className="font-semibold text-sm">
-          消息经过输入框
-        </span>
-        <ToggleButtonGroup
-          aria-labelledby="composer-message-flow-label"
-          selectionMode="single"
-          disallowEmptySelection
-          fullWidth
-          selectedKeys={[composerMessageFlow]}
-          onSelectionChange={(keys) => {
-            const [next] = keys;
-            if (typeof next === 'string' && isComposerMessageFlow(next) && next !== composerMessageFlow) {
-              setComposerMessageFlow(next);
-            }
-          }}
-          className="mt-4"
-        >
-          {composerMessageFlows.map((id, index) => (
-            <ToggleButton key={id} id={id}>
-              {index > 0 && (
-                <ToggleButtonGroup.Separator
-                  className={
-                    id === composerMessageFlow || composerMessageFlows[index - 1] === composerMessageFlow
-                      ? 'opacity-0'
-                      : undefined
-                  }
-                />
-              )}
-              {composerMessageFlowLabels[id]}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-      </div>
-
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <RadioGroup
-          variant="secondary"
-          value={sidebarHeader}
-          onChange={(value) => {
-            if (isSidebarHeaderMode(value)) setSidebarHeaderMode(value);
-          }}
-        >
-          <Label className="font-semibold text-sm">窗口左上角展示</Label>
-          {sidebarHeaderModes.map((id) => (
-            <Radio key={id} value={id}>
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                <Label>{sidebarHeaderModeLabels[id]}</Label>
-              </Radio.Content>
-            </Radio>
-          ))}
-        </RadioGroup>
-      </div>
-
-      <WindowTitleCard values={titleValues} />
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <Switch
@@ -1557,15 +1585,17 @@ export default function SettingsPane({ section, state, titleValues, onLogout }: 
         {/* Rows of several keys need more room than the forms of the other sections. */}
         <div className={`mx-auto w-full px-6 py-6 ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}>
           {section === 'general' ? (
-            <GeneralSection />
+            <GeneralSection titleValues={titleValues} />
+          ) : section === 'chat' ? (
+            <ChatSection />
           ) : section === 'appearance' ? (
-            <AppearanceSection titleValues={titleValues} />
+            <AppearanceSection />
           ) : section === 'shortcuts' ? (
             <KeybindingsSection />
-          ) : section === 'storage' ? (
-            <StorageSection />
           ) : section === 'toolbox' ? (
             <ToolboxSection />
+          ) : section === 'storage' ? (
+            <StorageSection />
           ) : section === 'account' ? (
             <AccountSection state={state} onLogout={onLogout} />
           ) : (

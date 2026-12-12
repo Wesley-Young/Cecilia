@@ -87,9 +87,10 @@ import {
   useFocusComposerOnOpen,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
+  useUpToReeditEnabled,
 } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
-import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender, useToolboxFeature } from '@/lib/toolbox';
+import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender } from '@/lib/toolbox';
 import {
   hasPeerUpload,
   startUploadBatch,
@@ -632,7 +633,7 @@ function Editor({
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
   const toolbar = useComposerToolbarLayout();
-  const upToReedit = useToolboxFeature('up-to-reedit');
+  const upToReedit = useUpToReeditEnabled();
   const [hasContent, setHasContent] = useState(false);
   const [hasPendingImages, setHasPendingImages] = useState(false);
   const [pasteError, setPasteError] = useState<string>();

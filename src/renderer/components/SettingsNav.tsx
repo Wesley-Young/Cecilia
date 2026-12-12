@@ -1,33 +1,53 @@
-import { HardDrive, Info, Keyboard, Palette, SlidersHorizontal, Sparkles, UserRound } from 'lucide-react';
+import {
+  HardDrive,
+  Info,
+  Keyboard,
+  MessageSquare,
+  Palette,
+  SlidersHorizontal,
+  Sparkles,
+  UserRound,
+} from 'lucide-react';
 import { type KeyboardEvent, useRef } from 'react';
 
-export type SettingsSection = 'general' | 'appearance' | 'shortcuts' | 'storage' | 'toolbox' | 'account' | 'about';
+export type SettingsSection =
+  | 'general'
+  | 'chat'
+  | 'appearance'
+  | 'shortcuts'
+  | 'toolbox'
+  | 'storage'
+  | 'account'
+  | 'about';
 
 const sections: readonly SettingsSection[] = [
   'general',
+  'chat',
   'appearance',
   'shortcuts',
-  'storage',
   'toolbox',
+  'storage',
   'account',
   'about',
 ];
 export const settingsSectionLabels = {
   general: '通用',
+  chat: '聊天',
   appearance: '外观',
   shortcuts: '快捷键',
-  storage: '存储',
   toolbox: '百宝箱',
+  storage: '存储',
   account: '账号',
   about: '关于',
 } satisfies Record<SettingsSection, string>;
 
 const sectionIcons = {
   general: SlidersHorizontal,
+  chat: MessageSquare,
   appearance: Palette,
   shortcuts: Keyboard,
-  storage: HardDrive,
   toolbox: Sparkles,
+  storage: HardDrive,
   account: UserRound,
   about: Info,
 } satisfies Record<SettingsSection, typeof Info>;
