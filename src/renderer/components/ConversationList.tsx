@@ -1,6 +1,6 @@
-import { Avatar, Button, Dropdown, SearchField, toast } from '@heroui/react';
+import { Avatar, Button, Chip, Dropdown, SearchField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Bell, Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
+import { Bell, Check, CheckCheck, ChevronLeft, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
 import {
   type DragEvent,
   type KeyboardEvent,
@@ -77,7 +77,6 @@ interface AssistantSummary {
   count: number;
   time: number;
   unreadGroups: number;
-  unreadTotal: number;
   featured: Conversation;
   draft: { conversation: Conversation; text: string } | undefined;
 }
@@ -327,7 +326,11 @@ const AssistantRow = memo(function AssistantRow({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
               <span className="truncate font-medium text-sm">群助手</span>
-              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
+              {summary.unreadGroups > 0 && (
+                <Chip size="sm" variant="soft" color="accent" className="h-5 shrink-0 px-1.5 text-[11px] tabular-nums">
+                  {summary.unreadGroups} 个未读
+                </Chip>
+              )}
               {pinned && <Pin className="size-3 shrink-0 text-muted" aria-label="已置顶" />}
               <span className="ml-auto shrink-0 text-muted text-xs">{listTime(summary.time)}</span>
             </div>
@@ -341,20 +344,10 @@ const AssistantRow = memo(function AssistantRow({
                   <>
                     <span className="text-danger">{mention}</span> {preview}
                   </>
-                ) : summary.unreadGroups > 0 ? (
-                  <>
-                    <span className="font-medium text-foreground/75">[{summary.unreadGroups}个群有新消息]</span>{' '}
-                    {preview}
-                  </>
                 ) : (
                   preview || '\u00a0'
                 )}
               </span>
-              {summary.unreadTotal > 0 && (
-                <span className="ml-auto min-w-5 shrink-0 rounded-full bg-muted/20 px-1.5 text-center font-medium text-[11px] text-muted leading-5 tabular-nums">
-                  {summary.unreadTotal > 99 ? '99+' : summary.unreadTotal}
-                </span>
-              )}
             </div>
           </div>
         </button>
@@ -375,7 +368,7 @@ const AssistantRow = memo(function AssistantRow({
                 icon={pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
                 label={pinned ? '取消置顶' : '置顶群助手'}
               />
-              {summary.unreadTotal > 0 && (
+              {summary.unreadGroups > 0 && (
                 <ContextMenuItem id="mark-all-read" icon={<CheckCheck className="size-3.5" />} label="全部标为已读" />
               )}
             </Dropdown.Menu>
@@ -403,7 +396,6 @@ const ShieldedRow = memo(function ShieldedRow({ summary, onOpen }: { summary: Sh
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
               <span className="truncate font-medium text-sm">已屏蔽的群</span>
-              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted" />
             </div>
             <div className="flex h-5 items-center gap-2">
               <span className="truncate text-muted text-xs">
@@ -552,7 +544,6 @@ export default function ConversationList({
     if (!first) return undefined;
     let newest = first;
     let unreadGroups = 0;
-    let unreadTotal = 0;
     let newestAtMe: Conversation | undefined;
     let newestAtAll: Conversation | undefined;
     let newestUnread: Conversation | undefined;
@@ -567,7 +558,6 @@ export default function ConversationList({
       if (conversation.atAllSeq > 0 && newer(conversation, newestAtAll)) newestAtAll = conversation;
       if (conversation.unread > 0) {
         unreadGroups += 1;
-        unreadTotal += conversation.unread;
         if (newer(conversation, newestUnread)) newestUnread = conversation;
       }
       if (draftPreviews && newer(conversation, draft?.conversation)) {
@@ -582,7 +572,6 @@ export default function ConversationList({
       count: assistantConversations.length,
       time: newest.time,
       unreadGroups,
-      unreadTotal,
       featured: newestAtMe ?? newestAtAll ?? newestUnread ?? newest,
       draft,
     };
@@ -1229,7 +1218,7 @@ export default function ConversationList({
               {viewingFolder === 'assistant' ? assistantConversations.length : shieldedConversations.length}
             </span>
           </span>
-          {viewingFolder === 'assistant' && assistantSummary && assistantSummary.unreadTotal > 0 && (
+          {viewingFolder === 'assistant' && assistantSummary && assistantSummary.unreadGroups > 0 && (
             <Button
               variant="ghost"
               size="sm"
