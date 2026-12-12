@@ -130,9 +130,9 @@ export function isFoldedInAssistant(conversation: Pick<Conversation, 'assistant'
   return conversation.assistant;
 }
 
-/** Pinned conversations stay in the main list even if the group's mask is set to shield. */
-export function isFoldedInShielded(conversation: Pick<Conversation, 'shielded' | 'pinned'>): boolean {
-  return Boolean(conversation.shielded) && !conversation.pinned;
+/** Pinned conversations stay in the folder and sort first. */
+export function isFoldedInShielded(conversation: Pick<Conversation, 'shielded'>): boolean {
+  return Boolean(conversation.shielded);
 }
 
 export function friendName(friend: Friend): string {

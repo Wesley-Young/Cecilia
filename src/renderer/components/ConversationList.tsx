@@ -522,7 +522,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
         unreadTotal += conversation.unread;
         if (newer(conversation, newestUnread)) newestUnread = conversation;
       }
-      if (!draft && draftPreviews) {
+      if (draftPreviews && newer(conversation, draft?.conversation)) {
         const key = peerKey(conversation.peer);
         if (key !== selectedAssistantDraftKey) {
           const text = draftPreviews.get(key);
@@ -545,13 +545,11 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     let draft: { conversation: Conversation; text: string } | undefined;
     if (draftPreviews) {
       for (const conversation of shieldedConversations) {
+        if (draft !== undefined && conversation.time <= draft.conversation.time) continue;
         const key = peerKey(conversation.peer);
         if (key === selectedShieldedDraftKey) continue;
         const text = draftPreviews.get(key);
-        if (text) {
-          draft = { conversation, text };
-          break;
-        }
+        if (text) draft = { conversation, text };
       }
     }
     return { count: shieldedConversations.length, draft };
