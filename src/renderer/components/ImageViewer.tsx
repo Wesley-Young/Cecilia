@@ -207,7 +207,6 @@ export function ImageViewerProvider({
   const isOpen = shown?.isOpen ?? false;
   const index = shown ? items.findIndex((item) => item.id === shown.id) : -1;
   const current = shown ? (index >= 0 ? items[index] : shown.fallback) : undefined;
-  const total = index >= 0 ? items.length : 1;
   const prevItem = index > 0 ? items[index - 1] : undefined;
   const nextItem = index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
 
@@ -386,8 +385,6 @@ export function ImageViewerProvider({
             {current && (
               <Stage
                 item={current}
-                index={Math.max(index, 0)}
-                total={total}
                 prevItem={prevItem}
                 nextItem={nextItem}
                 loadingMore={pendingStep !== undefined}
@@ -418,8 +415,6 @@ const fitted: View = { scale: 1, x: 0, y: 0 };
 
 interface StageProps {
   item: GalleryItem;
-  index: number;
-  total: number;
   prevItem: GalleryItem | undefined;
   nextItem: GalleryItem | undefined;
   loadingMore: boolean;
@@ -445,8 +440,6 @@ type DragState =
 /** The picture, fitted in the window (or fixed-width scrollable for long images); drag to pan/scroll, wheel to zoom. */
 function Stage({
   item,
-  index,
-  total,
   prevItem,
   nextItem,
   loadingMore,
@@ -757,7 +750,7 @@ function Stage({
           </div>
         )}
       </div>
-      {(loadingMore || notice || total > 1) && (
+      {(loadingMore || notice) && (
         <span
           aria-live="polite"
           className="pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 select-none items-center gap-1.5 rounded-full bg-viewer/70 px-3 text-viewer-foreground/85 text-xs tabular-nums ring-1 ring-viewer-foreground/15"
@@ -767,10 +760,8 @@ function Stage({
               <Spinner size="sm" color="current" className="size-3.5" />
               <span>加载中</span>
             </>
-          ) : notice ? (
-            notice
           ) : (
-            `${index + 1} / ${total}`
+            notice
           )}
         </span>
       )}
