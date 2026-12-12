@@ -5,6 +5,7 @@ import {
   normalizeKeybindingOverrides,
   sameKeybindingOverrides,
 } from '#core/model/keybinding.ts';
+import { defaultTheme, isThemeChoice } from '#main/plugins/appearance/themes.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -52,6 +53,9 @@ export interface AppearancePrefs {
   background: BackgroundTint;
   /** Hue in degrees (0–359) for the `custom` background tint. */
   backgroundHue: number;
+  /** The built-in theme used in light mode and the one used in dark mode, or `default` for the app's own colors. */
+  lightTheme: string;
+  darkTheme: string;
   /** CSS `font-family` for the interface; empty means the system default. */
   uiFont: string;
   /** Message text size in px. */
@@ -65,6 +69,8 @@ const defaultAppearance: AppearancePrefs = {
   customAccent: '#7c5cff',
   background: 'neutral',
   backgroundHue: 30,
+  lightTheme: defaultTheme,
+  darkTheme: defaultTheme,
   uiFont: '',
   messageFontSize: defaultMessageFontSize,
   hdr: false,
@@ -164,6 +170,8 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
     customAccent: isHexColor(record.customAccent) ? record.customAccent.toLowerCase() : base.customAccent,
     background: isBackgroundTint(record.background) ? record.background : base.background,
     backgroundHue: isHue(record.backgroundHue) ? record.backgroundHue : base.backgroundHue,
+    lightTheme: isThemeChoice(record.lightTheme, false) ? record.lightTheme : base.lightTheme,
+    darkTheme: isThemeChoice(record.darkTheme, true) ? record.darkTheme : base.darkTheme,
     uiFont: uiFont ?? base.uiFont,
     messageFontSize: isMessageFontSize(record.messageFontSize) ? record.messageFontSize : base.messageFontSize,
     hdr: typeof record.hdr === 'boolean' ? record.hdr : base.hdr,

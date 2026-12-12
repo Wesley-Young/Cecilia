@@ -9,9 +9,11 @@ import {
   FieldError,
   Input,
   Label,
+  ListBox,
   parseColor,
   Radio,
   RadioGroup,
+  Select,
   Separator,
   Slider,
   Spinner,
@@ -88,6 +90,7 @@ import {
   colorModeLabels,
   colorModes,
   defaultMessageFontSize,
+  defaultTheme,
   defaultZoom,
   isBackgroundTint,
   isColorMode,
@@ -96,8 +99,10 @@ import {
   maxZoom,
   minMessageFontSize,
   minZoom,
+  type ThemeSummary,
   updateAppearance,
   useAppearance,
+  useDarkMode,
   zoomStep,
 } from '@/lib/theme';
 import type { TitleValues } from '@/lib/window-title';
@@ -486,6 +491,10 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
   const accent = appearance?.accent ?? 'blue';
   const background = appearance?.background ?? 'neutral';
   const messageFontSize = appearance?.messageFontSize ?? defaultMessageFontSize;
+  const themes = useQuery({ ...shell.system.themes.queryOptions(), staleTime: Number.POSITIVE_INFINITY }).data ?? [];
+  const lightTheme = appearance?.lightTheme ?? defaultTheme;
+  const darkTheme = appearance?.darkTheme ?? defaultTheme;
+  const dark = useDarkMode();
   const uiFont = appearance?.uiFont ?? '';
   // Zooming rescales the page under the pointer, so a drag only previews the value and releasing applies it.
   const [zoomDraft, setZoomDraft] = useState<number>();
@@ -613,6 +622,26 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
         </ToggleButtonGroup>
       </div>
 
+      <div className="flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-5">
+        <span className="font-semibold text-sm">主题</span>
+        <ThemeSelect
+          label="浅色模式"
+          dark={false}
+          value={lightTheme}
+          themes={themes}
+          isDisabled={appearance === undefined}
+          onChange={(id) => save({ lightTheme: id }).catch(() => {})}
+        />
+        <ThemeSelect
+          label="深色模式"
+          dark
+          value={darkTheme}
+          themes={themes}
+          isDisabled={appearance === undefined}
+          onChange={(id) => save({ darkTheme: id }).catch(() => {})}
+        />
+      </div>
+
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <div className="flex items-baseline justify-between gap-4">
           <span id="accent-color-label" className="font-semibold text-sm">
@@ -669,41 +698,48 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
             onChange={(hex) => save({ accent: 'custom', customAccent: hex }).catch(() => {})}
           />
         )}
-        <Separator className="my-5" />
-        <span id="background-tint-label" className="font-semibold text-sm">
-          背景
-        </span>
-        <ToggleButtonGroup
-          aria-labelledby="background-tint-label"
-          selectionMode="single"
-          disallowEmptySelection
-          fullWidth
-          isDisabled={appearance === undefined}
-          selectedKeys={[background]}
-          onSelectionChange={(keys) => {
-            const [next] = keys;
-            if (typeof next === 'string' && isBackgroundTint(next) && next !== background) {
-              save({ background: next }).catch(() => {});
-            }
-          }}
-          className="mt-4"
-        >
-          {backgroundTints.map((id, index) => (
-            <ToggleButton key={id} id={id}>
-              {index > 0 && (
-                <ToggleButtonGroup.Separator
-                  className={id === background || backgroundTints[index - 1] === background ? 'opacity-0' : undefined}
-                />
-              )}
-              {backgroundTintLabels[id]}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        {background === 'custom' && appearance && (
-          <BackgroundHueSlider
-            value={appearance.backgroundHue}
-            onChange={(hue) => save({ backgroundHue: hue }).catch(() => {})}
-          />
+        {/* A built-in theme brings its own surfaces, so the tint is offered only while the mode on screen has none. */}
+        {(dark ? darkTheme : lightTheme) === defaultTheme && (
+          <>
+            <Separator className="my-5" />
+            <span id="background-tint-label" className="font-semibold text-sm">
+              背景
+            </span>
+            <ToggleButtonGroup
+              aria-labelledby="background-tint-label"
+              selectionMode="single"
+              disallowEmptySelection
+              fullWidth
+              isDisabled={appearance === undefined}
+              selectedKeys={[background]}
+              onSelectionChange={(keys) => {
+                const [next] = keys;
+                if (typeof next === 'string' && isBackgroundTint(next) && next !== background) {
+                  save({ background: next }).catch(() => {});
+                }
+              }}
+              className="mt-4"
+            >
+              {backgroundTints.map((id, index) => (
+                <ToggleButton key={id} id={id}>
+                  {index > 0 && (
+                    <ToggleButtonGroup.Separator
+                      className={
+                        id === background || backgroundTints[index - 1] === background ? 'opacity-0' : undefined
+                      }
+                    />
+                  )}
+                  {backgroundTintLabels[id]}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            {background === 'custom' && appearance && (
+              <BackgroundHueSlider
+                value={appearance.backgroundHue}
+                onChange={(hue) => save({ backgroundHue: hue }).catch(() => {})}
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -865,6 +901,72 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
 
       <CustomCssCard />
     </div>
+  );
+}
+
+/** Picks the built-in theme of one color mode; the first choice keeps the app's own colors. */
+function ThemeSelect({
+  label,
+  dark,
+  value,
+  themes,
+  isDisabled,
+  onChange,
+}: {
+  label: string;
+  dark: boolean;
+  value: string;
+  themes: readonly ThemeSummary[];
+  isDisabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const mode = dark ? 'dark' : 'light';
+  const choices = [
+    // The app's own colors follow the accent and the background tint; the main process publishes them per mode.
+    {
+      id: defaultTheme,
+      label: 'Cecilia',
+      background: `var(--cecilia-${mode}-background)`,
+      accent: `var(--cecilia-${mode}-accent)`,
+    },
+    ...themes.filter((theme) => theme.dark === dark),
+  ];
+  return (
+    <Select
+      variant="secondary"
+      selectedKey={value}
+      isDisabled={isDisabled}
+      onSelectionChange={(key) => {
+        if (key !== null && key !== value) onChange(String(key));
+      }}
+      className="flex-row items-center justify-between gap-4"
+    >
+      <Label className="text-sm">{label}</Label>
+      <Select.Trigger className="w-60">
+        <Select.Value />
+        <Select.Indicator />
+      </Select.Trigger>
+      <Select.Popover className="app-no-drag">
+        <ListBox>
+          {choices.map((theme) => (
+            <ListBox.Item key={theme.id} id={theme.id} textValue={theme.label}>
+              {/* One element, so the trigger shows the selected theme the same way as its row here. */}
+              <span className="flex min-w-0 items-center gap-2.5">
+                {/* The theme's page with its accent on it; these are the theme's colors, not the page's. */}
+                <span
+                  aria-hidden="true"
+                  className="flex size-5 shrink-0 items-center justify-center rounded-md inset-ring inset-ring-foreground/15"
+                  style={{ backgroundColor: theme.background }}
+                >
+                  <span className="size-2 rounded-full" style={{ backgroundColor: theme.accent }} />
+                </span>
+                <span className="truncate">{theme.label}</span>
+              </span>
+            </ListBox.Item>
+          ))}
+        </ListBox>
+      </Select.Popover>
+    </Select>
   );
 }
 

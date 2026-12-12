@@ -1,4 +1,9 @@
-import type { AccentPreset, AppearancePrefs } from '#main/plugins/prefs/service.ts';
+import { type AccentPreset, type AppearancePrefs, accentPresets } from '#main/plugins/prefs/service.ts';
+import { type Theme, themes } from './themes.ts';
+
+type Mode = 'light' | 'dark';
+
+const modes: readonly Mode[] = ['light', 'dark'];
 
 /** An OKLCH color: lightness 0–1, chroma, hue in degrees. */
 type Oklch = readonly [l: number, c: number, h: number];
@@ -97,6 +102,41 @@ function accentTokens(value: Oklch): AccentTokens {
   return { color: css(value), foreground: foregroundFor(value[0]) };
 }
 
+/** Mixes two `#rrggbb` colors in OKLab, as CSS `color-mix(in oklab, …)` does; `share` is how much of `b`. */
+function mix(a: string, b: string, share: number): string {
+  const [l1, c1, h1] = hexToOklch(a);
+  const [l2, c2, h2] = hexToOklch(b);
+  const rad = Math.PI / 180;
+  const lerp = (from: number, to: number) => from + (to - from) * share;
+  const x = lerp(c1 * Math.cos(h1 * rad), c2 * Math.cos(h2 * rad));
+  const y = lerp(c1 * Math.sin(h1 * rad), c2 * Math.sin(h2 * rad));
+  const hue = Math.atan2(y, x) / rad;
+  return oklchToHex([lerp(l1, l2), Math.hypot(x, y), hue < 0 ? hue + 360 : hue]);
+}
+
+/** WCAG relative luminance of `#rrggbb`. */
+function luminance(hex: string): number {
+  const channel = (start: number) => srgbToLinear(Number.parseInt(hex.slice(start, start + 2), 16) / 255);
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+/** WCAG contrast ratio of two `#rrggbb` colors, from 1 to 21. */
+function contrast(a: string, b: string): number {
+  const first = luminance(a);
+  const second = luminance(b);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+/** The two accent foregrounds as `#rrggbb`, to measure against. */
+const lightForegroundHex = oklchToHex([0.99, 0, 0]);
+const darkForegroundHex = oklchToHex([0.2103, 0.0059, 285.89]);
+
+/** A built-in theme's own color as the accent; the text on it is whichever of the two foregrounds reads better. */
+function themeAccent(hex: string): AccentTokens {
+  const light = contrast(hex, lightForegroundHex) >= contrast(hex, darkForegroundHex);
+  return { color: hex, foreground: light ? lightForeground : darkForeground };
+}
+
 /**
  * The neutral surfaces HeroUI's default theme defines, by lightness. A tint keeps this ladder and only swaps in a
  * hue with a small, capped chroma, so contrast stays as tuned in every mode and with every accent.
@@ -161,6 +201,64 @@ const tintChroma = {
   },
 } satisfies Record<'light' | 'dark', Record<SurfaceToken, number>>;
 
+/**
+ * How far each surface of a built-in theme sits from its background towards its text color. A theme gives only those
+ * two colors, so every theme layers the same way. Dark surfaces rise above the page in the order HeroUI's do; light
+ * ones are a shade darker than the page, as light editor themes have their panels, which leaves fields, popovers and
+ * the selected segment on the page color itself.
+ */
+const themeSteps = {
+  light: {
+    surface: 0.06,
+    'surface-secondary': 0.085,
+    'surface-tertiary': 0.105,
+    overlay: 0,
+    default: 0.09,
+    'field-background': 0,
+    segment: 0,
+    border: 0.14,
+    separator: 0.1,
+  },
+  dark: {
+    surface: 0.09,
+    'surface-secondary': 0.13,
+    'surface-tertiary': 0.155,
+    overlay: 0.09,
+    default: 0.155,
+    'field-background': 0.09,
+    segment: 0.28,
+    border: 0.17,
+    separator: 0.13,
+  },
+} satisfies Record<Mode, Record<Exclude<SurfaceToken, 'background' | 'muted'>, number>>;
+
+/** Secondary text has to read on the page (4.5:1) without matching the text color, which caps how strong it gets. */
+function mutedText(background: string, foreground: string): string {
+  for (let share = 0.55; share < 0.85; share += 0.05) {
+    const color = mix(background, foreground, share);
+    if (contrast(color, background) >= 4.5) return color;
+  }
+  return mix(background, foreground, 0.85);
+}
+
+function themeSurfaces(theme: Theme): Record<SurfaceToken, string> {
+  const { background, foreground } = theme;
+  const steps = themeSteps[theme.dark ? 'dark' : 'light'];
+  return {
+    background,
+    surface: mix(background, foreground, steps.surface),
+    'surface-secondary': mix(background, foreground, steps['surface-secondary']),
+    'surface-tertiary': mix(background, foreground, steps['surface-tertiary']),
+    overlay: mix(background, foreground, steps.overlay),
+    default: mix(background, foreground, steps.default),
+    'field-background': mix(background, foreground, steps['field-background']),
+    segment: mix(background, foreground, steps.segment),
+    border: mix(background, foreground, steps.border),
+    separator: mix(background, foreground, steps.separator),
+    muted: mutedText(background, foreground),
+  };
+}
+
 /** Window background before the page paints: the page background in light mode, the surface in dark mode. */
 const neutralWindowBackground = { light: '#f5f5f5', dark: '#18181b' };
 const windowBackgroundToken = { light: 'background', dark: 'surface' } as const satisfies Record<string, SurfaceToken>;
@@ -174,23 +272,63 @@ export interface AppearanceInput {
   systemAccent: string | null;
 }
 
-function resolveAccent({ prefs, systemAccent }: AppearanceInput): { light: Oklch; dark: Oklch } {
+/** The built-in theme chosen for a mode, if any. */
+function themeOf(prefs: AppearancePrefs, mode: Mode): Theme | undefined {
+  return themes.get(mode === 'dark' ? prefs.darkTheme : prefs.lightTheme);
+}
+
+/** The accent as the app tunes it: a preset, or tokens derived from a picked color. */
+function ownAccent({ prefs, systemAccent }: AppearanceInput): Record<Mode, Oklch> {
   if (prefs.accent === 'custom') return derivedAccent(prefs.customAccent);
   if (prefs.accent === 'system') return systemAccent ? derivedAccent(systemAccent) : presetAccents.blue;
   return presetAccents[prefs.accent];
+}
+
+/** The accent of one mode. A built-in theme replaces the presets it has a color of its own for. */
+function modeAccent(input: AppearanceInput, mode: Mode): AccentTokens {
+  const { accent } = input.prefs;
+  const preset = accent === 'system' && !input.systemAccent ? 'blue' : accent;
+  const themed = preset === 'custom' || preset === 'system' ? undefined : themeOf(input.prefs, mode)?.accents[preset];
+  return themed ? themeAccent(themed) : accentTokens(ownAccent(input)[mode]);
 }
 
 /** The hue surfaces are tinted with, or `null` for HeroUI's own neutrals. */
 function tintHue(input: AppearanceInput): number | null {
   const { background, backgroundHue } = input.prefs;
   if (background === 'neutral') return null;
-  return background === 'custom' ? backgroundHue : resolveAccent(input).light[2];
+  return background === 'custom' ? backgroundHue : ownAccent(input).light[2];
 }
 
-function declarations(entries: Record<string, string>): string {
-  return Object.entries(entries)
+/** HeroUI's own page background, which a mode shows while nothing tints it. */
+const neutralBackground = {
+  light: 'oklch(0.9702 0 0)',
+  dark: 'oklch(0.12 0.005 285.823)',
+} satisfies Record<Mode, string>;
+
+/** The page background of one mode under the app's own colors, whichever theme that mode has. */
+function ownBackground(input: AppearanceInput, mode: Mode): string {
+  const hue = tintHue(input);
+  if (hue === null) return neutralBackground[mode];
+  return css([surfaceLadder[mode].background, tintChroma[mode].background, hue]);
+}
+
+/** The surfaces of one mode, where they differ from HeroUI's: a built-in theme's, or else the tinted ladder. */
+function modeSurfaces(input: AppearanceInput, mode: Mode): Partial<Record<SurfaceToken, string>> {
+  const theme = themeOf(input.prefs, mode);
+  if (theme) return themeSurfaces(theme);
+  const hue = tintHue(input);
+  if (hue === null) return {};
+  const ladder = surfaceLadder[mode];
+  return Object.fromEntries(
+    (Object.keys(ladder) as SurfaceToken[]).map((token) => [token, css([ladder[token], tintChroma[mode][token], hue])]),
+  );
+}
+
+function rule(selector: string, entries: Record<string, string>): string {
+  const body = Object.entries(entries)
     .map(([key, value]) => `  ${key}: ${value};`)
     .join('\n');
+  return `${selector} {\n${body}\n}`;
 }
 
 /**
@@ -199,24 +337,14 @@ function declarations(entries: Record<string, string>): string {
  */
 export function appearanceCss(input: AppearanceInput): string {
   const { prefs, systemAccent } = input;
-  const accent = resolveAccent(input);
-  const light = accentTokens(accent.light);
-  const dark = accentTokens(accent.dark);
-
   const root: Record<string, string> = {
-    '--accent': light.color,
-    '--accent-foreground': light.foreground,
     '--font-ui': prefs.uiFont || systemFontVar,
     '--message-font-size': `${prefs.messageFontSize / 16}rem`,
     'dynamic-range-limit': prefs.hdr ? 'no-limit' : 'standard',
   };
-  const darkRoot: Record<string, string> = {
-    '--accent': dark.color,
-    '--accent-foreground': dark.foreground,
-  };
 
   // Settings swatches preview the custom and system accents through `[data-accent]` in `styles.css`.
-  const swatches: [string, { light: Oklch; dark: Oklch } | null][] = [
+  const swatches: [string, Record<Mode, Oklch> | null][] = [
     ['custom', derivedAccent(prefs.customAccent)],
     ['system', systemAccent ? derivedAccent(systemAccent) : null],
   ];
@@ -229,23 +357,50 @@ export function appearanceCss(input: AppearanceInput): string {
     root[`--accent-${name}-dark`] = darkTokens.color;
     root[`--accent-${name}-dark-foreground`] = darkTokens.foreground;
   }
-
-  const hue = tintHue(input);
-  if (hue !== null) {
-    for (const token of Object.keys(surfaceLadder.light) as SurfaceToken[]) {
-      root[`--${token}`] = css([surfaceLadder.light[token], tintChroma.light[token], hue]);
-      darkRoot[`--${token}`] = css([surfaceLadder.dark[token], tintChroma.dark[token], hue]);
-    }
+  // The theme lists preview the app's own colors of each mode, which follow the accent and the background tint.
+  for (const mode of modes) {
+    root[`--cecilia-${mode}-background`] = ownBackground(input, mode);
+    root[`--cecilia-${mode}-accent`] = css(ownAccent(input)[mode]);
   }
 
-  return `:root {\n${declarations(root)}\n}\n\n:root.dark {\n${declarations(darkRoot)}\n}\n`;
+  const rules = [rule(':root', root)];
+  for (const mode of modes) {
+    // Not a bare `:root` for light mode: being unlayered, its surfaces would beat HeroUI's dark theme as well.
+    const selector = mode === 'dark' ? ':root.dark' : ':root:not(.dark)';
+    const accent = modeAccent(input, mode);
+    const tokens: Record<string, string> = { '--accent': accent.color, '--accent-foreground': accent.foreground };
+    for (const [token, color] of Object.entries(modeSurfaces(input, mode))) tokens[`--${token}`] = color;
+    const theme = themeOf(prefs, mode);
+    if (theme) {
+      // HeroUI sets these apart from `--foreground`, as fixed light or dark text.
+      for (const token of ['foreground', 'default-foreground', 'field-foreground', 'segment-foreground']) {
+        tokens[`--${token}`] = theme.foreground;
+      }
+    }
+    rules.push(rule(selector, tokens));
+    // The preset swatches in the settings show the theme's own colors.
+    for (const preset of accentPresets) {
+      const color = theme?.accents[preset];
+      if (!color) continue;
+      const swatch = themeAccent(color);
+      rules.push(
+        rule(`${selector} [data-accent="${preset}"]`, {
+          '--accent': swatch.color,
+          '--accent-foreground': swatch.foreground,
+        }),
+      );
+    }
+  }
+  return `${rules.join('\n\n')}\n`;
 }
 
 /** The native window background for the current appearance, so resizing and the first frame show no flash. */
 export function windowBackground(input: AppearanceInput, dark: boolean): string {
-  const hue = tintHue(input);
   const mode = dark ? 'dark' : 'light';
-  if (hue === null) return neutralWindowBackground[mode];
   const token = windowBackgroundToken[mode];
+  const theme = themeOf(input.prefs, mode);
+  if (theme) return themeSurfaces(theme)[token];
+  const hue = tintHue(input);
+  if (hue === null) return neutralWindowBackground[mode];
   return oklchToHex([surfaceLadder[mode][token], tintChroma[mode][token], hue]);
 }
