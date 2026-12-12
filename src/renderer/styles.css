@@ -522,12 +522,27 @@ body {
 }
 
 /* The image viewer grows out of the chat rather than shrinking onto it like a dialog. */
+.modal__backdrop:has(.viewer-zoom)[data-exiting="true"] {
+  animation: viewer-backdrop-out 140ms ease-in forwards;
+  pointer-events: none;
+}
+
+.modal__backdrop:has(.viewer-zoom)[data-exiting="true"] * {
+  pointer-events: none;
+}
+
 .modal__container.viewer-zoom[data-entering="true"] {
   animation: viewer-zoom-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .modal__container.viewer-zoom[data-exiting="true"] {
   animation: viewer-zoom-out 140ms ease-in forwards;
+}
+
+@keyframes viewer-backdrop-out {
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes viewer-zoom-in {
@@ -570,6 +585,7 @@ body {
     transition: none;
   }
 
+  .modal__backdrop:has(.viewer-zoom)[data-exiting="true"],
   .modal__container.viewer-zoom[data-entering="true"],
   .modal__container.viewer-zoom[data-exiting="true"] {
     animation: none;

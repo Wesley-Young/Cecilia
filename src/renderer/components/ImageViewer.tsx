@@ -113,6 +113,7 @@ const ViewerContext = createContext<((item: GalleryItem) => void) | undefined>(u
 export const useImageViewer = () => useContext(ViewerContext);
 
 interface OpenState {
+  isOpen: boolean;
   id: string;
   /** Snapshot of the opened or navigated item, so a message recalled while open does not blank the viewer. */
   fallback: GalleryItem;
@@ -189,7 +190,7 @@ export function ImageViewerProvider({
       setJumping(false);
       clearPendingStep();
       clearNotice();
-      setShown({ id: item.id, fallback: item });
+      setShown({ isOpen: true, id: item.id, fallback: item });
     },
     [clearNotice, clearPendingStep],
   );
@@ -199,9 +200,11 @@ export function ImageViewerProvider({
     setJumping(false);
     clearPendingStep();
     clearNotice();
-    setShown(undefined);
+    // Keep the last item mounted until the modal exit animation finishes so the image fades out with it.
+    setShown((previous) => (previous ? { ...previous, isOpen: false } : undefined));
   }, [clearNotice, clearPendingStep]);
 
+  const isOpen = shown?.isOpen ?? false;
   const index = shown ? items.findIndex((item) => item.id === shown.id) : -1;
   const current = shown ? (index >= 0 ? items[index] : shown.fallback) : undefined;
   const total = index >= 0 ? items.length : 1;
@@ -265,7 +268,7 @@ export function ImageViewerProvider({
 
   // When a boundary load completes, advance if a new adjacent picture appeared; otherwise stop without looping.
   useEffect(() => {
-    if (!shown || !pendingStep) return;
+    if (!isOpen || !pendingStep) return;
     if (index < 0) {
       clearPendingStep();
       return;
@@ -274,7 +277,7 @@ export function ImageViewerProvider({
     if (target) {
       clearPendingStep();
       clearNotice();
-      setShown({ id: target.id, fallback: target });
+      setShown({ isOpen: true, id: target.id, fallback: target });
       return;
     }
     const busy = pendingStep === 'prev' ? prevBoundaryBusy : nextBoundaryBusy;
@@ -292,6 +295,7 @@ export function ImageViewerProvider({
     clearNotice,
     clearPendingStep,
     index,
+    isOpen,
     loadNext?.hasMore,
     loadPrev?.hasMore,
     nextBoundaryBusy,
@@ -300,7 +304,6 @@ export function ImageViewerProvider({
     prevBoundaryBusy,
     prevItem,
     showNotice,
-    shown,
   ]);
 
   const goPrev = useCallback(
@@ -308,7 +311,7 @@ export function ImageViewerProvider({
       if (prevItem) {
         clearPendingStep();
         clearNotice();
-        setShown({ id: prevItem.id, fallback: prevItem });
+        setShown({ isOpen: true, id: prevItem.id, fallback: prevItem });
         if (!repeat && index === 1) {
           triggerLoad('prev', { stepWhenLoaded: false });
         }
@@ -326,7 +329,7 @@ export function ImageViewerProvider({
       if (nextItem) {
         clearPendingStep();
         clearNotice();
-        setShown({ id: nextItem.id, fallback: nextItem });
+        setShown({ isOpen: true, id: nextItem.id, fallback: nextItem });
         if (!repeat && index === items.length - 2) {
           triggerLoad('next', { stepWhenLoaded: false });
         }
@@ -339,7 +342,7 @@ export function ImageViewerProvider({
     [clearNotice, clearPendingStep, index, items.length, nextItem, triggerLoad],
   );
 
-  const jumpToCurrentMessage = current ? resolveJumpToMessage?.(current) : undefined;
+  const jumpToCurrentMessage = isOpen && current ? resolveJumpToMessage?.(current) : undefined;
   const handleJump = useCallback(() => {
     if (!jumpToCurrentMessage || jumpingRef.current) return;
     const result = jumpToCurrentMessage();
@@ -371,8 +374,8 @@ export function ImageViewerProvider({
     <ViewerContext value={open}>
       {children}
       <Modal.Backdrop
-        isOpen={current !== undefined}
-        onOpenChange={(isOpen) => !isOpen && close()}
+        isOpen={isOpen}
+        onOpenChange={(open) => !open && close()}
         className={`app-no-drag bg-viewer ${jumping ? 'cursor-wait **:cursor-wait!' : ''}`}
       >
         <Modal.Container size="full" className="viewer-zoom">
@@ -389,6 +392,7 @@ export function ImageViewerProvider({
                 nextItem={nextItem}
                 loadingMore={pendingStep !== undefined}
                 jumping={jumping}
+                exiting={!isOpen}
                 notice={notice}
                 onPrev={goPrev}
                 onNext={goNext}
@@ -420,6 +424,7 @@ interface StageProps {
   nextItem: GalleryItem | undefined;
   loadingMore: boolean;
   jumping: boolean;
+  exiting: boolean;
   notice: string | undefined;
   onPrev: (repeat?: boolean) => void;
   onNext: (repeat?: boolean) => void;
@@ -446,6 +451,7 @@ function Stage({
   nextItem,
   loadingMore,
   jumping,
+  exiting,
   notice,
   onPrev,
   onNext,
@@ -484,7 +490,7 @@ function Stage({
   const longMode = isLongImage && exitedLongId !== item.id;
   const longDisplayWidth = naturalSize ? Math.min(naturalSize.width, longImageWidth) : longImageWidth;
   const hasMenuActions = ready || onJumpToMessage !== undefined;
-  const menuAt = hasMenuActions && menuState?.id === item.id ? menuState.at : undefined;
+  const menuAt = !exiting && hasMenuActions && menuState?.id === item.id ? menuState.at : undefined;
 
   const focusViewer = useCallback(() => {
     (scroller.current ?? stage.current)?.focus({ preventScroll: true });
@@ -530,10 +536,10 @@ function Stage({
 
   // Focus the scroll container when entering long-image mode so ArrowUp/ArrowDown/PageUp/PageDown work immediately.
   useEffect(() => {
-    if (longSessionKey && !menuAt) {
+    if (!exiting && longSessionKey && !menuAt) {
       focusViewer();
     }
-  }, [focusViewer, longSessionKey, menuAt]);
+  }, [exiting, focusViewer, longSessionKey, menuAt]);
 
   // Warm only the immediately adjacent URLs already in this context so stepping left/right feels instant.
   useEffect(() => {
@@ -617,7 +623,7 @@ function Stage({
   useKeybindingViewer('image-viewer');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (menuAt || jumping || event.isComposing) return;
+      if (exiting || menuAt || jumping || event.isComposing) return;
       const chord = chordOf(event);
       if (!chord) return;
       if (bindings['image.previous'].includes(chord)) {
@@ -637,10 +643,10 @@ function Stage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bindings, jumping, menuAt, onClose, onNext, onPrev]);
+  }, [bindings, exiting, jumping, menuAt, onClose, onNext, onPrev]);
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
-    if (!hasMenuActions || jumping) return;
+    if (exiting || !hasMenuActions || jumping) return;
     event.preventDefault();
     event.stopPropagation();
     setMenuState({ id: item.id, at: { x: event.clientX, y: event.clientY } });
