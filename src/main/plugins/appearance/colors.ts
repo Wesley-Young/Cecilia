@@ -299,6 +299,19 @@ function tintHue(input: AppearanceInput): number | null {
   return background === 'custom' ? backgroundHue : ownAccent(input).light[2];
 }
 
+/** HeroUI's own page background, which a mode shows while nothing tints it. */
+const neutralBackground = {
+  light: 'oklch(0.9702 0 0)',
+  dark: 'oklch(0.12 0.005 285.823)',
+} satisfies Record<Mode, string>;
+
+/** The page background of one mode under the app's own colors, whichever theme that mode has. */
+function ownBackground(input: AppearanceInput, mode: Mode): string {
+  const hue = tintHue(input);
+  if (hue === null) return neutralBackground[mode];
+  return css([surfaceLadder[mode].background, tintChroma[mode].background, hue]);
+}
+
 /** The surfaces of one mode, where they differ from HeroUI's: a built-in theme's, or else the tinted ladder. */
 function modeSurfaces(input: AppearanceInput, mode: Mode): Partial<Record<SurfaceToken, string>> {
   const theme = themeOf(input.prefs, mode);
@@ -343,6 +356,11 @@ export function appearanceCss(input: AppearanceInput): string {
     root[`--accent-${name}-foreground`] = lightTokens.foreground;
     root[`--accent-${name}-dark`] = darkTokens.color;
     root[`--accent-${name}-dark-foreground`] = darkTokens.foreground;
+  }
+  // The theme lists preview the app's own colors of each mode, which follow the accent and the background tint.
+  for (const mode of modes) {
+    root[`--cecilia-${mode}-background`] = ownBackground(input, mode);
+    root[`--cecilia-${mode}-accent`] = css(ownAccent(input)[mode]);
   }
 
   const rules = [rule(':root', root)];

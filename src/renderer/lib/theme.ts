@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
 
 import { queryClient, type ShellInputs, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
 
@@ -59,6 +60,17 @@ export function isBackgroundTint(value: string): value is BackgroundTint {
 export type ThemeSummary = ShellOutputs['system']['themes'][number];
 
 export const defaultTheme = 'default';
+
+function subscribeDarkMode(onChange: () => void): () => void {
+  const query = window.matchMedia('(prefers-color-scheme: dark)');
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+/** Whether the window is showing its dark scheme right now, whichever color mode leads to it. */
+export function useDarkMode(): boolean {
+  return useSyncExternalStore(subscribeDarkMode, () => window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
 
 /** Message text size range in px; the default 14 matches the rest of the interface. */
 export const minMessageFontSize = 12;
