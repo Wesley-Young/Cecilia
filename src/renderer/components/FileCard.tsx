@@ -31,19 +31,20 @@ export function FileCard({
   className = '',
 }: {
   segment: FileSegment;
-  /** Absent inside forwarded bundles, where the file still displays but cannot be downloaded. */
+  /** Absent when no conversation context is available, where the file still displays as read-only. */
   context?: FileContext;
   onReply?: () => void;
   onRecall?: () => void;
   className?: string;
 }) {
-  const key = context ? fileDownloadKey(context.peer, segment.fileId) : undefined;
+  const activeContext = context && segment.fileId ? context : undefined;
+  const key = activeContext ? fileDownloadKey(activeContext.peer, segment.fileId) : undefined;
   const info = useQuery(shell.system.info.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());
   const accountId = accounts.data?.activeId ?? null;
   const stateQuery = useQuery({
     ...shell.downloads.list.queryOptions({ accountId: accountId ?? '' }),
-    enabled: context !== undefined && accountId !== null,
+    enabled: activeContext !== undefined && accountId !== null,
     select: (downloads) => (key ? downloads[key] : undefined),
   });
   const state = stateQuery.data;
@@ -87,8 +88,8 @@ export function FileCard({
   const reveal = useMutation(
     shell.downloads.reveal.mutationOptions({
       onError: (error) => {
-        if (context && accountId && error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
-          forget.mutate({ accountId, peer: context.peer, fileId: segment.fileId });
+        if (activeContext && accountId && error instanceof TRPCClientError && error.data?.code === 'NOT_FOUND') {
+          forget.mutate({ accountId, peer: activeContext.peer, fileId: segment.fileId });
         }
         toast.danger(errorMessage(error));
       },
@@ -114,13 +115,13 @@ export function FileCard({
   }
 
   const startDownload = () => {
-    if (!context || !accountId || downloading) return;
+    if (!activeContext || !accountId || downloading) return;
     download.mutate({
       accountId,
-      peer: context.peer,
+      peer: activeContext.peer,
       fileId: segment.fileId,
       hash: segment.hash,
-      outgoing: context.outgoing,
+      outgoing: activeContext.outgoing,
       name: segment.name,
       size: segment.size,
     });
@@ -137,7 +138,7 @@ export function FileCard({
     else startDownload();
   };
 
-  const hasPrimary = context !== undefined || onReply !== undefined;
+  const hasPrimary = activeContext !== undefined || onReply !== undefined;
   const hasMenu = hasPrimary || onRecall !== undefined;
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -162,7 +163,7 @@ export function FileCard({
             sizeLabel && <span className="truncate text-muted text-xs leading-4 tabular-nums">{sizeLabel}</span>
           )}
         </span>
-        {context && (
+        {activeContext && (
           <span
             aria-hidden="true"
             className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
@@ -199,7 +200,7 @@ export function FileCard({
       ? `${revealLabel}：${segment.name}`
       : `下载文件：${segment.name}`;
 
-  const card = !context ? (
+  const card = !activeContext ? (
     <div onContextMenu={onContextMenu} className={base}>
       {content}
     </div>
@@ -234,10 +235,10 @@ export function FileCard({
               if (key === 'recall') onRecall?.();
             }}
           >
-            {context && saved && (
+            {activeContext && saved && (
               <ContextMenuItem id="reveal" icon={<FolderOpen className="size-3.5" />} label={revealLabel} />
             )}
-            {context && (
+            {activeContext && (
               <ContextMenuItem
                 id={saved ? 'redownload' : 'download'}
                 icon={<Download className="size-3.5" />}

@@ -1088,30 +1088,57 @@ export class AcidifyClient extends ChatClient {
 
   async getFileUrl(target: FileDownloadTarget): Promise<string> {
     const bot = this.online();
-    if (target.peer.scene === 'friend' && !target.hash) {
-      throw new AppError('bad_request', '文件缺少校验信息，无法下载');
-    }
-    let url: string;
-    try {
-      url =
-        target.peer.scene === 'group'
-          ? await bot.getGroupFileDownloadUrl(BigInt(target.peer.uin), target.fileId)
-          : await bot.getPrivateFileDownloadUrl(
-              BigInt(target.peer.uin),
-              target.fileId,
-              target.hash ?? '',
-              target.outgoing,
-            );
-    } catch (error) {
-      if (error instanceof AppError) throw error;
-      this.ctx.logger.warn(`Cannot resolve file download URL for ${target.peer.scene} ${target.peer.uin}`, error);
+    const validUrl = (raw: string): string | null => {
+      try {
+        const parsed = new URL(raw);
+        if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) return parsed.href;
+      } catch {
+        // Fall through.
+      }
+      return null;
+    };
+
+    if (target.peer.scene === 'friend') {
+      if (!target.hash) {
+        throw new AppError('bad_request', '文件缺少校验信息，无法下载');
+      }
+      let url: string;
+      try {
+        url = await bot.getPrivateFileDownloadUrl(BigInt(target.peer.uin), target.fileId, target.hash, target.outgoing);
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        this.ctx.logger.warn(`Cannot resolve file download URL for friend ${target.peer.uin}`, error);
+        throw new AppError('bad_gateway', '无法获取文件，可能已过期');
+      }
+      const parsed = validUrl(url);
+      if (parsed) return parsed;
       throw new AppError('bad_gateway', '无法获取文件，可能已过期');
     }
+
+    let groupError: unknown;
     try {
-      const parsed = new URL(url);
-      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) return parsed.href;
-    } catch {
-      // Fall through to the user-facing error below.
+      const parsed = validUrl(await bot.getGroupFileDownloadUrl(BigInt(target.peer.uin), target.fileId));
+      if (parsed) return parsed;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      groupError = error;
+    }
+
+    // Forwarded bundles in a group chat may still contain C2C offline files that carry `hash` (`fileSubId`).
+    if (target.hash) {
+      try {
+        const parsed = validUrl(
+          await bot.getPrivateFileDownloadUrl(BigInt(target.peer.uin), target.fileId, target.hash, target.outgoing),
+        );
+        if (parsed) return parsed;
+      } catch (error) {
+        if (error instanceof AppError) throw error;
+        groupError = error;
+      }
+    }
+
+    if (groupError !== undefined) {
+      this.ctx.logger.warn(`Cannot resolve file download URL for group ${target.peer.uin}`, groupError);
     }
     throw new AppError('bad_gateway', '无法获取文件，可能已过期');
   }

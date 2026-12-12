@@ -1903,7 +1903,7 @@ export default function MessageList({
     ) : null;
 
   return (
-    <ForwardViewerProvider>
+    <ForwardViewerProvider peer={peer}>
       <ImageViewerProvider
         items={pictures}
         loadPrev={loadOlderPictures}

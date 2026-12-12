@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import { parseLightApp } from '#core/model/light-app.ts';
 import type { ForwardedMessage } from '#core/model/message.ts';
+import type { Peer } from '#core/model/peer.ts';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { FileCard } from '@/components/FileCard';
 import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
@@ -36,7 +37,7 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
   return rows;
 }
 
-function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; messageKey: string }) {
+function ForwardedRow({ message, messageKey, peer }: { message: ForwardedMessage; messageKey: string; peer?: Peer }) {
   // A lone picture, video, super face, nested forward card, file card, light-app card, or voice stands with its own layout.
   const [only] = message.segments;
   const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
@@ -47,6 +48,7 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
   const lightApp =
     message.segments.length === 1 && only?.type === 'light-app' ? parseLightApp(only.appName, only.payload) : null;
   const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
+  const fileContext = peer ? { peer, outgoing: false } : undefined;
   return (
     <div className="flex gap-2.5 pt-3">
       <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
@@ -64,7 +66,7 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
         ) : forward ? (
           <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : file ? (
-          <FileCard segment={file} className="rounded-2xl rounded-tl-md shadow-xs" />
+          <FileCard segment={file} context={fileContext} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : lightApp ? (
           <LightAppCard card={lightApp} className="rounded-2xl rounded-tl-md shadow-xs" />
         ) : record ? (
@@ -78,6 +80,7 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
             <ContentBubble
               segments={message.segments}
               messageKey={messageKey}
+              fileContext={fileContext}
               className="rounded-tl-md bg-bubble-in text-bubble-in-foreground"
             />
             <LinkPreviewList segments={message.segments} />
@@ -88,7 +91,7 @@ function ForwardedRow({ message, messageKey }: { message: ForwardedMessage; mess
   );
 }
 
-function ForwardBody({ resId }: { resId: string }) {
+function ForwardBody({ resId, peer }: { resId: string; peer?: Peer }) {
   const query = useQuery(core.messages.forwarded.queryOptions({ resId }, { staleTime: Number.POSITIVE_INFINITY }));
   const rows = useMemo(() => (query.data ? toRows(query.data) : []), [query.data]);
   const pictures = useMemo(
@@ -125,7 +128,7 @@ function ForwardBody({ resId }: { resId: string }) {
               {messageTime(row.time)}
             </p>
           ) : (
-            <ForwardedRow key={row.key} messageKey={row.key} message={row.message} />
+            <ForwardedRow key={row.key} messageKey={row.key} message={row.message} peer={peer} />
           ),
         )}
       </div>
@@ -137,7 +140,7 @@ function ForwardBody({ resId }: { resId: string }) {
  * Hosts the forwarded-message viewer above a message list so scrolling a card out of view does not close it.
  * Nested forwards push onto a stack and can step back to the enclosing bundle.
  */
-export function ForwardViewerProvider({ children }: { children: ReactNode }) {
+export function ForwardViewerProvider({ peer, children }: { peer?: Peer; children: ReactNode }) {
   const [stack, setStack] = useState<ForwardTarget[]>([]);
   const open = useCallback((target: ForwardTarget) => {
     setStack((previous) => (previous.at(-1)?.resId === target.resId ? previous : [...previous, target]));
@@ -177,7 +180,7 @@ export function ForwardViewerProvider({ children }: { children: ReactNode }) {
                     </Button>
                   </div>
                 </header>
-                <ForwardBody key={current.resId} resId={current.resId} />
+                <ForwardBody key={current.resId} resId={current.resId} peer={peer} />
               </>
             )}
           </Modal.Dialog>

@@ -3419,6 +3419,21 @@ export class MockClient extends ChatClient {
           time: now - 7160,
           segments: [{ type: 'face', faceId: 5, summary: '[流泪]', isLarge: true }],
         },
+        {
+          seq: 4,
+          senderName: 'Abel',
+          avatarUrl: '',
+          time: now - 7140,
+          segments: [
+            {
+              type: 'file',
+              fileId: '/mock-forward-nested-notes',
+              name: '嵌套转发协议核对记录.md',
+              size: 18_432,
+              hash: 'mock-forward-nested-hash',
+            },
+          ],
+        },
       ];
     }
     if (resId === 'mock-forward-main') {
@@ -3470,6 +3485,21 @@ export class MockClient extends ChatClient {
         },
         {
           seq: 7,
+          senderName: '劳伦斯',
+          avatarUrl: '',
+          time: now - 1752,
+          segments: [
+            {
+              type: 'file',
+              fileId: '/mock-forward-release-notes',
+              name: 'Cecilia-合并转发文件联调清单.pdf',
+              size: 1_842_304,
+              hash: 'mock-forward-file-hash',
+            },
+          ],
+        },
+        {
+          seq: 8,
           senderName: '拉兹',
           avatarUrl: '',
           time: now - 1750,
@@ -3479,7 +3509,7 @@ export class MockClient extends ChatClient {
               resId: 'mock-forward-nested',
               title: '嵌套的聊天记录',
               preview: ['Abel: 这是嵌套在里面的聊天记录', '劳伦斯: [好耶]'],
-              summary: '查看2条转发消息',
+              summary: '查看4条转发消息',
             },
           ],
         },
