@@ -13,6 +13,7 @@ import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
 import { ProtocolPlugin } from './plugins/protocol/index.ts';
 import { QmPreviewPlugin } from './plugins/qm/index.ts';
 import { SecretsPlugin } from './plugins/secrets/index.ts';
+import { GlobalShortcutPlugin } from './plugins/shortcuts/index.ts';
 import { StoragePlugin } from './plugins/storage/index.ts';
 import { TrayPlugin } from './plugins/tray/index.ts';
 import { UpdaterPlugin } from './plugins/updater/index.ts';
@@ -100,6 +101,7 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(AppearancePlugin);
   ctx.install(WindowPlugin);
+  ctx.install(GlobalShortcutPlugin);
   ctx.install(MenuPlugin, {
     packaged: config.packaged,
     logsDir: config.dirs.logs,

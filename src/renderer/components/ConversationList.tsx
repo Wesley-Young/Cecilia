@@ -17,11 +17,13 @@ import {
 import { VList, type VListHandle } from 'virtua';
 
 import { type Conversation, friendName, isFoldedInAssistant, isFoldedInShielded } from '#core/model/contact.ts';
+import { chordOf } from '#core/model/keybinding.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { listTime } from '@/lib/format';
+import { useKeybindings } from '@/lib/keybindings';
 import { useMediaQuery } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
 import { core, errorMessage } from '@/lib/rpc';
@@ -90,6 +92,10 @@ export interface PromotedPeer {
 export interface ConversationListHandle {
   /** Scrolls to and flashes the next unmuted unread conversation, or scrolls to the top when none are unread. */
   locateUnread: () => void;
+  /** Opens the conversation after (`1`) or before (`-1`) the selected one in the list on screen, wrapping around. */
+  selectAdjacent: (offset: 1 | -1) => void;
+  /** Opens the next unmuted unread conversation of the main list after the selected one, if there is one. */
+  selectNextUnread: () => void;
 }
 
 interface Props {
@@ -803,8 +809,10 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     listRef.current?.scrollTo(0);
   }, []);
 
+  const bindings = useKeybindings();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (viewingFolder !== undefined && event.key === 'Escape' && !query) {
+    const chord = chordOf(event);
+    if (viewingFolder !== undefined && chord && bindings['nav.exitFolder'].includes(chord) && !query) {
       event.preventDefault();
       closeFolder();
     }
@@ -903,9 +911,40 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     focusRow(target);
   }, [searching, viewingFolder, conversationByKey, visibleIndexByKey, focusRow]);
 
-  useImperativeHandle(
-    ref,
-    () => ({
+  useImperativeHandle(ref, () => {
+    /** Opens `conversation` and brings its row into view. */
+    const open = (conversation: Conversation) => {
+      const key = peerKey(conversation.peer);
+      onSelect(conversation.peer);
+      if (query) setQuery('');
+      const index = searching ? undefined : visibleIndexRef.current.get(key);
+      // Not on screen yet: the row shows once the search or the folder it was opened from is gone.
+      if (index === undefined) pendingScroll.current = key;
+      else listRef.current?.scrollToIndex(index, { align: 'nearest' });
+    };
+    return {
+      selectAdjacent: (offset) => {
+        const keys = items.flatMap((entry) => (entry.kind === 'conversation' ? [entry.key] : []));
+        const at = selectedKey === undefined ? -1 : keys.indexOf(selectedKey);
+        // From a conversation that is not in this list, start at the end the key leads away from.
+        const next = at === -1 ? (offset === 1 ? 0 : keys.length - 1) : (at + offset + keys.length) % keys.length;
+        const target = conversationByKey.get(keys[next] ?? '');
+        if (target) open(target);
+      },
+      selectNextUnread: () => {
+        const listed = mainEntries.flatMap((entry) => (entry.kind === 'conversation' ? [entry.conversation] : []));
+        const at = listed.findIndex((conversation) => peerKey(conversation.peer) === selectedKey);
+        const target = [...listed.slice(at + 1), ...listed.slice(0, at + 1)].find(
+          (conversation) =>
+            !conversation.muted && conversation.unread > 0 && peerKey(conversation.peer) !== selectedKey,
+        );
+        if (!target) {
+          toast('没有未读会话');
+          return;
+        }
+        if (viewingFolder !== undefined) setActiveFolder(undefined);
+        open(target);
+      },
       locateUnread: () => {
         const inFolder = viewingFolder !== undefined;
         const displayedKeys =
@@ -949,9 +988,21 @@ export default function ConversationList({ ref, conversations, selected, draftPr
           focusRow(target);
         }
       },
-    }),
-    [mainConversations, mainEntries, items, viewingFolder, query, searching, reducedMotion, commitOrder, focusRow],
-  );
+    };
+  }, [
+    mainConversations,
+    mainEntries,
+    items,
+    viewingFolder,
+    query,
+    searching,
+    reducedMotion,
+    commitOrder,
+    focusRow,
+    selectedKey,
+    conversationByKey,
+    onSelect,
+  ]);
 
   const queryRef = useRef(query);
   queryRef.current = query;

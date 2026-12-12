@@ -1,5 +1,11 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
+import {
+  type KeybindingOverrides,
+  normalizeKeybindingOverrides,
+  sameKeybindingOverrides,
+} from '#core/model/keybinding.ts';
+
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -259,6 +265,8 @@ export interface ShellPrefs {
    * that zoomed by shortcut only.
    */
   zoom: number | null;
+  /** Keyboard shortcuts that differ from the defaults, by action. */
+  keybindings: KeybindingOverrides;
   /** macOS: whether the menu bar icon is shown. */
   showTrayIcon: boolean;
   /** Windows / Linux: whether closing the main window hides it to the system tray instead of quitting. */
@@ -297,6 +305,7 @@ export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notificat
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
   zoom: null,
+  keybindings: {},
   showTrayIcon: true,
   closeToTray: true,
   autoCheckUpdates: true,
@@ -322,6 +331,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
   return {
     colorMode: isColorMode(record.colorMode) ? record.colorMode : defaults.colorMode,
     zoom: isZoom(record.zoom) ? record.zoom : defaults.zoom,
+    keybindings: normalizeKeybindingOverrides(record.keybindings),
     showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaults.showTrayIcon,
     closeToTray: typeof record.closeToTray === 'boolean' ? record.closeToTray : defaults.closeToTray,
     autoCheckUpdates:
@@ -375,6 +385,7 @@ export class ShellPrefsStore {
       appearance: { ...this.current.appearance },
       notifications: { ...this.current.notifications },
       cacheLimits: { ...this.current.cacheLimits },
+      keybindings: { ...this.current.keybindings },
     };
   }
 
@@ -397,6 +408,9 @@ export class ShellPrefsStore {
     const next: ShellPrefs = {
       colorMode: patch.colorMode ?? this.current.colorMode,
       zoom: patch.zoom ?? this.current.zoom,
+      // Replaced as a whole, so that leaving an action out restores its default keys.
+      keybindings:
+        patch.keybindings === undefined ? this.current.keybindings : normalizeKeybindingOverrides(patch.keybindings),
       showTrayIcon: patch.showTrayIcon ?? this.current.showTrayIcon,
       closeToTray: patch.closeToTray ?? this.current.closeToTray,
       autoCheckUpdates: patch.autoCheckUpdates ?? this.current.autoCheckUpdates,
@@ -414,6 +428,7 @@ export class ShellPrefsStore {
     if (
       next.colorMode === this.current.colorMode &&
       next.zoom === this.current.zoom &&
+      sameKeybindingOverrides(next.keybindings, this.current.keybindings) &&
       next.showTrayIcon === this.current.showTrayIcon &&
       next.closeToTray === this.current.closeToTray &&
       next.autoCheckUpdates === this.current.autoCheckUpdates &&

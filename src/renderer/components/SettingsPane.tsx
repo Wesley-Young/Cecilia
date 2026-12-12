@@ -48,6 +48,7 @@ import AppLogo from '@/components/AppLogo';
 import BackendCard from '@/components/BackendCard';
 import ComposerButtonsEditor from '@/components/ComposerButtonsEditor';
 import { ContextMenuItem } from '@/components/ContextMenu';
+import KeybindingsSection from '@/components/KeybindingsSection';
 import PeerAvatar from '@/components/PeerAvatar';
 import { CopyButton } from '@/components/ProfileCard';
 import RemoveAccountDialog from '@/components/RemoveAccountDialog';
@@ -61,14 +62,9 @@ import WindowTitleCard from '@/components/WindowTitleCard';
 import {
   hasCustomWindowControls,
   isMac,
-  isSendShortcut,
   isSidebarHeaderMode,
-  sendShortcutActionLabels,
-  sendShortcutNewlineLabels,
-  sendShortcuts,
   setConfirmExternalLinks,
   setFocusComposerOnOpen,
-  setSendShortcut,
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
   setTypeToFocusComposer,
@@ -76,7 +72,6 @@ import {
   sidebarHeaderModes,
   useConfirmExternalLinks,
   useFocusComposerOnOpen,
-  useSendShortcut,
   useSidebarHeaderMode,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
@@ -323,7 +318,6 @@ function NetworkProxyCard() {
 }
 
 function GeneralSection() {
-  const sendShortcut = useSendShortcut();
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const confirmExternalLinks = useConfirmExternalLinks();
   const focusOnOpen = useFocusComposerOnOpen();
@@ -394,29 +388,6 @@ function GeneralSection() {
           )}
         </div>
       )}
-
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <RadioGroup
-          variant="secondary"
-          value={sendShortcut}
-          onChange={(value) => {
-            if (isSendShortcut(value)) setSendShortcut(value);
-          }}
-        >
-          <Label className="font-semibold text-sm">发送消息</Label>
-          {sendShortcuts.map((id) => (
-            <Radio key={id} value={id}>
-              <Radio.Content>
-                <Radio.Control>
-                  <Radio.Indicator />
-                </Radio.Control>
-                <Label>{sendShortcutActionLabels[id]}</Label>
-              </Radio.Content>
-              <Description>{sendShortcutNewlineLabels[id]}</Description>
-            </Radio>
-          ))}
-        </RadioGroup>
-      </div>
 
       <div className="flex flex-col gap-5 rounded-2xl border border-separator bg-surface p-5">
         <Switch isSelected={focusOnOpen} onChange={setFocusComposerOnOpen} className="w-full">
@@ -1459,11 +1430,14 @@ export default function SettingsPane({ section, state, titleValues, onLogout }: 
         <h2 className="font-semibold text-base">{settingsSectionLabels[section]}</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-lg px-6 py-6">
+        {/* Rows of several keys need more room than the forms of the other sections. */}
+        <div className={`mx-auto w-full px-6 py-6 ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}>
           {section === 'general' ? (
             <GeneralSection />
           ) : section === 'appearance' ? (
             <AppearanceSection titleValues={titleValues} />
+          ) : section === 'shortcuts' ? (
+            <KeybindingsSection />
           ) : section === 'storage' ? (
             <StorageSection />
           ) : section === 'toolbox' ? (

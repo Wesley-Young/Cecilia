@@ -14,8 +14,9 @@ import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { VideoViewerProvider } from '@/components/VideoViewer';
 import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
+import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
-import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
+import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
 import { reloadAppearanceStylesheet } from '@/lib/theme';
 import { clearActiveUploads } from '@/lib/upload';
 import { clearVideoCache } from '@/lib/video-cache';
@@ -85,6 +86,9 @@ export default function App() {
         queryClient.setQueryData(shell.prefs.get.queryKey(), (prev) => (prev ? { ...prev, zoom } : prev)),
     }),
   );
+  useKeybindingDispatcher();
+  useKeybindingAction('window.close', () => void shellClient.window.close.mutate());
+  useKeybindingAction('window.minimize', () => void shellClient.window.minimize.mutate());
   const info = useQuery(shell.system.info.queryOptions());
   const backend = useQuery(shell.backend.state.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());

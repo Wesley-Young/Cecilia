@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
+import { keybindingActions, maxChordsPerAction } from '#core/model/keybinding.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { type FileDownloadState, type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 import type {
@@ -229,6 +230,11 @@ export interface ShellPrefsSession {
   update(patch: ShellPrefsPatch): Promise<ShellPrefs>;
 }
 
+export interface GlobalShortcutSession {
+  /** The system-wide shortcuts that could not be registered, usually because another program holds them. */
+  getFailed(): string[];
+}
+
 export interface GitHubPreviewSession {
   preview(target: GitHubTarget): Promise<GitHubPreviewResult>;
   getStatus(): GitHubStatus;
@@ -413,6 +419,7 @@ export function createShellRouter(
   uploads: UploadsSession,
   appearance: AppearanceSession,
   storage: StorageSession,
+  shortcuts: GlobalShortcutSession,
 ) {
   return t.router({
     system: {
@@ -499,6 +506,9 @@ export function createShellRouter(
           z.object({
             colorMode: z.enum(['system', 'light', 'dark']).optional(),
             zoom: z.number().int().min(minZoom).max(maxZoom).multipleOf(zoomStep).optional(),
+            keybindings: z
+              .partialRecord(z.enum(keybindingActions), z.array(z.string().max(48)).max(maxChordsPerAction))
+              .optional(),
             showTrayIcon: z.boolean().optional(),
             closeToTray: z.boolean().optional(),
             autoCheckUpdates: z.boolean().optional(),
@@ -555,6 +565,9 @@ export function createShellRouter(
           }
           return prefs.update(input);
         }),
+    },
+    shortcuts: {
+      failed: t.procedure.query(() => shortcuts.getFailed()),
     },
     window: {
       restoredChat: t.procedure.query(() => window.getRestoredChat()),

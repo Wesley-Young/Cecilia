@@ -1,6 +1,7 @@
 import { serviceToken } from '@fraqjs/kernel';
 import { app, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 
+import { chordAccelerator, type KeybindingAction, resolveKeybindings } from '#core/model/keybinding.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { defaultZoom, type ShellPrefsStore, snapZoom, zoomStep } from '#main/plugins/prefs/service.ts';
 import type { UpdaterService } from '#main/plugins/updater/service.ts';
@@ -24,6 +25,7 @@ export class MenuService {
   private lastMenuKey = '';
   private offUpdater: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
+  private offPrefs: (() => void) | undefined;
 
   constructor(options: MenuOptions, updater: UpdaterService, customCss: CustomCssService, prefs: ShellPrefsStore) {
     this.options = options;
@@ -35,6 +37,7 @@ export class MenuService {
   start() {
     this.offUpdater = this.updater.onStateChange(() => this.sync());
     this.offCustomCss = this.customCss.onStateChange(() => this.sync());
+    this.offPrefs = this.prefs.onChange(() => this.sync());
     this.sync();
   }
 
@@ -42,11 +45,22 @@ export class MenuService {
     const updateState = this.updater.getState();
     const readyVersion = updateState.kind === 'ready' ? updateState.version : '';
     const customCssActive = this.customCss.isActive();
-    const menuKey = `${readyVersion}\0${customCssActive ? '1' : '0'}`;
+    const mac = process.platform === 'darwin';
+    const bindings = resolveKeybindings(this.prefs.get().keybindings, mac);
+    const zoomActions = ['view.zoomReset', 'view.zoomIn', 'view.zoomOut'] as const;
+    const zoomKeys = zoomActions.map((action) => bindings[action].join(' ')).join('\0');
+    const menuKey = `${readyVersion}\0${customCssActive ? '1' : '0'}\0${zoomKeys}`;
     if (menuKey === this.lastMenuKey) return;
     this.lastMenuKey = menuKey;
 
-    const mac = process.platform === 'darwin';
+    // A menu item shows one key only, so the further keys of an action get hidden items that keep working.
+    const keyed = (label: string, action: KeybindingAction, click: () => void): MenuItemConstructorOptions[] => {
+      const [shown, ...others] = bindings[action].flatMap((chord) => chordAccelerator(chord) ?? []);
+      return [
+        { label, click, ...(shown ? { accelerator: shown } : {}) },
+        ...others.map((accelerator) => ({ label, click, accelerator, visible: false })),
+      ];
+    };
     const dynamicActions: MenuItemConstructorOptions[] = [
       ...(readyVersion
         ? [{ label: `重启并更新到 v${readyVersion}`, click: () => void this.updater.installAndRestart() }]
@@ -82,7 +96,8 @@ export class MenuService {
       {
         label: '文件',
         submenu: [
-          { label: '关闭窗口', role: 'close' },
+          // No accelerator: the page listens for the key, so that an open viewer can use it for itself.
+          { label: '关闭窗口', click: (_item, window) => window?.close() },
           ...(!mac
             ? [
                 { type: 'separator' as const },
@@ -121,9 +136,9 @@ export class MenuService {
           { label: '开发者工具', role: 'toggleDevTools' },
           { type: 'separator' },
           // Not the zoom roles: those change the page's zoom without saving it, so the settings would not follow.
-          { label: '实际大小', accelerator: 'CommandOrControl+0', click: () => this.setZoom(defaultZoom) },
-          { label: '放大', accelerator: 'CommandOrControl+Plus', click: () => this.stepZoom(1) },
-          { label: '缩小', accelerator: 'CommandOrControl+-', click: () => this.stepZoom(-1) },
+          ...keyed('实际大小', 'view.zoomReset', () => this.setZoom(defaultZoom)),
+          ...keyed('放大', 'view.zoomIn', () => this.stepZoom(1)),
+          ...keyed('缩小', 'view.zoomOut', () => this.stepZoom(-1)),
           { type: 'separator' },
           { label: '切换全屏', role: 'togglefullscreen' },
         ],
@@ -132,7 +147,7 @@ export class MenuService {
         label: '窗口',
         ...(mac ? { role: 'window' as const } : {}),
         submenu: [
-          { label: '最小化', role: 'minimize' },
+          { label: '最小化', click: (_item, window) => window?.minimize() },
           ...(mac
             ? [
                 { label: '缩放', role: 'zoom' as const },
@@ -170,6 +185,8 @@ export class MenuService {
     this.offUpdater = undefined;
     this.offCustomCss?.();
     this.offCustomCss = undefined;
+    this.offPrefs?.();
+    this.offPrefs = undefined;
     this.lastMenuKey = '';
   }
 }

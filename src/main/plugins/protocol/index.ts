@@ -10,6 +10,7 @@ import { GitHubPreviewService } from '#main/plugins/github/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { QmPreviewService } from '#main/plugins/qm/service.ts';
+import { GlobalShortcutService } from '#main/plugins/shortcuts/service.ts';
 import { StorageService } from '#main/plugins/storage/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
 import { UploadService } from '#main/plugins/uploads/service.ts';
@@ -49,6 +50,7 @@ export const ProtocolPlugin = definePlugin({
     uploads: UploadService,
     appearance: AppearanceService,
     storage: StorageService,
+    shortcuts: GlobalShortcutService,
   },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
@@ -66,6 +68,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.uploads,
       ctx.appearance,
       ctx.storage,
+      ctx.shortcuts,
     );
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);

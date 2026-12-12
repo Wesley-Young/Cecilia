@@ -27,9 +27,11 @@ import {
 } from 'react';
 import type { Selection } from 'react-aria-components';
 
+import { chordOf, type KeybindingAction } from '#core/model/keybinding.ts';
 import type { VideoSegment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { fileSize, videoDuration } from '@/lib/format';
+import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { errorMessage } from '@/lib/rpc';
 import {
   type CachedVideo,
@@ -451,37 +453,42 @@ function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose
     startLoad();
   }, [segment.fileId, startLoad]);
 
-  // Global keyboard shortcuts while the video modal is open.
+  // Keyboard shortcuts while the video modal is open.
+  const bindings = useKeybindings();
+  useKeybindingViewer('video-viewer');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (menuAt || rateMenuOpen || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (menuAt || rateMenuOpen) return;
+      const chord = chordOf(event);
+      if (!chord) return;
       const target = event.target;
+      // Space and Enter press the button that has focus; that comes first.
+      if (target instanceof HTMLButtonElement && (event.code === 'Space' || event.code === 'Enter')) return;
       const isSlider = target instanceof HTMLElement && target.getAttribute('role') === 'slider';
-      const isButton = target instanceof HTMLButtonElement;
+      const bound = (action: KeybindingAction) => bindings[action].includes(chord);
 
-      if (event.key === ' ' || event.key === 'k' || event.key === 'K') {
-        if (event.key === ' ' && isButton) return;
+      if (bound('video.play')) {
         event.preventDefault();
         togglePlay();
-      } else if (event.key === 'ArrowLeft' && !isSlider) {
+      } else if (bound('video.back') && !isSlider) {
         event.preventDefault();
         seekTo((videoRef.current?.currentTime ?? currentTime) - keyboardSeekStepSeconds);
-      } else if (event.key === 'ArrowRight' && !isSlider) {
+      } else if (bound('video.forward') && !isSlider) {
         event.preventDefault();
         seekTo((videoRef.current?.currentTime ?? currentTime) + keyboardSeekStepSeconds);
-      } else if (event.key === 'ArrowUp' && !isSlider) {
+      } else if (bound('video.volumeUp') && !isSlider) {
         event.preventDefault();
         adjustVolume((muted ? 0 : volume) + volumeStep);
-      } else if (event.key === 'ArrowDown' && !isSlider) {
+      } else if (bound('video.volumeDown') && !isSlider) {
         event.preventDefault();
         adjustVolume((muted ? 0 : volume) - volumeStep);
-      } else if (event.key === 'm' || event.key === 'M') {
+      } else if (bound('video.mute')) {
         event.preventDefault();
         toggleMute();
-      } else if (event.key === 'l' || event.key === 'L') {
+      } else if (bound('video.loop')) {
         event.preventDefault();
         toggleLoop();
-      } else if (event.key === 'f' || event.key === 'F') {
+      } else if (bound('video.fullscreen')) {
         event.preventDefault();
         toggleFullscreen();
       }
@@ -489,6 +496,7 @@ function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    bindings,
     menuAt,
     rateMenuOpen,
     currentTime,

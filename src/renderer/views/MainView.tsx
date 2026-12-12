@@ -41,6 +41,7 @@ import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
 import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTabs';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
+import { useKeybindingAction } from '@/lib/keybindings';
 import { useMediaQuery } from '@/lib/media';
 import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
@@ -279,16 +280,7 @@ const ChatPane = memo(function ChatPane({
     if (lastId !== undefined) lastSelectedIdRef.current = lastId;
     if (capped) toast(`一次最多合并转发 ${maxForwardMessages} 条消息`);
   }, []);
-  useEffect(() => {
-    if (!selecting || forwardModal !== undefined) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      event.preventDefault();
-      exitSelect();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [exitSelect, forwardModal, selecting]);
+  useKeybindingAction('chat.exitSelection', selecting && forwardModal === undefined ? exitSelect : undefined);
   useEffect(() => {
     if (!selecting) return;
     const element = selectionBarRef.current;
@@ -310,6 +302,9 @@ const ChatPane = memo(function ChatPane({
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
+  useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
+  // Beside the messages the member column always shows; only the floating one has something to toggle.
+  useKeybindingAction('chat.members', group && !docked ? () => setMembersOpen((open) => !open) : undefined);
   const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
     pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }),
   );
@@ -758,6 +753,35 @@ export default function MainView({
     prefetchPeer(peer);
     setTab('chats');
   }, []);
+  const sidebar = useRef<HTMLElement>(null);
+  useKeybindingAction('nav.chats', () => setTab('chats'));
+  useKeybindingAction('nav.contacts', () => setTab('contacts'));
+  useKeybindingAction('nav.settings', () => setTab('settings'));
+  // The conversation and contact lists each have a search field; the settings have none.
+  useKeybindingAction(
+    'nav.search',
+    tab === 'settings'
+      ? undefined
+      : () => sidebar.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(),
+  );
+  useKeybindingAction('chat.close', selectedChat ? () => setSelectedChat(undefined) : undefined);
+  // The conversation list only exists on its own page; from another one, the key comes back to it first.
+  const inList = (run: (list: ConversationListHandle) => void) => () => {
+    if (conversationList.current) run(conversationList.current);
+    else setTab('chats');
+  };
+  useKeybindingAction(
+    'chat.next',
+    inList((list) => list.selectAdjacent(1)),
+  );
+  useKeybindingAction(
+    'chat.previous',
+    inList((list) => list.selectAdjacent(-1)),
+  );
+  useKeybindingAction(
+    'chat.nextUnread',
+    inList((list) => list.selectNextUnread()),
+  );
   useRegisterPeerOpener(openChat);
   useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
   useEffect(() => subscribeForwardFailure(({ targetName }) => toast.danger(`转发给 ${targetName} 失败`)), []);
@@ -813,7 +837,7 @@ export default function MainView({
   const titleValues = useWindowTitle({ state, conversations, chat: current, tab: tabLabels[tab] });
   return (
     <div className="flex h-full">
-      <aside className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
+      <aside ref={sidebar} className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
         <SidebarHeader state={state} />
