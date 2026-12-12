@@ -500,21 +500,27 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     selectedKey && shieldedKeys.has(selectedKey) && draftPreviews?.has(selectedKey) ? selectedKey : undefined;
 
   const assistantSummary = useMemo<AssistantSummary | undefined>(() => {
-    const latest = assistantConversations[0];
-    if (!latest) return undefined;
+    const first = assistantConversations[0];
+    if (!first) return undefined;
+    let newest = first;
     let unreadGroups = 0;
     let unreadTotal = 0;
     let newestAtMe: Conversation | undefined;
     let newestAtAll: Conversation | undefined;
     let newestUnread: Conversation | undefined;
     let draft: { conversation: Conversation; text: string } | undefined;
+    const newer = (candidate: Conversation, current: Conversation | undefined) =>
+      current === undefined || candidate.time > current.time;
     for (const conversation of assistantConversations) {
-      if (conversation.atMeSeq > 0 || conversation.replyMeSeq > 0) newestAtMe ??= conversation;
-      if (conversation.atAllSeq > 0) newestAtAll ??= conversation;
+      if (conversation.time > newest.time) newest = conversation;
+      if ((conversation.atMeSeq > 0 || conversation.replyMeSeq > 0) && newer(conversation, newestAtMe)) {
+        newestAtMe = conversation;
+      }
+      if (conversation.atAllSeq > 0 && newer(conversation, newestAtAll)) newestAtAll = conversation;
       if (conversation.unread > 0) {
         unreadGroups += 1;
         unreadTotal += conversation.unread;
-        newestUnread ??= conversation;
+        if (newer(conversation, newestUnread)) newestUnread = conversation;
       }
       if (!draft && draftPreviews) {
         const key = peerKey(conversation.peer);
@@ -526,10 +532,10 @@ export default function ConversationList({ ref, conversations, selected, draftPr
     }
     return {
       count: assistantConversations.length,
-      time: latest.time,
+      time: newest.time,
       unreadGroups,
       unreadTotal,
-      featured: newestAtMe ?? newestAtAll ?? newestUnread ?? latest,
+      featured: newestAtMe ?? newestAtAll ?? newestUnread ?? newest,
       draft,
     };
   }, [assistantConversations, draftPreviews, selectedAssistantDraftKey]);

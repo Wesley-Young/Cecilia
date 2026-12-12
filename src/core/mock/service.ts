@@ -1871,7 +1871,7 @@ const initialConversationSeeds: readonly { peer: Peer; offsets: readonly number[
   { peer: { scene: 'friend', uin: 10002 }, offsets: [0] },
   { peer: { scene: 'friend', uin: 10006 }, offsets: [0] },
   { peer: { scene: 'friend', uin: 10007 }, offsets: [0] },
-  { peer: { scene: 'group', uin: 20003 }, offsets: [0] },
+  { peer: { scene: 'group', uin: 20003 }, offsets: [30] },
   { peer: { scene: 'group', uin: 20004 }, offsets: [0] },
   { peer: { scene: 'group', uin: 20007 }, offsets: [0] },
 ];
@@ -1902,7 +1902,7 @@ export class MockClient extends ChatClient {
   /** Tracks `"失败一次"` messages that already failed once, so retrying them succeeds. */
   private readonly failedOnce = new Set<string>();
   private readonly pinnedFriends = new Set<number>();
-  private readonly pinnedGroups = new Set<number>([20001]);
+  private readonly pinnedGroups = new Set<number>([20001, 20003]);
   /** Authoritative mock reaction user lists, keyed by `group:seq` -> `type:code` -> ordered UIN list. */
   private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;

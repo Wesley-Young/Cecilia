@@ -702,7 +702,6 @@ export class ConversationService {
       .select(['scene', 'peer_uin'])
       .where('scene', '=', 'group')
       .where('assistant', '=', 1)
-      .where('pinned', '=', 0)
       .where((eb) =>
         eb.or([eb('unread', '>', 0), eb('at_me_seq', '>', 0), eb('reply_me_seq', '>', 0), eb('at_all_seq', '>', 0)]),
       )

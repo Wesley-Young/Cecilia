@@ -125,9 +125,9 @@ export function isGroupShielded(group: Pick<Group, 'msgMask'>): boolean {
   return group.msgMask === 'shield';
 }
 
-/** Pinned conversations stay in the main list even if the group's mask is set to assistant. */
-export function isFoldedInAssistant(conversation: Pick<Conversation, 'assistant' | 'pinned'>): boolean {
-  return conversation.assistant && !conversation.pinned;
+/** Pinned conversations stay in the folder and sort first, as in QQ. */
+export function isFoldedInAssistant(conversation: Pick<Conversation, 'assistant'>): boolean {
+  return conversation.assistant;
 }
 
 /** Pinned conversations stay in the main list even if the group's mask is set to shield. */
