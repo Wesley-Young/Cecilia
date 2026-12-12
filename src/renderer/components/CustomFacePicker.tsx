@@ -1,16 +1,7 @@
 import { Button, Popover, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Heart, ImageOff, RefreshCw, Sticker } from 'lucide-react';
-import {
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import { useMediaQuery } from '@/lib/media';
@@ -18,62 +9,6 @@ import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const customColumns = 5;
 const marketColumns = 4;
-const recentMarketPackagesKey = 'cecilia:recent-market-packages';
-const recentMarketPackagesLimit = 200;
-
-function createRecentPackageStore() {
-  const listeners = new Set<() => void>();
-
-  const read = (): readonly number[] => {
-    try {
-      const raw = localStorage.getItem(recentMarketPackagesKey);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) return [];
-      const ids: number[] = [];
-      for (const item of parsed) {
-        if (typeof item === 'number' && Number.isInteger(item) && item > 0 && !ids.includes(item)) {
-          ids.push(item);
-          if (ids.length >= recentMarketPackagesLimit) break;
-        }
-      }
-      return ids;
-    } catch {
-      return [];
-    }
-  };
-
-  let current: readonly number[] = read();
-
-  const subscribe = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
-
-  return {
-    record(emojiPackageId: number) {
-      if (!Number.isInteger(emojiPackageId) || emojiPackageId <= 0) return;
-      const next = [emojiPackageId, ...current.filter((id) => id !== emojiPackageId)].slice(
-        0,
-        recentMarketPackagesLimit,
-      );
-      current = next;
-      try {
-        localStorage.setItem(recentMarketPackagesKey, JSON.stringify(next));
-      } catch {
-        // Keep the in-memory order when storage is unavailable.
-      }
-      for (const listener of listeners) listener();
-    },
-    useRecent() {
-      return useSyncExternalStore(subscribe, () => current);
-    },
-  };
-}
-
-const recentMarketPackages = createRecentPackageStore();
 
 type CategoryKey = 'custom' | number;
 type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
@@ -421,20 +356,8 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   const accountId = accountsQuery.data?.activeId ?? null;
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
   const marketPackagesQuery = useQuery(core.faces.marketPackages.queryOptions(undefined, { enabled: open }));
-  const recentPackageIds = recentMarketPackages.useRecent();
-  const packages = useMemo(() => {
-    const raw = marketPackagesQuery.data ?? [];
-    if (recentPackageIds.length === 0 || raw.length <= 1) return raw;
-    const rank = new Map(recentPackageIds.map((id, index) => [id, index] as const));
-    return [...raw].sort((a, b) => {
-      const rankA = rank.get(a.emojiPackageId);
-      const rankB = rank.get(b.emojiPackageId);
-      if (rankA !== undefined && rankB !== undefined) return rankA - rankB;
-      if (rankA !== undefined) return -1;
-      if (rankB !== undefined) return 1;
-      return 0;
-    });
-  }, [marketPackagesQuery.data, recentPackageIds]);
+  // Reverse the server-returned package order so newly added packages appear first.
+  const packages = useMemo(() => [...(marketPackagesQuery.data ?? [])].reverse(), [marketPackagesQuery.data]);
   const activePackage =
     selectedCategory === 'custom'
       ? undefined
@@ -529,7 +452,6 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   };
 
   const pickMarket = (face: MarketFace) => {
-    recentMarketPackages.record(face.emojiPackageId);
     setOpen(false);
     onSelectMarket(face);
   };
