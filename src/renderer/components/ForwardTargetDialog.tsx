@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
-import { type Conversation, friendName } from '#core/model/contact.ts';
+import { type Conversation, friendName, groupName } from '#core/model/contact.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { maxForwardTargets } from '#core/model/segment.ts';
 import PeerAvatar from '@/components/PeerAvatar';
@@ -83,8 +83,9 @@ export default function ForwardTargetDialog({
         list.push({ key, peer: conv.peer, name, searchNames, section: 'recent' });
       } else {
         const group = groupByUin.get(conv.peer.uin);
-        const name = group?.name || conv.name || String(conv.peer.uin);
-        list.push({ key, peer: conv.peer, name, searchNames: [name, conv.name], section: 'recent' });
+        const name = group ? groupName(group) : conv.name || String(conv.peer.uin);
+        const searchNames = group ? [group.remark, group.name, conv.name] : [conv.name];
+        list.push({ key, peer: conv.peer, name, searchNames, section: 'recent' });
       }
     }
 
@@ -98,7 +99,7 @@ export default function ForwardTargetDialog({
       list.push({ key, peer, name, searchNames: [friend.remark, friend.nickname], section: 'friend' });
     }
 
-    const sortedGroups = [...(groupsQuery.data ?? [])].sort((a, b) => compareNames(a.name, b.name));
+    const sortedGroups = [...(groupsQuery.data ?? [])].sort((a, b) => compareNames(groupName(a), groupName(b)));
     for (const group of sortedGroups) {
       const peer: Peer = { scene: 'group', uin: group.uin };
       const key = peerKey(peer);
@@ -107,8 +108,8 @@ export default function ForwardTargetDialog({
       list.push({
         key,
         peer,
-        name: group.name,
-        searchNames: [group.name],
+        name: groupName(group),
+        searchNames: [group.remark, group.name],
         section: 'group',
       });
     }

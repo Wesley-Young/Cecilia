@@ -22,6 +22,7 @@ import {
   friendName,
   type GroupMsgMask,
   groupMsgMasks,
+  groupName,
   isFoldedInAssistant,
   isFoldedInShielded,
 } from '#core/model/contact.ts';
@@ -656,6 +657,7 @@ export default function ConversationList({
     [friends.data],
   );
   const groups = useQuery(core.contacts.groups.queryOptions());
+  const groupsByUin = useMemo(() => new Map((groups.data ?? []).map((group) => [group.uin, group])), [groups.data]);
   const markAssistantRead = useMutation(
     core.conversations.markAssistantRead.mutationOptions({
       onError: (error) => toast.danger(errorMessage(error)),
@@ -956,7 +958,9 @@ export default function ConversationList({
     for (const friend of friends.data ?? []) {
       add({ scene: 'friend', uin: friend.uin }, friendName(friend), [friend.remark, friend.nickname, friend.qid]);
     }
-    for (const group of groups.data ?? []) add({ scene: 'group', uin: group.uin }, group.name, [group.name]);
+    for (const group of groups.data ?? []) {
+      add({ scene: 'group', uin: group.uin }, groupName(group), [group.remark, group.name]);
+    }
     return entries;
   }, [searching, viewingFolder, friends.data, groups.data, conversationByKey]);
   const searchPool = useMemo<ListEntry[]>(() => {
@@ -971,7 +975,14 @@ export default function ConversationList({
       if (entry.kind === 'shielded') return { names: ['已屏蔽的群', '屏蔽'] };
       if (entry.kind === 'contact') return { names: entry.names, number: entry.peer.uin };
       const { conversation } = entry;
-      const friend = conversation.peer.scene === 'friend' ? friendsByUin.get(conversation.peer.uin) : undefined;
+      if (conversation.peer.scene === 'group') {
+        const group = groupsByUin.get(conversation.peer.uin);
+        return {
+          names: group ? [...new Set([conversation.name, group.remark, group.name])] : [conversation.name],
+          number: conversation.peer.uin,
+        };
+      }
+      const friend = friendsByUin.get(conversation.peer.uin);
       return {
         names: friend
           ? [...new Set([conversation.name, friend.remark, friend.nickname, friend.qid])]
@@ -979,7 +990,7 @@ export default function ConversationList({
         number: conversation.peer.uin,
       };
     });
-  }, [searching, searchPool, friendsByUin]);
+  }, [searching, searchPool, friendsByUin, groupsByUin]);
 
   const visible = useMemo<ListEntry[]>(() => (index ? index.search(query) : items), [index, query, items]);
   const visibleIndexByKey = useMemo(() => new Map(visible.map((entry, idx) => [entry.key, idx] as const)), [visible]);

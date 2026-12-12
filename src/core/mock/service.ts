@@ -532,6 +532,7 @@ const members: GroupMember[] = [
 const groups: Group[] = [
   {
     uin: 20001,
+    remark: '',
     name: 'Cecilia 开发组',
     memberCount: members.length,
     capacity: 200,
@@ -542,6 +543,7 @@ const groups: Group[] = [
   },
   {
     uin: 20005,
+    remark: '',
     name: '设计评审',
     memberCount: 28,
     capacity: 200,
@@ -552,6 +554,7 @@ const groups: Group[] = [
   },
   {
     uin: 20002,
+    remark: '',
     name: '摸鱼小队',
     memberCount: members.length,
     capacity: 500,
@@ -562,6 +565,7 @@ const groups: Group[] = [
   },
   {
     uin: 20006,
+    remark: '',
     name: '周末摄影小分队',
     memberCount: 42,
     capacity: 500,
@@ -572,6 +576,7 @@ const groups: Group[] = [
   },
   {
     uin: 20003,
+    remark: '',
     name: '前端交流群',
     memberCount: members.length,
     capacity: 1000,
@@ -582,6 +587,7 @@ const groups: Group[] = [
   },
   {
     uin: 20004,
+    remark: '',
     name: '闲置二手交易群',
     memberCount: members.length,
     capacity: 2000,
@@ -592,6 +598,7 @@ const groups: Group[] = [
   },
   {
     uin: 20007,
+    remark: '',
     name: '往届校友通知群',
     memberCount: 318,
     capacity: 500,

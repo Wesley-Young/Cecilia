@@ -11,6 +11,7 @@ import {
   type GroupAnnouncement,
   type GroupMember,
   type GroupMsgMask,
+  groupName,
   isGroupAssistant,
   isGroupMuted,
   isGroupShielded,
@@ -226,7 +227,10 @@ export class ContactService {
 
   /** The display name of a conversation, when the contact or fallback profile is known. */
   nameOf(peer: Peer): string | undefined {
-    if (peer.scene === 'group') return this.groups.get(peer.uin)?.name;
+    if (peer.scene === 'group') {
+      const group = this.groups.get(peer.uin);
+      return group ? groupName(group) : undefined;
+    }
     const friend = this.friends.get(peer.uin);
     return friend ? friendName(friend) : this.fallbackFriendNames.get(peer.uin);
   }

@@ -28,6 +28,8 @@ export type GroupMsgMask = (typeof groupMsgMasks)[number];
 export interface Group {
   uin: number;
   name: string;
+  /** The signed-in user's own remark for this group; empty when not set. */
+  remark: string;
   memberCount: number;
   capacity: number;
   /** Unix time in seconds; 0 when unknown. */
@@ -137,6 +139,11 @@ export function isFoldedInShielded(conversation: Pick<Conversation, 'shielded'>)
 
 export function friendName(friend: Friend): string {
   return friend.remark || friend.nickname || String(friend.uin);
+}
+
+/** The name to show for a group: the user's remark when there is one, the group's own name otherwise. */
+export function groupName(group: Pick<Group, 'name' | 'remark' | 'uin'>): string {
+  return group.remark || group.name || String(group.uin);
 }
 
 export function memberName(member: GroupMember): string {
