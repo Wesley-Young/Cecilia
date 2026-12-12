@@ -19,6 +19,8 @@ import {
   $setSelection,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
+  COPY_COMMAND,
+  CUT_COMMAND,
   defineExtension,
   HISTORY_MERGE_TAG,
   INSERT_LINE_BREAK_COMMAND,
@@ -109,6 +111,27 @@ const imageUrlTimeoutMs = 15_000;
 
 /** Last observed idle composer overlay height, reused across conversation switches to avoid an initial layout jump. */
 let lastMeasuredComposerHeight: number | undefined;
+
+/**
+ * The pictures last copied or cut out of a composer, by the object URL the clipboard names them with. Pasting takes
+ * the file from here instead of fetching that URL: the production CSP forbids the fetch, and the URL is revoked once
+ * its conversation closes.
+ */
+let copiedImages: ReadonlyMap<string, PastedImage> = new Map();
+
+/** Remembers the pictures in a selection about to be copied or cut, and leaves the command to its handler. */
+function $rememberCopiedImages(): boolean {
+  const selection = $getSelection();
+  // No other selection puts anything on the clipboard.
+  if (!$isRangeSelection(selection) || selection.isCollapsed()) return false;
+  const images = new Map<string, PastedImage>();
+  for (const node of selection.getNodes()) {
+    const image = $isImageNode(node) ? node.getImage() : undefined;
+    if (image) images.set(image.url, image);
+  }
+  copiedImages = images;
+  return false;
+}
 
 /** Estimates the floating composer overlay's idle height (`clamp(9rem, 22.5vh, 16rem)` + 14px bottom padding) without reading layout. */
 export function estimateComposerHeight(): number {
@@ -342,7 +365,7 @@ function readDraft(editor: LexicalEditor, replyTo: ChatMessage | undefined): Com
             parts.push({ type: 'image', image });
           } else {
             const pending = node.getPending();
-            const src = pending?.previewUrl && !pending.previewUrl.startsWith('blob:') ? pending.previewUrl : undefined;
+            const src = pending?.previewUrl;
             if (pending && (pending.fileId || src)) {
               hasVisibleContent = true;
               parts.push({
@@ -480,20 +503,12 @@ function canTakeKeystrokeFrom(active: Element | null, key: string): boolean {
   return true;
 }
 
-/** Downloads one image URL (blob, data, or remote) into a File, streaming byte progress and supporting abort. */
+/** Downloads one image URL (data or remote) into a File, streaming byte progress and supporting abort. */
 function downloadImageFile(
   src: string,
   options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
 ): Promise<File> {
   const { signal, onProgress } = options;
-  if (src.startsWith('blob:')) {
-    return (async () => {
-      const response = await fetch(src, { signal });
-      if (!response.ok) throw new Error('图片已失效');
-      const blob = await response.blob();
-      return new File([blob], 'image', { type: blob.type });
-    })();
-  }
   if (src.startsWith('data:')) {
     return (async () => {
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -1352,7 +1367,11 @@ function Editor({
   const insertClipboardParts = (parts: ClipboardPart[]) => {
     const currentPeer = peerKey(peer);
     const pendingJobs: Array<{ id: string; part: Extract<ClipboardPart, { type: 'image' }> }> = [];
-    setPasteError(undefined);
+    // A picture copied out of a composer is named by an object URL, and only the last copy's files are kept.
+    const expired = parts.some(
+      (part) => part.type === 'image' && part.src?.startsWith('blob:') && !copiedImages.has(part.src),
+    );
+    setPasteError(expired ? '图片已失效' : undefined);
 
     // `PASTE_COMMAND` already runs inside a Lexical update, so nested `editor.update` callbacks are queued; kick off
     // downloads in `onUpdate` once the placeholder nodes and their keys have actually been created and committed.
@@ -1375,6 +1394,16 @@ function Editor({
               nodes.push($createMentionNode(part.uin, part.name));
             } else {
               appendText(part.name);
+            }
+          } else if (part.type === 'image' && part.src?.startsWith('blob:')) {
+            const copied = copiedImages.get(part.src);
+            if (copied) {
+              // This composer revokes the URLs it made, so the picture gets one of its own.
+              const url = URL.createObjectURL(copied.file);
+              urls.current.add(url);
+              nodes.push($createImageNode({ ...copied, url }));
+            } else {
+              appendText(part.summary);
             }
           } else if (part.type === 'image') {
             const id = `pending-${++nextPendingId.current}`;
@@ -1474,6 +1503,8 @@ function Editor({
       editor.registerCommand(KEY_BACKSPACE_COMMAND, (event) => onBackspace(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => onEscape(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, (event) => onPaste(event), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(COPY_COMMAND, $rememberCopiedImages, COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(CUT_COMMAND, $rememberCopiedImages, COMMAND_PRIORITY_HIGH),
     ];
     return () => {
       for (const done of unregister) done();
