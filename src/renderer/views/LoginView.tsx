@@ -1,6 +1,6 @@
-import { Button, Chip, Spinner, Tabs, toast } from '@heroui/react';
+import { AlertDialog, Button, Chip, Dropdown, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CircleAlert, Laptop, RotateCw, Server } from 'lucide-react';
+import { CircleAlert, Ellipsis, KeyRound, Laptop, RotateCw, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import type { LoginState, QrCodeState } from '#core/model/login.ts';
@@ -8,6 +8,7 @@ import AccountList from '@/components/AccountList';
 import AddAccountForm from '@/components/AddAccountForm';
 import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
+import { ContextMenuItem } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
 import QrCode from '@/components/QrCode';
 import SettingsForm from '@/components/SettingsForm';
@@ -24,6 +25,69 @@ const qrCaptions = {
 } satisfies Record<QrCodeState, string>;
 
 type BodyMode = 'login' | 'settings' | 'accounts' | 'add';
+
+function ClearCredentialsDialog({
+  isOpen,
+  onClose,
+  onCleared,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onCleared: () => void;
+}) {
+  const clear = useMutation(core.login.logout.mutationOptions());
+
+  const close = () => {
+    if (clear.isPending) return;
+    clear.reset();
+    onClose();
+  };
+
+  return (
+    <AlertDialog.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && close()}
+      isDismissable={!clear.isPending}
+      isKeyboardDismissDisabled={clear.isPending}
+      className="app-no-drag"
+    >
+      <AlertDialog.Container>
+        <AlertDialog.Dialog className="w-80">
+          <AlertDialog.Header>
+            <AlertDialog.Heading>清除登录凭据？</AlertDialog.Heading>
+          </AlertDialog.Header>
+          <AlertDialog.Body>
+            <p>下次登录需重新扫码。</p>
+            {clear.error && <p className="mt-2 text-danger">{errorMessage(clear.error)}</p>}
+          </AlertDialog.Body>
+          <AlertDialog.Footer>
+            <Button variant="secondary" autoFocus onPress={close} isDisabled={clear.isPending}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              onPress={() =>
+                clear.mutate(
+                  { clearCredentials: true },
+                  {
+                    onSuccess: () => {
+                      toast('已清除登录凭据');
+                      onCleared();
+                      onClose();
+                    },
+                  },
+                )
+              }
+              isPending={clear.isPending}
+            >
+              清除凭据
+            </Button>
+          </AlertDialog.Footer>
+        </AlertDialog.Dialog>
+      </AlertDialog.Container>
+    </AlertDialog.Backdrop>
+  );
+}
 
 /**
  * Account-scoped login/setup body, keyed by `profileKey` so switching accounts or backends resets form drafts and
@@ -44,8 +108,11 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
   });
   const [mode, setMode] = useState<BodyMode>('login');
   const [prefillUin, setPrefillUin] = useState<string>();
+  const [clearCredentialsOpen, setClearCredentialsOpen] = useState(false);
   const login = () => start.mutate();
   const error = start.error ?? reset.error;
+  const actionBusy = start.isPending || reset.isPending;
+  const hasCredentials = (state.kind === 'idle' || state.kind === 'failed') && state.withSession;
   const profiles = accounts.data?.profiles ?? [];
   const activeId = accounts.data?.activeId ?? null;
   const activeProfile = profiles.find((profile) => profile.id === activeId);
@@ -331,16 +398,63 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
       <div className="flex w-full flex-col items-center gap-3">{heading}</div>
       {body}
       {effectiveMode === 'login' && error && <p className="text-center text-sm text-danger">{errorMessage(error)}</p>}
-      {configurable && effectiveMode === 'login' && (state.kind === 'idle' || state.kind === 'failed') && (
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onPress={() => setMode('settings')}>
-            账号设置
-          </Button>
-          <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
-            切换账号
-          </Button>
-        </div>
-      )}
+      {effectiveMode === 'login' &&
+        (state.kind === 'idle' || state.kind === 'failed') &&
+        (configurable || hasCredentials) && (
+          <div className="flex items-center gap-2">
+            {configurable ? (
+              <>
+                <Button variant="ghost" size="sm" onPress={() => setMode('settings')} isDisabled={actionBusy}>
+                  账号设置
+                </Button>
+                <Button variant="ghost" size="sm" onPress={() => setMode('accounts')} isDisabled={actionBusy}>
+                  切换账号
+                </Button>
+                {hasCredentials && (
+                  <Dropdown>
+                    <Button size="sm" variant="ghost" isIconOnly aria-label="更多账号操作" isDisabled={actionBusy}>
+                      <Ellipsis className="size-4 text-muted" aria-hidden="true" />
+                    </Button>
+                    <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag min-w-36 rounded-xl">
+                      <Dropdown.Menu
+                        aria-label="当前账号操作"
+                        className="gap-0.5"
+                        onAction={(key) => {
+                          if (key === 'clear-credentials') setClearCredentialsOpen(true);
+                        }}
+                      >
+                        <ContextMenuItem
+                          id="clear-credentials"
+                          variant="danger"
+                          icon={<KeyRound className="size-3.5" aria-hidden="true" />}
+                          label="清除登录凭据"
+                        />
+                      </Dropdown.Menu>
+                    </Dropdown.Popover>
+                  </Dropdown>
+                )}
+              </>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-danger"
+                onPress={() => setClearCredentialsOpen(true)}
+                isDisabled={actionBusy}
+              >
+                清除登录凭据
+              </Button>
+            )}
+          </div>
+        )}
+      <ClearCredentialsDialog
+        isOpen={clearCredentialsOpen}
+        onClose={() => setClearCredentialsOpen(false)}
+        onCleared={() => {
+          start.reset();
+          reset.reset();
+        }}
+      />
     </>
   );
 }
