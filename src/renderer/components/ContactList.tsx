@@ -167,7 +167,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
         {(row) => {
           if (row.kind === 'category') {
             return (
-              <div key={row.key} className="px-2 pt-2 pb-0.5 first:pt-0.5">
+              <div key={row.key} className="px-3 pt-2 pb-0.5 first:pt-0.5">
                 <button
                   type="button"
                   aria-expanded={row.open}
@@ -183,7 +183,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
           }
           const active = selected?.kind === 'peer' && samePeer(selected.peer, row.peer);
           return (
-            <div key={row.key} className="px-2 py-0.5">
+            <div key={row.key} className="px-3 py-0.5">
               <button
                 type="button"
                 aria-current={active ? 'true' : undefined}
@@ -210,7 +210,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <SearchField aria-label="搜索联系人" value={query} onChange={setQuery} className="shrink-0 px-2 pb-1.5">
+      <SearchField aria-label="搜索联系人" value={query} onChange={setQuery} className="shrink-0 px-3 pb-1.5">
         <SearchField.Group>
           <SearchField.SearchIcon />
           <SearchField.Input placeholder="搜索" />
@@ -221,7 +221,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
         body
       ) : (
         <>
-          <div className="shrink-0 space-y-0.5 px-2 pb-1.5">
+          <div className="shrink-0 space-y-0.5 px-3 pb-1.5">
             {notificationEntries.map(({ scene, label, icon: Icon }) => {
               const active = selected?.kind === 'notifications' && selected.scene === scene;
               return (
@@ -249,7 +249,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
             onSelectionChange={(key) => setKind(key as Scene)}
             className="flex min-h-0 flex-1 flex-col gap-0"
           >
-            <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1.5">
+            <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1.5">
               <Tabs.ListContainer className="min-w-0 flex-1">
                 <Tabs.List aria-label="联系人分类" className="w-full">
                   <Tabs.Tab id="friend" className="h-7 gap-1.5 px-2 text-xs">
