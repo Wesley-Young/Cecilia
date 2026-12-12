@@ -382,6 +382,21 @@ body {
   user-select: text;
 }
 
+/* Inline images in the composer keep breathing room from adjacent text and images without indenting line starts. */
+.composer-image {
+  display: inline-block;
+  margin-block: 3px;
+  vertical-align: bottom;
+}
+
+.composer-image:not(:first-child):not(br + *):not(.composer-image + *) {
+  margin-inline-start: 6px;
+}
+
+.composer-image:not(:last-child):not(:has(+ br)) {
+  margin-inline-end: 6px;
+}
+
 /* The window has no native title bar; the top strip of each pane drags the window. */
 .app-drag {
   -webkit-app-region: drag;

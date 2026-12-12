@@ -90,7 +90,7 @@ export default function SettingsNav({ active, hasUpdate = false, onChange }: Pro
       aria-label="设置分类"
       aria-orientation="vertical"
       onKeyDown={onKeyDown}
-      className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-2"
+      className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-2"
     >
       {sections.map((id) => {
         const selected = id === active;

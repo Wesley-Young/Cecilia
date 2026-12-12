@@ -105,7 +105,7 @@ function GroupCard(props: {
 
 interface Props {
   conversation: Conversation;
-  /** Shows the member column; absent while the column is always on screen. */
+  /** Expands the member column when collapsed; absent while it is already open or for friend conversations. */
   onShowMembers: (() => void) | undefined;
   /** Opens the group's announcements dialog; absent for friend conversations. */
   onShowAnnouncements: (() => void) | undefined;

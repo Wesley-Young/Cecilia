@@ -172,7 +172,7 @@ const ConversationRow = memo(function ConversationRow({
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
   return (
-    <div role="listitem" data-peer={key} className="px-2 pb-0.5">
+    <div role="listitem" data-peer={key} className="px-3 pb-0.5">
       <div className="relative isolate">
         {highlighted && !active && <Flash key={highlightSeq} className="inset-y-0 rounded-xl" />}
         <button
@@ -311,7 +311,7 @@ const AssistantRow = memo(function AssistantRow({
   };
 
   return (
-    <div role="listitem" data-peer={assistantEntryKey} className="px-2 pb-0.5">
+    <div role="listitem" data-peer={assistantEntryKey} className="px-3 pb-0.5">
       <div className="relative isolate">
         <button
           type="button"
@@ -382,7 +382,7 @@ const AssistantRow = memo(function AssistantRow({
 
 const ShieldedRow = memo(function ShieldedRow({ summary, onOpen }: { summary: ShieldedSummary; onOpen: () => void }) {
   return (
-    <div role="listitem" data-peer={shieldedEntryKey} className="px-2 pb-0.5">
+    <div role="listitem" data-peer={shieldedEntryKey} className="px-3 pb-0.5">
       <div className="relative isolate">
         <button
           type="button"
@@ -440,7 +440,7 @@ const ContactRow = memo(function ContactRow({
 }) {
   const key = peerKey(peer);
   return (
-    <div role="listitem" data-peer={key} className="px-2 pb-0.5">
+    <div role="listitem" data-peer={key} className="px-3 pb-0.5">
       <button
         type="button"
         onClick={() => onSelect(peer)}
@@ -1212,7 +1212,7 @@ export default function ConversationList({
   return (
     <div onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
       {viewingFolder !== undefined && (
-        <div className="flex shrink-0 items-center gap-1 px-2 pb-1.5">
+        <div className="flex shrink-0 items-center gap-1 px-3 pb-1.5">
           <Button
             variant="ghost"
             size="sm"
@@ -1256,7 +1256,7 @@ export default function ConversationList({
           else if (first.kind === 'contact') selectContact(first.peer);
           else selectConversation(first.conversation.peer);
         }}
-        className="shrink-0 px-2 pb-1.5"
+        className="shrink-0 px-3 pb-1.5"
       >
         <SearchField.Group>
           <SearchField.SearchIcon />

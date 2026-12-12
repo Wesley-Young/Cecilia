@@ -89,12 +89,23 @@ export const themes: ReadonlyMap<string, Theme> = new Map(
     }),
 );
 
-/** Stands for the app's own colors where a theme can be chosen. */
+/** Stands for the app's neutral colors where a theme can be chosen. */
 export const defaultTheme = 'default';
 
-/** Whether `value` names the app's own colors or a built-in theme of the given kind. */
+/** Stands for the app's colors softly tinted with the current accent hue. */
+export const tintedTheme = 'tinted';
+
+/** Stands for surfaces derived from a user-picked background color for that mode. */
+export const customTheme = 'custom';
+
+/** Whether `value` names one of the app's surface modes or a built-in theme of the given kind. */
 export function isThemeChoice(value: unknown, dark: boolean): value is string {
-  return value === defaultTheme || (typeof value === 'string' && themes.get(value)?.dark === dark);
+  return (
+    value === defaultTheme ||
+    value === tintedTheme ||
+    value === customTheme ||
+    (typeof value === 'string' && themes.get(value)?.dark === dark)
+  );
 }
 
 /** What the settings need to list a theme. */

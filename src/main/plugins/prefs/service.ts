@@ -6,7 +6,7 @@ import {
   sameKeybindingOverrides,
 } from '#core/model/keybinding.ts';
 import { tintedBackground } from '#main/plugins/appearance/colors.ts';
-import { defaultTheme, isThemeChoice } from '#main/plugins/appearance/themes.ts';
+import { customTheme, defaultTheme, isThemeChoice, tintedTheme } from '#main/plugins/appearance/themes.ts';
 
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -26,9 +26,6 @@ export type AccentPreset = (typeof accentPresets)[number];
 
 /** A preset, the OS accent color, or a color the user picked. */
 export type AccentColor = AccentPreset | 'system' | 'custom';
-
-/** Where the surfaces get their color: HeroUI's neutrals, those with the accent's hue, or a background the user picked. */
-export type BackgroundTint = 'neutral' | 'accent' | 'custom';
 
 /** Message text size range in px; the default 14 matches the rest of the interface. */
 export const minMessageFontSize = 12;
@@ -51,11 +48,10 @@ export interface AppearancePrefs {
   accent: AccentColor;
   /** The picked accent as `#rrggbb`, kept while another accent is chosen. */
   customAccent: string;
-  background: BackgroundTint;
-  /** The picked background of each mode as `#rrggbb`, for the `custom` tint. */
+  /** The picked background of each mode as `#rrggbb`, used when that mode's theme is `custom`. */
   backgroundLight: string;
   backgroundDark: string;
-  /** The built-in theme used in light mode and the one used in dark mode, or `default` for the app's own colors. */
+  /** The theme used in light mode and the one used in dark mode (`default`, `tinted`, `custom`, or a built-in id). */
   lightTheme: string;
   darkTheme: string;
   /** CSS `font-family` for the interface; empty means the system default. */
@@ -69,7 +65,6 @@ export interface AppearancePrefs {
 const defaultAppearance: AppearancePrefs = {
   accent: 'blue',
   customAccent: '#7c5cff',
-  background: 'neutral',
   backgroundLight: tintedBackground(30, 'light'),
   backgroundDark: tintedBackground(30, 'dark'),
   lightTheme: defaultTheme,
@@ -126,10 +121,6 @@ export function isAccentColor(value: unknown): value is AccentColor {
   return value === 'system' || value === 'custom' || (accentPresets as readonly unknown[]).includes(value);
 }
 
-export function isBackgroundTint(value: unknown): value is BackgroundTint {
-  return value === 'neutral' || value === 'accent' || value === 'custom';
-}
-
 export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 }
@@ -172,14 +163,20 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
   const legacyHue = isHue(record.backgroundHue) ? record.backgroundHue : null;
   const pickedBackground = (value: unknown, mode: 'light' | 'dark', kept: string) =>
     isHexColor(value) ? value.toLowerCase() : legacyHue === null ? kept : tintedBackground(legacyHue, mode);
+  // Earlier versions stored a shared `background` tint alongside `default` themes; fold it into per-mode theme choices.
+  const legacyDefault =
+    record.background === 'accent' ? tintedTheme : record.background === 'custom' ? customTheme : defaultTheme;
+  const resolveTheme = (value: unknown, dark: boolean, kept: string) => {
+    if (isThemeChoice(value, dark)) return value === defaultTheme ? legacyDefault : value;
+    return record.background !== undefined && kept === defaultTheme ? legacyDefault : kept;
+  };
   return {
     accent: isAccentColor(record.accent) ? record.accent : base.accent,
     customAccent: isHexColor(record.customAccent) ? record.customAccent.toLowerCase() : base.customAccent,
-    background: isBackgroundTint(record.background) ? record.background : base.background,
     backgroundLight: pickedBackground(record.backgroundLight, 'light', base.backgroundLight),
     backgroundDark: pickedBackground(record.backgroundDark, 'dark', base.backgroundDark),
-    lightTheme: isThemeChoice(record.lightTheme, false) ? record.lightTheme : base.lightTheme,
-    darkTheme: isThemeChoice(record.darkTheme, true) ? record.darkTheme : base.darkTheme,
+    lightTheme: resolveTheme(record.lightTheme, false, base.lightTheme),
+    darkTheme: resolveTheme(record.darkTheme, true, base.darkTheme),
     uiFont: uiFont ?? base.uiFont,
     messageFontSize: isMessageFontSize(record.messageFontSize) ? record.messageFontSize : base.messageFontSize,
     hdr: typeof record.hdr === 'boolean' ? record.hdr : base.hdr,

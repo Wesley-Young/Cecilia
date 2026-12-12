@@ -1,12 +1,15 @@
 import {
   Button,
   Chip,
+  ColorArea,
   ColorField,
+  ColorPicker,
   ColorSlider,
   ColorSwatch,
   Description,
   Dropdown,
   FieldError,
+  Header,
   Input,
   Label,
   ListBox,
@@ -40,7 +43,16 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { type FormEvent, Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  Fragment,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
 import { chordLabel } from '#core/model/keybinding.ts';
 import type { LoginState } from '#core/model/login.ts';
@@ -87,21 +99,20 @@ import {
   useTypeToFocusComposer,
   useUpToReeditEnabled,
 } from '@/lib/preferences';
+import { pickPreviewQuote, resolvePreviewQuote } from '@/lib/preview-quotes';
 import { core, errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import {
   type AccentColor,
   type Appearance,
   accentColorLabels,
   accentPresets,
-  backgroundTintLabels,
-  backgroundTints,
   type ColorMode,
   colorModeLabels,
   colorModes,
+  customTheme,
   defaultMessageFontSize,
   defaultTheme,
   defaultZoom,
-  isBackgroundTint,
   isColorMode,
   isValidCssFontFamily,
   maxMessageFontSize,
@@ -109,6 +120,7 @@ import {
   minMessageFontSize,
   minZoom,
   type ThemeSummary,
+  tintedTheme,
   updateAppearance,
   useAppearance,
   useDarkMode,
@@ -552,18 +564,8 @@ function ChatSection() {
   );
 }
 
-const previewIncomingText = '晚上有空吗？楼下新开了家拉面馆，听说味道不错';
-
-const previewReply: Extract<Segment, { type: 'reply' }> = {
-  type: 'reply',
-  seq: 1,
-  senderUin: 0,
-  senderName: 'Cecilia',
-  time: 0,
-  segments: [{ type: 'text', text: previewIncomingText }],
-};
-
 function AppearanceSection() {
+  const [basePreviewQuote] = useState(pickPreviewQuote);
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
@@ -577,8 +579,16 @@ function AppearanceSection() {
   const appearance = useAppearance();
   const systemAccent = useQuery(shell.system.accentColor.queryOptions()).data?.color ?? null;
   const accent = appearance?.accent ?? 'blue';
-  const background = appearance?.background ?? 'neutral';
   const messageFontSize = appearance?.messageFontSize ?? defaultMessageFontSize;
+  const previewQuote = resolvePreviewQuote(messageFontSize, basePreviewQuote);
+  const previewReply: Extract<Segment, { type: 'reply' }> = {
+    type: 'reply',
+    seq: 1,
+    senderUin: 0,
+    senderName: previewQuote.senderName ?? 'Cecilia',
+    time: 0,
+    segments: [{ type: 'text', text: previewQuote.incoming }],
+  };
   const themes = useQuery({ ...shell.system.themes.queryOptions(), staleTime: Number.POSITIVE_INFINITY }).data ?? [];
   const lightTheme = appearance?.lightTheme ?? defaultTheme;
   const darkTheme = appearance?.darkTheme ?? defaultTheme;
@@ -622,6 +632,8 @@ function AppearanceSection() {
   };
 
   const onAccentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Ignore key events bubbling through React's portal from the custom ColorPicker popover.
+    if (!event.currentTarget.contains(event.target as Node)) return;
     const index = accentColors.indexOf(accent);
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
       event.preventDefault();
@@ -675,7 +687,7 @@ function AppearanceSection() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col rounded-2xl border border-separator bg-surface p-5">
         <span id="color-mode-label" className="font-semibold text-sm">
-          颜色模式
+          外观模式
         </span>
         <ToggleButtonGroup
           aria-labelledby="color-mode-label"
@@ -710,31 +722,53 @@ function AppearanceSection() {
 
         <Separator className="my-5" />
 
-        <div className="flex flex-col gap-4">
-          <span className="font-semibold text-sm">主题</span>
-          <ThemeSelect
-            label="浅色模式"
-            dark={false}
-            value={lightTheme}
+        {colorMode === 'system' ? (
+          <div className="flex flex-col gap-3.5">
+            <span className="font-semibold text-sm">界面主题</span>
+            <ThemeRow
+              label="浅色"
+              active={!dark}
+              dark={false}
+              value={lightTheme}
+              themes={themes}
+              customColor={appearance?.backgroundLight}
+              isDisabled={appearance === undefined}
+              onChange={(id) => save({ lightTheme: id }).catch(() => {})}
+              onCustomColorChange={(hex) => save({ backgroundLight: hex }).catch(() => {})}
+            />
+            <ThemeRow
+              label="深色"
+              active={dark}
+              dark
+              value={darkTheme}
+              themes={themes}
+              customColor={appearance?.backgroundDark}
+              isDisabled={appearance === undefined}
+              onChange={(id) => save({ darkTheme: id }).catch(() => {})}
+              onCustomColorChange={(hex) => save({ backgroundDark: hex }).catch(() => {})}
+            />
+          </div>
+        ) : (
+          <ThemeRow
+            heading
+            label="界面主题"
+            dark={colorMode === 'dark'}
+            value={colorMode === 'dark' ? darkTheme : lightTheme}
             themes={themes}
+            customColor={colorMode === 'dark' ? appearance?.backgroundDark : appearance?.backgroundLight}
             isDisabled={appearance === undefined}
-            onChange={(id) => save({ lightTheme: id }).catch(() => {})}
+            onChange={(id) => save(colorMode === 'dark' ? { darkTheme: id } : { lightTheme: id }).catch(() => {})}
+            onCustomColorChange={(hex) =>
+              save(colorMode === 'dark' ? { backgroundDark: hex } : { backgroundLight: hex }).catch(() => {})
+            }
           />
-          <ThemeSelect
-            label="深色模式"
-            dark
-            value={darkTheme}
-            themes={themes}
-            isDisabled={appearance === undefined}
-            onChange={(id) => save({ darkTheme: id }).catch(() => {})}
-          />
-        </div>
-      </div>
+        )}
 
-      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Separator className="my-5" />
+
         <div className="flex items-baseline justify-between gap-4">
           <span id="accent-color-label" className="font-semibold text-sm">
-            主题色
+            强调色
           </span>
           <span className="text-muted text-xs">{accentColorLabels[hoveredAccent ?? accent]}</span>
         </div>
@@ -746,93 +780,68 @@ function AppearanceSection() {
         >
           {accentColors.map((id) => {
             const selected = id === accent;
-            const Icon = id === 'system' ? Monitor : id === 'custom' ? Pipette : undefined;
+            const swatchClass = `flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-foreground inset-ring inset-ring-foreground/10 outline-none transition-transform ${
+              selected
+                ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
+                : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
+            }`;
             return (
               <Fragment key={id}>
                 {/* The system and custom choices sit apart from the presets. */}
                 {id === accentColors[accentPresets.length] && (
                   <span aria-hidden="true" className="h-5 w-px shrink-0 bg-separator" />
                 )}
-                <button
-                  ref={(element) => {
-                    swatchRefs.current[id] = element;
-                  }}
-                  type="button"
-                  role="radio"
-                  data-accent={id}
-                  aria-checked={selected}
-                  aria-label={accentColorLabels[id]}
-                  title={accentColorLabels[id]}
-                  tabIndex={selected ? 0 : -1}
-                  onClick={() => setAccentColor(id)}
-                  onMouseEnter={() => setHoveredAccent(id)}
-                  onMouseLeave={() => setHoveredAccent(undefined)}
-                  onFocus={() => setHoveredAccent(id)}
-                  onBlur={() => setHoveredAccent(undefined)}
-                  className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-foreground inset-ring inset-ring-foreground/10 outline-none transition-transform ${
-                    selected
-                      ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
-                      : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'
-                  }`}
-                >
-                  {Icon && <Icon aria-hidden="true" className="size-3.5" />}
-                </button>
+                {id === 'custom' ? (
+                  <PickedColorPopover
+                    value={appearance?.customAccent ?? '#7c5cff'}
+                    onChange={(hex) => save({ accent: 'custom', customAccent: hex }).catch(() => {})}
+                    placement="bottom start"
+                  >
+                    <ColorPicker.Trigger
+                      ref={(element) => {
+                        swatchRefs.current.custom = element;
+                      }}
+                      data-accent="custom"
+                      aria-pressed={selected}
+                      aria-label={accentColorLabels.custom}
+                      excludeFromTabOrder={!selected}
+                      isDisabled={appearance === undefined}
+                      onPress={() => setAccentColor('custom')}
+                      onHoverStart={() => setHoveredAccent('custom')}
+                      onHoverEnd={() => setHoveredAccent(undefined)}
+                      onFocus={() => setHoveredAccent('custom')}
+                      onBlur={() => setHoveredAccent(undefined)}
+                      className={swatchClass}
+                    >
+                      <Pipette aria-hidden="true" className="size-3.5" />
+                    </ColorPicker.Trigger>
+                  </PickedColorPopover>
+                ) : (
+                  <button
+                    ref={(element) => {
+                      swatchRefs.current[id] = element;
+                    }}
+                    type="button"
+                    role="radio"
+                    data-accent={id}
+                    aria-checked={selected}
+                    aria-label={accentColorLabels[id]}
+                    title={accentColorLabels[id]}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => setAccentColor(id)}
+                    onMouseEnter={() => setHoveredAccent(id)}
+                    onMouseLeave={() => setHoveredAccent(undefined)}
+                    onFocus={() => setHoveredAccent(id)}
+                    onBlur={() => setHoveredAccent(undefined)}
+                    className={swatchClass}
+                  >
+                    {id === 'system' && <Monitor aria-hidden="true" className="size-3.5" />}
+                  </button>
+                )}
               </Fragment>
             );
           })}
         </div>
-        {accent === 'custom' && appearance && (
-          <PickedColorEditor
-            value={appearance.customAccent}
-            onChange={(hex) => save({ accent: 'custom', customAccent: hex }).catch(() => {})}
-          />
-        )}
-        {/* A built-in theme brings its own surfaces, so the tint is offered only while the mode on screen has none. */}
-        {(dark ? darkTheme : lightTheme) === defaultTheme && (
-          <>
-            <Separator className="my-5" />
-            <span id="background-tint-label" className="font-semibold text-sm">
-              背景
-            </span>
-            <ToggleButtonGroup
-              aria-labelledby="background-tint-label"
-              selectionMode="single"
-              disallowEmptySelection
-              fullWidth
-              isDisabled={appearance === undefined}
-              selectedKeys={[background]}
-              onSelectionChange={(keys) => {
-                const [next] = keys;
-                if (typeof next === 'string' && isBackgroundTint(next) && next !== background) {
-                  save({ background: next }).catch(() => {});
-                }
-              }}
-              className="mt-4"
-            >
-              {backgroundTints.map((id, index) => (
-                <ToggleButton key={id} id={id}>
-                  {index > 0 && (
-                    <ToggleButtonGroup.Separator
-                      className={
-                        id === background || backgroundTints[index - 1] === background ? 'opacity-0' : undefined
-                      }
-                    />
-                  )}
-                  {backgroundTintLabels[id]}
-                </ToggleButton>
-              ))}
-            </ToggleButtonGroup>
-            {background === 'custom' && appearance && (
-              <PickedColorEditor
-                // Each mode has a background of its own; the sliders start over when the other one is shown.
-                key={dark ? 'dark' : 'light'}
-                caption={dark ? '深色模式的背景' : '浅色模式的背景'}
-                value={dark ? appearance.backgroundDark : appearance.backgroundLight}
-                onChange={(hex) => save(dark ? { backgroundDark: hex } : { backgroundLight: hex }).catch(() => {})}
-              />
-            )}
-          </>
-        )}
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface px-5 pt-4 pb-5">
@@ -910,12 +919,17 @@ function AppearanceSection() {
         </div>
         <div className="flex flex-col gap-3 border-separator border-t bg-background p-5">
           <div className="max-w-[82%] self-start rounded-(--bubble-radius) rounded-tl-(--bubble-tail-radius) bg-bubble-in px-(--bubble-pad-x) py-(--bubble-pad-y) text-bubble-in-foreground text-message leading-(--bubble-line) shadow-xs">
-            {previewIncomingText}
+            {previewQuote.incoming}
           </div>
           <div className="min-w-[10em] max-w-[82%] self-end rounded-(--bubble-radius) rounded-tr-(--bubble-tail-radius) bg-bubble-out px-(--bubble-pad-x) py-(--bubble-pad-y) text-bubble-out-foreground text-message leading-(--bubble-line) shadow-xs">
             <ReplyQuote segment={previewReply} />
-            好呀，七点左右在门口碰头吧
+            {previewQuote.reply}
           </div>
+          {previewQuote.followUp && (
+            <div className="max-w-[82%] self-start rounded-(--bubble-radius) rounded-tl-(--bubble-tail-radius) bg-bubble-in px-(--bubble-pad-x) py-(--bubble-pad-y) text-bubble-in-foreground text-message leading-(--bubble-line) shadow-xs">
+              {previewQuote.followUp}
+            </div>
+          )}
         </div>
       </div>
 
@@ -972,90 +986,140 @@ function AppearanceSection() {
   );
 }
 
-/** Picks the built-in theme of one color mode; the first choice keeps the app's own colors. */
-function ThemeSelect({
+/** Picks the surface theme for one color mode: Cecilia's own surface modes or a built-in preset. */
+function ThemeRow({
   label,
+  heading = false,
+  active = false,
   dark,
   value,
   themes,
+  customColor,
   isDisabled,
   onChange,
+  onCustomColorChange,
 }: {
   label: string;
+  heading?: boolean;
+  active?: boolean;
   dark: boolean;
   value: string;
   themes: readonly ThemeSummary[];
+  customColor: string | undefined;
   isDisabled: boolean;
   onChange: (id: string) => void;
+  onCustomColorChange: (hex: string) => void;
 }) {
+  const labelId = useId();
   const mode = dark ? 'dark' : 'light';
-  const choices = [
-    // The app's own colors follow the accent and the background tint; the main process publishes them per mode.
-    {
-      id: defaultTheme,
-      label: 'Cecilia',
-      background: `var(--cecilia-${mode}-background)`,
-      accent: `var(--cecilia-${mode}-accent)`,
-    },
-    ...themes.filter((theme) => theme.dark === dark),
+  const accentVar = `var(--cecilia-${mode}-accent)`;
+  const customBgVar = `var(--cecilia-${mode}-custom-bg)`;
+  const ownChoices = [
+    { id: defaultTheme, label: '默认', background: `var(--cecilia-${mode}-default-bg)`, accent: accentVar },
+    { id: tintedTheme, label: '柔和染色', background: `var(--cecilia-${mode}-tinted-bg)`, accent: accentVar },
+    { id: customTheme, label: '自定义底色', background: customBgVar, accent: accentVar },
   ];
+  const presetChoices = themes.filter((theme) => theme.dark === dark);
+
+  const renderItem = (theme: { id: string; label: string; background: string; accent: string }) => (
+    <ListBox.Item key={theme.id} id={theme.id} textValue={theme.label}>
+      {/* One element, so the trigger shows the selected theme the same way as its row here. */}
+      <span className="flex min-w-0 items-center gap-2.5">
+        {/* The theme's page with its accent on it; these are the theme's colors, not the page's. */}
+        <span
+          aria-hidden="true"
+          className="flex size-5 shrink-0 items-center justify-center rounded-md inset-ring inset-ring-foreground/15"
+          style={{ backgroundColor: theme.background }}
+        >
+          <span className="size-2 rounded-full" style={{ backgroundColor: theme.accent }} />
+        </span>
+        <span className="truncate">{theme.label}</span>
+      </span>
+    </ListBox.Item>
+  );
+
   return (
-    <Select
-      variant="secondary"
-      selectedKey={value}
-      isDisabled={isDisabled}
-      onSelectionChange={(key) => {
-        if (key !== null && key !== value) onChange(String(key));
-      }}
-      className="flex-row items-center justify-between gap-4"
-    >
-      <Label className="text-sm">{label}</Label>
-      <Select.Trigger className="w-60">
-        <Select.Value />
-        <Select.Indicator />
-      </Select.Trigger>
-      <Select.Popover className="app-no-drag">
-        <ListBox>
-          {choices.map((theme) => (
-            <ListBox.Item key={theme.id} id={theme.id} textValue={theme.label}>
-              {/* One element, so the trigger shows the selected theme the same way as its row here. */}
-              <span className="flex min-w-0 items-center gap-2.5">
-                {/* The theme's page with its accent on it; these are the theme's colors, not the page's. */}
-                <span
-                  aria-hidden="true"
-                  className="flex size-5 shrink-0 items-center justify-center rounded-md inset-ring inset-ring-foreground/15"
-                  style={{ backgroundColor: theme.background }}
-                >
-                  <span className="size-2 rounded-full" style={{ backgroundColor: theme.accent }} />
-                </span>
-                <span className="truncate">{theme.label}</span>
-              </span>
-            </ListBox.Item>
-          ))}
-        </ListBox>
-      </Select.Popover>
-    </Select>
+    <div className="flex items-center justify-between gap-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <span id={labelId} className={heading ? 'font-semibold text-sm' : 'text-sm'}>
+          {label}
+        </span>
+        {active && (
+          <Chip size="sm" variant="soft" color="accent">
+            当前
+          </Chip>
+        )}
+      </div>
+      <div className="flex w-64 shrink-0 items-center gap-2">
+        <Select
+          aria-labelledby={labelId}
+          variant="secondary"
+          selectedKey={value}
+          isDisabled={isDisabled}
+          onSelectionChange={(key) => {
+            if (key !== null && key !== value) onChange(String(key));
+          }}
+          className="min-w-0 flex-1"
+        >
+          <Select.Trigger className="w-full">
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover className="app-no-drag">
+            <ListBox>
+              <ListBox.Section>
+                <Header>Cecilia</Header>
+                {ownChoices.map(renderItem)}
+              </ListBox.Section>
+              <Separator className="my-1" />
+              <ListBox.Section>
+                <Header>预设主题</Header>
+                {presetChoices.map(renderItem)}
+              </ListBox.Section>
+            </ListBox>
+          </Select.Popover>
+        </Select>
+        {value === customTheme && customColor && (
+          <PickedColorPopover
+            value={customColor}
+            onChange={onCustomColorChange}
+            placement="bottom end"
+            note="明度与饱和度会自动适配以保证可读性"
+          >
+            <ColorPicker.Trigger
+              aria-label={dark ? '调整深色自定义底色' : '调整浅色自定义底色'}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-separator bg-default px-2.5 text-muted hover:bg-default-hover"
+            >
+              <span
+                aria-hidden="true"
+                className="size-4 rounded-md inset-ring inset-ring-foreground/15"
+                style={{ backgroundColor: customBgVar }}
+              />
+              <Pipette aria-hidden="true" className="size-3.5" />
+            </ColorPicker.Trigger>
+          </PickedColorPopover>
+        )}
+      </div>
+    </div>
   );
 }
 
-const pickedColorChannels = [
-  { channel: 'hue', label: '色相' },
-  { channel: 'saturation', label: '饱和度' },
-  { channel: 'brightness', label: '明度' },
-] as const;
-
 /**
- * HSB sliders and hex field for a picked accent or background; the main process tunes any picked color for contrast.
+ * Compact color picker popover (2D HSB area, hue slider, and hex field); the main process tunes any picked color for
+ * contrast.
  */
-function PickedColorEditor({
-  caption,
+function PickedColorPopover({
   value,
   onChange,
+  placement = 'bottom start',
+  note,
+  children,
 }: {
-  /** Says which color this is, where the heading above does not. */
-  caption?: string;
   value: string;
   onChange: (hex: string) => void;
+  placement?: 'bottom start' | 'bottom end';
+  note?: string;
+  children: ReactNode;
 }) {
   // Multiple HSB values map to the same hex (hue 0 and 360, or any hue at 0% saturation or 0% brightness).
   // Keep the editor's own HSB color while its hex still matches the stored value so thumbs do not snap.
@@ -1063,39 +1127,38 @@ function PickedColorEditor({
   const color = local.toString('hex').toLowerCase() === value.toLowerCase() ? local : parseColor(value).toFormat('hsb');
 
   const updateColor = (next: typeof color) => {
-    setLocal(next);
-    const hex = next.toString('hex').toLowerCase();
+    const hsb = next.toFormat('hsb');
+    setLocal(hsb);
+    const hex = hsb.toString('hex').toLowerCase();
     if (hex !== value.toLowerCase()) onChange(hex);
   };
 
   return (
-    <div className="mt-5 flex flex-col gap-3.5">
-      {caption && <span className="text-muted text-xs">{caption}</span>}
-      {pickedColorChannels.map(({ channel, label }) => (
-        <ColorSlider key={channel} channel={channel} colorSpace="hsb" value={color} onChange={updateColor}>
-          <Label className="text-sm">{label}</Label>
-          <ColorSlider.Output className="text-muted text-xs" />
+    <ColorPicker value={color} onChange={updateColor}>
+      {children}
+      <ColorPicker.Popover placement={placement} className="app-no-drag w-60 p-3">
+        <ColorArea colorSpace="hsb" xChannel="saturation" yChannel="brightness" className="max-w-none">
+          <ColorArea.Thumb />
+        </ColorArea>
+        <ColorSlider colorSpace="hsb" channel="hue">
+          <Label className="text-xs">色相</Label>
+          <ColorSlider.Output className="text-muted text-xs tabular-nums" />
           <ColorSlider.Track>
             <ColorSlider.Thumb />
           </ColorSlider.Track>
         </ColorSlider>
-      ))}
-      <ColorField
-        value={color}
-        onChange={(next) => {
-          if (next) updateColor(next.toFormat('hsb'));
-        }}
-        className="flex-row items-center justify-between gap-4 pt-1"
-      >
-        <Label className="text-sm">颜色值</Label>
-        <ColorField.Group variant="secondary" className="w-32">
-          <ColorField.Prefix>
-            <ColorSwatch size="xs" color={value} />
-          </ColorField.Prefix>
-          <ColorField.Input className="min-w-0 font-mono" />
-        </ColorField.Group>
-      </ColorField>
-    </div>
+        <ColorField className="flex-row items-center justify-between gap-3">
+          <Label className="text-xs">颜色值</Label>
+          <ColorField.Group variant="secondary" className="w-32">
+            <ColorField.Prefix>
+              <ColorSwatch size="xs" color={value} />
+            </ColorField.Prefix>
+            <ColorField.Input className="min-w-0 font-mono" />
+          </ColorField.Group>
+        </ColorField>
+        {note && <p className="text-muted text-xs">{note}</p>}
+      </ColorPicker.Popover>
+    </ColorPicker>
   );
 }
 

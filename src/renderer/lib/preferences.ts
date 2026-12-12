@@ -282,6 +282,7 @@ function booleanPreference(storageKey: string, fallback: boolean) {
 const focusComposerOnOpen = booleanPreference('cecilia:focus-composer-on-open', true);
 const typeToFocusComposer = booleanPreference('cecilia:type-to-focus-composer', true);
 const assistantPinned = booleanPreference('cecilia:assistant-pinned', false);
+const memberPanelOpen = booleanPreference('cecilia:member-panel-open', true);
 
 const upToReeditStorageKey = 'cecilia:up-to-reedit';
 const legacyToolboxStorageKey = 'cecilia:toolbox';
@@ -346,6 +347,12 @@ export const useTypeToFocusComposer = typeToFocusComposer.use;
 export const setAssistantPinned = assistantPinned.set;
 /** Whether the group assistant entry is pinned; QQ only syncs pins of friends and groups, so this stays local. */
 export const useAssistantPinned = assistantPinned.use;
+/** Reads whether the right-side group member column is expanded. */
+export const getMemberPanelOpen = memberPanelOpen.get;
+/** Updates whether the right-side group member column is expanded. */
+export const setMemberPanelOpen = memberPanelOpen.set;
+/** Whether the right-side group member column is expanded (enabled by default). */
+export const useMemberPanelOpen = memberPanelOpen.use;
 
 /** Movable tool buttons that can be arranged on either side of the composer toolbar or hidden. */
 export type ComposerToolButton = 'file' | 'face' | 'superFace' | 'customFace';
