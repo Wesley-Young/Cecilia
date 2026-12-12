@@ -1607,63 +1607,66 @@ function Editor({
         className="pointer-events-auto relative"
       >
         <div
-          className={`flex min-h-[clamp(4.5rem,11.25vh,8rem)] flex-col overflow-hidden rounded-2xl border bg-surface text-surface-foreground shadow-overlay transition-[border-color,box-shadow] duration-150 ${
+          className={`flex flex-col overflow-hidden rounded-2xl border bg-surface text-surface-foreground shadow-overlay transition-[border-color,box-shadow] duration-150 ${
             dropping && !disabled ? 'border-accent ring-2 ring-accent' : 'border-separator focus-within:border-border'
           }`}
         >
           {replyTo && <ReplyBar key={replyTo.id} message={replyTo} onCancel={onCancelReply} />}
-          {/* The text spans the full width and fills the height above the tools, so a click anywhere there lands in it. */}
-          <div className="flex max-h-[min(40vh,16rem)] min-h-0 flex-1 flex-col overflow-y-auto">
-            <div className="relative flex flex-1 flex-col">
-              <ContentEditable
-                aria-label="消息"
-                aria-placeholder={placeholder}
-                {...{ [clipboardPeerAttr]: peerKey(peer) }}
-                placeholder={
-                  <p className="pointer-events-none absolute inset-x-4 top-2.5 truncate text-muted text-sm leading-5.5">
-                    {placeholder}
-                  </p>
-                }
-                className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-4 pt-2.5 pb-1 text-sm leading-5.5 outline-none ${
-                  disabled ? 'cursor-not-allowed' : ''
-                }`}
-              />
+          {/* Keep the minimum height on the editor+toolbar body so toggling the reply bar expands upward without shifting the input. */}
+          <div className="flex min-h-[calc(clamp(4.5rem,11.25vh,8rem)-2px)] flex-col">
+            {/* The text spans the full width and fills the height above the tools, so a click anywhere there lands in it. */}
+            <div className="flex max-h-[min(40vh,16rem)] min-h-0 flex-1 flex-col overflow-y-auto">
+              <div className="relative flex flex-1 flex-col">
+                <ContentEditable
+                  aria-label="消息"
+                  aria-placeholder={placeholder}
+                  {...{ [clipboardPeerAttr]: peerKey(peer) }}
+                  placeholder={
+                    <p className="pointer-events-none absolute inset-x-4 top-2.5 truncate text-muted text-sm leading-5.5">
+                      {placeholder}
+                    </p>
+                  }
+                  className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-4 pt-2.5 pb-1 text-sm leading-5.5 outline-none ${
+                    disabled ? 'cursor-not-allowed' : ''
+                  }`}
+                />
+              </div>
             </div>
+            {error && <p className="shrink-0 px-4 pb-1 text-danger text-xs">{error}</p>}
+            {hasToolbar && (
+              <div onMouseDown={focusEditor} className="flex shrink-0 items-center justify-between gap-2 px-2 pb-2">
+                <div className="flex items-center gap-0.5">
+                  {toolbar.left.map((button) => renderToolButton(button, 'left'))}
+                </div>
+                <div className="flex items-center gap-0.5">
+                  {toolbar.right.map((button) => renderToolButton(button, 'right'))}
+                  {toolbar.showSend && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      isIconOnly
+                      isDisabled={disabled || !hasContent}
+                      isPending={hasPendingImages}
+                      aria-label={hasPendingImages ? pendingSendMessage : '发送'}
+                      onPress={() => {
+                        void submit();
+                        requestAnimationFrame(() => {
+                          if (editor.getRootElement()?.isConnected) editor.focus();
+                        });
+                      }}
+                      className={`${hasRightTools ? 'ml-1 ' : ''}size-8 rounded-full transition-[opacity,scale] duration-150 data-[disabled=true]:scale-90`}
+                    >
+                      {hasPendingImages ? (
+                        <Spinner size="sm" color="current" className="size-3.5" />
+                      ) : (
+                        <ArrowUp className="size-4" strokeWidth={2.25} aria-hidden="true" />
+                      )}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-          {error && <p className="shrink-0 px-4 pb-1 text-danger text-xs">{error}</p>}
-          {hasToolbar && (
-            <div onMouseDown={focusEditor} className="flex shrink-0 items-center justify-between gap-2 px-2 pb-2">
-              <div className="flex items-center gap-0.5">
-                {toolbar.left.map((button) => renderToolButton(button, 'left'))}
-              </div>
-              <div className="flex items-center gap-0.5">
-                {toolbar.right.map((button) => renderToolButton(button, 'right'))}
-                {toolbar.showSend && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    isIconOnly
-                    isDisabled={disabled || !hasContent}
-                    isPending={hasPendingImages}
-                    aria-label={hasPendingImages ? pendingSendMessage : '发送'}
-                    onPress={() => {
-                      void submit();
-                      requestAnimationFrame(() => {
-                        if (editor.getRootElement()?.isConnected) editor.focus();
-                      });
-                    }}
-                    className={`${hasRightTools ? 'ml-1 ' : ''}size-8 rounded-full transition-[opacity,scale] duration-150 data-[disabled=true]:scale-90`}
-                  >
-                    {hasPendingImages ? (
-                      <Spinner size="sm" color="current" className="size-3.5" />
-                    ) : (
-                      <ArrowUp className="size-4" strokeWidth={2.25} aria-hidden="true" />
-                    )}
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
         </div>
         {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
         {slashFaceMenu && <FaceMenu active={pickingFace} />}
