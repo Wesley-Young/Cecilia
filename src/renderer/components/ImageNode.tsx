@@ -135,7 +135,7 @@ function PastedImageView({ nodeKey, image }: { nodeKey: NodeKey; image: PastedIm
       src={image.url}
       alt={imageSummary}
       draggable={false}
-      className={`inline-block max-h-24 max-w-40 rounded-md align-bottom ${selected ? 'ring-2 ring-focus' : ''}`}
+      className={`inline-block max-h-24 max-w-40 rounded-lg align-bottom ${selected ? 'ring-2 ring-focus' : ''}`}
     />
   );
 }
@@ -184,7 +184,7 @@ function PendingImageView({ nodeKey, pending }: { nodeKey: NodeKey; pending: Pen
         role="status"
         aria-busy="true"
         aria-label={label}
-        className={`relative inline-flex min-h-12 min-w-12 select-none items-center justify-center overflow-hidden rounded-md bg-default align-bottom ${
+        className={`relative inline-flex min-h-12 min-w-12 select-none items-center justify-center overflow-hidden rounded-lg bg-default align-bottom ${
           selected ? 'ring-2 ring-focus' : ''
         }`}
       >
@@ -213,7 +213,7 @@ function PendingImageView({ nodeKey, pending }: { nodeKey: NodeKey; pending: Pen
       role="status"
       aria-busy="true"
       aria-label={label}
-      className={`relative inline-flex h-16 w-20 select-none flex-col items-center justify-center gap-1 overflow-hidden rounded-md bg-default align-bottom text-muted ${
+      className={`relative inline-flex h-16 w-20 select-none flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-default align-bottom text-muted ${
         selected ? 'ring-2 ring-focus' : ''
       }`}
     >
