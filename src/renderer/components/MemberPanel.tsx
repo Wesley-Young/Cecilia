@@ -1,7 +1,7 @@
 import { Button, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { MicOff, X } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { MicOff } from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
 import { type GroupMember, isMemberMuted, isRobotUin, memberName } from '#core/model/contact.ts';
@@ -77,18 +77,13 @@ function MemberRow({
 
 interface Props {
   group: number;
-  /** Beside the messages for good; otherwise it slides over them while open. */
-  docked: boolean;
   isOpen: boolean;
-  onClose: () => void;
 }
 
-/** A group's members, in a column to the right of the conversation. */
-export default function MemberPanel({ group, docked, isOpen, onClose }: Props) {
+function MemberPanelContent({ group, isOpen }: Props) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const [query, setQuery] = useState('');
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000));
-  const panel = useRef<HTMLElement>(null);
 
   const hasMutedMember = useMemo(
     () => members.data?.some((member) => isMemberMuted(member, nowSeconds)) ?? false,
@@ -96,26 +91,12 @@ export default function MemberPanel({ group, docked, isOpen, onClose }: Props) {
   );
 
   useEffect(() => {
-    if (!hasMutedMember) return;
+    if (!isOpen || !hasMutedMember) return;
     setNowSeconds(Math.floor(Date.now() / 1000));
     const timer = setInterval(() => setNowSeconds(Math.floor(Date.now() / 1000)), 15_000);
     return () => clearInterval(timer);
-  }, [hasMutedMember]);
+  }, [hasMutedMember, isOpen]);
 
-  // Floating over the messages, it closes on a press anywhere else. The header's toggle is left out: it closes the
-  // column itself, and closing here first would have it open again. Portaled overlays opened from a member row
-  // (profile card, context menu, or edit dialog) stay outside the panel DOM and should not dismiss it.
-  useEffect(() => {
-    if (docked || !isOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Element) || panel.current?.contains(target)) return;
-      if (target.closest('[data-members-toggle], .dropdown__popover, .popover, .modal__backdrop')) return;
-      onClose();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [docked, isOpen, onClose]);
   // Spelling out every name is the costly part of searching, so build the index only while searching. Search results
   // that match equally well keep the listing order.
   const searching = query.trim() !== '';
@@ -169,26 +150,10 @@ export default function MemberPanel({ group, docked, isOpen, onClose }: Props) {
     );
   }
 
-  // Closed, the floating column stays mounted so that it can slide out.
-  const floating = `absolute inset-y-0 right-0 z-10 transition-[translate] duration-200 ease-out motion-reduce:transition-none ${
-    isOpen ? 'shadow-overlay' : 'translate-x-full'
-  }`;
   return (
-    <aside
-      ref={panel}
-      aria-label="群成员"
-      inert={!docked && !isOpen}
-      className={`flex w-52 shrink-0 flex-col border-separator border-l bg-background ${docked ? '' : floating}`}
-    >
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 pt-1 pr-2 pl-3">
-        <h3 className="font-semibold text-sm">
-          成员 {members.data && <span className="font-normal text-muted">{members.data.length}</span>}
-        </h3>
-        {!docked && (
-          <Button variant="ghost" size="sm" isIconOnly aria-label="关闭" onPress={onClose}>
-            <X className="size-4" />
-          </Button>
-        )}
+    <aside aria-label="群成员" className="flex h-full min-h-0 w-52 flex-col border-separator border-l bg-background">
+      <div className="flex h-12 shrink-0 items-center gap-2 pt-1 pr-2 pl-3">
+        <h3 className="font-semibold text-sm">成员</h3>
       </div>
       <SearchField aria-label="搜索成员" value={query} onChange={setQuery} className="shrink-0 px-2 pb-1">
         <SearchField.Group>
@@ -199,5 +164,23 @@ export default function MemberPanel({ group, docked, isOpen, onClose }: Props) {
       </SearchField>
       {body}
     </aside>
+  );
+}
+
+/** A group's members, in a collapsible column to the right of the conversation. */
+export default function MemberPanel({ group, isOpen }: Props) {
+  const [hasOpened, setHasOpened] = useState(isOpen);
+  if (isOpen && !hasOpened) setHasOpened(true);
+
+  return (
+    <div
+      inert={!isOpen}
+      aria-hidden={!isOpen}
+      className={`min-h-0 shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none ${
+        isOpen ? 'w-52' : 'w-0'
+      }`}
+    >
+      {hasOpened && <MemberPanelContent group={group} isOpen={isOpen} />}
+    </div>
   );
 }

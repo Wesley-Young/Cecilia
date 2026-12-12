@@ -50,8 +50,13 @@ import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTab
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
-import { useMediaQuery } from '@/lib/media';
-import { hasCustomWindowControls, useComposerMessageFlow } from '@/lib/preferences';
+import {
+  getMemberPanelOpen,
+  hasCustomWindowControls,
+  setMemberPanelOpen,
+  useComposerMessageFlow,
+  useMemberPanelOpen,
+} from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 import { useWindowTitle } from '@/lib/window-title';
@@ -71,8 +76,6 @@ function prefetchPeer(peer: Peer) {
 /** Minimum gap between window-focus staleness checks so rapid app switching does not send redundant RPCs. */
 const focusContactCheckInterval = 60_000;
 
-/** The member column stays beside the messages from this window width: the sidebar's 288px and 720px for the chat. */
-const dockedQuery = '(min-width: 1008px)';
 /** Maximum number of recently sent outgoing messages kept in memory for re-editing in one conversation. */
 const recentSentLimit = 10;
 /**
@@ -81,31 +84,28 @@ const recentSentLimit = 10;
  */
 const composerClipOverlap = 12;
 
-/**
- * Toggle for the floating member column on narrow windows, showing the group's size once the group list has loaded.
- */
-function MemberToggle(props: { group: number; isSelected: boolean; onChange: (selected: boolean) => void }) {
-  const { group, isSelected, onChange } = props;
+/** Toggle for the right-side member column, showing the group's member count once loaded. */
+function MemberToggle(props: { group: number; isOpen: boolean; onToggle: () => void }) {
+  const { group, isOpen, onToggle } = props;
   const info = useQuery(core.contacts.group.queryOptions({ uin: group }));
-  if (!info.data) return null;
+  const count = info.data?.memberCount;
+  const action = isOpen ? '收起群成员' : '展开群成员';
   return (
     <button
       type="button"
-      aria-pressed={isSelected}
-      // The member column ignores presses on it when closing on outside presses.
-      data-members-toggle
-      onClick={() => onChange(!isSelected)}
+      aria-expanded={isOpen}
+      aria-label={count !== undefined ? `${action}（${count} 位成员）` : action}
+      onClick={onToggle}
       className="app-no-drag flex shrink-0 cursor-pointer rounded-full outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-focus"
     >
       <Chip
         variant="soft"
-        color={isSelected ? 'accent' : 'default'}
-        // The height of a small button, so the header lines up; filled a shade darker than a chip when idle.
-        className={`h-9 shrink-0 gap-1 px-3 text-sm ${isSelected ? '' : 'bg-default-hover'}`}
+        color={isOpen ? 'accent' : 'default'}
+        // Match HeroUI's small button height (`h-9` below `md`, `h-8` from `md`) so the header lines up with ChatTitle.
+        className={`h-9 shrink-0 gap-1 rounded-full px-2.5 text-sm leading-none tabular-nums md:h-8 ${isOpen ? '' : 'bg-default-hover'}`}
       >
-        <Users className="size-3.5" />
-        {info.data.memberCount}
-        <span className="sr-only"> 位成员</span>
+        <Users className="size-3.5 shrink-0" aria-hidden="true" />
+        {count !== undefined && <span>{count}</span>}
       </Chip>
     </button>
   );
@@ -153,10 +153,10 @@ const ChatPane = memo(function ChatPane({
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
-  const docked = useMediaQuery(dockedQuery);
   const composerMessageFlow = useComposerMessageFlow();
-  const [membersOpen, setMembersOpen] = useState(false);
-  const closeMembers = useCallback(() => setMembersOpen(false), []);
+  const membersOpen = useMemberPanelOpen();
+  const openMembers = useCallback(() => setMemberPanelOpen(true), []);
+  const toggleMembers = useCallback(() => setMemberPanelOpen(!getMemberPanelOpen()), []);
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
   const [announcementsMounted, setAnnouncementsMounted] = useState(false);
   const openAnnouncements = useCallback(() => {
@@ -316,8 +316,7 @@ const ChatPane = memo(function ChatPane({
   );
   const group = peer.scene === 'group';
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
-  // Beside the messages the member column always shows; only the floating one has something to toggle.
-  useKeybindingAction('chat.members', group && !docked ? () => setMembersOpen((open) => !open) : undefined);
+  useKeybindingAction('chat.members', group ? toggleMembers : undefined);
   const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
     pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }),
   );
@@ -558,16 +557,15 @@ const ChatPane = memo(function ChatPane({
           <h2 className="-ml-2 flex min-w-0">
             <ChatTitle
               conversation={conversation}
-              onShowMembers={docked ? undefined : () => setMembersOpen(true)}
+              onShowMembers={group && !membersOpen ? openMembers : undefined}
               onShowAnnouncements={group ? openAnnouncements : undefined}
               onShowEssence={group ? openEssence : undefined}
               onShowFiles={group ? openFiles : undefined}
             />
           </h2>
-          {group && !docked && <MemberToggle group={peer.uin} isSelected={membersOpen} onChange={setMembersOpen} />}
+          {group && <MemberToggle group={peer.uin} isOpen={membersOpen} onToggle={toggleMembers} />}
         </header>
-        {/* Clips the member column while it slides in and out. */}
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="relative isolate flex min-w-0 flex-1 flex-col">
             <MessageList
               ref={messageList}
@@ -661,7 +659,7 @@ const ChatPane = memo(function ChatPane({
               </div>
             )}
           </div>
-          {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
+          {group && <MemberPanel group={peer.uin} isOpen={membersOpen} />}
         </div>
         {group && announcementsMounted && (
           <GroupAnnouncementsDialog group={peer.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
