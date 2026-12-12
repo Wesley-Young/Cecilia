@@ -44,7 +44,7 @@ import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTab
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { useKeybindingAction } from '@/lib/keybindings';
 import { useMediaQuery } from '@/lib/media';
-import { hasCustomWindowControls } from '@/lib/preferences';
+import { hasCustomWindowControls, useComposerMessageFlow } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 import { useWindowTitle } from '@/lib/window-title';
@@ -68,6 +68,11 @@ const focusContactCheckInterval = 60_000;
 const dockedQuery = '(min-width: 1008px)';
 /** Maximum number of recently sent outgoing messages kept in memory for re-editing in one conversation. */
 const recentSentLimit = 10;
+/**
+ * Overlap kept behind the top of the floating composer in clip mode (in px) so messages tucked inside its rounded-2xl
+ * top corners meet the curved border cleanly while ending well before its bottom edge.
+ */
+const composerClipOverlap = 12;
 
 /**
  * Toggle for the floating member column on narrow windows, showing the group's size once the group list has loaded.
@@ -142,6 +147,7 @@ const ChatPane = memo(function ChatPane({
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
   const docked = useMediaQuery(dockedQuery);
+  const composerMessageFlow = useComposerMessageFlow();
   const [membersOpen, setMembersOpen] = useState(false);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
@@ -489,6 +495,9 @@ const ChatPane = memo(function ChatPane({
     [dismissUnread, nudgeMutate, onOpenChat, onSendMessage, online, scene, sendBotCommandMutate, uin],
   );
   useEffect(() => () => stopVoicePlayback(), []);
+  const dockHeight = selecting ? selectionBarHeight : composerHeight;
+  const bottomClip = composerMessageFlow === 'clip' ? Math.max(0, dockHeight - composerClipOverlap) : 0;
+  const listBottomInset = dockHeight - bottomClip;
 
   return (
     <ChatActionsContext value={actions}>
@@ -540,7 +549,8 @@ const ChatPane = memo(function ChatPane({
               peer={peer}
               peerName={conversation.name}
               unread={unread}
-              bottomInset={selecting ? selectionBarHeight : composerHeight}
+              bottomInset={listBottomInset}
+              bottomClip={bottomClip}
               mentionTarget={mentionTarget}
               onDismissMention={dismissMention}
               unreadTarget={unreadTarget}
@@ -582,7 +592,7 @@ const ChatPane = memo(function ChatPane({
               data-hidden={!selecting}
               className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
             >
-              <div className="pointer-events-auto flex min-h-13.5 items-center justify-between gap-3 rounded-2xl border border-separator bg-surface/92 px-4 py-2 text-surface-foreground shadow-overlay backdrop-blur-xl">
+              <div className="pointer-events-auto flex min-h-13.5 items-center justify-between gap-3 rounded-2xl border border-separator bg-surface px-4 py-2 text-surface-foreground shadow-overlay">
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="truncate font-medium text-sm tabular-nums">已选 {selectedIds.size} 条</span>
                   {selectedIds.size >= maxForwardMessages && (

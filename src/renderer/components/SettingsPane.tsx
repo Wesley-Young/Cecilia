@@ -62,9 +62,13 @@ import ToolboxSection from '@/components/ToolboxSection';
 import UpdateCard from '@/components/UpdateCard';
 import WindowTitleCard from '@/components/WindowTitleCard';
 import {
+  composerMessageFlowLabels,
+  composerMessageFlows,
   hasCustomWindowControls,
+  isComposerMessageFlow,
   isMac,
   isSidebarHeaderMode,
+  setComposerMessageFlow,
   setConfirmExternalLinks,
   setFocusComposerOnOpen,
   setSidebarHeaderMode,
@@ -72,6 +76,7 @@ import {
   setTypeToFocusComposer,
   sidebarHeaderModeLabels,
   sidebarHeaderModes,
+  useComposerMessageFlow,
   useConfirmExternalLinks,
   useFocusComposerOnOpen,
   useSidebarHeaderMode,
@@ -504,6 +509,7 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
     if (next !== savedZoom) updatePrefs.mutate({ zoom: next });
   };
   const sidebarHeader = useSidebarHeaderMode();
+  const composerMessageFlow = useComposerMessageFlow();
   const [hoveredAccent, setHoveredAccent] = useState<AccentColor>();
   // Follows the saved font until the user starts typing.
   const [editedFont, setEditedFont] = useState<string>();
@@ -856,6 +862,41 @@ function AppearanceSection({ titleValues }: { titleValues: TitleValues }) {
           </Button>
         </div>
       </form>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <span id="composer-message-flow-label" className="font-semibold text-sm">
+          消息经过输入框
+        </span>
+        <ToggleButtonGroup
+          aria-labelledby="composer-message-flow-label"
+          selectionMode="single"
+          disallowEmptySelection
+          fullWidth
+          selectedKeys={[composerMessageFlow]}
+          onSelectionChange={(keys) => {
+            const [next] = keys;
+            if (typeof next === 'string' && isComposerMessageFlow(next) && next !== composerMessageFlow) {
+              setComposerMessageFlow(next);
+            }
+          }}
+          className="mt-4"
+        >
+          {composerMessageFlows.map((id, index) => (
+            <ToggleButton key={id} id={id}>
+              {index > 0 && (
+                <ToggleButtonGroup.Separator
+                  className={
+                    id === composerMessageFlow || composerMessageFlows[index - 1] === composerMessageFlow
+                      ? 'opacity-0'
+                      : undefined
+                  }
+                />
+              )}
+              {composerMessageFlowLabels[id]}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <RadioGroup

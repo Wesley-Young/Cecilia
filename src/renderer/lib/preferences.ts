@@ -60,6 +60,60 @@ export function useSidebarHeaderMode(): SidebarHeaderMode {
   return useSyncExternalStore(subscribeSidebarHeader, () => currentSidebarHeaderMode);
 }
 
+/** Whether scrolled messages pass beneath the floating composer or disappear inside its top edge. */
+export type ComposerMessageFlow = 'passthrough' | 'clip';
+
+export const composerMessageFlows: readonly ComposerMessageFlow[] = ['passthrough', 'clip'];
+
+export const composerMessageFlowLabels = {
+  passthrough: '穿过输入框',
+  clip: '消失在输入框中',
+} satisfies Record<ComposerMessageFlow, string>;
+
+const composerMessageFlowStorageKey = 'cecilia:composer-message-flow';
+const defaultComposerMessageFlow: ComposerMessageFlow = 'passthrough';
+
+const composerMessageFlowListeners = new Set<() => void>();
+
+export function isComposerMessageFlow(value: string): value is ComposerMessageFlow {
+  return value === 'passthrough' || value === 'clip';
+}
+
+function readComposerMessageFlow(): ComposerMessageFlow {
+  try {
+    const raw = localStorage.getItem(composerMessageFlowStorageKey);
+    return raw !== null && isComposerMessageFlow(raw) ? raw : defaultComposerMessageFlow;
+  } catch {
+    return defaultComposerMessageFlow;
+  }
+}
+
+let currentComposerMessageFlow: ComposerMessageFlow = readComposerMessageFlow();
+
+function subscribeComposerMessageFlow(listener: () => void): () => void {
+  composerMessageFlowListeners.add(listener);
+  return () => {
+    composerMessageFlowListeners.delete(listener);
+  };
+}
+
+/** Updates how scrolled messages behave behind the floating composer, persisted in localStorage. */
+export function setComposerMessageFlow(next: ComposerMessageFlow): void {
+  if (next === currentComposerMessageFlow) return;
+  currentComposerMessageFlow = next;
+  try {
+    localStorage.setItem(composerMessageFlowStorageKey, next);
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of composerMessageFlowListeners) listener();
+}
+
+/** How scrolled messages behave behind the floating composer, following changes across components. */
+export function useComposerMessageFlow(): ComposerMessageFlow {
+  return useSyncExternalStore(subscribeComposerMessageFlow, () => currentComposerMessageFlow);
+}
+
 /** The window title template the app starts with: its name alone. `@/lib/window-title` defines the syntax. */
 export const defaultWindowTitleTemplate = '{app}';
 export const maxWindowTitleTemplateLength = 200;

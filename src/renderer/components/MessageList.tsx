@@ -287,6 +287,8 @@ interface Props {
   unread?: number;
   /** Height reserved at the bottom of the list for the floating composer overlay, in pixels. */
   bottomInset?: number;
+  /** Height cropped off the bottom of the list viewport so messages disappear inside the composer, in pixels. */
+  bottomClip?: number;
   mentionTarget?: MentionTarget;
   onDismissMention?: () => void;
   unreadTarget?: UnreadTarget;
@@ -323,6 +325,7 @@ export default function MessageList({
   peerName,
   unread = 0,
   bottomInset = 0,
+  bottomClip = 0,
   mentionTarget,
   onDismissMention,
   unreadTarget,
@@ -898,11 +901,11 @@ export default function MessageList({
   listRowsCountRef.current = listRows.length;
   const atLiveTailRef = useRef(!inContextMode || !contextHasNewer);
   atLiveTailRef.current = !inContextMode || !contextHasNewer;
-  const prevBottomInset = useRef(bottomInset);
+  const prevBottomLayout = useRef({ inset: bottomInset, clip: bottomClip });
   // When the floating composer resizes (mount measurement, window resize, or upload banner), keep the pinned tail clear of it.
   useEffect(() => {
-    if (prevBottomInset.current === bottomInset) return;
-    prevBottomInset.current = bottomInset;
+    if (prevBottomLayout.current.inset === bottomInset && prevBottomLayout.current.clip === bottomClip) return;
+    prevBottomLayout.current = { inset: bottomInset, clip: bottomClip };
     if (!atBottom.current || !atLiveTailRef.current || listRowsCountRef.current === 0) return;
     let rafId: number | undefined;
     let tries = 0;
@@ -922,7 +925,7 @@ export default function MessageList({
     return () => {
       if (rafId !== undefined) cancelAnimationFrame(rafId);
     };
-  }, [bottomInset]);
+  }, [bottomClip, bottomInset]);
 
   const viewportCenterRow = useCallback(() => {
     const handle = list.current;
@@ -1789,7 +1792,10 @@ export default function MessageList({
 
   if (activeQuery.isPending) {
     return (
-      <div style={{ paddingBottom: bottomInset }} className="flex flex-1 items-center justify-center">
+      <div
+        style={{ marginBottom: bottomClip, paddingBottom: bottomInset }}
+        className="flex min-h-0 flex-1 items-center justify-center"
+      >
         <Spinner />
       </div>
     );
@@ -1797,8 +1803,8 @@ export default function MessageList({
   if (activeQuery.isError) {
     return (
       <div
-        style={{ paddingBottom: bottomInset }}
-        className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+        style={{ marginBottom: bottomClip, paddingBottom: bottomInset }}
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
       >
         <p className="text-danger text-sm">{errorMessage(activeQuery.error)}</p>
         <Button
@@ -1906,6 +1912,7 @@ export default function MessageList({
       >
         <div
           ref={viewportRef}
+          style={{ marginBottom: bottomClip }}
           onMouseDown={onViewportMouseDown}
           onClickCapture={(event) => {
             if (!suppressNextClickRef.current) return;

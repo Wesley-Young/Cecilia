@@ -1571,7 +1571,7 @@ function Editor({
       className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
     >
       {uploadingFile && (
-        <div className="pointer-events-auto mb-2 animate-bar-enter overflow-hidden rounded-2xl border border-separator bg-surface/92 shadow-overlay backdrop-blur-xl">
+        <div className="pointer-events-auto mb-2 animate-bar-enter overflow-hidden rounded-2xl border border-separator bg-surface shadow-overlay">
           <UploadProgressBanner
             verb="正在发送"
             fileName={uploadingFile.fileName}
@@ -1610,7 +1610,7 @@ function Editor({
         className="pointer-events-auto relative"
       >
         <div
-          className={`flex min-h-[clamp(4.5rem,11.25vh,8rem)] flex-col overflow-hidden rounded-2xl border bg-surface/92 text-surface-foreground shadow-overlay backdrop-blur-xl transition-[border-color,box-shadow] duration-150 ${
+          className={`flex min-h-[clamp(4.5rem,11.25vh,8rem)] flex-col overflow-hidden rounded-2xl border bg-surface text-surface-foreground shadow-overlay transition-[border-color,box-shadow] duration-150 ${
             dropping && !disabled ? 'border-accent ring-2 ring-accent' : 'border-separator focus-within:border-border'
           }`}
         >
