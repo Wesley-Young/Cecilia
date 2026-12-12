@@ -4,7 +4,14 @@ import { useSubscription } from '@trpc/tanstack-react-query';
 import { Forward, Upload, Users } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
-import { type Conversation, friendName, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
+import {
+  type Conversation,
+  friendName,
+  groupName,
+  isGroupAssistant,
+  isGroupMuted,
+  isGroupShielded,
+} from '#core/model/contact.ts';
 import type { LoginState } from '#core/model/login.ts';
 import { type ChatMessage, isForwardableMessage } from '#core/model/message.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
@@ -851,7 +858,7 @@ export default function MainView({
     ...core.contacts.group.queryOptions({ uin: unlistedGroup ?? 0 }),
     enabled: unlistedGroup !== undefined,
   }).data;
-  const unlistedName = friend ? friendName(friend) : group?.name;
+  const unlistedName = friend ? friendName(friend) : group ? groupName(group) : undefined;
   const unlistedMuted = friend ? friend.doNotDisturb : group ? isGroupMuted(group) : false;
   const unlistedAssistant = group ? isGroupAssistant(group) : false;
   const unlistedShielded = group ? isGroupShielded(group) : false;

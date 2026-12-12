@@ -368,6 +368,7 @@ export function toGroup(group: BotGroup): Group {
   return {
     uin: Number(group.uin),
     name: group.name,
+    remark: group.remark,
     memberCount: group.memberCount,
     capacity: group.capacity,
     createdAt: Number(group.createdAt),

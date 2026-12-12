@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, FolderOpen, Megaphone, Sparkles } from 'lucide-react';
 import { useRef } from 'react';
 
-import type { Conversation } from '#core/model/contact.ts';
+import { type Conversation, groupName } from '#core/model/contact.ts';
 import { About, CardHeader, Field, Fields, FriendCard, useProfilePopover } from '@/components/ProfileCard';
 import { fullDate } from '@/lib/format';
 import { core } from '@/lib/rpc';
@@ -19,10 +19,12 @@ function GroupCard(props: {
   const { uin, name, onShowMembers, onShowAnnouncements, onShowEssence, onShowFiles } = props;
   const groupQuery = useQuery(core.contacts.group.queryOptions({ uin }));
   const group = groupQuery.data ?? undefined;
+  const title = group ? groupName(group) : name;
+  const groupTitle = group?.name && group.name !== title ? group.name : undefined;
   const announcement = group?.announcement.trim() ?? '';
   return (
     <>
-      <CardHeader peer={{ scene: 'group', uin }} name={group?.name ?? name} subtitle={undefined} copyLabel="复制群号" />
+      <CardHeader peer={{ scene: 'group', uin }} name={title} subtitle={groupTitle} copyLabel="复制群号" />
       {group?.description && <About text={group.description} />}
       {(announcement || onShowAnnouncements) && (
         <div className="mx-4 mb-3">

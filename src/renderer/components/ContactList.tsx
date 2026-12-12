@@ -4,7 +4,7 @@ import { Bell, ChevronRight, RefreshCw, UserPlus } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
-import { type Friend, friendCategoryLabel, friendName, type Group } from '#core/model/contact.ts';
+import { type Friend, friendCategoryLabel, friendName, type Group, groupName } from '#core/model/contact.ts';
 import { type Peer, type Scene, samePeer } from '#core/model/peer.ts';
 import PeerAvatar from '@/components/PeerAvatar';
 import { compareNames } from '@/lib/collate';
@@ -36,13 +36,9 @@ function friendRow(friend: Friend): ItemRow {
 }
 
 function groupRow(group: Group): ItemRow {
-  return {
-    kind: 'item',
-    key: `group:${group.uin}`,
-    peer: { scene: 'group', uin: group.uin },
-    name: group.name,
-    subtitle: `${group.memberCount} 位成员`,
-  };
+  const name = groupName(group);
+  const subtitle = group.name && group.name !== name ? group.name : `${group.memberCount} 位成员`;
+  return { kind: 'item', key: `group:${group.uin}`, peer: { scene: 'group', uin: group.uin }, name, subtitle };
 }
 
 /** Friends grouped and ordered by `categoryId`, and sorted by display name within each category. */
@@ -95,7 +91,10 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
     if (online) refreshIfStale({ ifStale: true });
   }, [online, refreshIfStale]);
 
-  const sortedGroups = useMemo(() => groups.data?.toSorted((a, b) => compareNames(a.name, b.name)), [groups.data]);
+  const sortedGroups = useMemo(
+    () => groups.data?.toSorted((a, b) => compareNames(groupName(a), groupName(b))),
+    [groups.data],
+  );
 
   const searchIndex = useMemo(() => {
     const entries: SearchEntry[] = [
@@ -106,7 +105,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
       })),
       ...(groups.data ?? []).map((group) => ({
         row: groupRow(group),
-        names: [group.name],
+        names: [group.remark, group.name],
         number: group.uin,
       })),
     ].sort((a, b) => compareNames(a.row.name, b.row.name));

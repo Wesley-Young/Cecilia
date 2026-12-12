@@ -9,6 +9,7 @@ import {
   friendCategoryLabel,
   friendName,
   type Group,
+  groupName,
   isRobotUin,
   robotCategoryName,
 } from '#core/model/contact.ts';
@@ -315,15 +316,18 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
   const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
   const announcement = group.announcement.trim();
+  const name = groupName(group);
+  const groupTitle = group.name && group.name !== name ? group.name : undefined;
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <div className="app-drag h-14 shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-md flex-col gap-5 px-6 pt-2 pb-10">
           <div className="flex items-start gap-4">
-            <PeerAvatar peer={{ scene: 'group', uin: group.uin }} name={group.name} size="xl" previewable />
+            <PeerAvatar peer={{ scene: 'group', uin: group.uin }} name={name} size="xl" previewable />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <h2 className="selectable break-words font-semibold text-xl leading-snug">{group.name}</h2>
+              <h2 className="selectable break-words font-semibold text-xl leading-snug">{name}</h2>
+              {groupTitle && <p className="selectable truncate text-muted text-sm">群名：{groupTitle}</p>}
               <span className="flex items-center gap-0.5 text-muted text-xs">
                 <span className="selectable font-mono">{group.uin}</span>
                 <CopyButton text={String(group.uin)} label="复制群号" />
