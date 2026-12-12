@@ -64,7 +64,7 @@ export default function SettingsForm({
       </TextField>
       <TextField variant={variant} type="password" value={signToken} onChange={setSignToken}>
         <Label>签名服务 Token</Label>
-        <Input placeholder={settings.hasSignToken ? '已设置，留空则不修改' : ''} />
+        <Input placeholder={settings.hasSignToken ? '已设置，留空不变' : ''} />
       </TextField>
       <Select
         variant={variant}

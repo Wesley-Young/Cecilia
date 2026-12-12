@@ -29,7 +29,7 @@ export default function LogoutDialog({ isOpen, onClose }: { isOpen: boolean; onC
             <AlertDialog.Heading>退出登录？</AlertDialog.Heading>
           </AlertDialog.Header>
           <AlertDialog.Body>
-            <p>{clearCredentials ? '清除后，下次登录需要重新扫码。' : '将断开当前连接，下次可直接登录。'}</p>
+            <p>{clearCredentials ? '下次登录需重新扫码。' : '下次可直接登录。'}</p>
             <Checkbox
               isSelected={clearCredentials}
               onChange={setClearCredentials}

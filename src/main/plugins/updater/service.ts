@@ -45,7 +45,7 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?:
   const raw = diagnostic || (error instanceof Error ? error.message : String(error));
   const lower = raw.toLowerCase();
   if (lower.includes('apptranslocation') || lower.includes('read-only') || lower.includes('erofs')) {
-    return '请先将 Cecilia 移至“应用程序”目录后再更新';
+    return '请先将 Cecilia 移到“应用程序”目录';
   }
   if (lower.includes('rate limit') || lower.includes('429') || lower.includes('status code 403')) {
     return 'GitHub 请求频率受限，请稍后再试';
@@ -56,7 +56,7 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?:
     lower.includes('err_socks') ||
     lower.includes('proxy')
   ) {
-    return '无法连接代理服务器，请检查网络代理设置';
+    return '无法连接代理服务器';
   }
   if (
     lower.includes('timeout') ||
@@ -74,13 +74,13 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?:
     lower.includes('ssl') ||
     lower.includes('certificate')
   ) {
-    return '网络连接失败，请检查网络或代理设置后重试';
+    return '网络连接失败，请检查网络或代理';
   }
   if (lower.includes('checksum') || lower.includes('sha') || lower.includes('hash')) {
     return '更新包校验失败，请重新下载';
   }
   if (lower.includes('lock')) {
-    return '已有更新任务正在进行，请稍后再试';
+    return '正在更新中';
   }
   switch (stage) {
     case 'check':
@@ -88,7 +88,7 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?:
     case 'download':
       return '下载更新失败，请稍后重试';
     case 'apply':
-      return '应用更新失败，请前往项目主页手动下载最新版本';
+      return '更新失败，请到项目主页下载';
   }
 }
 

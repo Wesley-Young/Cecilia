@@ -17,6 +17,7 @@ import Composer, {
   type ComposerHandle,
   draftSummary,
   estimateComposerHeight,
+  selectionBarHeight as idleSelectionBarHeight,
 } from '@/components/Composer';
 import ContactDetail from '@/components/ContactDetail';
 import ContactList, { type ContactSelection } from '@/components/ContactList';
@@ -173,7 +174,7 @@ const ChatPane = memo(function ChatPane({
   const lastSelectedIdRef = useRef<number | undefined>(undefined);
   const [forwardModal, setForwardModal] = useState<{ kind: 'merged' } | { kind: 'single'; messageId: number }>();
   const lastForwardHeadingRef = useRef('转发消息');
-  const [selectionBarHeight, setSelectionBarHeight] = useState(74);
+  const [selectionBarHeight, setSelectionBarHeight] = useState(idleSelectionBarHeight);
   const selectionBarRef = useRef<HTMLDivElement>(null);
   const [recentSent, setRecentSent] = useState<ReadonlyMap<number, ComposerDraft | null>>(() => new Map());
   const recordSent = useCallback((messageId: number, draft: ComposerDraft | null) => {
@@ -282,7 +283,6 @@ const ChatPane = memo(function ChatPane({
   }, []);
   useKeybindingAction('chat.exitSelection', selecting && forwardModal === undefined ? exitSelect : undefined);
   useEffect(() => {
-    if (!selecting) return;
     const element = selectionBarRef.current;
     if (!element) return;
     let last = -1;
@@ -296,7 +296,7 @@ const ChatPane = memo(function ChatPane({
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [selecting]);
+  }, []);
   const saveDraft = useCallback(
     (draft: ComposerDraft | undefined) => onDraftChange({ scene, uin }, draft),
     [onDraftChange, scene, uin],
@@ -455,7 +455,7 @@ const ChatPane = memo(function ChatPane({
         const mentionBot = scene === 'group' ? bot : undefined;
         if (enter) {
           if (!online) {
-            toast.danger('离线中，暂时无法发送');
+            toast.danger('离线中');
             return;
           }
           const targetPeer: Peer = { scene, uin };
@@ -574,44 +574,44 @@ const ChatPane = memo(function ChatPane({
               onUpToReedit={upToReedit}
               onHeightChange={setComposerHeight}
             />
-            {selecting && (
-              <div
-                ref={selectionBarRef}
-                role="toolbar"
-                aria-label="多选操作"
-                className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
-              >
-                <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-2xl border border-separator bg-surface/92 px-4 py-2.5 text-surface-foreground shadow-overlay backdrop-blur-xl">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium text-sm tabular-nums">已选 {selectedIds.size} 条</span>
-                    {selectedIds.size >= maxForwardMessages && (
-                      <Chip variant="soft" color="accent" size="sm" className="shrink-0">
-                        已达上限
-                      </Chip>
-                    )}
-                    {selectedIds.size > 0 && (
-                      <Button variant="ghost" size="sm" onPress={clearSelection} className="shrink-0">
-                        清空
-                      </Button>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button variant="secondary" size="sm" onPress={exitSelect}>
-                      取消
+            <div
+              ref={selectionBarRef}
+              role="toolbar"
+              aria-label="多选操作"
+              inert={!selecting}
+              data-hidden={!selecting}
+              className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
+            >
+              <div className="pointer-events-auto flex min-h-13.5 items-center justify-between gap-3 rounded-2xl border border-separator bg-surface/92 px-4 py-2 text-surface-foreground shadow-overlay backdrop-blur-xl">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-medium text-sm tabular-nums">已选 {selectedIds.size} 条</span>
+                  {selectedIds.size >= maxForwardMessages && (
+                    <Chip variant="soft" color="accent" size="sm" className="shrink-0">
+                      已达上限
+                    </Chip>
+                  )}
+                  {selectedIds.size > 0 && (
+                    <Button variant="ghost" size="sm" onPress={clearSelection} className="shrink-0">
+                      清空
                     </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      isDisabled={!online || selectedIds.size === 0}
-                      onPress={() => setForwardModal({ kind: 'merged' })}
-                    >
-                      <Forward className="size-4" aria-hidden="true" />
-                      合并转发
-                    </Button>
-                  </div>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button variant="secondary" size="sm" onPress={exitSelect}>
+                    取消
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isDisabled={!online || selectedIds.size === 0}
+                    onPress={() => setForwardModal({ kind: 'merged' })}
+                  >
+                    <Forward className="size-4" aria-hidden="true" />
+                    合并转发
+                  </Button>
                 </div>
               </div>
-            )}
+            </div>
             {droppingFiles && online && (
               <div
                 aria-hidden="true"
@@ -841,20 +841,28 @@ export default function MainView({
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
         <SidebarHeader state={state} />
-        {tab === 'chats' ? (
-          <ConversationList
-            ref={conversationList}
-            conversations={conversations}
-            selected={selectedChat}
-            draftPreviews={draftPreviews}
-            promoted={promoted}
-            onSelect={selectChat}
-          />
-        ) : tab === 'contacts' ? (
-          <ContactList online={online} selected={selectedContact} onSelect={setSelectedContact} onOpenChat={openChat} />
-        ) : (
-          <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
-        )}
+        {/* Keyed by tab, so each tab's list fades in when it takes over the sidebar. */}
+        <div key={tab} className="flex min-h-0 flex-1 flex-col motion-safe:animate-fade-in">
+          {tab === 'chats' ? (
+            <ConversationList
+              ref={conversationList}
+              conversations={conversations}
+              selected={selectedChat}
+              draftPreviews={draftPreviews}
+              promoted={promoted}
+              onSelect={selectChat}
+            />
+          ) : tab === 'contacts' ? (
+            <ContactList
+              online={online}
+              selected={selectedContact}
+              onSelect={setSelectedContact}
+              onOpenChat={openChat}
+            />
+          ) : (
+            <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
+          )}
+        </div>
         <SidebarTabs
           active={tab}
           unreadCount={unreadCount}
@@ -863,47 +871,53 @@ export default function MainView({
           onChatsReclick={locateUnread}
         />
       </aside>
-      {tab === 'settings' ? (
-        <SettingsPane
-          section={settingsSection}
-          state={state}
-          titleValues={titleValues}
-          onLogout={() => setLogoutOpen(true)}
-        />
-      ) : tab === 'contacts' ? (
-        selectedContact?.kind === 'notifications' ? (
-          <NotificationsPane
-            key={selectedContact.scene}
-            scene={selectedContact.scene}
+      {/* Keyed by what it shows, so switching tabs or chats fades the new view in. */}
+      <div
+        key={tab === 'chats' ? (current ? peerKey(current.peer) : 'empty') : tab}
+        className="flex min-w-0 flex-1 motion-safe:animate-fade-in"
+      >
+        {tab === 'settings' ? (
+          <SettingsPane
+            section={settingsSection}
+            state={state}
+            titleValues={titleValues}
+            onLogout={() => setLogoutOpen(true)}
+          />
+        ) : tab === 'contacts' ? (
+          selectedContact?.kind === 'notifications' ? (
+            <NotificationsPane
+              key={selectedContact.scene}
+              scene={selectedContact.scene}
+              online={state.kind === 'online'}
+              onSelectGroup={selectGroupContact}
+            />
+          ) : (
+            <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
+          )
+        ) : current ? (
+          // Everything in it, from the draft to the message being replied to, belongs to one conversation.
+          <ChatPane
+            key={peerKey(current.peer)}
+            conversation={current}
+            conversations={conversations}
             online={state.kind === 'online'}
-            onSelectGroup={selectGroupContact}
+            windowFocused={windowFocused}
+            initialDraft={drafts.get(peerKey(current.peer))}
+            onDraftChange={setDraft}
+            onOpenChat={openChat}
+            onSendMessage={promotePeer}
           />
         ) : (
-          <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
-        )
-      ) : current ? (
-        // Everything in it, from the draft to the message being replied to, belongs to one conversation.
-        <ChatPane
-          key={peerKey(current.peer)}
-          conversation={current}
-          conversations={conversations}
-          online={state.kind === 'online'}
-          windowFocused={windowFocused}
-          initialDraft={drafts.get(peerKey(current.peer))}
-          onDraftChange={setDraft}
-          onOpenChat={openChat}
-          onSendMessage={promotePeer}
-        />
-      ) : (
-        <section className="flex flex-1 flex-col">
-          {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
-          <div className="app-drag h-14 shrink-0" />
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
-            <AppLogo size="lg" trackPointer className="shadow-sm" />
-            <p className="text-sm">选择一个会话开始聊天</p>
-          </div>
-        </section>
-      )}
+          <section className="flex flex-1 flex-col">
+            {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
+            <div className="app-drag h-14 shrink-0" />
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
+              <AppLogo size="lg" trackPointer className="shadow-sm" />
+              <p className="text-sm">选择一个会话</p>
+            </div>
+          </section>
+        )}
+      </div>
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
     </div>
   );

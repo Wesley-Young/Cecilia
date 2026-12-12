@@ -72,7 +72,7 @@ function GitHubPreviewConfig() {
     <div className="mt-4 flex flex-col gap-4 border-separator border-t pt-4">
       {isRateLimited && (
         <p className="text-warning-soft-foreground text-xs">
-          当前已达 GitHub API 请求上限，将于 {formatResetTime(rateLimitedUntil)} 恢复。
+          已达 GitHub API 请求上限，{formatResetTime(rateLimitedUntil)} 恢复
         </p>
       )}
       <Checkbox
@@ -88,9 +88,7 @@ function GitHubPreviewConfig() {
           <Label>增强模式</Label>
         </Checkbox.Content>
         <Description>
-          {hasToken
-            ? '扫描消息中的 owner/repo、owner/repo#1 等简写引用'
-            : '扫描消息中的 owner/repo、owner/repo#1 等简写引用，需先设置 Token'}
+          {hasToken ? '识别 owner/repo、owner/repo#1 等简写' : '识别 owner/repo、owner/repo#1 等简写，需先设置 Token'}
         </Description>
       </Checkbox>
       <form onSubmit={submit} className="flex flex-col gap-3 border-separator border-t pt-4" noValidate>
@@ -98,11 +96,11 @@ function GitHubPreviewConfig() {
           <Label className="font-medium text-xs">Personal Access Token（可选）</Label>
           <Input
             className="font-mono"
-            placeholder={hasToken ? '已设置，留空则不修改' : 'ghp_… 或 github_pat_…'}
+            placeholder={hasToken ? '已设置，留空不变' : 'ghp_… 或 github_pat_…'}
             spellCheck={false}
             autoComplete="off"
           />
-          <Description>用于提高请求配额、预览私有仓库或启用增强模式</Description>
+          <Description>提高请求配额，支持私有仓库和增强模式</Description>
         </TextField>
         <div className="flex justify-end gap-2">
           {hasToken && (
@@ -135,7 +133,7 @@ function AutoPanguConfig() {
           </Checkbox.Control>
           <Label>在消息发送时自动 Pangu</Label>
         </Checkbox.Content>
-        <Description>不影响群聊 +1 时的实际发送内容</Description>
+        <Description>不影响 +1</Description>
       </Checkbox>
       <Checkbox
         variant="secondary"
@@ -148,7 +146,7 @@ function AutoPanguConfig() {
           </Checkbox.Control>
           <Label>Pangu 所有消息</Label>
         </Checkbox.Content>
-        <Description>仅在本地显示时排版，不修改原始消息</Description>
+        <Description>只改变显示，不修改消息</Description>
       </Checkbox>
     </div>
   );

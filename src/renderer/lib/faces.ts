@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 
 import { type FaceDetail, isOnDemandFaceId } from '#core/model/face.ts';
-import { core } from './rpc.ts';
+import { useInViewport, useWindowActive } from './animation.ts';
+import { useMediaQuery } from './media.ts';
+import { core, shell } from './rpc.ts';
 
 const catalogIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
 
@@ -51,5 +54,53 @@ export function faceAdvInput(detail: FaceDetail | undefined) {
   return {
     qSid: detail?.qSid ?? '',
     url: detail?.advUrl ?? '',
+  };
+}
+
+/**
+ * Resolves the display image `src` for a normal QQ system face, upgrading from static PNG to APNG while the
+ * element is in the viewport of an active window (unless `animated` is false or reduced motion is preferred).
+ */
+export function useAnimatedFace(faceId: number, animated = true) {
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const animate = animated && !reducedMotion;
+  const windowActive = useWindowActive(animate);
+  const [inViewport, viewportRef] = useInViewport(animate);
+  const shouldPlay = animate && windowActive && inViewport;
+
+  const { detail, isPending: detailPending } = useFaceDetail(faceId);
+  const baseQuery = useQuery(
+    shell.media.faceBase.queryOptions(faceBaseInput(detail), { enabled: Boolean(detail?.baseUrl) }),
+  );
+  const advQuery = useQuery(
+    shell.media.faceAdv.queryOptions(faceAdvInput(detail), { enabled: shouldPlay && Boolean(detail?.advUrl) }),
+  );
+
+  const [brokenSrcs, setBrokenSrcs] = useState<readonly string[]>([]);
+  const isBroken = (src: string | null | undefined): src is string =>
+    typeof src === 'string' && brokenSrcs.includes(src);
+  const markBroken = (src: string) => {
+    setBrokenSrcs((previous) => (previous.includes(src) ? previous : [...previous, src]));
+  };
+
+  const basePng = baseQuery.data?.png ?? null;
+  const baseLargePng = baseQuery.data?.largePng ?? null;
+  const advApng = advQuery.data?.apng ?? null;
+
+  // Swap APNG back to static PNG whenever offscreen or unfocused to halt Chromium's animated image repainting.
+  const candidates = shouldPlay ? [advApng, basePng, baseLargePng] : [basePng, baseLargePng, advApng];
+  const src = candidates.find((candidate): candidate is string => Boolean(candidate) && !isBroken(candidate)) ?? null;
+  const loading =
+    !src &&
+    (detailPending ||
+      (Boolean(detail?.baseUrl) && baseQuery.isPending) ||
+      (shouldPlay && Boolean(detail?.advUrl) && advQuery.isPending));
+
+  return {
+    detail,
+    src,
+    loading,
+    markBroken,
+    ref: animate ? viewportRef : undefined,
   };
 }

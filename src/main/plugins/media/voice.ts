@@ -186,10 +186,10 @@ export class VoiceCache {
     try {
       parsed = new URL(url);
     } catch {
-      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取语音下载地址，语音可能已过期' });
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取语音，可能已过期' });
     }
     if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) {
-      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取语音下载地址，语音可能已过期' });
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取语音，可能已过期' });
     }
 
     const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(fetchTimeoutMs)]);

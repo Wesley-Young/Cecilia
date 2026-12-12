@@ -221,7 +221,7 @@ export async function uploadDroppedFile(
       try {
         buffer = await file.slice(sent, end).arrayBuffer();
       } catch {
-        throw new Error('无法读取所选文件，文件可能已被移动或修改');
+        throw new Error('无法读取文件，可能已被移动或修改');
       }
       if (signal?.aborted) throw abortError();
       const chunk = new Uint8Array(buffer);

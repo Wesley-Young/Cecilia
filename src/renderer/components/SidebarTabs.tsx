@@ -1,6 +1,8 @@
 import { MessagesSquare, Settings, Users } from 'lucide-react';
 import { type KeyboardEvent, useRef } from 'react';
 
+import { useIncreaseCount } from '@/components/useIncreaseCount';
+
 export type SidebarTab = 'chats' | 'contacts' | 'settings';
 
 const tabs: readonly SidebarTab[] = ['chats', 'contacts', 'settings'];
@@ -26,6 +28,8 @@ interface Props {
 /** Telegram-style bottom tab bar at the foot of the sidebar to switch between main views. */
 export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false, onChange, onChatsReclick }: Props) {
   const refs = useRef<Partial<Record<SidebarTab, HTMLButtonElement | null>>>({});
+  const unreadIncreases = useIncreaseCount(unreadCount);
+  const activeIndex = tabs.indexOf(active);
 
   const move = (next: SidebarTab) => {
     onChange(next);
@@ -53,8 +57,14 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
       role="tablist"
       aria-label="主视图"
       onKeyDown={onKeyDown}
-      className="grid shrink-0 grid-cols-3 gap-1 border-separator border-t px-2 py-1.5"
+      className="relative grid shrink-0 grid-cols-3 gap-1 border-separator border-t px-2 py-1.5"
     >
+      {/* One highlight slides under the selected tab, a column (plus the gap) per step. */}
+      <span
+        aria-hidden="true"
+        style={{ translate: `calc(${activeIndex} * (100% + 0.25rem)) 0` }}
+        className="pointer-events-none absolute inset-y-1.5 left-2 w-[calc((100%-1.5rem)/3)] rounded-xl bg-accent-soft transition-[translate] duration-250 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+      />
       {tabs.map((id) => {
         const selected = id === active;
         const Icon = tabIcons[id];
@@ -87,9 +97,9 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
                 onChange(id);
               }
             }}
-            className={`flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+            className={`relative flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
               selected
-                ? `bg-accent-soft text-accent-soft-foreground ${canReclick ? 'hover:bg-accent-soft-hover' : ''}`
+                ? `text-accent-soft-foreground ${canReclick ? 'hover:bg-accent-soft-hover' : ''}`
                 : 'text-muted hover:bg-default-hover hover:text-foreground'
             }`}
           >
@@ -97,8 +107,9 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
               <Icon className="size-5" aria-hidden="true" />
               {badge > 0 && (
                 <span
+                  key={unreadIncreases}
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-1.5 left-3 min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums"
+                  className={`pointer-events-none absolute -top-1.5 left-3 ${unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''} min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums`}
                 >
                   {badgeText}
                 </span>

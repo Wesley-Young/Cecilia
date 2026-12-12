@@ -494,7 +494,7 @@ export default function ComposerButtonsEditor() {
             </Button>
           )}
         </div>
-        <p className="mt-0.5 text-muted text-xs">拖动按钮调整左右位置与顺序，拖到下方可隐藏</p>
+        <p className="mt-0.5 text-muted text-xs">拖动调整顺序，拖到下方隐藏</p>
       </div>
 
       <div className="flex flex-col gap-3 border-separator border-t bg-background p-4">
@@ -511,7 +511,7 @@ export default function ComposerButtonsEditor() {
 
           <div ref={toolbarRef} className="flex min-h-11.5 items-center justify-between gap-2 px-2.5 pt-1 pb-2.5">
             {allToolbarEmpty ? (
-              <span className="w-full text-center text-muted/70 text-xs">工具栏已隐藏，拖入或点击下方按钮可恢复</span>
+              <span className="w-full text-center text-muted/70 text-xs">工具栏已隐藏，拖入按钮以恢复</span>
             ) : (
               <>
                 <div className="flex min-h-8 items-center gap-1">
@@ -591,7 +591,7 @@ export default function ComposerButtonsEditor() {
                 draggingOverTray ? 'font-medium text-accent-soft-foreground' : 'text-muted/80'
               }`}
             >
-              {draggingOverTray ? '松手即可隐藏按钮' : '拖到此处可隐藏按钮'}
+              {draggingOverTray ? '松手即可隐藏按钮' : '拖到此处隐藏'}
             </span>
           )}
         </div>

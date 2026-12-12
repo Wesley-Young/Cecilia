@@ -88,7 +88,7 @@ export default function SettingsNav({ active, hasUpdate = false, onChange }: Pro
             aria-label={showUpdateDot ? `${settingsSectionLabels[id]}，有可用更新` : undefined}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(id)}
-            className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+            className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
               selected ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-default-hover'
             }`}
           >

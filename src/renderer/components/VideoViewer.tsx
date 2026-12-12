@@ -84,33 +84,33 @@ export const useVideoViewer = () => useContext(VideoViewerContext);
  * playback, and automatically closes when `resetKey` changes (e.g. account switch or logout).
  */
 export function VideoViewerProvider({ resetKey, children }: { resetKey: string; children: ReactNode }) {
-  const [shown, setShown] = useState<{ key: string; request: VideoViewerRequest }>();
+  const [shown, setShown] = useState<{ isOpen: boolean; key: string; request: VideoViewerRequest }>();
 
   const open = useCallback(
     (request: VideoViewerRequest) => {
       stopVoicePlayback();
-      setShown({ key: resetKey, request });
+      setShown({ isOpen: true, key: resetKey, request });
     },
     [resetKey],
   );
-  const close = useCallback(() => setShown(undefined), []);
+  const close = useCallback(() => {
+    // Keep the last frame mounted until the modal exit animation finishes so it fades out instead of flashing.
+    setShown((previous) => (previous ? { ...previous, isOpen: false } : undefined));
+  }, []);
 
   const current = shown?.key === resetKey ? shown.request : undefined;
+  const isOpen = current !== undefined && shown?.isOpen === true;
 
   return (
     <VideoViewerContext value={open}>
       {children}
-      <Modal.Backdrop
-        isOpen={current !== undefined}
-        onOpenChange={(isOpen) => !isOpen && close()}
-        className="app-no-drag bg-viewer"
-      >
-        <Modal.Container size="full">
+      <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && close()} className="app-no-drag bg-viewer">
+        <Modal.Container size="full" className="viewer-zoom">
           <Modal.Dialog
             aria-label="视频播放"
             className="size-full max-w-none rounded-none bg-transparent p-0 shadow-none"
           >
-            {current && <VideoStage key={current.segment.fileId} request={current} onClose={close} />}
+            {current && <VideoStage key={current.segment.fileId} request={current} exiting={!isOpen} onClose={close} />}
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
@@ -125,7 +125,15 @@ type LoadState =
 
 type DecodeErrorKind = 'unsupported' | 'failed';
 
-function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose: () => void }) {
+function VideoStage({
+  request,
+  exiting,
+  onClose,
+}: {
+  request: VideoViewerRequest;
+  exiting: boolean;
+  onClose: () => void;
+}) {
   const { segment, posterSrc } = request;
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -453,12 +461,19 @@ function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose
     startLoad();
   }, [segment.fileId, startLoad]);
 
+  useEffect(() => {
+    if (!exiting) return;
+    setMenuAt(undefined);
+    setRateMenuOpen(false);
+    videoRef.current?.pause();
+  }, [exiting]);
+
   // Keyboard shortcuts while the video modal is open.
   const bindings = useKeybindings();
   useKeybindingViewer('video-viewer');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (menuAt || rateMenuOpen) return;
+      if (exiting || menuAt || rateMenuOpen) return;
       const chord = chordOf(event);
       if (!chord) return;
       const target = event.target;
@@ -497,6 +512,7 @@ function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     bindings,
+    exiting,
     menuAt,
     rateMenuOpen,
     currentTime,
@@ -735,8 +751,8 @@ function VideoStage({ request, onClose }: { request: VideoViewerRequest; onClose
             <p className="font-medium text-sm">无法在此窗口播放该视频</p>
             <p className="text-viewer-foreground/75 text-xs leading-relaxed">
               {decodeError === 'unsupported'
-                ? '视频包含当前播放环境不支持的编解码格式，可以使用系统播放器观看。'
-                : '视频解码过程中出现错误，可重试或改用系统播放器打开。'}
+                ? '不支持该视频编码，可用系统播放器打开。'
+                : '视频解码出错，可重试或用系统播放器打开。'}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">

@@ -65,6 +65,45 @@
     }
   }
 
+  /* A strip joining a floating bar (reply, upload progress) drops in. */
+  --animate-bar-enter: bar-enter 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes bar-enter {
+    from {
+      opacity: 0;
+      translate: 0 4px;
+    }
+  }
+
+  /* A view that takes the place of another (a chat, a sidebar tab) fades in. */
+  --animate-fade-in: fade-in 140ms ease-out;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* A popover anchored above the composer rises into place. */
+  --animate-rise-in: rise-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+      scale: 0.98;
+    }
+  }
+
+  /* A badge or count that appears or goes up pops once. */
+  --animate-pop: pop 260ms cubic-bezier(0.3, 1.5, 0.6, 1);
+
+  @keyframes pop {
+    from {
+      scale: 0.6;
+    }
+  }
+
   /* A message jumped to from a reply flashes once, then fades. */
   --animate-flash: flash 1.5s ease-out forwards;
 
@@ -445,6 +484,112 @@ body {
 
 .overlay-scrollbar[data-tone="viewer"][data-dragging="true"] > .overlay-scrollbar__thumb {
   background-color: var(--overlay-scrollbar-viewer-active);
+}
+
+/* List rows give a little under the pointer. */
+@utility press-scale {
+  transition-property: color, background-color, scale;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+
+  &:active {
+    scale: 0.98;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &:active {
+      scale: none;
+    }
+  }
+}
+
+/* A small floating control (like the jump-to-bottom button) that shrinks away instead of vanishing. */
+.pop-toggle {
+  transition:
+    opacity 160ms ease-out,
+    scale 220ms cubic-bezier(0.3, 1.4, 0.6, 1),
+    visibility 0s;
+}
+
+.pop-toggle[data-hidden="true"] {
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.7;
+  transition:
+    opacity 120ms ease-in,
+    scale 120ms ease-in,
+    visibility 0s 120ms;
+}
+
+/* The image viewer grows out of the chat rather than shrinking onto it like a dialog. */
+.modal__backdrop:has(.viewer-zoom)[data-exiting="true"] {
+  animation: viewer-backdrop-out 140ms ease-in forwards;
+  pointer-events: none;
+}
+
+.modal__backdrop:has(.viewer-zoom)[data-exiting="true"] * {
+  pointer-events: none;
+}
+
+.modal__container.viewer-zoom[data-entering="true"] {
+  animation: viewer-zoom-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.modal__container.viewer-zoom[data-exiting="true"] {
+  animation: viewer-zoom-out 140ms ease-in forwards;
+}
+
+@keyframes viewer-backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes viewer-zoom-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@keyframes viewer-zoom-out {
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+/* The composer and the selection bar take turns at the bottom of the chat: one sinks away as the other rises. */
+.dock-bar {
+  transition:
+    opacity 180ms ease-out,
+    translate 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s;
+}
+
+.dock-bar[data-hidden="true"] {
+  visibility: hidden;
+  opacity: 0;
+  translate: 0 12px;
+  transition:
+    opacity 120ms ease-in,
+    translate 160ms ease-in,
+    visibility 0s 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-bar,
+  .dock-bar[data-hidden="true"],
+  .pop-toggle,
+  .pop-toggle[data-hidden="true"] {
+    transition: none;
+  }
+
+  .modal__backdrop:has(.viewer-zoom)[data-exiting="true"],
+  .modal__container.viewer-zoom[data-entering="true"],
+  .modal__container.viewer-zoom[data-exiting="true"] {
+    animation: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

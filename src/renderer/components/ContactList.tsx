@@ -173,7 +173,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
                   type="button"
                   aria-expanded={row.open}
                   onClick={() => toggleCategory(row.id)}
-                  className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left text-muted text-xs outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+                  className="flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-left text-muted text-xs outline-none press-scale hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <ChevronRight className={`size-3.5 shrink-0 transition-transform ${row.open ? 'rotate-90' : ''}`} />
                   <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
@@ -190,7 +190,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onSelect({ kind: 'peer', peer: row.peer })}
                 onDoubleClick={() => onOpenChat(row.peer)}
-                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+                className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
                   active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
                 }`}
               >
@@ -231,7 +231,7 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => onSelect({ kind: 'notifications', scene })}
-                  className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+                  className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
                     active ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-default-hover'
                   }`}
                 >

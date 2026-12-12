@@ -1105,7 +1105,7 @@ export class AcidifyClient extends ChatClient {
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot resolve file download URL for ${target.peer.scene} ${target.peer.uin}`, error);
-      throw new AppError('bad_gateway', '无法获取文件下载地址，文件可能已过期');
+      throw new AppError('bad_gateway', '无法获取文件，可能已过期');
     }
     try {
       const parsed = new URL(url);
@@ -1113,7 +1113,7 @@ export class AcidifyClient extends ChatClient {
     } catch {
       // Fall through to the user-facing error below.
     }
-    throw new AppError('bad_gateway', '无法获取文件下载地址，文件可能已过期');
+    throw new AppError('bad_gateway', '无法获取文件，可能已过期');
   }
 
   async uploadFile(target: FileUploadTarget): Promise<string> {
