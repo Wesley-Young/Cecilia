@@ -705,6 +705,12 @@ export class ContactService {
     this.ctx.emit('contacts/group', next);
   }
 
+  /** Changes how a group's messages reach this account. Applied here: the server pushes nothing for a shielded group. */
+  async setGroupMsgMask(group: number, msgMask: GroupMsgMask) {
+    await this.client.setGroupMsgMask(group, msgMask);
+    this.applyGroupMsgMask(group, msgMask);
+  }
+
   /** Updates a group's member count and reloads its loaded member list after a member joins. */
   async applyGroupMemberIncrease(group: number) {
     const current = this.groups.get(group);

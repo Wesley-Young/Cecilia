@@ -1,6 +1,6 @@
 import { Avatar, Button, Dropdown, SearchField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CheckCheck, ChevronLeft, ChevronRight, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
+import { Bell, Check, CheckCheck, ChevronLeft, ChevronRight, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -16,10 +16,17 @@ import {
 } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
-import { type Conversation, friendName, isFoldedInAssistant, isFoldedInShielded } from '#core/model/contact.ts';
+import {
+  type Conversation,
+  friendName,
+  type GroupMsgMask,
+  groupMsgMasks,
+  isFoldedInAssistant,
+  isFoldedInShielded,
+} from '#core/model/contact.ts';
 import { chordOf } from '#core/model/keybinding.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
-import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { listTime } from '@/lib/format';
@@ -98,6 +105,20 @@ export interface ConversationListHandle {
   selectNextUnread: () => void;
 }
 
+const groupMsgMaskLabels = {
+  notify: '接收并提醒',
+  receive: '接收不提醒',
+  assistant: '收进群助手',
+  shield: '屏蔽消息',
+} satisfies Record<GroupMsgMask, string>;
+
+/** The mask a group conversation's flags stand for. */
+function msgMaskOf(conversation: Conversation): GroupMsgMask {
+  if (conversation.shielded) return 'shield';
+  if (conversation.assistant) return 'assistant';
+  return conversation.muted ? 'receive' : 'notify';
+}
+
 interface Props {
   ref?: Ref<ConversationListHandle>;
   conversations: Conversation[];
@@ -117,6 +138,7 @@ const ConversationRow = memo(function ConversationRow({
   draft,
   onSelect,
   onTogglePin,
+  onSetMsgMask,
 }: {
   conversation: Conversation;
   active: boolean;
@@ -125,9 +147,11 @@ const ConversationRow = memo(function ConversationRow({
   draft: string | undefined;
   onSelect: (peer: Peer) => void;
   onTogglePin: (peer: Peer, pinned: boolean) => void;
+  onSetMsgMask: (group: number, msgMask: GroupMsgMask) => void;
 }) {
   const key = peerKey(conversation.peer);
   const mention = mentionPrefix(conversation);
+  const msgMask = conversation.peer.scene === 'group' ? msgMaskOf(conversation) : undefined;
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -212,6 +236,27 @@ const ConversationRow = memo(function ConversationRow({
                 icon={conversation.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
                 label={conversation.pinned ? '取消置顶' : '置顶会话'}
               />
+              {msgMask && (
+                <ContextSubmenu id="msg-mask" icon={<Bell className="size-3.5" />} label="消息提醒">
+                  <Dropdown.Menu
+                    aria-label="选择消息提醒方式"
+                    className="gap-0.5"
+                    onAction={(key) => {
+                      setMenuAt(undefined);
+                      if (key !== msgMask) onSetMsgMask(conversation.peer.uin, key as GroupMsgMask);
+                    }}
+                  >
+                    {groupMsgMasks.map((mask) => (
+                      <ContextMenuItem
+                        key={mask}
+                        id={mask}
+                        icon={mask === msgMask ? <Check className="size-3.5" /> : <span className="size-3.5" />}
+                        label={groupMsgMaskLabels[mask]}
+                      />
+                    ))}
+                  </Dropdown.Menu>
+                </ContextSubmenu>
+              )}
             </Dropdown.Menu>
           </ContextMenu>
         )}
@@ -577,11 +622,22 @@ export default function ConversationList({ ref, conversations, selected, draftPr
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
+  const setGroupMsgMask = useMutation(
+    core.contacts.setGroupMsgMask.mutationOptions({
+      onSuccess: (_, { msgMask }) => toast(`已设为${groupMsgMaskLabels[msgMask]}`),
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
 
   const { mutate: mutateAssistantRead } = markAssistantRead;
   const { mutate: mutatePinned } = setPinned;
+  const { mutate: mutateMsgMask } = setGroupMsgMask;
   const handleMarkAssistantRead = useCallback(() => mutateAssistantRead(), [mutateAssistantRead]);
   const togglePin = useCallback((peer: Peer, pinned: boolean) => mutatePinned({ peer, pinned }), [mutatePinned]);
+  const changeMsgMask = useCallback(
+    (group: number, msgMask: GroupMsgMask) => mutateMsgMask({ group, msgMask }),
+    [mutateMsgMask],
+  );
 
   const listRef = useRef<VListHandle>(null);
   const pendingScroll = useRef<string | undefined>(selectedKey);
@@ -1147,6 +1203,7 @@ export default function ConversationList({ ref, conversations, selected, draftPr
                   draft={draft}
                   onSelect={selectConversation}
                   onTogglePin={togglePin}
+                  onSetMsgMask={changeMsgMask}
                 />
               );
             }}

@@ -1,6 +1,14 @@
 import { serviceToken } from '@fraqjs/kernel';
 
-import type { Friend, Group, GroupAnnouncement, GroupMember, SelfInfo, UserProfile } from '#core/model/contact.ts';
+import type {
+  Friend,
+  Group,
+  GroupAnnouncement,
+  GroupMember,
+  GroupMsgMask,
+  SelfInfo,
+  UserProfile,
+} from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
@@ -125,6 +133,7 @@ export abstract class ChatClient {
   abstract setMemberTitle(group: number, uin: number, title: string): Promise<void>;
   /** Mutes a group member for `duration` seconds (`0` unmutes); non-zero durations are 1 minute to 30 days. */
   abstract setMemberMute(group: number, uin: number, duration: number): Promise<void>;
+  abstract setGroupMsgMask(group: number, msgMask: GroupMsgMask): Promise<void>;
   abstract getPinned(): Promise<PinnedPeers>;
   abstract setPinned(peer: Peer, pinned: boolean): Promise<void>;
 
