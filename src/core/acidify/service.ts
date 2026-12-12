@@ -33,6 +33,7 @@ import {
   type Group,
   type GroupAnnouncement,
   type GroupMember,
+  type GroupMsgMask,
   isValidMuteDuration,
   maxMemberTitleBytes,
   type UserProfile,
@@ -60,6 +61,7 @@ import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 import { bundledAppInfo } from './app-info.ts';
 import {
+  fromGroupMsgMask,
   fromGroupRequestType,
   fromImageFormat,
   fromImageSubType,
@@ -920,6 +922,15 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot set mute=${duration}s of ${uin} in group ${group}`, error);
       throw new AppError('bad_gateway', duration > 0 ? '无法禁言该成员' : '无法解除禁言');
+    }
+  }
+
+  async setGroupMsgMask(group: number, msgMask: GroupMsgMask): Promise<void> {
+    try {
+      await this.online().setGroupMsgMask(BigInt(group), fromGroupMsgMask(msgMask));
+    } catch (error) {
+      this.ctx.logger.warn(`Cannot set message mask ${msgMask} for group ${group}`, error);
+      throw new AppError('bad_gateway', '无法修改消息提醒方式');
     }
   }
 

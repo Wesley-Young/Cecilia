@@ -16,6 +16,7 @@ import {
   type Group,
   type GroupAnnouncement,
   type GroupMember,
+  type GroupMsgMask,
   isValidMuteDuration,
   maxMemberTitleBytes,
   memberName,
@@ -2225,6 +2226,14 @@ export class MockClient extends ChatClient {
     const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
     list[index] = { ...target, mutedUntil };
     this.ctx.emit('client/group-mute', { group, userUin: uin, operatorUin: self.uin, duration });
+  }
+
+  async setGroupMsgMask(group: number, msgMask: GroupMsgMask): Promise<void> {
+    this.ensureOnline();
+    const index = groups.findIndex((candidate) => candidate.uin === group);
+    const target = groups[index];
+    if (!target) throw new AppError('not_found', '群不存在');
+    groups[index] = { ...target, msgMask };
   }
 
   async getPinned(): Promise<PinnedPeers> {
