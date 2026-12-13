@@ -6,6 +6,18 @@ export type PluginButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost'
 export type PluginControlSize = 'sm' | 'md' | 'lg';
 export type PluginChipColor = 'default' | 'accent' | 'success' | 'warning' | 'danger';
 export type PluginChipVariant = 'primary' | 'secondary' | 'soft';
+export type PluginStackGap = 'none' | 'xs' | 'sm' | 'md' | 'lg';
+export type PluginStackAlign = 'start' | 'center' | 'end' | 'stretch';
+export type PluginStackJustify = 'start' | 'center' | 'end' | 'between';
+export type PluginPopoverPlacement =
+  | 'top'
+  | 'top start'
+  | 'top end'
+  | 'bottom'
+  | 'bottom start'
+  | 'bottom end'
+  | 'left'
+  | 'right';
 
 export interface PluginButtonProps {
   children?: ReactNode;
@@ -76,6 +88,28 @@ export interface PluginSeparatorProps {
   className?: string;
 }
 
+export interface PluginStackProps {
+  children?: ReactNode;
+  direction?: 'vertical' | 'horizontal';
+  gap?: PluginStackGap;
+  align?: PluginStackAlign;
+  justify?: PluginStackJustify;
+  className?: string;
+}
+
+export interface PluginPopoverProps {
+  /** Trigger element (typically a SDK `Button`); clicks automatically toggle the popover. */
+  trigger: ReactNode;
+  /** Content rendered inside the portal-mounted popover dialog so it never clips inside overflow containers. */
+  children?: ReactNode;
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  placement?: PluginPopoverPlacement;
+  offset?: number;
+  'aria-label'?: string;
+  className?: string;
+}
+
 /**
  * Curated, theme-aware UI primitives exposed by Cecilia's renderer host.
  * Decouples plugins from Cecilia's internal HeroUI version and Tailwind composition details.
@@ -89,6 +123,8 @@ export interface CeciliaUiBridge {
   readonly Card: ComponentType<PluginCardProps>;
   readonly SettingRow: ComponentType<PluginSettingRowProps>;
   readonly Separator: ComponentType<PluginSeparatorProps>;
+  readonly Stack: ComponentType<PluginStackProps>;
+  readonly Popover: ComponentType<PluginPopoverProps>;
 }
 
 export function Button(props: PluginButtonProps): ReactNode {
@@ -129,6 +165,16 @@ export function SettingRow(props: PluginSettingRowProps): ReactNode {
 export function Separator(props: PluginSeparatorProps): ReactNode {
   const sdk = getCeciliaSdk();
   return sdk.h(sdk.ui.Separator, props);
+}
+
+export function Stack(props: PluginStackProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Stack, props);
+}
+
+export function Popover(props: PluginPopoverProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Popover, props);
 }
 
 /** Shows a toast notification using Cecilia's shared toast queue. */
