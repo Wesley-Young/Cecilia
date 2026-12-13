@@ -5,16 +5,16 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from '@/App';
-import { builtinRendererExtensions, coreRendererExtensions } from '@/extensions';
-import { registerBuiltinRendererExtensions, registerCoreRendererExtensions } from '@/lib/extensions/host';
+import { bundledRendererExtensions, essentialRendererExtensions } from '@/extensions';
+import { registerBundledRendererExtensions, registerEssentialRendererExtensions } from '@/lib/extensions/host';
 import { migrateLegacySendShortcut } from '@/lib/keybindings';
 import { queryClient } from '@/lib/rpc';
 import { syncTheme } from '@/lib/theme';
 
 syncTheme();
 migrateLegacySendShortcut();
-registerCoreRendererExtensions(coreRendererExtensions);
-registerBuiltinRendererExtensions(builtinRendererExtensions);
+registerEssentialRendererExtensions(essentialRendererExtensions);
+registerBundledRendererExtensions(bundledRendererExtensions);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing root element');

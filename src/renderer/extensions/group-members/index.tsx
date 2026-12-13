@@ -2,6 +2,7 @@ import { Chip } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Users } from 'lucide-react';
 
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import MemberPanel from '@/components/MemberPanel';
 import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
@@ -34,8 +35,8 @@ function MemberToggle({ group, isOpen, onToggle }: { group: number; isOpen: bool
   );
 }
 
-export const groupMembersCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.group-members',
+export const groupMembersEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.groupMembers,
   activate(ctx) {
     ctx.commands.register({
       id: 'group.members.toggle',

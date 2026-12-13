@@ -1,5 +1,6 @@
 import { Sticker } from 'lucide-react';
 
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
 import { maxImageSize } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
@@ -84,8 +85,8 @@ function CustomFaceButton({ disabled, placement, sendContent, setError, focus }:
   );
 }
 
-export const composerCustomFaceCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.composer-custom-face',
+export const composerCustomFaceEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.composerCustomFace,
   activate(ctx) {
     ctx.composer.registerToolbarButton({
       id: 'customFace',

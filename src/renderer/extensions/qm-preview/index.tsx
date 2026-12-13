@@ -1,12 +1,12 @@
 import { QrCode } from 'lucide-react';
 
-import { builtinExtensionIds } from '#core/model/extension.ts';
+import { bundledExtensionIds } from '#core/model/extension.ts';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { isQmShareUrl, parseQmUrl } from './links';
 import { QmShareDialog } from './QmShareDialog';
 
 export const qmPreviewRendererExtension: RendererExtensionDefinition = {
-  id: builtinExtensionIds.qmPreview,
+  id: bundledExtensionIds.qmPreview,
   activate(ctx) {
     ctx.links.registerHandler({
       id: 'qm-share',

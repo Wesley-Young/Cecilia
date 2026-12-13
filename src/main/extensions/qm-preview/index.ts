@@ -1,6 +1,6 @@
 import type { Logger } from '@fraqjs/kernel';
 
-import { builtinExtensionDefaults, builtinExtensionIds, findBuiltinManifest } from '#core/model/extension.ts';
+import { bundledExtensionDefaults, bundledExtensionIds, findBundledManifest } from '#core/model/extension.ts';
 import type { MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import {
   type QmGroupPreview,
@@ -521,8 +521,8 @@ async function loadCache(file: string, logger: Logger): Promise<Map<string, Cach
 }
 
 export const qmPreviewMainExtension: MainExtensionDefinition = {
-  manifest: findBuiltinManifest(builtinExtensionIds.qmPreview),
-  defaultConfig: builtinExtensionDefaults[builtinExtensionIds.qmPreview],
+  manifest: findBundledManifest(bundledExtensionIds.qmPreview),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.qmPreview],
   async activate(ctx) {
     const cacheFile = join(ctx.cache.dir, 'previews.json');
     const initialCache = await loadCache(cacheFile, ctx.logger);

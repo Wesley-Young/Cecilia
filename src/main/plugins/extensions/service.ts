@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { AppError, type AppErrorKind } from '#core/errors.ts';
 import {
-  builtinExtensionIds,
+  bundledExtensionIds,
   defaultCustomImageSummary,
   type ExtensionEvent,
   type ExtensionManifest,
@@ -38,7 +38,7 @@ export interface ExtensionHostOptions {
   legacyPreviewCacheFiles: readonly string[];
   userAgent: string;
   noPlugins: boolean;
-  builtins: readonly MainExtensionDefinition[];
+  bundled: readonly MainExtensionDefinition[];
 }
 
 interface PersistedHostState {
@@ -134,7 +134,7 @@ function assertPermission(manifest: ExtensionManifest, permission: ExtensionPerm
 }
 
 /**
- * Main-process host for built-in and future external Cecilia extensions: owns enablement, persisted per-extension
+ * Main-process host for bundled and future external Cecilia extensions: owns enablement, persisted per-extension
  * config, isolated capabilities (network, secrets, cache, RPC), lifecycle isolation, and safe mode (`--no-plugins`).
  */
 export class ExtensionHostService {
@@ -168,11 +168,11 @@ export class ExtensionHostService {
     this.persistedState = persistedState;
     this.safeMode = options.noPlugins;
 
-    for (const definition of options.builtins) {
+    for (const definition of options.bundled) {
       const { manifest } = definition;
       const savedEnabled = persistedState.enabled[manifest.id];
-      const baseEnabled = !manifest.toggleable ? true : (savedEnabled ?? manifest.defaultEnabled);
-      const enabled = this.safeMode && manifest.tier !== 'core' ? false : baseEnabled;
+      const baseEnabled = manifest.essential || !manifest.toggleable ? true : (savedEnabled ?? manifest.defaultEnabled);
+      const enabled = this.safeMode && !manifest.essential ? false : baseEnabled;
       const savedConfig = initialConfigs.get(manifest.id) ?? {};
       const config = { ...(definition.defaultConfig ?? {}), ...savedConfig };
       this.records.set(manifest.id, {
@@ -196,7 +196,7 @@ export class ExtensionHostService {
     const persistedState = await loadHostState(options.stateFile, logger);
     const initialConfigs = new Map<string, Record<string, unknown>>();
     await Promise.all(
-      options.builtins.map(async (definition) => {
+      options.bundled.map(async (definition) => {
         const configFile = join(options.dataDir, definition.manifest.id, 'config.json');
         const loaded = await readJsonFile(configFile, logger);
         if (loaded) initialConfigs.set(definition.manifest.id, loaded);
@@ -240,8 +240,8 @@ export class ExtensionHostService {
     return this.enqueueTransition(async () => {
       const record = this.records.get(id);
       if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
-      if (!record.definition.manifest.toggleable) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: '该核心内置插件不支持停用' });
+      if (record.definition.manifest.essential || !record.definition.manifest.toggleable) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '该基础内置插件不支持停用' });
       }
       if (record.enabled === enabled && (enabled ? record.status === 'active' : record.status === 'inactive')) {
         return this.getState();
@@ -329,14 +329,14 @@ export class ExtensionHostService {
         if (Object.hasOwn(nextEnabled, id)) return;
         nextEnabled[id] = value;
       };
-      applyEnabled(builtinExtensionIds.githubPreview, input.enabled?.['github-preview']);
-      applyEnabled(builtinExtensionIds.autoPangu, input.enabled?.['auto-pangu']);
-      applyEnabled(builtinExtensionIds.imageSummary, input.enabled?.['image-summary']);
+      applyEnabled(bundledExtensionIds.githubPreview, input.enabled?.['github-preview']);
+      applyEnabled(bundledExtensionIds.autoPangu, input.enabled?.['auto-pangu']);
+      applyEnabled(bundledExtensionIds.imageSummary, input.enabled?.['image-summary']);
 
       const configUpdates: Array<{ id: string; patch: Record<string, unknown> }> = [];
       if (input.githubPreview?.enhanced !== undefined) {
         configUpdates.push({
-          id: builtinExtensionIds.githubPreview,
+          id: bundledExtensionIds.githubPreview,
           patch: { enhanced: Boolean(input.githubPreview.enhanced) },
         });
       }
@@ -344,12 +344,12 @@ export class ExtensionHostService {
         const patch: Record<string, unknown> = {};
         if (typeof input.autoPangu.outgoing === 'boolean') patch.outgoing = input.autoPangu.outgoing;
         if (typeof input.autoPangu.incoming === 'boolean') patch.incoming = input.autoPangu.incoming;
-        if (Object.keys(patch).length > 0) configUpdates.push({ id: builtinExtensionIds.autoPangu, patch });
+        if (Object.keys(patch).length > 0) configUpdates.push({ id: bundledExtensionIds.autoPangu, patch });
       }
       if (typeof input.imageSummary?.summary === 'string') {
         const trimmed = input.imageSummary.summary.trim().slice(0, maxImageSummaryLength);
         configUpdates.push({
-          id: builtinExtensionIds.imageSummary,
+          id: bundledExtensionIds.imageSummary,
           patch: { summary: trimmed || defaultCustomImageSummary },
         });
       }
@@ -387,7 +387,7 @@ export class ExtensionHostService {
       if (cleaner.category !== 'previews') continue;
       for (const file of cleaner.getPaths()) paths.add(file);
     }
-    // Also include standard preview cache files of inactive preview-capable built-in extensions.
+    // Also include standard preview cache files of inactive preview-capable bundled extensions.
     for (const record of this.records.values()) {
       if (hasPermission(record.definition.manifest, 'cache')) {
         paths.add(join(this.options.cacheDir, record.definition.manifest.id, 'previews.json'));

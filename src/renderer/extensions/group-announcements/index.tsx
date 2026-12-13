@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Megaphone } from 'lucide-react';
 
 import type { Conversation } from '#core/model/contact.ts';
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import { getActiveChatSession } from '@/lib/extensions/chat-session';
@@ -41,8 +42,8 @@ function GroupAnnouncementCard({ conversation, onOpen }: { conversation: Convers
   );
 }
 
-export const groupAnnouncementsCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.group-announcements',
+export const groupAnnouncementsEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.groupAnnouncements,
   activate(ctx) {
     const open = (groupUin: number) => {
       ctx.overlays.open(`announcements:${groupUin}`, ({ close }) => (

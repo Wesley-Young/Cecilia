@@ -91,7 +91,7 @@ export interface MainExtensionContext {
   };
 }
 
-/** Built-in or dynamically loaded main-process extension definition. */
+/** Bundled or dynamically loaded main-process extension definition. */
 export interface MainExtensionDefinition {
   manifest: ExtensionManifest;
   defaultConfig?: Record<string, unknown>;

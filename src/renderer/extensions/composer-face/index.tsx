@@ -1,10 +1,11 @@
 import { Smile } from 'lucide-react';
 
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import FacePicker from '@/components/FacePicker';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
-export const composerFaceCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.composer-face',
+export const composerFaceEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.composerFace,
   activate(ctx) {
     ctx.composer.registerToolbarButton({
       id: 'face',

@@ -1,13 +1,14 @@
 import { Button } from '@heroui/react';
 import { Sparkles } from 'lucide-react';
 
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupEssenceDialog from '@/components/GroupEssenceDialog';
 import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
-export const groupEssenceCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.group-essence',
+export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.groupEssence,
   activate(ctx) {
     const open = (groupUin: number) => {
       ctx.overlays.open(`essence:${groupUin}`, ({ close }) => (

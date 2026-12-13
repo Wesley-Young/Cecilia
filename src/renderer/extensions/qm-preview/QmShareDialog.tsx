@@ -4,7 +4,7 @@ import { CircleAlert, Copy, Link2, RotateCw, User, Users } from 'lucide-react';
 import { useState } from 'react';
 
 import { friendName } from '#core/model/contact.ts';
-import { builtinExtensionIds } from '#core/model/extension.ts';
+import { bundledExtensionIds } from '#core/model/extension.ts';
 import type { Peer } from '#core/model/peer.ts';
 import QrCode from '@/components/QrCode';
 import { initial } from '@/lib/format';
@@ -50,7 +50,7 @@ export function QmShareDialog({
   const query = useQuery({
     ...shell.extensions.query.queryOptions(
       {
-        id: builtinExtensionIds.qmPreview,
+        id: bundledExtensionIds.qmPreview,
         method: 'preview',
         payload: link?.target ?? { kind: 'short', code: 'placeholder' },
       },

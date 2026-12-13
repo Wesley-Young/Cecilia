@@ -1,6 +1,6 @@
 import { Checkbox, Description, Label } from '@heroui/react';
 
-import { builtinExtensionIds } from '#core/model/extension.ts';
+import { bundledExtensionIds } from '#core/model/extension.ts';
 import { maxMessageTextLength } from '#core/model/segment.ts';
 import type { Disposable, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { formatPanguText } from './pangu';
@@ -26,7 +26,7 @@ function AutoPanguSettings({
 }) {
   const options = readConfig(config);
   return (
-    <div className="mt-4 flex flex-col gap-3 border-separator border-t pt-4">
+    <div className="flex flex-col gap-3">
       <Checkbox
         variant="secondary"
         isSelected={options.outgoing}
@@ -58,7 +58,7 @@ function AutoPanguSettings({
 }
 
 export const autoPanguRendererExtension: RendererExtensionDefinition = {
-  id: builtinExtensionIds.autoPangu,
+  id: bundledExtensionIds.autoPangu,
   activate(ctx) {
     let offTextTransform: Disposable | undefined;
 

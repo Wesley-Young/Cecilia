@@ -2,7 +2,7 @@ import { Button, Checkbox, Description, Input, Label, TextField, toast } from '@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type FormEvent, useMemo, useState } from 'react';
 
-import { builtinExtensionIds } from '#core/model/extension.ts';
+import { bundledExtensionIds } from '#core/model/extension.ts';
 import type { Segment } from '#core/model/segment.ts';
 import { useExtensionConfig } from '@/lib/extensions/host';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
@@ -18,10 +18,10 @@ function formatResetTime(timestampMs: number): string {
 }
 
 function GitHubPreviewSlot({ segments }: { segments: readonly Segment[] }) {
-  const config = useExtensionConfig<{ enhanced?: boolean }>(builtinExtensionIds.githubPreview);
+  const config = useExtensionConfig<{ enhanced?: boolean }>(bundledExtensionIds.githubPreview);
   const enhancedOption = config.enhanced === true;
   const statusQuery = useQuery({
-    ...shell.extensions.query.queryOptions({ id: builtinExtensionIds.githubPreview, method: 'status' }),
+    ...shell.extensions.query.queryOptions({ id: bundledExtensionIds.githubPreview, method: 'status' }),
     enabled: enhancedOption,
   });
   const status = statusQuery.data as GitHubStatus | undefined;
@@ -45,7 +45,7 @@ function GitHubPreviewSettings({
   updateConfig: (patch: Record<string, unknown>) => Promise<void>;
 }) {
   const statusQueryOptions = shell.extensions.query.queryOptions({
-    id: builtinExtensionIds.githubPreview,
+    id: bundledExtensionIds.githubPreview,
     method: 'status',
   });
   const statusQuery = useQuery(statusQueryOptions);
@@ -64,7 +64,7 @@ function GitHubPreviewSettings({
           queryKey: shell.extensions.query.pathKey(),
           predicate: (query) => {
             const meta = query.queryKey[1] as { input?: { id?: string; method?: string } } | undefined;
-            return meta?.input?.id === builtinExtensionIds.githubPreview && meta.input.method === 'preview';
+            return meta?.input?.id === bundledExtensionIds.githubPreview && meta.input.method === 'preview';
           },
         });
         toast(hasNextToken ? 'GitHub Token 已保存' : 'GitHub Token 已清除');
@@ -81,16 +81,16 @@ function GitHubPreviewSettings({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!trimmed || setToken.isPending) return;
-    setToken.mutate({ id: builtinExtensionIds.githubPreview, method: 'setToken', payload: { token: trimmed } });
+    setToken.mutate({ id: bundledExtensionIds.githubPreview, method: 'setToken', payload: { token: trimmed } });
   };
 
   const clear = () => {
     if (!hasToken || setToken.isPending) return;
-    setToken.mutate({ id: builtinExtensionIds.githubPreview, method: 'setToken', payload: { token: '' } });
+    setToken.mutate({ id: bundledExtensionIds.githubPreview, method: 'setToken', payload: { token: '' } });
   };
 
   return (
-    <div className="mt-4 flex flex-col gap-4 border-separator border-t pt-4">
+    <div className="flex flex-col gap-4">
       {isRateLimited && (
         <p className="text-warning-soft-foreground text-xs">
           已达 GitHub API 请求上限，{formatResetTime(rateLimitedUntil)} 恢复
@@ -139,7 +139,7 @@ function GitHubPreviewSettings({
 }
 
 export const githubPreviewRendererExtension: RendererExtensionDefinition = {
-  id: builtinExtensionIds.githubPreview,
+  id: bundledExtensionIds.githubPreview,
   activate(ctx) {
     ctx.slots.register('message.below', {
       id: 'github-links',

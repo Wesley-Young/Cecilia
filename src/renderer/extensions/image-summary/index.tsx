@@ -1,7 +1,7 @@
 import { Button, FieldError, Input, Label, TextField, toast } from '@heroui/react';
 import { type FormEvent, useEffect, useState } from 'react';
 
-import { builtinExtensionIds, defaultCustomImageSummary } from '#core/model/extension.ts';
+import { bundledExtensionIds, defaultCustomImageSummary } from '#core/model/extension.ts';
 import { maxImageSummaryLength } from '#core/model/segment.ts';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
@@ -56,7 +56,7 @@ function ImageSummarySettings({
   };
 
   return (
-    <form onSubmit={submit} className="mt-4 flex flex-col gap-3 border-separator border-t pt-4" noValidate>
+    <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
       <TextField
         variant="secondary"
         value={draft}
@@ -67,7 +67,7 @@ function ImageSummarySettings({
         isInvalid={error !== undefined}
       >
         <Label className="font-medium text-xs">外显文字</Label>
-        <Input placeholder={defaultCustomImageSummary} />
+        <Input placeholder={defaultCustomImageSummary} autoFocus />
         <FieldError>{error}</FieldError>
       </TextField>
       <div className="flex justify-end gap-2">
@@ -85,7 +85,7 @@ function ImageSummarySettings({
 }
 
 export const imageSummaryRendererExtension: RendererExtensionDefinition = {
-  id: builtinExtensionIds.imageSummary,
+  id: bundledExtensionIds.imageSummary,
   activate(ctx) {
     ctx.messages.onBeforeSend((draft) => {
       if (draft.source !== 'composer' && draft.source !== 'custom-face') return { action: 'continue' };

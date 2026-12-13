@@ -1,5 +1,5 @@
-/** Trust and distribution tier of an extension. */
-export type ExtensionTier = 'core' | 'builtin' | 'external';
+/** Where an extension is distributed from. */
+export type ExtensionSource = 'bundled' | 'external';
 
 /** Capabilities an extension may request in its manifest. */
 export type ExtensionPermission = 'network' | 'secrets' | 'storage' | 'cache';
@@ -10,7 +10,9 @@ export interface ExtensionManifest {
   name: string;
   description: string;
   version: string;
-  tier: ExtensionTier;
+  source: ExtensionSource;
+  /** Always-on foundational extension (never disabled by `--no-plugins`). */
+  essential: boolean;
   /** Whether the user can toggle this extension on or off in settings. */
   toggleable: boolean;
   defaultEnabled: boolean;
@@ -51,70 +53,178 @@ export interface LegacyToolboxMigrationInput {
 export const extensionIdPattern = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const extensionMethodPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/;
 
-export const builtinExtensionIds = {
+export const essentialExtensionIds = {
+  groupMembers: 'cecilia.essential.group-members',
+  groupAnnouncements: 'cecilia.essential.group-announcements',
+  groupEssence: 'cecilia.essential.group-essence',
+  groupFiles: 'cecilia.essential.group-files',
+  composerFile: 'cecilia.essential.composer-file',
+  composerFace: 'cecilia.essential.composer-face',
+  composerSuperFace: 'cecilia.essential.composer-super-face',
+  composerCustomFace: 'cecilia.essential.composer-custom-face',
+} as const;
+
+export type EssentialExtensionId = (typeof essentialExtensionIds)[keyof typeof essentialExtensionIds];
+
+export const bundledExtensionIds = {
   githubPreview: 'cecilia.github-preview',
   autoPangu: 'cecilia.auto-pangu',
   imageSummary: 'cecilia.image-summary',
   qmPreview: 'cecilia.qm-preview',
 } as const;
 
-export type BuiltinExtensionId = (typeof builtinExtensionIds)[keyof typeof builtinExtensionIds];
+export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundledExtensionIds];
 
 /** Default custom summary text used when the image-summary extension is enabled. */
 export const defaultCustomImageSummary = '[发自我的 Cecilia]';
 
-export const builtinExtensionManifests: readonly ExtensionManifest[] = [
+export const essentialExtensionManifests: readonly ExtensionManifest[] = [
   {
-    id: builtinExtensionIds.githubPreview,
+    id: essentialExtensionIds.groupMembers,
+    name: '群成员',
+    description: '群聊右侧成员列表与搜索',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.groupAnnouncements,
+    name: '群公告',
+    description: '查看群公告摘要与历史公告',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.groupEssence,
+    name: '群精华',
+    description: '浏览群精华消息并定位原消息',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.groupFiles,
+    name: '群文件',
+    description: '浏览、下载与管理群共享文件',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.composerFile,
+    name: '发送文件',
+    description: '输入框文件选择与上传',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.composerFace,
+    name: '系统表情',
+    description: '输入框系统表情选择器',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.composerSuperFace,
+    name: '超级表情',
+    description: '输入框 Lottie 超级表情面板',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.composerCustomFace,
+    name: '表情包',
+    description: '收藏表情与市场表情面板',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+];
+
+export const bundledExtensionManifests: readonly ExtensionManifest[] = [
+  {
+    id: bundledExtensionIds.githubPreview,
     name: 'GitHub 链接内联预览',
     description: '预览仓库、Issue、PR、Release、Commit 和用户主页',
     version: '1.0.0',
-    tier: 'builtin',
+    source: 'bundled',
+    essential: false,
     toggleable: true,
     defaultEnabled: false,
     permissions: ['network', 'secrets', 'cache'],
   },
   {
-    id: builtinExtensionIds.autoPangu,
+    id: bundledExtensionIds.autoPangu,
     name: 'Auto Pangu',
     description: '在中文与西文、数字间自动添加空格',
     version: '1.0.0',
-    tier: 'builtin',
+    source: 'bundled',
+    essential: false,
     toggleable: true,
     defaultEnabled: false,
     permissions: ['storage'],
   },
   {
-    id: builtinExtensionIds.imageSummary,
+    id: bundledExtensionIds.imageSummary,
     name: '自定义图片外显',
     description: '替换发送图片和动画表情时的外显文字',
     version: '1.0.0',
-    tier: 'builtin',
+    source: 'bundled',
+    essential: false,
     toggleable: true,
     defaultEnabled: false,
     permissions: ['storage'],
   },
   {
-    id: builtinExtensionIds.qmPreview,
+    id: bundledExtensionIds.qmPreview,
     name: 'QQ 分享链接名片',
     description: '在应用内解析 qm.qq.com 群与好友分享链接并展示二维码',
     version: '1.0.0',
-    tier: 'builtin',
+    source: 'bundled',
+    essential: false,
     toggleable: true,
     defaultEnabled: true,
     permissions: ['network', 'cache'],
   },
 ];
 
-export const builtinExtensionDefaults: Record<BuiltinExtensionId, Record<string, unknown>> = {
-  [builtinExtensionIds.githubPreview]: { enhanced: false },
-  [builtinExtensionIds.autoPangu]: { outgoing: true, incoming: true },
-  [builtinExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },
-  [builtinExtensionIds.qmPreview]: {},
+export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string, unknown>> = {
+  [bundledExtensionIds.githubPreview]: { enhanced: false },
+  [bundledExtensionIds.autoPangu]: { outgoing: true, incoming: true },
+  [bundledExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },
+  [bundledExtensionIds.qmPreview]: {},
 };
 
-export function findBuiltinManifest(id: BuiltinExtensionId): ExtensionManifest {
-  const found = builtinExtensionManifests.find((item) => item.id === id);
-  if (!found) throw new Error(`Missing built-in manifest: ${id}`);
+export function findBundledManifest(id: BundledExtensionId): ExtensionManifest {
+  const found = bundledExtensionManifests.find((item) => item.id === id);
+  if (!found) throw new Error(`Missing bundled manifest: ${id}`);
   return found;
 }

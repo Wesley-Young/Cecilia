@@ -1,6 +1,7 @@
 import { Button, Spinner, toast } from '@heroui/react';
 import { Paperclip } from 'lucide-react';
 
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import type { ComposerToolbarContext, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { errorMessage, shellClient } from '@/lib/rpc';
 import { hasPeerUpload, startUploadBatch, uploadPickedFile, usePeerUpload } from '@/lib/upload';
@@ -80,8 +81,8 @@ function FileUploadButton({ peer, disabled, notifySent }: ComposerToolbarContext
   );
 }
 
-export const composerFileCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.composer-file',
+export const composerFileEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.composerFile,
   activate(ctx) {
     ctx.composer.registerToolbarButton({
       id: 'file',

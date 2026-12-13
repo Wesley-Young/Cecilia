@@ -1,6 +1,6 @@
 import type { Logger } from '@fraqjs/kernel';
 
-import { builtinExtensionDefaults, builtinExtensionIds, findBuiltinManifest } from '#core/model/extension.ts';
+import { bundledExtensionDefaults, bundledExtensionIds, findBundledManifest } from '#core/model/extension.ts';
 import type { MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import {
   type GitHubCommitPreview,
@@ -860,8 +860,8 @@ async function loadCache(file: string, logger: Logger): Promise<LoadedCache> {
 }
 
 export const githubPreviewMainExtension: MainExtensionDefinition = {
-  manifest: findBuiltinManifest(builtinExtensionIds.githubPreview),
-  defaultConfig: builtinExtensionDefaults[builtinExtensionIds.githubPreview],
+  manifest: findBundledManifest(bundledExtensionIds.githubPreview),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.githubPreview],
   async activate(ctx) {
     const cacheFile = join(ctx.cache.dir, 'previews.json');
     await ctx.secrets.migrateLegacyKey(legacyTokenSecretKey, tokenSecretKey);

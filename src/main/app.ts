@@ -1,6 +1,6 @@
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
-import { builtinMainExtensions } from './extensions/index.ts';
+import { bundledMainExtensions } from './extensions/index.ts';
 import { AccountsPlugin } from './plugins/accounts/index.ts';
 import { AppearancePlugin } from './plugins/appearance/index.ts';
 import { CustomCssPlugin } from './plugins/custom-css/index.ts';
@@ -66,7 +66,7 @@ export function createShell(config: AppConfig): ShellContext {
     legacyPreviewCacheFiles,
     userAgent: `Cecilia/${config.version}`,
     noPlugins: config.noPlugins,
-    builtins: builtinMainExtensions,
+    bundled: bundledMainExtensions,
   });
   ctx.install(MediaCachePlugin, {
     facesDir,

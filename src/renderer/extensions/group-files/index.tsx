@@ -1,13 +1,14 @@
 import { Button } from '@heroui/react';
 import { FolderOpen } from 'lucide-react';
 
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
 import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
-export const groupFilesCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.group-files',
+export const groupFilesEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.groupFiles,
   activate(ctx) {
     const open = (groupUin: number) => {
       ctx.overlays.open(`files:${groupUin}`, ({ close }) => (

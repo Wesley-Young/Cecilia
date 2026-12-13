@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 
-import { builtinExtensionIds } from '#core/model/extension.ts';
+import { bundledExtensionIds } from '#core/model/extension.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { copyParts } from '@/lib/clipboard';
@@ -587,7 +587,7 @@ function SkeletonCard({ link }: { link: ParsedGitHubLink }) {
 export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
   const speculative = link.speculative === true;
   const queryOptions = shell.extensions.query.queryOptions(
-    { id: builtinExtensionIds.githubPreview, method: 'preview', payload: link.target },
+    { id: bundledExtensionIds.githubPreview, method: 'preview', payload: link.target },
     {
       staleTime: previewStaleTime,
       retry: false,
@@ -609,7 +609,7 @@ export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
   useEffect(() => {
     if (result?.status !== 'rate-limited') return;
     const { resetAt } = result;
-    const statusKey = shell.extensions.query.queryKey({ id: builtinExtensionIds.githubPreview, method: 'status' });
+    const statusKey = shell.extensions.query.queryKey({ id: bundledExtensionIds.githubPreview, method: 'status' });
     queryClient.setQueryData<GitHubStatus>(statusKey, (prev) => (prev ? { ...prev, rateLimitedUntil: resetAt } : prev));
   }, [result]);
 

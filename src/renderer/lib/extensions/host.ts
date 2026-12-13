@@ -29,7 +29,7 @@ interface ActiveExtension {
 }
 
 const definitions = new Map<string, RendererExtensionDefinition>();
-const coreIds = new Set<string>();
+const essentialIds = new Set<string>();
 const activeExtensions = new Map<string, ActiveExtension>();
 const configStore = new Map<string, Record<string, unknown>>();
 const configListeners = new Map<string, Set<() => void>>();
@@ -236,17 +236,17 @@ function deactivateExtension(id: string) {
   closeOverlaysForExtension(id);
 }
 
-/** Registers built-in toggleable renderer extension definitions once at startup. */
-export function registerBuiltinRendererExtensions(list: readonly RendererExtensionDefinition[]) {
+/** Registers bundled toggleable renderer extension definitions once at startup. */
+export function registerBundledRendererExtensions(list: readonly RendererExtensionDefinition[]) {
   for (const def of list) {
     definitions.set(def.id, def);
   }
 }
 
-/** Registers and immediately activates always-on core built-in renderer extensions. */
-export function registerCoreRendererExtensions(list: readonly RendererExtensionDefinition[]) {
+/** Registers and immediately activates always-on essential renderer extensions. */
+export function registerEssentialRendererExtensions(list: readonly RendererExtensionDefinition[]) {
   for (const def of list) {
-    coreIds.add(def.id);
+    essentialIds.add(def.id);
     definitions.set(def.id, def);
     activateExtension(def);
   }
@@ -254,7 +254,7 @@ export function registerCoreRendererExtensions(list: readonly RendererExtensionD
 
 /** Reconciles renderer extension activation and cached configs with the authoritative main-process state. */
 export function syncExtensionsState(state: ExtensionsState) {
-  const desiredActive = new Set<string>(coreIds);
+  const desiredActive = new Set<string>(essentialIds);
   for (const item of state.items) {
     const id = item.manifest.id;
     const prevConfig = configStore.get(id);

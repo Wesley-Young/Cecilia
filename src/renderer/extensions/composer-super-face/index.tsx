@@ -1,10 +1,11 @@
 import { WandSparkles } from 'lucide-react';
 
+import { essentialExtensionIds } from '#core/model/extension.ts';
 import { SuperFacePicker } from '@/components/FacePicker';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
-export const composerSuperFaceCoreExtension: RendererExtensionDefinition = {
-  id: 'cecilia.core.composer-super-face',
+export const composerSuperFaceEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.composerSuperFace,
   activate(ctx) {
     ctx.composer.registerToolbarButton({
       id: 'superFace',
