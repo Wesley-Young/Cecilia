@@ -32,7 +32,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { ArrowUp, Paperclip, Quote, X } from 'lucide-react';
+import { ArrowUp, Quote, X } from 'lucide-react';
 import {
   type MouseEvent,
   type Ref,
@@ -40,19 +40,19 @@ import {
   useEffect,
   useEffectEvent,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 
-import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
 import { chordLabel, chordOf } from '#core/model/keybinding.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { type ImageSubType, maxImageSize, type Segment } from '#core/model/segment.ts';
-import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { ExtensionSlot } from '@/components/ExtensionSlot';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
-import FacePicker, { type PickedFace, SuperFacePicker } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
 import {
   $createImageNode,
@@ -70,7 +70,8 @@ import { $createMentionNode, $isMentionNode, MentionExtension } from '@/componen
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
-import { runBeforeSend, useDisplayTextTransform } from '@/lib/extensions/registry';
+import { runBeforeSend, useComposerToolbarButtons, useDisplayTextTransform } from '@/lib/extensions/registry';
+import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
 import {
   carriesDraggedImage,
   type DroppedImage,
@@ -83,20 +84,20 @@ import {
   type ComposerToolButton,
   type ComposerToolbarSide,
   isMac,
+  resolveComposerToolbarLayout,
   useComposerToolbarLayout,
   useFocusComposerOnOpen,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
   useUpToReeditEnabled,
 } from '@/lib/preferences';
-import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
+import { type CoreInputs, core, errorMessage, queryClient, shellClient } from '@/lib/rpc';
 import {
   hasPeerUpload,
   startUploadBatch,
   type UploadBatchItem,
   type UploadProgress,
   uploadDroppedFile,
-  uploadPickedFile,
   usePeerUpload,
 } from '@/lib/upload';
 
@@ -416,6 +417,8 @@ function $isEditorEmpty(): boolean {
 export interface ComposerHandle {
   /** Puts a mention at the caret and focuses the composer; `uin` is `null` for @全体成员 and `name` is without the '@'. */
   mention: (uin: number | null, name: string) => void;
+  /** Inserts plain text at the caret (splitting newlines into line breaks) and focuses the composer. */
+  insertText: (text: string) => void;
   /** Inserts a QQ bot inline command (optionally prefixed with a bot mention in group chats) and focuses the composer. */
   insertCommand: (command: string, bot?: { uin: number; name: string }) => void;
   /** Replaces the composer content with a cached sent draft and focuses it for editing. */
@@ -842,6 +845,20 @@ function Editor({
         });
         editor.focus();
       },
+      insertText(text) {
+        if (disabled || !text) return;
+        editor.update(() => {
+          const selection = $getSelection() ?? $getRoot().selectEnd();
+          const nodes: LexicalNode[] = [];
+          const lines = text.split('\n');
+          for (const [index, line] of lines.entries()) {
+            if (index > 0) nodes.push($createLineBreakNode());
+            if (line) nodes.push($createTextNode(line));
+          }
+          if (nodes.length > 0) selection.insertNodes(nodes);
+        });
+        editor.focus();
+      },
       insertCommand(command, bot) {
         editor.update(() => {
           const selection = $getSelection() ?? $getRoot().selectEnd();
@@ -1136,150 +1153,87 @@ function Editor({
     onSend?.();
   };
 
-  /** Inserts a picked system face at the caret, returning focus to the editor unless kept open for multi-pick. */
-  const insertFace = ({ faceId, summary }: PickedFace, { keepOpen }: { keepOpen: boolean }) => {
-    editor.update(() => {
-      const selection = $getSelection() ?? $getRoot().selectEnd();
-      selection.insertNodes([$createFaceNode(faceId, summary)]);
+  const focusEditorLater = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (editor.getRootElement()?.isConnected) editor.focus();
     });
-    // Wait for the popover's focus restoration to settle before moving focus back to the editor.
-    if (!keepOpen) {
-      requestAnimationFrame(() => {
-        if (editor.getRootElement()?.isConnected) editor.focus();
+  }, [editor]);
+
+  /** Inserts typed inline items (text, faces, mentions) at the caret without exposing Lexical internals. */
+  const insertInlineItems = useCallback(
+    (items: readonly ComposerInlineItem[], options?: { focus?: boolean }) => {
+      if (disabled || items.length === 0) return;
+      editor.update(() => {
+        const selection = $getSelection() ?? $getRoot().selectEnd();
+        const nodes: LexicalNode[] = [];
+        for (const item of items) {
+          if (item.type === 'text') {
+            const lines = item.text.split('\n');
+            for (const [index, line] of lines.entries()) {
+              if (index > 0) nodes.push($createLineBreakNode());
+              if (line) nodes.push($createTextNode(line));
+            }
+          } else if (item.type === 'face') {
+            nodes.push($createFaceNode(item.faceId, item.summary));
+          } else if (item.type === 'mention') {
+            const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
+            nodes.push($createMentionNode(item.uin, name));
+          }
+        }
+        if (nodes.length > 0) selection.insertNodes(nodes);
       });
-    }
-  };
+      if (options?.focus !== false) focusEditorLater();
+    },
+    [disabled, editor, focusEditorLater],
+  );
 
-  /** Sends a Lottie super face right away without touching any draft text in the editor. */
-  const sendSuperFace = (faceId: number) => {
-    if (disabled) return;
-    const reply = replyTo?.seq;
-    onCancelReply();
-    setPasteError(undefined);
-    send.mutate(
-      { peer, content: [{ type: 'face', faceId, isLarge: true }], reply },
-      {
-        // Super faces cannot be edited in the composer, but still count toward the 10-message window.
-        onSuccess: (message) => onRecordSent?.(message.id, null),
-      },
-    );
-    onSend?.();
-    requestAnimationFrame(() => {
-      if (editor.getRootElement()?.isConnected) editor.focus();
-    });
-  };
+  /** Sends segments immediately from a toolbar button or extension without touching the current draft text. */
+  const sendExternalContent = useCallback(
+    async (rawContent: Content, options?: ComposerSendOptions) => {
+      if (disabled) return;
+      const consumeReply = options?.consumeReply !== false;
+      const quoted = consumeReply ? replyTo : undefined;
+      const reply = quoted?.seq;
+      setPasteError(undefined);
+      if (options?.focus !== false) focusEditorLater();
 
-  /** Sends a market face right away without touching any draft text in the editor. */
-  const sendMarketFace = (face: MarketFace) => {
-    if (disabled) return;
-    if (!face.key) {
-      setPasteError('该表情暂时无法发送');
-      return;
-    }
-    const reply = replyTo?.seq;
-    onCancelReply();
-    setPasteError(undefined);
-    send.mutate(
-      {
+      const pipeline = await runBeforeSend({
         peer,
-        content: [
-          {
-            type: 'market-face',
-            emojiId: face.emojiId,
-            emojiPackageId: face.emojiPackageId,
-            key: face.key,
-            summary: marketFaceSummary(face),
-          },
-        ],
+        source: options?.source ?? 'extension',
+        content: rawContent,
         reply,
-      },
-      {
-        // Market faces cannot be edited in the composer, but still count toward the 10-message window.
-        onSuccess: (message) => onRecordSent?.(message.id, null),
-      },
-    );
-    onSend?.();
-    requestAnimationFrame(() => {
-      if (editor.getRootElement()?.isConnected) editor.focus();
-    });
-  };
-
-  /** Sends a favorited custom face right away as a sticker image (`subType = 1`). */
-  const sendCustomFace = async ({ url, asset: preloaded }: PickedCustomFace) => {
-    if (disabled) return;
-    const quoted = replyTo;
-    const reply = quoted?.seq;
-    setPasteError(undefined);
-    requestAnimationFrame(() => {
-      if (editor.getRootElement()?.isConnected) editor.focus();
-    });
-    try {
-      const accountId =
-        queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId ??
-        (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
-      if (!accountId) throw new Error('尚未选择账号');
-      let asset = preloaded ?? (await queryClient.fetchQuery(shell.media.customFace.queryOptions({ accountId, url })));
-      let response = await fetch(asset.src);
-      if (!response.ok) {
-        asset = await shellClient.media.reloadCustomFace.mutate({ accountId, url });
-        queryClient.setQueryData(shell.media.customFace.queryKey({ accountId, url }), asset);
-        response = await fetch(`${asset.src}?r=${Date.now()}`);
-      }
-      if (!response.ok) throw new Error('无法读取表情包缓存');
-      const blob = await response.blob();
-      if (blob.size > maxImageSize) {
-        setPasteError('图片不能超过 30 MB');
-        return;
-      }
-      const bitmap = await createImageBitmap(blob);
-      const { width, height } = bitmap;
-      bitmap.close();
-      const data = new Uint8Array(await blob.arrayBuffer());
-      const image: PastedImage | undefined = unmounted.current
-        ? undefined
-        : {
-            file: blob,
-            url: URL.createObjectURL(blob),
-            format: asset.format,
-            width,
-            height,
-            subType: 'sticker',
-          };
-      if (image) urls.current.add(image.url);
-      const draft: ComposerDraft | null = image
-        ? { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) }
-        : null;
-      const rawContent: Content = [
-        {
-          type: 'image',
-          data,
-          format: asset.format,
-          width,
-          height,
-          subType: 'sticker',
-        },
-      ];
-      const pipeline = await runBeforeSend({ peer, source: 'custom-face', content: rawContent, reply });
+      });
       if (pipeline.cancelled) {
         if (pipeline.reason) toast.danger(pipeline.reason);
         return;
       }
-      onCancelReply();
+
+      let draft: ComposerDraft | null = null;
+      if (options?.reeditImage && !unmounted.current) {
+        const { blob, format, width, height, subType } = options.reeditImage;
+        const image: PastedImage = {
+          file: blob,
+          url: URL.createObjectURL(blob),
+          format,
+          width,
+          height,
+          ...(subType ? { subType } : {}),
+        };
+        urls.current.add(image.url);
+        draft = { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) };
+      }
+
+      if (consumeReply) onCancelReply();
       send.mutate(
-        {
-          peer,
-          content: pipeline.content,
-          reply,
-        },
+        { peer, content: pipeline.content, reply },
         {
           onSuccess: (message) => onRecordSent?.(message.id, draft),
         },
       );
       onSend?.();
-    } catch (error) {
-      setPasteError(errorMessage(error));
-    }
-  };
+    },
+    [disabled, focusEditorLater, onCancelReply, onRecordSent, onSend, peer, replyTo, send],
+  );
 
   /** Sequentially uploads a batch of files in the shared upload store so progress survives conversation switches. */
   const runFileUploads = async (items: readonly UploadBatchItem[], initialPhase: UploadProgress['phase']) => {
@@ -1301,47 +1255,6 @@ function Editor({
     } else if (result.succeeded > 1) {
       toast(`已发送 ${result.succeeded} 个文件`);
     }
-  };
-
-  /** Picks one or more local files via the main process and streams them to the account process without exposing paths. */
-  const pickAndUploadFiles = async () => {
-    if (disabled || hasPeerUpload(peer, 'chat')) return;
-    let picked: Awaited<ReturnType<typeof shellClient.uploads.pickFiles.mutate>>;
-    try {
-      picked = await shellClient.uploads.pickFiles.mutate({ title: '选择要发送的文件' });
-    } catch (error) {
-      toast.danger(errorMessage(error));
-      return;
-    }
-    if (picked.length === 0) return;
-
-    const skippedTokens: string[] = [];
-    const valid = picked.filter((file) => {
-      if (file.size <= 0) {
-        skippedTokens.push(file.token);
-        toast.danger(`${file.name} 是空文件`);
-        return false;
-      }
-      return true;
-    });
-    if (skippedTokens.length > 0) {
-      void shellClient.uploads.release.mutate({ tokens: skippedTokens }).catch(() => undefined);
-    }
-    if (valid.length === 0) return;
-
-    const targetPeer = { scene: peer.scene, uin: peer.uin };
-    await runFileUploads(
-      valid.map((file) => ({
-        name: file.name,
-        size: file.size,
-        upload: (onProgress, signal) =>
-          uploadPickedFile({ peer: targetPeer, token: file.token, fileName: file.name }, onProgress, signal),
-        onSkip: () => {
-          void shellClient.uploads.release.mutate({ tokens: [file.token] }).catch(() => undefined);
-        },
-      })),
-      'uploading',
-    );
   };
 
   const confirmSendDroppedFiles = (files: File[]) => {
@@ -1522,46 +1435,50 @@ function Editor({
     ...(newlineKey ? [`${chordLabel(newlineKey, isMac)} 换行`] : []),
   ];
   const placeholder = disabled ? '离线中' : keyHints.length > 0 ? keyHints.join('，') : '输入消息';
-  const hasRightTools = toolbar.right.length > 0;
-  const hasToolbar = toolbar.left.length > 0 || hasRightTools || toolbar.showSend;
+  const registeredToolButtons = useComposerToolbarButtons();
+  const toolButtonMap = useMemo(
+    () => new Map(registeredToolButtons.map((entry) => [entry.button.id, entry])),
+    [registeredToolButtons],
+  );
+  const resolvedToolbar = useMemo(
+    () =>
+      resolveComposerToolbarLayout(
+        toolbar,
+        registeredToolButtons.map((entry) => ({ id: entry.button.id, defaultSide: entry.button.defaultSide })),
+      ),
+    [registeredToolButtons, toolbar],
+  );
+  const insertText = useCallback(
+    (text: string, options?: { focus?: boolean }) => {
+      if (!text) return;
+      insertInlineItems([{ type: 'text', text }], options);
+    },
+    [insertInlineItems],
+  );
+  const notifySent = useCallback(() => {
+    if (!unmounted.current) onSend?.();
+  }, [onSend]);
+  const hasRightTools = resolvedToolbar.right.length > 0;
+  const hasToolbar = resolvedToolbar.left.length > 0 || hasRightTools || resolvedToolbar.showSend;
   const renderToolButton = (button: ComposerToolButton, side: ComposerToolbarSide) => {
+    const entry = toolButtonMap.get(button);
+    if (!entry) return null;
     const placement = side === 'left' ? 'top start' : 'top end';
-    switch (button) {
-      case 'file':
-        return (
-          <Button
-            key="file"
-            variant="ghost"
-            size="sm"
-            isIconOnly
-            isDisabled={disabled || uploadingFile !== undefined}
-            isPending={uploadingFile !== undefined}
-            aria-label="发送文件"
-            onPress={() => void pickAndUploadFiles()}
-            className="size-8 rounded-full text-muted hover:text-foreground"
-          >
-            {uploadingFile ? (
-              <Spinner size="sm" color="current" className="size-3.5" />
-            ) : (
-              <Paperclip className="size-4" aria-hidden="true" />
-            )}
-          </Button>
-        );
-      case 'face':
-        return <FacePicker key="face" disabled={disabled} placement={placement} onSelect={insertFace} />;
-      case 'superFace':
-        return <SuperFacePicker key="superFace" disabled={disabled} placement={placement} onSelect={sendSuperFace} />;
-      case 'customFace':
-        return (
-          <CustomFacePicker
-            key="customFace"
-            disabled={disabled}
-            placement={placement}
-            onSelectCustom={(picked) => void sendCustomFace(picked)}
-            onSelectMarket={sendMarketFace}
-          />
-        );
-    }
+    return (
+      <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.button.id}`} extensionId={entry.extensionId}>
+        {entry.button.render({
+          peer,
+          disabled,
+          placement,
+          insert: insertInlineItems,
+          insertText,
+          sendContent: sendExternalContent,
+          setError: setPasteError,
+          notifySent,
+          focus: focusEditorLater,
+        })}
+      </ExtensionErrorBoundary>
+    );
   };
   const focusEditor = (event: MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget && editor.isEditable()) {
@@ -1587,6 +1504,9 @@ function Editor({
       data-hidden={hidden}
       className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
     >
+      <div className="pointer-events-auto empty:hidden">
+        <ExtensionSlot name="composer.above" props={{ peer, online: !disabled }} />
+      </div>
       <div inert={!uploadingFile} data-open={Boolean(uploadingFile)} className="collapsible-row pointer-events-auto">
         <div className="collapsible-row__inner">
           {shownUpload && (
@@ -1660,11 +1580,11 @@ function Editor({
             {hasToolbar && (
               <div onMouseDown={focusEditor} className="flex shrink-0 items-center justify-between gap-2 px-2 pb-2">
                 <div className="flex items-center gap-0.5">
-                  {toolbar.left.map((button) => renderToolButton(button, 'left'))}
+                  {resolvedToolbar.left.map((button) => renderToolButton(button, 'left'))}
                 </div>
                 <div className="flex items-center gap-0.5">
-                  {toolbar.right.map((button) => renderToolButton(button, 'right'))}
-                  {toolbar.showSend && (
+                  {resolvedToolbar.right.map((button) => renderToolButton(button, 'right'))}
+                  {resolvedToolbar.showSend && (
                     <Button
                       variant="primary"
                       size="sm"

@@ -5,9 +5,14 @@ import { queryClient, shell, shellClient } from '@/lib/rpc';
 import {
   closeOverlay,
   closeOverlaysForExtension,
+  executeCommand,
   openOverlay,
   registerBeforeSend,
+  registerCommand,
+  registerComposerToolbarButton,
   registerLinkHandler,
+  registerMenuItem,
+  registerSidePanel,
   registerSlot,
   registerTextTransform,
 } from './registry';
@@ -24,6 +29,7 @@ interface ActiveExtension {
 }
 
 const definitions = new Map<string, RendererExtensionDefinition>();
+const coreIds = new Set<string>();
 const activeExtensions = new Map<string, ActiveExtension>();
 const configStore = new Map<string, Record<string, unknown>>();
 const configListeners = new Map<string, Set<() => void>>();
@@ -159,6 +165,19 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           }),
         ),
     },
+    commands: {
+      register: (command) => bag.add(registerCommand(id, command)),
+      execute: (commandId, ...args) => executeCommand(commandId, ...args),
+    },
+    menus: {
+      register: (location, item) => bag.add(registerMenuItem(id, location, item)),
+    },
+    panels: {
+      registerChatSidePanel: (panel) => bag.add(registerSidePanel(id, panel)),
+    },
+    composer: {
+      registerToolbarButton: (button) => bag.add(registerComposerToolbarButton(id, button)),
+    },
     messages: {
       onBeforeSend: (hook, options) => bag.add(registerBeforeSend(id, hook, options?.priority ?? 0)),
       registerTextTransform: (transform, options) =>
@@ -217,16 +236,25 @@ function deactivateExtension(id: string) {
   closeOverlaysForExtension(id);
 }
 
-/** Registers built-in renderer extension definitions once at startup. */
+/** Registers built-in toggleable renderer extension definitions once at startup. */
 export function registerBuiltinRendererExtensions(list: readonly RendererExtensionDefinition[]) {
   for (const def of list) {
     definitions.set(def.id, def);
   }
 }
 
+/** Registers and immediately activates always-on core built-in renderer extensions. */
+export function registerCoreRendererExtensions(list: readonly RendererExtensionDefinition[]) {
+  for (const def of list) {
+    coreIds.add(def.id);
+    definitions.set(def.id, def);
+    activateExtension(def);
+  }
+}
+
 /** Reconciles renderer extension activation and cached configs with the authoritative main-process state. */
 export function syncExtensionsState(state: ExtensionsState) {
-  const desiredActive = new Set<string>();
+  const desiredActive = new Set<string>(coreIds);
   for (const item of state.items) {
     const id = item.manifest.id;
     const prevConfig = configStore.get(id);

@@ -18,6 +18,7 @@ import {
 import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { parseLightApp } from '#core/model/light-app.ts';
+import type { ChatMessage } from '#core/model/message.ts';
 import { peerKey } from '#core/model/peer.ts';
 import {
   type ImageSubType,
@@ -60,7 +61,7 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
-import { useDisplayTextTransform, useLinkResolution } from '@/lib/extensions/registry';
+import { useDisplayTextTransform, useLinkResolution, useMenuItems } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
 import { videoDuration } from '@/lib/format';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
@@ -945,6 +946,7 @@ function insetPictureClass(first: boolean, last: boolean): string {
  * text when a range is highlighted inside it), and right-clicking opens a context menu.
  */
 export function ContentBubble({
+  message,
   segments,
   messageKey,
   outgoing,
@@ -963,6 +965,7 @@ export function ContentBubble({
   onDelete,
   className,
 }: {
+  message?: ChatMessage;
   segments: readonly Segment[];
   /** Stable key of the enclosing message, used to identify pictures and voice segments. */
   messageKey?: string | number;
@@ -990,6 +993,16 @@ export function ContentBubble({
   const transformText = useDisplayTextTransform();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
   const linkAction = useLinkResolution(menu?.linkHref);
+  const extMenuItems = useMenuItems(
+    'menu.message',
+    menu
+      ? {
+          message,
+          peer: fileContext?.peer ?? message?.peer,
+          linkHref: menu.linkHref,
+        }
+      : undefined,
+  );
   const reply = segments.find((segment) => segment.type === 'reply');
   const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
@@ -1114,6 +1127,7 @@ export function ContentBubble({
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
             if (key === 'delete') onDelete?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           {menu?.linkHref &&
@@ -1136,6 +1150,16 @@ export function ContentBubble({
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+          {extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
           {(onRecall || onDelete) && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

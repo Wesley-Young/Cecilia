@@ -2,11 +2,18 @@ import { useSyncExternalStore } from 'react';
 
 import type {
   BeforeSendHook,
+  ChatSidePanelContribution,
+  CommandContribution,
+  ComposerToolbarButtonContribution,
   Disposable,
   LinkHandler,
   LinkResolution,
+  MenuContextMap,
+  MenuItemContribution,
+  MenuLocation,
   OutgoingMessageDraft,
   OverlayRenderer,
+  ResolvedMenuItem,
   SlotContribution,
   SlotName,
   TextTransform,
@@ -65,6 +72,245 @@ export function useSlotEntries<K extends SlotName>(slot: K): readonly SlotContri
       };
     },
     () => (slotSnapshots.get(slot) ?? emptySlots) as readonly SlotContribution<K>[],
+  );
+}
+
+// --- Command Registry ---
+
+interface RegisteredCommand {
+  extensionId: string;
+  command: CommandContribution;
+}
+
+const commandMap = new Map<string, RegisteredCommand>();
+
+export function registerCommand(extensionId: string, command: CommandContribution): Disposable {
+  const entry: RegisteredCommand = { extensionId, command };
+  commandMap.set(command.id, entry);
+  return () => {
+    if (commandMap.get(command.id) === entry) {
+      commandMap.delete(command.id);
+    }
+  };
+}
+
+export function hasCommand(id: string): boolean {
+  return commandMap.has(id);
+}
+
+export async function executeCommand<T = unknown>(id: string, ...args: unknown[]): Promise<T | undefined> {
+  const entry = commandMap.get(id);
+  if (!entry) return undefined;
+  try {
+    return (await entry.command.run(...args)) as T;
+  } catch (error) {
+    console.error(`[extension:${entry.extensionId}] command "${id}" failed`, error);
+    return undefined;
+  }
+}
+
+// --- Menu Contribution Registry ---
+
+interface RegisteredMenuItem<K extends MenuLocation = MenuLocation> {
+  id: string;
+  extensionId: string;
+  priority: number;
+  item: MenuItemContribution<K>;
+}
+
+const menuEntries = new Map<MenuLocation, RegisteredMenuItem[]>();
+const menuListeners = new Map<MenuLocation, Set<() => void>>();
+const menuVersions = new Map<MenuLocation, number>();
+
+function notifyMenu(location: MenuLocation) {
+  menuVersions.set(location, (menuVersions.get(location) ?? 0) + 1);
+  const listeners = menuListeners.get(location);
+  if (!listeners) return;
+  for (const listener of listeners) listener();
+}
+
+export function registerMenuItem<K extends MenuLocation>(
+  extensionId: string,
+  location: K,
+  item: MenuItemContribution<K>,
+): Disposable {
+  const entry: RegisteredMenuItem<K> = {
+    id: item.id,
+    extensionId,
+    priority: item.priority ?? 0,
+    item,
+  };
+  const list = menuEntries.get(location) ?? [];
+  list.push(entry as unknown as RegisteredMenuItem);
+  list.sort(comparePriority);
+  menuEntries.set(location, list);
+  notifyMenu(location);
+  return () => {
+    const current = menuEntries.get(location);
+    if (!current) return;
+    const index = current.indexOf(entry as unknown as RegisteredMenuItem);
+    if (index !== -1) {
+      current.splice(index, 1);
+      notifyMenu(location);
+    }
+  };
+}
+
+export function useMenuItems<K extends MenuLocation>(
+  location: K,
+  ctx: MenuContextMap[K] | undefined,
+): ResolvedMenuItem[] {
+  useSyncExternalStore(
+    (listener) => {
+      let set = menuListeners.get(location);
+      if (!set) {
+        set = new Set();
+        menuListeners.set(location, set);
+      }
+      set.add(listener);
+      return () => {
+        set?.delete(listener);
+      };
+    },
+    () => menuVersions.get(location) ?? 0,
+  );
+  if (!ctx) return [];
+  const entries = (menuEntries.get(location) ?? []) as RegisteredMenuItem<K>[];
+  const resolved: ResolvedMenuItem[] = [];
+  for (const entry of entries) {
+    const { item, extensionId } = entry;
+    try {
+      if (item.when && !item.when(ctx)) continue;
+      const label = typeof item.label === 'function' ? item.label(ctx) : item.label;
+      const icon = typeof item.icon === 'function' ? item.icon(ctx) : item.icon;
+      resolved.push({
+        key: `ext:${extensionId}:${item.id}`,
+        extensionId,
+        label,
+        ...(icon !== undefined ? { icon } : {}),
+        ...(item.variant !== undefined ? { variant: item.variant } : {}),
+        group: item.group ?? 'extension',
+        run: () => {
+          if (item.onAction) {
+            void Promise.resolve(item.onAction(ctx)).catch((error: unknown) => {
+              console.error(`[extension:${extensionId}] menu "${item.id}" action failed`, error);
+            });
+          } else if (item.command) {
+            void executeCommand(item.command, ctx);
+          }
+        },
+      });
+    } catch (error) {
+      console.error(`[extension:${extensionId}] menu "${item.id}" evaluation failed`, error);
+    }
+  }
+  return resolved;
+}
+
+// --- Chat Side Panel Registry ---
+
+export interface RegisteredSidePanel {
+  id: string;
+  extensionId: string;
+  priority: number;
+  panel: ChatSidePanelContribution;
+}
+
+const sidePanels: RegisteredSidePanel[] = [];
+const sidePanelListeners = new Set<() => void>();
+let sidePanelSnapshot: readonly RegisteredSidePanel[] = [];
+
+function notifySidePanels() {
+  sidePanelSnapshot = [...sidePanels];
+  for (const listener of sidePanelListeners) listener();
+}
+
+export function registerSidePanel(extensionId: string, panel: ChatSidePanelContribution): Disposable {
+  const entry: RegisteredSidePanel = {
+    id: panel.id,
+    extensionId,
+    priority: panel.priority ?? 0,
+    panel,
+  };
+  sidePanels.push(entry);
+  sidePanels.sort(comparePriority);
+  notifySidePanels();
+  return () => {
+    const index = sidePanels.indexOf(entry);
+    if (index !== -1) {
+      sidePanels.splice(index, 1);
+      notifySidePanels();
+    }
+  };
+}
+
+export function useChatSidePanels(): readonly RegisteredSidePanel[] {
+  return useSyncExternalStore(
+    (listener) => {
+      sidePanelListeners.add(listener);
+      return () => {
+        sidePanelListeners.delete(listener);
+      };
+    },
+    () => sidePanelSnapshot,
+  );
+}
+
+// --- Composer Toolbar Registry ---
+
+export interface RegisteredComposerToolbarButton {
+  id: string;
+  extensionId: string;
+  priority: number;
+  button: ComposerToolbarButtonContribution;
+}
+
+const toolbarButtons: RegisteredComposerToolbarButton[] = [];
+const toolbarListeners = new Set<() => void>();
+let toolbarSnapshot: readonly RegisteredComposerToolbarButton[] = [];
+
+function notifyToolbarButtons() {
+  toolbarSnapshot = [...toolbarButtons];
+  for (const listener of toolbarListeners) listener();
+}
+
+export function registerComposerToolbarButton(
+  extensionId: string,
+  button: ComposerToolbarButtonContribution,
+): Disposable {
+  const entry: RegisteredComposerToolbarButton = {
+    id: button.id,
+    extensionId,
+    priority: button.priority ?? 0,
+    button,
+  };
+  const existingIndex = toolbarButtons.findIndex((item) => item.id === button.id);
+  if (existingIndex !== -1) toolbarButtons.splice(existingIndex, 1);
+  toolbarButtons.push(entry);
+  toolbarButtons.sort(comparePriority);
+  notifyToolbarButtons();
+  return () => {
+    const index = toolbarButtons.indexOf(entry);
+    if (index !== -1) {
+      toolbarButtons.splice(index, 1);
+      notifyToolbarButtons();
+    }
+  };
+}
+
+export function getComposerToolbarButtons(): readonly RegisteredComposerToolbarButton[] {
+  return toolbarSnapshot;
+}
+
+export function useComposerToolbarButtons(): readonly RegisteredComposerToolbarButton[] {
+  return useSyncExternalStore(
+    (listener) => {
+      toolbarListeners.add(listener);
+      return () => {
+        toolbarListeners.delete(listener);
+      };
+    },
+    () => toolbarSnapshot,
   );
 }
 

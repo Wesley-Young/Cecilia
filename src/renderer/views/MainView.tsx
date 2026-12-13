@@ -1,7 +1,7 @@
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { Forward, Upload, Users } from 'lucide-react';
+import { Forward, Upload } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -29,13 +29,11 @@ import Composer, {
 import ContactDetail from '@/components/ContactDetail';
 import ContactList, { type ContactSelection } from '@/components/ContactList';
 import ConversationList, { type ConversationListHandle, type PromotedPeer } from '@/components/ConversationList';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { useRegisterPeerOpener } from '@/components/ExternalLinkDialog';
 import ForwardTargetDialog, { type ForwardTargetPeer } from '@/components/ForwardTargetDialog';
-import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
-import GroupEssenceDialog from '@/components/GroupEssenceDialog';
-import GroupFilesDialog from '@/components/GroupFilesDialog';
 import LogoutDialog from '@/components/LogoutDialog';
-import MemberPanel from '@/components/MemberPanel';
 import MessageList, {
   type MentionTarget,
   type MessageListHandle,
@@ -47,11 +45,13 @@ import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
 import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTabs';
+import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
+import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
+import { executeCommand, useChatSidePanels } from '@/lib/extensions/registry';
 import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
 import {
-  getMemberPanelOpen,
   hasCustomWindowControls,
   setMemberPanelOpen,
   useComposerMessageFlow,
@@ -83,33 +83,6 @@ const recentSentLimit = 10;
  * top corners meet the curved border cleanly while ending well before its bottom edge.
  */
 const composerClipOverlap = 12;
-
-/** Toggle for the right-side member column, showing the group's member count once loaded. */
-function MemberToggle(props: { group: number; isOpen: boolean; onToggle: () => void }) {
-  const { group, isOpen, onToggle } = props;
-  const info = useQuery(core.contacts.group.queryOptions({ uin: group }));
-  const count = info.data?.memberCount;
-  const action = isOpen ? '收起群成员' : '展开群成员';
-  return (
-    <button
-      type="button"
-      aria-expanded={isOpen}
-      aria-label={count !== undefined ? `${action}（${count} 位成员）` : action}
-      onClick={onToggle}
-      className="app-no-drag flex shrink-0 cursor-pointer rounded-full outline-none press-scale hover:opacity-85 focus-visible:ring-2 focus-visible:ring-focus"
-    >
-      <Chip
-        variant="soft"
-        color={isOpen ? 'accent' : 'default'}
-        // Match HeroUI's small button height (`h-9` below `md`, `h-8` from `md`) so the header lines up with ChatTitle.
-        className={`h-9 shrink-0 gap-1 rounded-full px-2.5 text-sm leading-none tabular-nums transition-colors duration-180 md:h-8 ${isOpen ? '' : 'bg-default-hover'}`}
-      >
-        <Users className="size-3.5 shrink-0" aria-hidden="true" />
-        {count !== undefined && <span>{count}</span>}
-      </Chip>
-    </button>
-  );
-}
 
 interface ChatPaneProps {
   conversation: Conversation;
@@ -157,30 +130,9 @@ const ChatPane = memo(function ChatPane({
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
   const composerMessageFlow = useComposerMessageFlow();
+  const sidePanels = useChatSidePanels();
   const membersOpen = useMemberPanelOpen();
-  const openMembers = useCallback(() => setMemberPanelOpen(true), []);
-  const toggleMembers = useCallback(() => setMemberPanelOpen(!getMemberPanelOpen()), []);
-  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
-  const [announcementsMounted, setAnnouncementsMounted] = useState(false);
-  const openAnnouncements = useCallback(() => {
-    setAnnouncementsMounted(true);
-    setAnnouncementsOpen(true);
-  }, []);
-  const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
-  const [essenceOpen, setEssenceOpen] = useState(false);
-  const [essenceMounted, setEssenceMounted] = useState(false);
-  const openEssence = useCallback(() => {
-    setEssenceMounted(true);
-    setEssenceOpen(true);
-  }, []);
-  const closeEssence = useCallback(() => setEssenceOpen(false), []);
-  const [filesOpen, setFilesOpen] = useState(false);
-  const [filesMounted, setFilesMounted] = useState(false);
-  const openFiles = useCallback(() => {
-    setFilesMounted(true);
-    setFilesOpen(true);
-  }, []);
-  const closeFiles = useCallback(() => setFilesOpen(false), []);
+  const [customSidePanel, setCustomSidePanel] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(() => initialDraft?.replyTo);
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
   const [droppingFiles, setDroppingFiles] = useState(false);
@@ -319,7 +271,7 @@ const ChatPane = memo(function ChatPane({
   );
   const group = peer.scene === 'group';
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
-  useKeybindingAction('chat.members', group ? toggleMembers : undefined);
+  useKeybindingAction('chat.members', group ? () => void executeCommand('group.members.toggle') : undefined);
   const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
     pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }),
   );
@@ -521,6 +473,54 @@ const ChatPane = memo(function ChatPane({
     }),
     [dismissUnread, nudgeMutate, onOpenChat, onSendMessage, online, scene, sendBotCommandMutate, uin],
   );
+  const activeSidePanel = customSidePanel ?? (group && membersOpen ? groupMembersPanelId : null);
+  const openSidePanel = useCallback((id: string) => {
+    if (id === groupMembersPanelId) {
+      setCustomSidePanel(null);
+      setMemberPanelOpen(true);
+    } else {
+      setCustomSidePanel(id);
+    }
+  }, []);
+  const closeSidePanel = useCallback(() => {
+    setCustomSidePanel((current) => {
+      if (current !== null) return null;
+      setMemberPanelOpen(false);
+      return null;
+    });
+  }, []);
+  const toggleSidePanel = useCallback(
+    (id: string) => {
+      if (activeSidePanel === id) closeSidePanel();
+      else openSidePanel(id);
+    },
+    [activeSidePanel, closeSidePanel, openSidePanel],
+  );
+  const openMembers = useCallback(() => openSidePanel(groupMembersPanelId), [openSidePanel]);
+
+  const session = useMemo<ChatSession>(
+    () => ({
+      conversation,
+      peer,
+      online,
+      actions,
+      activeSidePanel,
+      openSidePanel,
+      toggleSidePanel,
+      closeSidePanel,
+      jumpToSeq: (seq) => messageList.current?.jumpToSeq(seq) ?? Promise.resolve(false),
+      openChat: onOpenChat,
+      insertText: (text) => composer.current?.insertText(text),
+      mention: (targetUin, name) => composer.current?.mention(targetUin, name),
+      setReply: setReplyTo,
+    }),
+    [actions, activeSidePanel, closeSidePanel, conversation, onOpenChat, online, openSidePanel, peer, toggleSidePanel],
+  );
+  useEffect(() => {
+    setActiveChatSession(session);
+    return () => setActiveChatSession(null);
+  }, [session]);
+
   useEffect(() => () => stopVoicePlayback(), []);
   const dockHeight = selecting ? selectionBarHeight : composerHeight;
   const bottomClip = composerMessageFlow === 'clip' ? Math.max(0, dockHeight - composerClipOverlap) : 0;
@@ -561,17 +561,22 @@ const ChatPane = memo(function ChatPane({
           <h2 className={`-ml-2 flex min-w-0 ${titleMotion}`}>
             <ChatTitle
               conversation={conversation}
-              onShowMembers={group && !membersOpen ? openMembers : undefined}
-              onShowAnnouncements={group ? openAnnouncements : undefined}
-              onShowEssence={group ? openEssence : undefined}
-              onShowFiles={group ? openFiles : undefined}
+              onShowMembers={group && activeSidePanel !== groupMembersPanelId ? openMembers : undefined}
+              openSidePanel={openSidePanel}
             />
           </h2>
-          {group && (
-            <div className={titleMotion}>
-              <MemberToggle group={peer.uin} isOpen={membersOpen} onToggle={toggleMembers} />
-            </div>
-          )}
+          <ExtensionSlot
+            name="chat.header.actions"
+            props={{
+              conversation,
+              online,
+              activeSidePanel,
+              openSidePanel,
+              toggleSidePanel,
+              closeSidePanel,
+              titleMotion,
+            }}
+          />
         </header>
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="relative isolate flex min-w-0 flex-1 flex-col">
@@ -667,20 +672,19 @@ const ChatPane = memo(function ChatPane({
               </div>
             </div>
           </div>
-          {group && <MemberPanel group={peer.uin} isOpen={membersOpen} />}
+          {sidePanels.map((entry) => {
+            if (entry.panel.when && !entry.panel.when({ conversation, online })) return null;
+            return (
+              <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.id}`} extensionId={entry.extensionId}>
+                {entry.panel.render({
+                  conversation,
+                  isOpen: activeSidePanel === entry.id,
+                  close: closeSidePanel,
+                })}
+              </ExtensionErrorBoundary>
+            );
+          })}
         </div>
-        {group && announcementsMounted && (
-          <GroupAnnouncementsDialog group={peer.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
-        )}
-        {group && essenceMounted && (
-          <GroupEssenceDialog
-            group={peer.uin}
-            isOpen={essenceOpen}
-            onClose={closeEssence}
-            onJumpToMessage={(seq) => messageList.current?.jumpToSeq(seq) ?? Promise.resolve(false)}
-          />
-        )}
-        {group && filesMounted && <GroupFilesDialog group={peer.uin} isOpen={filesOpen} onClose={closeFiles} />}
         <ForwardTargetDialog
           isOpen={forwardModal !== undefined}
           online={online}

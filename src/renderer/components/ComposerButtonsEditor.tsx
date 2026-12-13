@@ -1,38 +1,28 @@
 import { Button, Dropdown } from '@heroui/react';
-import {
-  ArrowLeft,
-  ArrowLeftToLine,
-  ArrowRight,
-  ArrowRightToLine,
-  ArrowUp,
-  EyeOff,
-  Paperclip,
-  Smile,
-  Sticker,
-  WandSparkles,
-} from 'lucide-react';
+import { ArrowLeft, ArrowLeftToLine, ArrowRight, ArrowRightToLine, ArrowUp, EyeOff, Puzzle } from 'lucide-react';
 import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useComposerToolbarButtons } from '@/lib/extensions/registry';
+import type { ComposerToolbarButtonContribution } from '@/lib/extensions/types';
 import {
   type ComposerButton,
   type ComposerToolButton,
   type ComposerToolbarLayout,
   type ComposerToolbarSide,
-  composerButtonLabels,
-  composerButtons,
-  defaultComposerToolSide,
   isDefaultComposerToolbarLayout,
   resetComposerToolbarLayout,
+  resolveComposerToolbarLayout,
   setComposerToolbarLayout,
   useComposerToolbarLayout,
 } from '@/lib/preferences';
@@ -70,26 +60,33 @@ interface ButtonMenuState {
   at: MenuPosition;
 }
 
-function buttonIcon(button: ComposerButton, sizeClass: string): ReactNode {
-  switch (button) {
-    case 'file':
-      return <Paperclip className={sizeClass} aria-hidden="true" />;
-    case 'face':
-      return <Smile className={sizeClass} aria-hidden="true" />;
-    case 'superFace':
-      return <WandSparkles className={sizeClass} aria-hidden="true" />;
-    case 'customFace':
-      return <Sticker className={sizeClass} aria-hidden="true" />;
-    case 'send':
-      return <ArrowUp className={sizeClass} strokeWidth={2.25} aria-hidden="true" />;
+function buttonIcon(
+  button: ComposerButton,
+  sizeClass: string,
+  buttonMap: ReadonlyMap<string, ComposerToolbarButtonContribution>,
+): ReactNode {
+  if (button === 'send') {
+    return <ArrowUp className={sizeClass} strokeWidth={2.25} aria-hidden="true" />;
   }
+  const contribution = buttonMap.get(button);
+  return contribution ? contribution.renderIcon(sizeClass) : <Puzzle className={sizeClass} aria-hidden="true" />;
+}
+
+function buttonLabel(
+  button: ComposerButton,
+  buttonMap: ReadonlyMap<string, ComposerToolbarButtonContribution>,
+): string {
+  if (button === 'send') return '发送按钮';
+  return buttonMap.get(button)?.label ?? button;
 }
 
 function removeButton(layout: ComposerToolbarLayout, button: ComposerButton): ComposerToolbarLayout {
   if (button === 'send') return { ...layout, showSend: false };
+  const hidden = layout.hidden.includes(button) ? layout.hidden : [...layout.hidden, button];
   return {
     left: layout.left.filter((item) => item !== button),
     right: layout.right.filter((item) => item !== button),
+    hidden,
     showSend: layout.showSend,
   };
 }
@@ -99,17 +96,18 @@ function applyDropTarget(
   button: ComposerButton,
   target: DropTarget,
 ): ComposerToolbarLayout {
-  if (target.zone === 'hidden') return base;
+  if (target.zone === 'hidden') return removeButton(base, button);
   if (button === 'send') return { ...base, showSend: true };
+  const hidden = base.hidden.filter((item) => item !== button);
   if (target.zone === 'left') {
     const left = [...base.left];
     left.splice(clamp(target.index, 0, left.length), 0, button);
-    return { left, right: base.right, showSend: base.showSend };
+    return { left, right: base.right, hidden, showSend: base.showSend };
   }
   if (target.zone === 'right') {
     const right = [...base.right];
     right.splice(clamp(target.index, 0, right.length), 0, button);
-    return { left: base.left, right, showSend: base.showSend };
+    return { left: base.left, right, hidden, showSend: base.showSend };
   }
   return base;
 }
@@ -117,14 +115,16 @@ function applyDropTarget(
 function restoreButton(
   layout: ComposerToolbarLayout,
   button: ComposerButton,
+  buttonMap: ReadonlyMap<string, ComposerToolbarButtonContribution>,
   preferredSide?: ComposerToolbarSide,
 ): ComposerToolbarLayout {
   if (button === 'send') return { ...layout, showSend: true };
   const cleaned = removeButton(layout, button);
-  const side = preferredSide ?? defaultComposerToolSide[button];
+  const hidden = cleaned.hidden.filter((item) => item !== button);
+  const side = preferredSide ?? buttonMap.get(button)?.defaultSide ?? 'right';
   return side === 'left'
-    ? { ...cleaned, left: [...cleaned.left, button] }
-    : { ...cleaned, right: [...cleaned.right, button] };
+    ? { ...cleaned, hidden, left: [...cleaned.left, button] }
+    : { ...cleaned, hidden, right: [...cleaned.right, button] };
 }
 
 function moveToolButtonBy(
@@ -159,10 +159,11 @@ function moveToolButtonToSide(
   side: ComposerToolbarSide,
 ): ComposerToolbarLayout {
   const cleaned = removeButton(layout, button);
+  const hidden = cleaned.hidden.filter((item) => item !== button);
   // Moving left -> right places the button at the start of the right group; right -> left appends at the end of left.
   return side === 'left'
-    ? { ...cleaned, left: [...cleaned.left, button] }
-    : { ...cleaned, right: [button, ...cleaned.right] };
+    ? { ...cleaned, hidden, left: [...cleaned.left, button] }
+    : { ...cleaned, hidden, right: [button, ...cleaned.right] };
 }
 
 function currentDropTarget(layout: ComposerToolbarLayout, button: ComposerButton): DropTarget {
@@ -255,7 +256,21 @@ function buildMenuItems(layout: ComposerToolbarLayout, button: ComposerButton): 
  * across the left zone, right zone, and hidden tray, plus click/context-menu and keyboard controls.
  */
 export default function ComposerButtonsEditor() {
-  const layout = useComposerToolbarLayout();
+  const savedLayout = useComposerToolbarLayout();
+  const registeredEntries = useComposerToolbarButtons();
+  const descriptors = useMemo(
+    () => registeredEntries.map((entry) => ({ id: entry.button.id, defaultSide: entry.button.defaultSide })),
+    [registeredEntries],
+  );
+  const buttonMap = useMemo(
+    () => new Map(registeredEntries.map((entry) => [entry.button.id, entry.button])),
+    [registeredEntries],
+  );
+  const allButtons = useMemo<readonly ComposerButton[]>(
+    () => [...registeredEntries.map((entry) => entry.button.id), 'send'],
+    [registeredEntries],
+  );
+  const layout = useMemo(() => resolveComposerToolbarLayout(savedLayout, descriptors), [descriptors, savedLayout]);
   const [drag, setDrag] = useState<DragSession | null>(null);
   const [menu, setMenu] = useState<ButtonMenuState>();
   const composerRef = useRef<HTMLDivElement>(null);
@@ -396,7 +411,7 @@ export default function ComposerButtonsEditor() {
       suppressClickRef.current = false;
       return;
     }
-    setComposerToolbarLayout(restoreButton(layout, button));
+    setComposerToolbarLayout(restoreButton(layout, button, buttonMap));
   };
 
   const onVisibleButtonKeyDown = (button: ComposerButton, event: KeyboardEvent<HTMLButtonElement>) => {
@@ -407,11 +422,11 @@ export default function ComposerButtonsEditor() {
   };
 
   const previewLayout = dragActive && drag ? applyDropTarget(drag.baseLayout, drag.button, drag.target) : layout;
-  const hiddenButtons = composerButtons.filter((button) => {
+  const hiddenButtons = allButtons.filter((button) => {
     if (button === 'send') return !previewLayout.showSend;
     return !previewLayout.left.includes(button) && !previewLayout.right.includes(button);
   });
-  const isDefault = isDefaultComposerToolbarLayout(layout);
+  const isDefault = isDefaultComposerToolbarLayout(layout, descriptors);
 
   const draggingTool = dragActive && drag !== null && drag.button !== 'send';
   const draggingOverComposer = dragActive && drag !== null && drag.target.zone !== 'hidden';
@@ -420,6 +435,7 @@ export default function ComposerButtonsEditor() {
     !dragActive && previewLayout.left.length === 0 && previewLayout.right.length === 0 && !previewLayout.showSend;
 
   const renderToolbarToolItem = (button: ComposerToolButton) => {
+    const label = buttonLabel(button, buttonMap);
     const isPlaceholder = dragActive && drag?.button === button;
     if (isPlaceholder) {
       return (
@@ -428,7 +444,7 @@ export default function ComposerButtonsEditor() {
           aria-hidden="true"
           className="flex size-8 items-center justify-center rounded-full border-2 border-accent border-dashed bg-accent-soft/60 text-accent-soft-foreground"
         >
-          {buttonIcon(button, 'size-4 opacity-70')}
+          {buttonIcon(button, 'size-4 opacity-70', buttonMap)}
         </span>
       );
     }
@@ -437,15 +453,15 @@ export default function ComposerButtonsEditor() {
         key={button}
         type="button"
         draggable={false}
-        title={composerButtonLabels[button]}
-        aria-label={`${composerButtonLabels[button]}，拖动调整位置或点击打开操作菜单`}
+        title={label}
+        aria-label={`${label}，拖动调整位置或点击打开操作菜单`}
         onPointerDown={(event) => startPointerDrag(button, event)}
         onClick={(event) => onVisibleButtonClick(button, event)}
         onContextMenu={(event) => openMenuAtPointer(button, event)}
         onKeyDown={(event) => onVisibleButtonKeyDown(button, event)}
         className="flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-full text-muted outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus active:cursor-grabbing"
       >
-        {buttonIcon(button, 'size-4')}
+        {buttonIcon(button, 'size-4', buttonMap)}
       </button>
     );
   };
@@ -459,7 +475,7 @@ export default function ComposerButtonsEditor() {
           aria-hidden="true"
           className={`${gapClass}flex size-8 shrink-0 items-center justify-center rounded-full border-2 border-accent border-dashed bg-accent-soft/70 text-accent-soft-foreground`}
         >
-          {buttonIcon('send', 'size-4 opacity-75')}
+          {buttonIcon('send', 'size-4 opacity-75', buttonMap)}
         </span>
       );
     }
@@ -475,7 +491,7 @@ export default function ComposerButtonsEditor() {
         onKeyDown={(event) => onVisibleButtonKeyDown('send', event)}
         className={`${gapClass}flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-full bg-accent text-accent-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface active:cursor-grabbing`}
       >
-        {buttonIcon('send', 'size-4')}
+        {buttonIcon('send', 'size-4', buttonMap)}
       </button>
     );
   };
@@ -489,7 +505,7 @@ export default function ComposerButtonsEditor() {
         <div className="flex min-h-9 items-center justify-between gap-4 md:min-h-8">
           <span className="font-semibold text-sm">输入框按钮</span>
           {!isDefault && (
-            <Button variant="ghost" size="sm" onPress={resetComposerToolbarLayout}>
+            <Button variant="ghost" size="sm" onPress={() => resetComposerToolbarLayout(descriptors)}>
               恢复默认
             </Button>
           )}
@@ -549,6 +565,7 @@ export default function ComposerButtonsEditor() {
         >
           {hiddenButtons.length > 0 ? (
             hiddenButtons.map((button) => {
+              const label = buttonLabel(button, buttonMap);
               const isPlaceholder = dragActive && drag?.button === button;
               if (isPlaceholder) {
                 return (
@@ -557,8 +574,8 @@ export default function ComposerButtonsEditor() {
                     aria-hidden="true"
                     className="inline-flex h-8 items-center gap-1.5 rounded-full border-2 border-accent border-dashed bg-accent-soft/60 px-2.5 text-accent-soft-foreground text-xs"
                   >
-                    {buttonIcon(button, 'size-3.5 opacity-75')}
-                    <span>{composerButtonLabels[button]}</span>
+                    {buttonIcon(button, 'size-3.5 opacity-75', buttonMap)}
+                    <span>{label}</span>
                   </span>
                 );
               }
@@ -567,8 +584,8 @@ export default function ComposerButtonsEditor() {
                   key={button}
                   type="button"
                   draggable={false}
-                  title={`点击或拖动以显示${composerButtonLabels[button]}`}
-                  aria-label={`显示${composerButtonLabels[button]}，也可拖动至上方工具栏`}
+                  title={`点击或拖动以显示${label}`}
+                  aria-label={`显示${label}，也可拖动至上方工具栏`}
                   onPointerDown={(event) => startPointerDrag(button, event)}
                   onClick={() => onHiddenButtonClick(button)}
                   onContextMenu={(event) => openMenuAtPointer(button, event)}
@@ -576,12 +593,12 @@ export default function ComposerButtonsEditor() {
                 >
                   {button === 'send' ? (
                     <span className="flex size-4.5 items-center justify-center rounded-full bg-accent text-accent-foreground">
-                      {buttonIcon('send', 'size-3')}
+                      {buttonIcon('send', 'size-3', buttonMap)}
                     </span>
                   ) : (
-                    <span className="text-muted">{buttonIcon(button, 'size-3.5')}</span>
+                    <span className="text-muted">{buttonIcon(button, 'size-3.5', buttonMap)}</span>
                   )}
-                  <span>{composerButtonLabels[button]}</span>
+                  <span>{label}</span>
                 </button>
               );
             })
@@ -600,7 +617,7 @@ export default function ComposerButtonsEditor() {
       <ContextMenu at={menu?.at} reactions={false} onClose={() => setMenu(undefined)}>
         {menu && (
           <Dropdown.Menu
-            aria-label={`${composerButtonLabels[menu.button]}位置操作`}
+            aria-label={`${buttonLabel(menu.button, buttonMap)}位置操作`}
             autoFocus="first"
             className="gap-0.5"
             onAction={(key) => {
@@ -609,10 +626,11 @@ export default function ComposerButtonsEditor() {
               if (key === 'hide') {
                 setComposerToolbarLayout(removeButton(layout, target));
               } else if (key === 'show-send') {
-                setComposerToolbarLayout(restoreButton(layout, 'send'));
+                setComposerToolbarLayout(restoreButton(layout, 'send', buttonMap));
               } else if (target !== 'send') {
-                if (key === 'add-left') setComposerToolbarLayout(restoreButton(layout, target, 'left'));
-                else if (key === 'add-right') setComposerToolbarLayout(restoreButton(layout, target, 'right'));
+                if (key === 'add-left') setComposerToolbarLayout(restoreButton(layout, target, buttonMap, 'left'));
+                else if (key === 'add-right')
+                  setComposerToolbarLayout(restoreButton(layout, target, buttonMap, 'right'));
                 else if (key === 'move-left') setComposerToolbarLayout(moveToolButtonBy(layout, target, -1));
                 else if (key === 'move-right') setComposerToolbarLayout(moveToolButtonBy(layout, target, 1));
                 else if (key === 'to-left') setComposerToolbarLayout(moveToolButtonToSide(layout, target, 'left'));
@@ -639,7 +657,7 @@ export default function ComposerButtonsEditor() {
             }`}
             style={{ transform: `translate3d(${drag.x}px, ${drag.y}px, 0) translate(-50%, -50%)` }}
           >
-            {buttonIcon(drag.button, 'size-4')}
+            {buttonIcon(drag.button, 'size-4', buttonMap)}
           </div>,
           document.body,
         )}

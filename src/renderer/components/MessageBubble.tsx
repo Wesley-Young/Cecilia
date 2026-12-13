@@ -689,6 +689,7 @@ export default function MessageBubble(props: Props) {
                 />
               ) : (
                 <ContentBubble
+                  message={message}
                   segments={message.segments}
                   messageKey={message.id}
                   outgoing={outgoing}
