@@ -22,7 +22,7 @@ interface Props {
   onConfirm: (files: File[]) => void;
 }
 
-/** Confirmation dialog shown when non-image files are dropped onto the composer. */
+/** Confirmation dialog shown when files that are not inline images are dropped onto or pasted into the composer. */
 export default function SendFilesDialog({ peer, peerName, files, disabled, onRemove, onCancel, onConfirm }: Props) {
   // Keep the last non-empty list visible during the modal's exit transition.
   const lastFilesRef = useRef<PendingDropFile[]>([]);

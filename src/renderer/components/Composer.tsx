@@ -73,9 +73,10 @@ import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib
 import {
   carriesDraggedImage,
   type DroppedImage,
-  extractDroppedFiles,
   imageFormatOf,
   readDraggedImage,
+  type SortedFiles,
+  sortFiles,
 } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
 import { formatPanguText } from '@/lib/pangu';
@@ -165,9 +166,6 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
     </div>
   );
 }
-
-/** Whether a dropped file can be inserted inline as an image segment rather than sent as a file attachment. */
-const isDroppableImage = (file: File): boolean => imageFormatOf(file.type) !== undefined && file.size <= maxImageSize;
 
 /** Reads a pasted file as an image, or says why it cannot be sent. */
 async function toPastedImage(file: File, subType?: ImageSubType): Promise<PastedImage | string> {
@@ -797,6 +795,32 @@ function Editor({
     [editor],
   );
 
+  /**
+   * Takes what a paste or drop carried: the pictures go into the text, at the caret unless `$placeCaret` moves it, and
+   * the other files wait for the user to confirm sending them.
+   */
+  const takeFiles = useCallback(
+    ({ images, files, skippedDirectories }: SortedFiles, $placeCaret?: () => void) => {
+      if (skippedDirectories > 0) toast.danger('不支持发送文件夹');
+      const sendable = files.filter((file) => {
+        if (file.size > 0) return true;
+        toast.danger(`${file.name} 是空文件`);
+        return false;
+      });
+      const busy = hasPeerUpload(peer, 'chat');
+      if (images.length > 0) {
+        if ($placeCaret) editor.update($placeCaret);
+        // The dialog about to open takes the focus instead.
+        if (sendable.length === 0 || busy) editor.focus();
+        void insertImages(images);
+      }
+      if (sendable.length === 0) return;
+      if (busy) toast('正在发送文件');
+      else setPendingDropFiles(sendable.map((file) => ({ id: ++nextDropFileId.current, file })));
+    },
+    [editor, insertImages, peer],
+  );
+
   /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */
   const insertShownImage = useCallback(
     (src: string, fileId?: string, subType?: ImageSubType, at?: { x: number; y: number }) => {
@@ -867,40 +891,10 @@ function Editor({
       },
       dropFiles(dataTransfer, at) {
         if (disabled) return;
-        const { files, skippedDirectories } = extractDroppedFiles(dataTransfer);
-        if (skippedDirectories > 0) {
-          toast.danger('不支持发送文件夹');
-        }
-        const imageFiles: File[] = [];
-        const otherFiles: File[] = [];
-        for (const file of files) {
-          if (isDroppableImage(file)) imageFiles.push(file);
-          else otherFiles.push(file);
-        }
-        const validOtherFiles = otherFiles.filter((file) => {
-          if (file.size <= 0) {
-            toast.danger(`${file.name} 是空文件`);
-            return false;
-          }
-          return true;
+        takeFiles(sortFiles(dataTransfer), () => {
+          if (at) $selectAtPoint(editor, at.x, at.y);
+          else $getRoot().selectEnd();
         });
-        const busy = hasPeerUpload(peer, 'chat');
-        const willOpenDialog = validOtherFiles.length > 0 && !busy;
-        if (imageFiles.length > 0) {
-          editor.update(() => {
-            if (at) $selectAtPoint(editor, at.x, at.y);
-            else $getRoot().selectEnd();
-          });
-          if (!willOpenDialog) editor.focus();
-          void insertImages(imageFiles);
-        }
-        if (validOtherFiles.length > 0) {
-          if (busy) {
-            toast('正在发送文件');
-          } else {
-            setPendingDropFiles(validOtherFiles.map((file) => ({ id: ++nextDropFileId.current, file })));
-          }
-        }
       },
       insertDroppedImage(image) {
         if (disabled) return;
@@ -920,7 +914,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, insertImages, insertShownImage, peer, populateEditor],
+    [disabled, editor, insertImages, insertShownImage, populateEditor, takeFiles],
   );
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -1488,10 +1482,10 @@ function Editor({
     }
     // Office apps put a picture of what was copied next to the text; the text is what was meant.
     if (event.clipboardData.getData('text/plain')) return false;
-    const files = [...event.clipboardData.files].filter((file) => file.type.startsWith('image/'));
-    if (files.length === 0) return false;
+    const carried = sortFiles(event.clipboardData);
+    if (carried.images.length + carried.files.length + carried.skippedDirectories === 0) return false;
     event.preventDefault();
-    void insertImages(files);
+    takeFiles(carried);
     return true;
   });
   useEffect(() => {
