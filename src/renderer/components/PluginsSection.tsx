@@ -326,7 +326,7 @@ function PluginConfigDialog({
           <Modal.Header>
             <Modal.Heading>{active?.item.manifest.name}</Modal.Heading>
           </Modal.Header>
-          <Modal.Body className="max-h-[calc(100vh-10rem)] overflow-y-auto pt-1 pb-5">
+          <Modal.Body className="max-h-[calc(100vh-10rem)] overflow-y-auto pt-1 pb-5 text-foreground">
             {active?.customPanel ? (
               <ExtensionErrorBoundary extensionId={active.item.manifest.id}>
                 {active.customPanel({

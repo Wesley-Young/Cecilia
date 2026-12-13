@@ -425,7 +425,7 @@ function PluginDialog({
               <HeroModal.Heading>{title}</HeroModal.Heading>
             </HeroModal.Header>
           ) : null}
-          <HeroModal.Body>{children}</HeroModal.Body>
+          <HeroModal.Body className="text-foreground">{children}</HeroModal.Body>
           {footer !== undefined ? <HeroModal.Footer>{footer}</HeroModal.Footer> : null}
         </HeroModal.Dialog>
       </HeroModal.Container>

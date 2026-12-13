@@ -278,7 +278,7 @@ function StringListFieldRow({
   return (
     <div className="flex flex-col gap-2">
       <div>
-        <div className="font-medium text-xs">{field.title}</div>
+        <div className="font-medium text-foreground text-xs">{field.title}</div>
         {field.description && <p className="mt-0.5 text-muted text-xs">{field.description}</p>}
       </div>
       <form onSubmit={addItem} className="flex items-center gap-2">
@@ -296,7 +296,7 @@ function StringListFieldRow({
               key={item}
               className="flex items-center justify-between gap-2 rounded-lg bg-default px-2.5 py-1.5 text-xs"
             >
-              <span className="min-w-0 flex-1 truncate">{item}</span>
+              <span className="min-w-0 flex-1 truncate text-foreground">{item}</span>
               <Button
                 variant="ghost"
                 size="sm"
@@ -345,7 +345,7 @@ export function PluginConfigSchemaForm({
             return (
               <div key={key} className="flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium text-sm">{field.title}</div>
+                  <div className="font-medium text-foreground text-sm">{field.title}</div>
                   {field.description && <p className="mt-0.5 text-muted text-xs">{field.description}</p>}
                 </div>
                 <Switch
