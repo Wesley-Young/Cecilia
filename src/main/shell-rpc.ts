@@ -6,9 +6,11 @@ import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import {
   type ExtensionEvent,
   type ExtensionsState,
+  type ExternalPluginInstallPreview,
   extensionIdPattern,
   extensionMethodPattern,
   type LegacyToolboxMigrationInput,
+  maxPluginZipFileBytes,
 } from '#core/model/extension.ts';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import { keybindingActions, maxChordsPerAction } from '#core/model/keybinding.ts';
@@ -263,7 +265,11 @@ export interface ExtensionsSession {
   migrateLegacyToolbox(input: LegacyToolboxMigrationInput): Promise<ExtensionsState>;
   reloadExternal(): Promise<ExtensionsState>;
   openPluginsFolder(): Promise<void>;
-  installFromFolder(): Promise<{ cancelled: boolean; installedId?: string; state?: ExtensionsState }>;
+  prepareInstallFromZip(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
+  prepareInstallFromZipBytes(bytes: Uint8Array): Promise<ExternalPluginInstallPreview>;
+  prepareInstallFromFolder(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
+  confirmInstall(token: string): Promise<{ installedId: string; state: ExtensionsState }>;
+  cancelInstall(token: string): Promise<void>;
   uninstall(id: string): Promise<ExtensionsState>;
 }
 
@@ -784,7 +790,24 @@ export function createShellRouter(
         .mutation(({ input }) => extensions.migrateLegacyToolbox(input)),
       reload: t.procedure.mutation(() => extensions.reloadExternal()),
       openPluginsFolder: t.procedure.mutation(() => extensions.openPluginsFolder()),
-      installFromFolder: t.procedure.mutation(() => extensions.installFromFolder()),
+      prepareInstallFromZip: t.procedure.mutation(() => extensions.prepareInstallFromZip()),
+      prepareInstallFromZipBytes: t.procedure
+        .input(
+          z.object({
+            dataBase64: z
+              .string()
+              .min(1, '压缩包为空')
+              .max(Math.ceil(maxPluginZipFileBytes / 3) * 4 + 4, '插件压缩包过大（上限 32 MB）'),
+          }),
+        )
+        .mutation(({ input }) => extensions.prepareInstallFromZipBytes(Buffer.from(input.dataBase64, 'base64'))),
+      prepareInstallFromFolder: t.procedure.mutation(() => extensions.prepareInstallFromFolder()),
+      confirmInstall: t.procedure
+        .input(z.object({ token: z.string().regex(/^[0-9a-f]{32}$/, '无效的安装会话') }))
+        .mutation(({ input }) => extensions.confirmInstall(input.token)),
+      cancelInstall: t.procedure
+        .input(z.object({ token: z.string().regex(/^[0-9a-f]{32}$/, '无效的安装会话') }))
+        .mutation(({ input }) => extensions.cancelInstall(input.token)),
       uninstall: t.procedure
         .input(z.object({ id: extensionIdSchema }))
         .mutation(({ input }) => extensions.uninstall(input.id)),

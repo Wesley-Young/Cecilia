@@ -18,6 +18,8 @@ export interface ExtensionManifest {
   toggleable: boolean;
   defaultEnabled: boolean;
   permissions: readonly ExtensionPermission[];
+  /** Whether an external plugin declares a main-process code entrypoint (`main`). */
+  hasMainEntry?: boolean;
   /** Relative renderer entry path (e.g. `renderer.mjs`) served via `app://cecilia/ext-plugins/<id>/...` for external plugins. */
   rendererEntry?: string;
   /** Monotonic revision incremented on reload/reinstall so dynamic ESM imports bypass module caches. */
@@ -40,6 +42,18 @@ export interface ExtensionsState {
   safeMode: boolean;
   items: ExtensionSnapshot[];
 }
+
+/** Preview metadata returned before installing an external plugin so the user can review permissions and confirm. */
+export interface ExternalPluginInstallPreview {
+  token: string;
+  manifest: ExtensionManifest;
+  hasMainEntry: boolean;
+  hasRendererEntry: boolean;
+  replacingVersion?: string;
+}
+
+/** Maximum accepted size for an external plugin ZIP archive (32 MiB). */
+export const maxPluginZipFileBytes = 32 * 1024 * 1024;
 
 /** Event pushed from an extension's main entrypoint to its renderer entrypoint. */
 export interface ExtensionEvent {
@@ -262,7 +276,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
   {
     id: bundledExtensionIds.githubPreview,
     name: 'GitHub 链接内联预览',
-    description: '预览仓库、Issue、PR、Release、Commit 和用户主页',
+    description: '预览 GitHub 仓库、Issue、PR 等',
     version: '1.0.0',
     source: 'bundled',
     essential: false,
@@ -295,7 +309,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
   {
     id: bundledExtensionIds.qmPreview,
     name: 'QQ 分享链接名片',
-    description: '在应用内解析 qm.qq.com 群与好友分享链接并展示二维码',
+    description: '在应用内解析 qm.qq.com 分享链接',
     version: '1.0.0',
     source: 'bundled',
     essential: false,

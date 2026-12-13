@@ -2,16 +2,19 @@ import type { Logger } from '@fraqjs/kernel';
 import { z } from 'zod';
 
 import { AppError } from '#core/errors.ts';
-import { type ExtensionManifest, extensionIdPattern } from '#core/model/extension.ts';
+import { type ExtensionManifest, extensionIdPattern, maxPluginZipFileBytes } from '#core/model/extension.ts';
+import { extractZip, type ZipEntry } from '#main/plugins/media/zip.ts';
 import type { MainExtensionContext } from './types.ts';
 
 import type { Dirent } from 'node:fs';
-import { cp, lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
+import { cp, lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const mainEntryExts = new Set(['.mjs', '.js', '.cjs']);
 const rendererEntryExts = new Set(['.mjs', '.js']);
+const maxPluginZipEntries = 512;
+const maxPluginZipTotalBytes = 48 * 1024 * 1024;
 
 const externalManifestSchema = z.object({
   id: z.string().trim().regex(extensionIdPattern, '插件 ID 格式无效（仅允许小写字母、数字和 . _ -）'),
@@ -130,6 +133,7 @@ export async function loadExternalExtensionManifest(
     toggleable: true,
     defaultEnabled: false,
     permissions: [...new Set(data.permissions)],
+    ...(mainPath ? { hasMainEntry: true } : {}),
     ...(rendererEntry ? { rendererEntry } : {}),
     revision,
   };
@@ -229,4 +233,84 @@ export async function copyExternalPluginDir(sourceDir: string, targetDir: string
       return true;
     },
   });
+}
+
+function unwrapZipRoot(entries: readonly ZipEntry[]): ZipEntry[] {
+  if (entries.some((entry) => entry.path === 'manifest.json')) {
+    return [...entries];
+  }
+  const firstSlash = entries[0]?.path.indexOf('/') ?? -1;
+  if (firstSlash <= 0) {
+    throw new AppError('bad_request', '压缩包根目录中缺少 manifest.json');
+  }
+  const prefix = entries[0].path.slice(0, firstSlash + 1);
+  if (!entries.every((entry) => entry.path.startsWith(prefix))) {
+    throw new AppError('bad_request', '压缩包根目录中缺少 manifest.json');
+  }
+  const stripped = entries
+    .map((entry) => ({ path: entry.path.slice(prefix.length), data: entry.data }))
+    .filter((entry) => entry.path.length > 0);
+  if (!stripped.some((entry) => entry.path === 'manifest.json')) {
+    throw new AppError('bad_request', '压缩包根目录中缺少 manifest.json');
+  }
+  return stripped;
+}
+
+/**
+ * Extracts a plugin ZIP buffer into `stagingDir`, supporting both flat archives and single-root-folder archives
+ * (such as Finder or GitHub release zips). Enforces size and path-containment limits.
+ */
+export async function extractExternalPluginZipBytes(bytes: Uint8Array, stagingDir: string): Promise<void> {
+  if (bytes.byteLength === 0) {
+    throw new AppError('bad_request', '压缩包为空');
+  }
+  if (bytes.byteLength > maxPluginZipFileBytes) {
+    throw new AppError('bad_request', '插件压缩包过大（上限 32 MB）');
+  }
+
+  let entries: ZipEntry[];
+  try {
+    entries = await extractZip(bytes, {
+      maxEntries: maxPluginZipEntries,
+      maxTotalBytes: maxPluginZipTotalBytes,
+    });
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError('bad_request', '插件压缩包无效、已损坏或包含不支持的压缩格式');
+  }
+
+  if (entries.length === 0) {
+    throw new AppError('bad_request', '压缩包内没有可用文件');
+  }
+
+  const normalized = unwrapZipRoot(entries);
+  await mkdir(stagingDir, { recursive: true });
+  const realStaging = await realpath(stagingDir);
+
+  for (const entry of normalized) {
+    const target = resolve(realStaging, entry.path);
+    if (!target.startsWith(realStaging + sep)) {
+      throw new AppError('bad_request', `压缩包包含非法路径：${entry.path}`);
+    }
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, entry.data);
+  }
+}
+
+/** Reads a ZIP file from disk and extracts it safely into `stagingDir`. */
+export async function extractExternalPluginZip(zipFilePath: string, stagingDir: string): Promise<void> {
+  let info: Awaited<ReturnType<typeof stat>>;
+  try {
+    info = await stat(zipFilePath);
+  } catch {
+    throw new AppError('bad_request', '无法读取所选压缩包');
+  }
+  if (!info.isFile()) {
+    throw new AppError('bad_request', '请选择有效的 ZIP 文件');
+  }
+  if (info.size > maxPluginZipFileBytes) {
+    throw new AppError('bad_request', '插件压缩包过大（上限 32 MB）');
+  }
+  const bytes = await readFile(zipFilePath);
+  await extractExternalPluginZipBytes(bytes, stagingDir);
 }

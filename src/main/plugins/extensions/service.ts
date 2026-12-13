@@ -13,6 +13,7 @@ import {
   type ExtensionSnapshot,
   type ExtensionStatus,
   type ExtensionsState,
+  type ExternalPluginInstallPreview,
   extensionMethodPattern,
   type LegacyToolboxMigrationInput,
 } from '#core/model/extension.ts';
@@ -24,6 +25,8 @@ import {
   copyExternalPluginDir,
   type DiscoveredExternalExtension,
   discoverExternalExtensions,
+  extractExternalPluginZip,
+  extractExternalPluginZipBytes,
   loadExternalExtensionManifest,
   loadExternalMainModule,
 } from './external.ts';
@@ -39,7 +42,8 @@ import {
   type MainExtensionRpcHandler,
 } from './types.ts';
 
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 
 export interface ExtensionHostOptions {
@@ -62,11 +66,27 @@ export interface RegisteredExtensionMenuItem {
   click: () => void;
 }
 
-export interface InstallExternalPluginResult {
+export interface PrepareExternalInstallResult {
   cancelled: boolean;
-  installedId?: string;
-  state?: ExtensionsState;
+  preview?: ExternalPluginInstallPreview;
 }
+
+export interface ConfirmExternalInstallResult {
+  installedId: string;
+  state: ExtensionsState;
+}
+
+type PendingExternalInstall =
+  | {
+      kind: 'staged-zip';
+      stagingDir: string;
+      validated: DiscoveredExternalExtension;
+    }
+  | {
+      kind: 'folder';
+      sourceDir: string;
+      validated: DiscoveredExternalExtension;
+    };
 
 interface PersistedHostState {
   migratedLegacyToolbox?: boolean;
@@ -196,6 +216,7 @@ export class ExtensionHostService {
   private readonly trayMenuListeners = new Set<() => void>();
   private readonly cssEntries: RegisteredCssEntry[] = [];
   private readonly cssListeners = new Set<() => void>();
+  private readonly pendingInstalls = new Map<string, PendingExternalInstall>();
   private persistedState: PersistedHostState;
   private safeMode: boolean;
   private externalRevision = 1;
@@ -453,19 +474,98 @@ export class ExtensionHostService {
     }
   }
 
-  /** Opens a directory picker, validates `manifest.json`, copies the plugin into `<pluginsDir>/<id>`, and activates it. */
-  installFromFolder(): Promise<InstallExternalPluginResult> {
+  private buildInstallPreview(token: string, validated: DiscoveredExternalExtension): ExternalPluginInstallPreview {
+    const existing = this.records.get(validated.manifest.id);
+    const replacingVersion =
+      existing?.definition.manifest.source === 'external' ? existing.definition.manifest.version : undefined;
+    return {
+      token,
+      manifest: validated.manifest,
+      hasMainEntry: validated.mainPath !== undefined,
+      hasRendererEntry: validated.manifest.rendererEntry !== undefined,
+      ...(replacingVersion !== undefined ? { replacingVersion } : {}),
+    };
+  }
+
+  private async cleanupPendingInstall(token: string) {
+    const pending = this.pendingInstalls.get(token);
+    if (!pending) return;
+    this.pendingInstalls.delete(token);
+    if (pending.kind === 'staged-zip') {
+      await rm(pending.stagingDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  private async cleanupAllPendingInstalls() {
+    for (const token of [...this.pendingInstalls.keys()]) {
+      await this.cleanupPendingInstall(token);
+    }
+  }
+
+  private async stageZipAndBuildPreview(
+    extractor: (stagingDir: string) => Promise<void>,
+  ): Promise<ExternalPluginInstallPreview> {
+    await this.cleanupAllPendingInstalls();
+    await mkdir(this.options.pluginsDir, { recursive: true });
+    const pluginsRoot = await realpath(this.options.pluginsDir);
+    const token = randomBytes(16).toString('hex');
+    const stagingDir = join(pluginsRoot, `.staging-${token.slice(0, 16)}`);
+
+    try {
+      await extractor(stagingDir);
+      const validated = await loadExternalExtensionManifest(
+        stagingDir,
+        this.reservedBundledIds,
+        this.externalRevision + 1,
+      );
+      this.pendingInstalls.set(token, { kind: 'staged-zip', stagingDir, validated });
+      return this.buildInstallPreview(token, validated);
+    } catch (error) {
+      await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+      throw toTRPCError(error);
+    }
+  }
+
+  /** Opens a file picker for a `.zip` archive, extracts & validates `manifest.json`, and returns a pre-install preview. */
+  prepareInstallFromZip(): Promise<PrepareExternalInstallResult> {
+    return this.enqueueTransition(async () => {
+      const picked = await dialog.showOpenDialog({
+        title: '选择插件 ZIP 压缩包',
+        buttonLabel: '下一步',
+        properties: ['openFile'],
+        filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+      });
+      const selectedZip = picked.filePaths[0];
+      if (picked.canceled || !selectedZip) {
+        return { cancelled: true };
+      }
+      const preview = await this.stageZipAndBuildPreview((stagingDir) =>
+        extractExternalPluginZip(selectedZip, stagingDir),
+      );
+      return { cancelled: false, preview };
+    });
+  }
+
+  /** Extracts & validates a dropped `.zip` archive buffer and returns a pre-install preview for user confirmation. */
+  prepareInstallFromZipBytes(bytes: Uint8Array): Promise<ExternalPluginInstallPreview> {
+    return this.enqueueTransition(async () =>
+      this.stageZipAndBuildPreview((stagingDir) => extractExternalPluginZipBytes(bytes, stagingDir)),
+    );
+  }
+
+  /** Opens a directory picker, validates `manifest.json`, and returns a pre-install preview for user confirmation. */
+  prepareInstallFromFolder(): Promise<PrepareExternalInstallResult> {
     return this.enqueueTransition(async () => {
       const picked = await dialog.showOpenDialog({
         title: '选择外部插件目录',
-        buttonLabel: '安装插件',
+        buttonLabel: '下一步',
         properties: ['openDirectory'],
       });
       const selectedDir = picked.filePaths[0];
       if (picked.canceled || !selectedDir) {
         return { cancelled: true };
       }
-
+      await this.cleanupAllPendingInstalls();
       let validated: DiscoveredExternalExtension;
       try {
         validated = await loadExternalExtensionManifest(
@@ -476,31 +576,62 @@ export class ExtensionHostService {
       } catch (error) {
         throw toTRPCError(error);
       }
+      const token = randomBytes(16).toString('hex');
+      this.pendingInstalls.set(token, { kind: 'folder', sourceDir: validated.dir, validated });
+      return { cancelled: false, preview: this.buildInstallPreview(token, validated) };
+    });
+  }
 
-      const id = validated.manifest.id;
-      await mkdir(this.options.pluginsDir, { recursive: true });
-      const pluginsRoot = await realpath(this.options.pluginsDir);
-      const targetDir = join(pluginsRoot, id);
-
-      const existing = this.records.get(id);
-      if (existing?.status === 'active') {
-        await this.deactivateRecord(existing);
+  /** Commits a previously staged external plugin after explicit user confirmation. */
+  confirmInstall(token: string): Promise<ConfirmExternalInstallResult> {
+    return this.enqueueTransition(async () => {
+      const pending = this.pendingInstalls.get(token);
+      if (!pending) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: '安装会话已过期，请重新选择插件' });
       }
+      this.pendingInstalls.delete(token);
 
-      if (validated.dir !== targetDir) {
-        await rm(targetDir, { recursive: true, force: true });
-        await copyExternalPluginDir(validated.dir, targetDir);
+      const id = pending.validated.manifest.id;
+      try {
+        await mkdir(this.options.pluginsDir, { recursive: true });
+        const pluginsRoot = await realpath(this.options.pluginsDir);
+        const targetDir = join(pluginsRoot, id);
+
+        const existing = this.records.get(id);
+        if (existing?.status === 'active') {
+          await this.deactivateRecord(existing);
+        }
+
+        if (pending.kind === 'staged-zip') {
+          await rm(targetDir, { recursive: true, force: true });
+          await rename(pending.stagingDir, targetDir);
+        } else if (pending.sourceDir !== targetDir) {
+          await rm(targetDir, { recursive: true, force: true });
+          await copyExternalPluginDir(pending.sourceDir, targetDir);
+        }
+
+        this.persistedState = {
+          ...this.persistedState,
+          enabled: { ...this.persistedState.enabled, [id]: true },
+        };
+        if (this.safeMode) this.safeMode = false;
+        await this.persistHostState();
+
+        const state = await this.reloadExternalInner();
+        return { installedId: id, state };
+      } catch (error) {
+        if (pending.kind === 'staged-zip') {
+          await rm(pending.stagingDir, { recursive: true, force: true }).catch(() => undefined);
+        }
+        throw toTRPCError(error);
       }
+    });
+  }
 
-      this.persistedState = {
-        ...this.persistedState,
-        enabled: { ...this.persistedState.enabled, [id]: true },
-      };
-      if (this.safeMode) this.safeMode = false;
-      await this.persistHostState();
-
-      const state = await this.reloadExternalInner();
-      return { cancelled: false, installedId: id, state };
+  /** Cancels a pending external plugin install and deletes any temporary staging directory. */
+  cancelInstall(token: string): Promise<void> {
+    return this.enqueueTransition(async () => {
+      await this.cleanupPendingInstall(token);
     });
   }
 
@@ -1056,6 +1187,7 @@ export class ExtensionHostService {
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
     this.cacheCleaners.clear();
+    await this.cleanupAllPendingInstalls();
     await this.writeQueue;
   }
 }
