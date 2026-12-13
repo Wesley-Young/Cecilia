@@ -105,6 +105,29 @@ export interface ContentMarkdownSource {
 
 export type ContentInlineFaceSize = 'sm' | 'md' | 'lg';
 
+export interface MessageRowRenderContext {
+  readonly message: ChatMessage;
+  readonly outgoing: boolean;
+  readonly selecting: boolean;
+  readonly recalling: boolean;
+  readonly highlighted: boolean;
+  readonly resolveSenderName?: (uin: number) => string | undefined;
+  /** Delegates to the next lower-priority row renderer or Cecilia's default row (grey tip or bubble). */
+  renderDefault: () => ReactNode;
+  /**
+   * Renders Cecilia's chat bubble row (bypassing recall/notice grey-tip short-circuits), optionally with an
+   * overridden message object.
+   */
+  renderBubble: (override?: ChatMessage) => ReactNode;
+}
+
+export interface MessageRowRendererContribution {
+  id: string;
+  priority?: number;
+  match?: (message: ChatMessage) => boolean;
+  render: (ctx: MessageRowRenderContext) => ReactNode;
+}
+
 export interface NoticeRenderContext {
   chat: Peer;
   segment: NoticeSegment;
@@ -604,6 +627,7 @@ export interface RendererExtensionContext {
     onBeforeSend(hook: BeforeSendHook, options?: { priority?: number }): Disposable;
     onAfterSend(hook: AfterSendHook, options?: { priority?: number }): Disposable;
     registerInlineRule(rule: InlineTextRuleContribution): Disposable;
+    registerRowRenderer(renderer: MessageRowRendererContribution): Disposable;
     registerNoticeRenderer(renderer: NoticeRendererContribution): Disposable;
     registerStandaloneRenderer(renderer: StandaloneRendererContribution): Disposable;
     registerSegmentRenderer(renderer: SegmentRendererContribution): Disposable;

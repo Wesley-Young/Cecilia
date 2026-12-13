@@ -17,7 +17,7 @@ import PersonButton from '@/components/PersonButton';
 import { ContentBubble } from '@/components/SegmentView';
 import { standaloneVisualClasses } from '@/components/standalone-style';
 import { MessageRowContext, type MessageRowContextValue } from '@/lib/extensions/message-context';
-import { useNoticeRenderers, useStandaloneRenderers } from '@/lib/extensions/registry';
+import { useMessageRowRenderers, useNoticeRenderers, useStandaloneRenderers } from '@/lib/extensions/registry';
 import type { StandaloneRenderContext } from '@/lib/extensions/types';
 
 interface Props {
@@ -100,7 +100,7 @@ function ignoresRowReply(target: EventTarget | null): boolean {
 /** Rises into place; also used for the time separators above new messages. */
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
-export default function MessageBubble(props: Props) {
+function MessageBubbleRow(props: Props & { forceBubble?: boolean }) {
   const {
     message,
     senderMember,
@@ -128,12 +128,13 @@ export default function MessageBubble(props: Props) {
     onSelect,
     onToggleSelect,
     onPreviewResize,
+    forceBubble = false,
   } = props;
   const [failedMenuAt, setFailedMenuAt] = useState<MenuPosition>();
   const { outgoing } = message;
   const enter = entering ? enterClass : '';
-  const recall = recallNoticeParts(message, resolveSenderName);
-  const notice = recall === undefined ? noticeSegment(message) : undefined;
+  const recall = forceBubble ? undefined : recallNoticeParts(message, resolveSenderName);
+  const notice = forceBubble || recall !== undefined ? undefined : noticeSegment(message);
   const noticeRenderers = useNoticeRenderers(notice);
   const { cornerClassName, dimClassName: bubbleDim } = standaloneVisualClasses({
     outgoing,
@@ -439,5 +440,31 @@ export default function MessageBubble(props: Props) {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function MessageBubble(props: Props) {
+  const rowRenderers = useMessageRowRenderers(props.message);
+  if (rowRenderers.length === 0) {
+    return <MessageBubbleRow {...props} />;
+  }
+  const renderDefaultRow = () => <MessageBubbleRow {...props} />;
+  const renderBubble = (override?: ChatMessage) => (
+    <MessageBubbleRow {...props} message={override ?? props.message} forceBubble />
+  );
+  return composeRendererChain(
+    rowRenderers,
+    (entry, renderDefault) =>
+      entry.renderer.render({
+        message: props.message,
+        outgoing: props.message.outgoing,
+        selecting: props.selecting ?? false,
+        recalling: props.recalling,
+        highlighted: props.highlighted,
+        resolveSenderName: props.resolveSenderName,
+        renderDefault,
+        renderBubble,
+      }),
+    renderDefaultRow,
   );
 }

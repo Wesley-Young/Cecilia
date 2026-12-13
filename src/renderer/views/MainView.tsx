@@ -485,6 +485,7 @@ const ChatPane = memo(function ChatPane({
       setCustomSidePanel(null);
       setMemberPanelOpen(true);
     } else {
+      setMemberPanelOpen(false);
       setCustomSidePanel(id);
     }
   }, []);
@@ -571,7 +572,7 @@ const ChatPane = memo(function ChatPane({
               openSidePanel={openSidePanel}
             />
           </h2>
-          <div className={`flex items-center gap-1.5 ${titleMotion}`}>
+          <div className={`app-no-drag flex items-center gap-1.5 ${titleMotion}`}>
             <ExtensionSlot
               name="chat.header.actions"
               props={{
@@ -681,11 +682,14 @@ const ChatPane = memo(function ChatPane({
           </div>
           {sidePanels.map((entry) => {
             if (entry.panel.when && !entry.panel.when({ conversation, online })) return null;
+            const isOpen = activeSidePanel === entry.id;
+            // MemberPanel owns its own width-transition wrapper; unmount other extension panels when closed.
+            if (!isOpen && entry.id !== groupMembersPanelId) return null;
             return (
               <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.id}`} extensionId={entry.extensionId}>
                 {entry.panel.render({
                   conversation,
-                  isOpen: activeSidePanel === entry.id,
+                  isOpen,
                   close: closeSidePanel,
                 })}
               </ExtensionErrorBoundary>

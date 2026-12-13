@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 
+import type { Peer, Segment } from './model.ts';
 import { getCeciliaSdk } from './renderer.ts';
 
 export type PluginButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost' | 'danger' | 'danger-soft';
@@ -202,6 +203,13 @@ export interface PluginAlertDialogProps {
   onConfirm: () => void;
 }
 
+export interface PluginMessageSegmentsProps {
+  segments: readonly Segment[];
+  peer?: Peer;
+  outgoing?: boolean;
+  className?: string;
+}
+
 /**
  * Curated, theme-aware UI primitives exposed by Cecilia's renderer host.
  * Decouples plugins from Cecilia's internal HeroUI version and Tailwind composition details.
@@ -226,6 +234,7 @@ export interface CeciliaUiBridge {
   readonly Tooltip: ComponentType<PluginTooltipProps>;
   readonly Dialog: ComponentType<PluginDialogProps>;
   readonly AlertDialog: ComponentType<PluginAlertDialogProps>;
+  readonly MessageSegments: ComponentType<PluginMessageSegmentsProps>;
 }
 
 export function Button(props: PluginButtonProps): ReactNode {
@@ -321,6 +330,12 @@ export function Dialog(props: PluginDialogProps): ReactNode {
 export function AlertDialog(props: PluginAlertDialogProps): ReactNode {
   const sdk = getCeciliaSdk();
   return sdk.h(sdk.ui.AlertDialog, props);
+}
+
+/** Renders read-only message segments using Cecilia's native segment renderers. */
+export function MessageSegments(props: PluginMessageSegmentsProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.MessageSegments, props);
 }
 
 /** Shows a toast notification using Cecilia's shared toast queue. */

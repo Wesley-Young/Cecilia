@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
+import type { ChatMessage } from '#core/model/message.ts';
 import type { NoticeSegment, Segment, VideoSegment } from '#core/model/segment.ts';
 import type {
   AfterSendEvent,
@@ -25,6 +26,7 @@ import type {
   MenuContextMap,
   MenuItemContribution,
   MenuLocation,
+  MessageRowRendererContribution,
   NavViewContribution,
   NoticeRendererContribution,
   OutgoingMessageDraft,
@@ -840,7 +842,65 @@ export function useOverlays(): readonly ActiveOverlay[] {
   );
 }
 
-// --- Content Renderer Registries (Notice / Standalone / Inline Segment / Gallery) ---
+// --- Content Renderer Registries (Row / Notice / Standalone / Inline Segment / Gallery) ---
+
+export interface RegisteredMessageRowRenderer {
+  id: string;
+  extensionId: string;
+  priority: number;
+  renderer: MessageRowRendererContribution;
+}
+
+const messageRowRenderers: RegisteredMessageRowRenderer[] = [];
+const messageRowListeners = new Set<() => void>();
+let messageRowVersion = 0;
+
+function notifyMessageRowRenderers() {
+  messageRowVersion += 1;
+  for (const listener of messageRowListeners) listener();
+}
+
+export function registerMessageRowRenderer(extensionId: string, renderer: MessageRowRendererContribution): Disposable {
+  const entry: RegisteredMessageRowRenderer = {
+    id: renderer.id,
+    extensionId,
+    priority: renderer.priority ?? 0,
+    renderer,
+  };
+  messageRowRenderers.push(entry);
+  messageRowRenderers.sort(comparePriority);
+  notifyMessageRowRenderers();
+  return () => {
+    const index = messageRowRenderers.indexOf(entry);
+    if (index !== -1) {
+      messageRowRenderers.splice(index, 1);
+      notifyMessageRowRenderers();
+    }
+  };
+}
+
+export function useMessageRowRenderers(message: ChatMessage): readonly RegisteredMessageRowRenderer[] {
+  useSyncExternalStore(
+    (listener) => {
+      messageRowListeners.add(listener);
+      return () => {
+        messageRowListeners.delete(listener);
+      };
+    },
+    () => messageRowVersion,
+  );
+  if (messageRowRenderers.length === 0) return [];
+  const matched: RegisteredMessageRowRenderer[] = [];
+  for (const entry of messageRowRenderers) {
+    try {
+      if (entry.renderer.match && !entry.renderer.match(message)) continue;
+      matched.push(entry);
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] row renderer "${entry.id}" match failed`, error);
+    }
+  }
+  return matched;
+}
 
 export interface RegisteredNoticeRenderer {
   id: string;

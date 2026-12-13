@@ -7,6 +7,7 @@ import type {
   PluginCheckboxProps,
   PluginChipProps,
   PluginDialogProps,
+  PluginMessageSegmentsProps,
   PluginPopoverProps,
   PluginSelectProps,
   PluginSeparatorProps,
@@ -48,6 +49,10 @@ import {
 } from '@heroui/react';
 import { useState } from 'react';
 
+import { peerKey } from '#core/model/peer.ts';
+import { isMarkdownFallbackSegment, summarize } from '#core/model/segment.ts';
+import { SegmentView } from '@/components/SegmentView';
+import { useDisplayTextTransform } from '@/lib/extensions/registry';
 import { initial } from '@/lib/format';
 
 function joinClass(...parts: (string | undefined | false)[]): string | undefined {
@@ -469,6 +474,45 @@ function PluginAlertDialog({
   );
 }
 
+function PluginMessageSegments({ segments, peer, outgoing, className }: PluginMessageSegmentsProps) {
+  const transformText = useDisplayTextTransform();
+  const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
+  const peerId = peer ? peerKey(peer) : undefined;
+  const fileContext = peer ? { peer, outgoing: outgoing ?? false } : undefined;
+  return (
+    <div className={joinClass('whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed', className)}>
+      {segments.map((segment, index) => {
+        if (isMarkdownFallbackSegment(segment, hasMarkdown)) return null;
+        if (segment.type === 'reply') {
+          const preview = summarize(segment.segments);
+          return (
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: read-only segments never reorder
+              key={index}
+              className="mb-1.5 rounded-lg border-accent/60 border-l-2 bg-default/70 px-2 py-1 text-muted text-xs"
+            >
+              {segment.senderName ? <span className="mr-1 font-medium">{segment.senderName}:</span> : null}
+              <span>{preview || '[引用消息]'}</span>
+            </div>
+          );
+        }
+        return (
+          <SegmentView
+            // biome-ignore lint/suspicious/noArrayIndexKey: read-only segments never reorder
+            key={index}
+            segment={segment}
+            peer={peerId}
+            outgoing={outgoing}
+            transformText={transformText}
+            faceSize="sm"
+            fileContext={fileContext}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 /** HeroUI-backed implementation of `@acidify/cecilia-plugin-sdk/ui` injected into `globalThis.__CECILIA_SDK__`. */
 export const extensionUiBridge: CeciliaUiBridge = Object.freeze({
   Button: PluginButton,
@@ -490,4 +534,5 @@ export const extensionUiBridge: CeciliaUiBridge = Object.freeze({
   Tooltip: PluginTooltip,
   Dialog: PluginDialog,
   AlertDialog: PluginAlertDialog,
+  MessageSegments: PluginMessageSegments,
 });
