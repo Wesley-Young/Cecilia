@@ -33,7 +33,7 @@ import {
   TriangleAlert,
   Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   bundledExtensionIds,
@@ -131,6 +131,148 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
+function PluginIconBadge({
+  id,
+  devLink,
+  watching,
+  showTitle = false,
+}: {
+  id: string;
+  devLink?: boolean;
+  watching?: boolean;
+  showTitle?: boolean;
+}) {
+  const Icon = extensionIcons[id] ?? Puzzle;
+  return (
+    <span
+      title={showTitle && devLink ? (watching ? '开发链接 · 自动热重载中' : '开发链接') : undefined}
+      className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-default text-muted"
+    >
+      <Icon className="size-4" aria-hidden="true" />
+      {devLink && (
+        <span
+          aria-hidden="true"
+          className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface ${
+            watching ? 'bg-success' : 'bg-muted/60'
+          }`}
+        />
+      )}
+    </span>
+  );
+}
+
+function PluginManifestPreview({
+  manifest,
+  capabilitiesHeading,
+  capabilitiesOverrides,
+  emptyCapabilitiesText,
+  devLink,
+  watching,
+  devDir,
+  onOpenDir,
+  footer,
+}: {
+  manifest: ExtensionSnapshot['manifest'];
+  capabilitiesHeading: string;
+  capabilitiesOverrides?: { hasMainEntry?: boolean; hasRendererEntry?: boolean };
+  emptyCapabilitiesText?: string;
+  devLink?: boolean;
+  watching?: boolean;
+  devDir?: string;
+  onOpenDir?: () => void;
+  footer?: ReactNode;
+}) {
+  const capabilities = capabilitiesOf(manifest, capabilitiesOverrides);
+  const elevatedCapabilities = capabilities.filter((item) => item.elevated);
+  const standardCapabilities = capabilities.filter((item) => !item.elevated);
+
+  return (
+    <>
+      <div className="flex flex-col gap-2 rounded-xl border border-separator bg-default/50 px-3 py-2.5 text-xs">
+        <div className="flex items-center gap-2.5">
+          <PluginIconBadge id={manifest.id} devLink={devLink} watching={watching} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="truncate font-medium text-foreground text-sm">{manifest.name}</span>
+              <span className="shrink-0 font-mono text-muted">v{manifest.version}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-muted">
+              <span className="truncate font-mono">{manifest.id}</span>
+              {manifest.author && <span className="shrink-0 truncate">{manifest.author}</span>}
+            </div>
+          </div>
+        </div>
+        {manifest.description && <p className="text-muted leading-relaxed">{manifest.description}</p>}
+        {devDir && (
+          <div className="flex flex-col gap-0.5 border-separator border-t pt-2">
+            {onOpenDir ? (
+              <button
+                type="button"
+                onClick={onOpenDir}
+                title="打开本地目录"
+                className="group/dir flex cursor-pointer items-start gap-1.5 rounded-sm text-left font-mono text-[11px] text-foreground outline-none hover:underline hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <FolderOpen
+                  className="mt-0.5 size-3.5 shrink-0 text-muted transition-colors group-hover/dir:text-foreground"
+                  aria-hidden="true"
+                />
+                <span className="break-all">{devDir}</span>
+              </button>
+            ) : (
+              <span className="break-all font-mono text-[11px] text-foreground" title={devDir}>
+                {devDir}
+              </span>
+            )}
+          </div>
+        )}
+        {footer}
+      </div>
+      {(capabilities.length > 0 || emptyCapabilitiesText) && (
+        <div className="flex flex-col gap-1.5">
+          <p className="px-0.5 font-medium text-muted text-xs">{capabilitiesHeading}</p>
+          {capabilities.length === 0 ? (
+            <p className="rounded-xl bg-default/40 px-3 py-2 text-muted text-xs">{emptyCapabilitiesText}</p>
+          ) : (
+            <>
+              {elevatedCapabilities.length > 0 && (
+                <ul className="flex flex-col gap-1.5">
+                  {elevatedCapabilities.map(({ key, icon: Icon, label, note }) => (
+                    <li
+                      key={key}
+                      className={`flex gap-2 rounded-xl border border-danger/25 bg-danger-soft/60 px-2.5 py-2 text-danger-soft-foreground text-xs ${
+                        note ? 'items-start' : 'items-center'
+                      }`}
+                    >
+                      <Icon className={`size-3.5 shrink-0 text-danger ${note ? 'mt-0.5' : ''}`} aria-hidden="true" />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="font-medium leading-snug">{label}</span>
+                        {note && <span className="text-[11px] opacity-85">{note}</span>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {standardCapabilities.length > 0 && (
+                <ul className={`grid gap-1.5 ${standardCapabilities.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                  {standardCapabilities.map(({ key, icon: Icon, label }) => (
+                    <li
+                      key={key}
+                      className="flex min-w-0 items-center gap-2 rounded-xl border border-transparent bg-default/40 px-2.5 py-2 text-foreground text-xs"
+                    >
+                      <Icon className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                      <span className="truncate font-medium leading-snug">{label}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 function PluginRow({
   item,
   hasConfig,
@@ -140,7 +282,7 @@ function PluginRow({
   reloading,
   onToggle,
   onReload,
-  onOpenDir,
+  onOpenDetails,
   onOpenConfig,
   onRequestUninstall,
 }: {
@@ -152,17 +294,15 @@ function PluginRow({
   reloading?: boolean;
   onToggle: (enabled: boolean) => void;
   onReload?: () => void;
-  onOpenDir?: () => void;
+  onOpenDetails: () => void;
   onOpenConfig: () => void;
   onRequestUninstall?: () => void;
 }) {
   const { manifest, enabled, status } = item;
-  const Icon = extensionIcons[manifest.id] ?? Puzzle;
   const effectiveError = item.error ?? rendererError;
   const hasError = status === 'error' || rendererError !== undefined;
   const isExternal = manifest.source === 'external';
   const capabilities = isExternal ? capabilitiesOf(manifest) : [];
-  const hasDevMenuActions = developerMode || (item.devDir !== undefined && onOpenDir !== undefined);
 
   const copyId = () => {
     void navigator.clipboard.writeText(manifest.id).then(
@@ -175,23 +315,16 @@ function PluginRow({
     <div className="flex flex-col gap-1.5 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <span
-            title={item.devLink ? (item.watching ? '开发链接 · 自动热重载中' : '开发链接') : undefined}
-            className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-default text-muted"
-          >
-            <Icon className="size-4" aria-hidden="true" />
-            {item.devLink && (
-              <span
-                aria-hidden="true"
-                className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface ${
-                  item.watching ? 'bg-success' : 'bg-muted/60'
-                }`}
-              />
-            )}
-          </span>
+          <PluginIconBadge id={manifest.id} devLink={item.devLink} watching={item.watching} showTitle />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium text-sm">{manifest.name}</span>
+              <button
+                type="button"
+                onClick={onOpenDetails}
+                className="cursor-pointer truncate rounded-sm text-left font-medium text-foreground text-sm outline-none hover:underline hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                {manifest.name}
+              </button>
               {capabilities.length > 0 && (
                 <span className="flex shrink-0 items-center gap-1">
                   {capabilities.map(({ key, icon: CapIcon, label, elevated }) => (
@@ -247,7 +380,6 @@ function PluginRow({
                   className="gap-0.5"
                   onAction={(key) => {
                     if (key === 'reload') onReload?.();
-                    if (key === 'open-dir') onOpenDir?.();
                     if (key === 'copy-id') copyId();
                     if (key === 'uninstall') onRequestUninstall();
                   }}
@@ -255,13 +387,10 @@ function PluginRow({
                   {developerMode && onReload && (
                     <ContextMenuItem id="reload" icon={<RefreshCw className="size-3.5" />} label="重载插件" />
                   )}
-                  {item.devDir && onOpenDir && (
-                    <ContextMenuItem id="open-dir" icon={<FolderOpen className="size-3.5" />} label="打开本地目录" />
-                  )}
                   {developerMode && (
                     <ContextMenuItem id="copy-id" icon={<Copy className="size-3.5" />} label="复制插件 ID" />
                   )}
-                  {hasDevMenuActions && <Separator />}
+                  {developerMode && <Separator />}
                   <ContextMenuItem
                     id="uninstall"
                     variant="danger"
@@ -295,6 +424,59 @@ function PluginRow({
 function hasDeclarativeSchema(item: ExtensionSnapshot): boolean {
   const schema = item.manifest.configSchema;
   return schema !== undefined && Object.keys(schema).length > 0;
+}
+
+function PluginDetailsDialog({
+  item,
+  rendererError,
+  onOpenDir,
+  onClose,
+}: {
+  item: ExtensionSnapshot | undefined;
+  rendererError?: string;
+  onOpenDir?: () => void;
+  onClose: () => void;
+}) {
+  const lastRef = useRef<{ item: ExtensionSnapshot; rendererError?: string }>(undefined);
+  if (item) lastRef.current = { item, rendererError };
+  const active = item ? { item, rendererError } : lastRef.current;
+  const manifest = active?.item.manifest;
+  const effectiveError = active ? (active.item.error ?? active.rendererError) : undefined;
+
+  return (
+    <Modal.Backdrop
+      isOpen={item !== undefined}
+      onOpenChange={(open) => !open && onClose()}
+      isDismissable
+      className="app-no-drag"
+    >
+      <Modal.Container>
+        <Modal.Dialog className="w-96 max-w-[calc(100vw-2rem)]">
+          <Modal.Header>
+            <Modal.Heading>插件详情</Modal.Heading>
+          </Modal.Header>
+          <Modal.Body className="flex max-h-[calc(100vh-10rem)] flex-col gap-3 overflow-y-auto pt-1 pb-5 text-foreground">
+            {active && manifest && (
+              <PluginManifestPreview
+                manifest={manifest}
+                capabilitiesHeading="所需权限与能力"
+                emptyCapabilitiesText="无需额外权限"
+                devLink={active.item.devLink}
+                watching={active.item.watching}
+                devDir={active.item.devLink ? active.item.devDir : undefined}
+                onOpenDir={active.item.devLink && active.item.devDir ? onOpenDir : undefined}
+                footer={
+                  effectiveError ? (
+                    <p className="border-separator border-t pt-2 text-danger leading-relaxed">{effectiveError}</p>
+                  ) : undefined
+                }
+              />
+            )}
+          </Modal.Body>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  );
 }
 
 function PluginConfigDialog({
@@ -368,16 +550,6 @@ function InstallPluginDialog({
   const manifest = active?.manifest;
   const isDevLink = active?.mode === 'dev-link';
   const isReplacing = active?.replacingVersion !== undefined;
-  const allCapabilities =
-    active && manifest
-      ? capabilitiesOf(manifest, {
-          hasMainEntry: active.hasMainEntry,
-          hasRendererEntry: active.hasRendererEntry,
-        })
-      : [];
-  const elevatedCapabilities = allCapabilities.filter((item) => item.elevated);
-  const standardCapabilities = allCapabilities.filter((item) => !item.elevated);
-  const hasCapabilities = allCapabilities.length > 0;
 
   return (
     <AlertDialog.Backdrop
@@ -409,66 +581,23 @@ function InstallPluginDialog({
               </div>
             </div>
             {active && manifest && (
-              <div className="flex flex-col gap-2 rounded-xl border border-separator bg-default/50 px-3 py-2.5 text-xs">
-                <div className="flex flex-col gap-0.5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-medium text-foreground text-sm">{manifest.name}</span>
-                    <span className="shrink-0 font-mono text-muted">v{manifest.version}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-muted">
-                    <span className="truncate font-mono">{manifest.id}</span>
-                    {manifest.author && <span className="shrink-0 truncate">{manifest.author}</span>}
-                  </div>
-                </div>
-                {manifest.description && <p className="text-muted leading-relaxed">{manifest.description}</p>}
-                {isDevLink && active.sourceDir && (
-                  <div className="flex flex-col gap-0.5 border-separator border-t pt-2">
-                    <span className="truncate font-mono text-[11px] text-foreground" title={active.sourceDir}>
-                      {active.sourceDir}
-                    </span>
-                    <span className="text-[11px] text-muted">直接从该目录加载并在变更时自动热重载，不复制文件</span>
-                  </div>
-                )}
-                {active.replacingVersion && (
-                  <p className="border-separator border-t pt-2 text-warning-soft-foreground">
-                    将覆盖已安装的 <span className="font-mono">v{active.replacingVersion}</span>
-                  </p>
-                )}
-              </div>
-            )}
-            {hasCapabilities && (
-              <div className="flex flex-col gap-1.5">
-                <p className="px-0.5 font-medium text-muted text-xs">将获得的能力</p>
-                {elevatedCapabilities.length > 0 && (
-                  <ul className="flex flex-col gap-1.5">
-                    {elevatedCapabilities.map(({ key, icon: Icon, label, note }) => (
-                      <li
-                        key={key}
-                        className="flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger-soft/60 px-2.5 py-2 text-danger-soft-foreground text-xs"
-                      >
-                        <Icon className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden="true" />
-                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span className="font-medium leading-snug">{label}</span>
-                          {note && <span className="text-[11px] opacity-85">{note}</span>}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {standardCapabilities.length > 0 && (
-                  <ul className={`grid gap-1.5 ${standardCapabilities.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                    {standardCapabilities.map(({ key, icon: Icon, label }) => (
-                      <li
-                        key={key}
-                        className="flex min-w-0 items-center gap-2 rounded-xl bg-default/40 px-2.5 py-2 text-foreground text-xs"
-                      >
-                        <Icon className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
-                        <span className="truncate font-medium leading-snug">{label}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <PluginManifestPreview
+                manifest={manifest}
+                capabilitiesHeading="将获得的能力"
+                capabilitiesOverrides={{
+                  hasMainEntry: active.hasMainEntry,
+                  hasRendererEntry: active.hasRendererEntry,
+                }}
+                devLink={isDevLink}
+                devDir={isDevLink ? active.sourceDir : undefined}
+                footer={
+                  active.replacingVersion ? (
+                    <p className="border-separator border-t pt-2 text-warning-soft-foreground">
+                      将覆盖已安装的 <span className="font-mono">v{active.replacingVersion}</span>
+                    </p>
+                  ) : undefined
+                }
+              />
             )}
             {error && <p className="text-danger text-xs">{error}</p>}
           </AlertDialog.Body>
@@ -546,6 +675,7 @@ export default function PluginsSection() {
   const developerMode = prefsQuery.data?.developerMode ?? false;
   const rendererErrors = useRendererExtensionErrors();
   const settingsPanels = useSettingsPanels();
+  const [detailsId, setDetailsId] = useState<string>();
   const [configuringId, setConfiguringId] = useState<string>();
   const [uninstallingItem, setUninstallingItem] = useState<ExtensionSnapshot>();
   const [pendingInstall, setPendingInstall] = useState<ExternalPluginInstallPreview>();
@@ -702,6 +832,7 @@ export default function PluginsSection() {
     prepareFromFolder.isPending ||
     prepareLinkDevFolder.isPending;
   const dialogBusy =
+    detailsId !== undefined ||
     configuringId !== undefined ||
     uninstallingItem !== undefined ||
     pendingInstall !== undefined ||
@@ -760,6 +891,7 @@ export default function PluginsSection() {
   };
 
   const items = stateQuery.data?.items ?? [];
+  const detailsItem = detailsId ? items.find((item) => item.manifest.id === detailsId) : undefined;
   const configuringItem = configuringId ? items.find((item) => item.manifest.id === configuringId) : undefined;
   const configuringPanel =
     configuringItem?.enabled && configuringItem.status === 'active'
@@ -769,6 +901,12 @@ export default function PluginsSection() {
     Boolean(configuringItem?.enabled) &&
     configuringItem?.status === 'active' &&
     (configuringPanel !== undefined || hasDeclarativeSchema(configuringItem));
+
+  useEffect(() => {
+    if (detailsId && !detailsItem) {
+      setDetailsId(undefined);
+    }
+  }, [detailsId, detailsItem]);
 
   useEffect(() => {
     if (configuringId && !configuringHasForm) {
@@ -833,6 +971,7 @@ export default function PluginsSection() {
                   rendererError={rendererErrors.get(item.manifest.id)}
                   toggling={togglingId === item.manifest.id}
                   onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
+                  onOpenDetails={() => setDetailsId(item.manifest.id)}
                   onOpenConfig={() => setConfiguringId(item.manifest.id)}
                 />
               );
@@ -912,7 +1051,7 @@ export default function PluginsSection() {
                   reloading={reloadingId === item.manifest.id}
                   onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
                   onReload={() => reloadOne.mutate({ id: item.manifest.id })}
-                  onOpenDir={item.devDir ? () => openPluginDir.mutate({ id: item.manifest.id }) : undefined}
+                  onOpenDetails={() => setDetailsId(item.manifest.id)}
                   onOpenConfig={() => setConfiguringId(item.manifest.id)}
                   onRequestUninstall={() => {
                     uninstall.reset();
@@ -941,6 +1080,13 @@ export default function PluginsSection() {
           <p className="font-medium text-foreground text-sm">松开以安装 ZIP 插件</p>
         </div>
       </div>
+
+      <PluginDetailsDialog
+        item={detailsItem}
+        rendererError={detailsItem ? rendererErrors.get(detailsItem.manifest.id) : undefined}
+        onOpenDir={detailsItem?.devDir ? () => openPluginDir.mutate({ id: detailsItem.manifest.id }) : undefined}
+        onClose={() => setDetailsId(undefined)}
+      />
 
       <PluginConfigDialog
         item={configuringItem}
