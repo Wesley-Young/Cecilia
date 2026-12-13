@@ -5,6 +5,7 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /src
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/plugin-sdk/package.json ./packages/plugin-sdk/
 RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
@@ -13,6 +14,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 COPY tsconfig.node.json tsdown.config.ts ./
 COPY scripts/stage-server-deps.mjs ./scripts/
+COPY packages/plugin-sdk/src ./packages/plugin-sdk/src
 COPY src/core ./src/core
 COPY src/account ./src/account
 

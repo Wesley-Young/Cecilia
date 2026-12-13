@@ -7,11 +7,17 @@ import { fileURLToPath } from 'node:url';
 
 const devPort = 5173;
 const src = (path: string) => fileURLToPath(new URL(`src/${path}`, import.meta.url));
+const serverConditions = ['cecilia-source', ...defaultServerConditions];
 
 export default defineConfig({
   main: {
     resolve: {
-      conditions: ['cecilia-source', ...defaultServerConditions],
+      conditions: serverConditions,
+    },
+    ssr: {
+      resolve: {
+        conditions: serverConditions,
+      },
     },
     build: {
       // Everything is bundled into out/main except `dependencies` (@acidify/core, silk-wasm, velopack), which ship in
