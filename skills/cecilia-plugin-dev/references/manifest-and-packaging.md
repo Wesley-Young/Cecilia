@@ -112,7 +112,7 @@ Each entry in `configSchema` maps a config key to a field definition with requir
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@acidify/cecilia-plugin-sdk": "^0.1.0",
+    "@acidify/cecilia-plugin-sdk": "^0.2.0",
     "@tanstack/react-query": "^5.0.0",
     "@types/react": "^19.0.0",
     "react": "^19.0.0",
