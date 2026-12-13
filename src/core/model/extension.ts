@@ -1,30 +1,28 @@
-/** Where an extension is distributed from. */
-export type ExtensionSource = 'bundled' | 'external';
+import {
+  type ExtensionEvent,
+  type ExtensionManifest,
+  type ExtensionPermission,
+  type ExtensionSource,
+  type ExternalPluginManifest,
+  extensionIdPattern,
+  extensionMethodPattern,
+  extensionPermissions,
+  type PluginApiVersion,
+  pluginApiVersion,
+} from '@acidify/cecilia-plugin-sdk';
 
-/** Capabilities an extension may request in its manifest. */
-export type ExtensionPermission = 'network' | 'secrets' | 'storage' | 'cache';
-
-/** Static metadata describing an extension, shared across main and renderer processes. */
-export interface ExtensionManifest {
-  id: string;
-  name: string;
-  description: string;
-  version: string;
-  author?: string;
-  source: ExtensionSource;
-  /** Always-on foundational extension (never disabled by `--no-plugins`). */
-  essential: boolean;
-  /** Whether the user can toggle this extension on or off in settings. */
-  toggleable: boolean;
-  defaultEnabled: boolean;
-  permissions: readonly ExtensionPermission[];
-  /** Whether an external plugin declares a main-process code entrypoint (`main`). */
-  hasMainEntry?: boolean;
-  /** Relative renderer entry path (e.g. `renderer.mjs`) served via `app://cecilia/ext-plugins/<id>/...` for external plugins. */
-  rendererEntry?: string;
-  /** Monotonic revision incremented on reload/reinstall so dynamic ESM imports bypass module caches. */
-  revision?: number;
-}
+export {
+  type ExtensionEvent,
+  type ExtensionManifest,
+  type ExtensionPermission,
+  type ExtensionSource,
+  type ExternalPluginManifest,
+  extensionIdPattern,
+  extensionMethodPattern,
+  extensionPermissions,
+  type PluginApiVersion,
+  pluginApiVersion,
+};
 
 export type ExtensionStatus = 'active' | 'inactive' | 'error';
 
@@ -55,12 +53,6 @@ export interface ExternalPluginInstallPreview {
 /** Maximum accepted size for an external plugin ZIP archive (32 MiB). */
 export const maxPluginZipFileBytes = 32 * 1024 * 1024;
 
-/** Event pushed from an extension's main entrypoint to its renderer entrypoint. */
-export interface ExtensionEvent {
-  event: string;
-  payload?: unknown;
-}
-
 /** One-time migration payload from legacy renderer localStorage Toolbox settings. */
 export interface LegacyToolboxMigrationInput {
   enabled?: Partial<Record<'github-preview' | 'auto-pangu' | 'image-summary', boolean>>;
@@ -68,9 +60,6 @@ export interface LegacyToolboxMigrationInput {
   autoPangu?: { outgoing?: boolean; incoming?: boolean };
   imageSummary?: { summary?: string };
 }
-
-export const extensionIdPattern = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-export const extensionMethodPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/;
 
 export const essentialExtensionIds = {
   groupMembers: 'cecilia.essential.group-members',

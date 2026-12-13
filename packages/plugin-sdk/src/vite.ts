@@ -1,0 +1,462 @@
+import type { Plugin, ResolvedConfig } from 'vite';
+
+import {
+  type ExtensionPermission,
+  type ExternalPluginManifest,
+  extensionIdPattern,
+  extensionPermissions,
+  pluginApiVersion,
+} from './index.ts';
+
+import { readFileSync } from 'node:fs';
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { dirname, extname, join, posix, resolve, sep } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
+
+const virtualPrefix = '\0cecilia-sdk:';
+const bridgeTargets: Readonly<Record<string, string>> = {
+  react: `${virtualPrefix}react`,
+  'react/jsx-runtime': `${virtualPrefix}jsx-runtime`,
+  'react/jsx-dev-runtime': `${virtualPrefix}jsx-dev-runtime`,
+  '@tanstack/react-query': `${virtualPrefix}react-query`,
+};
+
+const sdkGuardSnippet = [
+  'const sdk = globalThis.__CECILIA_SDK__;',
+  'if (!sdk) throw new Error("Cecilia renderer SDK runtime bridge (`globalThis.__CECILIA_SDK__`) is not available.");',
+].join('\n');
+
+const virtualModules: Readonly<Record<string, string>> = {
+  [`${virtualPrefix}react`]: [
+    sdkGuardSnippet,
+    'const React = sdk.React;',
+    'export default React;',
+    'export const {',
+    '  Children, Component, Fragment, Profiler, PureComponent, StrictMode, Suspense,',
+    '  act, cache, cloneElement, createContext, createElement, createRef, forwardRef,',
+    '  isValidElement, lazy, memo, startTransition, use, useActionState, useCallback,',
+    '  useContext, useDebugValue, useDeferredValue, useEffect, useId, useImperativeHandle,',
+    '  useInsertionEffect, useLayoutEffect, useMemo, useOptimistic, useReducer, useRef,',
+    '  useState, useSyncExternalStore, useTransition, version,',
+    '} = React;',
+  ].join('\n'),
+  [`${virtualPrefix}jsx-runtime`]: [sdkGuardSnippet, 'export const { jsx, jsxs, Fragment } = sdk.jsxRuntime;'].join(
+    '\n',
+  ),
+  [`${virtualPrefix}jsx-dev-runtime`]: [
+    sdkGuardSnippet,
+    'export const { jsx, jsxs, Fragment } = sdk.jsxRuntime;',
+    'export const jsxDEV = jsx;',
+  ].join('\n'),
+  [`${virtualPrefix}react-query`]: [
+    sdkGuardSnippet,
+    'export const { useQuery, useMutation, useInfiniteQuery, useQueryClient } = sdk.query;',
+  ].join('\n'),
+};
+
+const permissionSet = new Set<string>(extensionPermissions);
+const mainEntryExts = new Set(['.mjs', '.js', '.cjs']);
+const rendererEntryExts = new Set(['.mjs', '.js']);
+const styleEntryExts = new Set(['.css']);
+
+function assertRelativeEntry(value: unknown, allowedExts: ReadonlySet<string>, field: string): string {
+  if (typeof value !== 'string') {
+    throw new Error(`manifest.json: "${field}" must be a non-empty string`);
+  }
+  const trimmed = value.trim().replace(/^\.\//, '');
+  if (!trimmed || trimmed.length > 200 || trimmed.startsWith('/') || trimmed.includes('\\') || trimmed.includes('\0')) {
+    throw new Error(`manifest.json: "${field}" has an invalid relative path`);
+  }
+  const parts = trimmed.split('/');
+  for (const part of parts) {
+    if (!part || part === '.' || part === '..' || part.startsWith('.')) {
+      throw new Error(`manifest.json: "${field}" must stay inside the plugin directory without hidden segments`);
+    }
+  }
+  const ext = extname(parts.at(-1) ?? '').toLowerCase();
+  if (!allowedExts.has(ext)) {
+    throw new Error(`manifest.json: "${field}" must end with ${[...allowedExts].join(' / ')}`);
+  }
+  return parts.join('/');
+}
+
+/** Validates a parsed `manifest.json` object against Cecilia's Plugin SDK v1 rules. */
+export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('manifest.json must be a JSON object');
+  }
+  const record = raw as Record<string, unknown>;
+  if (record.apiVersion !== pluginApiVersion) {
+    throw new Error(`manifest.json: "apiVersion" must be ${pluginApiVersion}`);
+  }
+  if (typeof record.id !== 'string' || !extensionIdPattern.test(record.id.trim())) {
+    throw new Error('manifest.json: "id" must match /^[a-z0-9][a-z0-9._-]{0,63}$/');
+  }
+  if (typeof record.name !== 'string' || record.name.trim().length === 0 || record.name.trim().length > 64) {
+    throw new Error('manifest.json: "name" must be 1-64 characters');
+  }
+  if (
+    record.description !== undefined &&
+    (typeof record.description !== 'string' || record.description.trim().length > 200)
+  ) {
+    throw new Error('manifest.json: "description" must be at most 200 characters');
+  }
+  if (typeof record.version !== 'string' || record.version.trim().length === 0 || record.version.trim().length > 32) {
+    throw new Error('manifest.json: "version" must be 1-32 characters');
+  }
+  if (
+    record.author !== undefined &&
+    (typeof record.author !== 'string' || record.author.trim().length === 0 || record.author.trim().length > 64)
+  ) {
+    throw new Error('manifest.json: "author" must be 1-64 characters');
+  }
+
+  let permissions: ExtensionPermission[] | undefined;
+  if (record.permissions !== undefined) {
+    if (!Array.isArray(record.permissions)) {
+      throw new Error('manifest.json: "permissions" must be an array');
+    }
+    permissions = [];
+    for (const item of record.permissions) {
+      if (typeof item !== 'string' || !permissionSet.has(item)) {
+        throw new Error(`manifest.json: unsupported permission "${String(item)}"`);
+      }
+      if (!permissions.includes(item as ExtensionPermission)) {
+        permissions.push(item as ExtensionPermission);
+      }
+    }
+  }
+
+  const main = record.main !== undefined ? assertRelativeEntry(record.main, mainEntryExts, 'main') : undefined;
+  const renderer =
+    record.renderer !== undefined ? assertRelativeEntry(record.renderer, rendererEntryExts, 'renderer') : undefined;
+  const styles = record.styles !== undefined ? assertRelativeEntry(record.styles, styleEntryExts, 'styles') : undefined;
+
+  if (
+    record.defaultConfig !== undefined &&
+    (record.defaultConfig === null || typeof record.defaultConfig !== 'object' || Array.isArray(record.defaultConfig))
+  ) {
+    throw new Error('manifest.json: "defaultConfig" must be a plain object');
+  }
+
+  return {
+    apiVersion: pluginApiVersion,
+    id: record.id.trim(),
+    name: record.name.trim(),
+    ...(record.description !== undefined ? { description: record.description.trim() } : {}),
+    version: record.version.trim(),
+    ...(record.author !== undefined ? { author: record.author.trim() } : {}),
+    ...(permissions ? { permissions } : {}),
+    ...(main ? { main } : {}),
+    ...(renderer ? { renderer } : {}),
+    ...(styles ? { styles } : {}),
+    ...(record.defaultConfig ? { defaultConfig: record.defaultConfig as Record<string, unknown> } : {}),
+  };
+}
+
+async function verifyDeclaredEntries(dir: string, manifest: ExternalPluginManifest): Promise<void> {
+  const realRoot = await realpath(dir);
+  const entries: readonly (readonly [string, string | undefined])[] = [
+    ['main', manifest.main],
+    ['renderer', manifest.renderer],
+    ['styles', manifest.styles],
+  ];
+  for (const [field, relPath] of entries) {
+    if (!relPath) continue;
+    const candidate = resolve(realRoot, relPath);
+    if (!candidate.startsWith(realRoot + sep)) {
+      throw new Error(`manifest.json: "${field}" escapes plugin directory: ${relPath}`);
+    }
+    let info: Awaited<ReturnType<typeof stat>>;
+    try {
+      info = await stat(candidate);
+    } catch {
+      throw new Error(`manifest.json: missing "${field}" file "${relPath}" in ${dir}`);
+    }
+    if (!info.isFile()) {
+      throw new Error(`manifest.json: "${field}" must point to a file: ${relPath}`);
+    }
+    const realTarget = await realpath(candidate);
+    if (!realTarget.startsWith(realRoot + sep)) {
+      throw new Error(`manifest.json: "${field}" symlink escapes plugin directory: ${relPath}`);
+    }
+  }
+}
+
+const crcTable = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i++) {
+    const byte = data[i] ?? 0;
+    crc = (crcTable[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipArchive(files: readonly { path: string; data: Uint8Array }[]): Uint8Array {
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const nameBytes = Buffer.from(file.path, 'utf8');
+    const raw = Buffer.from(file.data.buffer, file.data.byteOffset, file.data.byteLength);
+    const deflated = deflateRawSync(raw);
+    const useDeflate = deflated.byteLength < raw.byteLength;
+    const payload = useDeflate ? deflated : raw;
+    const method = useDeflate ? 8 : 0;
+    const checksum = crc32(raw);
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0x0800, 6);
+    localHeader.writeUInt16LE(method, 8);
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0, 12);
+    localHeader.writeUInt32LE(checksum, 14);
+    localHeader.writeUInt32LE(payload.byteLength, 18);
+    localHeader.writeUInt32LE(raw.byteLength, 22);
+    localHeader.writeUInt16LE(nameBytes.byteLength, 26);
+    localHeader.writeUInt16LE(0, 28);
+
+    localParts.push(localHeader, nameBytes, payload);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(method, 10);
+    centralHeader.writeUInt16LE(0, 12);
+    centralHeader.writeUInt16LE(0, 14);
+    centralHeader.writeUInt32LE(checksum, 16);
+    centralHeader.writeUInt32LE(payload.byteLength, 20);
+    centralHeader.writeUInt32LE(raw.byteLength, 24);
+    centralHeader.writeUInt16LE(nameBytes.byteLength, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+
+    centralParts.push(centralHeader, nameBytes);
+    offset += localHeader.byteLength + nameBytes.byteLength + payload.byteLength;
+  }
+
+  const centralSize = centralParts.reduce((sum, part) => sum + part.byteLength, 0);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralSize, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, ...centralParts, eocd]);
+}
+
+async function collectPluginFiles(
+  rootDir: string,
+  realRoot: string,
+  relPrefix = '',
+): Promise<{ path: string; data: Uint8Array }[]> {
+  const entries = await readdir(rootDir, { withFileTypes: true });
+  const results: { path: string; data: Uint8Array }[] = [];
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const fullPath = join(rootDir, entry.name);
+    const relPath = relPrefix ? posix.join(relPrefix, entry.name) : entry.name;
+
+    const info = await lstat(fullPath);
+    if (info.isSymbolicLink()) {
+      const linked = await realpath(fullPath);
+      if (!linked.startsWith(realRoot + sep)) continue;
+      const targetInfo = await stat(linked);
+      if (targetInfo.isDirectory()) {
+        results.push(...(await collectPluginFiles(linked, realRoot, relPath)));
+      } else if (targetInfo.isFile()) {
+        results.push({ path: relPath, data: await readFile(linked) });
+      }
+      continue;
+    }
+
+    if (info.isDirectory()) {
+      results.push(...(await collectPluginFiles(fullPath, realRoot, relPath)));
+    } else if (info.isFile()) {
+      results.push({ path: relPath, data: await readFile(fullPath) });
+    }
+  }
+
+  results.sort((a, b) => a.path.localeCompare(b.path));
+  return results;
+}
+
+export interface PackagePluginZipResult {
+  manifest: ExternalPluginManifest;
+  zipPath: string;
+  fileCount: number;
+  bytes: number;
+}
+
+/**
+ * Validates `<sourceDir>/manifest.json` and declared entrypoints, then bundles `sourceDir` into a Cecilia-compatible
+ * `.zip` archive ready for drag-and-drop installation.
+ */
+export async function packagePluginZip(sourceDir: string, outZipPath: string): Promise<PackagePluginZipResult> {
+  const realRoot = await realpath(sourceDir);
+  const rawManifest = await readFile(join(realRoot, 'manifest.json'), 'utf8');
+  const manifest = validatePluginManifest(JSON.parse(rawManifest));
+  await verifyDeclaredEntries(realRoot, manifest);
+
+  const files = await collectPluginFiles(realRoot, realRoot);
+  const zipBytes = buildZipArchive(files);
+  const resolvedOut = resolve(outZipPath);
+  await mkdir(dirname(resolvedOut), { recursive: true });
+  await writeFile(resolvedOut, zipBytes);
+
+  return {
+    manifest,
+    zipPath: resolvedOut,
+    fileCount: files.length,
+    bytes: zipBytes.byteLength,
+  };
+}
+
+/**
+ * Vite plugin that rewrites `react`, `react/jsx-runtime`, `react/jsx-dev-runtime`, and `@tanstack/react-query`
+ * imports to Cecilia's shared runtime bridge (`globalThis.__CECILIA_SDK__`), preventing duplicate React instances.
+ */
+export function ceciliaRendererBridge(): Plugin {
+  return {
+    name: 'cecilia-renderer-bridge',
+    enforce: 'pre',
+    resolveId(source) {
+      return bridgeTargets[source] ?? null;
+    },
+    load(id) {
+      return virtualModules[id] ?? null;
+    },
+  };
+}
+
+export interface CeciliaPluginViteOptions {
+  /** Renderer source entrypoint (e.g. `'src/renderer.tsx'`). When set, auto-configures `build.lib` from `manifest.json`. */
+  entry?: string;
+  /** Path to `manifest.json` relative to Vite `root` (default: `'manifest.json'`). */
+  manifest?: string;
+  /** Copy `manifest.json` into `build.outDir` after build (default: `true`). */
+  copyManifest?: boolean;
+  /** Validate declared entry files (`main`, `renderer`, `styles`) exist inside `build.outDir` (default: `true`). */
+  verifyEntries?: boolean;
+  /** Package `build.outDir` into a `.zip` archive after build (`true` writes `<id>-<version>.zip` in Vite `root`, or pass a custom path). */
+  zip?: boolean | string;
+}
+
+/**
+ * Vite plugin preset for building Cecilia external renderer plugins:
+ * 1. Maps `react`, `react/jsx-runtime`, and `@tanstack/react-query` onto Cecilia's host runtime bridge.
+ * 2. Auto-configures library output filenames from `manifest.json` when `entry` is provided.
+ * 3. Copies and validates `manifest.json` in `build.outDir`.
+ * 4. Optionally emits a distributable `.zip` package ready to drag-and-drop into Cecilia.
+ */
+export function ceciliaPlugin(options: CeciliaPluginViteOptions = {}): Plugin[] {
+  let resolvedConfig: ResolvedConfig | undefined;
+
+  const packagingPlugin: Plugin = {
+    name: 'cecilia-plugin-package',
+    apply: 'build',
+    config(userConfig) {
+      const root = resolve(userConfig.root ?? process.cwd());
+      const manifestSource = resolve(root, options.manifest ?? 'manifest.json');
+      let manifest: ExternalPluginManifest | undefined;
+      try {
+        manifest = validatePluginManifest(JSON.parse(readFileSync(manifestSource, 'utf8')));
+      } catch {
+        // Defer error reporting to `writeBundle` if manifest is generated during build.
+      }
+      if (!options.entry && !manifest?.styles) return undefined;
+
+      const existingLib = typeof userConfig.build?.lib === 'object' ? userConfig.build.lib : undefined;
+      const cssFileName =
+        existingLib?.cssFileName ?? (manifest?.styles ? manifest.styles.replace(/\.css$/i, '') : undefined);
+
+      if (options.entry) {
+        const rendererFile = manifest?.renderer ?? 'renderer.mjs';
+        return {
+          define: {
+            'process.env.NODE_ENV': JSON.stringify('production'),
+          },
+          build: {
+            lib: {
+              entry: resolve(root, options.entry),
+              formats: ['es'],
+              fileName: () => rendererFile,
+              ...(cssFileName ? { cssFileName } : {}),
+            },
+          },
+        };
+      }
+
+      if (existingLib && cssFileName && !existingLib.cssFileName) {
+        return {
+          build: {
+            lib: {
+              ...existingLib,
+              cssFileName,
+            },
+          },
+        };
+      }
+
+      return undefined;
+    },
+    configResolved(config) {
+      resolvedConfig = config;
+    },
+    async writeBundle() {
+      if (!resolvedConfig) return;
+      const root = resolvedConfig.root;
+      const outDir = resolve(root, resolvedConfig.build.outDir);
+      const manifestSource = resolve(root, options.manifest ?? 'manifest.json');
+      const manifestDest = join(outDir, 'manifest.json');
+
+      const rawManifest = await readFile(manifestSource, 'utf8');
+      const manifest = validatePluginManifest(JSON.parse(rawManifest));
+
+      if (options.copyManifest !== false && manifestSource !== manifestDest) {
+        await mkdir(outDir, { recursive: true });
+        await copyFile(manifestSource, manifestDest);
+      }
+
+      if (options.verifyEntries !== false) {
+        await verifyDeclaredEntries(outDir, manifest);
+      }
+
+      if (options.zip) {
+        const zipTarget =
+          typeof options.zip === 'string'
+            ? resolve(root, options.zip)
+            : resolve(root, `${manifest.id}-${manifest.version}.zip`);
+        await packagePluginZip(outDir, zipTarget);
+      }
+    },
+  };
+
+  return [ceciliaRendererBridge(), packagingPlugin];
+}

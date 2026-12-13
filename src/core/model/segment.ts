@@ -1,111 +1,40 @@
+import {
+  type GroupEssenceSegment,
+  type GroupMemberIncreaseSegment,
+  type GroupMuteSegment,
+  type GroupWholeMuteSegment,
+  type ImageFormat,
+  type ImageSubType,
+  imageFormats,
+  type MarketFaceSegment,
+  type NoticeSegment,
+  type NudgeSegment,
+  type OutgoingContentSegment,
+  type Segment,
+  type SegmentType,
+  type VideoSegment,
+} from '@acidify/cecilia-plugin-sdk/model';
+
 import { lightAppSummary } from './light-app.ts';
 import { markdownSummary } from './markdown.ts';
 import { type Peer, peerKey } from './peer.ts';
 
-/** A received message segment. Plain data only, so it survives structured clone and JSON. */
-export type Segment =
-  | { type: 'text'; text: string }
-  /** `uin` is null for @all. `name` already starts with '@'. */
-  | { type: 'mention'; uin: number | null; name: string }
-  | { type: 'face'; faceId: number; summary: string; isLarge: boolean }
-  | {
-      type: 'reply';
-      seq: number;
-      senderUin: number;
-      senderName: string | null;
-      time: number;
-      segments: Segment[];
-    }
-  | { type: 'image'; fileId: string; width: number; height: number; summary: string; subType?: ImageSubType }
-  | { type: 'record'; fileId: string; duration: number }
-  | { type: 'video'; fileId: string; thumbFileId?: string; duration: number; width: number; height: number }
-  | { type: 'file'; fileId: string; name: string; size: number; hash: string | null }
-  | { type: 'forward'; resId: string; title: string; preview: string[]; summary: string }
-  | {
-      type: 'market-face';
-      url: string;
-      summary: string;
-      /** Protocol metadata needed to resend (`+1`) a market face; absent on rows stored before it was recorded. */
-      emojiId?: string;
-      emojiPackageId?: number;
-      key?: string;
-    }
-  | { type: 'light-app'; appName: string; payload: string }
-  | { type: 'markdown'; content: string }
-  | {
-      type: 'nudge';
-      senderUin: number;
-      senderName: string;
-      receiverUin: number;
-      receiverName: string;
-      senderSelf: boolean;
-      receiverSelf: boolean;
-      action: string;
-      suffix: string;
-      actionImgUrl: string;
-    }
-  | {
-      type: 'group-member-increase';
-      userUin: number;
-      userName: string;
-      userSelf: boolean;
-      /** Inviter's QQ uin when the member joined via an invitation; null for direct or approved joins. */
-      invitorUin: number | null;
-      invitorName: string;
-      invitorSelf: boolean;
-    }
-  | {
-      type: 'group-mute';
-      userUin: number;
-      userName: string;
-      userSelf: boolean;
-      /** 0 when unknown. */
-      operatorUin: number;
-      operatorName: string;
-      operatorSelf: boolean;
-      /** Mute duration in seconds; 0 means unmuted. */
-      duration: number;
-    }
-  | {
-      type: 'group-whole-mute';
-      /** 0 when unknown. */
-      operatorUin: number;
-      operatorName: string;
-      operatorSelf: boolean;
-      isMute: boolean;
-    }
-  | {
-      type: 'group-essence';
-      /** Server seq of the affected message. */
-      seq: number;
-      /** 0 when unknown. */
-      operatorUin: number;
-      operatorName: string;
-      operatorSelf: boolean;
-      /** Sender of the affected message when known locally; null when unavailable. */
-      senderUin: number | null;
-      senderName: string;
-      senderSelf: boolean;
-      /** True when added to essence; false when removed. */
-      isSet: boolean;
-    }
-  /** A segment this version does not understand yet; `summary` is what to show. */
-  | { type: 'unknown'; summary: string };
-
-export type SegmentType = Segment['type'];
-export type VideoSegment = Extract<Segment, { type: 'video' }>;
-export type MarketFaceSegment = Extract<Segment, { type: 'market-face' }>;
-export type NudgeSegment = Extract<Segment, { type: 'nudge' }>;
-export type GroupMemberIncreaseSegment = Extract<Segment, { type: 'group-member-increase' }>;
-export type GroupMuteSegment = Extract<Segment, { type: 'group-mute' }>;
-export type GroupWholeMuteSegment = Extract<Segment, { type: 'group-whole-mute' }>;
-export type GroupEssenceSegment = Extract<Segment, { type: 'group-essence' }>;
-export type NoticeSegment =
-  | NudgeSegment
-  | GroupMemberIncreaseSegment
-  | GroupMuteSegment
-  | GroupWholeMuteSegment
-  | GroupEssenceSegment;
+export {
+  type GroupEssenceSegment,
+  type GroupMemberIncreaseSegment,
+  type GroupMuteSegment,
+  type GroupWholeMuteSegment,
+  type ImageFormat,
+  type ImageSubType,
+  imageFormats,
+  type MarketFaceSegment,
+  type NoticeSegment,
+  type NudgeSegment,
+  type OutgoingContentSegment,
+  type Segment,
+  type SegmentType,
+  type VideoSegment,
+};
 
 /** One participant named in a grey-tip notice: clickable when `uin` is present, plain text for '你' / '自己' / unknown. */
 export interface NoticePerson {
@@ -328,13 +257,6 @@ export type FileDownloadState =
 
 /** Stable key identifying a downloadable file segment within an account. */
 export const fileDownloadKey = (peer: Peer, fileId: string) => `${peerKey(peer)}:${fileId}`;
-
-/** Whether an image is a normal picture or an animated sticker (`subType = 1` in the protocol). */
-export type ImageSubType = 'normal' | 'sticker';
-
-/** The image formats the server takes. */
-export const imageFormats = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'tiff'] as const;
-export type ImageFormat = (typeof imageFormats)[number];
 
 /** An image's format from its first bytes, which servers do not always label right; undefined for others. */
 export function sniffImageFormat(data: Uint8Array): ImageFormat | undefined {
@@ -562,20 +484,8 @@ export interface OutgoingForwardSegment {
 
 /** A segment the client can send. */
 export type OutgoingSegment =
-  | { type: 'text'; text: string }
-  /** `uin` is null for @all. `name` is without the '@', which the server adds. */
-  | { type: 'mention'; uin: number | null; name: string }
-  | { type: 'face'; faceId: number; isLarge?: boolean }
+  | OutgoingContentSegment
   | { type: 'reply'; seq: number }
-  | {
-      type: 'image';
-      data: Uint8Array;
-      format: ImageFormat;
-      width: number;
-      height: number;
-      subType?: ImageSubType;
-      summary?: string;
-    }
   | { type: 'record'; data: Uint8Array; duration: number }
   | {
       type: 'video';
@@ -585,13 +495,6 @@ export type OutgoingSegment =
       duration: number;
       thumb: Uint8Array;
       thumbFormat: ImageFormat;
-    }
-  | {
-      type: 'market-face';
-      emojiId: string;
-      emojiPackageId: number;
-      key: string;
-      summary?: string;
     }
   | { type: 'light-app'; payload: string }
   | OutgoingForwardSegment;

@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from '@/App';
+import { extensionUiBridge } from '@/components/ExtensionUiBridge';
 import { bundledRendererExtensions, essentialRendererExtensions } from '@/extensions';
 import {
   hotReloadRendererExtensions,
@@ -19,7 +20,7 @@ import { syncTheme } from '@/lib/theme';
 
 syncTheme();
 migrateLegacySendShortcut();
-installRendererExtensionSdk();
+installRendererExtensionSdk(extensionUiBridge);
 registerEssentialRendererExtensions(essentialRendererExtensions);
 registerBundledRendererExtensions(bundledRendererExtensions);
 

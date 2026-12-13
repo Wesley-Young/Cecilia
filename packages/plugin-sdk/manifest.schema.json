@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://acidify.dev/schemas/cecilia-plugin-manifest.schema.json",
+  "title": "Cecilia External Plugin Manifest",
+  "description": "Metadata and entrypoints declared in a Cecilia plugin's manifest.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "id", "name", "version"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema URI for editor IntelliSense."
+    },
+    "apiVersion": {
+      "const": 1,
+      "description": "Plugin SDK API version targeted by this plugin. Must be 1."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "description": "Unique plugin identifier (lowercase letters, digits, dots, underscores, hyphens)."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Human-readable plugin display name."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Short summary shown in the Plugins settings page."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "Plugin version string (e.g. 1.0.0)."
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Optional plugin author name."
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["network", "secrets", "storage", "cache"]
+      },
+      "description": "Capabilities requested by the plugin."
+    },
+    "main": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Relative path to the main-process entry module (.mjs, .js, or .cjs)."
+    },
+    "renderer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Relative path to the renderer-process ESM entry module (.mjs or .js)."
+    },
+    "styles": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Relative path to an optional CSS stylesheet (.css) mounted automatically while the plugin is active."
+    },
+    "defaultConfig": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Default persisted configuration values for this plugin."
+    }
+  }
+}

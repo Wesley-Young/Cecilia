@@ -1,7 +1,9 @@
-import type { Logger } from '@fraqjs/kernel';
-
 import { bundledExtensionDefaults, bundledExtensionIds, findBundledManifest } from '#core/model/extension.ts';
-import type { MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
+import type {
+  BundledMainExtensionDefinition,
+  ExtensionLogger,
+  MainExtensionContext,
+} from '#main/plugins/extensions/types.ts';
 import {
   type GitHubCommitPreview,
   type GitHubIssuePreview,
@@ -804,7 +806,7 @@ class GitHubPreviewRuntime {
   }
 }
 
-async function loadCache(file: string, logger: Logger): Promise<LoadedCache> {
+async function loadCache(file: string, logger: ExtensionLogger): Promise<LoadedCache> {
   const entries = new Map<string, CachedEntry>();
   const notFound = new Map<string, NotFoundEntry>();
   try {
@@ -859,7 +861,7 @@ async function loadCache(file: string, logger: Logger): Promise<LoadedCache> {
   return { entries, notFound };
 }
 
-export const githubPreviewMainExtension: MainExtensionDefinition = {
+export const githubPreviewMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.githubPreview),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.githubPreview],
   async activate(ctx) {

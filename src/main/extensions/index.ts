@@ -4,27 +4,29 @@ import {
   essentialExtensionManifests,
   findBundledManifest,
 } from '#core/model/extension.ts';
-import type { MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
+import type { BundledMainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import { githubPreviewMainExtension } from './github-preview/index.ts';
 import { qmPreviewMainExtension } from './qm-preview/index.ts';
 
 /** Pure renderer-side bundled extensions registered in main so enablement & config stay centrally persisted. */
-const autoPanguMainExtension: MainExtensionDefinition = {
+const autoPanguMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.autoPangu),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.autoPangu],
 };
 
-const imageSummaryMainExtension: MainExtensionDefinition = {
+const imageSummaryMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.imageSummary),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.imageSummary],
 };
 
 /** Essential renderer-side extensions exposed in main state so the Plugins page has one authoritative registry. */
-const essentialMainExtensions: readonly MainExtensionDefinition[] = essentialExtensionManifests.map((manifest) => ({
-  manifest,
-}));
+const essentialMainExtensions: readonly BundledMainExtensionDefinition[] = essentialExtensionManifests.map(
+  (manifest) => ({
+    manifest,
+  }),
+);
 
-export const bundledMainExtensions: readonly MainExtensionDefinition[] = [
+export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = [
   githubPreviewMainExtension,
   autoPanguMainExtension,
   imageSummaryMainExtension,

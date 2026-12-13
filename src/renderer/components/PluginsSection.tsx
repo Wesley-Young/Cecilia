@@ -68,7 +68,8 @@ function capabilitiesOf(
 ): PluginCapabilityItem[] {
   const list: PluginCapabilityItem[] = [];
   const hasMain = overrides?.hasMainEntry ?? manifest.hasMainEntry === true;
-  const hasRenderer = overrides?.hasRendererEntry ?? manifest.rendererEntry !== undefined;
+  const hasRenderer =
+    overrides?.hasRendererEntry ?? (manifest.rendererEntry !== undefined || manifest.stylesEntry !== undefined);
   if (hasMain) {
     list.push({
       key: 'main',

@@ -33,12 +33,13 @@ import {
 import {
   type BeforeNotifyHook,
   type BeforeNotifyInput,
+  type BundledMainExtensionContext,
+  type BundledMainExtensionDefinition,
   type Disposable,
   DisposableBag,
   type ExtensionCacheCategory,
   type ExtensionMenuItemInput,
   type MainExtensionContext,
-  type MainExtensionDefinition,
   type MainExtensionRpcHandler,
 } from './types.ts';
 
@@ -56,7 +57,7 @@ export interface ExtensionHostOptions {
   legacyPreviewCacheFiles: readonly string[];
   userAgent: string;
   noPlugins: boolean;
-  bundled: readonly MainExtensionDefinition[];
+  bundled: readonly BundledMainExtensionDefinition[];
 }
 
 export interface RegisteredExtensionMenuItem {
@@ -101,7 +102,7 @@ interface RegisteredCacheCleaner {
 }
 
 interface ExtensionRecord {
-  definition: MainExtensionDefinition;
+  definition: BundledMainExtensionDefinition;
   externalDir?: string;
   externalMainPath?: string;
   loadedDeactivate?: () => void | Promise<void>;
@@ -482,7 +483,7 @@ export class ExtensionHostService {
       token,
       manifest: validated.manifest,
       hasMainEntry: validated.mainPath !== undefined,
-      hasRendererEntry: validated.manifest.rendererEntry !== undefined,
+      hasRendererEntry: validated.manifest.rendererEntry !== undefined || validated.manifest.stylesEntry !== undefined,
       ...(replacingVersion !== undefined ? { replacingVersion } : {}),
     };
   }
@@ -901,15 +902,15 @@ export class ExtensionHostService {
     record.error = undefined;
     record.loadedDeactivate = undefined;
 
-    let activateFn = definition.activate;
     const isExternalMain = manifest.source === 'external' && record.externalMainPath !== undefined;
+    const bundledActivateFn = isExternalMain ? undefined : definition.activate;
 
-    if (!activateFn && !isExternalMain) {
+    if (!bundledActivateFn && !isExternalMain) {
       record.status = 'active';
       return;
     }
 
-    const ctx = this.createContext(record, bag);
+    let externalActivateFn: ((ctx: MainExtensionContext) => void | Promise<void>) | undefined;
     if (isExternalMain) {
       await this.writeCrashGuard(manifest.id);
     }
@@ -919,11 +920,13 @@ export class ExtensionHostService {
           record.externalMainPath,
           manifest.revision ?? this.externalRevision,
         );
-        activateFn = loaded.activate;
+        externalActivateFn = loaded.activate;
         record.loadedDeactivate = loaded.deactivate;
       }
-      if (activateFn) {
-        await activateFn(ctx);
+      if (externalActivateFn) {
+        await externalActivateFn(this.createExternalContext(record, bag));
+      } else if (bundledActivateFn) {
+        await bundledActivateFn(this.createBundledContext(record, bag));
       }
       record.status = 'active';
     } catch (error) {
@@ -958,7 +961,7 @@ export class ExtensionHostService {
     record.error = undefined;
   }
 
-  private createContext(record: ExtensionRecord, bag: DisposableBag): MainExtensionContext {
+  private createExternalContext(record: ExtensionRecord, bag: DisposableBag): MainExtensionContext {
     const { manifest } = record.definition;
     const id = manifest.id;
     const extCacheDir = join(this.options.cacheDir, id);
@@ -1028,15 +1031,6 @@ export class ExtensionHostService {
         delete: (key) => {
           assertPermission(manifest, 'secrets');
           return extSecrets.delete(key);
-        },
-        migrateLegacyKey: async (legacyKey, targetKey) => {
-          assertPermission(manifest, 'secrets');
-          const existing = await extSecrets.get(targetKey).catch(() => undefined);
-          if (existing !== undefined) return;
-          const legacy = await this.secrets.get(legacyKey).catch(() => undefined);
-          if (legacy === undefined) return;
-          await extSecrets.set(targetKey, legacy);
-          await this.secrets.delete(legacyKey).catch(() => undefined);
         },
       },
       cache: {
@@ -1131,6 +1125,27 @@ export class ExtensionHostService {
             }
           });
           return bag.add(off);
+        },
+      },
+    };
+  }
+
+  private createBundledContext(record: ExtensionRecord, bag: DisposableBag): BundledMainExtensionContext {
+    const base = this.createExternalContext(record, bag);
+    const { manifest } = record.definition;
+    const extSecrets = this.secrets.forDir(join(this.options.secretsDir, 'plugins', manifest.id));
+    return {
+      ...base,
+      secrets: {
+        ...base.secrets,
+        migrateLegacyKey: async (legacyKey, targetKey) => {
+          assertPermission(manifest, 'secrets');
+          const existing = await extSecrets.get(targetKey).catch(() => undefined);
+          if (existing !== undefined) return;
+          const legacy = await this.secrets.get(legacyKey).catch(() => undefined);
+          if (legacy === undefined) return;
+          await extSecrets.set(targetKey, legacy);
+          await this.secrets.delete(legacyKey).catch(() => undefined);
         },
       },
     };

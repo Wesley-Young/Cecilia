@@ -1,10 +1,14 @@
 // The control channel between the main process and an account process (`process.parentPort`). RPC from windows
 // does not go through here: each window gets its own MessagePort, handed over with a `connect` message.
 
+import type { AccountLoginState, AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
+
 import type { AppErrorKind } from '#core/errors.ts';
 import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { AccountSettings, AppInfoOption } from '#core/model/settings.ts';
+
+export type { AccountLoginState, AccountStatus };
 
 /** How the main process starts an account. Everything about logging in is in the account's own settings. */
 export interface AccountConfig {
@@ -34,15 +38,6 @@ export interface ForwardedLog {
   /** The error's stack, already formatted: errors do not survive the channel as objects. */
   error?: string;
   time: number;
-}
-
-/** High-level account status forwarded to the main process for the tray and Dock badge. */
-export interface AccountStatus {
-  login: 'online' | 'offline' | 'logging-in' | 'logged-out';
-  nickname?: string | undefined;
-  uin?: number | undefined;
-  /** Total unread messages across unmuted conversations. */
-  unread: number;
 }
 
 /**

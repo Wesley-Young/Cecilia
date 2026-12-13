@@ -8,6 +8,7 @@ import {
   maxImageSize,
   maxImageSummaryLength,
   maxMessageTextLength,
+  type OutgoingContentSegment,
   type OutgoingSegment,
 } from '#core/model/segment.ts';
 import { peerInput, publicProcedure } from '../procedures.ts';
@@ -22,7 +23,9 @@ const contentInput = z
       z.object({ type: z.literal('face'), faceId: z.number().int().nonnegative(), isLarge: z.boolean().optional() }),
       z.object({
         type: z.literal('image'),
-        data: z.instanceof(Uint8Array).refine((data) => data.byteLength <= maxImageSize, '图片不能超过 30 MB'),
+        data: z
+          .custom<Uint8Array>((value): value is Uint8Array => value instanceof Uint8Array, '无效的图片数据')
+          .refine((data) => data.byteLength <= maxImageSize, '图片不能超过 30 MB'),
         format: z.enum(imageFormats),
         width: z.number().int().positive(),
         height: z.number().int().positive(),
@@ -47,7 +50,7 @@ const contentInput = z
       segments.reduce((length, segment) => length + (segment.type === 'text' ? segment.text.length : 0), 0) <=
       maxMessageTextLength,
     '消息太长了',
-  );
+  ) satisfies z.ZodType<OutgoingContentSegment[]>;
 
 export function messageRoutes(store: ChatStore) {
   return {

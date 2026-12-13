@@ -1,4 +1,6 @@
-import type { Peer } from './peer.ts';
+import type { Conversation } from '@acidify/cecilia-plugin-sdk/model';
+
+export type { Conversation };
 
 export type Gender = 'male' | 'female' | 'unknown';
 
@@ -89,30 +91,6 @@ export interface UserProfile {
 export interface SelfInfo {
   uin: number;
   nickname: string;
-}
-
-export interface Conversation {
-  peer: Peer;
-  name: string;
-  /** One-line preview of the last message, with the sender's name for groups. */
-  summary: string;
-  /** Unix time in seconds of the last message; 0 when there is none yet. */
-  time: number;
-  unread: number;
-  pinned: boolean;
-  muted: boolean;
-  /** Whether this group is set to fold into the group assistant (`msgMask === 'assistant'`). */
-  assistant: boolean;
-  /** Whether this group is set to shield messages (`msgMask === 'shield'`). */
-  shielded: boolean;
-  /** Seq of the latest unread message mentioning the signed-in user; 0 when none. */
-  atMeSeq: number;
-  /** Seq of the latest unread message replying to the signed-in user; 0 when none. */
-  replyMeSeq: number;
-  /** Seq of the latest unread message mentioning everyone (@all); 0 when none. */
-  atAllSeq: number;
-  /** Seq of the oldest unread message; 0 when none or unknown. */
-  firstUnreadSeq?: number;
 }
 
 export function isGroupMuted(group: Pick<Group, 'msgMask'>): boolean {

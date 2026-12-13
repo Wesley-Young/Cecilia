@@ -1,0 +1,455 @@
+import type { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type * as React from 'react';
+import type { ReactNode } from 'react';
+import type { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
+
+import type { Disposable, DisposableBag, PluginApiVersion } from './index.ts';
+import type {
+  ChatMessage,
+  Conversation,
+  ImageFormat,
+  ImageSubType,
+  NoticeSegment,
+  OutgoingContentSegment,
+  Peer,
+  Segment,
+  VideoSegment,
+} from './model.ts';
+import type { CeciliaUiBridge } from './ui.ts';
+
+/** Named UI slots and their strongly typed props contract. */
+export interface SlotPropsMap {
+  'message.below': {
+    message?: ChatMessage;
+    segments: readonly Segment[];
+    outgoing?: boolean;
+    standalone?: boolean;
+    selecting?: boolean;
+    recalling?: boolean;
+    resolveSenderName?: (uin: number) => string | undefined;
+    onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
+    onResize?: () => void;
+  };
+  'context-menu.message-header': {
+    message: ChatMessage;
+    at: { x: number; y: number };
+    onClose: () => void;
+    onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
+  };
+  'settings.extension-config': {
+    id: string;
+    config: Record<string, unknown>;
+    updateConfig: (patch: Record<string, unknown>) => Promise<void>;
+  };
+  'chat.header.actions': {
+    conversation: Conversation;
+    online: boolean;
+    activeSidePanel: string | null;
+    openSidePanel: (id: string) => void;
+    toggleSidePanel: (id: string) => void;
+    closeSidePanel: () => void;
+    titleMotion: string;
+  };
+  'chat.title.card-body': {
+    conversation: Conversation;
+    closePopover: () => void;
+    openSidePanel: (id: string) => void;
+  };
+  'chat.title.card-actions': {
+    conversation: Conversation;
+    closePopover: () => void;
+    openSidePanel: (id: string) => void;
+  };
+  'composer.above': {
+    peer: Peer;
+    online: boolean;
+  };
+}
+
+export type SlotName = keyof SlotPropsMap;
+
+export interface SlotContribution<K extends SlotName = SlotName> {
+  id: string;
+  extensionId: string;
+  priority: number;
+  when?: (props: SlotPropsMap[K]) => boolean;
+  render: (props: SlotPropsMap[K]) => ReactNode;
+}
+
+/** Shared action callbacks passed to standalone and inline message content renderers. */
+export interface MessageActionHandlers {
+  onReply?: () => void;
+  onPlusOne?: () => void;
+  onForward?: () => void;
+  onSelect?: () => void;
+  onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
+}
+
+export interface ContentFileContext {
+  peer: Peer;
+  outgoing: boolean;
+}
+
+export interface ContentMarkdownSource {
+  chat: Peer;
+  message?: ChatMessage;
+  bot?: { uin: number; name: string };
+}
+
+export type ContentInlineFaceSize = 'sm' | 'md' | 'lg';
+
+export interface NoticeRenderContext {
+  chat: Peer;
+  segment: NoticeSegment;
+  resolveSenderName?: (uin: number) => string | undefined;
+  onJumpToEssence?: () => void;
+}
+
+export interface NoticeRendererContribution {
+  id: string;
+  /** Matches a specific notice segment type, or `*` for dynamic matching via `match`. */
+  noticeType: NoticeSegment['type'] | '*';
+  priority?: number;
+  match?: (segment: NoticeSegment) => boolean;
+  render: (ctx: NoticeRenderContext) => ReactNode;
+}
+
+export interface StandaloneRenderContext {
+  message?: ChatMessage;
+  messageKey: string | number;
+  segment: Segment;
+  outgoing: boolean;
+  cornerClassName: string;
+  dimClassName: string;
+  mediaClassName: string;
+  cardClassName: string;
+  inForward?: boolean;
+  fileContext?: ContentFileContext;
+  actions: MessageActionHandlers;
+}
+
+export interface StandaloneRendererContribution {
+  id: string;
+  /** Matches a specific segment type, or `*` for multi-type predicates via `match`. */
+  segmentType: Segment['type'] | '*';
+  priority?: number;
+  match?: (segment: Segment, ctx: StandaloneRenderContext) => boolean;
+  render: (ctx: StandaloneRenderContext) => ReactNode;
+}
+
+export interface SegmentRenderContext {
+  segment: Segment;
+  peer?: string;
+  pictureId?: string;
+  playbackId?: string;
+  outgoing?: boolean;
+  transformText?: TextTransform;
+  faceSize: ContentInlineFaceSize;
+  fileContext?: ContentFileContext;
+  markdownSource?: ContentMarkdownSource;
+  pictureClassName: string;
+  resolveSenderName?: (uin: number) => string | undefined;
+  canMentionAll?: boolean;
+  onMention?: (uin: number | null, name: string) => void;
+  actions: MessageActionHandlers;
+}
+
+export interface SegmentRendererContribution {
+  id: string;
+  segmentType: Segment['type'] | '*';
+  priority?: number;
+  match?: (segment: Segment, ctx: SegmentRenderContext) => boolean;
+  render: (ctx: SegmentRenderContext) => ReactNode;
+}
+
+export type MediaViewerImage =
+  | Extract<Segment, { type: 'image' | 'market-face' }>
+  | { type: 'url'; url: string; summary: string };
+
+export interface ExtractedGalleryImage {
+  id: string;
+  segment: MediaViewerImage;
+}
+
+export interface GalleryExtractorContribution {
+  id: string;
+  segmentType: Segment['type'] | '*';
+  priority?: number;
+  extract: (segment: Segment, baseId: string) => readonly ExtractedGalleryImage[];
+}
+
+export type OutgoingMessageSource = 'composer' | 'super-face' | 'custom-face' | 'market-face' | 'extension';
+
+export interface OutgoingMessageDraft {
+  peer: Peer;
+  source: OutgoingMessageSource;
+  content: OutgoingContentSegment[];
+  reply?: number | null;
+}
+
+export type BeforeSendResult =
+  | { action: 'continue'; content?: OutgoingContentSegment[] }
+  | { action: 'cancel'; reason?: string };
+
+export type BeforeSendHook = (draft: OutgoingMessageDraft) => BeforeSendResult | Promise<BeforeSendResult>;
+
+export type TextTransform = (text: string) => string;
+
+export interface LinkOpenHelpers {
+  openPeer?: (peer: Peer) => void;
+}
+
+export type LinkResolution =
+  | {
+      kind: 'handle';
+      label: string;
+      icon?: ReactNode;
+      open: (url: string, helpers: LinkOpenHelpers) => void;
+    }
+  | {
+      kind: 'block';
+      reason: string;
+    };
+
+export interface LinkHandler {
+  id: string;
+  priority?: number;
+  resolve: (url: string) => LinkResolution | null;
+}
+
+export type OverlayRenderer = (controls: { close: () => void }) => ReactNode;
+
+export interface CommandContribution {
+  id: string;
+  title: string;
+  icon?: ReactNode;
+  run: (...args: unknown[]) => unknown | Promise<unknown>;
+}
+
+/** Named context menu locations and the data handed to `when` / `onAction`. */
+export interface MenuContextMap {
+  'menu.message': {
+    message?: ChatMessage;
+    peer?: Peer;
+    selectedText?: string;
+    linkHref?: string;
+  };
+  'menu.conversation': {
+    conversation: Conversation;
+    online: boolean;
+  };
+}
+
+export type MenuLocation = keyof MenuContextMap;
+
+export interface MenuItemContribution<K extends MenuLocation = MenuLocation> {
+  id: string;
+  command?: string;
+  label: string | ((ctx: MenuContextMap[K]) => string);
+  icon?: ReactNode | ((ctx: MenuContextMap[K]) => ReactNode);
+  variant?: 'default' | 'danger';
+  group?: string;
+  priority?: number;
+  when?: (ctx: MenuContextMap[K]) => boolean;
+  onAction?: (ctx: MenuContextMap[K]) => void | Promise<void>;
+}
+
+export interface ResolvedMenuItem {
+  key: string;
+  extensionId: string;
+  label: string;
+  icon?: ReactNode;
+  variant?: 'default' | 'danger';
+  group: string;
+  run: () => void;
+}
+
+export interface ChatSidePanelContribution {
+  id: string;
+  title: string;
+  priority?: number;
+  when?: (ctx: { conversation: Conversation; online: boolean }) => boolean;
+  render: (ctx: { conversation: Conversation; isOpen: boolean; close: () => void }) => ReactNode;
+}
+
+export type ComposerToolbarSide = 'left' | 'right';
+
+export type ComposerInlineItem =
+  | { type: 'text'; text: string }
+  | { type: 'face'; faceId: number; summary: string }
+  | { type: 'mention'; uin: number | null; name: string };
+
+export interface ComposerSendOptions {
+  /** Origin tag passed to `beforeSend` hooks (defaults to `'extension'`). */
+  source?: OutgoingMessageSource;
+  /** Optional image payload recorded for the local recall-reedit window when the sent message is an editable sticker/image. */
+  reeditImage?: {
+    blob: Blob;
+    format: ImageFormat;
+    width: number;
+    height: number;
+    subType?: ImageSubType;
+  };
+  /** Whether to consume and clear the active reply quote when sending (default true). */
+  consumeReply?: boolean;
+  /** Whether to return focus to the composer editor after sending (default true). */
+  focus?: boolean;
+}
+
+export interface ComposerToolbarContext {
+  readonly peer: Peer;
+  readonly disabled: boolean;
+  readonly placement: 'top start' | 'top end';
+  /** Inserts inline text, face, or mention items at the current caret. */
+  insert(items: readonly ComposerInlineItem[], options?: { focus?: boolean }): void;
+  /** Inserts plain text at the current caret. */
+  insertText(text: string, options?: { focus?: boolean }): void;
+  /** Sends outgoing segments immediately (runs `beforeSend`, consumes reply, records recent sent, notifies pane). */
+  sendContent(content: OutgoingContentSegment[], options?: ComposerSendOptions): Promise<void>;
+  /** Displays or clears a transient error message in the composer. */
+  setError(message: string | undefined): void;
+  /** Notifies the enclosing chat pane that a message or file was dispatched. */
+  notifySent(): void;
+  /** Moves focus back to the composer editor. */
+  focus(): void;
+}
+
+export interface ComposerToolbarButtonContribution {
+  id: string;
+  label: string;
+  defaultSide: ComposerToolbarSide;
+  priority?: number;
+  renderIcon: (sizeClass: string) => ReactNode;
+  render: (ctx: ComposerToolbarContext) => ReactNode;
+}
+
+/** Capability facade handed to an extension's renderer-process `activate()` entrypoint. */
+export interface RendererExtensionContext {
+  readonly id: string;
+  readonly subscriptions: DisposableBag;
+
+  readonly rpc: {
+    query<TOutput = unknown>(method: string, payload?: unknown): Promise<TOutput>;
+    mutate<TOutput = unknown>(method: string, payload?: unknown): Promise<TOutput>;
+    queryKey(method?: string, payload?: unknown): readonly unknown[];
+    invalidate(method?: string): Promise<void>;
+    /** Subscribes to push events emitted by this extension's main-process entrypoint via `ctx.rpc.emit(event, payload)`. */
+    onEvent<TPayload = unknown>(event: string, listener: (payload: TPayload) => void): Disposable;
+  };
+
+  readonly config: {
+    get<T extends Record<string, unknown> = Record<string, unknown>>(): T;
+    useConfig<T extends Record<string, unknown> = Record<string, unknown>>(): T;
+    update(patch: Record<string, unknown>): Promise<void>;
+    onChange(listener: (config: Record<string, unknown>) => void): Disposable;
+  };
+
+  readonly slots: {
+    register<K extends SlotName>(
+      slot: K,
+      entry: {
+        id: string;
+        priority?: number;
+        when?: (props: SlotPropsMap[K]) => boolean;
+        render: (props: SlotPropsMap[K]) => ReactNode;
+      },
+    ): Disposable;
+  };
+
+  readonly commands: {
+    register(command: CommandContribution): Disposable;
+    execute<T = unknown>(id: string, ...args: unknown[]): Promise<T | undefined>;
+  };
+
+  readonly menus: {
+    register<K extends MenuLocation>(location: K, item: MenuItemContribution<K>): Disposable;
+  };
+
+  readonly panels: {
+    registerChatSidePanel(panel: ChatSidePanelContribution): Disposable;
+  };
+
+  readonly composer: {
+    registerToolbarButton(button: ComposerToolbarButtonContribution): Disposable;
+  };
+
+  readonly messages: {
+    onBeforeSend(hook: BeforeSendHook, options?: { priority?: number }): Disposable;
+    registerTextTransform(transform: TextTransform, options?: { priority?: number }): Disposable;
+    registerNoticeRenderer(renderer: NoticeRendererContribution): Disposable;
+    registerStandaloneRenderer(renderer: StandaloneRendererContribution): Disposable;
+    registerSegmentRenderer(renderer: SegmentRendererContribution): Disposable;
+    registerGalleryExtractor(extractor: GalleryExtractorContribution): Disposable;
+  };
+
+  readonly media: {
+    openImage(image: MediaViewerImage | { url: string; summary?: string }): void;
+    openVideo(segment: VideoSegment, posterSrc?: string): void;
+  };
+
+  readonly links: {
+    registerHandler(handler: LinkHandler): Disposable;
+    open(url: string): void;
+  };
+
+  readonly overlays: {
+    open(key: string, render: OverlayRenderer): Disposable;
+    close(key: string): void;
+  };
+}
+
+/** Exports expected from an external plugin's renderer-process ESM entry module (`renderer` in `manifest.json`). */
+export interface RendererExtensionModule {
+  activate: (ctx: RendererExtensionContext) => void | Promise<void>;
+  deactivate?: () => void | Promise<void>;
+}
+
+/** Renderer extension definition with an explicit `id` (used by bundled extensions and host internals). */
+export interface RendererExtensionDefinition extends RendererExtensionModule {
+  id: string;
+}
+
+/** Shared runtime bridge exposed to dynamically loaded external renderer extensions (`globalThis.__CECILIA_SDK__`). */
+export interface CeciliaRendererSdk {
+  readonly version: PluginApiVersion;
+  readonly React: typeof React;
+  readonly h: typeof React.createElement;
+  readonly Fragment: typeof React.Fragment;
+  readonly jsxRuntime: {
+    readonly jsx: typeof jsx;
+    readonly jsxs: typeof jsxs;
+    readonly Fragment: typeof JsxFragment;
+  };
+  readonly query: {
+    readonly useQuery: typeof useQuery;
+    readonly useMutation: typeof useMutation;
+    readonly useInfiniteQuery: typeof useInfiniteQuery;
+    readonly useQueryClient: typeof useQueryClient;
+  };
+  readonly ui: CeciliaUiBridge;
+  readonly toast: {
+    (message: string): void;
+    danger(message: string): void;
+  };
+  openExternalLink(url: string): void;
+}
+
+declare global {
+  var __CECILIA_SDK__: CeciliaRendererSdk | undefined;
+}
+
+/** Returns Cecilia's host-injected renderer runtime bridge, throwing if invoked outside Cecilia's renderer window. */
+export function getCeciliaSdk(): CeciliaRendererSdk {
+  const sdk = globalThis.__CECILIA_SDK__;
+  if (!sdk) {
+    throw new Error('Cecilia renderer SDK runtime bridge (`globalThis.__CECILIA_SDK__`) is not available.');
+  }
+  return sdk;
+}
+
+/** Identity helper providing type checking and autocompletion for an external plugin's renderer-process entry module. */
+export function defineRendererPlugin(plugin: RendererExtensionModule): RendererExtensionModule {
+  return plugin;
+}

@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
+import { defaultClientConditions, defaultServerConditions } from 'vite';
 
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +10,9 @@ const src = (path: string) => fileURLToPath(new URL(`src/${path}`, import.meta.u
 
 export default defineConfig({
   main: {
+    resolve: {
+      conditions: ['cecilia-source', ...defaultServerConditions],
+    },
     build: {
       // Everything is bundled into out/main except `dependencies` (@acidify/core, silk-wasm, velopack), which ship in
       // app.asar (with `.node` addons unpacked): acidify's fflate declares a top-level `require` that collides with the
@@ -35,7 +39,10 @@ export default defineConfig({
   },
   renderer: {
     root: 'src/renderer',
-    resolve: { alias: { '@': src('renderer') } },
+    resolve: {
+      alias: { '@': src('renderer') },
+      conditions: ['cecilia-source', ...defaultClientConditions],
+    },
     plugins: [react(), tailwindcss()],
     build: {
       minify: true,

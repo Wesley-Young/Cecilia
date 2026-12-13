@@ -5,6 +5,7 @@
     // Main, preload and the account process are bundled by electron-vite, so bundler resolution matches how they run.
     "module": "Preserve",
     "moduleResolution": "Bundler",
+    "customConditions": ["cecilia-source"],
     "types": ["node", "electron-vite/node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,

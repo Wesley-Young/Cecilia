@@ -2,9 +2,16 @@ import type { Logger } from '@fraqjs/kernel';
 import { z } from 'zod';
 
 import { AppError } from '#core/errors.ts';
-import { type ExtensionManifest, extensionIdPattern, maxPluginZipFileBytes } from '#core/model/extension.ts';
+import {
+  type ExtensionManifest,
+  type ExternalPluginManifest,
+  extensionIdPattern,
+  extensionPermissions,
+  maxPluginZipFileBytes,
+  pluginApiVersion,
+} from '#core/model/extension.ts';
 import { extractZip, type ZipEntry } from '#main/plugins/media/zip.ts';
-import type { MainExtensionContext } from './types.ts';
+import type { MainExtensionModule } from './types.ts';
 
 import type { Dirent } from 'node:fs';
 import { cp, lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
@@ -13,20 +20,31 @@ import { pathToFileURL } from 'node:url';
 
 const mainEntryExts = new Set(['.mjs', '.js', '.cjs']);
 const rendererEntryExts = new Set(['.mjs', '.js']);
+const styleEntryExts = new Set(['.css']);
 const maxPluginZipEntries = 512;
 const maxPluginZipTotalBytes = 48 * 1024 * 1024;
 
 const externalManifestSchema = z.object({
+  apiVersion: z.number({ error: `manifest.json 缺少有效的 apiVersion（必须为 ${pluginApiVersion}）` }).int(),
   id: z.string().trim().regex(extensionIdPattern, '插件 ID 格式无效（仅允许小写字母、数字和 . _ -）'),
   name: z.string().trim().min(1, '插件名称不能为空').max(64, '插件名称过长'),
   description: z.string().trim().max(200, '插件简介过长').default(''),
   version: z.string().trim().min(1, '版本号不能为空').max(32, '版本号过长'),
   author: z.string().trim().min(1).max(64).optional(),
-  permissions: z.array(z.enum(['network', 'secrets', 'storage', 'cache'])).default([]),
+  permissions: z.array(z.enum(extensionPermissions)).default([]),
   main: z.string().trim().min(1).max(200).optional(),
   renderer: z.string().trim().min(1).max(200).optional(),
+  styles: z.string().trim().min(1).max(200).optional(),
   defaultConfig: z.record(z.string(), z.unknown()).optional(),
 });
+
+// Compile-time check: parsed manifest matches the SDK's `ExternalPluginManifest` once `apiVersion` is verified.
+type ParsedExternalManifest = Omit<z.output<typeof externalManifestSchema>, 'apiVersion'> & {
+  apiVersion: typeof pluginApiVersion;
+};
+type AssertManifestCompatible = ParsedExternalManifest extends ExternalPluginManifest ? true : never;
+const _assertManifestCompatible: AssertManifestCompatible = true;
+void _assertManifestCompatible;
 
 export interface DiscoveredExternalExtension {
   manifest: ExtensionManifest;
@@ -35,10 +53,7 @@ export interface DiscoveredExternalExtension {
   defaultConfig?: Record<string, unknown>;
 }
 
-export interface LoadedMainModule {
-  activate?: (ctx: MainExtensionContext) => void | Promise<void>;
-  deactivate?: () => void | Promise<void>;
-}
+export type LoadedMainModule = MainExtensionModule;
 
 function normalizeEntryRelPath(raw: string, allowedExts: ReadonlySet<string>, field: string): string {
   const normalized = raw.replace(/^\.\//, '');
@@ -105,6 +120,12 @@ export async function loadExternalExtensionManifest(
     throw new AppError('bad_request', parsed.error.issues[0]?.message ?? 'manifest.json 校验失败');
   }
   const data = parsed.data;
+  if (data.apiVersion !== pluginApiVersion) {
+    throw new AppError(
+      'bad_request',
+      `该插件需要插件 API v${data.apiVersion}，当前 Cecilia 仅支持 v${pluginApiVersion}`,
+    );
+  }
   if (reservedIds.has(data.id)) {
     throw new AppError('conflict', `插件 ID「${data.id}」与内置插件冲突`);
   }
@@ -122,6 +143,13 @@ export async function loadExternalExtensionManifest(
     rendererEntry = rel;
   }
 
+  let stylesEntry: string | undefined;
+  if (data.styles) {
+    const rel = normalizeEntryRelPath(data.styles, styleEntryExts, 'styles');
+    await resolveVerifiedFile(dir, rel, 'styles');
+    stylesEntry = rel;
+  }
+
   const manifest: ExtensionManifest = {
     id: data.id,
     name: data.name,
@@ -135,6 +163,7 @@ export async function loadExternalExtensionManifest(
     permissions: [...new Set(data.permissions)],
     ...(mainPath ? { hasMainEntry: true } : {}),
     ...(rendererEntry ? { rendererEntry } : {}),
+    ...(stylesEntry ? { stylesEntry } : {}),
     revision,
   };
 

@@ -1,7 +1,5 @@
-import type { Logger } from '@fraqjs/kernel';
-
 import { bundledExtensionDefaults, bundledExtensionIds, findBundledManifest } from '#core/model/extension.ts';
-import type { MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
+import type { ExtensionLogger, MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import {
   type QmGroupPreview,
   type QmPreviewData,
@@ -496,7 +494,7 @@ class QmPreviewRuntime {
   }
 }
 
-async function loadCache(file: string, logger: Logger): Promise<Map<string, CachedEntry>> {
+async function loadCache(file: string, logger: ExtensionLogger): Promise<Map<string, CachedEntry>> {
   const result = new Map<string, CachedEntry>();
   try {
     const text = await readFile(file, 'utf8');

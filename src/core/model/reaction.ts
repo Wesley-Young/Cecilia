@@ -1,21 +1,12 @@
+import type { MessageReaction } from '@acidify/cecilia-plugin-sdk/model';
+
+export type { MessageReaction };
+
 /** Protocol reaction type for QQ system faces (`qSid`). */
 export const reactionTypeFace = 1;
 
 /** Protocol reaction type for standard Unicode emojis (decimal code point). */
 export const reactionTypeEmoji = 2;
-
-/** Aggregate summary of one emoji reaction on a group message. */
-export interface MessageReaction {
-  /** Protocol reaction code: QQ face `qSid` when `type === 1`, decimal Unicode code point when `type === 2`. */
-  code: string;
-  /** Protocol reaction type (`1` = QQ system face, `2` = Unicode emoji; numeric to preserve unknown protocol types). */
-  type: number;
-  count: number;
-  /** Whether this account has reacted with this emoji. */
-  isAdded: boolean;
-  /** Up to 3 known reactor UINs (newest first), learned from live pushes, self toggles, or fetched user lists. */
-  sampleUins: number[];
-}
 
 /** One group member who added a specific reaction to a message. */
 export interface ReactionUser {

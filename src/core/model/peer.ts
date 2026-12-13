@@ -1,10 +1,6 @@
-export type Scene = 'friend' | 'group';
+import type { Peer, Scene } from '@acidify/cecilia-plugin-sdk/model';
 
-/** A conversation partner: a friend or a group, identified by its uin. */
-export interface Peer {
-  scene: Scene;
-  uin: number;
-}
+export type { Peer, Scene };
 
 /** A stable string key for maps and React lists. */
 export function peerKey(peer: Peer): string {

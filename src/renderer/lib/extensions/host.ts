@@ -41,10 +41,16 @@ const activeExtensions = new Map<string, ActiveExtension>();
 const configStore = new Map<string, Record<string, unknown>>();
 const loadedExternalRevisions = new Map<string, number>();
 const loadingExternalRevisions = new Map<string, { revision: number; token: number }>();
+const mountedExternalStyles = new Map<string, { href: string; link: HTMLLinkElement }>();
 let nextExternalLoadToken = 1;
 let lastSyncedState: ExtensionsState | undefined;
 const configListeners = new Map<string, Set<() => void>>();
 const configChangeCallbacks = new Map<string, Set<(config: Record<string, unknown>) => void>>();
+interface ExtensionEventChannel {
+  listeners: Map<string, Set<(payload: unknown) => void>>;
+  subscription: { unsubscribe: () => void };
+}
+const eventChannels = new Map<string, ExtensionEventChannel>();
 const rendererErrors = new Map<string, string>();
 const errorListeners = new Set<() => void>();
 let errorSnapshot: ReadonlyMap<string, string> = new Map();
@@ -121,6 +127,56 @@ function shallowEqualRecord(a: Record<string, unknown>, b: Record<string, unknow
   return true;
 }
 
+function subscribeExtensionEvent(id: string, event: string, listener: (payload: unknown) => void): Disposable {
+  let channel = eventChannels.get(id);
+  if (!channel) {
+    const listeners = new Map<string, Set<(payload: unknown) => void>>();
+    const subscription = shellClient.extensions.events.subscribe(
+      { id },
+      {
+        onData(message) {
+          const handlers = listeners.get(message.event);
+          if (!handlers) return;
+          for (const handler of [...handlers]) {
+            try {
+              handler(message.payload);
+            } catch (error) {
+              console.error(`[extension:${id}] event listener "${message.event}" failed`, error);
+            }
+          }
+        },
+        onError(error) {
+          console.error(`[extension:${id}] event subscription error`, error);
+        },
+      },
+    );
+    channel = { listeners, subscription };
+    eventChannels.set(id, channel);
+  }
+
+  let handlers = channel.listeners.get(event);
+  if (!handlers) {
+    handlers = new Set();
+    channel.listeners.set(event, handlers);
+  }
+  handlers.add(listener);
+
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    const current = eventChannels.get(id);
+    if (!current) return;
+    const set = current.listeners.get(event);
+    set?.delete(listener);
+    if (set && set.size === 0) current.listeners.delete(event);
+    if (current.listeners.size === 0) {
+      eventChannels.delete(id);
+      current.subscription.unsubscribe();
+    }
+  };
+}
+
 function createRendererContext(id: string, bag: DisposableBag): RendererExtensionContext {
   return {
     id,
@@ -144,6 +200,8 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           },
         });
       },
+      onEvent: <TPayload = unknown>(event: string, listener: (payload: TPayload) => void) =>
+        bag.add(subscribeExtensionEvent(id, event, listener as (payload: unknown) => void)),
     },
     config: {
       get: <T extends Record<string, unknown>>() => getExtensionConfig<T>(id),
@@ -330,16 +388,37 @@ function cancelExternalLoad(id: string) {
   loadingExternalRevisions.delete(id);
 }
 
+function buildExternalPluginUrl(id: string, entryPath: string, revision: number): string {
+  const normalizedEntry = entryPath.split('/').map(encodeURIComponent).join('/');
+  return new URL(`/ext-plugins/${encodeURIComponent(id)}/${normalizedEntry}?v=${revision}`, window.location.origin)
+    .href;
+}
+
+function reconcileExternalStyles(desired: ReadonlyMap<string, string>) {
+  for (const [id, mounted] of [...mountedExternalStyles.entries()]) {
+    const nextHref = desired.get(id);
+    if (nextHref !== mounted.href) {
+      mounted.link.remove();
+      mountedExternalStyles.delete(id);
+    }
+  }
+  for (const [id, href] of desired) {
+    if (mountedExternalStyles.has(id)) continue;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.dataset.ceciliaExtStyle = id;
+    document.head.append(link);
+    mountedExternalStyles.set(id, { href, link });
+  }
+}
+
 async function loadAndActivateExternalRenderer(id: string, entryPath: string, revision: number) {
   const token = nextExternalLoadToken++;
   loadingExternalRevisions.set(id, { revision, token });
   setRendererError(id, undefined);
 
-  const normalizedEntry = entryPath.split('/').map(encodeURIComponent).join('/');
-  const moduleUrl = new URL(
-    `/ext-plugins/${encodeURIComponent(id)}/${normalizedEntry}?v=${revision}`,
-    window.location.origin,
-  ).href;
+  const moduleUrl = buildExternalPluginUrl(id, entryPath, revision);
 
   try {
     const mod = (await import(/* @vite-ignore */ moduleUrl)) as Record<string, unknown>;
@@ -380,6 +459,7 @@ export function syncExtensionsState(state: ExtensionsState) {
   lastSyncedState = state;
   const desiredActive = new Set<string>(essentialIds);
   const externalItems = new Map<string, { entry: string; revision: number }>();
+  const desiredExternalStyles = new Map<string, string>();
 
   for (const item of state.items) {
     const id = item.manifest.id;
@@ -391,11 +471,19 @@ export function syncExtensionsState(state: ExtensionsState) {
     }
     if (item.enabled && item.status === 'active') {
       desiredActive.add(id);
-      if (item.manifest.source === 'external' && item.manifest.rendererEntry) {
-        externalItems.set(id, { entry: item.manifest.rendererEntry, revision: item.manifest.revision ?? 1 });
+      if (item.manifest.source === 'external') {
+        const revision = item.manifest.revision ?? 1;
+        if (item.manifest.rendererEntry) {
+          externalItems.set(id, { entry: item.manifest.rendererEntry, revision });
+        }
+        if (item.manifest.stylesEntry) {
+          desiredExternalStyles.set(id, buildExternalPluginUrl(id, item.manifest.stylesEntry, revision));
+        }
       }
     }
   }
+
+  reconcileExternalStyles(desiredExternalStyles);
 
   for (const id of [...activeExtensions.keys()]) {
     const externalTarget = externalItems.get(id);
