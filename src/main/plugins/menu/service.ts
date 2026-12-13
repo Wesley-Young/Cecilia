@@ -3,6 +3,7 @@ import { app, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 
 import { chordAccelerator, type KeybindingAction, resolveKeybindings } from '#core/model/keybinding.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { defaultZoom, type ShellPrefsStore, snapZoom, zoomStep } from '#main/plugins/prefs/service.ts';
 import type { UpdaterService } from '#main/plugins/updater/service.ts';
 
@@ -22,22 +23,32 @@ export class MenuService {
   private readonly updater: UpdaterService;
   private readonly customCss: CustomCssService;
   private readonly prefs: ShellPrefsStore;
+  private readonly extensions: ExtensionHostService;
   private lastMenuKey = '';
   private offUpdater: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
   private offPrefs: (() => void) | undefined;
+  private offExtensions: (() => void) | undefined;
 
-  constructor(options: MenuOptions, updater: UpdaterService, customCss: CustomCssService, prefs: ShellPrefsStore) {
+  constructor(
+    options: MenuOptions,
+    updater: UpdaterService,
+    customCss: CustomCssService,
+    prefs: ShellPrefsStore,
+    extensions: ExtensionHostService,
+  ) {
     this.options = options;
     this.updater = updater;
     this.customCss = customCss;
     this.prefs = prefs;
+    this.extensions = extensions;
   }
 
   start() {
     this.offUpdater = this.updater.onStateChange(() => this.sync());
     this.offCustomCss = this.customCss.onStateChange(() => this.sync());
     this.offPrefs = this.prefs.onChange(() => this.sync());
+    this.offExtensions = this.extensions.onAppMenuChange(() => this.sync());
     this.sync();
   }
 
@@ -49,7 +60,9 @@ export class MenuService {
     const bindings = resolveKeybindings(this.prefs.get().keybindings, mac);
     const zoomActions = ['view.zoomReset', 'view.zoomIn', 'view.zoomOut'] as const;
     const zoomKeys = zoomActions.map((action) => bindings[action].join(' ')).join('\0');
-    const menuKey = `${readyVersion}\0${customCssActive ? '1' : '0'}\0${zoomKeys}`;
+    const extItems = this.extensions.getAppMenuItems();
+    const extKey = extItems.map((item) => `${item.key}:${item.label}`).join('\0');
+    const menuKey = `${readyVersion}\0${customCssActive ? '1' : '0'}\0${zoomKeys}\0${extKey}`;
     if (menuKey === this.lastMenuKey) return;
     this.lastMenuKey = menuKey;
 
@@ -143,6 +156,17 @@ export class MenuService {
           { label: '切换全屏', role: 'togglefullscreen' },
         ],
       },
+      ...(extItems.length > 0
+        ? [
+            {
+              label: '插件',
+              submenu: extItems.map((item) => ({
+                label: item.label,
+                click: item.click,
+              })),
+            },
+          ]
+        : []),
       {
         label: '窗口',
         ...(mac ? { role: 'window' as const } : {}),
@@ -187,6 +211,8 @@ export class MenuService {
     this.offCustomCss = undefined;
     this.offPrefs?.();
     this.offPrefs = undefined;
+    this.offExtensions?.();
+    this.offExtensions = undefined;
     this.lastMenuKey = '';
   }
 }

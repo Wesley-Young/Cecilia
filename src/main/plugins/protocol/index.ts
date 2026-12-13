@@ -6,10 +6,9 @@ import { AccountBackend } from '#main/plugins/accounts/service.ts';
 import { AppearanceService } from '#main/plugins/appearance/service.ts';
 import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { DownloadService } from '#main/plugins/downloads/service.ts';
-import { GitHubPreviewService } from '#main/plugins/github/service.ts';
+import { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import { QmPreviewService } from '#main/plugins/qm/service.ts';
 import { GlobalShortcutService } from '#main/plugins/shortcuts/service.ts';
 import { StorageService } from '#main/plugins/storage/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
@@ -19,6 +18,7 @@ import { createShellRouter } from '#main/shell-rpc.ts';
 import { createAssetHandler } from './assets.ts';
 import { createAvatarHandler } from './avatars.ts';
 import { createCustomFaceHandler } from './custom-faces.ts';
+import { createExtensionHandler } from './extensions.ts';
 import { createFaceHandler } from './faces.ts';
 import {
   appearancePath,
@@ -26,6 +26,7 @@ import {
   appScheme,
   avatarsPrefix,
   customFacesPrefix,
+  extensionsPrefix,
   facesPrefix,
   rpcEndpoint,
   stagedPrefix,
@@ -42,8 +43,7 @@ export const ProtocolPlugin = definePlugin({
   inject: {
     window: WindowService,
     prefs: ShellPrefsStore,
-    github: GitHubPreviewService,
-    qm: QmPreviewService,
+    extensions: ExtensionHostService,
     updater: UpdaterService,
     accounts: AccountBackend,
     customCss: CustomCssService,
@@ -60,8 +60,7 @@ export const ProtocolPlugin = definePlugin({
       options.info,
       ctx.window,
       ctx.prefs,
-      ctx.github,
-      ctx.qm,
+      ctx.extensions,
       ctx.updater,
       ctx.accounts,
       ctx.customCss,
@@ -80,6 +79,7 @@ export const ProtocolPlugin = definePlugin({
     const serveVoice = createVoiceHandler(options.profilesDir, voicePrefix);
     const serveVideo = createVideoHandler(options.profilesDir, videoPrefix);
     const serveStaged = createStagedHandler((token) => ctx.media.takeStagedImage(token), stagedPrefix);
+    const serveExtension = createExtensionHandler((id) => ctx.extensions.getExternalDir(id), extensionsPrefix);
     const serveAsset = createAssetHandler(options);
     protocol.handle(appScheme, async (request) => {
       const url = new URL(request.url);
@@ -105,6 +105,7 @@ export const ProtocolPlugin = definePlugin({
       if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
       if (url.pathname.startsWith(videoPrefix)) return serveVideo(request, url);
       if (url.pathname.startsWith(stagedPrefix)) return serveStaged(request, url);
+      if (url.pathname.startsWith(extensionsPrefix)) return serveExtension(request, url);
       return serveAsset(request, url);
     });
     ctx.provide(AppProtocol, new AppProtocol());

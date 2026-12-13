@@ -142,8 +142,7 @@ function invalidateRendererCaches(cleared: readonly ClearableCategoryId[] | unde
     invalidateAvatarCache();
   }
   if (all || set.has('previews')) {
-    void queryClient.invalidateQueries({ queryKey: shell.github.preview.pathKey() });
-    void queryClient.invalidateQueries({ queryKey: shell.qm.preview.pathKey() });
+    void queryClient.invalidateQueries({ queryKey: shell.extensions.query.pathKey() });
   }
 }
 

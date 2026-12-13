@@ -4,9 +4,9 @@ import { TriangleAlert } from 'lucide-react';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 
 import type { Peer } from '#core/model/peer.ts';
-import { QmShareDialog } from '@/components/QmShareDialog';
+import { OverlayHost } from '@/components/OverlayHost';
+import { registerExternalLinkOpener, resolveLink } from '@/lib/extensions/registry';
 import { getConfirmExternalLinks, setConfirmExternalLinks } from '@/lib/preferences';
-import { isQmShareUrl, type ParsedQmLink, parseQmUrl } from '@/lib/qm';
 import { errorMessage, shell } from '@/lib/rpc';
 
 type PeerOpener = (peer: Peer) => void;
@@ -27,10 +27,9 @@ export function useRegisterPeerOpener(opener: PeerOpener | undefined) {
   }, [register, opener]);
 }
 
-/** Hosts the external-link confirmation dialog and in-app QQ share QR dialog above chat panes and modal viewers. */
+/** Hosts the external-link confirmation dialog and extension overlays above chat panes and modal viewers. */
 export function ExternalLinkProvider({ children }: { children: ReactNode }) {
   const [pendingUrl, setPendingUrl] = useState<string>();
-  const [pendingQmLink, setPendingQmLink] = useState<ParsedQmLink>();
   const [peerOpener, setPeerOpener] = useState<PeerOpener>();
   const [dontAskAgain, setDontAskAgain] = useState(false);
   const openExternal = useMutation(shell.system.openExternal.mutationOptions());
@@ -53,13 +52,13 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
 
   const openLink = useCallback(
     (url: string) => {
-      const qmLink = parseQmUrl(url);
-      if (qmLink) {
-        setPendingQmLink(qmLink);
+      const resolved = resolveLink(url);
+      if (resolved?.kind === 'handle') {
+        resolved.open(url, { openPeer: peerOpener });
         return;
       }
-      if (isQmShareUrl(url)) {
-        toast('QQ 分享链接请用手机 QQ 扫码打开');
+      if (resolved?.kind === 'block') {
+        toast(resolved.reason);
         return;
       }
       if (!getConfirmExternalLinks()) {
@@ -70,8 +69,10 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
       setDontAskAgain(false);
       setPendingUrl(url);
     },
-    [mutate, reset],
+    [mutate, peerOpener, reset],
   );
+
+  useEffect(() => registerExternalLinkOpener(openLink), [openLink]);
 
   const confirm = () => {
     if (!pendingUrl || openExternal.isPending) return;
@@ -91,7 +92,7 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
     <RegisterPeerOpenerContext value={registerPeerOpener}>
       <ExternalLinkContext value={openLink}>
         {children}
-        <QmShareDialog link={pendingQmLink} onClose={() => setPendingQmLink(undefined)} onOpenPeer={peerOpener} />
+        <OverlayHost />
         <AlertDialog.Backdrop
           isOpen={pendingUrl !== undefined}
           onOpenChange={(open) => !open && requestClose()}

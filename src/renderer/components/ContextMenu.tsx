@@ -3,7 +3,10 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { Pressable } from 'react-aria-components';
 import { createPortal } from 'react-dom';
 
-import { type MessageReactionMenu, QuickReactionStrip, useMessageReactionMenu } from '@/components/ReactionBar';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { useMessageRowContext } from '@/lib/extensions/message-context';
+import { filterSlotEntries, useSlotEntries } from '@/lib/extensions/registry';
+import type { SlotContribution, SlotPropsMap } from '@/lib/extensions/types';
 
 export interface MenuPosition {
   x: number;
@@ -32,13 +35,15 @@ function OpenContextMenu({
   at,
   onClose,
   className,
-  reactionMenu,
+  headerEntries,
+  headerProps,
   children,
 }: {
   at: MenuPosition;
   onClose: () => void;
   className: string;
-  reactionMenu: MessageReactionMenu | undefined;
+  headerEntries: readonly SlotContribution<'context-menu.message-header'>[];
+  headerProps: SlotPropsMap['context-menu.message-header'] | undefined;
   children: ReactNode;
 }) {
   const popoverRef = useRef<HTMLElement>(null);
@@ -108,8 +113,17 @@ function OpenContextMenu({
     </Pressable>
   );
 
+  const hasHeader = headerProps !== undefined && headerEntries.length > 0;
+  const headerContent = hasHeader
+    ? headerEntries.map((entry) => (
+        <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.id}`} extensionId={entry.extensionId}>
+          {entry.render(headerProps)}
+        </ExtensionErrorBoundary>
+      ))
+    : null;
+
   if (!children) {
-    if (!reactionMenu) return null;
+    if (!hasHeader) return null;
     return createPortal(
       <Popover isOpen onOpenChange={(open) => !open && onClose()}>
         {anchor}
@@ -119,8 +133,8 @@ function OpenContextMenu({
           offset={6}
           className="app-no-drag rounded-full! bg-transparent! p-0! shadow-none!"
         >
-          <Popover.Dialog aria-label="快捷表情回应" className="p-0">
-            <QuickReactionStrip menu={reactionMenu} at={at} onClose={onClose} />
+          <Popover.Dialog aria-label="快捷操作" className="p-0">
+            {headerContent}
           </Popover.Dialog>
         </Popover.Content>
       </Popover>,
@@ -135,7 +149,7 @@ function OpenContextMenu({
   return createPortal(
     <Dropdown isOpen onOpenChange={(open) => !open && onClose()}>
       {anchor}
-      {reactionMenu ? (
+      {hasHeader ? (
         <Dropdown.Popover
           ref={popoverRef}
           placement="bottom start"
@@ -147,7 +161,7 @@ function OpenContextMenu({
             <div
               className={`absolute ${placeCapsuleBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} ${alignCapsuleRight ? 'right-0' : 'left-0'}`}
             >
-              <QuickReactionStrip menu={reactionMenu} at={at} onClose={onClose} />
+              {headerContent}
             </div>
           </div>
         </Dropdown.Popover>
@@ -168,8 +182,8 @@ function OpenContextMenu({
 
 /**
  * A desktop context menu opened at the pointer: its trigger is an empty fixed point in document.body so transformed
- * scroll containers (such as virtual lists) do not offset it. Inside a reactable group message, renders the floating
- * quick-reaction capsule directly above the menu (or alone when the message has no other menu items).
+ * scroll containers (such as virtual lists) do not offset it. Inside a message row, renders any extension-contributed
+ * floating header capsule directly above the menu (or alone when the message has no other menu items).
  */
 export function ContextMenu({
   at,
@@ -181,16 +195,32 @@ export function ContextMenu({
   at: MenuPosition | undefined;
   onClose: () => void;
   className?: string;
-  /** Whether to attach the enclosing message's quick-reaction capsule; disable for non-message menus like person cards. */
+  /** Whether to attach message context-menu header extensions; disable for non-message menus like person cards. */
   reactions?: boolean;
   children?: ReactNode;
 }) {
-  const enclosingReactionMenu = useMessageReactionMenu();
-  const reactionMenu = reactions ? enclosingReactionMenu : undefined;
-  if (!at || (!children && !reactionMenu)) return null;
+  const rowContext = useMessageRowContext();
+  const slotEntries = useSlotEntries('context-menu.message-header');
+  const headerProps: SlotPropsMap['context-menu.message-header'] | undefined =
+    at && reactions && rowContext
+      ? {
+          message: rowContext.message,
+          at,
+          onClose,
+          ...(rowContext.onToggleReaction ? { onToggleReaction: rowContext.onToggleReaction } : {}),
+        }
+      : undefined;
+  const headerEntries = headerProps ? filterSlotEntries(slotEntries, headerProps) : [];
+  if (!at || (!children && headerEntries.length === 0)) return null;
 
   return (
-    <OpenContextMenu at={at} onClose={onClose} className={className} reactionMenu={reactionMenu}>
+    <OpenContextMenu
+      at={at}
+      onClose={onClose}
+      className={className}
+      headerEntries={headerEntries}
+      headerProps={headerProps}
+    >
       {children}
     </OpenContextMenu>
   );

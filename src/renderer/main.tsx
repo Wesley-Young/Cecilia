@@ -5,12 +5,33 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from '@/App';
+import { bundledRendererExtensions, essentialRendererExtensions } from '@/extensions';
+import {
+  hotReloadRendererExtensions,
+  registerBundledRendererExtensions,
+  registerEssentialRendererExtensions,
+} from '@/lib/extensions/host';
+import { installRendererExtensionSdk } from '@/lib/extensions/sdk';
+import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { migrateLegacySendShortcut } from '@/lib/keybindings';
 import { queryClient } from '@/lib/rpc';
 import { syncTheme } from '@/lib/theme';
 
 syncTheme();
 migrateLegacySendShortcut();
+installRendererExtensionSdk();
+registerEssentialRendererExtensions(essentialRendererExtensions);
+registerBundledRendererExtensions(bundledRendererExtensions);
+
+if (import.meta.hot) {
+  import.meta.hot.accept('@/extensions', (next) => {
+    if (!next) return;
+    hotReloadRendererExtensions(
+      next.essentialRendererExtensions as readonly RendererExtensionDefinition[],
+      next.bundledRendererExtensions as readonly RendererExtensionDefinition[],
+    );
+  });
+}
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing root element');

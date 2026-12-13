@@ -1,4 +1,4 @@
-import { Avatar, Button, Chip, Dropdown, SearchField, toast } from '@heroui/react';
+import { Avatar, Button, Chip, Dropdown, SearchField, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, ChevronLeft, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
 import {
@@ -32,6 +32,7 @@ import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from 
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
+import { useMenuItems } from '@/lib/extensions/registry';
 import { listTime } from '@/lib/format';
 import { carriesDraggedImage, carriesDroppableImage, type DroppedImage, readDroppedImage } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
@@ -137,6 +138,7 @@ interface Props {
 
 const ConversationRow = memo(function ConversationRow({
   conversation,
+  online,
   active,
   dropping,
   highlighted,
@@ -150,6 +152,7 @@ const ConversationRow = memo(function ConversationRow({
   onSetMsgMask,
 }: {
   conversation: Conversation;
+  online: boolean;
   active: boolean;
   dropping: boolean;
   highlighted: boolean;
@@ -167,6 +170,7 @@ const ConversationRow = memo(function ConversationRow({
   const unreadIncreases = useIncreaseCount(conversation.unread);
   const msgMask = conversation.peer.scene === 'group' ? msgMaskOf(conversation) : undefined;
   const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const extMenuItems = useMenuItems('menu.conversation', menuAt ? { conversation, online } : undefined);
   const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     setMenuAt({ x: event.clientX, y: event.clientY });
@@ -253,6 +257,7 @@ const ConversationRow = memo(function ConversationRow({
               onAction={(action) => {
                 setMenuAt(undefined);
                 if (action === 'toggle-pin') onTogglePin(conversation.peer, !conversation.pinned);
+                extMenuItems.find((item) => item.key === action)?.run();
               }}
             >
               <ContextMenuItem
@@ -281,6 +286,16 @@ const ConversationRow = memo(function ConversationRow({
                   </Dropdown.Menu>
                 </ContextSubmenu>
               )}
+              {extMenuItems.length > 0 && <Separator />}
+              {extMenuItems.map((item) => (
+                <ContextMenuItem
+                  key={item.key}
+                  id={item.key}
+                  variant={item.variant === 'danger' ? 'danger' : 'default'}
+                  icon={item.icon ?? <span className="size-3.5" />}
+                  label={item.label}
+                />
+              ))}
             </Dropdown.Menu>
           </ContextMenu>
         )}
@@ -1337,6 +1352,7 @@ export default function ConversationList({
                 <ConversationRow
                   key={entry.key}
                   conversation={conversation}
+                  online={online}
                   active={active}
                   dropping={droppingKey === entry.key}
                   highlighted={highlighted}

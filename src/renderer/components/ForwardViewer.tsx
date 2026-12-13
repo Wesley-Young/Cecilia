@@ -3,17 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, X } from 'lucide-react';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 
-import { parseLightApp } from '#core/model/light-app.ts';
 import type { ForwardedMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
-import { isSuperFace, SuperFaceView } from '@/components/FaceView';
-import { FileCard } from '@/components/FileCard';
-import { ForwardCard, type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
-import { collectPictures, ImageViewerProvider, pictureItemId } from '@/components/ImageViewer';
-import { LightAppCard } from '@/components/LightAppCard';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
+import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
-import { ContentBubble, isPicture, PictureView, VideoView } from '@/components/SegmentView';
-import { VoiceMessage } from '@/components/VoiceMessage';
+import { ContentBubble } from '@/components/SegmentView';
+import { useStandaloneRenderer } from '@/lib/extensions/registry';
+import type { StandaloneRenderContext } from '@/lib/extensions/types';
 import { initial, messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
 
@@ -38,17 +36,25 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 }
 
 function ForwardedRow({ message, messageKey, peer }: { message: ForwardedMessage; messageKey: string; peer?: Peer }) {
-  // A lone picture, video, super face, nested forward card, file card, light-app card, or voice stands with its own layout.
-  const [only] = message.segments;
-  const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
-  const video = message.segments.length === 1 && only?.type === 'video' ? only : undefined;
-  const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
-  const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
-  const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
-  const lightApp =
-    message.segments.length === 1 && only?.type === 'light-app' ? parseLightApp(only.appName, only.payload) : null;
-  const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
   const fileContext = peer ? { peer, outgoing: false } : undefined;
+  const [only] = message.segments;
+  const standaloneCtx: StandaloneRenderContext | undefined =
+    message.segments.length === 1 && only
+      ? {
+          messageKey,
+          segment: only,
+          outgoing: false,
+          cornerClassName: 'rounded-tl-md',
+          dimClassName: '',
+          mediaClassName: 'rounded-2xl',
+          cardClassName: 'rounded-2xl rounded-tl-md shadow-xs',
+          inForward: true,
+          fileContext,
+          actions: {},
+        }
+      : undefined;
+  const standalone = useStandaloneRenderer(standaloneCtx?.segment, standaloneCtx);
+
   return (
     <div className="flex gap-2.5 pt-3">
       <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
@@ -57,24 +63,10 @@ function ForwardedRow({ message, messageKey, peer }: { message: ForwardedMessage
       </Avatar>
       <div className="flex min-w-0 max-w-[min(80%,32rem)] flex-col items-start">
         <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>
-        {picture ? (
-          <PictureView segment={picture} id={pictureItemId(messageKey, 0)} className="rounded-2xl" />
-        ) : video ? (
-          <VideoView segment={video} className="rounded-2xl" />
-        ) : superFace ? (
-          <SuperFaceView segment={superFace} standalone />
-        ) : forward ? (
-          <ForwardCard segment={forward} className="rounded-2xl rounded-tl-md shadow-xs" />
-        ) : file ? (
-          <FileCard segment={file} context={fileContext} className="rounded-2xl rounded-tl-md shadow-xs" />
-        ) : lightApp ? (
-          <LightAppCard card={lightApp} className="rounded-2xl rounded-tl-md shadow-xs" />
-        ) : record ? (
-          <VoiceMessage
-            segment={record}
-            playbackId={`voice:forward:${messageKey}:0`}
-            className="rounded-2xl rounded-tl-md bg-bubble-in text-bubble-in-foreground shadow-xs"
-          />
+        {standalone && standaloneCtx ? (
+          <ExtensionErrorBoundary extensionId={standalone.extensionId}>
+            {standalone.renderer.render(standaloneCtx)}
+          </ExtensionErrorBoundary>
         ) : (
           <>
             <ContentBubble

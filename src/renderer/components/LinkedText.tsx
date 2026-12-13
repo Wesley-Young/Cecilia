@@ -1,13 +1,14 @@
 import { Fragment } from 'react';
 
 import { useExternalLink } from '@/components/ExternalLinkDialog';
+import type { TextTransform } from '@/lib/extensions/types';
 import { splitTextLinks } from '@/lib/links';
-import { formatPanguParts } from '@/lib/pangu';
 
 /** Renders plain text with detected http(s) URLs turned into clickable external links. */
-export function LinkedText({ text, pangu }: { text: string; pangu?: boolean }) {
+export function LinkedText({ text, transformText }: { text: string; transformText?: TextTransform }) {
   const openLink = useExternalLink();
-  const parts = pangu ? formatPanguParts(text) : splitTextLinks(text);
+  const formatted = transformText ? transformText(text) : text;
+  const parts = splitTextLinks(formatted);
   if (parts.length === 0) return null;
   if (parts.length === 1 && parts[0]?.type === 'text') return <>{parts[0].text}</>;
   const linkClass =

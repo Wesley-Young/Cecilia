@@ -1,18 +1,6 @@
 import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import {
-  Copy,
-  ExternalLink,
-  ImageOff,
-  Link2,
-  LocateFixed,
-  Play,
-  QrCode,
-  RefreshCw,
-  Sparkles,
-  Video,
-  X,
-} from 'lucide-react';
+import { Copy, ExternalLink, ImageOff, Link2, LocateFixed, Play, RefreshCw, Sparkles, Video, X } from 'lucide-react';
 import {
   Fragment,
   type MouseEvent,
@@ -43,10 +31,9 @@ import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { type ClipboardPart, copyParts, selectedPartsIn } from '@/lib/clipboard';
+import { useDisplayTextTransform, useLinkResolution } from '@/lib/extensions/registry';
 import { messageTime } from '@/lib/format';
-import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
-import { usePanguRender } from '@/lib/toolbox';
 
 /** Pages stay fresh briefly so reopening does not flash a spinner. */
 const listStaleTime = 30_000;
@@ -279,8 +266,9 @@ function EssenceCard({
   onJump?: () => void;
 }) {
   const openLink = useExternalLink();
-  const pangu = usePanguRender();
+  const transformText = useDisplayTextTransform();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
+  const linkAction = useLinkResolution(menu?.linkHref);
   const blocks = useMemo(() => toContentBlocks(message.segments), [message.segments]);
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
@@ -368,7 +356,7 @@ function EssenceCard({
                     segment.type === 'text' ? (
                       // biome-ignore lint/suspicious/noArrayIndexKey: segments do not reorder within a message
                       <Fragment key={idx}>
-                        <LinkedText text={segment.text} pangu={pangu} />
+                        <LinkedText text={segment.text} transformText={transformText} />
                       </Fragment>
                     ) : (
                       <FaceView
@@ -424,10 +412,14 @@ function EssenceCard({
               }}
             >
               {menu?.linkHref &&
-                (parseQmUrl(menu.linkHref) ? (
-                  <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+                (linkAction?.kind === 'handle' ? (
+                  <ContextMenuItem
+                    id="open-link"
+                    icon={linkAction.icon ?? <ExternalLink className="size-3.5" />}
+                    label={linkAction.label}
+                  />
                 ) : (
-                  !isQmShareUrl(menu.linkHref) && (
+                  linkAction?.kind !== 'block' && (
                     <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
                   )
                 ))}

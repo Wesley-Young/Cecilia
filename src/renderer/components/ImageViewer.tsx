@@ -18,8 +18,8 @@ import { chordOf } from '#core/model/keybinding.ts';
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { copyImage } from '@/lib/clipboard';
+import { extractGalleryImages, registerImageViewerOpener } from '@/lib/extensions/registry';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
-import { extractMarkdownImages, markdownImageItemId } from '@/lib/markdown';
 import { core, errorMessage } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
@@ -59,14 +59,12 @@ export function collectPictures<T>(
         items.push({ id: baseId, segment, messageKey });
         continue;
       }
-      if (segment.type === 'markdown') {
-        for (const [imageIndex, image] of extractMarkdownImages(segment.content).entries()) {
-          items.push({
-            id: markdownImageItemId(baseId, imageIndex),
-            segment: { type: 'url', url: image.url, summary: image.alt },
-            messageKey,
-          });
-        }
+      for (const extracted of extractGalleryImages(segment, baseId)) {
+        items.push({
+          id: extracted.id,
+          segment: extracted.segment,
+          messageKey,
+        });
       }
     }
   }
@@ -196,6 +194,7 @@ export function ImageViewerProvider({
     },
     [clearNotice, clearPendingStep],
   );
+  useEffect(() => registerImageViewerOpener(open), [open]);
   const close = useCallback(() => {
     jumpSessionRef.current += 1;
     jumpingRef.current = false;

@@ -32,8 +32,8 @@ import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { useImageViewer } from '@/components/ImageViewer';
 import PersonButton from '@/components/PersonButton';
 import { copyImage, imageSrcAttr, imageSubTypeAttr, imageSummaryAttr } from '@/lib/clipboard';
+import type { TextTransform } from '@/lib/extensions/types';
 import { type MathBlockToken, type MathInlineToken, markdownImageItemId, parseMarkdownTokens } from '@/lib/markdown';
-import { formatPanguText } from '@/lib/pangu';
 import { errorMessage } from '@/lib/rpc';
 
 /** Context of the message holding a Markdown segment, used by `inlinecmd` and `show_pslcard` links. */
@@ -482,7 +482,7 @@ function CodeBlock({ code, lang, outgoing }: { code: string; lang?: string; outg
 
 interface RenderContext {
   outgoing?: boolean;
-  pangu?: boolean;
+  transformText?: TextTransform;
   imageIdPrefix?: string;
   imageIndexMap: Map<Tokens.Image, number>;
   openLink?: (url: string) => void;
@@ -519,7 +519,7 @@ function renderInline(tokens: readonly Token[] | undefined, ctx: RenderContext):
           return <Fragment key={index}>{renderInline(t.tokens, ctx)}</Fragment>;
         }
         const decoded = decodeBasicEntities(t.text);
-        const text = ctx.pangu ? formatPanguText(decoded) : decoded;
+        const text = ctx.transformText ? ctx.transformText(decoded) : decoded;
         // biome-ignore lint/suspicious/noArrayIndexKey: parsed AST order is immutable
         return <Fragment key={index}>{text}</Fragment>;
       }
@@ -810,7 +810,7 @@ function renderBlocks(tokens: readonly Token[] | undefined, ctx: RenderContext):
           return <Fragment key={index}>{renderInline(t.tokens, ctx)}</Fragment>;
         }
         const decoded = decodeBasicEntities(t.text);
-        const text = ctx.pangu ? formatPanguText(decoded) : decoded;
+        const text = ctx.transformText ? ctx.transformText(decoded) : decoded;
         // biome-ignore lint/suspicious/noArrayIndexKey: parsed AST order is immutable
         return <Fragment key={index}>{text}</Fragment>;
       }
@@ -969,13 +969,13 @@ function renderBlocks(tokens: readonly Token[] | undefined, ctx: RenderContext):
 export function MarkdownView({
   content,
   outgoing,
-  pangu,
+  transformText,
   imageIdPrefix,
   source,
 }: {
   content: string;
   outgoing?: boolean;
-  pangu?: boolean;
+  transformText?: TextTransform;
   /** Stable segment prefix (`${messageKey}:${segmentIndex}`) used to link inline images into the chat gallery. */
   imageIdPrefix?: string;
   /** Source chat and message context for `mqqapi://aio/inlinecmd` and `mqqapi://card/show_pslcard`. */
@@ -990,7 +990,7 @@ export function MarkdownView({
 
   return (
     <div className="min-w-0 whitespace-normal wrap-anywhere">
-      {renderBlocks(tokens, { outgoing, pangu, imageIdPrefix, imageIndexMap, openLink, actions, source })}
+      {renderBlocks(tokens, { outgoing, transformText, imageIdPrefix, imageIndexMap, openLink, actions, source })}
     </div>
   );
 }

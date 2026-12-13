@@ -14,6 +14,7 @@ import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { VideoViewerProvider } from '@/components/VideoViewer';
 import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
+import { runLegacyToolboxMigrationOnce, syncExtensionsState } from '@/lib/extensions/host';
 import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
@@ -37,7 +38,16 @@ export default function App() {
   const [editingRemoteRecovery, setEditingRemoteRecovery] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   useEffect(() => onCorePortReconnect(resetAccountCache), []);
+  useEffect(() => runLegacyToolboxMigrationOnce(), []);
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
+  useSubscription(
+    shell.extensions.stateUpdates.subscriptionOptions(undefined, {
+      onData: (next) => {
+        queryClient.setQueryData(shell.extensions.state.queryKey(), next);
+        syncExtensionsState(next);
+      },
+    }),
+  );
   useSubscription(shell.downloads.updates.subscriptionOptions(undefined, { onData: applyDownloadUpdate }));
   useSubscription(
     shell.updater.stateUpdates.subscriptionOptions(undefined, {

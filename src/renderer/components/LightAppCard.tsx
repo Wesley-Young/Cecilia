@@ -9,7 +9,6 @@ import {
   ListChecks,
   type LucideIcon,
   Music,
-  QrCode,
   Quote,
   Rss,
   Undo2,
@@ -22,7 +21,7 @@ import type { LightAppCardData, LightAppSourceKind } from '#core/model/light-app
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { copyParts } from '@/lib/clipboard';
-import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
+import { useLinkResolution } from '@/lib/extensions/registry';
 
 const sourceIcons = {
   link: Globe,
@@ -79,6 +78,7 @@ export function LightAppCard({
   const showImage = card.image !== undefined && brokenImage !== card.image;
   const targetUrl = card.url;
   const clickable = targetUrl !== undefined && openLink !== undefined;
+  const linkAction = useLinkResolution(targetUrl);
 
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -197,10 +197,14 @@ export function LightAppCard({
           }}
         >
           {clickable &&
-            (parseQmUrl(targetUrl) ? (
-              <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+            (linkAction?.kind === 'handle' ? (
+              <ContextMenuItem
+                id="open-link"
+                icon={linkAction.icon ?? <ExternalLink className="size-3.5" />}
+                label={linkAction.label}
+              />
             ) : (
-              !isQmShareUrl(targetUrl) && (
+              linkAction?.kind !== 'block' && (
                 <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
               )
             ))}

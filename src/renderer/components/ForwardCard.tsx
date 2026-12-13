@@ -4,7 +4,7 @@ import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { useMessageReactionMenu } from '@/components/ReactionBar';
+import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
 
 export type ForwardSegment = Extract<Segment, { type: 'forward' }>;
 
@@ -45,7 +45,7 @@ export function ForwardCard({
   className?: string;
 }) {
   const openForward = useForwardViewer();
-  const reactionMenu = useMessageReactionMenu();
+  const hasMenuHeader = useHasMessageMenuHeader();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
@@ -54,7 +54,7 @@ export function ForwardCard({
   const hasPrimary = Boolean(onReply || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasItems = hasPrimary || hasDanger;
-  const hasMenu = hasItems || Boolean(reactionMenu);
+  const hasMenu = hasItems || hasMenuHeader;
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();

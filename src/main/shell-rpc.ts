@@ -3,6 +3,15 @@ import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
 import { z } from 'zod';
 
 import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
+import {
+  type ExtensionEvent,
+  type ExtensionsState,
+  type ExternalPluginInstallPreview,
+  extensionIdPattern,
+  extensionMethodPattern,
+  type LegacyToolboxMigrationInput,
+  maxPluginZipFileBytes,
+} from '#core/model/extension.ts';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import { keybindingActions, maxChordsPerAction } from '#core/model/keybinding.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -16,12 +25,6 @@ import type {
 import { isThemeChoice, themeSummaries } from '#main/plugins/appearance/themes.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
 import type { DownloadedFileEntry, DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
-import {
-  type GitHubPreviewResult,
-  type GitHubStatus,
-  type GitHubTarget,
-  githubTargetSchema,
-} from '#main/plugins/github/schema.ts';
 import type { AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
@@ -47,7 +50,6 @@ import {
 } from '#main/plugins/prefs/service.ts';
 import { parseAvatarPath } from '#main/plugins/protocol/avatars.ts';
 import { appOrigin, avatarsPrefix } from '#main/plugins/protocol/scheme.ts';
-import { type QmPreviewResult, type QmTarget, qmTargetSchema } from '#main/plugins/qm/schema.ts';
 import {
   type ClearableCacheCategoryId,
   type ClearCacheResult,
@@ -116,7 +118,7 @@ export interface ShellInfo {
   mock: boolean;
 }
 
-/** Opens an http(s) URL in the system browser, blocking QQ share links that cannot complete in a desktop browser. */
+/** Opens an http(s) URL in the system browser. */
 async function openExternalUrl(raw: string) {
   let parsed: URL;
   try {
@@ -126,10 +128,6 @@ async function openExternalUrl(raw: string) {
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '仅支持打开 http 或 https 链接' });
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (host === 'qm.qq.com' || (host === 'qun.qq.com' && parsed.pathname.startsWith('/universal-share/share'))) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: 'QQ 分享链接请用手机 QQ 扫码打开' });
   }
   await shell.openExternal(parsed.href);
 }
@@ -256,14 +254,23 @@ export interface GlobalShortcutSession {
   getFailed(): string[];
 }
 
-export interface GitHubPreviewSession {
-  preview(target: GitHubTarget): Promise<GitHubPreviewResult>;
-  getStatus(): GitHubStatus;
-  setToken(token: string): Promise<GitHubStatus>;
-}
-
-export interface QmPreviewSession {
-  preview(target: QmTarget): Promise<QmPreviewResult>;
+export interface ExtensionsSession {
+  getState(): ExtensionsState;
+  /** Emits the latest extensions snapshot whenever enablement, status or config change, or `null` on dispose. */
+  onStateChange(listener: (state: ExtensionsState | null) => void): () => void;
+  setEnabled(id: string, enabled: boolean): Promise<ExtensionsState>;
+  updateConfig(id: string, patch: Record<string, unknown>): Promise<ExtensionsState>;
+  invoke(id: string, method: string, payload: unknown, signal?: AbortSignal): Promise<unknown>;
+  onPluginEvent(id: string, listener: (event: ExtensionEvent | null) => void): () => void;
+  migrateLegacyToolbox(input: LegacyToolboxMigrationInput): Promise<ExtensionsState>;
+  reloadExternal(): Promise<ExtensionsState>;
+  openPluginsFolder(): Promise<void>;
+  prepareInstallFromZip(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
+  prepareInstallFromZipBytes(bytes: Uint8Array): Promise<ExternalPluginInstallPreview>;
+  prepareInstallFromFolder(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
+  confirmInstall(token: string): Promise<{ installedId: string; state: ExtensionsState }>;
+  cancelInstall(token: string): Promise<void>;
+  uninstall(id: string): Promise<ExtensionsState>;
 }
 
 export interface UpdaterSession {
@@ -426,13 +433,27 @@ async function* listenState<T>(
   }
 }
 
+const extensionIdSchema = z.string().regex(extensionIdPattern, '无效的插件标识');
+const extensionMethodSchema = z.string().regex(extensionMethodPattern, '无效的插件方法');
+const legacyToolboxMigrationSchema = z.object({
+  enabled: z
+    .object({
+      'github-preview': z.boolean().optional(),
+      'auto-pangu': z.boolean().optional(),
+      'image-summary': z.boolean().optional(),
+    })
+    .optional(),
+  githubPreview: z.object({ enhanced: z.boolean().optional() }).optional(),
+  autoPangu: z.object({ outgoing: z.boolean().optional(), incoming: z.boolean().optional() }).optional(),
+  imageSummary: z.object({ summary: z.string().max(100).optional() }).optional(),
+});
+
 /** The main process's own RPC surface, served over app://. Account features live in the core router instead. */
 export function createShellRouter(
   info: ShellInfo,
   window: WindowSession,
   prefs: ShellPrefsSession,
-  github: GitHubPreviewSession,
-  qm: QmPreviewSession,
+  extensions: ExtensionsSession,
   updater: UpdaterSession,
   accounts: AccountsSession & BackendSession,
   customCss: CustomCssSession,
@@ -738,15 +759,58 @@ export function createShellRouter(
         .input(z.object({ tokens: z.array(z.string().regex(/^[0-9a-f]{32}$/)).max(200) }))
         .mutation(({ input }) => uploads.release(input.tokens)),
     },
-    github: {
-      preview: t.procedure.input(githubTargetSchema).query(({ input }) => github.preview(input)),
-      status: t.procedure.query(() => github.getStatus()),
-      setToken: t.procedure
-        .input(z.object({ token: z.string().max(500) }))
-        .mutation(({ input }) => github.setToken(input.token)),
-    },
-    qm: {
-      preview: t.procedure.input(qmTargetSchema).query(({ input }) => qm.preview(input)),
+    extensions: {
+      state: t.procedure.query(() => extensions.getState()),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => extensions.getState(),
+          (listener) => extensions.onStateChange(listener),
+          signal,
+        ),
+      ),
+      setEnabled: t.procedure
+        .input(z.object({ id: extensionIdSchema, enabled: z.boolean() }))
+        .mutation(({ input }) => extensions.setEnabled(input.id, input.enabled)),
+      updateConfig: t.procedure
+        .input(z.object({ id: extensionIdSchema, patch: z.record(z.string(), z.unknown()) }))
+        .mutation(({ input }) => extensions.updateConfig(input.id, input.patch)),
+      query: t.procedure
+        .input(z.object({ id: extensionIdSchema, method: extensionMethodSchema, payload: z.unknown().optional() }))
+        .query(({ input, signal }) => extensions.invoke(input.id, input.method, input.payload, signal)),
+      mutate: t.procedure
+        .input(z.object({ id: extensionIdSchema, method: extensionMethodSchema, payload: z.unknown().optional() }))
+        .mutation(({ input, signal }) => extensions.invoke(input.id, input.method, input.payload, signal)),
+      events: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .subscription(({ input, signal }) =>
+          listenEvents<ExtensionEvent>((listener) => extensions.onPluginEvent(input.id, listener), signal),
+        ),
+      migrateLegacyToolbox: t.procedure
+        .input(legacyToolboxMigrationSchema)
+        .mutation(({ input }) => extensions.migrateLegacyToolbox(input)),
+      reload: t.procedure.mutation(() => extensions.reloadExternal()),
+      openPluginsFolder: t.procedure.mutation(() => extensions.openPluginsFolder()),
+      prepareInstallFromZip: t.procedure.mutation(() => extensions.prepareInstallFromZip()),
+      prepareInstallFromZipBytes: t.procedure
+        .input(
+          z.object({
+            dataBase64: z
+              .string()
+              .min(1, '压缩包为空')
+              .max(Math.ceil(maxPluginZipFileBytes / 3) * 4 + 4, '插件压缩包过大（上限 32 MB）'),
+          }),
+        )
+        .mutation(({ input }) => extensions.prepareInstallFromZipBytes(Buffer.from(input.dataBase64, 'base64'))),
+      prepareInstallFromFolder: t.procedure.mutation(() => extensions.prepareInstallFromFolder()),
+      confirmInstall: t.procedure
+        .input(z.object({ token: z.string().regex(/^[0-9a-f]{32}$/, '无效的安装会话') }))
+        .mutation(({ input }) => extensions.confirmInstall(input.token)),
+      cancelInstall: t.procedure
+        .input(z.object({ token: z.string().regex(/^[0-9a-f]{32}$/, '无效的安装会话') }))
+        .mutation(({ input }) => extensions.cancelInstall(input.token)),
+      uninstall: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .mutation(({ input }) => extensions.uninstall(input.id)),
     },
     customCss: {
       state: t.procedure.query(() => customCss.getState()),

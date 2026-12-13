@@ -65,13 +65,13 @@ import ComposerButtonsEditor from '@/components/ComposerButtonsEditor';
 import { ContextMenuItem } from '@/components/ContextMenu';
 import KeybindingsSection from '@/components/KeybindingsSection';
 import PeerAvatar from '@/components/PeerAvatar';
+import PluginsSection from '@/components/PluginsSection';
 import { CopyButton } from '@/components/ProfileCard';
 import RemoveAccountDialog from '@/components/RemoveAccountDialog';
 import { ReplyQuote } from '@/components/SegmentView';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
 import StorageSection from '@/components/StorageSection';
-import ToolboxSection from '@/components/ToolboxSection';
 import UpdateCard from '@/components/UpdateCard';
 import WindowTitleCard from '@/components/WindowTitleCard';
 import { useKeybindings } from '@/lib/keybindings';
@@ -1658,8 +1658,8 @@ export default function SettingsPane({ section, state, titleValues, onLogout }: 
             <AppearanceSection />
           ) : section === 'shortcuts' ? (
             <KeybindingsSection />
-          ) : section === 'toolbox' ? (
-            <ToolboxSection />
+          ) : section === 'plugins' ? (
+            <PluginsSection />
           ) : section === 'storage' ? (
             <StorageSection />
           ) : section === 'account' ? (

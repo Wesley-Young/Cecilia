@@ -10,9 +10,15 @@ const localHeaderSignature = 0x04034b50;
 const methodStored = 0;
 const methodDeflate = 8;
 
-const maxEntries = 128;
-const maxEntryBytes = 16 * 1024 * 1024;
-const maxTotalBytes = 32 * 1024 * 1024;
+const defaultMaxEntries = 128;
+const defaultMaxEntryBytes = 16 * 1024 * 1024;
+const defaultMaxTotalBytes = 32 * 1024 * 1024;
+
+export interface ExtractZipOptions {
+  maxEntries?: number;
+  maxEntryBytes?: number;
+  maxTotalBytes?: number;
+}
 
 export interface ZipEntry {
   /** Normalized POSIX-style relative path inside the archive. */
@@ -48,7 +54,10 @@ function findEocd(buffer: Buffer): number {
  * Extracts regular files from a ZIP buffer using Node's built-in zlib. Supports stored and deflate entries and
  * skips directories, hidden files, and unsafe paths.
  */
-export async function extractZip(bytes: Uint8Array): Promise<ZipEntry[]> {
+export async function extractZip(bytes: Uint8Array, options?: ExtractZipOptions): Promise<ZipEntry[]> {
+  const maxEntries = options?.maxEntries ?? defaultMaxEntries;
+  const maxEntryBytes = options?.maxEntryBytes ?? defaultMaxEntryBytes;
+  const maxTotalBytes = options?.maxTotalBytes ?? defaultMaxTotalBytes;
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (buffer.byteLength < 22) throw new Error('Invalid ZIP archive: too short');
 
@@ -89,8 +98,6 @@ export async function extractZip(bytes: Uint8Array): Promise<ZipEntry[]> {
     if (!safePath) continue;
 
     if (uncompressedSize > maxEntryBytes) throw new Error(`ZIP entry too large: ${safePath}`);
-    totalUncompressed += uncompressedSize;
-    if (totalUncompressed > maxTotalBytes) throw new Error('ZIP archive exceeds maximum uncompressed size');
 
     if (localHeaderOffset + 30 > cdOffset) throw new Error('Invalid ZIP archive: local header out of bounds');
     if (buffer.readUInt32LE(localHeaderOffset) !== localHeaderSignature) {
@@ -113,6 +120,9 @@ export async function extractZip(bytes: Uint8Array): Promise<ZipEntry[]> {
     } else {
       throw new Error(`Unsupported ZIP compression method ${method} for ${safePath}`);
     }
+
+    totalUncompressed += data.byteLength;
+    if (totalUncompressed > maxTotalBytes) throw new Error('ZIP archive exceeds maximum uncompressed size');
 
     entries.push({ path: safePath, data });
   }

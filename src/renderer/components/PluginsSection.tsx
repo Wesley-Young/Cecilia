@@ -1,0 +1,823 @@
+import { AlertDialog, Button, Chip, Dropdown, Modal, Spinner, Switch, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  Captions,
+  ChevronDown,
+  FileArchive,
+  FolderGit2,
+  FolderOpen,
+  FolderPlus,
+  Globe,
+  HardDrive,
+  KeyRound,
+  LayoutPanelTop,
+  type LucideIcon,
+  Plus,
+  Puzzle,
+  QrCode,
+  RefreshCw,
+  SeparatorVertical,
+  Settings,
+  ShieldAlert,
+  SlidersHorizontal,
+  Terminal,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import {
+  bundledExtensionIds,
+  type ExtensionPermission,
+  type ExtensionSnapshot,
+  type ExternalPluginInstallPreview,
+  maxPluginZipFileBytes,
+} from '#core/model/extension.ts';
+import { ContextMenuItem } from '@/components/ContextMenu';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { syncExtensionsState, useRendererExtensionErrors } from '@/lib/extensions/host';
+import { useSlotEntries } from '@/lib/extensions/registry';
+import type { SlotContribution } from '@/lib/extensions/types';
+import { errorMessage, queryClient, shell } from '@/lib/rpc';
+
+const extensionIcons: Partial<Record<string, LucideIcon>> = {
+  [bundledExtensionIds.githubPreview]: FolderGit2,
+  [bundledExtensionIds.autoPangu]: SeparatorVertical,
+  [bundledExtensionIds.imageSummary]: Captions,
+  [bundledExtensionIds.qmPreview]: QrCode,
+};
+
+const permissionMeta = {
+  network: { label: '访问外部网络', icon: Globe },
+  secrets: { label: '存取加密凭据', icon: KeyRound },
+  storage: { label: '保存插件设置', icon: SlidersHorizontal },
+  cache: { label: '读写本地缓存', icon: HardDrive },
+} satisfies Record<ExtensionPermission, { label: string; icon: LucideIcon }>;
+
+interface PluginCapabilityItem {
+  key: string;
+  icon: LucideIcon;
+  label: string;
+  note?: string;
+  elevated?: boolean;
+}
+
+function capabilitiesOf(
+  manifest: ExtensionSnapshot['manifest'],
+  overrides?: { hasMainEntry?: boolean; hasRendererEntry?: boolean },
+): PluginCapabilityItem[] {
+  const list: PluginCapabilityItem[] = [];
+  const hasMain = overrides?.hasMainEntry ?? manifest.hasMainEntry === true;
+  const hasRenderer = overrides?.hasRendererEntry ?? manifest.rendererEntry !== undefined;
+  if (hasMain) {
+    list.push({
+      key: 'main',
+      icon: Terminal,
+      label: '运行后台本地代码',
+      note: '在完整 Node.js 环境中运行，可访问完整系统能力',
+      elevated: true,
+    });
+  }
+  if (hasRenderer) {
+    list.push({
+      key: 'renderer',
+      icon: LayoutPanelTop,
+      label: '扩展应用界面',
+    });
+  }
+  for (const permission of manifest.permissions) {
+    const meta = permissionMeta[permission];
+    list.push({ key: permission, icon: meta.icon, label: meta.label });
+  }
+  return list;
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      if (comma === -1) {
+        reject(new Error('无法读取压缩包内容'));
+        return;
+      }
+      resolve(result.slice(comma + 1));
+    };
+    reader.onerror = () => reject(new Error('无法读取压缩包内容'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function PluginRow({
+  item,
+  hasConfig,
+  rendererError,
+  toggling,
+  onToggle,
+  onOpenConfig,
+  onRequestUninstall,
+}: {
+  item: ExtensionSnapshot;
+  hasConfig: boolean;
+  rendererError?: string;
+  toggling: boolean;
+  onToggle: (enabled: boolean) => void;
+  onOpenConfig: () => void;
+  onRequestUninstall?: () => void;
+}) {
+  const { manifest, enabled, status } = item;
+  const Icon = extensionIcons[manifest.id] ?? Puzzle;
+  const effectiveError = item.error ?? rendererError;
+  const hasError = status === 'error' || rendererError !== undefined;
+  const isExternal = manifest.source === 'external';
+  const capabilities = isExternal ? capabilitiesOf(manifest) : [];
+
+  return (
+    <div className="flex flex-col gap-1.5 px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-default text-muted"
+          >
+            <Icon className="size-4" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-medium text-sm">{manifest.name}</span>
+              {capabilities.length > 0 && (
+                <span className="flex shrink-0 items-center gap-1">
+                  {capabilities.map(({ key, icon: CapIcon, label, elevated }) => (
+                    <span
+                      key={key}
+                      title={label}
+                      aria-label={label}
+                      className={`inline-flex items-center ${elevated ? 'text-danger' : 'text-muted'}`}
+                    >
+                      <CapIcon className="size-3" aria-hidden="true" />
+                    </span>
+                  ))}
+                </span>
+              )}
+              {isExternal && <span className="shrink-0 font-mono text-[11px] text-muted">v{manifest.version}</span>}
+              {hasError && (
+                <Chip size="sm" variant="soft" color="danger" className="h-5 shrink-0 px-2 text-[11px]">
+                  异常
+                </Chip>
+              )}
+            </div>
+            {manifest.description && <p className="truncate text-muted text-xs">{manifest.description}</p>}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {hasConfig && (
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label={`配置${manifest.name}`}
+              onPress={onOpenConfig}
+              className="size-8 rounded-full text-muted hover:text-foreground"
+            >
+              <Settings className="size-4" aria-hidden="true" />
+            </Button>
+          )}
+          {onRequestUninstall && (
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label={`卸载${manifest.name}`}
+              onPress={onRequestUninstall}
+              className="size-8 rounded-full text-muted hover:text-danger"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+            </Button>
+          )}
+          <Switch
+            aria-label={manifest.name}
+            isSelected={enabled}
+            isDisabled={toggling}
+            onChange={onToggle}
+            className="ml-0.5 shrink-0"
+          >
+            <Switch.Content>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+        </div>
+      </div>
+      {effectiveError && <p className="pl-11 text-danger text-xs">{effectiveError}</p>}
+    </div>
+  );
+}
+
+function PluginConfigDialog({
+  item,
+  entries,
+  onClose,
+  onUpdateConfig,
+}: {
+  item: ExtensionSnapshot | undefined;
+  entries: readonly SlotContribution<'settings.extension-config'>[];
+  onClose: () => void;
+  onUpdateConfig: (id: string, patch: Record<string, unknown>) => Promise<void>;
+}) {
+  const lastRef = useRef<{
+    item: ExtensionSnapshot;
+    entries: readonly SlotContribution<'settings.extension-config'>[];
+  }>(undefined);
+  if (item && entries.length > 0) {
+    lastRef.current = { item, entries };
+  }
+  const active = item && entries.length > 0 ? { item, entries } : lastRef.current;
+  const isOpen = item !== undefined && entries.length > 0;
+
+  return (
+    <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
+      <Modal.Container>
+        <Modal.Dialog className="w-96 max-w-[calc(100vw-2rem)]">
+          <Modal.Header>
+            <Modal.Heading>{active?.item.manifest.name}</Modal.Heading>
+          </Modal.Header>
+          <Modal.Body className="max-h-[calc(100vh-10rem)] overflow-y-auto pt-1 pb-5">
+            {active?.entries.map((entry) => (
+              <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.id}`} extensionId={entry.extensionId}>
+                {entry.render({
+                  id: active.item.manifest.id,
+                  config: active.item.config,
+                  updateConfig: (patch) => onUpdateConfig(active.item.manifest.id, patch),
+                })}
+              </ExtensionErrorBoundary>
+            ))}
+          </Modal.Body>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  );
+}
+
+function InstallPluginDialog({
+  preview,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  preview: ExternalPluginInstallPreview | undefined;
+  pending: boolean;
+  error: string | undefined;
+  onCancel: () => void;
+  onConfirm: (token: string) => void;
+}) {
+  const lastRef = useRef<ExternalPluginInstallPreview>(undefined);
+  if (preview) lastRef.current = preview;
+  const active = preview ?? lastRef.current;
+  const manifest = active?.manifest;
+  const isReplacing = active?.replacingVersion !== undefined;
+  const allCapabilities =
+    active && manifest
+      ? capabilitiesOf(manifest, {
+          hasMainEntry: active.hasMainEntry,
+          hasRendererEntry: active.hasRendererEntry,
+        })
+      : [];
+  const elevatedCapabilities = allCapabilities.filter((item) => item.elevated);
+  const standardCapabilities = allCapabilities.filter((item) => !item.elevated);
+  const hasCapabilities = allCapabilities.length > 0;
+
+  return (
+    <AlertDialog.Backdrop
+      isOpen={preview !== undefined}
+      onOpenChange={(open) => !open && !pending && onCancel()}
+      isDismissable={!pending}
+      isKeyboardDismissDisabled={pending}
+      className="app-no-drag"
+    >
+      <AlertDialog.Container>
+        <AlertDialog.Dialog className="w-96 max-w-[calc(100vw-2rem)]">
+          <AlertDialog.Header>
+            <AlertDialog.Icon status="danger">
+              <TriangleAlert className="size-5" aria-hidden="true" />
+            </AlertDialog.Icon>
+            <AlertDialog.Heading>{isReplacing ? '覆盖安装外部插件？' : '安装外部插件？'}</AlertDialog.Heading>
+          </AlertDialog.Header>
+          <AlertDialog.Body className="flex max-h-[calc(100vh-14rem)] flex-col gap-3 overflow-y-auto">
+            <div className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2.5 text-danger-soft-foreground text-xs leading-relaxed">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
+              <div className="flex flex-col gap-0.5">
+                <p className="font-semibold">外部插件代码不受信任</p>
+                <p className="opacity-90">
+                  Cecilia
+                  不会审查外部插件。恶意代码可能窃取账号与本地数据，甚至对计算机造成破坏，请仅安装来源完全可信的插件。
+                </p>
+              </div>
+            </div>
+            {active && manifest && (
+              <div className="flex flex-col gap-2 rounded-xl border border-separator bg-default/50 px-3 py-2.5 text-xs">
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="truncate font-medium text-foreground text-sm">{manifest.name}</span>
+                    <span className="shrink-0 font-mono text-muted">v{manifest.version}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-muted">
+                    <span className="truncate font-mono">{manifest.id}</span>
+                    {manifest.author && <span className="shrink-0 truncate">{manifest.author}</span>}
+                  </div>
+                </div>
+                {manifest.description && <p className="text-muted leading-relaxed">{manifest.description}</p>}
+                {active.replacingVersion && (
+                  <p className="border-separator border-t pt-2 text-warning-soft-foreground">
+                    将覆盖已安装的 <span className="font-mono">v{active.replacingVersion}</span>
+                  </p>
+                )}
+              </div>
+            )}
+            {hasCapabilities && (
+              <div className="flex flex-col gap-1.5">
+                <p className="px-0.5 font-medium text-muted text-xs">将获得的能力</p>
+                {elevatedCapabilities.length > 0 && (
+                  <ul className="flex flex-col gap-1.5">
+                    {elevatedCapabilities.map(({ key, icon: Icon, label, note }) => (
+                      <li
+                        key={key}
+                        className="flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger-soft/60 px-2.5 py-2 text-danger-soft-foreground text-xs"
+                      >
+                        <Icon className="mt-0.5 size-3.5 shrink-0 text-danger" aria-hidden="true" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="font-medium leading-snug">{label}</span>
+                          {note && <span className="text-[11px] opacity-85">{note}</span>}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {standardCapabilities.length > 0 && (
+                  <ul className={`grid gap-1.5 ${standardCapabilities.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                    {standardCapabilities.map(({ key, icon: Icon, label }) => (
+                      <li
+                        key={key}
+                        className="flex min-w-0 items-center gap-2 rounded-xl bg-default/40 px-2.5 py-2 text-foreground text-xs"
+                      >
+                        <Icon className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                        <span className="truncate font-medium leading-snug">{label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {error && <p className="text-danger text-xs">{error}</p>}
+          </AlertDialog.Body>
+          <AlertDialog.Footer>
+            <Button variant="secondary" autoFocus onPress={onCancel} isDisabled={pending}>
+              取消
+            </Button>
+            <Button variant="danger" isPending={pending} onPress={() => active && onConfirm(active.token)}>
+              {isReplacing ? '信任并覆盖' : '信任并安装'}
+            </Button>
+          </AlertDialog.Footer>
+        </AlertDialog.Dialog>
+      </AlertDialog.Container>
+    </AlertDialog.Backdrop>
+  );
+}
+
+function UninstallPluginDialog({
+  item,
+  pending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  item: ExtensionSnapshot | undefined;
+  pending: boolean;
+  error: string | undefined;
+  onClose: () => void;
+  onConfirm: (id: string) => void;
+}) {
+  const lastRef = useRef<ExtensionSnapshot>(undefined);
+  if (item) lastRef.current = item;
+  const active = item ?? lastRef.current;
+
+  return (
+    <AlertDialog.Backdrop
+      isOpen={item !== undefined}
+      onOpenChange={(open) => !open && !pending && onClose()}
+      isDismissable={!pending}
+      isKeyboardDismissDisabled={pending}
+      className="app-no-drag"
+    >
+      <AlertDialog.Container>
+        <AlertDialog.Dialog className="w-80">
+          <AlertDialog.Header>
+            <AlertDialog.Heading>卸载插件？</AlertDialog.Heading>
+          </AlertDialog.Header>
+          <AlertDialog.Body>
+            <p>将从插件目录移除「{active?.manifest.name}」，此操作无法撤销。</p>
+            {error && <p className="mt-2 text-danger text-xs">{error}</p>}
+          </AlertDialog.Body>
+          <AlertDialog.Footer>
+            <Button variant="secondary" autoFocus onPress={onClose} isDisabled={pending}>
+              取消
+            </Button>
+            <Button variant="danger" isPending={pending} onPress={() => active && onConfirm(active.manifest.id)}>
+              卸载
+            </Button>
+          </AlertDialog.Footer>
+        </AlertDialog.Dialog>
+      </AlertDialog.Container>
+    </AlertDialog.Backdrop>
+  );
+}
+
+/** Settings section for managing bundled and external Cecilia plugins. */
+export default function PluginsSection() {
+  const stateQuery = useQuery(shell.extensions.state.queryOptions());
+  const rendererErrors = useRendererExtensionErrors();
+  const allConfigEntries = useSlotEntries('settings.extension-config');
+  const [configuringId, setConfiguringId] = useState<string>();
+  const [uninstallingItem, setUninstallingItem] = useState<ExtensionSnapshot>();
+  const [pendingInstall, setPendingInstall] = useState<ExternalPluginInstallPreview>();
+  const [droppingZip, setDroppingZip] = useState(false);
+
+  const configByExtension = useMemo(() => {
+    const map = new Map<string, SlotContribution<'settings.extension-config'>[]>();
+    for (const entry of allConfigEntries) {
+      const list = map.get(entry.extensionId) ?? [];
+      list.push(entry);
+      map.set(entry.extensionId, list);
+    }
+    return map;
+  }, [allConfigEntries]);
+
+  const setEnabled = useMutation(
+    shell.extensions.setEnabled.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(shell.extensions.state.queryKey(), next);
+        syncExtensionsState(next);
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const updateConfig = useMutation(
+    shell.extensions.updateConfig.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(shell.extensions.state.queryKey(), next);
+        syncExtensionsState(next);
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const reloadExternal = useMutation(
+    shell.extensions.reload.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(shell.extensions.state.queryKey(), next);
+        syncExtensionsState(next);
+        toast('已重新扫描外部插件');
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const openPluginsFolder = useMutation(
+    shell.extensions.openPluginsFolder.mutationOptions({
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const confirmInstall = useMutation(
+    shell.extensions.confirmInstall.mutationOptions({
+      onSuccess: (result) => {
+        queryClient.setQueryData(shell.extensions.state.queryKey(), result.state);
+        syncExtensionsState(result.state);
+        const installed = result.state.items.find((entry) => entry.manifest.id === result.installedId);
+        setPendingInstall(undefined);
+        toast(`已安装「${installed?.manifest.name ?? result.installedId}」`);
+      },
+    }),
+  );
+  const cancelInstall = useMutation(shell.extensions.cancelInstall.mutationOptions());
+
+  const openInstallPreview = useCallback(
+    (preview: ExternalPluginInstallPreview) => {
+      confirmInstall.reset();
+      setPendingInstall(preview);
+    },
+    [confirmInstall],
+  );
+
+  const prepareFromZip = useMutation(
+    shell.extensions.prepareInstallFromZip.mutationOptions({
+      onSuccess: (result) => {
+        if (!result.cancelled && result.preview) openInstallPreview(result.preview);
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const prepareFromZipBytes = useMutation(
+    shell.extensions.prepareInstallFromZipBytes.mutationOptions({
+      onSuccess: openInstallPreview,
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const prepareFromFolder = useMutation(
+    shell.extensions.prepareInstallFromFolder.mutationOptions({
+      onSuccess: (result) => {
+        if (!result.cancelled && result.preview) openInstallPreview(result.preview);
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const uninstall = useMutation(
+    shell.extensions.uninstall.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(shell.extensions.state.queryKey(), next);
+        syncExtensionsState(next);
+        setUninstallingItem(undefined);
+        toast('已卸载插件');
+      },
+    }),
+  );
+
+  const handleUpdateConfig = useCallback(
+    async (id: string, patch: Record<string, unknown>) => {
+      await updateConfig.mutateAsync({ id, patch });
+    },
+    [updateConfig],
+  );
+
+  const handleDropZipFile = useCallback(
+    (file: File) => {
+      if (!file.name.toLowerCase().endsWith('.zip')) {
+        toast.danger('请拖入 .zip 格式的插件压缩包');
+        return;
+      }
+      if (file.size === 0) {
+        toast.danger('压缩包为空');
+        return;
+      }
+      if (file.size > maxPluginZipFileBytes) {
+        toast.danger('插件压缩包过大（上限 32 MB）');
+        return;
+      }
+      void readFileAsBase64(file)
+        .then((dataBase64) => prepareFromZipBytes.mutate({ dataBase64 }))
+        .catch((error: unknown) => toast.danger(errorMessage(error)));
+    },
+    [prepareFromZipBytes],
+  );
+
+  const preparing = prepareFromZip.isPending || prepareFromZipBytes.isPending || prepareFromFolder.isPending;
+  const dialogBusy =
+    configuringId !== undefined ||
+    uninstallingItem !== undefined ||
+    pendingInstall !== undefined ||
+    preparing ||
+    confirmInstall.isPending;
+
+  useEffect(() => {
+    if (dialogBusy) {
+      setDroppingZip(false);
+      return;
+    }
+    const carriesFiles = (dt: DataTransfer | null) => Boolean(dt?.types.includes('Files'));
+    const onDragOver = (event: DragEvent) => {
+      if (!carriesFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      setDroppingZip(true);
+    };
+    const onDragLeave = (event: DragEvent) => {
+      if (event.relatedTarget === null || (event.clientX === 0 && event.clientY === 0)) {
+        setDroppingZip(false);
+      }
+    };
+    const onDrop = (event: DragEvent) => {
+      if (!carriesFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      setDroppingZip(false);
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (files.length === 0) return;
+      if (files.length > 1) {
+        toast.danger('一次只能安装一个插件压缩包');
+        return;
+      }
+      const [file] = files;
+      if (file) handleDropZipFile(file);
+    };
+    const onBlur = () => setDroppingZip(false);
+
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [dialogBusy, handleDropZipFile]);
+
+  const dismissPendingInstall = () => {
+    const token = pendingInstall?.token;
+    confirmInstall.reset();
+    setPendingInstall(undefined);
+    if (token) cancelInstall.mutate({ token });
+  };
+
+  const items = stateQuery.data?.items ?? [];
+  const configuringItem = configuringId ? items.find((item) => item.manifest.id === configuringId) : undefined;
+  const configuringEntries =
+    configuringItem?.enabled && configuringItem.status === 'active'
+      ? (configByExtension.get(configuringItem.manifest.id) ?? [])
+      : [];
+
+  useEffect(() => {
+    if (configuringId && (!configuringItem?.enabled || configuringEntries.length === 0)) {
+      setConfiguringId(undefined);
+    }
+  }, [configuringEntries.length, configuringId, configuringItem]);
+
+  if (stateQuery.isPending) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (stateQuery.isError || !stateQuery.data) {
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-2xl border border-separator bg-surface p-5">
+        <p className="text-danger text-sm">{errorMessage(stateQuery.error)}</p>
+        <Button variant="secondary" size="sm" onPress={() => void stateQuery.refetch()}>
+          重试
+        </Button>
+      </div>
+    );
+  }
+
+  const { safeMode } = stateQuery.data;
+  const bundledItems = items.filter((item) => item.manifest.source === 'bundled' && !item.manifest.essential);
+  const externalItems = items.filter((item) => item.manifest.source === 'external');
+  const togglingId = setEnabled.isPending ? setEnabled.variables?.id : undefined;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {safeMode && (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-separator bg-surface p-4 text-sm">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+          <div className="flex flex-col gap-0.5">
+            <p className="font-medium">安全模式已启用</p>
+            <p className="text-muted text-xs">
+              本次启动传入了 <span className="font-mono">--no-plugins</span>，已跳过可选插件，可在此手动启用。
+            </p>
+          </div>
+        </div>
+      )}
+
+      {bundledItems.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="px-1 font-medium text-muted text-xs">内置插件</h3>
+          <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
+            {bundledItems.map((item) => {
+              const hasConfig =
+                item.enabled && item.status === 'active' && (configByExtension.get(item.manifest.id)?.length ?? 0) > 0;
+              return (
+                <PluginRow
+                  key={item.manifest.id}
+                  item={item}
+                  hasConfig={hasConfig}
+                  rendererError={rendererErrors.get(item.manifest.id)}
+                  toggling={togglingId === item.manifest.id}
+                  onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
+                  onOpenConfig={() => setConfiguringId(item.manifest.id)}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <h3 className="font-medium text-muted text-xs">外部插件</h3>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label="打开插件目录"
+              isPending={openPluginsFolder.isPending}
+              onPress={() => openPluginsFolder.mutate()}
+              className="size-7 rounded-lg text-muted hover:text-foreground"
+            >
+              <FolderOpen className="size-3.5" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label="重新扫描插件"
+              isPending={reloadExternal.isPending}
+              onPress={() => reloadExternal.mutate()}
+              className="size-7 rounded-lg text-muted hover:text-foreground"
+            >
+              <RefreshCw className={`size-3.5 ${reloadExternal.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
+            </Button>
+            <Dropdown>
+              <Button variant="secondary" size="sm" isPending={preparing} className="h-7 gap-1 px-2.5 text-xs">
+                <Plus className="size-3.5" aria-hidden="true" />
+                安装插件
+                <ChevronDown className="size-3 text-muted" aria-hidden="true" />
+              </Button>
+              <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag min-w-36 rounded-xl">
+                <Dropdown.Menu
+                  aria-label="选择安装方式"
+                  className="gap-0.5"
+                  onAction={(key) => {
+                    if (key === 'zip') prepareFromZip.mutate();
+                    if (key === 'folder') prepareFromFolder.mutate();
+                  }}
+                >
+                  <ContextMenuItem id="zip" icon={<FileArchive className="size-3.5" />} label="从 ZIP 安装" />
+                  <ContextMenuItem id="folder" icon={<FolderPlus className="size-3.5" />} label="从目录安装" />
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
+          </div>
+        </div>
+
+        {externalItems.length > 0 ? (
+          <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
+            {externalItems.map((item) => {
+              const hasConfig =
+                item.enabled && item.status === 'active' && (configByExtension.get(item.manifest.id)?.length ?? 0) > 0;
+              return (
+                <PluginRow
+                  key={item.manifest.id}
+                  item={item}
+                  hasConfig={hasConfig}
+                  rendererError={rendererErrors.get(item.manifest.id)}
+                  toggling={togglingId === item.manifest.id}
+                  onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
+                  onOpenConfig={() => setConfiguringId(item.manifest.id)}
+                  onRequestUninstall={() => {
+                    uninstall.reset();
+                    setUninstallingItem(item);
+                  }}
+                />
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-separator bg-surface px-4 py-6 text-center text-muted text-xs">
+            尚未安装外部插件，可将 ZIP 压缩包拖到此处
+          </div>
+        )}
+      </div>
+
+      <div
+        aria-hidden="true"
+        data-visible={droppingZip}
+        className="pointer-events-none fixed inset-4 z-30 flex items-center justify-center rounded-3xl border-2 border-accent border-dashed bg-background/70 backdrop-blur-xs transition-[opacity,scale,visibility] duration-200 ease-spring-gentle data-[visible=false]:invisible data-[visible=false]:scale-[0.97] data-[visible=false]:opacity-0 data-[visible=false]:duration-120 data-[visible=false]:ease-exit motion-reduce:transition-none"
+      >
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-separator bg-surface/95 px-6 py-4 shadow-overlay">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
+            <FileArchive className="size-5" strokeWidth={1.75} />
+          </span>
+          <p className="font-medium text-foreground text-sm">松开以安装 ZIP 插件</p>
+        </div>
+      </div>
+
+      <PluginConfigDialog
+        item={configuringItem}
+        entries={configuringEntries}
+        onClose={() => setConfiguringId(undefined)}
+        onUpdateConfig={handleUpdateConfig}
+      />
+
+      <InstallPluginDialog
+        preview={pendingInstall}
+        pending={confirmInstall.isPending}
+        error={confirmInstall.error ? errorMessage(confirmInstall.error) : undefined}
+        onCancel={dismissPendingInstall}
+        onConfirm={(token) => confirmInstall.mutate({ token })}
+      />
+
+      <UninstallPluginDialog
+        item={uninstallingItem}
+        pending={uninstall.isPending}
+        error={uninstall.error ? errorMessage(uninstall.error) : undefined}
+        onClose={() => {
+          uninstall.reset();
+          setUninstallingItem(undefined);
+        }}
+        onConfirm={(id) => uninstall.mutate({ id })}
+      />
+    </div>
+  );
+}

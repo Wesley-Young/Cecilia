@@ -10,7 +10,6 @@ import {
   ListChecks,
   MessageCirclePlus,
   Play,
-  QrCode,
   Quote,
   RotateCw,
   Trash2,
@@ -18,7 +17,7 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
 
-import { parseLightApp } from '#core/model/light-app.ts';
+import type { ChatMessage } from '#core/model/message.ts';
 import { peerKey } from '#core/model/peer.ts';
 import {
   type ImageSubType,
@@ -29,10 +28,10 @@ import {
 } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import CoverImage from '@/components/CoverImage';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
-import { FileCard, type FileContext } from '@/components/FileCard';
-import { ForwardCard } from '@/components/ForwardCard';
+import type { FileContext } from '@/components/FileCard';
 import {
   imageUrlLifetime,
   isPicture,
@@ -40,12 +39,9 @@ import {
   pictureItemId,
   useImageViewer,
 } from '@/components/ImageViewer';
-import { LightAppCard } from '@/components/LightAppCard';
 import { LinkedText } from '@/components/LinkedText';
-import { type MarkdownSource, MarkdownView } from '@/components/MarkdownView';
-import { useMessageReactionMenu } from '@/components/ReactionBar';
+import type { MarkdownSource } from '@/components/MarkdownView';
 import { useVideoViewer } from '@/components/VideoViewer';
-import { VoiceMessage } from '@/components/VoiceMessage';
 import {
   type ClipboardPart,
   clipboardPeerAttr,
@@ -61,11 +57,17 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
+import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
+import {
+  useDisplayTextTransform,
+  useLinkResolution,
+  useMenuItems,
+  useSegmentRenderer,
+} from '@/lib/extensions/registry';
+import type { SegmentRenderContext, TextTransform } from '@/lib/extensions/types';
 import { videoDuration } from '@/lib/format';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
-import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
-import { usePanguRender } from '@/lib/toolbox';
 import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
 
 export { isPicture, type PictureSegment };
@@ -193,7 +195,7 @@ function Picture(props: {
     onDelete,
   } = props;
   const copy = useMutation({ mutationFn: copyImage });
-  const reactionMenu = useMessageReactionMenu();
+  const hasMenuHeader = useHasMessageMenuHeader();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -226,7 +228,7 @@ function Picture(props: {
   const hasPrimary = Boolean(ready || onReply || showPlusOne || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasItems = hasPrimary || hasDanger;
-  const hasMenu = hasItems || Boolean(reactionMenu);
+  const hasMenu = hasItems || hasMenuHeader;
   const menu = hasMenu && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
       {hasItems && (
@@ -665,7 +667,7 @@ export function SegmentView({
   pictureId,
   playbackId,
   outgoing,
-  pangu,
+  transformText,
   faceSize = 'md',
   fileContext,
   markdownSource,
@@ -686,7 +688,7 @@ export function SegmentView({
   pictureId?: string;
   playbackId?: string;
   outgoing?: boolean;
-  pangu?: boolean;
+  transformText?: TextTransform;
   faceSize?: InlineFaceSize;
   fileContext?: FileContext;
   markdownSource?: MarkdownSource;
@@ -703,9 +705,42 @@ export function SegmentView({
   onRetry?: () => void;
   onDelete?: () => void;
 }) {
+  const renderCtx: SegmentRenderContext = {
+    segment,
+    peer,
+    pictureId,
+    playbackId,
+    outgoing,
+    transformText,
+    faceSize,
+    fileContext,
+    markdownSource,
+    pictureClassName,
+    resolveSenderName,
+    canMentionAll,
+    onMention,
+    actions: {
+      onReply,
+      onPlusOne,
+      onForward,
+      onSelect,
+      onRecall,
+      onRetry,
+      onDelete,
+    },
+  };
+  const customRenderer = useSegmentRenderer(segment, renderCtx);
+  if (customRenderer) {
+    return (
+      <ExtensionErrorBoundary extensionId={customRenderer.extensionId}>
+        {customRenderer.renderer.render(renderCtx)}
+      </ExtensionErrorBoundary>
+    );
+  }
+
   switch (segment.type) {
     case 'text':
-      return <LinkedText text={segment.text} pangu={pangu} />;
+      return <LinkedText text={segment.text} transformText={transformText} />;
     case 'mention':
       return (
         <MentionView
@@ -746,66 +781,6 @@ export function SegmentView({
           onRecall={onRecall}
           onRetry={onRetry}
           onDelete={onDelete}
-        />
-      );
-    case 'record':
-      return <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />;
-    case 'video':
-      return (
-        <VideoView
-          segment={segment}
-          className={pictureClassName}
-          onReply={onReply}
-          onForward={onForward}
-          onSelect={onSelect}
-          onRecall={onRecall}
-        />
-      );
-    case 'file':
-      return (
-        <FileCard
-          segment={segment}
-          context={fileContext}
-          onReply={onReply}
-          onRecall={onRecall}
-          className="my-(--bubble-gap) rounded-xl border border-separator"
-        />
-      );
-    case 'forward':
-      return (
-        <ForwardCard
-          segment={segment}
-          onReply={onReply}
-          onForward={onForward}
-          onSelect={onSelect}
-          onRecall={onRecall}
-          className="my-(--bubble-gap) rounded-xl border border-separator"
-        />
-      );
-    case 'light-app': {
-      const card = parseLightApp(segment.appName, segment.payload);
-      if (card) {
-        return (
-          <LightAppCard
-            card={card}
-            onReply={onReply}
-            onForward={onForward}
-            onSelect={onSelect}
-            onRecall={onRecall}
-            className="my-(--bubble-gap) rounded-xl border border-separator"
-          />
-        );
-      }
-      return <span className="opacity-80">{summarize([segment])}</span>;
-    }
-    case 'markdown':
-      return (
-        <MarkdownView
-          content={segment.content}
-          outgoing={outgoing}
-          pangu={pangu}
-          imageIdPrefix={pictureId}
-          source={markdownSource}
         />
       );
     case 'reply':
@@ -871,7 +846,7 @@ export function ReplyQuote({
   segment,
   senderName,
   overPicture,
-  pangu,
+  transformText,
   onJump,
 }: {
   segment: Extract<Segment, { type: 'reply' }>;
@@ -879,7 +854,7 @@ export function ReplyQuote({
   senderName?: string | null;
   /** The body starts with an inset picture; the quote takes the picture's edges instead of the text's. */
   overPicture?: boolean;
-  pangu?: boolean;
+  transformText?: TextTransform;
   onJump?: () => void;
 }) {
   const displayName = senderName || segment.senderName;
@@ -897,7 +872,7 @@ export function ReplyQuote({
       <span className="block min-w-0 flex-1 py-px text-[0.857em] leading-[1.45]">
         {displayName && <span className="block truncate font-medium text-accent-soft-foreground">{displayName}</span>}
         <span className={`block truncate ${missing ? 'italic opacity-70' : ''}`}>
-          {missing ? '原消息不可用' : <InlineSummary segments={segment.segments} pangu={pangu} />}
+          {missing ? '原消息不可用' : <InlineSummary segments={segment.segments} transformText={transformText} />}
         </span>
       </span>
       {thumbnail && <QuoteThumbnail segment={thumbnail} />}
@@ -946,6 +921,7 @@ function insetPictureClass(first: boolean, last: boolean): string {
  * text when a range is highlighted inside it), and right-clicking opens a context menu.
  */
 export function ContentBubble({
+  message,
   segments,
   messageKey,
   outgoing,
@@ -964,6 +940,7 @@ export function ContentBubble({
   onDelete,
   className,
 }: {
+  message?: ChatMessage;
   segments: readonly Segment[];
   /** Stable key of the enclosing message, used to identify pictures and voice segments. */
   messageKey?: string | number;
@@ -988,8 +965,19 @@ export function ContentBubble({
   className: string;
 }) {
   const openLink = useExternalLink();
-  const pangu = usePanguRender();
+  const transformText = useDisplayTextTransform();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
+  const linkAction = useLinkResolution(menu?.linkHref);
+  const extMenuItems = useMenuItems(
+    'menu.message',
+    menu
+      ? {
+          message,
+          peer: fileContext?.peer ?? message?.peer,
+          linkHref: menu.linkHref,
+        }
+      : undefined,
+  );
   const reply = segments.find((segment) => segment.type === 'reply');
   const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
@@ -1058,7 +1046,7 @@ export function ContentBubble({
             segment={reply}
             senderName={resolveSenderName?.(reply.senderUin)}
             overPicture={bodyStartsWithPicture}
-            pangu={pangu}
+            transformText={transformText}
             onJump={onJumpToReply}
           />
         )}
@@ -1073,7 +1061,7 @@ export function ContentBubble({
               pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}
               playbackId={messageKey !== undefined ? `voice:${messageKey}:${index}` : undefined}
               outgoing={outgoing}
-              pangu={pangu}
+              transformText={transformText}
               faceSize={faceSize}
               fileContext={fileContext}
               markdownSource={markdownSource}
@@ -1114,13 +1102,18 @@ export function ContentBubble({
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
             if (key === 'delete') onDelete?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           {menu?.linkHref &&
-            (parseQmUrl(menu.linkHref) ? (
-              <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+            (linkAction?.kind === 'handle' ? (
+              <ContextMenuItem
+                id="open-link"
+                icon={linkAction.icon ?? <ExternalLink className="size-3.5" />}
+                label={linkAction.label}
+              />
             ) : (
-              !isQmShareUrl(menu.linkHref) && (
+              linkAction?.kind !== 'block' && (
                 <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
               )
             ))}
@@ -1132,6 +1125,16 @@ export function ContentBubble({
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+          {extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
           {(onRecall || onDelete) && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

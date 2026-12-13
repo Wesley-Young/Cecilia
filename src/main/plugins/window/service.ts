@@ -5,6 +5,7 @@ import { type Peer, samePeer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { type ColorMode, type ShellPrefsStore, snapZoom } from '#main/plugins/prefs/service.ts';
 import type { WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
@@ -23,6 +24,7 @@ export class WindowService {
   private readonly prefs: ShellPrefsStore;
   private readonly customCss: CustomCssService;
   private readonly appearance: AppearanceService;
+  private readonly extensions: ExtensionHostService;
   private window: BrowserWindow | undefined;
   /** The conversation currently selected in the window, kept so closing on macOS can remember it. */
   private activeChat: Peer | null = null;
@@ -41,9 +43,12 @@ export class WindowService {
   private offPrefs: (() => void) | undefined;
   private offAccounts: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
+  private offExtensionCss: (() => void) | undefined;
   private offAppearance: (() => void) | undefined;
   private insertedCssKey: string | undefined;
   private insertedCssText = '';
+  private insertedExtCssKey: string | undefined;
+  private insertedExtCssText = '';
   private cssGeneration = 0;
   private cssSync: Promise<void> = Promise.resolve();
   private readonly onNativeThemeUpdated = () => {
@@ -57,12 +62,14 @@ export class WindowService {
     prefs: ShellPrefsStore,
     customCss: CustomCssService,
     appearance: AppearanceService,
+    extensions: ExtensionHostService,
   ) {
     this.origin = origin;
     this.accounts = accounts;
     this.prefs = prefs;
     this.customCss = customCss;
     this.appearance = appearance;
+    this.extensions = extensions;
   }
 
   /** Applies the saved color scheme, tracks future changes, and opens the main window. */
@@ -84,6 +91,7 @@ export class WindowService {
     this.offCustomCss = this.customCss.onStateChange((state) => {
       if (state) this.syncCustomCss();
     });
+    this.offExtensionCss = this.extensions.onExtensionCssChange(() => this.syncExtensionCss());
     this.offAppearance = this.appearance.onChange(() => this.syncBackgroundColor());
     nativeTheme.on('updated', this.onNativeThemeUpdated);
     this.show();
@@ -117,6 +125,39 @@ export class WindowService {
     this.cssGeneration += 1;
     this.insertedCssKey = undefined;
     this.insertedCssText = '';
+    this.insertedExtCssKey = undefined;
+    this.insertedExtCssText = '';
+  }
+
+  private syncExtensionCss() {
+    const win = this.window;
+    if (!win || win.isDestroyed()) return;
+    const target = this.extensions.getActiveExtensionCss();
+    const generation = this.cssGeneration;
+    this.cssSync = this.cssSync.then(async () => {
+      if (generation !== this.cssGeneration || this.window !== win || win.isDestroyed()) return;
+      if (target === this.insertedExtCssText) return;
+      const previousKey = this.insertedExtCssKey;
+      let nextKey: string | undefined;
+      if (target.trim() !== '') {
+        try {
+          nextKey = await win.webContents.insertCSS(target, { cssOrigin: 'author' });
+        } catch {
+          return;
+        }
+      }
+      if (previousKey !== undefined) {
+        await win.webContents.removeInsertedCSS(previousKey).catch(() => {});
+      }
+      if (generation !== this.cssGeneration || this.window !== win || win.isDestroyed()) {
+        if (nextKey !== undefined && !win.isDestroyed()) {
+          await win.webContents.removeInsertedCSS(nextKey).catch(() => {});
+        }
+        return;
+      }
+      this.insertedExtCssKey = nextKey;
+      this.insertedExtCssText = target;
+    });
   }
 
   private syncCustomCss() {
@@ -424,6 +465,7 @@ export class WindowService {
     window.webContents.on('dom-ready', () => {
       this.resetInsertedCss();
       this.syncCustomCss();
+      this.syncExtensionCss();
       this.syncZoom(window.webContents);
     });
     // Every load (including a reload) starts a fresh page that needs its own port.
@@ -442,6 +484,8 @@ export class WindowService {
     this.offAccounts = undefined;
     this.offCustomCss?.();
     this.offCustomCss = undefined;
+    this.offExtensionCss?.();
+    this.offExtensionCss = undefined;
     this.offAppearance?.();
     this.offAppearance = undefined;
     this.resetInsertedCss();

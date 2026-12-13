@@ -1,6 +1,6 @@
 import { Button, Chip, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, QrCode, RefreshCw, X } from 'lucide-react';
+import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, RefreshCw, X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type GroupAnnouncement, isRobotUin, memberName } from '#core/model/contact.ts';
@@ -13,8 +13,8 @@ import { LinkedText } from '@/components/LinkedText';
 import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
+import { useLinkResolution } from '@/lib/extensions/registry';
 import { messageTime } from '@/lib/format';
-import { isQmShareUrl, parseQmUrl } from '@/lib/qm';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** Announcement lists stay fresh briefly so reopening does not flash a spinner. */
@@ -92,6 +92,7 @@ function AnnouncementCard({
 }) {
   const openLink = useExternalLink();
   const [menu, setMenu] = useState<{ at: MenuPosition; text: string; linkHref?: string }>();
+  const linkAction = useLinkResolution(menu?.linkHref);
 
   const onContextMenu = (event: MouseEvent<HTMLParagraphElement>) => {
     event.preventDefault();
@@ -186,10 +187,14 @@ function AnnouncementCard({
               }}
             >
               {menu?.linkHref &&
-                (parseQmUrl(menu.linkHref) ? (
-                  <ContextMenuItem id="open-link" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+                (linkAction?.kind === 'handle' ? (
+                  <ContextMenuItem
+                    id="open-link"
+                    icon={linkAction.icon ?? <ExternalLink className="size-3.5" />}
+                    label={linkAction.label}
+                  />
                 ) : (
-                  !isQmShareUrl(menu.linkHref) && (
+                  linkAction?.kind !== 'block' && (
                     <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
                   )
                 ))}

@@ -1,17 +1,17 @@
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
+import { bundledMainExtensions } from './extensions/index.ts';
 import { AccountsPlugin } from './plugins/accounts/index.ts';
 import { AppearancePlugin } from './plugins/appearance/index.ts';
 import { CustomCssPlugin } from './plugins/custom-css/index.ts';
 import { DownloadsPlugin } from './plugins/downloads/index.ts';
-import { GitHubPreviewPlugin } from './plugins/github/index.ts';
+import { ExtensionHostPlugin } from './plugins/extensions/index.ts';
 import { MediaCachePlugin } from './plugins/media/index.ts';
 import { MenuPlugin } from './plugins/menu/index.ts';
 import { NetworkPlugin } from './plugins/network/index.ts';
 import { NotificationsPlugin } from './plugins/notifications/index.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
 import { ProtocolPlugin } from './plugins/protocol/index.ts';
-import { QmPreviewPlugin } from './plugins/qm/index.ts';
 import { SecretsPlugin } from './plugins/secrets/index.ts';
 import { GlobalShortcutPlugin } from './plugins/shortcuts/index.ts';
 import { StoragePlugin } from './plugins/storage/index.ts';
@@ -34,8 +34,11 @@ export function createShell(config: AppConfig): ShellContext {
   const profilesDir = join(config.dirs.data, 'profiles');
   // System face assets are global across accounts and modes.
   const facesDir = join(config.dirs.data, 'faces');
-  const githubPreviewCacheFile = join(config.dirs.data, 'cache', 'github-previews.json');
-  const qmPreviewCacheFile = join(config.dirs.data, 'cache', 'qm-previews.json');
+  const legacyPreviewCacheFiles = [
+    join(config.dirs.data, 'cache', 'github-previews.json'),
+    join(config.dirs.data, 'cache', 'qm-previews.json'),
+  ];
+  const secretsDir = config.account.mock ? join(profilesDir, 'mock', 'secrets') : join(config.dirs.data, 'secrets');
   const avatarsDir = join(config.dirs.data, 'cache', 'avatars');
   const notificationAvatarsDir = join(config.dirs.data, 'cache', 'notification-avatars');
   const ctx = ShellContext.create(undefined);
@@ -54,16 +57,18 @@ export function createShell(config: AppConfig): ShellContext {
     packaged: config.packaged,
     mock: config.account.mock,
   });
-  ctx.install(SecretsPlugin, {
-    dir: config.account.mock ? join(profilesDir, 'mock', 'secrets') : join(config.dirs.data, 'secrets'),
-  });
-  ctx.install(GitHubPreviewPlugin, {
-    cacheFile: githubPreviewCacheFile,
+  ctx.install(SecretsPlugin, { dir: secretsDir });
+  ctx.install(ExtensionHostPlugin, {
+    stateFile: join(config.dirs.data, 'extensions.json'),
+    crashGuardFile: join(config.dirs.data, 'plugin-guard.json'),
+    pluginsDir: join(config.dirs.data, 'plugins'),
+    dataDir: join(config.dirs.data, 'plugin-data'),
+    cacheDir: join(config.dirs.data, 'cache', 'plugins'),
+    secretsDir,
+    legacyPreviewCacheFiles,
     userAgent: `Cecilia/${config.version}`,
-  });
-  ctx.install(QmPreviewPlugin, {
-    cacheFile: qmPreviewCacheFile,
-    userAgent: `Cecilia/${config.version}`,
+    noPlugins: config.noPlugins,
+    bundled: bundledMainExtensions,
   });
   ctx.install(MediaCachePlugin, {
     facesDir,
@@ -123,8 +128,6 @@ export function createShell(config: AppConfig): ShellContext {
     avatarsDir,
     profilesDir,
     notificationAvatarsDir,
-    githubPreviewCacheFile,
-    qmPreviewCacheFile,
     mock: config.account.mock,
   });
   return ctx;

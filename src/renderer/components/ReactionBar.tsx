@@ -2,12 +2,10 @@ import { Button, Popover, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Ellipsis, SmilePlus } from 'lucide-react';
 import {
-  createContext,
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -73,17 +71,12 @@ export interface ReactionMenuPosition {
   y: number;
 }
 
-/** Context supplied by `MessageBubble` so any message `ContextMenu` shows the quick-reaction capsule above it. */
+/** Quick-reaction actions passed to `QuickReactionStrip`. */
 export interface MessageReactionMenu {
   addedKeys: ReadonlySet<string>;
   onReact: (code: string, type: number) => void;
   onOpenMore: (at: ReactionMenuPosition) => void;
 }
-
-export const MessageReactionMenuContext = createContext<MessageReactionMenu | undefined>(undefined);
-
-/** Quick-reaction menu actions for the enclosing group message, or undefined outside reactable group messages. */
-export const useMessageReactionMenu = () => useContext(MessageReactionMenuContext);
 
 function FaceReactionIcon({
   faceId,
@@ -174,7 +167,7 @@ function QuickReactionButton({
         event.stopPropagation();
         onPick();
       }}
-      className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full outline-none transition-[transform,background-color,box-shadow] duration-200 ease-spring hover:-translate-y-0.5 hover:scale-120 active:translate-y-0 active:scale-90 active:duration-75 focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 motion-reduce:active:scale-100 ${
+      className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full outline-none face-pop focus-visible:ring-2 focus-visible:ring-focus ${
         added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >
@@ -722,9 +715,7 @@ export default function ReactionBar({
   const [initialKeys] = useState(() => new Set(reactions.map((reaction) => reactionKey(reaction.code, reaction.type))));
 
   return (
-    <div
-      className={`mt-1.5 flex flex-wrap items-center gap-1 ${outgoing ? 'justify-end' : 'justify-start'} ${className}`}
-    >
+    <div className={`flex flex-wrap items-center gap-1 ${outgoing ? 'justify-end' : 'justify-start'} ${className}`}>
       {reactions.map((reaction) => (
         <ReactionPill
           key={reactionKey(reaction.code, reaction.type)}

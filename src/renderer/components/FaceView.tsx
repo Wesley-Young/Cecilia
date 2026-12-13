@@ -18,9 +18,10 @@ import { type Segment, summarize, visibleSegments } from '#core/model/segment.ts
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
+import { isIdentityTextTransform } from '@/lib/extensions/registry';
+import type { TextTransform } from '@/lib/extensions/types';
 import { faceAdvInput, faceBaseInput, useAnimatedFace, useFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';
-import { formatPanguText } from '@/lib/pangu';
 import { shell } from '@/lib/rpc';
 
 const inlineSizeClass = {
@@ -452,16 +453,17 @@ function NormalFaceView({
 export function InlineSummary({
   segments,
   fallback = '[消息]',
-  pangu = false,
+  transformText,
 }: {
   segments: readonly Segment[];
   fallback?: string;
-  pangu?: boolean;
+  transformText?: TextTransform;
 }) {
   const shown = visibleSegments(segments);
-  const formatted = pangu
-    ? shown.map((segment) => (segment.type === 'text' ? { ...segment, text: formatPanguText(segment.text) } : segment))
-    : shown;
+  const formatted =
+    transformText && !isIdentityTextTransform(transformText)
+      ? shown.map((segment) => (segment.type === 'text' ? { ...segment, text: transformText(segment.text) } : segment))
+      : shown;
   const plain = summarize(formatted);
   if (!plain) return <>{fallback}</>;
   if (!formatted.some((segment) => segment.type === 'face')) return <>{plain}</>;

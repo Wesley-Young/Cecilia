@@ -3,12 +3,11 @@ import { TRPCError } from '@trpc/server';
 import { session, shell } from 'electron';
 
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
-import type { GitHubPreviewService } from '#main/plugins/github/service.ts';
+import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { isCachedAvatarFile } from '#main/plugins/media/avatars.ts';
 import { isCachedCustomFaceFile } from '#main/plugins/media/custom-faces.ts';
 import type { MediaCacheService } from '#main/plugins/media/service.ts';
 import type { NotificationService } from '#main/plugins/notifications/service.ts';
-import type { QmPreviewService } from '#main/plugins/qm/service.ts';
 import {
   type CacheCategoryStats,
   type ClearableCacheCategoryId,
@@ -30,8 +29,6 @@ export interface StorageServiceOptions {
   avatarsDir: string;
   profilesDir: string;
   notificationAvatarsDir: string;
-  githubPreviewCacheFile: string;
-  qmPreviewCacheFile: string;
   mock: boolean;
 }
 
@@ -139,8 +136,7 @@ export class StorageService {
   private readonly options: StorageServiceOptions;
   private readonly accounts: AccountBackend;
   private readonly media: MediaCacheService;
-  private readonly github: GitHubPreviewService;
-  private readonly qm: QmPreviewService;
+  private readonly extensions: ExtensionHostService;
   private readonly notifications: NotificationService;
   private readonly logger: Logger;
   private clearQueue: Promise<unknown> = Promise.resolve();
@@ -149,16 +145,14 @@ export class StorageService {
     options: StorageServiceOptions,
     accounts: AccountBackend,
     media: MediaCacheService,
-    github: GitHubPreviewService,
-    qm: QmPreviewService,
+    extensions: ExtensionHostService,
     notifications: NotificationService,
     logger: Logger,
   ) {
     this.options = options;
     this.accounts = accounts;
     this.media = media;
-    this.github = github;
-    this.qm = qm;
+    this.extensions = extensions;
     this.notifications = notifications;
     this.logger = logger;
   }
@@ -170,7 +164,8 @@ export class StorageService {
     const localProfiles = await this.listLocalProfileIds();
     const otherProfileIds = localProfiles.filter((id) => id !== activeProfileId);
 
-    const [activeMedia, otherMediaList, faces, avatars, notificationAvatars, webBytes, githubCache, qmCache] =
+    const previewCachePaths = this.extensions.getPreviewCachePaths();
+    const [activeMedia, otherMediaList, faces, avatars, notificationAvatars, webBytes, previewCaches] =
       await Promise.all([
         activeProfileId ? this.scanProfileMedia(activeProfileId) : Promise.resolve(null),
         Promise.all(otherProfileIds.map((id) => this.scanProfileMedia(id))),
@@ -178,8 +173,7 @@ export class StorageService {
         scanFlatDir(this.options.avatarsDir, isCachedAvatarFile),
         scanFlatDir(this.options.notificationAvatarsDir, (name) => notificationAvatarPattern.test(name)),
         this.getWebCacheBytes(),
-        scanFile(this.options.githubPreviewCacheFile),
-        scanFile(this.options.qmPreviewCacheFile),
+        Promise.all(previewCachePaths.map((file) => scanFile(file))),
       ]);
 
     let otherBytes = 0;
@@ -197,8 +191,8 @@ export class StorageService {
 
     const avatarsBytes = avatars.bytes + notificationAvatars.bytes;
     const avatarsCount = avatars.count + notificationAvatars.count;
-    const previewsBytes = githubCache.bytes + qmCache.bytes;
-    const previewsCount = githubCache.count + qmCache.count;
+    const previewsBytes = previewCaches.reduce((sum, item) => sum + item.bytes, 0);
+    const previewsCount = previewCaches.reduce((sum, item) => sum + item.count, 0);
 
     const categories: CacheCategoryStats[] = [
       {
@@ -317,7 +311,7 @@ export class StorageService {
       );
     }
     if (targets.has('previews')) {
-      tasks.push(this.github.clearCache(), this.qm.clearCache());
+      tasks.push(this.extensions.clearPreviewCaches());
     }
 
     await Promise.all(tasks);
