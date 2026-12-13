@@ -45,8 +45,13 @@ export type BeforeNotifyHook = (input: BeforeNotifyInput) => BeforeNotifyResult 
 
 export interface ExtensionMenuItemInput {
   id: string;
-  label: string;
-  click: () => void | Promise<void>;
+  type?: 'normal' | 'checkbox' | 'separator';
+  label?: string;
+  enabled?: boolean;
+  checked?: boolean;
+  accelerator?: string;
+  submenu?: readonly ExtensionMenuItemInput[];
+  click?: () => void | Promise<void>;
 }
 
 /** Main-process cache facade combining managed KV cache with optional custom disk cache cleaners. */
@@ -109,6 +114,7 @@ export interface MainExtensionContext {
 
   readonly window: {
     insertCSS(css: string): Disposable;
+    focus(): void;
   };
 
   readonly account: {

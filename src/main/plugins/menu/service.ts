@@ -3,7 +3,7 @@ import { app, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 
 import { chordAccelerator, type KeybindingAction, resolveKeybindings } from '#core/model/keybinding.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
-import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
+import type { ExtensionHostService, RegisteredExtensionMenuItem } from '#main/plugins/extensions/service.ts';
 import { defaultZoom, type ShellPrefsStore, snapZoom, zoomStep } from '#main/plugins/prefs/service.ts';
 import type { UpdaterService } from '#main/plugins/updater/service.ts';
 
@@ -17,6 +17,30 @@ export interface MenuOptions {
 }
 
 /** Installs and maintains the cross-platform application menu without any keyboard shortcut for quitting. */
+function extensionMenuKey(items: readonly RegisteredExtensionMenuItem[]): string {
+  return items
+    .map(
+      (item) =>
+        `${item.key}:${item.type}:${item.label ?? ''}:${item.enabled ?? true}:${item.checked ?? false}:${item.accelerator ?? ''}:${item.submenu ? extensionMenuKey(item.submenu) : ''}`,
+    )
+    .join('\0');
+}
+
+function toElectronMenuItems(items: readonly RegisteredExtensionMenuItem[]): MenuItemConstructorOptions[] {
+  return items.map((item) => {
+    if (item.type === 'separator') return { type: 'separator' as const };
+    return {
+      type: item.type,
+      label: item.label ?? '',
+      ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
+      ...(item.checked !== undefined ? { checked: item.checked } : {}),
+      ...(item.accelerator ? { accelerator: item.accelerator } : {}),
+      ...(item.submenu && item.submenu.length > 0 ? { submenu: toElectronMenuItems(item.submenu) } : {}),
+      ...(item.click ? { click: item.click } : {}),
+    };
+  });
+}
+
 export class MenuService {
   static readonly token = serviceToken<MenuService>('cecilia/MenuService');
   private readonly options: MenuOptions;
@@ -61,7 +85,7 @@ export class MenuService {
     const zoomActions = ['view.zoomReset', 'view.zoomIn', 'view.zoomOut'] as const;
     const zoomKeys = zoomActions.map((action) => bindings[action].join(' ')).join('\0');
     const extItems = this.extensions.getAppMenuItems();
-    const extKey = extItems.map((item) => `${item.key}:${item.label}`).join('\0');
+    const extKey = extensionMenuKey(extItems);
     const menuKey = `${readyVersion}\0${customCssActive ? '1' : '0'}\0${zoomKeys}\0${extKey}`;
     if (menuKey === this.lastMenuKey) return;
     this.lastMenuKey = menuKey;
@@ -160,10 +184,7 @@ export class MenuService {
         ? [
             {
               label: '插件',
-              submenu: extItems.map((item) => ({
-                label: item.label,
-                click: item.click,
-              })),
+              submenu: toElectronMenuItems(extItems),
             },
           ]
         : []),

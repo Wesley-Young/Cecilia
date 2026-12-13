@@ -15,6 +15,7 @@ import {
   subscribeActiveChatSnapshot,
   useActiveChatSnapshot,
 } from './chat-session';
+import { getActiveComposerController } from './composer-controller';
 import { getExtensionAccountSnapshot, subscribeDomainEvent, useExtensionAccountSnapshot } from './domain-events';
 import {
   closeOverlay,
@@ -27,7 +28,10 @@ import {
   registerAfterSend,
   registerBeforeSend,
   registerCommand,
+  registerComposerDrop,
+  registerComposerPaste,
   registerComposerToolbarButton,
+  registerComposerTrigger,
   registerGalleryExtractor,
   registerInlineRule,
   registerLinkHandler,
@@ -468,6 +472,25 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     },
     composer: {
       registerToolbarButton: (button) => bag.add(registerComposerToolbarButton(id, button)),
+      registerTrigger: (trigger) => bag.add(registerComposerTrigger(id, trigger)),
+      onPaste: (handler, options) => bag.add(registerComposerPaste(id, handler, options?.priority ?? 0)),
+      onDrop: (handler, options) => bag.add(registerComposerDrop(id, handler, options?.priority ?? 0)),
+      getDraftText: () => getActiveComposerController()?.getDraftText() ?? '',
+      insert: (items, options) => {
+        assertExtensionPermission(id, 'chat:write');
+        getActiveComposerController()?.insert(items, options);
+      },
+      insertText: (text, options) => {
+        assertExtensionPermission(id, 'chat:write');
+        getActiveComposerController()?.insertText(text, options);
+      },
+      setReply: (message) => {
+        assertExtensionPermission(id, 'chat:write');
+        getActiveComposerController()?.setReply(message);
+      },
+      focus: () => {
+        getActiveComposerController()?.focus();
+      },
     },
     messages: {
       onBeforeSend: (hook, options) => bag.add(registerBeforeSend(id, hook, options?.priority ?? 0)),

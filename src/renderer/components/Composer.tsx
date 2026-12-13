@@ -1,4 +1,4 @@
-import { Button, Spinner, toast } from '@heroui/react';
+import { Button, Dropdown, Spinner, toast } from '@heroui/react';
 import { HistoryExtension } from '@lexical/history';
 import { PlainTextExtension } from '@lexical/plain-text';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
@@ -51,8 +51,10 @@ import { chordLabel, chordOf } from '#core/model/keybinding.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import { type ImageSubType, maxImageSize, type Segment } from '#core/model/segment.ts';
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
+import ExtensionTriggerMenu from '@/components/ExtensionTriggerMenu';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import { InlineSummary } from '@/components/FaceView';
@@ -64,11 +66,18 @@ import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDia
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import type { ComposerImages, ImageLoadProgress, PastedImage } from '@/lib/composer-images';
+import { getActiveChatSession } from '@/lib/extensions/chat-session';
+import { setActiveComposerController } from '@/lib/extensions/composer-controller';
 import {
+  hasComposerDropHandlers,
+  hasComposerPasteHandlers,
   runAfterSend,
   runBeforeSend,
+  runComposerDrop,
+  runComposerPaste,
   useComposerToolbarButtons,
   useDisplayTextTransform,
+  useMenuItems,
 } from '@/lib/extensions/registry';
 import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
 import {
@@ -650,6 +659,19 @@ function Editor({
   const unmounted = useRef(false);
   const mentioning = useRef(false);
   const pickingFace = useRef(false);
+  const pickingTrigger = useRef(false);
+  const [composerMenu, setComposerMenu] = useState<{ at: MenuPosition; selectedText?: string; draftText: string }>();
+  const composerMenuItems = useMenuItems(
+    'menu.composer',
+    composerMenu
+      ? {
+          peer,
+          ...(composerMenu.selectedText ? { selectedText: composerMenu.selectedText } : {}),
+          draftText: composerMenu.draftText,
+        }
+      : undefined,
+  );
+  const probeComposerMenuItems = useMenuItems('menu.composer', { peer, draftText: '' });
   const draftRef = useRef<ComposerDraft | undefined>(initialDraft);
   const replyToRef = useRef<ChatMessage | undefined>(replyTo);
   replyToRef.current = replyTo;
@@ -818,6 +840,40 @@ function Editor({
     [editor, loadPendingImage, store],
   );
 
+  const focusEditorLater = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (editor.getRootElement()?.isConnected) editor.focus();
+    });
+  }, [editor]);
+
+  /** Inserts typed inline items (text, faces, mentions) at the caret without exposing Lexical internals. */
+  const insertInlineItems = useCallback(
+    (items: readonly ComposerInlineItem[], options?: { focus?: boolean }) => {
+      if (disabled || items.length === 0) return;
+      editor.update(() => {
+        const selection = $getSelection() ?? $getRoot().selectEnd();
+        const nodes: LexicalNode[] = [];
+        for (const item of items) {
+          if (item.type === 'text') {
+            const lines = item.text.split('\n');
+            for (const [index, line] of lines.entries()) {
+              if (index > 0) nodes.push($createLineBreakNode());
+              if (line) nodes.push($createTextNode(line));
+            }
+          } else if (item.type === 'face') {
+            nodes.push($createFaceNode(item.faceId, item.summary));
+          } else if (item.type === 'mention') {
+            const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
+            nodes.push($createMentionNode(item.uin, name));
+          }
+        }
+        if (nodes.length > 0) selection.insertNodes(nodes);
+      });
+      if (options?.focus !== false) focusEditorLater();
+    },
+    [disabled, editor, focusEditorLater],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -868,10 +924,27 @@ function Editor({
       },
       dropFiles(dataTransfer, at) {
         if (disabled) return;
-        takeFiles(sortFiles(dataTransfer), () => {
+        const sorted = sortFiles(dataTransfer);
+        const placeCaret = () => {
           if (at) $selectAtPoint(editor, at.x, at.y);
           else $getRoot().selectEnd();
-        });
+        };
+        if (hasComposerDropHandlers()) {
+          const files = [...sorted.images, ...sorted.files];
+          const text = dataTransfer.getData('text/plain');
+          void runComposerDrop({ peer, files, text }).then((intercepted) => {
+            if (unmounted.current) return;
+            if (intercepted?.action === 'handled') return;
+            if (intercepted?.action === 'insert') {
+              editor.update(placeCaret);
+              insertInlineItems(intercepted.items, { focus: true });
+              return;
+            }
+            takeFiles(sorted, placeCaret);
+          });
+          return;
+        }
+        takeFiles(sorted, placeCaret);
       },
       insertDroppedImage(image) {
         if (disabled) return;
@@ -891,7 +964,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, insertImages, insertShownImage, populateEditor, takeFiles],
+    [disabled, editor, insertImages, insertInlineItems, insertShownImage, peer, populateEditor, takeFiles],
   );
 
   useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
@@ -1076,40 +1149,6 @@ function Editor({
     onSend?.();
   };
 
-  const focusEditorLater = useCallback(() => {
-    requestAnimationFrame(() => {
-      if (editor.getRootElement()?.isConnected) editor.focus();
-    });
-  }, [editor]);
-
-  /** Inserts typed inline items (text, faces, mentions) at the caret without exposing Lexical internals. */
-  const insertInlineItems = useCallback(
-    (items: readonly ComposerInlineItem[], options?: { focus?: boolean }) => {
-      if (disabled || items.length === 0) return;
-      editor.update(() => {
-        const selection = $getSelection() ?? $getRoot().selectEnd();
-        const nodes: LexicalNode[] = [];
-        for (const item of items) {
-          if (item.type === 'text') {
-            const lines = item.text.split('\n');
-            for (const [index, line] of lines.entries()) {
-              if (index > 0) nodes.push($createLineBreakNode());
-              if (line) nodes.push($createTextNode(line));
-            }
-          } else if (item.type === 'face') {
-            nodes.push($createFaceNode(item.faceId, item.summary));
-          } else if (item.type === 'mention') {
-            const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
-            nodes.push($createMentionNode(item.uin, name));
-          }
-        }
-        if (nodes.length > 0) selection.insertNodes(nodes);
-      });
-      if (options?.focus !== false) focusEditorLater();
-    },
-    [disabled, editor, focusEditorLater],
-  );
-
   /** Sends segments immediately from a toolbar button or extension without touching the current draft text. */
   const sendExternalContent = useCallback(
     async (rawContent: Content, options?: ComposerSendOptions) => {
@@ -1279,7 +1318,15 @@ function Editor({
   // The composer's own actions, on the keys the settings give them. An open typeahead list keeps Enter, Esc and the
   // arrows for itself, and Enter while an IME is composing picks a candidate.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.isComposing || event.key === 'Process' || mentioning.current || pickingFace.current) return false;
+    if (
+      event.isComposing ||
+      event.key === 'Process' ||
+      mentioning.current ||
+      pickingFace.current ||
+      pickingTrigger.current
+    ) {
+      return false;
+    }
     const chord = chordOf(event);
     if (!chord) return false;
     if (bindings['composer.send'].includes(chord)) {
@@ -1315,8 +1362,35 @@ function Editor({
   });
   const onPaste = useEffectEvent((event: ClipboardEvent | InputEvent | KeyboardEvent) => {
     if (!(event instanceof ClipboardEvent) || !event.clipboardData) return false;
-    // Restore inline faces, mentions, and images when pasting messages copied from bubbles or the composer itself.
     const html = event.clipboardData.getData('text/html');
+    const plain = event.clipboardData.getData('text/plain');
+    if (hasComposerPasteHandlers()) {
+      const carried = sortFiles(event.clipboardData);
+      const files = [...carried.images, ...carried.files];
+      const pastedParts = html ? parseClipboardHtml(html) : null;
+      event.preventDefault();
+      void runComposerPaste({ peer, text: plain, html, files }).then((intercepted) => {
+        if (unmounted.current) return;
+        if (intercepted?.action === 'handled') return;
+        if (intercepted?.action === 'insert') {
+          insertInlineItems(intercepted.items, { focus: true });
+          return;
+        }
+        if (pastedParts) {
+          insertClipboardParts(pastedParts);
+          return;
+        }
+        if (plain) {
+          insertInlineItems([{ type: 'text', text: plain }], { focus: true });
+          return;
+        }
+        if (carried.images.length + carried.files.length + carried.skippedDirectories > 0) {
+          takeFiles(carried);
+        }
+      });
+      return true;
+    }
+    // Restore inline faces, mentions, and images when pasting messages copied from bubbles or the composer itself.
     const pastedParts = html ? parseClipboardHtml(html) : null;
     if (pastedParts) {
       event.preventDefault();
@@ -1324,7 +1398,7 @@ function Editor({
       return true;
     }
     // Office apps put a picture of what was copied next to the text; the text is what was meant.
-    if (event.clipboardData.getData('text/plain')) return false;
+    if (plain) return false;
     const carried = sortFiles(event.clipboardData);
     if (carried.images.length + carried.files.length + carried.skippedDirectories === 0) return false;
     event.preventDefault();
@@ -1372,6 +1446,21 @@ function Editor({
     },
     [insertInlineItems],
   );
+  useEffect(() => {
+    const controller = {
+      getDraftText: () => editor.getEditorState().read(() => $getRoot().getTextContent()),
+      insert: insertInlineItems,
+      insertText,
+      setReply: (message: ChatMessage | undefined) => {
+        getActiveChatSession()?.setReply(message);
+      },
+      focus: focusEditorLater,
+    };
+    setActiveComposerController(controller);
+    return () => {
+      setActiveComposerController(null);
+    };
+  }, [editor, focusEditorLater, insertInlineItems, insertText]);
   const notifySent = useCallback(() => {
     if (!unmounted.current) onSend?.();
   }, [onSend]);
@@ -1477,7 +1566,21 @@ function Editor({
           <div className="flex min-h-[calc(clamp(4.5rem,11.25vh,8rem)-2px)] flex-col">
             {/* The text spans the full width and fills the height above the tools, so a click anywhere there lands in it. */}
             <div className="flex max-h-[min(40vh,16rem)] min-h-0 flex-1 flex-col overflow-y-auto">
-              <div className="relative flex flex-1 flex-col motion-safe:animate-fade-in">
+              <div
+                className="relative flex flex-1 flex-col motion-safe:animate-fade-in"
+                onContextMenu={(event) => {
+                  if (probeComposerMenuItems.length === 0) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const selectedText = window.getSelection()?.toString().trim() || undefined;
+                  const draftText = editor.getEditorState().read(() => $getRoot().getTextContent());
+                  setComposerMenu({
+                    at: { x: event.clientX, y: event.clientY },
+                    ...(selectedText ? { selectedText } : {}),
+                    draftText,
+                  });
+                }}
+              >
                 <ContentEditable
                   aria-label="消息"
                   aria-placeholder={placeholder}
@@ -1531,7 +1634,29 @@ function Editor({
         </div>
         {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
         {slashFaceMenu && <FaceMenu active={pickingFace} />}
+        <ExtensionTriggerMenu peer={peer} active={pickingTrigger} />
       </div>
+      <ContextMenu at={composerMenu?.at} onClose={() => setComposerMenu(undefined)} reactions={false}>
+        <Dropdown.Menu
+          aria-label="输入框操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(action) => {
+            setComposerMenu(undefined);
+            composerMenuItems.find((item) => item.key === action)?.run();
+          }}
+        >
+          {composerMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
+        </Dropdown.Menu>
+      </ContextMenu>
       <SendFilesDialog
         peer={peer}
         peerName={peerName}

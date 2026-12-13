@@ -10,8 +10,10 @@ import {
   keybindingActions,
   keybindingContexts,
   keybindingOverrides,
+  platformChord,
   resolveKeybindings,
 } from '#core/model/keybinding.ts';
+import { executeCommand, getCommands } from '@/lib/extensions/registry';
 import { isMac } from '@/lib/preferences';
 import { queryClient, shell, shellClient } from '@/lib/rpc';
 
@@ -30,6 +32,7 @@ export const keybindingActionLabels = {
   'nav.contacts': '切到联系人页',
   'nav.settings': '切到设置页',
   'nav.search': '聚焦搜索框',
+  'nav.commands': '打开命令面板',
   'nav.exitFolder': '退出群助手 / 已屏蔽的群',
   'composer.send': '发送消息',
   'composer.newline': '换行',
@@ -65,7 +68,10 @@ export const keybindingGroups: readonly { label: string; hint?: string; actions:
       'chat.exitSelection',
     ],
   },
-  { label: '页面', actions: ['nav.chats', 'nav.contacts', 'nav.settings', 'nav.search', 'nav.exitFolder'] },
+  {
+    label: '页面',
+    actions: ['nav.chats', 'nav.contacts', 'nav.settings', 'nav.search', 'nav.commands', 'nav.exitFolder'],
+  },
   { label: '输入框', actions: ['composer.send', 'composer.newline', 'composer.reedit', 'composer.cancelReply'] },
   { label: '窗口', actions: ['window.close', 'window.minimize'] },
   { label: '界面缩放', actions: ['view.zoomIn', 'view.zoomOut', 'view.zoomReset'] },
@@ -173,6 +179,24 @@ export function useKeybindingDispatcher() {
         event.preventDefault();
         event.stopPropagation();
         return;
+      }
+      if (early && !covered) {
+        for (const entry of getCommands()) {
+          const shortcut = entry.command.defaultShortcut;
+          if (!shortcut) continue;
+          if (platformChord(shortcut, isMac) !== chord) continue;
+          if (entry.command.when) {
+            try {
+              if (!entry.command.when()) continue;
+            } catch {
+              continue;
+            }
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          void executeCommand(entry.command.id);
+          return;
+        }
       }
     };
     const onCapture = (event: KeyboardEvent) => dispatch(event, true);

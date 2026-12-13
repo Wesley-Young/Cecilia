@@ -304,7 +304,13 @@ export type OverlayRenderer = (controls: { close: () => void }) => ReactNode;
 export interface CommandContribution {
   id: string;
   title: string;
+  description?: string;
+  category?: string;
   icon?: ReactNode;
+  /** Optional default keyboard chord (e.g. `'Mod+Shift+K'`). */
+  defaultShortcut?: string;
+  /** Optional predicate controlling visibility in the command palette and shortcut activation. */
+  when?: () => boolean;
   run: (...args: unknown[]) => unknown | Promise<unknown>;
 }
 
@@ -319,6 +325,11 @@ export interface MenuContextMap {
   'menu.conversation': {
     conversation: Conversation;
     online: boolean;
+  };
+  'menu.composer': {
+    peer: Peer;
+    selectedText?: string;
+    draftText: string;
   };
 }
 
@@ -415,6 +426,54 @@ export interface ComposerToolbarButtonContribution {
   renderIcon: (sizeClass: string) => ReactNode;
   render: (ctx: ComposerToolbarContext) => ReactNode;
 }
+
+export interface ComposerTriggerSuggestion {
+  id: string;
+  label: string;
+  description?: string;
+  icon?: ReactNode;
+  /** Optional text or inline items inserted to replace the typed trigger token. */
+  insert?: string | readonly ComposerInlineItem[];
+  /** Optional side-effect invoked when picked (after replacing the typed trigger token). */
+  onSelect?: () => void | Promise<void>;
+}
+
+export interface ComposerTriggerContribution {
+  id: string;
+  /** Prefix string that activates this trigger menu (e.g. `'/qr'`, `'::'`, `'!'`). */
+  trigger: string;
+  priority?: number;
+  getSuggestions: (
+    query: string,
+    ctx: { peer: Peer },
+  ) => readonly ComposerTriggerSuggestion[] | Promise<readonly ComposerTriggerSuggestion[]>;
+}
+
+export interface ComposerPasteContext {
+  readonly peer: Peer;
+  readonly text: string;
+  readonly html: string;
+  readonly files: readonly File[];
+}
+
+export interface ComposerDropContext {
+  readonly peer: Peer;
+  readonly files: readonly File[];
+  readonly text: string;
+}
+
+export type ComposerInputInterceptResult =
+  | undefined
+  | { action: 'handled' }
+  | { action: 'insert'; items: readonly ComposerInlineItem[] };
+
+export type ComposerPasteHandler = (
+  ctx: ComposerPasteContext,
+) => ComposerInputInterceptResult | Promise<ComposerInputInterceptResult>;
+
+export type ComposerDropHandler = (
+  ctx: ComposerDropContext,
+) => ComposerInputInterceptResult | Promise<ComposerInputInterceptResult>;
 
 /** Capability facade handed to an extension's renderer-process `activate()` entrypoint. */
 export interface RendererExtensionContext {
@@ -527,6 +586,18 @@ export interface RendererExtensionContext {
 
   readonly composer: {
     registerToolbarButton(button: ComposerToolbarButtonContribution): Disposable;
+    registerTrigger(trigger: ComposerTriggerContribution): Disposable;
+    onPaste(handler: ComposerPasteHandler, options?: { priority?: number }): Disposable;
+    onDrop(handler: ComposerDropHandler, options?: { priority?: number }): Disposable;
+    /** Returns the plain text currently in the active chat composer, or empty string if none. */
+    getDraftText(): string;
+    /** Requires `chat:write`. Inserts inline items into the active chat composer. */
+    insert(items: readonly ComposerInlineItem[], options?: { focus?: boolean }): void;
+    /** Requires `chat:write`. Inserts plain text into the active chat composer. */
+    insertText(text: string, options?: { focus?: boolean }): void;
+    /** Requires `chat:write`. Sets or clears the active composer's reply target. */
+    setReply(message: ChatMessage | undefined): void;
+    focus(): void;
   };
 
   readonly messages: {

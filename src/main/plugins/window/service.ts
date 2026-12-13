@@ -44,6 +44,7 @@ export class WindowService {
   private offAccounts: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
   private offExtensionCss: (() => void) | undefined;
+  private offExtensionFocus: (() => void) | undefined;
   private offAppearance: (() => void) | undefined;
   private insertedCssKey: string | undefined;
   private insertedCssText = '';
@@ -92,6 +93,7 @@ export class WindowService {
       if (state) this.syncCustomCss();
     });
     this.offExtensionCss = this.extensions.onExtensionCssChange(() => this.syncExtensionCss());
+    this.offExtensionFocus = this.extensions.onWindowFocusRequest(() => this.show());
     this.offAppearance = this.appearance.onChange(() => this.syncBackgroundColor());
     nativeTheme.on('updated', this.onNativeThemeUpdated);
     this.show();
@@ -486,6 +488,8 @@ export class WindowService {
     this.offCustomCss = undefined;
     this.offExtensionCss?.();
     this.offExtensionCss = undefined;
+    this.offExtensionFocus?.();
+    this.offExtensionFocus = undefined;
     this.offAppearance?.();
     this.offAppearance = undefined;
     this.resetInsertedCss();

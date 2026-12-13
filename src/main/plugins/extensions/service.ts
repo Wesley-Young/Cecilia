@@ -78,8 +78,13 @@ export interface ExtensionHostOptions {
 export interface RegisteredExtensionMenuItem {
   key: string;
   extensionId: string;
-  label: string;
-  click: () => void;
+  type: 'normal' | 'checkbox' | 'separator';
+  label?: string;
+  enabled?: boolean;
+  checked?: boolean;
+  accelerator?: string;
+  submenu?: readonly RegisteredExtensionMenuItem[];
+  click?: () => void;
 }
 
 export interface PrepareExternalInstallResult {
@@ -308,6 +313,7 @@ export class ExtensionHostService {
   private readonly trayMenuListeners = new Set<() => void>();
   private readonly cssEntries: RegisteredCssEntry[] = [];
   private readonly cssListeners = new Set<() => void>();
+  private readonly windowFocusListeners = new Set<() => void>();
   private readonly pendingInstalls = new Map<string, PendingExternalInstall>();
   private readonly kvQueues = new Map<string, Promise<unknown>>();
   private persistedState: PersistedHostState;
@@ -549,6 +555,42 @@ export class ExtensionHostService {
     this.cssListeners.add(listener);
     return () => {
       this.cssListeners.delete(listener);
+    };
+  }
+
+  onWindowFocusRequest(listener: () => void): Disposable {
+    this.windowFocusListeners.add(listener);
+    return () => {
+      this.windowFocusListeners.delete(listener);
+    };
+  }
+
+  private toRegisteredMenuItem(
+    extensionId: string,
+    item: ExtensionMenuItemInput,
+    kind: 'app' | 'tray',
+  ): RegisteredExtensionMenuItem {
+    const type = item.type ?? 'normal';
+    return {
+      key: `${extensionId}:${item.id}`,
+      extensionId,
+      type,
+      ...(item.label !== undefined ? { label: item.label } : {}),
+      ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
+      ...(item.checked !== undefined ? { checked: item.checked } : {}),
+      ...(item.accelerator !== undefined ? { accelerator: item.accelerator } : {}),
+      ...(item.submenu && item.submenu.length > 0
+        ? { submenu: item.submenu.map((child) => this.toRegisteredMenuItem(extensionId, child, kind)) }
+        : {}),
+      ...(item.click
+        ? {
+            click: () => {
+              void Promise.resolve(item.click?.()).catch((error: unknown) => {
+                this.logger.warn(`Extension ${extensionId} ${kind} menu item "${item.id}" failed`, error);
+              });
+            },
+          }
+        : {}),
     };
   }
 
@@ -1623,16 +1665,7 @@ export class ExtensionHostService {
       menu: {
         addItem: (item: ExtensionMenuItemInput) => {
           assertPermission(manifest, 'shell:ui');
-          const entry: RegisteredExtensionMenuItem = {
-            key: `${id}:${item.id}`,
-            extensionId: id,
-            label: item.label,
-            click: () => {
-              void Promise.resolve(item.click()).catch((error: unknown) => {
-                this.logger.warn(`Extension ${id} app menu item "${item.id}" failed`, error);
-              });
-            },
-          };
+          const entry = this.toRegisteredMenuItem(id, item, 'app');
           this.appMenuItems.push(entry);
           this.notifyAppMenu();
           return bag.add(() => {
@@ -1647,16 +1680,7 @@ export class ExtensionHostService {
       tray: {
         addMenuItem: (item: ExtensionMenuItemInput) => {
           assertPermission(manifest, 'shell:ui');
-          const entry: RegisteredExtensionMenuItem = {
-            key: `${id}:${item.id}`,
-            extensionId: id,
-            label: item.label,
-            click: () => {
-              void Promise.resolve(item.click()).catch((error: unknown) => {
-                this.logger.warn(`Extension ${id} tray menu item "${item.id}" failed`, error);
-              });
-            },
-          };
+          const entry = this.toRegisteredMenuItem(id, item, 'tray');
           this.trayMenuItems.push(entry);
           this.notifyTrayMenu();
           return bag.add(() => {
@@ -1681,6 +1705,10 @@ export class ExtensionHostService {
               this.notifyCss();
             }
           });
+        },
+        focus: () => {
+          assertPermission(manifest, 'shell:ui');
+          for (const listener of this.windowFocusListeners) listener();
         },
       },
       account: {

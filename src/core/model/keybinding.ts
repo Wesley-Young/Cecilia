@@ -40,6 +40,7 @@ const actions = {
   'nav.contacts': { context: 'window', keys: ['Mod+Digit2'] },
   'nav.settings': { context: 'window', keys: ['Mod+Digit3', 'Mod+Comma'] },
   'nav.search': { context: 'window', keys: ['Mod+KeyF'] },
+  'nav.commands': { context: 'window', keys: ['Mod+KeyK'] },
   'nav.exitFolder': { context: 'sidebar', keys: ['Escape'] },
   'composer.send': { context: 'composer', keys: ['Enter'] },
   'composer.newline': { context: 'composer', keys: ['Mod+Enter'] },
@@ -110,7 +111,7 @@ function canonicalChord(chord: string): string | undefined {
 }
 
 /** A default chord with `Mod` replaced by the platform's modifier. */
-function platformChord(chord: string, mac: boolean): string {
+export function platformChord(chord: string, mac: boolean): string {
   const parts = chord.split('+').map((part) => (part === 'Mod' ? (mac ? 'Meta' : 'Ctrl') : part));
   const code = parts.pop() ?? '';
   return formatChord(new Set(parts as Modifier[]), code);

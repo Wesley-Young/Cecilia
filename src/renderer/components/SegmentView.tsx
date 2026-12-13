@@ -976,7 +976,12 @@ export function ContentBubble({
 }) {
   const openLink = useExternalLink();
   const transformText = useDisplayTextTransform();
-  const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
+  const [menu, setMenu] = useState<{
+    at: MenuPosition;
+    parts: ClipboardPart[];
+    selectedText?: string;
+    linkHref?: string;
+  }>();
   const linkAction = useLinkResolution(menu?.linkHref, { message, peer: fileContext?.peer ?? message?.peer });
   const extMenuItems = useMenuItems(
     'menu.message',
@@ -984,6 +989,7 @@ export function ContentBubble({
       ? {
           message,
           peer: fileContext?.peer ?? message?.peer,
+          ...(menu.selectedText ? { selectedText: menu.selectedText } : {}),
           linkHref: menu.linkHref,
         }
       : undefined,
@@ -1028,6 +1034,7 @@ export function ContentBubble({
     event.preventDefault();
     event.stopPropagation();
     const selected = selectedPartsIn(event.currentTarget);
+    const rawSelectedText = selected.length > 0 ? window.getSelection()?.toString().trim() : '';
     const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
     const linkHref = link?.getAttribute('href') ?? undefined;
     // Keep a partial text selection intact; otherwise select the bubble itself.
@@ -1035,6 +1042,7 @@ export function ContentBubble({
     setMenu({
       at: { x: event.clientX, y: event.clientY },
       parts: selected.length > 0 ? selected : copyableParts(segments, peer),
+      ...(rawSelectedText ? { selectedText: rawSelectedText } : {}),
       ...(linkHref ? { linkHref } : {}),
     });
   };

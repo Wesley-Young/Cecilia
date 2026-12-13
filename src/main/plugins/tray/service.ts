@@ -1,14 +1,38 @@
 import { serviceToken } from '@fraqjs/kernel';
-import { app, Menu, Tray } from 'electron';
+import { app, Menu, type MenuItemConstructorOptions, Tray } from 'electron';
 
 import type { AccountStatus } from '#account/control.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
-import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
+import type { ExtensionHostService, RegisteredExtensionMenuItem } from '#main/plugins/extensions/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { UpdaterService } from '#main/plugins/updater/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
 import { getTrayIcon, type TrayIconState } from './icons.ts';
+
+function trayExtKey(items: readonly RegisteredExtensionMenuItem[]): string {
+  return items
+    .map(
+      (item) =>
+        `${item.key}:${item.type}:${item.label ?? ''}:${item.enabled ?? true}:${item.checked ?? false}:${item.accelerator ?? ''}:${item.submenu ? trayExtKey(item.submenu) : ''}`,
+    )
+    .join('\0');
+}
+
+function toElectronTrayItems(items: readonly RegisteredExtensionMenuItem[]): MenuItemConstructorOptions[] {
+  return items.map((item) => {
+    if (item.type === 'separator') return { type: 'separator' as const };
+    return {
+      type: item.type,
+      label: item.label ?? '',
+      ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
+      ...(item.checked !== undefined ? { checked: item.checked } : {}),
+      ...(item.accelerator ? { accelerator: item.accelerator } : {}),
+      ...(item.submenu && item.submenu.length > 0 ? { submenu: toElectronTrayItems(item.submenu) } : {}),
+      ...(item.click ? { click: item.click } : {}),
+    };
+  });
+}
 
 function iconStateOf(status: AccountStatus): TrayIconState {
   if (status.login === 'online') return status.unread > 0 ? 'unread' : 'normal';
@@ -163,7 +187,7 @@ export class TrayService {
     const readyVersion = updateState.kind === 'ready' ? updateState.version : '';
     const customCssActive = this.customCss.isActive();
     const extTrayItems = this.extensions.getTrayMenuItems();
-    const extTrayKey = extTrayItems.map((item) => `${item.key}:${item.label}`).join('\0');
+    const extTrayKey = trayExtKey(extTrayItems);
     const menuKey = `${header}\0${readyVersion}\0${customCssActive ? '1' : '0'}\0${extTrayKey}`;
     if (menuKey !== this.lastMenuKey) {
       this.lastMenuKey = menuKey;
@@ -175,9 +199,7 @@ export class TrayService {
         ...(readyVersion
           ? [{ label: `重启并更新到 v${readyVersion}`, click: () => void this.updater.installAndRestart() }]
           : []),
-        ...(extTrayItems.length > 0
-          ? [{ type: 'separator' as const }, ...extTrayItems.map((item) => ({ label: item.label, click: item.click }))]
-          : []),
+        ...(extTrayItems.length > 0 ? [{ type: 'separator' as const }, ...toElectronTrayItems(extTrayItems)] : []),
         { type: 'separator' },
         { label: '退出 Cecilia', click: () => app.quit() },
       ]);

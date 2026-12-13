@@ -7,7 +7,13 @@ import type {
   BeforeSendHook,
   ChatSidePanelContribution,
   CommandContribution,
+  ComposerDropContext,
+  ComposerDropHandler,
+  ComposerInputInterceptResult,
+  ComposerPasteContext,
+  ComposerPasteHandler,
   ComposerToolbarButtonContribution,
+  ComposerTriggerContribution,
   Disposable,
   ExtractedGalleryImage,
   GalleryExtractorContribution,
@@ -113,21 +119,46 @@ export function filterSlotEntries<K extends SlotName>(
 
 // --- Command Registry ---
 
-interface RegisteredCommand {
+export interface RegisteredCommand {
   extensionId: string;
   command: CommandContribution;
 }
 
 const commandMap = new Map<string, RegisteredCommand>();
+const commandListeners = new Set<() => void>();
+let commandSnapshot: readonly RegisteredCommand[] = [];
+
+function notifyCommands() {
+  commandSnapshot = [...commandMap.values()].sort((a, b) => a.command.title.localeCompare(b.command.title));
+  for (const listener of commandListeners) listener();
+}
 
 export function registerCommand(extensionId: string, command: CommandContribution): Disposable {
   const entry: RegisteredCommand = { extensionId, command };
   commandMap.set(command.id, entry);
+  notifyCommands();
   return () => {
     if (commandMap.get(command.id) === entry) {
       commandMap.delete(command.id);
+      notifyCommands();
     }
   };
+}
+
+export function getCommands(): readonly RegisteredCommand[] {
+  return commandSnapshot;
+}
+
+export function useCommands(): readonly RegisteredCommand[] {
+  return useSyncExternalStore(
+    (listener) => {
+      commandListeners.add(listener);
+      return () => {
+        commandListeners.delete(listener);
+      };
+    },
+    () => commandSnapshot,
+  );
 }
 
 export function hasCommand(id: string): boolean {
@@ -399,6 +430,124 @@ export function useComposerToolbarButtons(): readonly RegisteredComposerToolbarB
     },
     () => toolbarSnapshot,
   );
+}
+
+// --- Composer Trigger & Paste/Drop Registries ---
+
+export interface RegisteredComposerTrigger {
+  id: string;
+  extensionId: string;
+  priority: number;
+  trigger: ComposerTriggerContribution;
+}
+
+const composerTriggers: RegisteredComposerTrigger[] = [];
+const composerTriggerListeners = new Set<() => void>();
+let composerTriggerSnapshot: readonly RegisteredComposerTrigger[] = [];
+
+function notifyComposerTriggers() {
+  composerTriggerSnapshot = [...composerTriggers];
+  for (const listener of composerTriggerListeners) listener();
+}
+
+export function registerComposerTrigger(extensionId: string, trigger: ComposerTriggerContribution): Disposable {
+  const entry: RegisteredComposerTrigger = {
+    id: trigger.id,
+    extensionId,
+    priority: trigger.priority ?? 0,
+    trigger,
+  };
+  composerTriggers.push(entry);
+  composerTriggers.sort(comparePriority);
+  notifyComposerTriggers();
+  return () => {
+    const index = composerTriggers.indexOf(entry);
+    if (index !== -1) {
+      composerTriggers.splice(index, 1);
+      notifyComposerTriggers();
+    }
+  };
+}
+
+export function useComposerTriggers(): readonly RegisteredComposerTrigger[] {
+  return useSyncExternalStore(
+    (listener) => {
+      composerTriggerListeners.add(listener);
+      return () => {
+        composerTriggerListeners.delete(listener);
+      };
+    },
+    () => composerTriggerSnapshot,
+  );
+}
+
+interface RegisteredComposerPaste {
+  id: string;
+  extensionId: string;
+  priority: number;
+  handler: ComposerPasteHandler;
+}
+
+interface RegisteredComposerDrop {
+  id: string;
+  extensionId: string;
+  priority: number;
+  handler: ComposerDropHandler;
+}
+
+const composerPasteHandlers: RegisteredComposerPaste[] = [];
+const composerDropHandlers: RegisteredComposerDrop[] = [];
+
+export function registerComposerPaste(extensionId: string, handler: ComposerPasteHandler, priority = 0): Disposable {
+  const entry: RegisteredComposerPaste = { id: String(nextHookId++), extensionId, priority, handler };
+  composerPasteHandlers.push(entry);
+  composerPasteHandlers.sort(comparePriority);
+  return () => {
+    const index = composerPasteHandlers.indexOf(entry);
+    if (index !== -1) composerPasteHandlers.splice(index, 1);
+  };
+}
+
+export function hasComposerPasteHandlers(): boolean {
+  return composerPasteHandlers.length > 0;
+}
+
+export async function runComposerPaste(ctx: ComposerPasteContext): Promise<ComposerInputInterceptResult> {
+  for (const entry of [...composerPasteHandlers]) {
+    try {
+      const result = await entry.handler(ctx);
+      if (result) return result;
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] composer paste handler failed`, error);
+    }
+  }
+  return undefined;
+}
+
+export function registerComposerDrop(extensionId: string, handler: ComposerDropHandler, priority = 0): Disposable {
+  const entry: RegisteredComposerDrop = { id: String(nextHookId++), extensionId, priority, handler };
+  composerDropHandlers.push(entry);
+  composerDropHandlers.sort(comparePriority);
+  return () => {
+    const index = composerDropHandlers.indexOf(entry);
+    if (index !== -1) composerDropHandlers.splice(index, 1);
+  };
+}
+
+export function hasComposerDropHandlers(): boolean {
+  return composerDropHandlers.length > 0;
+}
+
+export async function runComposerDrop(ctx: ComposerDropContext): Promise<ComposerInputInterceptResult> {
+  for (const entry of [...composerDropHandlers]) {
+    try {
+      const result = await entry.handler(ctx);
+      if (result) return result;
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] composer drop handler failed`, error);
+    }
+  }
+  return undefined;
 }
 
 // --- Before-Send Pipeline ---

@@ -19,6 +19,7 @@ import { maxForwardMessages } from '#core/model/segment.ts';
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
+import { CommandPalette } from '@/components/CommandPalette';
 import Composer, {
   type ComposerDraft,
   type ComposerHandle,
@@ -876,9 +877,11 @@ export default function MainView({
     [setTab, switchChat],
   );
   const sidebar = useRef<HTMLElement>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   useKeybindingAction('nav.chats', () => setTab('chats'));
   useKeybindingAction('nav.contacts', () => setTab('contacts'));
   useKeybindingAction('nav.settings', () => setTab('settings'));
+  useKeybindingAction('nav.commands', () => setCommandPaletteOpen((open) => !open));
   // The conversation and contact lists each have a search field; the settings have none.
   useKeybindingAction(
     'nav.search',
@@ -1082,6 +1085,7 @@ export default function MainView({
         )}
       </div>
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
+      <CommandPalette isOpen={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
     </div>
   );
 }
