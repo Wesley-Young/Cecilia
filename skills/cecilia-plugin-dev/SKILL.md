@@ -53,7 +53,19 @@ Pick the minimal entrypoint set that satisfies the feature—omit `main` wheneve
    - Verify the built `renderer.mjs` has no bare `react` or `@tanstack/react-query` imports left unbridged.
    - Drag and drop the `.zip` into Cecilia's **设置 → 插件** page (or install from folder) and test enable/disable, reload, light/dark themes, and uninstall cleanup.
 
-## 4. Critical Constraints & Pitfalls
+## 4. Hot-Reload Development (Developer Mode)
+
+Iterate on a plugin without repackaging or reinstalling `.zip` archives on every edit:
+
+1. Enable **开发者模式** in Cecilia (**设置 → 通用 → 开发者模式**).
+2. Run an initial build so `dist/` contains `manifest.json` and declared entrypoints (`main.mjs`, `renderer.mjs`, `styles.css`).
+3. In Cecilia (**设置 → 插件 → 安装插件 → 链接开发目录**), select the plugin's build output directory (e.g. `dist/`, or the plugin root for zero-build ESM/CSS plugins).
+4. Start a watch build (`vite build --watch`, and `tsdown --watch` for dual-process plugins). Cecilia watches the linked directory with a ~250ms debounce and automatically hot-reloads `main`, `renderer`, and `styles` in place with a fresh cache-busting revision.
+5. Use the per-plugin reload button in **设置 → 插件** for manual reloads, or click the linked path to reveal it in the OS file manager. Removing a dev link (**移除开发链接**) never deletes files in the local directory.
+
+- See [Manifest & Packaging Reference](./references/manifest-and-packaging.md#local-dev-linking--hot-reload) for watch-mode build scripts and troubleshooting.
+
+## 5. Critical Constraints & Pitfalls
 
 - **Never bundle React or TanStack Query**: always build renderer modules through `ceciliaPlugin()` or `ceciliaRendererBridge()` (or access `getCeciliaSdk()` directly in zero-build `.mjs` files).
 - **Use SDK `<Popover>` for composer toolbars**: Cecilia's composer clips absolute-positioned children. Always render composer popovers with `Popover` from `@acidify/cecilia-plugin-sdk/ui` (portal-mounted) rather than `position: absolute`.

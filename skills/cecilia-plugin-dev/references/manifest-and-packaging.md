@@ -178,3 +178,45 @@ Include `"types": ["vite/client", "node"]` when importing `.css` files in `src/r
   "include": ["src", "vite.config.ts", "tsdown.config.ts"]
 }
 ```
+
+## Local Dev Linking & Hot Reload
+
+Cecilia's **Developer Mode** supports linking a local directory directly into the extension host without copying files into `data/plugins/`.
+
+### Recommended Watch Scripts
+
+For a **renderer-only** plugin, add a `dev` script using Vite's watch mode (disable ZIP creation in watch mode if you want faster rebuilds):
+
+```json
+{
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  }
+}
+```
+
+```ts
+import { ceciliaPlugin } from '@acidify/cecilia-plugin-sdk/vite';
+import { defineConfig } from 'vite';
+
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    ceciliaPlugin({
+      entry: 'src/renderer.tsx',
+      zip: mode !== 'development',
+    }),
+  ],
+}));
+```
+
+For a **dual-process** plugin, run `tsdown --watch` and `vite build --watch` together (keep `build.emptyOutDir: false` in `vite.config.ts` and `clean: false` during watch so the two watchers do not wipe each other's output in `dist/`).
+
+### How Cecilia's Hot-Reload Watcher Works
+
+1. Enable **设置 → 通用 → 开发者模式**, then link the output directory (`dist/`, containing `manifest.json` and built entry files) via **设置 → 插件 → 安装插件 → 链接开发目录**.
+2. While Developer Mode is on and the plugin is enabled, Cecilia watches the linked directory (`fs.watch`, recursive on macOS/Windows; root + declared entry parent dirs on Linux) and ignores `.git`, `node_modules`, `.DS_Store`, `.zip`, and editor swap/temp files.
+3. File changes are debounced (~250ms) and trigger a single-plugin reload (`reloadOne`) that increments the plugin revision, reloads `main` (re-running `deactivate` → `activate`), re-imports `renderer` (`?v=<rev>`), and remounts `styles.css` (`?v=<rev>`).
+4. If a mid-build save leaves `manifest.json` or an entry file temporarily invalid, the plugin switches to `异常` while keeping its watcher alive—the next clean build recovers it automatically.
+5. Disabling the plugin or turning off Developer Mode stops all watchers immediately. Removing the link (**移除开发链接**) only clears the link entry from Cecilia's host state and never deletes files from your local workspace.
