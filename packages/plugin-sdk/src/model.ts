@@ -31,6 +31,70 @@ export interface MessageAlert {
 
 export type AccountLoginState = 'online' | 'offline' | 'logging-in' | 'logged-out';
 
+export interface SelfInfo {
+  uin: number;
+  nickname: string;
+}
+
+export type Gender = 'male' | 'female' | 'unknown';
+
+export interface Friend {
+  uin: number;
+  nickname: string;
+  remark: string;
+  /** The friend's signature; empty when not set. */
+  bio: string;
+  /** The friend's QID; empty when not set. */
+  qid: string;
+  /** 0 when hidden. */
+  age: number;
+  gender: Gender;
+  /** The friend group (分组) this friend is filed under. */
+  categoryId: number;
+  category: string;
+  /** Whether message notifications are muted for this friend. */
+  doNotDisturb: boolean;
+}
+
+/** In the order a menu offers them. */
+export const groupMsgMasks = ['notify', 'receive', 'assistant', 'shield'] as const;
+/** How a group's messages reach this account: notified, received silently, folded into the assistant, or dropped. */
+export type GroupMsgMask = (typeof groupMsgMasks)[number];
+
+export interface Group {
+  uin: number;
+  name: string;
+  /** The signed-in user's own remark for this group; empty when not set. */
+  remark: string;
+  memberCount: number;
+  capacity: number;
+  /** Unix time in seconds; 0 when unknown. */
+  createdAt: number;
+  description: string;
+  /** The start of the latest announcement; empty when there is none. */
+  announcement: string;
+  msgMask: GroupMsgMask;
+}
+
+export type MemberRole = 'owner' | 'admin' | 'member';
+
+export interface GroupMember {
+  uin: number;
+  nickname: string;
+  /** The member's name in this group; empty when not set. */
+  card: string;
+  /** The title the owner gave this member; empty when not set. */
+  title: string;
+  level: number;
+  role: MemberRole;
+  /** Unix time in seconds. */
+  joinedAt: number;
+  /** Unix time in seconds. */
+  lastSpokeAt: number;
+  /** Unix time in seconds when the member's mute expires; 0 when not muted. */
+  mutedUntil: number;
+}
+
 /** High-level account status forwarded to the main process for the tray, Dock badge, and extensions. */
 export interface AccountStatus {
   login: AccountLoginState;
@@ -224,6 +288,13 @@ export interface ChatMessage {
   recalledBy: RecallOperator | null;
   /** Group message emoji reactions in display order; always empty for friend messages. */
   reactions: MessageReaction[];
+}
+
+/** One history page returned by `ctx.chat.getMessages`. */
+export interface MessagePage {
+  messages: ChatMessage[];
+  hasMore: boolean;
+  nextCursor: number | null;
 }
 
 /** One sendable content segment accepted by Cecilia's composer and `messages.send` RPC. */

@@ -7,6 +7,7 @@ import { peerKey, samePeer } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
 import type { FileDownloadState } from '#core/model/segment.ts';
 import { resetKnownFriendCategories } from './contacts.ts';
+import { emitDomainEvent, setExtensionAccountSnapshot } from './extensions/domain-events.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearActiveUploads } from './upload.ts';
 import { clearVideoCache } from './video-cache.ts';
@@ -72,6 +73,7 @@ export function resetAccountCache() {
   clearVoiceCache();
   clearVideoCache();
   resetKnownFriendCategories();
+  setExtensionAccountSnapshot({ online: false, self: null });
   queryClient.removeQueries({ queryKey: core.contacts.pathKey() });
   queryClient.removeQueries({ queryKey: core.messages.pathKey() });
   queryClient.removeQueries({ queryKey: core.media.pathKey() });
@@ -341,6 +343,9 @@ export function applyUpdate(update: ChatUpdate) {
   switch (update.type) {
     case 'login':
       queryClient.setQueryData(core.login.state.queryKey(), update.state);
+      setExtensionAccountSnapshot(
+        update.state.kind === 'online' ? { online: true, self: update.state.self } : { online: false, self: null },
+      );
       if (update.state.kind !== 'offline') clearPendingConversations();
       // Coming online may bring conversations and history the store did not have.
       if (update.state.kind === 'online') {
@@ -360,12 +365,21 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'conversation':
       applyConversation(update.conversation);
+      emitDomainEvent('conversation:updated', { conversation: update.conversation });
       break;
     case 'conversation-deleted':
       applyConversationDeleted(update.peer);
+      emitDomainEvent('conversation:deleted', { peer: update.peer });
       break;
     case 'message':
       applyMessage(update.message);
+      if (update.message.status === 'recalled') {
+        emitDomainEvent('message:recalled', { peer: update.message.peer, message: update.message });
+      } else if (update.message.outgoing && update.message.status === 'sent') {
+        emitDomainEvent('message:sent', { peer: update.message.peer, message: update.message });
+      } else if (!update.message.outgoing && update.message.status === 'sent') {
+        emitDomainEvent('message:received', { peer: update.message.peer, message: update.message });
+      }
       break;
     case 'messages-synced': {
       const peerKeys = new Set(update.peers.map(peerKey));
@@ -383,6 +397,11 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'reactions':
       applyReactions(update.peer, update.seq, update.reactions, update.invalidateUsers);
+      emitDomainEvent('message:reaction', {
+        peer: update.peer,
+        seq: update.seq,
+        reactions: update.reactions,
+      });
       break;
     case 'group-essence':
       void queryClient.invalidateQueries({

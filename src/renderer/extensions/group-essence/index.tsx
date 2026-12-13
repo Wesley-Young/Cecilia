@@ -4,7 +4,6 @@ import { Sparkles } from 'lucide-react';
 import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupEssenceDialog from '@/components/GroupEssenceDialog';
-import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
@@ -18,7 +17,7 @@ export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
               group={groupUin}
               isOpen={isOpen}
               onClose={onClose}
-              onJumpToMessage={(seq) => getActiveChatSession()?.jumpToSeq(seq) ?? Promise.resolve(false)}
+              onJumpToMessage={(seq) => ctx.workspace.jumpToMessage({ scene: 'group', uin: groupUin }, seq)}
             />
           )}
         </AnimatedChatOverlay>
@@ -29,7 +28,7 @@ export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
       id: 'group.essence.open',
       title: '查看群精华',
       run: (groupUin) => {
-        const uin = typeof groupUin === 'number' ? groupUin : getActiveChatSession()?.peer.uin;
+        const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
         if (typeof uin === 'number') open(uin);
       },
     });

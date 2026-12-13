@@ -64,7 +64,12 @@ import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDia
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import type { ComposerImages, ImageLoadProgress, PastedImage } from '@/lib/composer-images';
-import { runBeforeSend, useComposerToolbarButtons, useDisplayTextTransform } from '@/lib/extensions/registry';
+import {
+  runAfterSend,
+  runBeforeSend,
+  useComposerToolbarButtons,
+  useDisplayTextTransform,
+} from '@/lib/extensions/registry';
 import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
 import {
   carriesDraggedImage,
@@ -1062,7 +1067,10 @@ function Editor({
     send.mutate(
       { peer, content, reply },
       {
-        onSuccess: (message) => onRecordSent?.(message.id, draft),
+        onSuccess: (message) => {
+          onRecordSent?.(message.id, draft);
+          runAfterSend({ peer, source: 'composer', content, reply, message });
+        },
       },
     );
     onSend?.();
@@ -1140,7 +1148,10 @@ function Editor({
       send.mutate(
         { peer, content: pipeline.content, reply },
         {
-          onSuccess: (message) => onRecordSent?.(message.id, draft),
+          onSuccess: (message) => {
+            onRecordSent?.(message.id, draft);
+            runAfterSend({ peer, source: options?.source ?? 'extension', content: pipeline.content, reply, message });
+          },
         },
       );
       onSend?.();

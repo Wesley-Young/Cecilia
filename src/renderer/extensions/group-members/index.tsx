@@ -4,7 +4,6 @@ import { Users } from 'lucide-react';
 
 import { essentialExtensionIds } from '#core/model/extension.ts';
 import MemberPanel from '@/components/MemberPanel';
-import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { core } from '@/lib/rpc';
 
@@ -42,8 +41,8 @@ export const groupMembersEssentialExtension: RendererExtensionDefinition = {
       id: 'group.members.toggle',
       title: '显示 / 隐藏群成员',
       run: () => {
-        const session = getActiveChatSession();
-        if (session?.peer.scene === 'group') session.toggleSidePanel(groupMembersPanelId);
+        const chat = ctx.workspace.getActiveChat();
+        if (chat?.peer.scene === 'group') ctx.workspace.toggleSidePanel(groupMembersPanelId);
       },
     });
 

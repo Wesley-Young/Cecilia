@@ -7,12 +7,18 @@ import type { Disposable, DisposableBag, ExtensionCache, ExtensionStorage, Plugi
 import type {
   ChatMessage,
   Conversation,
+  Friend,
+  Group,
+  GroupMember,
   ImageFormat,
   ImageSubType,
+  MessagePage,
+  MessageReaction,
   NoticeSegment,
   OutgoingContentSegment,
   Peer,
   Segment,
+  SelfInfo,
   VideoSegment,
 } from './model.ts';
 import type { CeciliaUiBridge } from './ui.ts';
@@ -190,6 +196,51 @@ export type BeforeSendResult =
 
 export type BeforeSendHook = (draft: OutgoingMessageDraft) => BeforeSendResult | Promise<BeforeSendResult>;
 
+export interface AfterSendEvent {
+  readonly peer: Peer;
+  readonly source: OutgoingMessageSource;
+  readonly content: readonly OutgoingContentSegment[];
+  readonly reply?: number | null;
+  readonly message?: ChatMessage;
+}
+
+export type AfterSendHook = (event: AfterSendEvent) => void | Promise<void>;
+
+/** Snapshot of the currently focused chat pane in the renderer window. */
+export interface ActiveChatSnapshot {
+  readonly conversation: Conversation;
+  readonly peer: Peer;
+  readonly online: boolean;
+  readonly activeSidePanel: string | null;
+}
+
+/** Current signed-in account state visible to renderer extensions. */
+export interface ExtensionAccountSnapshot {
+  readonly online: boolean;
+  readonly self: SelfInfo | null;
+}
+
+/** Options for sending a message via `ctx.chat.send`. */
+export interface ChatSendOptions {
+  reply?: number | null;
+  source?: OutgoingMessageSource;
+}
+
+export type ResolvableMediaSegment = Extract<Segment, { type: 'image' | 'video' | 'record' | 'file' }>;
+
+/** Live domain events dispatched to renderer extensions from the active account session. */
+export interface ExtensionDomainEventMap {
+  'message:received': { peer: Peer; message: ChatMessage };
+  'message:sent': { peer: Peer; message: ChatMessage };
+  'message:recalled': { peer: Peer; message: ChatMessage };
+  'message:reaction': { peer: Peer; seq: number; reactions: readonly MessageReaction[] };
+  'conversation:updated': { conversation: Conversation };
+  'conversation:deleted': { peer: Peer };
+  'account:changed': ExtensionAccountSnapshot;
+}
+
+export type ExtensionDomainEventName = keyof ExtensionDomainEventMap;
+
 export type TextTransform = (text: string) => string;
 
 export interface LinkOpenHelpers {
@@ -357,6 +408,59 @@ export interface RendererExtensionContext {
 
   readonly cache: ExtensionCache;
 
+  readonly account: {
+    getSelf(): SelfInfo | null;
+    isOnline(): boolean;
+    useAccount(): ExtensionAccountSnapshot;
+  };
+
+  readonly workspace: {
+    getActiveChat(): ActiveChatSnapshot | null;
+    useActiveChat(): ActiveChatSnapshot | null;
+    onActiveChatChange(listener: (chat: ActiveChatSnapshot | null) => void): Disposable;
+    openChat(peer: Peer): void;
+    jumpToMessage(peer: Peer, seq: number): Promise<boolean>;
+    openSidePanel(id: string): void;
+    toggleSidePanel(id: string): void;
+    closeSidePanel(): void;
+  };
+
+  readonly chat: {
+    /** Requires `chat:read`. */
+    listConversations(): Promise<Conversation[]>;
+    /** Requires `chat:read`. */
+    getConversation(peer: Peer): Promise<Conversation | null>;
+    /** Requires `chat:read`. */
+    getMessages(peer: Peer, options?: { cursor?: number | null }): Promise<MessagePage>;
+    /** Requires `chat:write`. Runs `beforeSend` and `afterSend` pipelines. */
+    send(peer: Peer, content: OutgoingContentSegment[], options?: ChatSendOptions): Promise<ChatMessage | undefined>;
+    /** Requires `chat:write`. */
+    toggleReaction(peer: Peer, seq: number, code: string, type: number, isAdd: boolean): Promise<void>;
+    /** Requires `chat:write`. */
+    recall(peer: Peer, seq: number): Promise<void>;
+  };
+
+  readonly contacts: {
+    /** Requires `contacts:read`. */
+    listFriends(): Promise<Friend[]>;
+    /** Requires `contacts:read`. */
+    getFriend(uin: number): Promise<Friend | null>;
+    /** Requires `contacts:read`. */
+    listGroups(): Promise<Group[]>;
+    /** Requires `contacts:read`. */
+    getGroup(uin: number): Promise<Group | null>;
+    /** Requires `contacts:read`. */
+    getGroupMembers(groupUin: number): Promise<GroupMember[]>;
+  };
+
+  readonly events: {
+    /** Subscribes to live domain events (`account:changed` needs no extra permission; chat events require `chat:read`). */
+    on<K extends ExtensionDomainEventName>(
+      event: K,
+      listener: (payload: ExtensionDomainEventMap[K]) => void,
+    ): Disposable;
+  };
+
   readonly slots: {
     register<K extends SlotName>(
       slot: K,
@@ -388,6 +492,7 @@ export interface RendererExtensionContext {
 
   readonly messages: {
     onBeforeSend(hook: BeforeSendHook, options?: { priority?: number }): Disposable;
+    onAfterSend(hook: AfterSendHook, options?: { priority?: number }): Disposable;
     registerTextTransform(transform: TextTransform, options?: { priority?: number }): Disposable;
     registerNoticeRenderer(renderer: NoticeRendererContribution): Disposable;
     registerStandaloneRenderer(renderer: StandaloneRendererContribution): Disposable;
@@ -398,6 +503,8 @@ export interface RendererExtensionContext {
   readonly media: {
     openImage(image: MediaViewerImage | { url: string; summary?: string }): void;
     openVideo(segment: VideoSegment, posterSrc?: string): void;
+    /** Requires `media:read`. Resolves a temporary media URL for an image, video, record, or file segment. */
+    resolveUrl(segment: ResolvableMediaSegment, context?: { peer: Peer; outgoing?: boolean }): Promise<string | null>;
   };
 
   readonly links: {

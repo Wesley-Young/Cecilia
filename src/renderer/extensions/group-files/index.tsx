@@ -4,7 +4,6 @@ import { FolderOpen } from 'lucide-react';
 import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
-import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const groupFilesEssentialExtension: RendererExtensionDefinition = {
@@ -22,7 +21,7 @@ export const groupFilesEssentialExtension: RendererExtensionDefinition = {
       id: 'group.files.open',
       title: '查看群文件',
       run: (groupUin) => {
-        const uin = typeof groupUin === 'number' ? groupUin : getActiveChatSession()?.peer.uin;
+        const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
         if (typeof uin === 'number') open(uin);
       },
     });

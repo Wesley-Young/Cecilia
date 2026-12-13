@@ -14,6 +14,7 @@ import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { VideoViewerProvider } from '@/components/VideoViewer';
 import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
+import { setExtensionAccountSnapshot } from '@/lib/extensions/domain-events';
 import { runLegacyToolboxMigrationOnce, syncExtensionsState } from '@/lib/extensions/host';
 import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
@@ -128,6 +129,12 @@ export default function App() {
 
   const backendState = backend.data;
   const state = login.data;
+  useEffect(() => {
+    if (!state) return;
+    setExtensionAccountSnapshot(
+      state.kind === 'online' ? { online: true, self: state.self } : { online: false, self: null },
+    );
+  }, [state]);
   const list = conversations.data;
   const accountState = accounts.data;
   const restoredReady = !isMac || restored.data !== undefined;

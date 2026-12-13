@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 
 import type { NoticeSegment, Segment, VideoSegment } from '#core/model/segment.ts';
 import type {
+  AfterSendEvent,
+  AfterSendHook,
   BeforeSendHook,
   ChatSidePanelContribution,
   CommandContribution,
@@ -385,6 +387,42 @@ export async function runBeforeSend(
     }
   }
   return { cancelled: false, content };
+}
+
+// --- After-Send Pipeline ---
+
+interface RegisteredAfterSend {
+  id: string;
+  extensionId: string;
+  priority: number;
+  hook: AfterSendHook;
+}
+
+const afterSendHooks: RegisteredAfterSend[] = [];
+
+export function registerAfterSend(extensionId: string, hook: AfterSendHook, priority = 0): Disposable {
+  const entry: RegisteredAfterSend = { id: String(nextHookId++), extensionId, priority, hook };
+  afterSendHooks.push(entry);
+  afterSendHooks.sort(comparePriority);
+  return () => {
+    const index = afterSendHooks.indexOf(entry);
+    if (index !== -1) afterSendHooks.splice(index, 1);
+  };
+}
+
+export function runAfterSend(event: AfterSendEvent) {
+  for (const entry of [...afterSendHooks]) {
+    try {
+      const result = entry.hook(event);
+      if (result && typeof (result as Promise<void>).catch === 'function') {
+        void (result as Promise<void>).catch((error: unknown) => {
+          console.error(`[extension:${entry.extensionId}] afterSend hook failed`, error);
+        });
+      }
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] afterSend hook failed`, error);
+    }
+  }
 }
 
 // --- Display Text Transform Pipeline ---

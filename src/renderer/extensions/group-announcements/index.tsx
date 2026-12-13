@@ -6,7 +6,6 @@ import type { Conversation } from '#core/model/contact.ts';
 import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
-import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { core } from '@/lib/rpc';
 
@@ -57,7 +56,7 @@ export const groupAnnouncementsEssentialExtension: RendererExtensionDefinition =
       id: 'group.announcements.open',
       title: '查看群公告',
       run: (groupUin) => {
-        const uin = typeof groupUin === 'number' ? groupUin : getActiveChatSession()?.peer.uin;
+        const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
         if (typeof uin === 'number') open(uin);
       },
     });

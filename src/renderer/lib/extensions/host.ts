@@ -7,7 +7,15 @@ import type {
   ExtensionsState,
   LegacyToolboxMigrationInput,
 } from '#core/model/extension.ts';
-import { queryClient, shell, shellClient } from '@/lib/rpc';
+import { samePeer } from '#core/model/peer.ts';
+import { core, coreClient, queryClient, shell, shellClient } from '@/lib/rpc';
+import {
+  getActiveChatSession,
+  getActiveChatSnapshot,
+  subscribeActiveChatSnapshot,
+  useActiveChatSnapshot,
+} from './chat-session';
+import { getExtensionAccountSnapshot, subscribeDomainEvent, useExtensionAccountSnapshot } from './domain-events';
 import {
   closeOverlay,
   closeOverlaysForExtension,
@@ -16,6 +24,7 @@ import {
   openMediaImage,
   openMediaVideo,
   openOverlay,
+  registerAfterSend,
   registerBeforeSend,
   registerCommand,
   registerComposerToolbarButton,
@@ -29,6 +38,8 @@ import {
   registerSlot,
   registerStandaloneRenderer,
   registerTextTransform,
+  runAfterSend,
+  runBeforeSend,
 } from './registry';
 import {
   type Disposable,
@@ -306,6 +317,131 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         await shellClient.extensions.cacheClear.mutate({ id, ...(category ? { category } : {}) });
       },
     },
+    account: {
+      getSelf: () => getExtensionAccountSnapshot().self,
+      isOnline: () => getExtensionAccountSnapshot().online,
+      useAccount: () => useExtensionAccountSnapshot(),
+    },
+    workspace: {
+      getActiveChat: () => getActiveChatSnapshot(),
+      useActiveChat: () => useActiveChatSnapshot(),
+      onActiveChatChange: (listener) => bag.add(subscribeActiveChatSnapshot(listener)),
+      openChat: (peer) => {
+        getActiveChatSession()?.openChat(peer);
+      },
+      jumpToMessage: async (peer, seq) => {
+        const session = getActiveChatSession();
+        if (!session) return false;
+        if (!samePeer(session.peer, peer)) {
+          session.openChat(peer);
+          return false;
+        }
+        return await session.jumpToSeq(seq);
+      },
+      openSidePanel: (panelId) => {
+        getActiveChatSession()?.openSidePanel(panelId);
+      },
+      toggleSidePanel: (panelId) => {
+        getActiveChatSession()?.toggleSidePanel(panelId);
+      },
+      closeSidePanel: () => {
+        getActiveChatSession()?.closeSidePanel();
+      },
+    },
+    chat: {
+      listConversations: async () => {
+        assertExtensionPermission(id, 'chat:read');
+        return await queryClient.ensureQueryData(core.conversations.list.queryOptions());
+      },
+      getConversation: async (peer) => {
+        assertExtensionPermission(id, 'chat:read');
+        const list = await queryClient.ensureQueryData(core.conversations.list.queryOptions());
+        return list.find((item) => samePeer(item.peer, peer)) ?? null;
+      },
+      getMessages: async (peer, options) => {
+        assertExtensionPermission(id, 'chat:read');
+        const normalizedPeer = { scene: peer.scene, uin: peer.uin };
+        return await coreClient.messages.history.query({
+          peer: normalizedPeer,
+          ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+        });
+      },
+      send: async (peer, content, options) => {
+        assertExtensionPermission(id, 'chat:write');
+        const normalizedPeer = { scene: peer.scene, uin: peer.uin };
+        const source = options?.source ?? 'extension';
+        const reply = options?.reply ?? undefined;
+        const pipeline = await runBeforeSend({
+          peer: normalizedPeer,
+          source,
+          content,
+          ...(reply !== undefined ? { reply } : {}),
+        });
+        if (pipeline.cancelled) {
+          throw new Error(pipeline.reason || '消息发送被拦截');
+        }
+        const message = await coreClient.messages.send.mutate({
+          peer: normalizedPeer,
+          content: pipeline.content,
+          ...(reply !== undefined ? { reply } : {}),
+        });
+        runAfterSend({
+          peer: normalizedPeer,
+          source,
+          content: pipeline.content,
+          ...(reply !== undefined ? { reply } : {}),
+          message,
+        });
+        return message;
+      },
+      toggleReaction: async (peer, seq, code, type, isAdd) => {
+        assertExtensionPermission(id, 'chat:write');
+        await coreClient.messages.setReaction.mutate({
+          peer: { scene: peer.scene, uin: peer.uin },
+          seq,
+          code,
+          type,
+          isAdd,
+        });
+      },
+      recall: async (peer, seq) => {
+        assertExtensionPermission(id, 'chat:write');
+        await coreClient.messages.recall.mutate({
+          peer: { scene: peer.scene, uin: peer.uin },
+          seq,
+        });
+      },
+    },
+    contacts: {
+      listFriends: async () => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await queryClient.ensureQueryData(core.contacts.friends.queryOptions());
+      },
+      getFriend: async (uin) => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await queryClient.ensureQueryData(core.contacts.friend.queryOptions({ uin }));
+      },
+      listGroups: async () => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await queryClient.ensureQueryData(core.contacts.groups.queryOptions());
+      },
+      getGroup: async (uin) => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await queryClient.ensureQueryData(core.contacts.group.queryOptions({ uin }));
+      },
+      getGroupMembers: async (group) => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await queryClient.ensureQueryData(core.contacts.members.queryOptions({ group }));
+      },
+    },
+    events: {
+      on: (event, listener) => {
+        if (event !== 'account:changed') {
+          assertExtensionPermission(id, 'chat:read');
+        }
+        return bag.add(subscribeDomainEvent(event, listener));
+      },
+    },
     slots: {
       register: (slot, entry) =>
         bag.add(
@@ -333,6 +469,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     },
     messages: {
       onBeforeSend: (hook, options) => bag.add(registerBeforeSend(id, hook, options?.priority ?? 0)),
+      onAfterSend: (hook, options) => bag.add(registerAfterSend(id, hook, options?.priority ?? 0)),
       registerTextTransform: (transform, options) =>
         bag.add(registerTextTransform(id, transform, options?.priority ?? 0)),
       registerNoticeRenderer: (renderer) => bag.add(registerNoticeRenderer(id, renderer)),
@@ -343,6 +480,27 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     media: {
       openImage: (image) => openMediaImage(image),
       openVideo: (segment, posterSrc) => openMediaVideo(segment, posterSrc),
+      resolveUrl: async (segment, context) => {
+        assertExtensionPermission(id, 'media:read');
+        switch (segment.type) {
+          case 'image':
+            return await coreClient.media.imageUrl.query({ fileId: segment.fileId });
+          case 'video':
+            return await coreClient.media.videoUrl.query({ fileId: segment.fileId });
+          case 'record':
+            return await coreClient.media.recordUrl.query({ fileId: segment.fileId });
+          case 'file':
+            if (!context?.peer) {
+              throw new Error('解析文件链接需要提供会话 context.peer');
+            }
+            return await coreClient.media.fileUrl.query({
+              peer: { scene: context.peer.scene, uin: context.peer.uin },
+              fileId: segment.fileId,
+              hash: segment.hash,
+              outgoing: context.outgoing ?? false,
+            });
+        }
+      },
     },
     links: {
       registerHandler: (handler) => bag.add(registerLinkHandler(id, handler)),
