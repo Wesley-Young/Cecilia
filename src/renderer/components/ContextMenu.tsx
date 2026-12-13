@@ -1,13 +1,169 @@
 import { Dropdown, Popover } from '@heroui/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { Pressable } from 'react-aria-components';
 import { createPortal } from 'react-dom';
 
-import { QuickReactionStrip, useMessageReactionMenu } from '@/components/ReactionBar';
+import { type MessageReactionMenu, QuickReactionStrip, useMessageReactionMenu } from '@/components/ReactionBar';
 
 export interface MenuPosition {
   x: number;
   y: number;
+}
+
+interface PendingContextMenu {
+  clientX: number;
+  clientY: number;
+  screenX: number;
+  screenY: number;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  button: number;
+  buttons: number;
+}
+
+/**
+ * Renders an open context menu and bridges secondary clicks past React Aria's modal underlay: right-clicking inside
+ * the menu (or any open submenu) keeps it open, while right-clicking outside closes it and forwards the contextmenu
+ * event to the underlying element once the underlay and `inert` attributes have been cleared.
+ */
+function OpenContextMenu({
+  at,
+  onClose,
+  className,
+  reactionMenu,
+  children,
+}: {
+  at: MenuPosition;
+  onClose: () => void;
+  className: string;
+  reactionMenu: MessageReactionMenu | undefined;
+  children: ReactNode;
+}) {
+  const popoverRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const pendingRef = useRef<PendingContextMenu | null>(null);
+
+  useEffect(() => {
+    const onContextMenu = (event: MouseEvent) => {
+      const popover = popoverRef.current;
+      // React Aria mounts root popovers and their portaled submenus inside a shared group wrapper div.
+      const parent = popover?.parentElement;
+      const menuGroup = parent && parent !== document.body ? parent : popover;
+      if (event.target instanceof Node && menuGroup?.contains(event.target)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      pendingRef.current = {
+        clientX: event.clientX,
+        clientY: event.clientY,
+        screenX: event.screenX,
+        screenY: event.screenY,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        metaKey: event.metaKey,
+        button: event.button,
+        buttons: event.buttons,
+      };
+      onCloseRef.current();
+    };
+
+    document.addEventListener('contextmenu', onContextMenu, true);
+    return () => {
+      document.removeEventListener('contextmenu', onContextMenu, true);
+      const pending = pendingRef.current;
+      if (!pending) return;
+      pendingRef.current = null;
+      // Wait for React's passive unmount cleanup (including ariaHideOutside removing `inert`) to finish first.
+      queueMicrotask(() => {
+        const target = document.elementFromPoint(pending.clientX, pending.clientY);
+        if (!target) return;
+        target.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            ...pending,
+          }),
+        );
+      });
+    };
+  }, []);
+
+  const anchor = (
+    <Pressable>
+      <span
+        tabIndex={-1}
+        aria-hidden="true"
+        className="pointer-events-none fixed size-0"
+        style={{ left: at.x, top: at.y }}
+      />
+    </Pressable>
+  );
+
+  if (!children) {
+    if (!reactionMenu) return null;
+    return createPortal(
+      <Popover isOpen onOpenChange={(open) => !open && onClose()}>
+        {anchor}
+        <Popover.Content
+          ref={popoverRef}
+          placement="top start"
+          offset={6}
+          className="app-no-drag rounded-full! bg-transparent! p-0! shadow-none!"
+        >
+          <Popover.Dialog aria-label="快捷表情回应" className="p-0">
+            <QuickReactionStrip menu={reactionMenu} at={at} onClose={onClose} />
+          </Popover.Dialog>
+        </Popover.Content>
+      </Popover>,
+      document.body,
+    );
+  }
+
+  // Keep the menu's own box anchored to the pointer; float the capsule above it unless near the top or right edge.
+  const placeCapsuleBelow = at.y < 56;
+  const alignCapsuleRight = typeof window !== 'undefined' && at.x + 232 > window.innerWidth - 12;
+
+  return createPortal(
+    <Dropdown isOpen onOpenChange={(open) => !open && onClose()}>
+      {anchor}
+      {reactionMenu ? (
+        <Dropdown.Popover
+          ref={popoverRef}
+          placement="bottom start"
+          offset={2}
+          className="app-no-drag min-w-0! overflow-visible! rounded-none! bg-transparent! p-0! shadow-none!"
+        >
+          <div className="relative">
+            <div className={`overflow-hidden rounded-xl bg-overlay shadow-overlay ${className}`}>{children}</div>
+            <div
+              className={`absolute ${placeCapsuleBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} ${alignCapsuleRight ? 'right-0' : 'left-0'}`}
+            >
+              <QuickReactionStrip menu={reactionMenu} at={at} onClose={onClose} />
+            </div>
+          </div>
+        </Dropdown.Popover>
+      ) : (
+        <Dropdown.Popover
+          ref={popoverRef}
+          placement="bottom start"
+          offset={2}
+          className={`app-no-drag rounded-xl ${className}`}
+        >
+          {children}
+        </Dropdown.Popover>
+      )}
+    </Dropdown>,
+    document.body,
+  );
 }
 
 /**
@@ -31,67 +187,12 @@ export function ContextMenu({
 }) {
   const enclosingReactionMenu = useMessageReactionMenu();
   const reactionMenu = reactions ? enclosingReactionMenu : undefined;
-  if (!at) return null;
+  if (!at || (!children && !reactionMenu)) return null;
 
-  const anchor = (
-    <Pressable>
-      <span
-        tabIndex={-1}
-        aria-hidden="true"
-        className="pointer-events-none fixed size-0"
-        style={{ left: at.x, top: at.y }}
-      />
-    </Pressable>
-  );
-
-  if (!children) {
-    if (!reactionMenu) return null;
-    return createPortal(
-      <Popover isOpen onOpenChange={(open) => !open && onClose()}>
-        {anchor}
-        <Popover.Content
-          placement="top start"
-          offset={6}
-          className="app-no-drag rounded-full! bg-transparent! p-0! shadow-none!"
-        >
-          <Popover.Dialog aria-label="快捷表情回应" className="p-0">
-            <QuickReactionStrip menu={reactionMenu} at={at} onClose={onClose} />
-          </Popover.Dialog>
-        </Popover.Content>
-      </Popover>,
-      document.body,
-    );
-  }
-
-  // Keep the menu's own box anchored to the pointer; float the capsule above it unless near the top or right edge.
-  const placeCapsuleBelow = at.y < 56;
-  const alignCapsuleRight = typeof window !== 'undefined' && at.x + 232 > window.innerWidth - 12;
-
-  return createPortal(
-    <Dropdown isOpen onOpenChange={(open) => !open && onClose()}>
-      {anchor}
-      {reactionMenu ? (
-        <Dropdown.Popover
-          placement="bottom start"
-          offset={2}
-          className="app-no-drag min-w-0! overflow-visible! rounded-none! bg-transparent! p-0! shadow-none!"
-        >
-          <div className="relative">
-            <div className={`overflow-hidden rounded-xl bg-overlay shadow-overlay ${className}`}>{children}</div>
-            <div
-              className={`absolute ${placeCapsuleBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} ${alignCapsuleRight ? 'right-0' : 'left-0'}`}
-            >
-              <QuickReactionStrip menu={reactionMenu} at={at} onClose={onClose} />
-            </div>
-          </div>
-        </Dropdown.Popover>
-      ) : (
-        <Dropdown.Popover placement="bottom start" offset={2} className={`app-no-drag rounded-xl ${className}`}>
-          {children}
-        </Dropdown.Popover>
-      )}
-    </Dropdown>,
-    document.body,
+  return (
+    <OpenContextMenu at={at} onClose={onClose} className={className} reactionMenu={reactionMenu}>
+      {children}
+    </OpenContextMenu>
   );
 }
 
