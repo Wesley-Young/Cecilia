@@ -63,6 +63,7 @@ export function createShell(config: AppConfig): ShellContext {
     crashGuardFile: join(config.dirs.data, 'plugin-guard.json'),
     pluginsDir: join(config.dirs.data, 'plugins'),
     dataDir: join(config.dirs.data, 'plugin-data'),
+    profilesDir,
     cacheDir: join(config.dirs.data, 'cache', 'plugins'),
     secretsDir,
     legacyPreviewCacheFiles,

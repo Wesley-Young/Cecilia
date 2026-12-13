@@ -1,5 +1,14 @@
-import type { Disposable, DisposableBag, ExtensionManifest } from './index.ts';
+import type {
+  Disposable,
+  DisposableBag,
+  ExtensionCache,
+  ExtensionCacheCategory,
+  ExtensionManifest,
+  ExtensionStorage,
+} from './index.ts';
 import type { AccountStatus, MessageAlert } from './model.ts';
+
+export type { ExtensionCache, ExtensionCacheCategory, ExtensionStorage };
 
 /** Minimal structured logger handed to main-process extensions (structurally compatible with `@fraqjs/kernel` Logger). */
 export interface ExtensionLogger {
@@ -13,8 +22,6 @@ export type MainExtensionRpcHandler<TInput = unknown, TOutput = unknown> = (
   input: TInput,
   signal: AbortSignal,
 ) => TOutput | Promise<TOutput>;
-
-export type ExtensionCacheCategory = 'previews';
 
 export interface BeforeNotifyInput {
   readonly alert: MessageAlert;
@@ -42,6 +49,16 @@ export interface ExtensionMenuItemInput {
   click: () => void | Promise<void>;
 }
 
+/** Main-process cache facade combining managed KV cache with optional custom disk cache cleaners. */
+export interface MainExtensionCache extends ExtensionCache {
+  readonly dir: string;
+  registerCleaner(
+    category: ExtensionCacheCategory,
+    cleaner: () => Promise<void>,
+    getPaths: () => readonly string[],
+  ): Disposable;
+}
+
 /** Capability facade handed to an extension's main-process `activate()` entrypoint. */
 export interface MainExtensionContext {
   readonly id: string;
@@ -64,6 +81,8 @@ export interface MainExtensionContext {
     onChange(listener: (config: Record<string, unknown>) => void): Disposable;
   };
 
+  readonly storage: ExtensionStorage;
+
   readonly net: {
     fetch(url: string, init?: RequestInit): Promise<Response>;
   };
@@ -74,14 +93,7 @@ export interface MainExtensionContext {
     delete(key: string): Promise<void>;
   };
 
-  readonly cache: {
-    readonly dir: string;
-    registerCleaner(
-      category: ExtensionCacheCategory,
-      cleaner: () => Promise<void>,
-      getPaths: () => readonly string[],
-    ): Disposable;
-  };
+  readonly cache: MainExtensionCache;
 
   readonly notifications: {
     onBeforeNotify(hook: BeforeNotifyHook): Disposable;

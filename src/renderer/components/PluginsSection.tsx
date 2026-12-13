@@ -1,9 +1,11 @@
 import { AlertDialog, Button, Chip, Dropdown, Modal, Separator, Spinner, Switch, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
+  Bell,
   Captions,
   ChevronDown,
   Copy,
+  Database,
   Ellipsis,
   FileArchive,
   FolderGit2,
@@ -11,10 +13,14 @@ import {
   FolderPlus,
   Globe,
   HardDrive,
+  Image as ImageIcon,
   KeyRound,
   LayoutPanelTop,
   Link2,
   type LucideIcon,
+  MessageSquare,
+  MessageSquarePlus,
+  PanelTop,
   Plus,
   Puzzle,
   QrCode,
@@ -22,12 +28,12 @@ import {
   SeparatorVertical,
   Settings,
   ShieldAlert,
-  SlidersHorizontal,
   Terminal,
   Trash2,
   TriangleAlert,
+  Users,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   bundledExtensionIds,
@@ -38,9 +44,10 @@ import {
 } from '#core/model/extension.ts';
 import { ContextMenuItem } from '@/components/ContextMenu';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { PluginConfigSchemaForm } from '@/components/PluginConfigSchemaForm';
 import { syncExtensionsState, useRendererExtensionErrors } from '@/lib/extensions/host';
-import { useSlotEntries } from '@/lib/extensions/registry';
-import type { SlotContribution } from '@/lib/extensions/types';
+import { useSettingsPanels } from '@/lib/extensions/registry';
+import type { SettingsPanelRenderer } from '@/lib/extensions/types';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const extensionIcons: Partial<Record<string, LucideIcon>> = {
@@ -51,11 +58,17 @@ const extensionIcons: Partial<Record<string, LucideIcon>> = {
 };
 
 const permissionMeta = {
+  'chat:read': { label: '读取会话与消息', icon: MessageSquare },
+  'chat:write': { label: '发送消息与编辑草稿', icon: MessageSquarePlus, elevated: true },
+  'contacts:read': { label: '读取联系人与群资料', icon: Users },
+  'media:read': { label: '读取消息媒体资源', icon: ImageIcon },
   network: { label: '访问外部网络', icon: Globe },
   secrets: { label: '存取加密凭据', icon: KeyRound },
-  storage: { label: '保存插件设置', icon: SlidersHorizontal },
+  storage: { label: '读写持久化数据', icon: Database },
   cache: { label: '读写本地缓存', icon: HardDrive },
-} satisfies Record<ExtensionPermission, { label: string; icon: LucideIcon }>;
+  notifications: { label: '拦截或修改系统通知', icon: Bell },
+  'shell:ui': { label: '扩展窗口样式与系统菜单', icon: PanelTop },
+} satisfies Record<ExtensionPermission, { label: string; icon: LucideIcon; elevated?: boolean }>;
 
 interface PluginCapabilityItem {
   key: string;
@@ -91,7 +104,12 @@ function capabilitiesOf(
   }
   for (const permission of manifest.permissions) {
     const meta = permissionMeta[permission];
-    list.push({ key: permission, icon: meta.icon, label: meta.label });
+    list.push({
+      key: permission,
+      icon: meta.icon,
+      label: meta.label,
+      ...('elevated' in meta && meta.elevated ? { elevated: true } : {}),
+    });
   }
   return list;
 }
@@ -274,26 +292,32 @@ function PluginRow({
   );
 }
 
+function hasDeclarativeSchema(item: ExtensionSnapshot): boolean {
+  const schema = item.manifest.configSchema;
+  return schema !== undefined && Object.keys(schema).length > 0;
+}
+
 function PluginConfigDialog({
   item,
-  entries,
+  customPanel,
   onClose,
   onUpdateConfig,
 }: {
   item: ExtensionSnapshot | undefined;
-  entries: readonly SlotContribution<'settings.extension-config'>[];
+  customPanel: SettingsPanelRenderer | undefined;
   onClose: () => void;
   onUpdateConfig: (id: string, patch: Record<string, unknown>) => Promise<void>;
 }) {
+  const canRender = item !== undefined && (customPanel !== undefined || hasDeclarativeSchema(item));
   const lastRef = useRef<{
     item: ExtensionSnapshot;
-    entries: readonly SlotContribution<'settings.extension-config'>[];
+    customPanel: SettingsPanelRenderer | undefined;
   }>(undefined);
-  if (item && entries.length > 0) {
-    lastRef.current = { item, entries };
+  if (canRender && item) {
+    lastRef.current = { item, customPanel };
   }
-  const active = item && entries.length > 0 ? { item, entries } : lastRef.current;
-  const isOpen = item !== undefined && entries.length > 0;
+  const active = canRender && item ? { item, customPanel } : lastRef.current;
+  const isOpen = canRender;
 
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
@@ -303,15 +327,21 @@ function PluginConfigDialog({
             <Modal.Heading>{active?.item.manifest.name}</Modal.Heading>
           </Modal.Header>
           <Modal.Body className="max-h-[calc(100vh-10rem)] overflow-y-auto pt-1 pb-5">
-            {active?.entries.map((entry) => (
-              <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.id}`} extensionId={entry.extensionId}>
-                {entry.render({
-                  id: active.item.manifest.id,
+            {active?.customPanel ? (
+              <ExtensionErrorBoundary extensionId={active.item.manifest.id}>
+                {active.customPanel({
                   config: active.item.config,
                   updateConfig: (patch) => onUpdateConfig(active.item.manifest.id, patch),
                 })}
               </ExtensionErrorBoundary>
-            ))}
+            ) : active?.item.manifest.configSchema ? (
+              <PluginConfigSchemaForm
+                extensionId={active.item.manifest.id}
+                schema={active.item.manifest.configSchema}
+                config={active.item.config}
+                updateConfig={(patch) => onUpdateConfig(active.item.manifest.id, patch)}
+              />
+            ) : null}
           </Modal.Body>
         </Modal.Dialog>
       </Modal.Container>
@@ -515,21 +545,11 @@ export default function PluginsSection() {
   const prefsQuery = useQuery(shell.prefs.get.queryOptions());
   const developerMode = prefsQuery.data?.developerMode ?? false;
   const rendererErrors = useRendererExtensionErrors();
-  const allConfigEntries = useSlotEntries('settings.extension-config');
+  const settingsPanels = useSettingsPanels();
   const [configuringId, setConfiguringId] = useState<string>();
   const [uninstallingItem, setUninstallingItem] = useState<ExtensionSnapshot>();
   const [pendingInstall, setPendingInstall] = useState<ExternalPluginInstallPreview>();
   const [droppingZip, setDroppingZip] = useState(false);
-
-  const configByExtension = useMemo(() => {
-    const map = new Map<string, SlotContribution<'settings.extension-config'>[]>();
-    for (const entry of allConfigEntries) {
-      const list = map.get(entry.extensionId) ?? [];
-      list.push(entry);
-      map.set(entry.extensionId, list);
-    }
-    return map;
-  }, [allConfigEntries]);
 
   const setEnabled = useMutation(
     shell.extensions.setEnabled.mutationOptions({
@@ -741,16 +761,20 @@ export default function PluginsSection() {
 
   const items = stateQuery.data?.items ?? [];
   const configuringItem = configuringId ? items.find((item) => item.manifest.id === configuringId) : undefined;
-  const configuringEntries =
+  const configuringPanel =
     configuringItem?.enabled && configuringItem.status === 'active'
-      ? (configByExtension.get(configuringItem.manifest.id) ?? [])
-      : [];
+      ? settingsPanels.get(configuringItem.manifest.id)
+      : undefined;
+  const configuringHasForm =
+    Boolean(configuringItem?.enabled) &&
+    configuringItem?.status === 'active' &&
+    (configuringPanel !== undefined || hasDeclarativeSchema(configuringItem));
 
   useEffect(() => {
-    if (configuringId && (!configuringItem?.enabled || configuringEntries.length === 0)) {
+    if (configuringId && !configuringHasForm) {
       setConfiguringId(undefined);
     }
-  }, [configuringEntries.length, configuringId, configuringItem]);
+  }, [configuringHasForm, configuringId]);
 
   if (stateQuery.isPending) {
     return (
@@ -797,7 +821,9 @@ export default function PluginsSection() {
           <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
             {bundledItems.map((item) => {
               const hasConfig =
-                item.enabled && item.status === 'active' && (configByExtension.get(item.manifest.id)?.length ?? 0) > 0;
+                item.enabled &&
+                item.status === 'active' &&
+                (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
               return (
                 <PluginRow
                   key={item.manifest.id}
@@ -872,7 +898,9 @@ export default function PluginsSection() {
           <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
             {externalItems.map((item) => {
               const hasConfig =
-                item.enabled && item.status === 'active' && (configByExtension.get(item.manifest.id)?.length ?? 0) > 0;
+                item.enabled &&
+                item.status === 'active' &&
+                (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
               return (
                 <PluginRow
                   key={item.manifest.id}
@@ -916,7 +944,7 @@ export default function PluginsSection() {
 
       <PluginConfigDialog
         item={configuringItem}
-        entries={configuringEntries}
+        customPanel={configuringPanel}
         onClose={() => setConfiguringId(undefined)}
         onUpdateConfig={handleUpdateConfig}
       />

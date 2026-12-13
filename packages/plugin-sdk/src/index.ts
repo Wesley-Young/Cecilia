@@ -9,8 +9,105 @@ export type PluginApiVersion = typeof pluginApiVersion;
 export type ExtensionSource = 'bundled' | 'external';
 
 /** Capabilities an extension may request in its manifest. */
-export const extensionPermissions = ['network', 'secrets', 'storage', 'cache'] as const;
+export const extensionPermissions = [
+  'chat:read',
+  'chat:write',
+  'contacts:read',
+  'media:read',
+  'network',
+  'secrets',
+  'storage',
+  'cache',
+  'notifications',
+  'shell:ui',
+] as const;
 export type ExtensionPermission = (typeof extensionPermissions)[number];
+
+/** Scope for persisted plugin key-value storage. */
+export const extensionStorageScopes = ['global', 'profile'] as const;
+export type ExtensionStorageScope = (typeof extensionStorageScopes)[number];
+
+/** Managed cache categories cleaned alongside Cecilia's local storage controls. */
+export const extensionCacheCategories = ['previews', 'media', 'data'] as const;
+export type ExtensionCacheCategory = (typeof extensionCacheCategories)[number];
+
+/** Shared metadata for a declarative plugin configuration field. */
+export interface PluginConfigFieldBase {
+  title: string;
+  description?: string;
+}
+
+/** One declarative field in a plugin's `manifest.json` `configSchema`. */
+export type PluginConfigField =
+  | (PluginConfigFieldBase & {
+      type: 'boolean';
+      default?: boolean;
+    })
+  | (PluginConfigFieldBase & {
+      type: 'string';
+      default?: string;
+      placeholder?: string;
+      minLength?: number;
+      maxLength?: number;
+      monospace?: boolean;
+      multiline?: boolean;
+    })
+  | (PluginConfigFieldBase & {
+      type: 'number';
+      default?: number;
+      min?: number;
+      max?: number;
+      step?: number;
+    })
+  | (PluginConfigFieldBase & {
+      type: 'enum';
+      default?: string;
+      options: readonly { value: string; label: string }[];
+    })
+  | (PluginConfigFieldBase & {
+      type: 'secret';
+      placeholder?: string;
+    })
+  | (PluginConfigFieldBase & {
+      type: 'string-list';
+      default?: readonly string[];
+      placeholder?: string;
+      maxItems?: number;
+    });
+
+/** Declarative configuration schema rendered automatically by Cecilia's plugin settings dialog. */
+export type PluginConfigSchema = Readonly<Record<string, PluginConfigField>>;
+
+/** Isolated key-value storage bucket for one plugin and scope (`global` or `profile`). */
+export interface ExtensionStorageArea {
+  get<T = unknown>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  keys(prefix?: string): Promise<string[]>;
+  clear(): Promise<void>;
+}
+
+/** Dual-scope key-value storage exposed to extensions declaring the `storage` permission. */
+export interface ExtensionStorage {
+  /** Shared across all accounts on this device. */
+  readonly global: ExtensionStorageArea;
+  /** Isolated per active account profile (`uin-<qq>` or `mock`). */
+  readonly profile: ExtensionStorageArea;
+}
+
+export interface ExtensionCacheSetOptions {
+  category?: ExtensionCacheCategory;
+  /** Optional relative expiration in milliseconds. */
+  ttlMs?: number;
+}
+
+/** Managed JSON-serializable cache exposed to extensions declaring the `cache` permission. */
+export interface ExtensionCache {
+  get<T = unknown>(key: string, category?: ExtensionCacheCategory): Promise<T | undefined>;
+  set(key: string, value: unknown, options?: ExtensionCacheSetOptions): Promise<void>;
+  delete(key: string, category?: ExtensionCacheCategory): Promise<void>;
+  clear(category?: ExtensionCacheCategory): Promise<void>;
+}
 
 /** Validation pattern for plugin identifiers. */
 export const extensionIdPattern = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -37,6 +134,8 @@ export interface ExternalPluginManifest {
   /** Relative path to an optional renderer stylesheet (`.css`) auto-mounted while the plugin is active. */
   styles?: string;
   defaultConfig?: Record<string, unknown>;
+  /** Optional declarative settings schema rendered automatically by Cecilia's plugin settings dialog. */
+  configSchema?: PluginConfigSchema;
 }
 
 /** Static metadata describing a loaded extension, shared across main and renderer processes. */
@@ -53,6 +152,8 @@ export interface ExtensionManifest {
   toggleable: boolean;
   defaultEnabled: boolean;
   permissions: readonly ExtensionPermission[];
+  /** Optional declarative settings schema rendered automatically by Cecilia's plugin settings dialog. */
+  configSchema?: PluginConfigSchema;
   /** Whether an external plugin declares a main-process code entrypoint (`main`). */
   hasMainEntry?: boolean;
   /** Relative renderer entry path (e.g. `renderer.mjs`) served via `app://cecilia/ext-plugins/<id>/...` for external plugins. */

@@ -17,10 +17,8 @@ export default defineRendererPlugin({
       render: (toolbar) => <QuickReplyPopover toolbar={toolbar} ctx={ctx} />,
     });
 
-    ctx.slots.register('settings.extension-config', {
-      id: 'config',
-      render: ({ id, config, updateConfig }) =>
-        id === ctx.id ? <QuickReplyManager config={readQuickReplyConfig(config)} updateConfig={updateConfig} /> : null,
-    });
+    ctx.settings.registerPanel(({ config, updateConfig }) => (
+      <QuickReplyManager config={readQuickReplyConfig(config)} updateConfig={updateConfig} />
+    ));
   },
 });

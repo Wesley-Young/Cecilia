@@ -8,6 +8,8 @@ import {
   extensionIdPattern,
   extensionPermissions,
   maxPluginZipFileBytes,
+  type PluginConfigField,
+  type PluginConfigSchema,
   pluginApiVersion,
 } from '#core/model/extension.ts';
 import { extractZip, type ZipEntry } from '#main/plugins/media/zip.ts';
@@ -24,6 +26,62 @@ const styleEntryExts = new Set(['.css']);
 const maxPluginZipEntries = 512;
 const maxPluginZipTotalBytes = 48 * 1024 * 1024;
 
+const configFieldBaseShape = {
+  title: z.string().trim().min(1, '配置项标题不能为空').max(64, '配置项标题过长'),
+  description: z.string().trim().max(200, '配置项说明过长').optional(),
+};
+
+const configFieldSchema: z.ZodType<PluginConfigField> = z.discriminatedUnion('type', [
+  z.object({
+    ...configFieldBaseShape,
+    type: z.literal('boolean'),
+    default: z.boolean().optional(),
+  }),
+  z.object({
+    ...configFieldBaseShape,
+    type: z.literal('string'),
+    default: z.string().optional(),
+    placeholder: z.string().max(120).optional(),
+    minLength: z.number().int().min(0).optional(),
+    maxLength: z.number().int().min(1).optional(),
+    monospace: z.boolean().optional(),
+    multiline: z.boolean().optional(),
+  }),
+  z.object({
+    ...configFieldBaseShape,
+    type: z.literal('number'),
+    default: z.number().finite().optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
+    step: z.number().positive().optional(),
+  }),
+  z.object({
+    ...configFieldBaseShape,
+    type: z.literal('enum'),
+    default: z.string().optional(),
+    options: z
+      .array(
+        z.object({
+          value: z.string().min(1),
+          label: z.string().trim().min(1).max(64),
+        }),
+      )
+      .min(1, '枚举配置项至少需要一个选项'),
+  }),
+  z.object({
+    ...configFieldBaseShape,
+    type: z.literal('secret'),
+    placeholder: z.string().max(120).optional(),
+  }),
+  z.object({
+    ...configFieldBaseShape,
+    type: z.literal('string-list'),
+    default: z.array(z.string()).optional(),
+    placeholder: z.string().max(120).optional(),
+    maxItems: z.number().int().min(1).optional(),
+  }),
+]);
+
 const externalManifestSchema = z.object({
   apiVersion: z.number({ error: `manifest.json 缺少有效的 apiVersion（必须为 ${pluginApiVersion}）` }).int(),
   id: z.string().trim().regex(extensionIdPattern, '插件 ID 格式无效（仅允许小写字母、数字和 . _ -）'),
@@ -36,6 +94,7 @@ const externalManifestSchema = z.object({
   renderer: z.string().trim().min(1).max(200).optional(),
   styles: z.string().trim().min(1).max(200).optional(),
   defaultConfig: z.record(z.string(), z.unknown()).optional(),
+  configSchema: z.record(z.string().min(1).max(64), configFieldSchema).optional(),
 });
 
 // Compile-time check: parsed manifest matches the SDK's `ExternalPluginManifest` once `apiVersion` is verified.
@@ -150,6 +209,20 @@ export async function loadExternalExtensionManifest(
     stylesEntry = rel;
   }
 
+  const configSchema: PluginConfigSchema | undefined = data.configSchema;
+  const schemaDefaults: Record<string, unknown> = {};
+  if (configSchema) {
+    for (const [key, field] of Object.entries(configSchema)) {
+      if ('default' in field && field.default !== undefined) {
+        schemaDefaults[key] = field.default;
+      }
+    }
+  }
+  const mergedDefaultConfig =
+    Object.keys(schemaDefaults).length > 0 || data.defaultConfig
+      ? { ...schemaDefaults, ...(data.defaultConfig ?? {}) }
+      : undefined;
+
   const manifest: ExtensionManifest = {
     id: data.id,
     name: data.name,
@@ -161,6 +234,7 @@ export async function loadExternalExtensionManifest(
     toggleable: true,
     defaultEnabled: false,
     permissions: [...new Set(data.permissions)],
+    ...(configSchema ? { configSchema } : {}),
     ...(mainPath ? { hasMainEntry: true } : {}),
     ...(rendererEntry ? { rendererEntry } : {}),
     ...(stylesEntry ? { stylesEntry } : {}),
@@ -171,7 +245,7 @@ export async function loadExternalExtensionManifest(
     manifest,
     dir: await realpath(dir),
     ...(mainPath ? { mainPath } : {}),
-    ...(data.defaultConfig ? { defaultConfig: data.defaultConfig } : {}),
+    ...(mergedDefaultConfig ? { defaultConfig: mergedDefaultConfig } : {}),
   };
 }
 

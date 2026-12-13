@@ -164,7 +164,7 @@ export class StorageService {
     const localProfiles = await this.listLocalProfileIds();
     const otherProfileIds = localProfiles.filter((id) => id !== activeProfileId);
 
-    const previewCachePaths = this.extensions.getPreviewCachePaths();
+    const previewCachePaths = this.extensions.getCachePaths();
     const [activeMedia, otherMediaList, faces, avatars, notificationAvatars, webBytes, previewCaches] =
       await Promise.all([
         activeProfileId ? this.scanProfileMedia(activeProfileId) : Promise.resolve(null),
@@ -311,7 +311,7 @@ export class StorageService {
       );
     }
     if (targets.has('previews')) {
-      tasks.push(this.extensions.clearPreviewCaches());
+      tasks.push(this.extensions.clearCaches());
     }
 
     await Promise.all(tasks);

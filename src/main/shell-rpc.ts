@@ -4,11 +4,15 @@ import { z } from 'zod';
 
 import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import {
+  type ExtensionCacheCategory,
   type ExtensionEvent,
+  type ExtensionStorageScope,
   type ExtensionsState,
   type ExternalPluginInstallPreview,
+  extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
+  extensionStorageScopes,
   type LegacyToolboxMigrationInput,
   maxPluginZipFileBytes,
 } from '#core/model/extension.ts';
@@ -262,6 +266,22 @@ export interface ExtensionsSession {
   updateConfig(id: string, patch: Record<string, unknown>): Promise<ExtensionsState>;
   invoke(id: string, method: string, payload: unknown, signal?: AbortSignal): Promise<unknown>;
   onPluginEvent(id: string, listener: (event: ExtensionEvent | null) => void): () => void;
+  storageGet(id: string, scope: ExtensionStorageScope, key: string): Promise<unknown>;
+  storageSet(id: string, scope: ExtensionStorageScope, key: string, value: unknown): Promise<void>;
+  storageDelete(id: string, scope: ExtensionStorageScope, key: string): Promise<void>;
+  storageKeys(id: string, scope: ExtensionStorageScope, prefix?: string): Promise<string[]>;
+  storageClear(id: string, scope: ExtensionStorageScope): Promise<void>;
+  cacheGet(id: string, key: string, category?: ExtensionCacheCategory): Promise<unknown>;
+  cacheSet(
+    id: string,
+    key: string,
+    value: unknown,
+    options?: { category?: ExtensionCacheCategory; ttlMs?: number },
+  ): Promise<void>;
+  cacheDelete(id: string, key: string, category?: ExtensionCacheCategory): Promise<void>;
+  cacheClear(id: string, category?: ExtensionCacheCategory): Promise<void>;
+  getSchemaSecretStatus(id: string): Promise<Record<string, boolean>>;
+  setSchemaSecret(id: string, key: string, value: string): Promise<Record<string, boolean>>;
   migrateLegacyToolbox(input: LegacyToolboxMigrationInput): Promise<ExtensionsState>;
   reloadExternal(): Promise<ExtensionsState>;
   reloadOne(id: string): Promise<ExtensionsState>;
@@ -789,6 +809,89 @@ export function createShellRouter(
         .subscription(({ input, signal }) =>
           listenEvents<ExtensionEvent>((listener) => extensions.onPluginEvent(input.id, listener), signal),
         ),
+      storageGet: t.procedure
+        .input(
+          z.object({
+            id: extensionIdSchema,
+            scope: z.enum(extensionStorageScopes),
+            key: z.string().min(1).max(128),
+          }),
+        )
+        .query(({ input }) => extensions.storageGet(input.id, input.scope, input.key)),
+      storageSet: t.procedure
+        .input(
+          z.object({
+            id: extensionIdSchema,
+            scope: z.enum(extensionStorageScopes),
+            key: z.string().min(1).max(128),
+            value: z.unknown(),
+          }),
+        )
+        .mutation(({ input }) => extensions.storageSet(input.id, input.scope, input.key, input.value)),
+      storageDelete: t.procedure
+        .input(
+          z.object({
+            id: extensionIdSchema,
+            scope: z.enum(extensionStorageScopes),
+            key: z.string().min(1).max(128),
+          }),
+        )
+        .mutation(({ input }) => extensions.storageDelete(input.id, input.scope, input.key)),
+      storageKeys: t.procedure
+        .input(
+          z.object({
+            id: extensionIdSchema,
+            scope: z.enum(extensionStorageScopes),
+            prefix: z.string().max(128).optional(),
+          }),
+        )
+        .query(({ input }) => extensions.storageKeys(input.id, input.scope, input.prefix)),
+      storageClear: t.procedure
+        .input(z.object({ id: extensionIdSchema, scope: z.enum(extensionStorageScopes) }))
+        .mutation(({ input }) => extensions.storageClear(input.id, input.scope)),
+      cacheGet: t.procedure
+        .input(
+          z.object({
+            id: extensionIdSchema,
+            key: z.string().min(1).max(128),
+            category: z.enum(extensionCacheCategories).optional(),
+          }),
+        )
+        .query(({ input }) => extensions.cacheGet(input.id, input.key, input.category)),
+      cacheSet: t.procedure
+        .input(
+          z.object({
+            id: extensionIdSchema,
+            key: z.string().min(1).max(128),
+            value: z.unknown(),
+            category: z.enum(extensionCacheCategories).optional(),
+            ttlMs: z.number().positive().finite().optional(),
+          }),
+        )
+        .mutation(({ input }) =>
+          extensions.cacheSet(input.id, input.key, input.value, {
+            ...(input.category ? { category: input.category } : {}),
+            ...(input.ttlMs !== undefined ? { ttlMs: input.ttlMs } : {}),
+          }),
+        ),
+      cacheDelete: t.procedure
+        .input(
+          z.object({
+            id: extensionIdSchema,
+            key: z.string().min(1).max(128),
+            category: z.enum(extensionCacheCategories).optional(),
+          }),
+        )
+        .mutation(({ input }) => extensions.cacheDelete(input.id, input.key, input.category)),
+      cacheClear: t.procedure
+        .input(z.object({ id: extensionIdSchema, category: z.enum(extensionCacheCategories).optional() }))
+        .mutation(({ input }) => extensions.cacheClear(input.id, input.category)),
+      schemaSecretStatus: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .query(({ input }) => extensions.getSchemaSecretStatus(input.id)),
+      setSchemaSecret: t.procedure
+        .input(z.object({ id: extensionIdSchema, key: z.string().min(1).max(64), value: z.string().max(4096) }))
+        .mutation(({ input }) => extensions.setSchemaSecret(input.id, input.key, input.value)),
       migrateLegacyToolbox: t.procedure
         .input(legacyToolboxMigrationSchema)
         .mutation(({ input }) => extensions.migrateLegacyToolbox(input)),

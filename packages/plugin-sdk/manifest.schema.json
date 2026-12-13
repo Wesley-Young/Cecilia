@@ -48,7 +48,18 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "enum": ["network", "secrets", "storage", "cache"]
+        "enum": [
+          "chat:read",
+          "chat:write",
+          "contacts:read",
+          "media:read",
+          "network",
+          "secrets",
+          "storage",
+          "cache",
+          "notifications",
+          "shell:ui"
+        ]
       },
       "description": "Capabilities requested by the plugin."
     },
@@ -74,6 +85,45 @@
       "type": "object",
       "additionalProperties": true,
       "description": "Default persisted configuration values for this plugin."
+    },
+    "configSchema": {
+      "type": "object",
+      "description": "Declarative configuration fields rendered automatically by Cecilia's plugin settings dialog.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type", "title"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["boolean", "string", "number", "enum", "secret", "string-list"]
+          },
+          "title": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "description": { "type": "string", "maxLength": 200 },
+          "default": {},
+          "placeholder": { "type": "string", "maxLength": 120 },
+          "minLength": { "type": "integer", "minimum": 0 },
+          "maxLength": { "type": "integer", "minimum": 1 },
+          "monospace": { "type": "boolean" },
+          "multiline": { "type": "boolean" },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "step": { "type": "number", "exclusiveMinimum": 0 },
+          "maxItems": { "type": "integer", "minimum": 1 },
+          "options": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["value", "label"],
+              "additionalProperties": false,
+              "properties": {
+                "value": { "type": "string", "minLength": 1 },
+                "label": { "type": "string", "minLength": 1, "maxLength": 64 }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

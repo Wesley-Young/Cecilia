@@ -5,6 +5,8 @@ import {
   type ExternalPluginManifest,
   extensionIdPattern,
   extensionPermissions,
+  type PluginConfigField,
+  type PluginConfigSchema,
   pluginApiVersion,
 } from './index.ts';
 
@@ -80,6 +82,104 @@ function assertRelativeEntry(value: unknown, allowedExts: ReadonlySet<string>, f
   return parts.join('/');
 }
 
+function validateConfigSchema(raw: unknown): PluginConfigSchema {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('manifest.json: "configSchema" must be a plain object');
+  }
+  const result: Record<string, PluginConfigField> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || key.length > 64) {
+      throw new Error(`manifest.json: invalid configSchema key "${key}"`);
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`manifest.json: configSchema["${key}"] must be an object`);
+    }
+    const field = value as Record<string, unknown>;
+    if (typeof field.title !== 'string' || !field.title.trim() || field.title.trim().length > 64) {
+      throw new Error(`manifest.json: configSchema["${key}"].title must be 1-64 characters`);
+    }
+    const description =
+      typeof field.description === 'string' && field.description.trim().length > 0
+        ? field.description.trim().slice(0, 200)
+        : undefined;
+    const base = { title: field.title.trim(), ...(description ? { description } : {}) };
+    switch (field.type) {
+      case 'boolean':
+        result[key] = {
+          ...base,
+          type: 'boolean',
+          ...(typeof field.default === 'boolean' ? { default: field.default } : {}),
+        };
+        break;
+      case 'string':
+        result[key] = {
+          ...base,
+          type: 'string',
+          ...(typeof field.default === 'string' ? { default: field.default } : {}),
+          ...(typeof field.placeholder === 'string' ? { placeholder: field.placeholder } : {}),
+          ...(typeof field.minLength === 'number' ? { minLength: field.minLength } : {}),
+          ...(typeof field.maxLength === 'number' ? { maxLength: field.maxLength } : {}),
+          ...(typeof field.monospace === 'boolean' ? { monospace: field.monospace } : {}),
+          ...(typeof field.multiline === 'boolean' ? { multiline: field.multiline } : {}),
+        };
+        break;
+      case 'number':
+        result[key] = {
+          ...base,
+          type: 'number',
+          ...(typeof field.default === 'number' && Number.isFinite(field.default) ? { default: field.default } : {}),
+          ...(typeof field.min === 'number' && Number.isFinite(field.min) ? { min: field.min } : {}),
+          ...(typeof field.max === 'number' && Number.isFinite(field.max) ? { max: field.max } : {}),
+          ...(typeof field.step === 'number' && field.step > 0 ? { step: field.step } : {}),
+        };
+        break;
+      case 'enum': {
+        if (!Array.isArray(field.options) || field.options.length === 0) {
+          throw new Error(`manifest.json: configSchema["${key}"].options must be a non-empty array`);
+        }
+        const options = field.options.map((opt) => {
+          if (!opt || typeof opt !== 'object' || Array.isArray(opt)) {
+            throw new Error(`manifest.json: invalid option in configSchema["${key}"]`);
+          }
+          const rec = opt as Record<string, unknown>;
+          if (typeof rec.value !== 'string' || !rec.value || typeof rec.label !== 'string' || !rec.label.trim()) {
+            throw new Error(`manifest.json: option in configSchema["${key}"] needs value and label`);
+          }
+          return { value: rec.value, label: rec.label.trim() };
+        });
+        result[key] = {
+          ...base,
+          type: 'enum',
+          options,
+          ...(typeof field.default === 'string' ? { default: field.default } : {}),
+        };
+        break;
+      }
+      case 'secret':
+        result[key] = {
+          ...base,
+          type: 'secret',
+          ...(typeof field.placeholder === 'string' ? { placeholder: field.placeholder } : {}),
+        };
+        break;
+      case 'string-list':
+        result[key] = {
+          ...base,
+          type: 'string-list',
+          ...(Array.isArray(field.default) && field.default.every((item) => typeof item === 'string')
+            ? { default: field.default as string[] }
+            : {}),
+          ...(typeof field.placeholder === 'string' ? { placeholder: field.placeholder } : {}),
+          ...(typeof field.maxItems === 'number' && field.maxItems > 0 ? { maxItems: Math.floor(field.maxItems) } : {}),
+        };
+        break;
+      default:
+        throw new Error(`manifest.json: unsupported configSchema["${key}"].type "${String(field.type)}"`);
+    }
+  }
+  return result;
+}
+
 /** Validates a parsed `manifest.json` object against Cecilia's Plugin SDK v1 rules. */
 export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -139,6 +239,8 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
     throw new Error('manifest.json: "defaultConfig" must be a plain object');
   }
 
+  const configSchema = record.configSchema !== undefined ? validateConfigSchema(record.configSchema) : undefined;
+
   return {
     apiVersion: pluginApiVersion,
     id: record.id.trim(),
@@ -151,6 +253,7 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
     ...(renderer ? { renderer } : {}),
     ...(styles ? { styles } : {}),
     ...(record.defaultConfig ? { defaultConfig: record.defaultConfig as Record<string, unknown> } : {}),
+    ...(configSchema ? { configSchema } : {}),
   };
 }
 

@@ -21,6 +21,7 @@ import type {
   ResolvedMenuItem,
   SegmentRenderContext,
   SegmentRendererContribution,
+  SettingsPanelRenderer,
   SlotContribution,
   SlotName,
   SlotPropsMap,
@@ -841,4 +842,38 @@ export function registerExternalLinkOpener(opener: ExternalLinkOpener): Disposab
 
 export function openExternalLink(url: string) {
   externalLinkOpeners.at(-1)?.(url);
+}
+
+// --- Settings Panel Registry ---
+
+const settingsPanels = new Map<string, SettingsPanelRenderer>();
+const settingsPanelListeners = new Set<() => void>();
+let settingsPanelsSnapshot: ReadonlyMap<string, SettingsPanelRenderer> = new Map();
+
+function notifySettingsPanels() {
+  settingsPanelsSnapshot = new Map(settingsPanels);
+  for (const listener of settingsPanelListeners) listener();
+}
+
+export function registerSettingsPanel(extensionId: string, render: SettingsPanelRenderer): Disposable {
+  settingsPanels.set(extensionId, render);
+  notifySettingsPanels();
+  return () => {
+    if (settingsPanels.get(extensionId) === render) {
+      settingsPanels.delete(extensionId);
+      notifySettingsPanels();
+    }
+  };
+}
+
+export function useSettingsPanels(): ReadonlyMap<string, SettingsPanelRenderer> {
+  return useSyncExternalStore(
+    (listener) => {
+      settingsPanelListeners.add(listener);
+      return () => {
+        settingsPanelListeners.delete(listener);
+      };
+    },
+    () => settingsPanelsSnapshot,
+  );
 }

@@ -3,7 +3,7 @@ import type * as React from 'react';
 import type { ReactNode } from 'react';
 import type { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
 
-import type { Disposable, DisposableBag, PluginApiVersion } from './index.ts';
+import type { Disposable, DisposableBag, ExtensionCache, ExtensionStorage, PluginApiVersion } from './index.ts';
 import type {
   ChatMessage,
   Conversation,
@@ -35,11 +35,6 @@ export interface SlotPropsMap {
     at: { x: number; y: number };
     onClose: () => void;
     onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
-  };
-  'settings.extension-config': {
-    id: string;
-    config: Record<string, unknown>;
-    updateConfig: (patch: Record<string, unknown>) => Promise<void>;
   };
   'chat.header.actions': {
     conversation: Conversation;
@@ -316,6 +311,13 @@ export interface ComposerToolbarContext {
   focus(): void;
 }
 
+export interface SettingsPanelProps {
+  config: Record<string, unknown>;
+  updateConfig: (patch: Record<string, unknown>) => Promise<void>;
+}
+
+export type SettingsPanelRenderer = (props: SettingsPanelProps) => ReactNode;
+
 export interface ComposerToolbarButtonContribution {
   id: string;
   label: string;
@@ -345,6 +347,15 @@ export interface RendererExtensionContext {
     update(patch: Record<string, unknown>): Promise<void>;
     onChange(listener: (config: Record<string, unknown>) => void): Disposable;
   };
+
+  readonly settings: {
+    /** Registers a custom settings panel for this extension (overrides auto-generated `configSchema` forms). */
+    registerPanel(render: SettingsPanelRenderer): Disposable;
+  };
+
+  readonly storage: ExtensionStorage;
+
+  readonly cache: ExtensionCache;
 
   readonly slots: {
     register<K extends SlotName>(

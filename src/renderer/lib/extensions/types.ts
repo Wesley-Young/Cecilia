@@ -1,4 +1,16 @@
-export { type Disposable, DisposableBag } from '@acidify/cecilia-plugin-sdk';
+export {
+  type Disposable,
+  DisposableBag,
+  type ExtensionCache,
+  type ExtensionCacheCategory,
+  type ExtensionCacheSetOptions,
+  type ExtensionPermission,
+  type ExtensionStorage,
+  type ExtensionStorageArea,
+  type ExtensionStorageScope,
+  type PluginConfigField,
+  type PluginConfigSchema,
+} from '@acidify/cecilia-plugin-sdk';
 export type {
   BeforeSendHook,
   BeforeSendResult,
@@ -33,6 +45,8 @@ export type {
   ResolvedMenuItem,
   SegmentRenderContext,
   SegmentRendererContribution,
+  SettingsPanelProps,
+  SettingsPanelRenderer,
   SlotContribution,
   SlotName,
   SlotPropsMap,

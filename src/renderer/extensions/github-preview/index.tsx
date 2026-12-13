@@ -146,10 +146,8 @@ export const githubPreviewRendererExtension: RendererExtensionDefinition = {
       when: ({ standalone }) => !standalone,
       render: ({ segments }) => <GitHubPreviewSlot segments={segments} />,
     });
-    ctx.slots.register('settings.extension-config', {
-      id: 'config',
-      render: ({ id, config, updateConfig }) =>
-        id === ctx.id ? <GitHubPreviewSettings config={config} updateConfig={updateConfig} /> : null,
-    });
+    ctx.settings.registerPanel(({ config, updateConfig }) => (
+      <GitHubPreviewSettings config={config} updateConfig={updateConfig} />
+    ));
   },
 };

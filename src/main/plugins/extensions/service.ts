@@ -7,13 +7,16 @@ import { AppError, type AppErrorKind } from '#core/errors.ts';
 import {
   bundledExtensionIds,
   defaultCustomImageSummary,
+  type ExtensionCacheCategory,
   type ExtensionEvent,
   type ExtensionManifest,
   type ExtensionPermission,
   type ExtensionSnapshot,
   type ExtensionStatus,
+  type ExtensionStorageScope,
   type ExtensionsState,
   type ExternalPluginInstallPreview,
+  extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
   type LegacyToolboxMigrationInput,
@@ -33,13 +36,21 @@ import {
   loadExternalMainModule,
 } from './external.ts';
 import {
+  assertValidKvKey,
+  maxStorageBytes,
+  maxStorageKeys,
+  readCacheMap,
+  readKvMap,
+  writeCacheMap,
+  writeKvMap,
+} from './kv.ts';
+import {
   type BeforeNotifyHook,
   type BeforeNotifyInput,
   type BundledMainExtensionContext,
   type BundledMainExtensionDefinition,
   type Disposable,
   DisposableBag,
-  type ExtensionCacheCategory,
   type ExtensionMenuItemInput,
   type MainExtensionContext,
   type MainExtensionRpcHandler,
@@ -55,6 +66,7 @@ export interface ExtensionHostOptions {
   crashGuardFile: string;
   pluginsDir: string;
   dataDir: string;
+  profilesDir: string;
   cacheDir: string;
   secretsDir: string;
   legacyPreviewCacheFiles: readonly string[];
@@ -297,6 +309,7 @@ export class ExtensionHostService {
   private readonly cssEntries: RegisteredCssEntry[] = [];
   private readonly cssListeners = new Set<() => void>();
   private readonly pendingInstalls = new Map<string, PendingExternalInstall>();
+  private readonly kvQueues = new Map<string, Promise<unknown>>();
   private persistedState: PersistedHostState;
   private safeMode: boolean;
   private externalRevision = 1;
@@ -1018,13 +1031,257 @@ export class ExtensionHostService {
     });
   }
 
-  /** Dispatches a renderer-to-main RPC call scoped to an active extension. */
-  async invoke(id: string, method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
+  private requireActiveRecord(id: string): ExtensionRecord {
     const record = this.records.get(id);
     if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
     if (!record.enabled || record.status !== 'active') {
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '插件未启用' });
     }
+    return record;
+  }
+
+  private enqueueKv<T>(bucketKey: string, task: () => Promise<T>): Promise<T> {
+    const prev = this.kvQueues.get(bucketKey) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(task);
+    this.kvQueues.set(bucketKey, next);
+    void next.finally(() => {
+      if (this.kvQueues.get(bucketKey) === next) {
+        this.kvQueues.delete(bucketKey);
+      }
+    });
+    return next;
+  }
+
+  private resolveStorageFile(id: string, scope: ExtensionStorageScope): string {
+    if (scope === 'global') {
+      return join(this.options.dataDir, id, 'storage.json');
+    }
+    const activeProfileId = this.accounts.getAccountsState().activeId;
+    if (!activeProfileId) {
+      throw new AppError('precondition_failed', '当前没有活跃账号，无法访问账号隔离存储');
+    }
+    return join(this.options.profilesDir, activeProfileId, 'extensions', id, 'storage.json');
+  }
+
+  private resolveManagedCacheFile(id: string, category: ExtensionCacheCategory): string {
+    return join(this.options.cacheDir, id, `kv-${category}.json`);
+  }
+
+  async storageGet(id: string, scope: ExtensionStorageScope, key: string): Promise<unknown> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'storage');
+      assertValidKvKey(key);
+      const file = this.resolveStorageFile(id, scope);
+      return await this.enqueueKv(file, async () => {
+        const map = await readKvMap(file, this.logger);
+        return Object.hasOwn(map, key) ? map[key] : undefined;
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async storageSet(id: string, scope: ExtensionStorageScope, key: string, value: unknown): Promise<void> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'storage');
+      assertValidKvKey(key);
+      const file = this.resolveStorageFile(id, scope);
+      await this.enqueueKv(file, async () => {
+        const map = await readKvMap(file, this.logger);
+        if (value === undefined) {
+          delete map[key];
+        } else {
+          if (!Object.hasOwn(map, key) && Object.keys(map).length >= maxStorageKeys) {
+            throw new AppError('bad_request', `插件存储键数量超出上限（最多 ${maxStorageKeys} 项）`);
+          }
+          map[key] = value;
+        }
+        await writeKvMap(file, map, maxStorageBytes);
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async storageDelete(id: string, scope: ExtensionStorageScope, key: string): Promise<void> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'storage');
+      assertValidKvKey(key);
+      const file = this.resolveStorageFile(id, scope);
+      await this.enqueueKv(file, async () => {
+        const map = await readKvMap(file, this.logger);
+        if (!Object.hasOwn(map, key)) return;
+        delete map[key];
+        await writeKvMap(file, map, maxStorageBytes);
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async storageKeys(id: string, scope: ExtensionStorageScope, prefix?: string): Promise<string[]> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'storage');
+      const file = this.resolveStorageFile(id, scope);
+      return await this.enqueueKv(file, async () => {
+        const map = await readKvMap(file, this.logger);
+        const keys = Object.keys(map);
+        return prefix ? keys.filter((key) => key.startsWith(prefix)) : keys;
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async storageClear(id: string, scope: ExtensionStorageScope): Promise<void> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'storage');
+      const file = this.resolveStorageFile(id, scope);
+      await this.enqueueKv(file, async () => {
+        await rm(file, { force: true }).catch(() => undefined);
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async cacheGet(id: string, key: string, category: ExtensionCacheCategory = 'data'): Promise<unknown> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'cache');
+      assertValidKvKey(key);
+      const file = this.resolveManagedCacheFile(id, category);
+      return await this.enqueueKv(file, async () => {
+        const map = await readCacheMap(file, this.logger);
+        return Object.hasOwn(map, key) ? map[key]?.value : undefined;
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async cacheSet(
+    id: string,
+    key: string,
+    value: unknown,
+    options?: { category?: ExtensionCacheCategory; ttlMs?: number },
+  ): Promise<void> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'cache');
+      assertValidKvKey(key);
+      const category = options?.category ?? 'data';
+      const file = this.resolveManagedCacheFile(id, category);
+      await this.enqueueKv(file, async () => {
+        const map = await readCacheMap(file, this.logger);
+        if (value === undefined) {
+          delete map[key];
+        } else {
+          const expiresAt =
+            typeof options?.ttlMs === 'number' && Number.isFinite(options.ttlMs) && options.ttlMs > 0
+              ? Date.now() + options.ttlMs
+              : undefined;
+          delete map[key];
+          map[key] = expiresAt !== undefined ? { value, expiresAt } : { value };
+        }
+        await writeCacheMap(file, map);
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async cacheDelete(id: string, key: string, category: ExtensionCacheCategory = 'data'): Promise<void> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'cache');
+      assertValidKvKey(key);
+      const file = this.resolveManagedCacheFile(id, category);
+      await this.enqueueKv(file, async () => {
+        const map = await readCacheMap(file, this.logger);
+        if (!Object.hasOwn(map, key)) return;
+        delete map[key];
+        await writeCacheMap(file, map);
+      });
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  async cacheClear(id: string, category?: ExtensionCacheCategory): Promise<void> {
+    try {
+      const record = this.requireActiveRecord(id);
+      assertPermission(record.definition.manifest, 'cache');
+      const categories = category ? [category] : [...extensionCacheCategories];
+      await Promise.all(
+        categories.map((cat) => {
+          const file = this.resolveManagedCacheFile(id, cat);
+          return this.enqueueKv(file, async () => {
+            await rm(file, { force: true }).catch(() => undefined);
+          });
+        }),
+      );
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  /** Reports whether each `secret` field declared in `manifest.configSchema` is set (never returns secret values). */
+  async getSchemaSecretStatus(id: string): Promise<Record<string, boolean>> {
+    try {
+      const record = this.records.get(id);
+      if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
+      const schema = record.definition.manifest.configSchema;
+      if (!schema) return {};
+      const secretKeys = Object.entries(schema)
+        .filter(([, field]) => field.type === 'secret')
+        .map(([key]) => key);
+      if (secretKeys.length === 0) return {};
+      assertPermission(record.definition.manifest, 'secrets');
+      const extSecrets = this.secrets.forDir(join(this.options.secretsDir, 'plugins', id));
+      const entries = await Promise.all(
+        secretKeys.map(async (key) => {
+          const val = await extSecrets.get(key).catch(() => undefined);
+          return [key, Boolean(val)] as const;
+        }),
+      );
+      return Object.fromEntries(entries);
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  /** Sets or clears a `secret` field declared in `manifest.configSchema` (empty value deletes it). */
+  async setSchemaSecret(id: string, key: string, value: string): Promise<Record<string, boolean>> {
+    try {
+      const record = this.records.get(id);
+      if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
+      const field = record.definition.manifest.configSchema?.[key];
+      if (field?.type !== 'secret') {
+        throw new AppError('bad_request', `插件 ${id} 未在配置中声明密钥项 ${key}`);
+      }
+      assertPermission(record.definition.manifest, 'secrets');
+      const extSecrets = this.secrets.forDir(join(this.options.secretsDir, 'plugins', id));
+      const trimmed = value.trim();
+      if (trimmed) {
+        await extSecrets.set(key, trimmed);
+      } else {
+        await extSecrets.delete(key);
+      }
+      return await this.getSchemaSecretStatus(id);
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  /** Dispatches a renderer-to-main RPC call scoped to an active extension. */
+  async invoke(id: string, method: string, payload: unknown, signal?: AbortSignal): Promise<unknown> {
+    const record = this.requireActiveRecord(id);
     const handler = record.rpcHandlers.get(method);
     if (!handler) {
       throw new TRPCError({ code: 'NOT_FOUND', message: `插件 ${id} 未提供方法 ${method}` });
@@ -1114,42 +1371,52 @@ export class ExtensionHostService {
     });
   }
 
-  /** Returns disk file paths belonging to extension preview caches (plus any leftover legacy preview cache files). */
-  getPreviewCachePaths(): string[] {
-    const paths = new Set<string>(this.options.legacyPreviewCacheFiles);
+  /** Returns disk file paths belonging to extension caches (optionally filtered by category). */
+  getCachePaths(category?: ExtensionCacheCategory): string[] {
+    const paths = new Set<string>(
+      category === undefined || category === 'previews' ? this.options.legacyPreviewCacheFiles : [],
+    );
     for (const cleaner of this.cacheCleaners) {
-      if (cleaner.category !== 'previews') continue;
+      if (category !== undefined && cleaner.category !== category) continue;
       for (const file of cleaner.getPaths()) paths.add(file);
     }
-    // Also include standard preview cache files of inactive preview-capable bundled extensions.
+    const categories = category ? [category] : [...extensionCacheCategories];
     for (const record of this.records.values()) {
-      if (hasPermission(record.definition.manifest, 'cache')) {
-        paths.add(join(this.options.cacheDir, record.definition.manifest.id, 'previews.json'));
+      if (!hasPermission(record.definition.manifest, 'cache')) continue;
+      const extId = record.definition.manifest.id;
+      for (const cat of categories) {
+        paths.add(this.resolveManagedCacheFile(extId, cat));
       }
     }
     return [...paths];
   }
 
-  /** Clears all extension preview caches (active in-memory + disk files, including legacy preview files). */
-  async clearPreviewCaches(): Promise<void> {
+  /** Clears extension caches (active cleaners + managed KV caches + legacy preview files). */
+  async clearCaches(category?: ExtensionCacheCategory): Promise<void> {
     const tasks: Promise<void>[] = [];
     for (const cleaner of this.cacheCleaners) {
-      if (cleaner.category !== 'previews') continue;
+      if (category !== undefined && cleaner.category !== category) continue;
       tasks.push(
         cleaner.cleaner().catch((error: unknown) => {
-          this.logger.warn(`Failed to clear preview cache for extension ${cleaner.id}`, error);
+          this.logger.warn(`Failed to clear ${cleaner.category} cache for extension ${cleaner.id}`, error);
         }),
       );
     }
-    for (const legacyFile of this.options.legacyPreviewCacheFiles) {
-      tasks.push(rm(legacyFile, { force: true }).catch(() => undefined));
+    if (category === undefined || category === 'previews') {
+      for (const legacyFile of this.options.legacyPreviewCacheFiles) {
+        tasks.push(rm(legacyFile, { force: true }).catch(() => undefined));
+      }
     }
+    const categories = category ? [category] : [...extensionCacheCategories];
     for (const record of this.records.values()) {
-      if (record.status !== 'active' && hasPermission(record.definition.manifest, 'cache')) {
+      if (!hasPermission(record.definition.manifest, 'cache')) continue;
+      const extId = record.definition.manifest.id;
+      for (const cat of categories) {
+        const file = this.resolveManagedCacheFile(extId, cat);
         tasks.push(
-          rm(join(this.options.cacheDir, record.definition.manifest.id, 'previews.json'), { force: true }).catch(
-            () => undefined,
-          ),
+          this.enqueueKv(file, async () => {
+            await rm(file, { force: true }).catch(() => undefined);
+          }),
         );
       }
     }
@@ -1290,6 +1557,22 @@ export class ExtensionHostService {
           });
         },
       },
+      storage: {
+        global: {
+          get: async <T = unknown>(key: string) => (await this.storageGet(id, 'global', key)) as T | undefined,
+          set: (key, value) => this.storageSet(id, 'global', key, value),
+          delete: (key) => this.storageDelete(id, 'global', key),
+          keys: (prefix) => this.storageKeys(id, 'global', prefix),
+          clear: () => this.storageClear(id, 'global'),
+        },
+        profile: {
+          get: async <T = unknown>(key: string) => (await this.storageGet(id, 'profile', key)) as T | undefined,
+          set: (key, value) => this.storageSet(id, 'profile', key, value),
+          delete: (key) => this.storageDelete(id, 'profile', key),
+          keys: (prefix) => this.storageKeys(id, 'profile', prefix),
+          clear: () => this.storageClear(id, 'profile'),
+        },
+      },
       net: {
         fetch: (url, init) => {
           assertPermission(manifest, 'network');
@@ -1312,6 +1595,11 @@ export class ExtensionHostService {
       },
       cache: {
         dir: extCacheDir,
+        get: async <T = unknown>(key: string, category?: ExtensionCacheCategory) =>
+          (await this.cacheGet(id, key, category)) as T | undefined,
+        set: (key, value, options) => this.cacheSet(id, key, value, options),
+        delete: (key, category) => this.cacheDelete(id, key, category),
+        clear: (category) => this.cacheClear(id, category),
         registerCleaner: (category, cleaner, getPaths) => {
           assertPermission(manifest, 'cache');
           const entry: RegisteredCacheCleaner = { id, category, cleaner, getPaths };
@@ -1323,6 +1611,7 @@ export class ExtensionHostService {
       },
       notifications: {
         onBeforeNotify: (hook) => {
+          assertPermission(manifest, 'notifications');
           const entry: RegisteredNotifyHook = { extensionId: id, hook };
           this.notifyHooks.push(entry);
           return bag.add(() => {
@@ -1333,6 +1622,7 @@ export class ExtensionHostService {
       },
       menu: {
         addItem: (item: ExtensionMenuItemInput) => {
+          assertPermission(manifest, 'shell:ui');
           const entry: RegisteredExtensionMenuItem = {
             key: `${id}:${item.id}`,
             extensionId: id,
@@ -1356,6 +1646,7 @@ export class ExtensionHostService {
       },
       tray: {
         addMenuItem: (item: ExtensionMenuItemInput) => {
+          assertPermission(manifest, 'shell:ui');
           const entry: RegisteredExtensionMenuItem = {
             key: `${id}:${item.id}`,
             extensionId: id,
@@ -1379,6 +1670,7 @@ export class ExtensionHostService {
       },
       window: {
         insertCSS: (css: string) => {
+          assertPermission(manifest, 'shell:ui');
           const entry: RegisteredCssEntry = { extensionId: id, css };
           this.cssEntries.push(entry);
           this.notifyCss();

@@ -1,6 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
-import type { ExtensionsState, LegacyToolboxMigrationInput } from '#core/model/extension.ts';
+import type {
+  ExtensionCacheCategory,
+  ExtensionPermission,
+  ExtensionStorageScope,
+  ExtensionsState,
+  LegacyToolboxMigrationInput,
+} from '#core/model/extension.ts';
 import { queryClient, shell, shellClient } from '@/lib/rpc';
 import {
   closeOverlay,
@@ -18,6 +24,7 @@ import {
   registerMenuItem,
   registerNoticeRenderer,
   registerSegmentRenderer,
+  registerSettingsPanel,
   registerSidePanel,
   registerSlot,
   registerStandaloneRenderer,
@@ -39,6 +46,7 @@ const definitions = new Map<string, RendererExtensionDefinition>();
 const essentialIds = new Set<string>();
 const activeExtensions = new Map<string, ActiveExtension>();
 const configStore = new Map<string, Record<string, unknown>>();
+const permissionStore = new Map<string, ReadonlySet<ExtensionPermission>>();
 const loadedExternalRevisions = new Map<string, number>();
 const loadingExternalRevisions = new Map<string, { revision: number; token: number }>();
 const mountedExternalStyles = new Map<string, { href: string; link: HTMLLinkElement }>();
@@ -177,6 +185,42 @@ function subscribeExtensionEvent(id: string, event: string, listener: (payload: 
   };
 }
 
+export function hasExtensionPermission(id: string, permission: ExtensionPermission): boolean {
+  if (essentialIds.has(id)) return true;
+  return permissionStore.get(id)?.has(permission) ?? false;
+}
+
+export function assertExtensionPermission(id: string, permission: ExtensionPermission) {
+  if (!hasExtensionPermission(id, permission)) {
+    throw new Error(`插件 ${id} 未声明 ${permission} 权限`);
+  }
+}
+
+function createStorageArea(id: string, scope: ExtensionStorageScope) {
+  return {
+    get: async <T = unknown>(key: string) => {
+      assertExtensionPermission(id, 'storage');
+      return (await shellClient.extensions.storageGet.query({ id, scope, key })) as T | undefined;
+    },
+    set: async (key: string, value: unknown) => {
+      assertExtensionPermission(id, 'storage');
+      await shellClient.extensions.storageSet.mutate({ id, scope, key, value });
+    },
+    delete: async (key: string) => {
+      assertExtensionPermission(id, 'storage');
+      await shellClient.extensions.storageDelete.mutate({ id, scope, key });
+    },
+    keys: async (prefix?: string) => {
+      assertExtensionPermission(id, 'storage');
+      return await shellClient.extensions.storageKeys.query({ id, scope, ...(prefix ? { prefix } : {}) });
+    },
+    clear: async () => {
+      assertExtensionPermission(id, 'storage');
+      await shellClient.extensions.storageClear.mutate({ id, scope });
+    },
+  };
+}
+
 function createRendererContext(id: string, bag: DisposableBag): RendererExtensionContext {
   return {
     id,
@@ -221,6 +265,45 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         return bag.add(() => {
           set?.delete(listener);
         });
+      },
+    },
+    settings: {
+      registerPanel: (render) => bag.add(registerSettingsPanel(id, render)),
+    },
+    storage: {
+      global: createStorageArea(id, 'global'),
+      profile: createStorageArea(id, 'profile'),
+    },
+    cache: {
+      get: async <T = unknown>(key: string, category?: ExtensionCacheCategory) => {
+        assertExtensionPermission(id, 'cache');
+        return (await shellClient.extensions.cacheGet.query({
+          id,
+          key,
+          ...(category ? { category } : {}),
+        })) as T | undefined;
+      },
+      set: async (key: string, value: unknown, options?: { category?: ExtensionCacheCategory; ttlMs?: number }) => {
+        assertExtensionPermission(id, 'cache');
+        await shellClient.extensions.cacheSet.mutate({
+          id,
+          key,
+          value,
+          ...(options?.category ? { category: options.category } : {}),
+          ...(options?.ttlMs !== undefined ? { ttlMs: options.ttlMs } : {}),
+        });
+      },
+      delete: async (key: string, category?: ExtensionCacheCategory) => {
+        assertExtensionPermission(id, 'cache');
+        await shellClient.extensions.cacheDelete.mutate({
+          id,
+          key,
+          ...(category ? { category } : {}),
+        });
+      },
+      clear: async (category?: ExtensionCacheCategory) => {
+        assertExtensionPermission(id, 'cache');
+        await shellClient.extensions.cacheClear.mutate({ id, ...(category ? { category } : {}) });
       },
     },
     slots: {
@@ -463,6 +546,7 @@ export function syncExtensionsState(state: ExtensionsState) {
 
   for (const item of state.items) {
     const id = item.manifest.id;
+    permissionStore.set(id, new Set(item.manifest.permissions));
     const prevConfig = configStore.get(id);
     if (!prevConfig || !shallowEqualRecord(prevConfig, item.config)) {
       const nextConfig = { ...item.config };

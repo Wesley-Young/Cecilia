@@ -1,26 +1,38 @@
 import {
+  type ExtensionCacheCategory,
   type ExtensionEvent,
   type ExtensionManifest,
   type ExtensionPermission,
   type ExtensionSource,
+  type ExtensionStorageScope,
   type ExternalPluginManifest,
+  extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
   extensionPermissions,
+  extensionStorageScopes,
   type PluginApiVersion,
+  type PluginConfigField,
+  type PluginConfigSchema,
   pluginApiVersion,
 } from '@acidify/cecilia-plugin-sdk';
 
 export {
+  type ExtensionCacheCategory,
   type ExtensionEvent,
   type ExtensionManifest,
   type ExtensionPermission,
   type ExtensionSource,
+  type ExtensionStorageScope,
   type ExternalPluginManifest,
+  extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
   extensionPermissions,
+  extensionStorageScopes,
   type PluginApiVersion,
+  type PluginConfigField,
+  type PluginConfigSchema,
   pluginApiVersion,
 };
 
@@ -292,7 +304,21 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     essential: false,
     toggleable: true,
     defaultEnabled: false,
-    permissions: ['storage'],
+    permissions: [],
+    configSchema: {
+      outgoing: {
+        type: 'boolean',
+        title: '在消息发送时自动 Pangu',
+        description: '不影响 +1',
+        default: true,
+      },
+      incoming: {
+        type: 'boolean',
+        title: 'Pangu 所有消息',
+        description: '只改变显示，不修改消息',
+        default: true,
+      },
+    },
   },
   {
     id: bundledExtensionIds.imageSummary,
@@ -303,7 +329,17 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     essential: false,
     toggleable: true,
     defaultEnabled: false,
-    permissions: ['storage'],
+    permissions: [],
+    configSchema: {
+      summary: {
+        type: 'string',
+        title: '外显文字',
+        placeholder: defaultCustomImageSummary,
+        default: defaultCustomImageSummary,
+        minLength: 1,
+        maxLength: 32,
+      },
+    },
   },
   {
     id: bundledExtensionIds.qmPreview,
