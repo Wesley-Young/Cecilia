@@ -1,0 +1,16 @@
+{
+  "$schema": "../../packages/plugin-sdk/manifest.schema.json",
+  "apiVersion": 1,
+  "id": "quick-reply",
+  "name": "快捷回复",
+  "description": "在输入框工具栏提供可自定义的常用快捷回复列表",
+  "version": "1.0.0",
+  "author": "Cecilia",
+  "permissions": ["storage"],
+  "renderer": "renderer.mjs",
+  "styles": "styles.css",
+  "defaultConfig": {
+    "autoSend": false,
+    "replies": ["收到，我马上看下", "好的，没问题", "稍等一下，马上回复", "辛苦了，谢谢！"]
+  }
+}
