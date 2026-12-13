@@ -167,7 +167,7 @@ function QuickReactionButton({
         event.stopPropagation();
         onPick();
       }}
-      className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full outline-none transition-[transform,background-color,box-shadow] duration-200 ease-spring hover:-translate-y-0.5 hover:scale-120 active:translate-y-0 active:scale-90 active:duration-75 focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 motion-reduce:active:scale-100 ${
+      className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full outline-none face-pop focus-visible:ring-2 focus-visible:ring-focus ${
         added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >
