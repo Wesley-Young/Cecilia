@@ -1,5 +1,5 @@
 import { pluginApiVersion } from '@acidify/cecilia-plugin-sdk';
-import type { CeciliaRendererSdk } from '@acidify/cecilia-plugin-sdk/renderer';
+import type { CeciliaRendererSdk, HostPlatform, HostTheme } from '@acidify/cecilia-plugin-sdk/renderer';
 import type { CeciliaUiBridge } from '@acidify/cecilia-plugin-sdk/ui';
 import { toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,12 +10,25 @@ import { openExternalLink } from './registry';
 
 export type { CeciliaRendererSdk };
 
+function detectPlatform(): HostPlatform {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (/Mac/i.test(ua)) return 'darwin';
+  if (/Win/i.test(ua)) return 'win32';
+  if (/Linux/i.test(ua)) return 'linux';
+  return 'unknown';
+}
+
+function currentTheme(): HostTheme {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
 /** Exposes Cecilia's shared React / Query / UI runtime so external ESM plugins never bundle a duplicate React copy. */
 export function installRendererExtensionSdk(ui: CeciliaUiBridge): CeciliaRendererSdk {
   if (globalThis.__CECILIA_SDK__) return globalThis.__CECILIA_SDK__;
   const sdkToast = Object.assign((message: string) => void toast(message), {
     danger: (message: string) => void toast.danger(message),
   });
+  const platform = detectPlatform();
   const sdk: CeciliaRendererSdk = Object.freeze({
     version: pluginApiVersion,
     React,
@@ -25,6 +38,19 @@ export function installRendererExtensionSdk(ui: CeciliaUiBridge): CeciliaRendere
     query: Object.freeze({ useQuery, useMutation, useInfiniteQuery, useQueryClient }),
     ui,
     toast: sdkToast,
+    env: Object.freeze({
+      getTheme: currentTheme,
+      onThemeChange: (listener: (theme: HostTheme) => void) => {
+        const query = window.matchMedia('(prefers-color-scheme: dark)');
+        const handler = () => listener(query.matches ? 'dark' : 'light');
+        query.addEventListener('change', handler);
+        return () => query.removeEventListener('change', handler);
+      },
+      platform,
+    }),
+    clipboard: Object.freeze({
+      writeText: (text: string) => navigator.clipboard.writeText(text),
+    }),
     openExternalLink: (url: string) => openExternalLink(url),
   });
   globalThis.__CECILIA_SDK__ = sdk;

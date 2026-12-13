@@ -639,6 +639,9 @@ export interface RendererExtensionDefinition extends RendererExtensionModule {
   id: string;
 }
 
+export type HostTheme = 'light' | 'dark';
+export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'unknown';
+
 /** Shared runtime bridge exposed to dynamically loaded external renderer extensions (`globalThis.__CECILIA_SDK__`). */
 export interface CeciliaRendererSdk {
   readonly version: PluginApiVersion;
@@ -660,6 +663,14 @@ export interface CeciliaRendererSdk {
   readonly toast: {
     (message: string): void;
     danger(message: string): void;
+  };
+  readonly env: {
+    getTheme(): HostTheme;
+    onThemeChange(listener: (theme: HostTheme) => void): Disposable;
+    readonly platform: HostPlatform;
+  };
+  readonly clipboard: {
+    writeText(text: string): Promise<void>;
   };
   openExternalLink(url: string): void;
 }

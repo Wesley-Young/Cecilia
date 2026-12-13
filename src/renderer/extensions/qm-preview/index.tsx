@@ -20,7 +20,7 @@ export const qmPreviewRendererExtension: RendererExtensionDefinition = {
             icon: <QrCode className="size-3.5" />,
             open: (_href, helpers) => {
               ctx.overlays.open('qm-share', ({ close }) => (
-                <QmShareDialog link={parsed} onClose={close} onOpenPeer={helpers.openPeer} />
+                <QmShareDialog ctx={ctx} link={parsed} onClose={close} onOpenPeer={helpers.openPeer} />
               ));
             },
           };

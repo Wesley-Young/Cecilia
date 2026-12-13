@@ -350,7 +350,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     essential: false,
     toggleable: true,
     defaultEnabled: true,
-    permissions: ['network', 'cache'],
+    permissions: ['network', 'cache', 'contacts:read'],
   },
 ];
 

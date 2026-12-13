@@ -1,37 +1,21 @@
-import { Avatar, Button, Chip, Modal, toast } from '@heroui/react';
+import { getCeciliaSdk } from '@acidify/cecilia-plugin-sdk/renderer';
+import { Avatar, Button, Chip, Dialog, Skeleton, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, Copy, Link2, RotateCw, User, Users } from 'lucide-react';
-import { useState } from 'react';
 
 import { friendName } from '#core/model/contact.ts';
-import { bundledExtensionIds } from '#core/model/extension.ts';
 import type { Peer } from '#core/model/peer.ts';
 import QrCode from '@/components/QrCode';
-import { initial } from '@/lib/format';
-import { core, type QmPreviewResult, shell } from '@/lib/rpc';
-import type { ParsedQmLink } from './links';
+import type { RendererExtensionContext } from '@/lib/extensions/types';
+import type { ParsedQmLink, QmPreviewResult } from './links';
 
 const previewStaleTime = 30 * 60 * 1000;
 
 function copyText(value: string, successMessage: string) {
-  navigator.clipboard
-    .writeText(value)
+  getCeciliaSdk()
+    .clipboard.writeText(value)
     .then(() => toast(successMessage))
     .catch(() => toast.danger('复制失败'));
-}
-
-function QmAvatar({ src, fallback, kind }: { src: string | null; fallback: string; kind: 'group' | 'user' }) {
-  const [brokenSrc, setBrokenSrc] = useState<string>();
-  const showImage = src !== null && brokenSrc !== src;
-  const Icon = kind === 'group' ? Users : User;
-  return (
-    <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
-      {showImage && (
-        <Avatar.Image src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBrokenSrc(src)} />
-      )}
-      <Avatar.Fallback>{fallback ? initial(fallback) : <Icon className="size-4" aria-hidden="true" />}</Avatar.Fallback>
-    </Avatar>
-  );
 }
 
 /**
@@ -39,41 +23,39 @@ function QmAvatar({ src, fallback, kind }: { src: string | null; fallback: strin
  * QQ while resolving group/user details in the main process, and offers direct navigation when already joined/added.
  */
 export function QmShareDialog({
+  ctx,
   link,
   onClose,
   onOpenPeer,
 }: {
+  ctx: RendererExtensionContext;
   link: ParsedQmLink | undefined;
   onClose: () => void;
   onOpenPeer?: (peer: Peer) => void;
 }) {
+  const payload = link?.target ?? { kind: 'short' as const, code: 'placeholder' };
   const query = useQuery({
-    ...shell.extensions.query.queryOptions(
-      {
-        id: bundledExtensionIds.qmPreview,
-        method: 'preview',
-        payload: link?.target ?? { kind: 'short', code: 'placeholder' },
-      },
-      {
-        staleTime: previewStaleTime,
-        retry: false,
-      },
-    ),
+    queryKey: ctx.rpc.queryKey('preview', payload),
+    queryFn: () => ctx.rpc.query<QmPreviewResult>('preview', payload),
+    staleTime: previewStaleTime,
+    retry: false,
     enabled: link !== undefined,
   });
 
-  const result = query.data as QmPreviewResult | undefined;
+  const result = query.data;
   const data = result?.status === 'ok' ? result.data : undefined;
   const notFound = !query.isPending && !query.isError && result?.status === 'not-found';
 
   const joinedGroup = useQuery({
-    ...core.contacts.groups.queryOptions(),
+    queryKey: ['ext', ctx.id, 'groups'],
+    queryFn: () => ctx.contacts.listGroups(),
     enabled: data?.kind === 'group',
     select: (list) => (data?.kind === 'group' ? list.find((group) => group.uin === data.groupCode) : undefined),
   }).data;
 
   const existingFriend = useQuery({
-    ...core.contacts.friends.queryOptions(),
+    queryKey: ['ext', ctx.id, 'friends'],
+    queryFn: () => ctx.contacts.listFriends(),
     enabled: data?.kind === 'user' && data.uin !== null,
     select: (list) =>
       data?.kind === 'user' && data.uin !== null ? list.find((friend) => friend.uin === data.uin) : undefined,
@@ -109,128 +91,116 @@ export function QmShareDialog({
         ? { scene: 'friend', uin: existingFriend.uin }
         : undefined;
   const openChatLabel = isGroup ? '前往群聊' : '发消息';
+  const FallbackIcon = data?.kind === 'group' ? Users : User;
+
+  const footer =
+    targetPeer && onOpenPeer ? (
+      <div className="flex w-full items-center justify-end gap-2">
+        {idText && (
+          <Button variant="secondary" size="sm" onPress={() => copyText(idText, idToast)}>
+            {idLabel}
+          </Button>
+        )}
+        <Button
+          variant="primary"
+          size="sm"
+          onPress={() => {
+            onClose();
+            onOpenPeer(targetPeer);
+          }}
+        >
+          {openChatLabel}
+        </Button>
+      </div>
+    ) : idText ? (
+      <div className="flex w-full items-center justify-end gap-2">
+        {link && (
+          <Button variant="secondary" size="sm" onPress={() => copyText(link.url, '已复制链接')}>
+            复制链接
+          </Button>
+        )}
+        <Button variant="primary" size="sm" onPress={() => copyText(idText, idToast)}>
+          <Copy className="size-3.5" aria-hidden="true" />
+          <span>{idLabel}</span>
+        </Button>
+      </div>
+    ) : link ? (
+      <div className="flex w-full items-center justify-end gap-2">
+        <Button variant="primary" size="sm" onPress={() => copyText(link.url, '已复制链接')}>
+          <Link2 className="size-3.5" aria-hidden="true" />
+          <span>复制链接</span>
+        </Button>
+      </div>
+    ) : undefined;
 
   return (
-    <Modal.Backdrop
-      isOpen={link !== undefined}
-      onOpenChange={(open) => !open && onClose()}
-      isDismissable
-      className="app-no-drag"
-    >
-      <Modal.Container>
-        <Modal.Dialog className="w-88 max-w-[calc(100vw-2rem)]">
-          <Modal.Header>
-            <Modal.Heading>{title}</Modal.Heading>
-          </Modal.Header>
-          <Modal.Body className="flex flex-col items-center gap-4">
-            <div className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-default/50 px-3 py-2.5">
-              {query.isPending ? (
-                <>
-                  <div className="size-8 shrink-0 animate-pulse rounded-full bg-current/10" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <div className="h-3.5 w-28 animate-pulse rounded-md bg-current/10" />
-                    <span className="truncate font-mono text-muted text-xs">{link?.label}</span>
-                  </div>
-                </>
-              ) : data ? (
-                <>
-                  <QmAvatar src={data.avatarUrl} fallback={displayName} kind={data.kind} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate font-medium text-foreground text-sm">{displayName}</span>
-                      {joinedLabel && (
-                        <Chip size="sm" variant="soft" color="accent" className="shrink-0">
-                          {joinedLabel}
-                        </Chip>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-3 text-muted text-xs">
-                      {idText && <span className="font-mono">{idText}</span>}
-                      {data.kind === 'group' && data.memberCount !== null && (
-                        <span className="inline-flex items-center gap-1 tabular-nums">
-                          <Users className="size-3 shrink-0" aria-hidden="true" />
-                          <span>{data.memberCount}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </>
-              ) : notFound ? (
-                <div className="flex min-w-0 flex-1 items-center gap-2 text-muted text-xs">
-                  <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">链接已失效或不存在</span>
+    <Dialog isOpen={link !== undefined} onClose={onClose} title={title} footer={footer} className="w-88">
+      <div className="flex flex-col items-center gap-4">
+        <div className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-default/50 px-3 py-2.5">
+          {query.isPending ? (
+            <>
+              <Skeleton className="size-8 shrink-0 rounded-full" />
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Skeleton className="h-3.5 w-28 rounded-md" />
+                <span className="truncate font-mono text-muted text-xs">{link?.label}</span>
+              </div>
+            </>
+          ) : data ? (
+            <>
+              <Avatar
+                src={data.avatarUrl}
+                name={displayName || undefined}
+                fallback={displayName ? undefined : <FallbackIcon className="size-4" aria-hidden="true" />}
+              />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate font-medium text-foreground text-sm">{displayName}</span>
+                  {joinedLabel && (
+                    <Chip size="sm" variant="soft" color="accent" className="shrink-0">
+                      {joinedLabel}
+                    </Chip>
+                  )}
                 </div>
-              ) : (
-                <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                  <span className="truncate text-danger text-xs">无法获取名片详情</span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => void query.refetch()}
-                    isPending={query.isFetching}
-                  >
-                    <RotateCw className="size-3.5" aria-hidden="true" />
-                    <span>重试</span>
-                  </Button>
+                <div className="flex items-center gap-3 text-muted text-xs">
+                  {idText && <span className="font-mono">{idText}</span>}
+                  {data.kind === 'group' && data.memberCount !== null && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Users className="size-3 shrink-0" aria-hidden="true" />
+                      <span>{data.memberCount}</span>
+                    </span>
+                  )}
                 </div>
-              )}
+              </div>
+            </>
+          ) : notFound ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-muted text-xs">
+              <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">链接已失效或不存在</span>
             </div>
-            {data?.kind === 'group' && data.intro && (
-              <p className="w-full line-clamp-2 wrap-anywhere text-muted text-xs leading-relaxed">{data.intro}</p>
-            )}
-            <div className="rounded-2xl bg-white p-3.5 shadow-sm">
-              {link && (
-                <QrCode
-                  value={link.url}
-                  label={title}
-                  className={`size-48 transition-opacity ${notFound ? 'opacity-25' : ''}`}
-                />
-              )}
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+              <span className="truncate text-danger text-xs">无法获取名片详情</span>
+              <Button variant="secondary" size="sm" onPress={() => void query.refetch()} isPending={query.isFetching}>
+                <RotateCw className="size-3.5" aria-hidden="true" />
+                <span>重试</span>
+              </Button>
             </div>
-            <p className="text-muted text-xs">{caption}</p>
-          </Modal.Body>
-          <Modal.Footer className="flex items-center justify-end gap-2">
-            {targetPeer && onOpenPeer ? (
-              <>
-                {idText && (
-                  <Button variant="secondary" size="sm" onPress={() => copyText(idText, idToast)}>
-                    {idLabel}
-                  </Button>
-                )}
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onPress={() => {
-                    onClose();
-                    onOpenPeer(targetPeer);
-                  }}
-                >
-                  {openChatLabel}
-                </Button>
-              </>
-            ) : idText ? (
-              <>
-                {link && (
-                  <Button variant="secondary" size="sm" onPress={() => copyText(link.url, '已复制链接')}>
-                    复制链接
-                  </Button>
-                )}
-                <Button variant="primary" size="sm" onPress={() => copyText(idText, idToast)}>
-                  <Copy className="size-3.5" aria-hidden="true" />
-                  <span>{idLabel}</span>
-                </Button>
-              </>
-            ) : (
-              link && (
-                <Button variant="primary" size="sm" onPress={() => copyText(link.url, '已复制链接')}>
-                  <Link2 className="size-3.5" aria-hidden="true" />
-                  <span>复制链接</span>
-                </Button>
-              )
-            )}
-          </Modal.Footer>
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+          )}
+        </div>
+        {data?.kind === 'group' && data.intro && (
+          <p className="w-full line-clamp-2 wrap-anywhere text-muted text-xs leading-relaxed">{data.intro}</p>
+        )}
+        <div className="rounded-2xl bg-white p-3.5 shadow-sm">
+          {link && (
+            <QrCode
+              value={link.url}
+              label={title}
+              className={`size-48 transition-opacity ${notFound ? 'opacity-25' : ''}`}
+            />
+          )}
+        </div>
+        <p className="text-muted text-xs">{caption}</p>
+      </div>
+    </Dialog>
   );
 }

@@ -3,14 +3,28 @@
   "apiVersion": 1,
   "id": "quick-reply",
   "name": "快捷回复",
-  "description": "在输入框工具栏提供可自定义的常用快捷回复列表",
+  "description": "在输入框工具栏与 /qr 触发菜单中提供可自定义的常用快捷回复",
   "version": "1.0.0",
   "author": "Cecilia",
-  "permissions": ["storage"],
+  "permissions": ["chat:write"],
   "renderer": "renderer.mjs",
   "styles": "styles.css",
   "defaultConfig": {
     "autoSend": false,
     "replies": ["收到，我马上看下", "好的，没问题", "稍等一下，马上回复", "辛苦了，谢谢！"]
+  },
+  "configSchema": {
+    "autoSend": {
+      "type": "boolean",
+      "title": "点击直接发送",
+      "description": "关闭时仅插入输入框，开启后选中即发送",
+      "default": false
+    },
+    "replies": {
+      "type": "string-list",
+      "title": "快捷回复列表",
+      "placeholder": "输入一条新的快捷回复",
+      "maxItems": 30
+    }
   }
 }

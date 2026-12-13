@@ -1,32 +1,54 @@
 import type {
   CeciliaUiBridge,
+  PluginAlertDialogProps,
+  PluginAvatarProps,
   PluginButtonProps,
   PluginCardProps,
+  PluginCheckboxProps,
   PluginChipProps,
+  PluginDialogProps,
   PluginPopoverProps,
+  PluginSelectProps,
   PluginSeparatorProps,
   PluginSettingRowProps,
+  PluginSkeletonProps,
   PluginSpinnerProps,
   PluginStackAlign,
   PluginStackGap,
   PluginStackJustify,
   PluginStackProps,
   PluginSwitchProps,
+  PluginTabsProps,
+  PluginTextAreaProps,
   PluginTextFieldProps,
+  PluginTooltipProps,
 } from '@acidify/cecilia-plugin-sdk/ui';
 import {
   Description,
   FieldError,
+  AlertDialog as HeroAlertDialog,
+  Avatar as HeroAvatar,
   Button as HeroButton,
+  Checkbox as HeroCheckbox,
   Chip as HeroChip,
+  Modal as HeroModal,
   Popover as HeroPopover,
+  Select as HeroSelect,
   Separator as HeroSeparator,
+  Skeleton as HeroSkeleton,
   Spinner as HeroSpinner,
   Switch as HeroSwitch,
+  Tabs as HeroTabs,
+  TextArea as HeroTextArea,
   TextField as HeroTextField,
+  Tooltip as HeroTooltip,
   Input,
   Label,
+  ListBox,
 } from '@heroui/react';
+import { useState } from 'react';
+
+import { initial } from '@/lib/format';
 
 function joinClass(...parts: (string | undefined | false)[]): string | undefined {
   const joined = parts.filter(Boolean).join(' ');
@@ -112,6 +134,26 @@ function PluginSwitch({
   );
 }
 
+function PluginCheckbox({ isSelected, onChange, isDisabled, label, description, className }: PluginCheckboxProps) {
+  return (
+    <HeroCheckbox
+      variant="secondary"
+      isSelected={isSelected}
+      onChange={onChange}
+      isDisabled={isDisabled}
+      className={className}
+    >
+      <HeroCheckbox.Content>
+        <HeroCheckbox.Control>
+          <HeroCheckbox.Indicator />
+        </HeroCheckbox.Control>
+        {label ? <Label>{label}</Label> : null}
+      </HeroCheckbox.Content>
+      {description ? <Description>{description}</Description> : null}
+    </HeroCheckbox>
+  );
+}
+
 function PluginTextField({
   label,
   description,
@@ -148,12 +190,135 @@ function PluginTextField({
   );
 }
 
+function PluginTextArea({
+  label,
+  description,
+  value,
+  onChange,
+  placeholder,
+  rows = 3,
+  isDisabled,
+  isInvalid,
+  errorMessage,
+  monospace,
+  className,
+}: PluginTextAreaProps) {
+  return (
+    <HeroTextField
+      variant="secondary"
+      value={value}
+      onChange={onChange}
+      isDisabled={isDisabled}
+      isInvalid={isInvalid || Boolean(errorMessage)}
+      className={joinClass('w-full', className)}
+    >
+      {label ? <Label className="font-medium text-xs">{label}</Label> : null}
+      <HeroTextArea rows={rows} placeholder={placeholder} className={monospace ? 'font-mono text-xs' : undefined} />
+      {description && !errorMessage ? <Description className="text-muted text-xs">{description}</Description> : null}
+      {errorMessage ? <FieldError>{errorMessage}</FieldError> : null}
+    </HeroTextField>
+  );
+}
+
+function PluginSelect({
+  label,
+  description,
+  value,
+  onChange,
+  options,
+  placeholder,
+  isDisabled,
+  className,
+}: PluginSelectProps) {
+  return (
+    <div className={joinClass('flex w-full flex-col gap-1', className)}>
+      <HeroSelect
+        variant="secondary"
+        value={value}
+        isDisabled={isDisabled}
+        placeholder={placeholder}
+        onChange={(next) => {
+          if (typeof next === 'string') onChange(next);
+        }}
+      >
+        {label ? <Label className="font-medium text-xs">{label}</Label> : null}
+        <HeroSelect.Trigger>
+          <HeroSelect.Value />
+          <HeroSelect.Indicator />
+        </HeroSelect.Trigger>
+        <HeroSelect.Popover className="app-no-drag">
+          <ListBox>
+            {options.map((option) => (
+              <ListBox.Item key={option.value} id={option.value} textValue={option.label}>
+                {option.label}
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            ))}
+          </ListBox>
+        </HeroSelect.Popover>
+      </HeroSelect>
+      {description ? <p className="text-muted text-xs">{description}</p> : null}
+    </div>
+  );
+}
+
+function PluginTabs({ selectedKey, onSelectionChange, items, className }: PluginTabsProps) {
+  return (
+    <HeroTabs
+      selectedKey={selectedKey}
+      onSelectionChange={(key) => onSelectionChange(String(key))}
+      className={className}
+    >
+      <HeroTabs.ListContainer>
+        <HeroTabs.List>
+          {items.map((item) => (
+            <HeroTabs.Tab key={item.id} id={item.id}>
+              {item.label}
+              <HeroTabs.Indicator />
+            </HeroTabs.Tab>
+          ))}
+        </HeroTabs.List>
+      </HeroTabs.ListContainer>
+      {items.map((item) =>
+        item.content !== undefined ? (
+          <HeroTabs.Panel key={item.id} id={item.id}>
+            {item.content}
+          </HeroTabs.Panel>
+        ) : null,
+      )}
+    </HeroTabs>
+  );
+}
+
 function PluginChip({ children, color = 'default', variant = 'soft', size = 'sm', className }: PluginChipProps) {
   return (
     <HeroChip color={color} variant={variant} size={size} className={className}>
       {children}
     </HeroChip>
   );
+}
+
+function PluginAvatar({ src, name, fallback, size = 'sm', className }: PluginAvatarProps) {
+  const [brokenSrc, setBrokenSrc] = useState<string>();
+  const showImage = Boolean(src) && brokenSrc !== src;
+  return (
+    <HeroAvatar size={size} color="accent" variant="soft" className={joinClass('shrink-0', className)}>
+      {showImage && src ? (
+        <HeroAvatar.Image
+          src={src}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setBrokenSrc(src)}
+        />
+      ) : null}
+      <HeroAvatar.Fallback>{fallback ?? (name ? initial(name) : '')}</HeroAvatar.Fallback>
+    </HeroAvatar>
+  );
+}
+
+function PluginSkeleton({ className }: PluginSkeletonProps) {
+  return <HeroSkeleton className={className} />;
 }
 
 function PluginSpinner({ size = 'sm', className }: PluginSpinnerProps) {
@@ -221,16 +386,108 @@ function PluginPopover({
   );
 }
 
+function PluginTooltip({ content, children, placement = 'top' }: PluginTooltipProps) {
+  return (
+    <HeroTooltip delay={300}>
+      {children}
+      <HeroTooltip.Content placement={placement} className="app-no-drag text-xs">
+        {content}
+      </HeroTooltip.Content>
+    </HeroTooltip>
+  );
+}
+
+function PluginDialog({
+  isOpen,
+  onClose,
+  title,
+  children,
+  footer,
+  isDismissable = true,
+  className,
+}: PluginDialogProps) {
+  return (
+    <HeroModal.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && onClose()}
+      isDismissable={isDismissable}
+      className="app-no-drag"
+    >
+      <HeroModal.Container>
+        <HeroModal.Dialog className={joinClass('w-96 max-w-[calc(100vw-2rem)]', className)}>
+          {title !== undefined ? (
+            <HeroModal.Header>
+              <HeroModal.Heading>{title}</HeroModal.Heading>
+            </HeroModal.Header>
+          ) : null}
+          <HeroModal.Body>{children}</HeroModal.Body>
+          {footer !== undefined ? <HeroModal.Footer>{footer}</HeroModal.Footer> : null}
+        </HeroModal.Dialog>
+      </HeroModal.Container>
+    </HeroModal.Backdrop>
+  );
+}
+
+function PluginAlertDialog({
+  isOpen,
+  title,
+  description,
+  confirmLabel = '确认',
+  cancelLabel = '取消',
+  danger,
+  isPending,
+  onCancel,
+  onConfirm,
+}: PluginAlertDialogProps) {
+  return (
+    <HeroAlertDialog.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && !isPending && onCancel()}
+      className="app-no-drag"
+    >
+      <HeroAlertDialog.Container>
+        <HeroAlertDialog.Dialog className="w-88 max-w-[calc(100vw-2rem)]">
+          <HeroAlertDialog.Header>
+            <HeroAlertDialog.Heading>{title}</HeroAlertDialog.Heading>
+          </HeroAlertDialog.Header>
+          {description !== undefined ? (
+            <HeroAlertDialog.Body>
+              <p className="text-muted text-sm">{description}</p>
+            </HeroAlertDialog.Body>
+          ) : null}
+          <HeroAlertDialog.Footer className="flex justify-end gap-2">
+            <HeroButton variant="secondary" size="sm" isDisabled={isPending} onPress={onCancel}>
+              {cancelLabel}
+            </HeroButton>
+            <HeroButton variant={danger ? 'danger' : 'primary'} size="sm" isPending={isPending} onPress={onConfirm}>
+              {confirmLabel}
+            </HeroButton>
+          </HeroAlertDialog.Footer>
+        </HeroAlertDialog.Dialog>
+      </HeroAlertDialog.Container>
+    </HeroAlertDialog.Backdrop>
+  );
+}
+
 /** HeroUI-backed implementation of `@acidify/cecilia-plugin-sdk/ui` injected into `globalThis.__CECILIA_SDK__`. */
 export const extensionUiBridge: CeciliaUiBridge = Object.freeze({
   Button: PluginButton,
   Switch: PluginSwitch,
+  Checkbox: PluginCheckbox,
   TextField: PluginTextField,
+  TextArea: PluginTextArea,
+  Select: PluginSelect,
+  Tabs: PluginTabs,
   Chip: PluginChip,
+  Avatar: PluginAvatar,
+  Skeleton: PluginSkeleton,
   Spinner: PluginSpinner,
   Card: PluginCard,
   SettingRow: PluginSettingRow,
   Separator: PluginSeparator,
   Stack: PluginStack,
   Popover: PluginPopover,
+  Tooltip: PluginTooltip,
+  Dialog: PluginDialog,
+  AlertDialog: PluginAlertDialog,
 });

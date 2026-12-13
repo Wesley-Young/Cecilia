@@ -110,6 +110,98 @@ export interface PluginPopoverProps {
   className?: string;
 }
 
+export interface PluginCheckboxProps {
+  isSelected: boolean;
+  onChange: (selected: boolean) => void;
+  isDisabled?: boolean;
+  label?: ReactNode;
+  description?: ReactNode;
+  className?: string;
+}
+
+export interface PluginTextAreaProps {
+  label?: string;
+  description?: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  rows?: number;
+  isDisabled?: boolean;
+  isInvalid?: boolean;
+  errorMessage?: string;
+  monospace?: boolean;
+  className?: string;
+}
+
+export interface PluginSelectOption {
+  value: string;
+  label: string;
+}
+
+export interface PluginSelectProps {
+  label?: string;
+  description?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: readonly PluginSelectOption[];
+  placeholder?: string;
+  isDisabled?: boolean;
+  className?: string;
+}
+
+export interface PluginTabItem {
+  id: string;
+  label: string;
+  content?: ReactNode;
+}
+
+export interface PluginTabsProps {
+  selectedKey: string;
+  onSelectionChange: (key: string) => void;
+  items: readonly PluginTabItem[];
+  className?: string;
+}
+
+export interface PluginAvatarProps {
+  src?: string | null;
+  name?: string;
+  fallback?: ReactNode;
+  size?: PluginControlSize;
+  className?: string;
+}
+
+export interface PluginSkeletonProps {
+  className?: string;
+}
+
+export interface PluginTooltipProps {
+  content: ReactNode;
+  children: ReactNode;
+  placement?: PluginPopoverPlacement;
+}
+
+export interface PluginDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  title?: ReactNode;
+  children?: ReactNode;
+  footer?: ReactNode;
+  isDismissable?: boolean;
+  className?: string;
+}
+
+export interface PluginAlertDialogProps {
+  isOpen: boolean;
+  title: ReactNode;
+  description?: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  isPending?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
 /**
  * Curated, theme-aware UI primitives exposed by Cecilia's renderer host.
  * Decouples plugins from Cecilia's internal HeroUI version and Tailwind composition details.
@@ -117,14 +209,23 @@ export interface PluginPopoverProps {
 export interface CeciliaUiBridge {
   readonly Button: ComponentType<PluginButtonProps>;
   readonly Switch: ComponentType<PluginSwitchProps>;
+  readonly Checkbox: ComponentType<PluginCheckboxProps>;
   readonly TextField: ComponentType<PluginTextFieldProps>;
+  readonly TextArea: ComponentType<PluginTextAreaProps>;
+  readonly Select: ComponentType<PluginSelectProps>;
+  readonly Tabs: ComponentType<PluginTabsProps>;
   readonly Chip: ComponentType<PluginChipProps>;
+  readonly Avatar: ComponentType<PluginAvatarProps>;
+  readonly Skeleton: ComponentType<PluginSkeletonProps>;
   readonly Spinner: ComponentType<PluginSpinnerProps>;
   readonly Card: ComponentType<PluginCardProps>;
   readonly SettingRow: ComponentType<PluginSettingRowProps>;
   readonly Separator: ComponentType<PluginSeparatorProps>;
   readonly Stack: ComponentType<PluginStackProps>;
   readonly Popover: ComponentType<PluginPopoverProps>;
+  readonly Tooltip: ComponentType<PluginTooltipProps>;
+  readonly Dialog: ComponentType<PluginDialogProps>;
+  readonly AlertDialog: ComponentType<PluginAlertDialogProps>;
 }
 
 export function Button(props: PluginButtonProps): ReactNode {
@@ -175,6 +276,51 @@ export function Stack(props: PluginStackProps): ReactNode {
 export function Popover(props: PluginPopoverProps): ReactNode {
   const sdk = getCeciliaSdk();
   return sdk.h(sdk.ui.Popover, props);
+}
+
+export function Checkbox(props: PluginCheckboxProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Checkbox, props);
+}
+
+export function TextArea(props: PluginTextAreaProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.TextArea, props);
+}
+
+export function Select(props: PluginSelectProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Select, props);
+}
+
+export function Tabs(props: PluginTabsProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Tabs, props);
+}
+
+export function Avatar(props: PluginAvatarProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Avatar, props);
+}
+
+export function Skeleton(props: PluginSkeletonProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Skeleton, props);
+}
+
+export function Tooltip(props: PluginTooltipProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Tooltip, props);
+}
+
+export function Dialog(props: PluginDialogProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.Dialog, props);
+}
+
+export function AlertDialog(props: PluginAlertDialogProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.AlertDialog, props);
 }
 
 /** Shows a toast notification using Cecilia's shared toast queue. */
