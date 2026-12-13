@@ -11,83 +11,29 @@ import {
   COMMAND_PRIORITY_LOW,
   DecoratorNode,
   type DOMExportOutput,
+  type LexicalEditor,
   type LexicalNode,
   type NodeKey,
 } from 'lexical';
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import type { ImageFormat, ImageSubType } from '#core/model/segment.ts';
 import { imageFileIdAttr, imageSrcAttr, imageSubTypeAttr, imageSummaryAttr } from '@/lib/clipboard';
+import { ComposerImages, type ImageLoadProgress, type PendingImage } from '@/lib/composer-images';
 import { fileSize } from '@/lib/format';
 
 /** What the composer shows in place of an image, and what one reads as when copied out as text. */
 const imageSummary = '[图片]';
 
-/** A picture put into the composer, kept as the file it came from until it is sent. */
-export interface PastedImage {
-  file: Blob;
-  /** An object URL of `file`, revoked by the composer. */
-  url: string;
-  format: ImageFormat;
-  width: number;
-  height: number;
-  subType?: ImageSubType;
-}
+const stores = new WeakMap<LexicalEditor, ComposerImages>();
 
-/** Byte progress reported while a remote image is downloading for the composer. */
-export interface ImageLoadProgress {
-  received: number;
-  total: number;
-}
-
-/** A remote image currently downloading into the composer. */
-export interface PendingImage {
-  /** Stable id linking this placeholder to its in-flight download and live progress. */
-  id: string;
-  /** Already-loaded address to preview dimmed while downloading, when known. */
-  previewUrl?: string;
-  fileId?: string;
-  subType?: ImageSubType;
-  summary?: string;
-}
-
-export type ImageNodeContent = { status: 'loading'; pending: PendingImage } | { status: 'ready'; image: PastedImage };
-
-const progressById = new Map<string, ImageLoadProgress>();
-const progressListeners = new Map<string, Set<() => void>>();
-
-/** Publishes byte progress for one loading composer image without touching Lexical state or undo history. */
-export function setImageLoadProgress(id: string, progress: ImageLoadProgress) {
-  progressById.set(id, progress);
-  const listeners = progressListeners.get(id);
-  if (!listeners) return;
-  for (const listener of listeners) listener();
-}
-
-/** Releases tracked progress once a loading composer image resolves, fails, or is cancelled. */
-export function clearImageLoadProgress(id: string) {
-  progressById.delete(id);
-  const listeners = progressListeners.get(id);
-  if (!listeners) return;
-  for (const listener of listeners) listener();
-}
-
-function useImageLoadProgress(id: string): ImageLoadProgress | undefined {
-  return useSyncExternalStore(
-    (onStoreChange) => {
-      let listeners = progressListeners.get(id);
-      if (!listeners) {
-        listeners = new Set();
-        progressListeners.set(id, listeners);
-      }
-      listeners.add(onStoreChange);
-      return () => {
-        listeners.delete(onStoreChange);
-        if (listeners.size === 0) progressListeners.delete(id);
-      };
-    },
-    () => progressById.get(id),
-  );
+/** The pictures of the composer an editor belongs to; its image nodes name them by id. */
+export function imagesOf(editor: LexicalEditor): ComposerImages {
+  let store = stores.get(editor);
+  if (!store) {
+    store = new ComposerImages();
+    stores.set(editor, store);
+  }
+  return store;
 }
 
 /** Whether a selection covers this image. */
@@ -134,12 +80,12 @@ function useSelectableImageNode<T extends HTMLElement>(nodeKey: NodeKey) {
   return { element, selected };
 }
 
-function PastedImageView({ nodeKey, image }: { nodeKey: NodeKey; image: PastedImage }) {
+function PastedImageView({ nodeKey, url }: { nodeKey: NodeKey; url: string }) {
   const { element, selected } = useSelectableImageNode<HTMLImageElement>(nodeKey);
   return (
     <img
       ref={element}
-      src={image.url}
+      src={url}
       alt={imageSummary}
       draggable={false}
       className={`block max-h-24 max-w-40 rounded-lg ${selected ? 'ring-2 ring-focus' : ''}`}
@@ -147,9 +93,16 @@ function PastedImageView({ nodeKey, image }: { nodeKey: NodeKey; image: PastedIm
   );
 }
 
-function PendingImageView({ nodeKey, pending }: { nodeKey: NodeKey; pending: PendingImage }) {
+function PendingImageView({
+  nodeKey,
+  pending,
+  progress,
+}: {
+  nodeKey: NodeKey;
+  pending: PendingImage;
+  progress: ImageLoadProgress | undefined;
+}) {
   const { element, selected } = useSelectableImageNode<HTMLSpanElement>(nodeKey);
-  const progress = useImageLoadProgress(pending.id);
   const [previewBroken, setPreviewBroken] = useState(false);
 
   const percent =
@@ -231,50 +184,48 @@ function PendingImageView({ nodeKey, pending }: { nodeKey: NodeKey; pending: Pen
   );
 }
 
+/** Shows the picture a node names, as far as it has come; nothing once the picture is gone. */
+function ImageView({ nodeKey, id }: { nodeKey: NodeKey; id: string }) {
+  const [editor] = useLexicalComposerContext();
+  const images = imagesOf(editor);
+  const image = useSyncExternalStore(images.subscribe, () => images.get(id));
+  if (!image) return null;
+  return image.status === 'ready' ? (
+    <PastedImageView nodeKey={nodeKey} url={image.url} />
+  ) : (
+    <PendingImageView nodeKey={nodeKey} pending={image.pending} progress={image.progress} />
+  );
+}
+
 /**
- * An image in the composer's text, either still downloading or ready to send as an image segment. As an inline
- * decorator with `isKeyboardSelectable() = false`, the caret passes it like a single character and Backspace/Delete
- * removes it in one step.
+ * An image in the composer's text, sent as an image segment. It only names a picture of the composer's
+ * `ComposerImages`, which knows whether that one is still downloading. As an inline decorator with
+ * `isKeyboardSelectable() = false`, the caret passes it like a single character and Backspace/Delete removes it in
+ * one step.
  */
 export class ImageNode extends DecoratorNode<ReactNode> {
-  __content: ImageNodeContent;
+  __id: string;
 
   static getType(): string {
     return 'pasted-image';
   }
 
   static clone(node: ImageNode): ImageNode {
-    return new ImageNode(node.__content, node.__key);
+    return new ImageNode(node.__id, node.__key);
   }
 
-  // The file stays with the node, so an image copied out of the composer comes back as its summary.
+  // The file stays with its composer, so an image copied out of it comes back as its summary.
   static importJSON(): LexicalNode {
     return $createTextNode(imageSummary);
   }
 
-  constructor(content: ImageNodeContent, key?: NodeKey) {
+  constructor(id: string, key?: NodeKey) {
     super(key);
-    this.__content = content;
+    this.__id = id;
   }
 
-  isLoading(): boolean {
-    return this.getLatest().__content.status === 'loading';
-  }
-
-  getPending(): PendingImage | undefined {
-    const content = this.getLatest().__content;
-    return content.status === 'loading' ? content.pending : undefined;
-  }
-
-  getImage(): PastedImage | undefined {
-    const content = this.getLatest().__content;
-    return content.status === 'ready' ? content.image : undefined;
-  }
-
-  setReady(image: PastedImage): this {
-    const writable = this.getWritable();
-    writable.__content = { status: 'ready', image };
-    return writable;
+  getId(): string {
+    return this.getLatest().__id;
   }
 
   createDOM(): HTMLElement {
@@ -299,21 +250,20 @@ export class ImageNode extends DecoratorNode<ReactNode> {
     return imageSummary;
   }
 
-  exportDOM(): DOMExportOutput {
-    const content = this.getLatest().__content;
+  exportDOM(editor: LexicalEditor): DOMExportOutput {
+    const image = imagesOf(editor).get(this.getId());
     const element = document.createElement('span');
-    if (content.status === 'ready') {
-      const { image } = content;
+    if (image?.status === 'ready') {
       element.setAttribute(imageSrcAttr, image.url);
       element.setAttribute(imageSummaryAttr, imageSummary);
-      if (image.subType) element.setAttribute(imageSubTypeAttr, image.subType);
+      if (image.image.subType) element.setAttribute(imageSubTypeAttr, image.image.subType);
       element.textContent = imageSummary;
     } else {
-      const { pending } = content;
-      const summary = pending.summary ?? imageSummary;
-      if (pending.fileId) element.setAttribute(imageFileIdAttr, pending.fileId);
-      if (pending.previewUrl) element.setAttribute(imageSrcAttr, pending.previewUrl);
-      if (pending.subType) element.setAttribute(imageSubTypeAttr, pending.subType);
+      const pending = image?.pending;
+      const summary = pending?.summary ?? imageSummary;
+      if (pending?.fileId) element.setAttribute(imageFileIdAttr, pending.fileId);
+      if (pending?.previewUrl) element.setAttribute(imageSrcAttr, pending.previewUrl);
+      if (pending?.subType) element.setAttribute(imageSubTypeAttr, pending.subType);
       element.setAttribute(imageSummaryAttr, summary);
       element.textContent = summary;
     }
@@ -321,17 +271,10 @@ export class ImageNode extends DecoratorNode<ReactNode> {
   }
 
   decorate(): ReactNode {
-    const content = this.__content;
-    return content.status === 'ready' ? (
-      <PastedImageView nodeKey={this.__key} image={content.image} />
-    ) : (
-      <PendingImageView nodeKey={this.__key} pending={content.pending} />
-    );
+    return <ImageView nodeKey={this.__key} id={this.__id} />;
   }
 }
 
-export const $createImageNode = (image: PastedImage) => new ImageNode({ status: 'ready', image });
-
-export const $createPendingImageNode = (pending: PendingImage) => new ImageNode({ status: 'loading', pending });
+export const $createImageNode = (id: string) => new ImageNode(id);
 
 export const $isImageNode = (node: LexicalNode | null | undefined): node is ImageNode => node instanceof ImageNode;

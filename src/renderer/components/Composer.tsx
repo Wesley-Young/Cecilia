@@ -16,6 +16,7 @@ import {
   $getSelection,
   $isElementNode,
   $isRangeSelection,
+  $nodesOfType,
   $setSelection,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
@@ -42,6 +43,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 
 import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
@@ -54,22 +56,14 @@ import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import FacePicker, { type PickedFace, SuperFacePicker } from '@/components/FacePicker';
 import { InlineSummary } from '@/components/FaceView';
-import {
-  $createImageNode,
-  $createPendingImageNode,
-  $isImageNode,
-  clearImageLoadProgress,
-  type ImageLoadProgress,
-  ImageNode,
-  type PastedImage,
-  setImageLoadProgress,
-} from '@/components/ImageNode';
+import { $createImageNode, $isImageNode, ImageNode, imagesOf } from '@/components/ImageNode';
 import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
+import type { ComposerImages, ImageLoadProgress, PastedImage } from '@/lib/composer-images';
 import {
   carriesDraggedImage,
   type DroppedImage,
@@ -121,16 +115,16 @@ export const selectionBarHeight = 36 + 2 * 8 + 2 + 14;
 let copiedImages: ReadonlyMap<string, PastedImage> = new Map();
 
 /** Remembers the pictures in a selection about to be copied or cut, and leaves the command to its handler. */
-function $rememberCopiedImages(): boolean {
+function $rememberCopiedImages(store: ComposerImages): boolean {
   const selection = $getSelection();
   // No other selection puts anything on the clipboard.
   if (!$isRangeSelection(selection) || selection.isCollapsed()) return false;
-  const images = new Map<string, PastedImage>();
+  const copied = new Map<string, PastedImage>();
   for (const node of selection.getNodes()) {
-    const image = $isImageNode(node) ? node.getImage() : undefined;
-    if (image) images.set(image.url, image);
+    const image = $isImageNode(node) ? store.get(node.getId()) : undefined;
+    if (image?.status === 'ready') copied.set(image.url, image.image);
   }
-  copiedImages = images;
+  copiedImages = copied;
   return false;
 }
 
@@ -181,7 +175,7 @@ async function toPastedImage(file: File, subType?: ImageSubType): Promise<Pasted
   }
   const { width, height } = bitmap;
   bitmap.close();
-  return { file, url: URL.createObjectURL(file), format, width, height, ...(subType ? { subType } : {}) };
+  return { file, format, width, height, ...(subType ? { subType } : {}) };
 }
 
 type LocalPart =
@@ -295,14 +289,15 @@ function readContent(editor: LexicalEditor) {
     if (last?.type === 'text') last.text += text;
     else parts.push({ type: 'text', text });
   };
+  const store = imagesOf(editor);
   editor.getEditorState().read(() => {
     for (const [index, block] of $getRoot().getChildren().entries()) {
       if (index > 0) append('\n');
       if (!$isElementNode(block)) continue;
       for (const node of block.getChildren()) {
         if ($isImageNode(node)) {
-          const image = node.getImage();
-          if (image) parts.push({ type: 'image', image });
+          const image = store.get(node.getId());
+          if (image?.status === 'ready') parts.push({ type: 'image', image: image.image });
         } else if ($isMentionNode(node)) parts.push({ type: 'mention', uin: node.getUin(), name: node.getName() });
         else if ($isFaceNode(node)) {
           parts.push({ type: 'face', faceId: node.getFaceId(), summary: node.getSummary() });
@@ -328,20 +323,21 @@ function readDraft(editor: LexicalEditor, replyTo: ChatMessage | undefined): Com
     if (last?.type === 'text') last.text += text;
     else parts.push({ type: 'text', text });
   };
+  const store = imagesOf(editor);
   editor.getEditorState().read(() => {
     for (const [index, block] of $getRoot().getChildren().entries()) {
       if (index > 0) append('\n');
       if (!$isElementNode(block)) continue;
       for (const node of block.getChildren()) {
         if ($isImageNode(node)) {
-          const image = node.getImage();
-          if (image) {
+          const image = store.get(node.getId());
+          if (image?.status === 'ready') {
             hasVisibleContent = true;
-            parts.push({ type: 'image', image });
-          } else {
-            const pending = node.getPending();
-            const src = pending?.previewUrl;
-            if (pending && (pending.fileId || src)) {
+            parts.push({ type: 'image', image: image.image });
+          } else if (image) {
+            const { pending } = image;
+            const src = pending.previewUrl;
+            if (pending.fileId || src) {
               hasVisibleContent = true;
               parts.push({
                 type: 'remote-image',
@@ -633,7 +629,8 @@ function Editor({
   const toolbar = useComposerToolbarLayout();
   const upToReedit = useUpToReeditEnabled();
   const [hasContent, setHasContent] = useState(false);
-  const [hasPendingImages, setHasPendingImages] = useState(false);
+  const store = imagesOf(editor);
+  const hasPendingImages = useSyncExternalStore(store.subscribe, store.hasLoading);
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
   const [pendingDropFiles, setPendingDropFiles] = useState<PendingDropFile[]>();
@@ -645,10 +642,6 @@ function Editor({
   const uploadingFileRef = useRef(uploadingFile);
   uploadingFileRef.current = uploadingFile;
   const unmounted = useRef(false);
-  const urls = useRef(new Set<string>());
-  const activeLoads = useRef(new Map<string, { nodeKey?: NodeKey; controller: AbortController }>());
-  const resolvedPending = useRef(new Map<string, PastedImage>());
-  const nextPendingId = useRef(0);
   const mentioning = useRef(false);
   const pickingFace = useRef(false);
   const draftRef = useRef<ComposerDraft | undefined>(initialDraft);
@@ -657,60 +650,41 @@ function Editor({
   const onDraftChangeRef = useRef(onDraftChange);
   onDraftChangeRef.current = onDraftChange;
 
-  /** Streams a pending placeholder node to completion, replacing it in place or cleaning it up on failure. */
+  /** Downloads a placeholder's picture; a failure leaves its summary, or nothing, where the placeholder was. */
   const loadPendingImage = useCallback(
     async (
       id: string,
       source: { src?: string; fileId?: string; subType?: ImageSubType },
       options?: { fallbackText?: string },
     ) => {
-      const entry = activeLoads.current.get(id);
-      if (!entry) return;
-      const { controller } = entry;
+      const signal = store.signal(id);
+      if (!signal) return;
       const result = await resolveRemoteImage(source, {
-        signal: controller.signal,
-        onProgress: (progress) => {
-          if (!controller.signal.aborted) setImageLoadProgress(id, progress);
-        },
+        signal,
+        onProgress: (progress) => store.progress(id, progress),
       });
-      const latest = activeLoads.current.get(id);
-      activeLoads.current.delete(id);
-      clearImageLoadProgress(id);
-
-      if (controller.signal.aborted || !latest?.nodeKey || !editor.getRootElement()?.isConnected) {
-        if (typeof result !== 'string') URL.revokeObjectURL(result.url);
+      if (signal.aborted) return;
+      if (typeof result !== 'string') {
+        store.resolve(id, result);
         return;
       }
-
-      const { nodeKey } = latest;
-      if (typeof result === 'string') {
-        if (result) setPasteError(result);
-        editor.update(
-          () => {
-            const node = $getNodeByKey(nodeKey);
-            if (!$isImageNode(node)) return;
-            if (options?.fallbackText) node.replace($createTextNode(options.fallbackText));
-            else node.remove();
-          },
-          { tag: HISTORY_MERGE_TAG },
-        );
-        return;
-      }
-
-      urls.current.add(result.url);
-      resolvedPending.current.set(id, result);
+      if (result) setPasteError(result);
+      store.discard(id);
       editor.update(
         () => {
-          const node = $getNodeByKey(nodeKey);
-          if ($isImageNode(node)) node.setReady(result);
+          for (const node of $nodesOfType(ImageNode)) {
+            if (node.getId() !== id) continue;
+            if (options?.fallbackText) node.replace($createTextNode(options.fallbackText));
+            else node.remove();
+          }
         },
         { tag: HISTORY_MERGE_TAG },
       );
     },
-    [editor],
+    [editor, store],
   );
 
-  /** Replaces the editor content with a draft's parts, creating fresh object URLs and restarting remote image loads. */
+  /** Replaces the editor content with a draft's parts, restarting remote image loads. */
   const populateEditor = useCallback(
     (draft: ComposerDraft, options?: { focus?: boolean; clearHistory?: boolean }) => {
       const pendingJobs: Array<{ id: string; part: Extract<ComposerDraftPart, { type: 'remote-image' }> }> = [];
@@ -736,22 +710,15 @@ function Editor({
             } else if (part.type === 'face') {
               nodes.push($createFaceNode(part.faceId, part.summary));
             } else if (part.type === 'image') {
-              const url = URL.createObjectURL(part.image.file);
-              urls.current.add(url);
-              nodes.push($createImageNode({ ...part.image, url }));
+              nodes.push($createImageNode(store.add(part.image)));
             } else {
-              const id = `pending-${++nextPendingId.current}`;
-              const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
-              activeLoads.current.set(id, entry);
-              const node = $createPendingImageNode({
-                id,
+              const id = store.addPending({
                 ...(part.src ? { previewUrl: part.src } : {}),
                 ...(part.fileId ? { fileId: part.fileId } : {}),
                 ...(part.subType ? { subType: part.subType } : {}),
                 summary: part.summary,
               });
-              entry.nodeKey = node.getKey();
-              nodes.push(node);
+              nodes.push($createImageNode(id));
               pendingJobs.push({ id, part });
             }
           }
@@ -771,28 +738,24 @@ function Editor({
       );
       if (options?.focus && editor.isEditable()) editor.focus();
     },
-    [editor, loadPendingImage],
+    [editor, loadPendingImage, store],
   );
 
   /** Inserts pasted or dropped files at the caret; files that are not images say so instead. */
   const insertImages = useCallback(
     async (files: File[], subType?: ImageSubType) => {
       const results = await Promise.all(files.map((file) => toPastedImage(file, subType)));
-      const images = results.filter((result) => typeof result !== 'string');
-      if (unmounted.current) {
-        for (const image of images) URL.revokeObjectURL(image.url);
-        return;
-      }
+      if (unmounted.current) return;
       setPasteError(results.find((result) => typeof result === 'string'));
+      const images = results.filter((result) => typeof result !== 'string');
       if (images.length === 0) return;
-      for (const image of images) urls.current.add(image.url);
       editor.update(() => {
         // The selection is gone when the editor lost focus while the files were read.
         const selection = $getSelection() ?? $getRoot().selectEnd();
-        selection.insertNodes(images.map($createImageNode));
+        selection.insertNodes(images.map((image) => $createImageNode(store.add(image))));
       });
     },
-    [editor],
+    [editor, store],
   );
 
   /**
@@ -831,18 +794,12 @@ function Editor({
           if (at) $selectAtPoint(editor, at.x, at.y);
           else $getRoot().selectEnd();
           const selection = $getSelection() ?? $getRoot().selectEnd();
-          const id = `pending-${++nextPendingId.current}`;
-          const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
-          activeLoads.current.set(id, entry);
-          const node = $createPendingImageNode({
-            id,
+          pendingId = store.addPending({
             previewUrl: src,
             ...(fileId ? { fileId } : {}),
             ...(subType ? { subType } : {}),
           });
-          entry.nodeKey = node.getKey();
-          pendingId = id;
-          selection.insertNodes([node]);
+          selection.insertNodes([$createImageNode(pendingId)]);
         },
         {
           onUpdate: () => {
@@ -852,7 +809,7 @@ function Editor({
       );
       editor.focus();
     },
-    [editor, loadPendingImage],
+    [editor, loadPendingImage, store],
   );
 
   useImperativeHandle(
@@ -922,67 +879,39 @@ function Editor({
   useEffect(
     () =>
       editor.registerUpdateListener(({ editorState }) => {
-        editorState.read(() => {
-          setHasContent($getRoot().getTextContent().trim().length > 0);
-          let pending = false;
-          for (const block of $getRoot().getChildren()) {
-            if (!$isElementNode(block)) continue;
-            for (const node of block.getChildren()) {
-              if ($isImageNode(node) && node.isLoading()) {
-                pending = true;
-                break;
-              }
-            }
-            if (pending) break;
-          }
-          setHasPendingImages(pending);
-        });
+        setHasContent(editorState.read(() => $getRoot().getTextContent().trim().length > 0));
       }),
     [editor],
   );
-  // Deleting a loading placeholder cancels its download; Undo/Redo of an old placeholder never leaves a dead spinner.
+  // Deleting a loading placeholder cancels its download, and undo cannot bring back one whose picture is gone.
   useEffect(
     () =>
-      editor.registerMutationListener(ImageNode, (mutations) => {
-        const toResolve: Array<[NodeKey, PastedImage]> = [];
-        const toRemove: NodeKey[] = [];
+      editor.registerMutationListener(ImageNode, (mutations, { prevEditorState }) => {
+        const gone: NodeKey[] = [];
         for (const [nodeKey, mutation] of mutations) {
           if (mutation === 'destroyed') {
-            for (const [id, load] of activeLoads.current) {
-              if (load.nodeKey !== nodeKey) continue;
-              activeLoads.current.delete(id);
-              load.controller.abort();
-              clearImageLoadProgress(id);
-              break;
-            }
-          } else if (mutation === 'created') {
-            editor.getEditorState().read(() => {
+            const id = prevEditorState.read(() => {
               const node = $getNodeByKey(nodeKey);
-              if (!$isImageNode(node)) return;
-              const pending = node.getPending();
-              if (!pending || activeLoads.current.has(pending.id)) return;
-              const resolved = resolvedPending.current.get(pending.id);
-              if (resolved) toResolve.push([nodeKey, resolved]);
-              else toRemove.push(nodeKey);
+              return $isImageNode(node) ? node.getId() : undefined;
             });
+            if (id !== undefined) store.discard(id);
+          } else if (mutation === 'created') {
+            const known = editor.getEditorState().read(() => {
+              const node = $getNodeByKey(nodeKey);
+              return !$isImageNode(node) || store.get(node.getId()) !== undefined;
+            });
+            if (!known) gone.push(nodeKey);
           }
         }
-        if (toResolve.length > 0 || toRemove.length > 0) {
-          editor.update(
-            () => {
-              for (const [nodeKey, image] of toResolve) {
-                const node = $getNodeByKey(nodeKey);
-                if ($isImageNode(node)) node.setReady(image);
-              }
-              for (const nodeKey of toRemove) {
-                $getNodeByKey(nodeKey)?.remove();
-              }
-            },
-            { tag: HISTORY_MERGE_TAG },
-          );
-        }
+        if (gone.length === 0) return;
+        editor.update(
+          () => {
+            for (const nodeKey of gone) $getNodeByKey(nodeKey)?.remove();
+          },
+          { tag: HISTORY_MERGE_TAG },
+        );
       }),
-    [editor],
+    [editor, store],
   );
   // Clear the "still loading" send hint as soon as every pending image finishes or is removed.
   useEffect(() => {
@@ -1002,22 +931,14 @@ function Editor({
       onDraftChangeRef.current?.(current);
     };
   }, [editor, populateEditor]);
-  // Sent images stay readable for re-edit as long as this conversation stays open.
+  // The pictures are kept for as long as this conversation stays open.
   useEffect(() => {
-    const created = urls.current;
-    const loads = activeLoads.current;
     unmounted.current = false;
     return () => {
       unmounted.current = true;
-      for (const [id, load] of loads) {
-        load.controller.abort();
-        clearImageLoadProgress(id);
-      }
-      loads.clear();
-      for (const url of created) URL.revokeObjectURL(url);
-      created.clear();
+      store.clear();
     };
-  }, []);
+  }, [store]);
   // Opening a conversation goes straight on to typing in it. Read once on mount: each conversation mounts its own.
   const focusOnOpenRef = useRef(focusOnOpen);
   useEffect(() => {
@@ -1083,7 +1004,7 @@ function Editor({
 
   const submit = async () => {
     if (disabled || !hasContent) return;
-    if (hasPendingImages || activeLoads.current.size > 0) {
+    if (store.hasLoading()) {
       setPasteError(pendingSendMessage);
       return;
     }
@@ -1226,20 +1147,8 @@ function Editor({
       const { width, height } = bitmap;
       bitmap.close();
       const data = new Uint8Array(await blob.arrayBuffer());
-      const image: PastedImage | undefined = unmounted.current
-        ? undefined
-        : {
-            file: blob,
-            url: URL.createObjectURL(blob),
-            format: asset.format,
-            width,
-            height,
-            subType: 'sticker',
-          };
-      if (image) urls.current.add(image.url);
-      const draft: ComposerDraft | null = image
-        ? { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) }
-        : null;
+      const image: PastedImage = { file: blob, format: asset.format, width, height, subType: 'sticker' };
+      const draft: ComposerDraft = { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) };
       const imageSummary = getOutgoingImageSummary();
       onCancelReply();
       send.mutate(
@@ -1394,27 +1303,16 @@ function Editor({
             }
           } else if (part.type === 'image' && part.src?.startsWith('blob:')) {
             const copied = copiedImages.get(part.src);
-            if (copied) {
-              // This composer revokes the URLs it made, so the picture gets one of its own.
-              const url = URL.createObjectURL(copied.file);
-              urls.current.add(url);
-              nodes.push($createImageNode({ ...copied, url }));
-            } else {
-              appendText(part.summary);
-            }
+            if (copied) nodes.push($createImageNode(store.add(copied)));
+            else appendText(part.summary);
           } else if (part.type === 'image') {
-            const id = `pending-${++nextPendingId.current}`;
-            const entry: { nodeKey?: NodeKey; controller: AbortController } = { controller: new AbortController() };
-            activeLoads.current.set(id, entry);
-            const node = $createPendingImageNode({
-              id,
+            const id = store.addPending({
               ...(part.src ? { previewUrl: part.src } : {}),
               ...(part.fileId ? { fileId: part.fileId } : {}),
               ...(part.subType ? { subType: part.subType } : {}),
               summary: part.summary,
             });
-            entry.nodeKey = node.getKey();
-            nodes.push(node);
+            nodes.push($createImageNode(id));
             pendingJobs.push({ id, part });
           } else {
             appendText(part.text);
@@ -1456,7 +1354,7 @@ function Editor({
     }
     if (bindings['composer.reedit'].includes(chord)) {
       if (!upToReedit || !onUpToReedit || disabled || event.repeat) return false;
-      if (replyTo || activeLoads.current.size > 0 || !$isEditorEmpty()) return false;
+      if (replyTo || store.hasLoading() || !$isEditorEmpty()) return false;
       if (!onUpToReedit()) return false;
       event.preventDefault();
       return true;
@@ -1493,13 +1391,13 @@ function Editor({
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => onKeyDown(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, (event) => onBackspace(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, (event) => onPaste(event), COMMAND_PRIORITY_HIGH),
-      editor.registerCommand(COPY_COMMAND, $rememberCopiedImages, COMMAND_PRIORITY_HIGH),
-      editor.registerCommand(CUT_COMMAND, $rememberCopiedImages, COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(COPY_COMMAND, () => $rememberCopiedImages(store), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(CUT_COMMAND, () => $rememberCopiedImages(store), COMMAND_PRIORITY_HIGH),
     ];
     return () => {
       for (const done of unregister) done();
     };
-  }, [editor]);
+  }, [editor, store]);
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
   const [sendKey] = bindings['composer.send'];
