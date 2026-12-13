@@ -416,6 +416,7 @@ export interface RendererExtensionContext {
 
   readonly links: {
     registerHandler(handler: LinkHandler): Disposable;
+    open(url: string): void;
   };
 
   readonly overlays: {

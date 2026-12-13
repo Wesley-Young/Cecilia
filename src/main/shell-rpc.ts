@@ -261,6 +261,10 @@ export interface ExtensionsSession {
   invoke(id: string, method: string, payload: unknown, signal?: AbortSignal): Promise<unknown>;
   onPluginEvent(id: string, listener: (event: ExtensionEvent | null) => void): () => void;
   migrateLegacyToolbox(input: LegacyToolboxMigrationInput): Promise<ExtensionsState>;
+  reloadExternal(): Promise<ExtensionsState>;
+  openPluginsFolder(): Promise<void>;
+  installFromFolder(): Promise<{ cancelled: boolean; installedId?: string; state?: ExtensionsState }>;
+  uninstall(id: string): Promise<ExtensionsState>;
 }
 
 export interface UpdaterSession {
@@ -778,6 +782,12 @@ export function createShellRouter(
       migrateLegacyToolbox: t.procedure
         .input(legacyToolboxMigrationSchema)
         .mutation(({ input }) => extensions.migrateLegacyToolbox(input)),
+      reload: t.procedure.mutation(() => extensions.reloadExternal()),
+      openPluginsFolder: t.procedure.mutation(() => extensions.openPluginsFolder()),
+      installFromFolder: t.procedure.mutation(() => extensions.installFromFolder()),
+      uninstall: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .mutation(({ input }) => extensions.uninstall(input.id)),
     },
     customCss: {
       state: t.procedure.query(() => customCss.getState()),

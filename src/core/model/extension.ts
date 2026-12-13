@@ -10,6 +10,7 @@ export interface ExtensionManifest {
   name: string;
   description: string;
   version: string;
+  author?: string;
   source: ExtensionSource;
   /** Always-on foundational extension (never disabled by `--no-plugins`). */
   essential: boolean;
@@ -17,6 +18,10 @@ export interface ExtensionManifest {
   toggleable: boolean;
   defaultEnabled: boolean;
   permissions: readonly ExtensionPermission[];
+  /** Relative renderer entry path (e.g. `renderer.mjs`) served via `app://cecilia/ext-plugins/<id>/...` for external plugins. */
+  rendererEntry?: string;
+  /** Monotonic revision incremented on reload/reinstall so dynamic ESM imports bypass module caches. */
+  revision?: number;
 }
 
 export type ExtensionStatus = 'active' | 'inactive' | 'error';

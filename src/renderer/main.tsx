@@ -11,6 +11,7 @@ import {
   registerBundledRendererExtensions,
   registerEssentialRendererExtensions,
 } from '@/lib/extensions/host';
+import { installRendererExtensionSdk } from '@/lib/extensions/sdk';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { migrateLegacySendShortcut } from '@/lib/keybindings';
 import { queryClient } from '@/lib/rpc';
@@ -18,6 +19,7 @@ import { syncTheme } from '@/lib/theme';
 
 syncTheme();
 migrateLegacySendShortcut();
+installRendererExtensionSdk();
 registerEssentialRendererExtensions(essentialRendererExtensions);
 registerBundledRendererExtensions(bundledRendererExtensions);
 

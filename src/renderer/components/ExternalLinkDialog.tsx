@@ -5,7 +5,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useS
 
 import type { Peer } from '#core/model/peer.ts';
 import { OverlayHost } from '@/components/OverlayHost';
-import { resolveLink } from '@/lib/extensions/registry';
+import { registerExternalLinkOpener, resolveLink } from '@/lib/extensions/registry';
 import { getConfirmExternalLinks, setConfirmExternalLinks } from '@/lib/preferences';
 import { errorMessage, shell } from '@/lib/rpc';
 
@@ -71,6 +71,8 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
     },
     [mutate, peerOpener, reset],
   );
+
+  useEffect(() => registerExternalLinkOpener(openLink), [openLink]);
 
   const confirm = () => {
     if (!pendingUrl || openExternal.isPending) return;

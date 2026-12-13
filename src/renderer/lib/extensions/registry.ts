@@ -824,3 +824,21 @@ export function openMediaVideo(segment: VideoSegment, posterSrc?: string) {
   if (!opener) return;
   opener({ segment, posterSrc });
 }
+
+// --- External Link Opener Bridge ---
+
+type ExternalLinkOpener = (url: string) => void;
+
+const externalLinkOpeners: ExternalLinkOpener[] = [];
+
+export function registerExternalLinkOpener(opener: ExternalLinkOpener): Disposable {
+  externalLinkOpeners.push(opener);
+  return () => {
+    const index = externalLinkOpeners.lastIndexOf(opener);
+    if (index !== -1) externalLinkOpeners.splice(index, 1);
+  };
+}
+
+export function openExternalLink(url: string) {
+  externalLinkOpeners.at(-1)?.(url);
+}

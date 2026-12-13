@@ -1,5 +1,7 @@
 import type { Logger } from '@fraqjs/kernel';
 
+import type { AccountStatus } from '#account/control.ts';
+import type { MessageAlert } from '#core/model/alert.ts';
 import type { ExtensionManifest } from '#core/model/extension.ts';
 
 export type Disposable = () => void;
@@ -47,6 +49,32 @@ export type MainExtensionRpcHandler<TInput = unknown, TOutput = unknown> = (
 
 export type ExtensionCacheCategory = 'previews';
 
+export interface BeforeNotifyInput {
+  readonly alert: MessageAlert;
+  readonly count: number;
+  readonly showPreview: boolean;
+  title: string;
+  body: string;
+  silent: boolean;
+}
+
+export type BeforeNotifyResult =
+  | undefined
+  | {
+      cancel?: boolean;
+      title?: string;
+      body?: string;
+      silent?: boolean;
+    };
+
+export type BeforeNotifyHook = (input: BeforeNotifyInput) => BeforeNotifyResult | Promise<BeforeNotifyResult>;
+
+export interface ExtensionMenuItemInput {
+  id: string;
+  label: string;
+  click: () => void | Promise<void>;
+}
+
 /** Capability facade handed to an extension's main-process `activate()` entrypoint. */
 export interface MainExtensionContext {
   readonly id: string;
@@ -88,6 +116,27 @@ export interface MainExtensionContext {
       cleaner: () => Promise<void>,
       getPaths: () => readonly string[],
     ): Disposable;
+  };
+
+  readonly notifications: {
+    onBeforeNotify(hook: BeforeNotifyHook): Disposable;
+  };
+
+  readonly menu: {
+    addItem(item: ExtensionMenuItemInput): Disposable;
+  };
+
+  readonly tray: {
+    addMenuItem(item: ExtensionMenuItemInput): Disposable;
+  };
+
+  readonly window: {
+    insertCSS(css: string): Disposable;
+  };
+
+  readonly account: {
+    getStatus(): AccountStatus;
+    onStatusChange(listener: (status: AccountStatus) => void): Disposable;
   };
 }
 

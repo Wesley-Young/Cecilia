@@ -4,6 +4,7 @@ import { app, Menu, Tray } from 'electron';
 import type { AccountStatus } from '#account/control.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
+import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { UpdaterService } from '#main/plugins/updater/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
@@ -61,6 +62,7 @@ export class TrayService {
   private readonly prefs: ShellPrefsStore;
   private readonly updater: UpdaterService;
   private readonly customCss: CustomCssService;
+  private readonly extensions: ExtensionHostService;
   private tray: Tray | undefined;
   private menu: Menu | undefined;
   private lastIconState: TrayIconState | undefined;
@@ -71,6 +73,7 @@ export class TrayService {
   private offPrefs: (() => void) | undefined;
   private offUpdater: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
+  private offExtensions: (() => void) | undefined;
 
   constructor(
     window: WindowService,
@@ -78,12 +81,14 @@ export class TrayService {
     prefs: ShellPrefsStore,
     updater: UpdaterService,
     customCss: CustomCssService,
+    extensions: ExtensionHostService,
   ) {
     this.window = window;
     this.accounts = accounts;
     this.prefs = prefs;
     this.updater = updater;
     this.customCss = customCss;
+    this.extensions = extensions;
   }
 
   start() {
@@ -91,6 +96,7 @@ export class TrayService {
     this.offPrefs = this.prefs.onChange(() => this.sync());
     this.offUpdater = this.updater.onStateChange(() => this.sync());
     this.offCustomCss = this.customCss.onStateChange(() => this.sync());
+    this.offExtensions = this.extensions.onTrayMenuChange(() => this.sync());
     this.sync();
   }
 
@@ -156,7 +162,9 @@ export class TrayService {
     const updateState = this.updater.getState();
     const readyVersion = updateState.kind === 'ready' ? updateState.version : '';
     const customCssActive = this.customCss.isActive();
-    const menuKey = `${header}\0${readyVersion}\0${customCssActive ? '1' : '0'}`;
+    const extTrayItems = this.extensions.getTrayMenuItems();
+    const extTrayKey = extTrayItems.map((item) => `${item.key}:${item.label}`).join('\0');
+    const menuKey = `${header}\0${readyVersion}\0${customCssActive ? '1' : '0'}\0${extTrayKey}`;
     if (menuKey !== this.lastMenuKey) {
       this.lastMenuKey = menuKey;
       this.menu = Menu.buildFromTemplate([
@@ -166,6 +174,9 @@ export class TrayService {
         ...(customCssActive ? [{ label: '停用自定义 CSS', click: () => void this.customCss.disable(true) }] : []),
         ...(readyVersion
           ? [{ label: `重启并更新到 v${readyVersion}`, click: () => void this.updater.installAndRestart() }]
+          : []),
+        ...(extTrayItems.length > 0
+          ? [{ type: 'separator' as const }, ...extTrayItems.map((item) => ({ label: item.label, click: item.click }))]
           : []),
         { type: 'separator' },
         { label: '退出 Cecilia', click: () => app.quit() },
@@ -194,6 +205,8 @@ export class TrayService {
     this.offUpdater = undefined;
     this.offCustomCss?.();
     this.offCustomCss = undefined;
+    this.offExtensions?.();
+    this.offExtensions = undefined;
     this.destroyTray();
   }
 }

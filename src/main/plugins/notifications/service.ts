@@ -4,6 +4,7 @@ import { Notification, type NotificationConstructorOptions } from 'electron';
 import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import type { AccountAlertEvent, AccountBackend } from '#main/plugins/accounts/service.ts';
+import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import type { MediaCacheService } from '#main/plugins/media/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
@@ -77,6 +78,7 @@ export class NotificationService {
   private readonly window: WindowService;
   private readonly prefs: ShellPrefsStore;
   private readonly avatars: NotificationAvatarCache;
+  private readonly extensions: ExtensionHostService;
   private readonly logger: Logger;
 
   /** Strong references to active notifications per peer/seq so click handlers survive GC and Windows can close them. */
@@ -103,12 +105,14 @@ export class NotificationService {
     window: WindowService,
     prefs: ShellPrefsStore,
     media: MediaCacheService,
+    extensions: ExtensionHostService,
     logger: Logger,
   ) {
     this.accounts = accounts;
     this.window = window;
     this.prefs = prefs;
     this.avatars = new NotificationAvatarCache(options.cacheDir, options.mock, media, logger);
+    this.extensions = extensions;
     this.logger = logger;
   }
 
@@ -213,7 +217,25 @@ export class NotificationService {
     const playSound = prefs.sound && now - lastSound >= cooldown;
     if (playSound) this.lastSoundAt.set(key, now);
 
-    const options = this.buildOptions(alert, count, prefs.showPreview, !playSound, icon);
+    const raw = this.buildContent(alert, count, prefs.showPreview, !playSound);
+    const hooked = await this.extensions.runBeforeNotify({
+      alert,
+      count,
+      showPreview: prefs.showPreview,
+      title: raw.title,
+      body: raw.body,
+      silent: raw.silent,
+    });
+    if (!hooked || this.disposed || this.window.isViewingChat(alert.peer)) return;
+
+    const options: NotificationConstructorOptions = {
+      id: notificationIdOf(alert.peer, alert.seq),
+      groupId: groupIdOf(alert.peer),
+      title: hooked.title,
+      body: process.platform === 'linux' ? escapeBodyMarkup(hooked.body) : hooked.body,
+      silent: hooked.silent,
+      ...(icon !== undefined ? { icon } : {}),
+    };
     const notification = new Notification(options);
 
     const peerMap = this.ensurePeerMap(key);
@@ -253,15 +275,12 @@ export class NotificationService {
     this.window.flashAttention();
   }
 
-  private buildOptions(
+  private buildContent(
     alert: MessageAlert,
     count: number,
     showPreview: boolean,
     silent: boolean,
-    icon: string | undefined,
-  ): NotificationConstructorOptions {
-    const groupId = groupIdOf(alert.peer);
-    const id = notificationIdOf(alert.peer, alert.seq);
+  ): { title: string; body: string; silent: boolean } {
     const mentionLabel = alert.mention ? mentionLabels[alert.mention] : undefined;
     const title = alert.conversationName;
     let body: string;
@@ -278,14 +297,7 @@ export class NotificationService {
       }
     }
 
-    return {
-      id,
-      groupId,
-      title,
-      body: process.platform === 'linux' ? escapeBodyMarkup(body) : body,
-      silent,
-      ...(icon !== undefined ? { icon } : {}),
-    };
+    return { title, body, silent };
   }
 
   private ensurePeerMap(key: string): Map<number, Notification> {

@@ -60,6 +60,8 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(SecretsPlugin, { dir: secretsDir });
   ctx.install(ExtensionHostPlugin, {
     stateFile: join(config.dirs.data, 'extensions.json'),
+    crashGuardFile: join(config.dirs.data, 'plugin-guard.json'),
+    pluginsDir: join(config.dirs.data, 'plugins'),
     dataDir: join(config.dirs.data, 'plugin-data'),
     cacheDir: join(config.dirs.data, 'cache', 'plugins'),
     secretsDir,

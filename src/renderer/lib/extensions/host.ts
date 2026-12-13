@@ -6,6 +6,7 @@ import {
   closeOverlay,
   closeOverlaysForExtension,
   executeCommand,
+  openExternalLink,
   openMediaImage,
   openMediaVideo,
   openOverlay,
@@ -38,6 +39,9 @@ const definitions = new Map<string, RendererExtensionDefinition>();
 const essentialIds = new Set<string>();
 const activeExtensions = new Map<string, ActiveExtension>();
 const configStore = new Map<string, Record<string, unknown>>();
+const loadedExternalRevisions = new Map<string, number>();
+const loadingExternalRevisions = new Map<string, { revision: number; token: number }>();
+let nextExternalLoadToken = 1;
 let lastSyncedState: ExtensionsState | undefined;
 const configListeners = new Map<string, Set<() => void>>();
 const configChangeCallbacks = new Map<string, Set<(config: Record<string, unknown>) => void>>();
@@ -201,6 +205,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     },
     links: {
       registerHandler: (handler) => bag.add(registerLinkHandler(id, handler)),
+      open: (url) => openExternalLink(url),
     },
     overlays: {
       open: (key, render) => bag.add(openOverlay(id, key, render)),
@@ -289,8 +294,9 @@ export function hotReloadRendererExtensions(
     }
   }
 
-  // Deactivate removed extensions first.
+  // Deactivate removed bundled/essential extensions first (leave dynamically loaded external extensions untouched).
   for (const id of [...definitions.keys()]) {
+    if (loadedExternalRevisions.has(id)) continue;
     if (!nextAll.has(id)) {
       deactivateExtension(id);
       setRendererError(id, undefined);
@@ -320,10 +326,61 @@ export function hotReloadRendererExtensions(
   }
 }
 
+function cancelExternalLoad(id: string) {
+  loadingExternalRevisions.delete(id);
+}
+
+async function loadAndActivateExternalRenderer(id: string, entryPath: string, revision: number) {
+  const token = nextExternalLoadToken++;
+  loadingExternalRevisions.set(id, { revision, token });
+  setRendererError(id, undefined);
+
+  const normalizedEntry = entryPath.split('/').map(encodeURIComponent).join('/');
+  const moduleUrl = new URL(
+    `/ext-plugins/${encodeURIComponent(id)}/${normalizedEntry}?v=${revision}`,
+    window.location.origin,
+  ).href;
+
+  try {
+    const mod = (await import(/* @vite-ignore */ moduleUrl)) as Record<string, unknown>;
+    const currentLoad = loadingExternalRevisions.get(id);
+    if (!currentLoad || currentLoad.token !== token) return;
+    loadingExternalRevisions.delete(id);
+
+    const target = mod.default && typeof mod.default === 'object' ? (mod.default as Record<string, unknown>) : mod;
+    const activate = target.activate;
+    if (typeof activate !== 'function') {
+      throw new Error('渲染进程入口未导出 activate(ctx) 函数');
+    }
+    const deactivate =
+      typeof target.deactivate === 'function'
+        ? (target.deactivate as RendererExtensionDefinition['deactivate'])
+        : undefined;
+
+    const definition: RendererExtensionDefinition = {
+      id,
+      activate: activate as RendererExtensionDefinition['activate'],
+      ...(deactivate ? { deactivate } : {}),
+    };
+    definitions.set(id, definition);
+    loadedExternalRevisions.set(id, revision);
+    activateExtension(definition);
+  } catch (error) {
+    const currentLoad = loadingExternalRevisions.get(id);
+    if (!currentLoad || currentLoad.token !== token) return;
+    loadingExternalRevisions.delete(id);
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[extension:${id}] failed to load external renderer entry`, error);
+    setRendererError(id, message);
+  }
+}
+
 /** Reconciles renderer extension activation and cached configs with the authoritative main-process state. */
 export function syncExtensionsState(state: ExtensionsState) {
   lastSyncedState = state;
   const desiredActive = new Set<string>(essentialIds);
+  const externalItems = new Map<string, { entry: string; revision: number }>();
+
   for (const item of state.items) {
     const id = item.manifest.id;
     const prevConfig = configStore.get(id);
@@ -334,19 +391,49 @@ export function syncExtensionsState(state: ExtensionsState) {
     }
     if (item.enabled && item.status === 'active') {
       desiredActive.add(id);
+      if (item.manifest.source === 'external' && item.manifest.rendererEntry) {
+        externalItems.set(id, { entry: item.manifest.rendererEntry, revision: item.manifest.revision ?? 1 });
+      }
     }
   }
 
   for (const id of [...activeExtensions.keys()]) {
-    if (!desiredActive.has(id)) {
+    const externalTarget = externalItems.get(id);
+    const loadedRev = loadedExternalRevisions.get(id);
+    const needsExternalReload =
+      externalTarget !== undefined && loadedRev !== undefined && loadedRev !== externalTarget.revision;
+    if (!desiredActive.has(id) || needsExternalReload) {
+      cancelExternalLoad(id);
       deactivateExtension(id);
       setRendererError(id, undefined);
+      if (loadedRev !== undefined) {
+        loadedExternalRevisions.delete(id);
+        definitions.delete(id);
+      }
+    }
+  }
+
+  for (const id of [...loadingExternalRevisions.keys()]) {
+    const target = externalItems.get(id);
+    const current = loadingExternalRevisions.get(id);
+    if (!target || (current && current.revision !== target.revision)) {
+      cancelExternalLoad(id);
     }
   }
 
   for (const item of state.items) {
     const id = item.manifest.id;
     if (!desiredActive.has(id)) continue;
+
+    if (item.manifest.source === 'external') {
+      const target = externalItems.get(id);
+      if (!target) continue;
+      if (activeExtensions.has(id) && loadedExternalRevisions.get(id) === target.revision) continue;
+      if (loadingExternalRevisions.get(id)?.revision === target.revision) continue;
+      void loadAndActivateExternalRenderer(id, target.entry, target.revision);
+      continue;
+    }
+
     const def = definitions.get(id);
     if (def && !activeExtensions.has(id)) {
       activateExtension(def);

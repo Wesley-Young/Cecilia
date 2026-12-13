@@ -18,6 +18,7 @@ import { createShellRouter } from '#main/shell-rpc.ts';
 import { createAssetHandler } from './assets.ts';
 import { createAvatarHandler } from './avatars.ts';
 import { createCustomFaceHandler } from './custom-faces.ts';
+import { createExtensionHandler } from './extensions.ts';
 import { createFaceHandler } from './faces.ts';
 import {
   appearancePath,
@@ -25,6 +26,7 @@ import {
   appScheme,
   avatarsPrefix,
   customFacesPrefix,
+  extensionsPrefix,
   facesPrefix,
   rpcEndpoint,
   stagedPrefix,
@@ -77,6 +79,7 @@ export const ProtocolPlugin = definePlugin({
     const serveVoice = createVoiceHandler(options.profilesDir, voicePrefix);
     const serveVideo = createVideoHandler(options.profilesDir, videoPrefix);
     const serveStaged = createStagedHandler((token) => ctx.media.takeStagedImage(token), stagedPrefix);
+    const serveExtension = createExtensionHandler((id) => ctx.extensions.getExternalDir(id), extensionsPrefix);
     const serveAsset = createAssetHandler(options);
     protocol.handle(appScheme, async (request) => {
       const url = new URL(request.url);
@@ -102,6 +105,7 @@ export const ProtocolPlugin = definePlugin({
       if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
       if (url.pathname.startsWith(videoPrefix)) return serveVideo(request, url);
       if (url.pathname.startsWith(stagedPrefix)) return serveStaged(request, url);
+      if (url.pathname.startsWith(extensionsPrefix)) return serveExtension(request, url);
       return serveAsset(request, url);
     });
     ctx.provide(AppProtocol, new AppProtocol());
