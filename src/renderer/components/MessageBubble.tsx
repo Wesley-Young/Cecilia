@@ -1,37 +1,22 @@
 import { Dropdown, Separator, Spinner } from '@heroui/react';
 import { Check, CircleAlert, RotateCw, Trash2 } from 'lucide-react';
-import { type MouseEvent, useMemo, useRef, useState } from 'react';
+import { type MouseEvent, useMemo, useState } from 'react';
 
 import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
-import { parseLightApp } from '#core/model/light-app.ts';
 import { type ChatMessage, noticeSegment, recallNoticeParts } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
-import { reactionKey } from '#core/model/reaction.ts';
-import {
-  groupEssenceParts,
-  groupMemberIncreaseParts,
-  groupMuteParts,
-  groupWholeMuteParts,
-  type NoticeSegment,
-  nudgeParts,
-} from '#core/model/segment.ts';
+import { summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { isSuperFace, SuperFaceView } from '@/components/FaceView';
-import { FileCard } from '@/components/FileCard';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import Flash from '@/components/Flash';
-import { ForwardCard } from '@/components/ForwardCard';
-import GreyTip from '@/components/GreyTip';
-import { pictureItemId } from '@/components/ImageViewer';
-import { LightAppCard } from '@/components/LightAppCard';
+import GreyTip, { GreyTipPerson } from '@/components/GreyTip';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
 import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
-import ReactionBar, { type MessageReactionMenu, MessageReactionMenuContext } from '@/components/ReactionBar';
-import ReactionPicker from '@/components/ReactionPicker';
-import { ContentBubble, isPicture, PictureView, VideoView } from '@/components/SegmentView';
-import { VoiceMessage } from '@/components/VoiceMessage';
-import { recordRecentReaction } from '@/lib/emoji-reactions';
+import { ContentBubble } from '@/components/SegmentView';
+import { MessageRowContext, type MessageRowContextValue } from '@/lib/extensions/message-context';
+import { useNoticeRenderer, useStandaloneRenderer } from '@/lib/extensions/registry';
+import type { StandaloneRenderContext } from '@/lib/extensions/types';
 
 interface Props {
   message: ChatMessage;
@@ -104,207 +89,6 @@ const corners = {
   },
 };
 
-const greyTipPersonClass =
-  'min-w-0 max-w-40 truncate rounded-sm font-medium text-foreground/75 no-underline transition-colors hover:text-foreground';
-
-/** Renders a participant inside a grey-tip notice: clickable when `uin` is known, plain text for '你' / '自己' / '有人'. */
-function GreyTipPerson({ chat, uin, name }: { chat: Peer; uin: number | null; name: string }) {
-  if (uin === null) return <span className="shrink-0">{name}</span>;
-  return (
-    <PersonButton chat={chat} uin={uin} name={name} title={name} placement="bottom" className={greyTipPersonClass}>
-      {name}
-    </PersonButton>
-  );
-}
-
-/** Renders a nudge's action image (when present and loadable) followed by its action text, falling back to '拍了拍'. */
-function NudgeAction({ action, imgUrl }: { action: string; imgUrl: string }) {
-  const [brokenUrl, setBrokenUrl] = useState<string>();
-  const showImage = Boolean(imgUrl) && brokenUrl !== imgUrl;
-  const label = action || '拍了拍';
-  if (!showImage) return <span className="shrink-0">{label}</span>;
-  return (
-    <>
-      <img
-        src={imgUrl}
-        alt={action ? '' : label}
-        title={label}
-        draggable={false}
-        decoding="async"
-        referrerPolicy="no-referrer"
-        onError={() => setBrokenUrl(imgUrl)}
-        className="mx-1 h-4 w-auto max-w-8 shrink-0 object-contain"
-      />
-      {action && <span className="shrink-0">{action}</span>}
-    </>
-  );
-}
-
-/** Renders the inline content of any notice segment inside a `GreyTip`. */
-function NoticeContent({
-  chat,
-  segment,
-  resolveSenderName,
-  onJumpToEssence,
-}: {
-  chat: Peer;
-  segment: NoticeSegment;
-  resolveSenderName: ((uin: number) => string | undefined) | undefined;
-  onJumpToEssence: (() => void) | undefined;
-}) {
-  switch (segment.type) {
-    case 'nudge': {
-      const parts = nudgeParts(segment, resolveSenderName);
-      return (
-        <>
-          <GreyTipPerson chat={chat} uin={segment.senderSelf ? null : segment.senderUin} name={parts.subject} />
-          <NudgeAction action={parts.action} imgUrl={parts.actionImgUrl} />
-          <GreyTipPerson
-            chat={chat}
-            uin={segment.receiverSelf || segment.senderUin === segment.receiverUin ? null : segment.receiverUin}
-            name={parts.object}
-          />
-          {parts.suffix && (
-            <span title={parts.suffix} className="min-w-0 truncate">
-              {parts.suffix}
-            </span>
-          )}
-        </>
-      );
-    }
-    case 'group-member-increase': {
-      const parts = groupMemberIncreaseParts(segment, resolveSenderName);
-      if (parts.kind === 'invited') {
-        return (
-          <>
-            <GreyTipPerson chat={chat} uin={parts.invitor.uin} name={parts.invitor.name} />
-            <span className="shrink-0">邀请</span>
-            <GreyTipPerson chat={chat} uin={parts.member.uin} name={parts.member.name} />
-            <span className="shrink-0">加入了群聊</span>
-          </>
-        );
-      }
-      return (
-        <>
-          <GreyTipPerson chat={chat} uin={parts.member.uin} name={parts.member.name} />
-          <span className="shrink-0">加入了群聊</span>
-        </>
-      );
-    }
-    case 'group-mute': {
-      const parts = groupMuteParts(segment, resolveSenderName);
-      if (parts.durationText) {
-        return (
-          <>
-            <GreyTipPerson chat={chat} uin={parts.target.uin} name={parts.target.name} />
-            {parts.operator ? (
-              <>
-                <span className="shrink-0">被</span>
-                <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
-                <span className="shrink-0">
-                  禁言 <span className="tabular-nums">{parts.durationText}</span>
-                </span>
-              </>
-            ) : (
-              <span className="shrink-0">
-                被禁言 <span className="tabular-nums">{parts.durationText}</span>
-              </span>
-            )}
-          </>
-        );
-      }
-      return (
-        <>
-          <GreyTipPerson chat={chat} uin={parts.target.uin} name={parts.target.name} />
-          {parts.operator ? (
-            <>
-              <span className="shrink-0">被</span>
-              <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
-              <span className="shrink-0">解除禁言</span>
-            </>
-          ) : (
-            <span className="shrink-0">已解除禁言</span>
-          )}
-        </>
-      );
-    }
-    case 'group-whole-mute': {
-      const parts = groupWholeMuteParts(segment, resolveSenderName);
-      if (parts.operator) {
-        return (
-          <>
-            <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
-            <span className="shrink-0">{parts.isMute ? '开启了全员禁言' : '关闭了全员禁言'}</span>
-          </>
-        );
-      }
-      return <span className="shrink-0">{parts.isMute ? '已开启全员禁言' : '已关闭全员禁言'}</span>;
-    }
-    case 'group-essence': {
-      const parts = groupEssenceParts(segment, resolveSenderName);
-      const messageNode = onJumpToEssence ? (
-        <button
-          type="button"
-          onClick={onJumpToEssence}
-          className="shrink-0 cursor-pointer rounded-sm font-medium text-accent-soft-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          消息
-        </button>
-      ) : (
-        <span className="shrink-0">消息</span>
-      );
-      if (parts.operator && parts.sender) {
-        return (
-          <>
-            <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
-            <span className="shrink-0">将</span>
-            <GreyTipPerson chat={chat} uin={parts.sender.uin} name={parts.sender.name} />
-            <span className="shrink-0">的</span>
-            {messageNode}
-            <span className="shrink-0">{parts.isSet ? '设为精华' : '移出精华'}</span>
-          </>
-        );
-      }
-      if (parts.operator) {
-        return (
-          <>
-            <GreyTipPerson chat={chat} uin={parts.operator.uin} name={parts.operator.name} />
-            {parts.isSet ? (
-              <>
-                <span className="shrink-0">将一条</span>
-                {messageNode}
-                <span className="shrink-0">设为精华</span>
-              </>
-            ) : (
-              <>
-                <span className="shrink-0">移出了一条精华</span>
-                {messageNode}
-              </>
-            )}
-          </>
-        );
-      }
-      if (parts.sender) {
-        return (
-          <>
-            <GreyTipPerson chat={chat} uin={parts.sender.uin} name={parts.sender.name} />
-            <span className="shrink-0">的</span>
-            {messageNode}
-            <span className="shrink-0">{parts.isSet ? '被设为精华' : '被移出精华'}</span>
-          </>
-        );
-      }
-      return (
-        <>
-          <span className="shrink-0">一条</span>
-          {messageNode}
-          <span className="shrink-0">{parts.isSet ? '被设为精华' : '被移出精华'}</span>
-        </>
-      );
-    }
-  }
-}
-
 const interactiveTargetSelector = 'button, a, [role="button"], [role="slider"]';
 
 function targetElement(target: EventTarget | null): Element | null {
@@ -362,18 +146,51 @@ export default function MessageBubble(props: Props) {
     onToggleSelect,
     onPreviewResize,
   } = props;
-  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [failedMenuAt, setFailedMenuAt] = useState<MenuPosition>();
-  const [pickerTarget, setPickerTarget] = useState<{ kind: 'button' } | { kind: 'point'; at: MenuPosition } | null>(
-    null,
-  );
-  const hasReactions = message.peer.scene === 'group' && message.reactions.length > 0;
-  const addedReactionKeys = useMemo(
-    () => new Set(message.reactions.filter((item) => item.isAdded).map((item) => reactionKey(item.code, item.type))),
-    [message.reactions],
-  );
+  const { outgoing } = message;
   const enter = entering ? enterClass : '';
   const recall = recallNoticeParts(message, resolveSenderName);
+  const notice = recall === undefined ? noticeSegment(message) : undefined;
+  const noticeRenderer = useNoticeRenderer(notice);
+  const cornerClassName = corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end'];
+  const bubbleDim = recalling
+    ? 'opacity-50 transition-opacity'
+    : message.status === 'sending'
+      ? 'opacity-70 transition-opacity'
+      : 'transition-opacity';
+  const fileContext = { peer: message.peer, outgoing };
+  const bubbleForward = selecting ? undefined : onForward;
+  const bubbleSelect = selecting ? undefined : onSelect;
+  const [only] = message.segments;
+  const standaloneCtx: StandaloneRenderContext | undefined =
+    recall === undefined && notice === undefined && message.segments.length === 1 && only
+      ? {
+          message,
+          messageKey: message.id,
+          segment: only,
+          outgoing,
+          cornerClassName,
+          dimClassName: bubbleDim,
+          mediaClassName: `rounded-(--bubble-radius) ${cornerClassName} ${bubbleDim}`,
+          cardClassName: `rounded-(--bubble-radius) shadow-xs ${cornerClassName} ${bubbleDim}`,
+          fileContext,
+          actions: {
+            onReply,
+            onPlusOne,
+            onForward: bubbleForward,
+            onSelect: bubbleSelect,
+            onRecall,
+            onRetry,
+            onDelete,
+          },
+        }
+      : undefined;
+  const standaloneRenderer = useStandaloneRenderer(standaloneCtx?.segment, standaloneCtx);
+  const rowContext = useMemo<MessageRowContextValue | undefined>(
+    () => (selecting ? undefined : { message, onToggleReaction }),
+    [selecting, message, onToggleReaction],
+  );
+
   if (recall !== undefined) {
     return (
       <GreyTip highlighted={highlighted} className={enter}>
@@ -401,41 +218,29 @@ export default function MessageBubble(props: Props) {
       </GreyTip>
     );
   }
-  const notice = noticeSegment(message);
   if (notice !== undefined) {
     return (
       <GreyTip highlighted={highlighted} className={enter}>
         <span className="inline-flex max-w-[min(100%,34rem)] items-center align-middle whitespace-nowrap">
-          <NoticeContent
-            chat={message.peer}
-            segment={notice}
-            resolveSenderName={resolveSenderName}
-            onJumpToEssence={notice.type === 'group-essence' ? onJumpToEssence : undefined}
-          />
+          {noticeRenderer ? (
+            <ExtensionErrorBoundary extensionId={noticeRenderer.extensionId}>
+              {noticeRenderer.renderer.render({
+                chat: message.peer,
+                segment: notice,
+                resolveSenderName,
+                onJumpToEssence: notice.type === 'group-essence' ? onJumpToEssence : undefined,
+              })}
+            </ExtensionErrorBoundary>
+          ) : (
+            <span className="truncate">{summarize([notice])}</span>
+          )}
         </span>
       </GreyTip>
     );
   }
 
-  const { outgoing } = message;
   const senderName = senderMember ? memberName(senderMember) : message.sender.name;
-  // A lone picture, video, super face, forward card, file card, light-app card, or voice stands with its own layout.
-  const [only] = message.segments;
-  const picture = message.segments.length === 1 && only && isPicture(only) ? only : undefined;
-  const video = message.segments.length === 1 && only?.type === 'video' ? only : undefined;
-  const superFace = message.segments.length === 1 && only && isSuperFace(only) ? only : undefined;
-  const forward = message.segments.length === 1 && only?.type === 'forward' ? only : undefined;
-  const file = message.segments.length === 1 && only?.type === 'file' ? only : undefined;
-  const lightApp =
-    message.segments.length === 1 && only?.type === 'light-app' ? parseLightApp(only.appName, only.payload) : null;
-  const record = message.segments.length === 1 && only?.type === 'record' ? only : undefined;
-  const standalone = Boolean(picture || video || superFace || forward || file || lightApp || record);
-  const fileContext = { peer: message.peer, outgoing };
-  const bubbleDim = recalling
-    ? 'opacity-50 transition-opacity'
-    : message.status === 'sending'
-      ? 'opacity-70 transition-opacity'
-      : 'transition-opacity';
+  const standalone = standaloneRenderer !== undefined && standaloneCtx !== undefined;
   const showName = !continued && message.peer.scene === 'group';
   const onMouseDown = (event: MouseEvent) => {
     if (event.button === 0 && event.detail > 1 && !ignoresRowReply(event.target)) {
@@ -447,19 +252,6 @@ export default function MessageBubble(props: Props) {
     if (ignoresRowReply(event.target)) return;
     onReply?.();
   };
-  const pickReaction = (code: string, type: number) => {
-    if (!onToggleReaction) return;
-    const isAdded = addedReactionKeys.has(reactionKey(code, type));
-    if (!isAdded) recordRecentReaction(code, type);
-    onToggleReaction(code, type, !isAdded);
-  };
-  const reactionMenu: MessageReactionMenu | undefined = onToggleReaction
-    ? {
-        addedKeys: addedReactionKeys,
-        onReact: pickReaction,
-        onOpenMore: (at) => setPickerTarget({ kind: 'point', at }),
-      }
-    : undefined;
   const hasFileSegment = message.segments.some((segment) => segment.type === 'file');
   const unselectableReason = hasFileSegment ? '文件消息暂不支持合并转发' : '该消息暂不支持合并转发';
   const isRowSelected = selected || marqueeSelected;
@@ -474,8 +266,6 @@ export default function MessageBubble(props: Props) {
         onToggleSelect?.(event.shiftKey);
       }
     : undefined;
-  const bubbleForward = selecting ? undefined : onForward;
-  const bubbleSelect = selecting ? undefined : onSelect;
 
   return (
     <div
@@ -552,7 +342,7 @@ export default function MessageBubble(props: Props) {
               <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
             </div>
           )}
-          <MessageReactionMenuContext.Provider value={selecting ? undefined : reactionMenu}>
+          <MessageRowContext.Provider value={rowContext}>
             <div className="relative flex max-w-full">
               {/* Beside the bubble rather than in the row, so the bubble keeps its width while it sends or recalls. */}
               {outgoing && message.status === 'sending' && (
@@ -611,82 +401,10 @@ export default function MessageBubble(props: Props) {
                   </ContextMenu>
                 </>
               )}
-              {picture ? (
-                <PictureView
-                  segment={picture}
-                  id={pictureItemId(message.id, 0)}
-                  className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-                  onReply={onReply}
-                  onPlusOne={onPlusOne}
-                  onForward={bubbleForward}
-                  onSelect={bubbleSelect}
-                  onRecall={onRecall}
-                  onRetry={onRetry}
-                  onDelete={onDelete}
-                />
-              ) : video ? (
-                <VideoView
-                  segment={video}
-                  className={`rounded-(--bubble-radius) ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-                  onReply={onReply}
-                  onForward={bubbleForward}
-                  onSelect={bubbleSelect}
-                  onRecall={onRecall}
-                />
-              ) : superFace ? (
-                <SuperFaceView
-                  segment={superFace}
-                  standalone
-                  className={bubbleDim}
-                  onReply={onReply}
-                  onPlusOne={onPlusOne}
-                  onForward={bubbleForward}
-                  onSelect={bubbleSelect}
-                  onRecall={onRecall}
-                  onRetry={onRetry}
-                  onDelete={onDelete}
-                />
-              ) : forward ? (
-                <ForwardCard
-                  segment={forward}
-                  onReply={onReply}
-                  onForward={bubbleForward}
-                  onSelect={bubbleSelect}
-                  onRetry={onRetry}
-                  onRecall={onRecall}
-                  onDelete={onDelete}
-                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-                />
-              ) : file ? (
-                <FileCard
-                  segment={file}
-                  context={fileContext}
-                  onReply={onReply}
-                  onRecall={onRecall}
-                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-                />
-              ) : lightApp ? (
-                <LightAppCard
-                  card={lightApp}
-                  onReply={onReply}
-                  onForward={bubbleForward}
-                  onSelect={bubbleSelect}
-                  onRecall={onRecall}
-                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${bubbleDim}`}
-                />
-              ) : record ? (
-                <VoiceMessage
-                  segment={record}
-                  playbackId={`voice:${message.id}:0`}
-                  outgoing={outgoing}
-                  onReply={onReply}
-                  onForward={bubbleForward}
-                  onSelect={bubbleSelect}
-                  onRecall={onRecall}
-                  className={`rounded-(--bubble-radius) shadow-xs ${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
-                    outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-                  } ${bubbleDim}`}
-                />
+              {standalone ? (
+                <ExtensionErrorBoundary extensionId={standaloneRenderer.extensionId}>
+                  {standaloneRenderer.renderer.render(standaloneCtx)}
+                </ExtensionErrorBoundary>
               ) : (
                 <ContentBubble
                   message={message}
@@ -712,51 +430,25 @@ export default function MessageBubble(props: Props) {
                   onRecall={onRecall}
                   onRetry={onRetry}
                   onDelete={onDelete}
-                  className={`${corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end']} ${
+                  className={`${cornerClassName} ${
                     outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
                   } ${bubbleDim}`}
                 />
               )}
             </div>
-          </MessageReactionMenuContext.Provider>
-          {!standalone && (
-            <LinkPreviewList
-              segments={message.segments}
-              outgoing={outgoing}
-              onResize={onPreviewResize}
-              className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
-            />
-          )}
-          {hasReactions && (
-            <ReactionBar
-              peer={message.peer}
-              seq={message.seq}
-              reactions={message.reactions}
-              outgoing={outgoing}
-              canReact={!selecting && onToggleReaction !== undefined}
-              addButtonRef={addButtonRef}
-              resolveSenderName={resolveSenderName}
-              onToggle={(code, type, isAdd) => {
-                if (isAdd) recordRecentReaction(code, type);
-                onToggleReaction?.(code, type, isAdd);
-              }}
-              onOpenPicker={() => setPickerTarget({ kind: 'button' })}
-              className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
-            />
-          )}
-          {!selecting && pickerTarget && onToggleReaction && (
-            <ReactionPicker
-              open
-              onOpenChange={(open) => {
-                if (!open) setPickerTarget(null);
-              }}
-              {...(pickerTarget.kind === 'point'
-                ? { at: pickerTarget.at }
-                : { triggerRef: addButtonRef, placement: outgoing ? 'top end' : 'top start' })}
-              addedKeys={addedReactionKeys}
-              onSelect={pickReaction}
-            />
-          )}
+          </MessageRowContext.Provider>
+          <LinkPreviewList
+            message={message}
+            segments={message.segments}
+            outgoing={outgoing}
+            standalone={standalone}
+            selecting={selecting}
+            recalling={recalling}
+            resolveSenderName={resolveSenderName}
+            onToggleReaction={onToggleReaction}
+            onResize={onPreviewResize}
+            className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
+          />
         </div>
       </div>
     </div>

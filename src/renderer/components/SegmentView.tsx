@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
 
-import { parseLightApp } from '#core/model/light-app.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { peerKey } from '#core/model/peer.ts';
 import {
@@ -29,10 +28,10 @@ import {
 } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import CoverImage from '@/components/CoverImage';
+import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
-import { FileCard, type FileContext } from '@/components/FileCard';
-import { ForwardCard } from '@/components/ForwardCard';
+import type { FileContext } from '@/components/FileCard';
 import {
   imageUrlLifetime,
   isPicture,
@@ -40,12 +39,9 @@ import {
   pictureItemId,
   useImageViewer,
 } from '@/components/ImageViewer';
-import { LightAppCard } from '@/components/LightAppCard';
 import { LinkedText } from '@/components/LinkedText';
-import { type MarkdownSource, MarkdownView } from '@/components/MarkdownView';
-import { useMessageReactionMenu } from '@/components/ReactionBar';
+import type { MarkdownSource } from '@/components/MarkdownView';
 import { useVideoViewer } from '@/components/VideoViewer';
-import { VoiceMessage } from '@/components/VoiceMessage';
 import {
   type ClipboardPart,
   clipboardPeerAttr,
@@ -61,8 +57,14 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
-import { useDisplayTextTransform, useLinkResolution, useMenuItems } from '@/lib/extensions/registry';
-import type { TextTransform } from '@/lib/extensions/types';
+import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
+import {
+  useDisplayTextTransform,
+  useLinkResolution,
+  useMenuItems,
+  useSegmentRenderer,
+} from '@/lib/extensions/registry';
+import type { SegmentRenderContext, TextTransform } from '@/lib/extensions/types';
 import { videoDuration } from '@/lib/format';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
 import { core, errorMessage } from '@/lib/rpc';
@@ -193,7 +195,7 @@ function Picture(props: {
     onDelete,
   } = props;
   const copy = useMutation({ mutationFn: copyImage });
-  const reactionMenu = useMessageReactionMenu();
+  const hasMenuHeader = useHasMessageMenuHeader();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -226,7 +228,7 @@ function Picture(props: {
   const hasPrimary = Boolean(ready || onReply || showPlusOne || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasItems = hasPrimary || hasDanger;
-  const hasMenu = hasItems || Boolean(reactionMenu);
+  const hasMenu = hasItems || hasMenuHeader;
   const menu = hasMenu && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
       {hasItems && (
@@ -703,6 +705,39 @@ export function SegmentView({
   onRetry?: () => void;
   onDelete?: () => void;
 }) {
+  const renderCtx: SegmentRenderContext = {
+    segment,
+    peer,
+    pictureId,
+    playbackId,
+    outgoing,
+    transformText,
+    faceSize,
+    fileContext,
+    markdownSource,
+    pictureClassName,
+    resolveSenderName,
+    canMentionAll,
+    onMention,
+    actions: {
+      onReply,
+      onPlusOne,
+      onForward,
+      onSelect,
+      onRecall,
+      onRetry,
+      onDelete,
+    },
+  };
+  const customRenderer = useSegmentRenderer(segment, renderCtx);
+  if (customRenderer) {
+    return (
+      <ExtensionErrorBoundary extensionId={customRenderer.extensionId}>
+        {customRenderer.renderer.render(renderCtx)}
+      </ExtensionErrorBoundary>
+    );
+  }
+
   switch (segment.type) {
     case 'text':
       return <LinkedText text={segment.text} transformText={transformText} />;
@@ -746,66 +781,6 @@ export function SegmentView({
           onRecall={onRecall}
           onRetry={onRetry}
           onDelete={onDelete}
-        />
-      );
-    case 'record':
-      return <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />;
-    case 'video':
-      return (
-        <VideoView
-          segment={segment}
-          className={pictureClassName}
-          onReply={onReply}
-          onForward={onForward}
-          onSelect={onSelect}
-          onRecall={onRecall}
-        />
-      );
-    case 'file':
-      return (
-        <FileCard
-          segment={segment}
-          context={fileContext}
-          onReply={onReply}
-          onRecall={onRecall}
-          className="my-(--bubble-gap) rounded-xl border border-separator"
-        />
-      );
-    case 'forward':
-      return (
-        <ForwardCard
-          segment={segment}
-          onReply={onReply}
-          onForward={onForward}
-          onSelect={onSelect}
-          onRecall={onRecall}
-          className="my-(--bubble-gap) rounded-xl border border-separator"
-        />
-      );
-    case 'light-app': {
-      const card = parseLightApp(segment.appName, segment.payload);
-      if (card) {
-        return (
-          <LightAppCard
-            card={card}
-            onReply={onReply}
-            onForward={onForward}
-            onSelect={onSelect}
-            onRecall={onRecall}
-            className="my-(--bubble-gap) rounded-xl border border-separator"
-          />
-        );
-      }
-      return <span className="opacity-80">{summarize([segment])}</span>;
-    }
-    case 'markdown':
-      return (
-        <MarkdownView
-          content={segment.content}
-          outgoing={outgoing}
-          transformText={transformText}
-          imageIdPrefix={pictureId}
-          source={markdownSource}
         />
       );
     case 'reply':

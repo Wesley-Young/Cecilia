@@ -4,7 +4,7 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent, useRef, useStat
 
 import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { useMessageReactionMenu } from '@/components/ReactionBar';
+import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
 import { voiceDuration } from '@/lib/format';
 import { errorMessage } from '@/lib/rpc';
 import { seekVoicePlayback, toggleVoicePlayback, useVoicePlayback } from '@/lib/voice-player';
@@ -56,7 +56,7 @@ export function VoiceMessage({
   className?: string;
 }) {
   const playback = useVoicePlayback();
-  const reactionMenu = useMessageReactionMenu();
+  const hasMenuHeader = useHasMessageMenuHeader();
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragRatio, setDragRatio] = useState<number | null>(null);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
@@ -145,7 +145,7 @@ export function VoiceMessage({
   };
 
   const hasItems = Boolean(onReply || onForward || onSelect || onRecall);
-  const hasMenu = !embedded && (hasItems || Boolean(reactionMenu));
+  const hasMenu = !embedded && (hasItems || hasMenuHeader);
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();

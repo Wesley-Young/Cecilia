@@ -30,6 +30,7 @@ import type { Selection } from 'react-aria-components';
 import { chordOf, type KeybindingAction } from '#core/model/keybinding.ts';
 import type { VideoSegment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { registerVideoViewerOpener } from '@/lib/extensions/registry';
 import { fileSize, videoDuration } from '@/lib/format';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { errorMessage } from '@/lib/rpc';
@@ -93,6 +94,7 @@ export function VideoViewerProvider({ resetKey, children }: { resetKey: string; 
     },
     [resetKey],
   );
+  useEffect(() => registerVideoViewerOpener(open), [open]);
   const close = useCallback(() => {
     // Keep the last frame mounted until the modal exit animation finishes so it fades out instead of flashing.
     setShown((previous) => (previous ? { ...previous, isOpen: false } : undefined));

@@ -4,13 +4,20 @@ import { composerCustomFaceEssentialExtension } from './composer-custom-face';
 import { composerFaceEssentialExtension } from './composer-face';
 import { composerFileEssentialExtension } from './composer-file';
 import { composerSuperFaceEssentialExtension } from './composer-super-face';
+import { fileMessagesEssentialExtension } from './file-messages';
+import { forwardMessagesEssentialExtension } from './forward-messages';
 import { githubPreviewRendererExtension } from './github-preview';
 import { groupAnnouncementsEssentialExtension } from './group-announcements';
 import { groupEssenceEssentialExtension } from './group-essence';
 import { groupFilesEssentialExtension } from './group-files';
 import { groupMembersEssentialExtension } from './group-members';
 import { imageSummaryRendererExtension } from './image-summary';
+import { lightAppEssentialExtension } from './light-app';
+import { markdownEssentialExtension } from './markdown';
+import { mediaMessagesEssentialExtension } from './media-messages';
+import { noticesEssentialExtension } from './notices';
 import { qmPreviewRendererExtension } from './qm-preview';
+import { reactionsEssentialExtension } from './reactions';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
 export const essentialRendererExtensions: readonly RendererExtensionDefinition[] = [
@@ -22,6 +29,13 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
   composerFaceEssentialExtension,
   composerSuperFaceEssentialExtension,
   composerCustomFaceEssentialExtension,
+  noticesEssentialExtension,
+  lightAppEssentialExtension,
+  markdownEssentialExtension,
+  reactionsEssentialExtension,
+  mediaMessagesEssentialExtension,
+  forwardMessagesEssentialExtension,
+  fileMessagesEssentialExtension,
 ];
 
 /** User-toggleable bundled extensions synchronized with Main's ExtensionHostService. */

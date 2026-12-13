@@ -1,21 +1,31 @@
 import { useSyncExternalStore } from 'react';
 
+import type { NoticeSegment, Segment, VideoSegment } from '#core/model/segment.ts';
 import type {
   BeforeSendHook,
   ChatSidePanelContribution,
   CommandContribution,
   ComposerToolbarButtonContribution,
   Disposable,
+  ExtractedGalleryImage,
+  GalleryExtractorContribution,
   LinkHandler,
   LinkResolution,
+  MediaViewerImage,
   MenuContextMap,
   MenuItemContribution,
   MenuLocation,
+  NoticeRendererContribution,
   OutgoingMessageDraft,
   OverlayRenderer,
   ResolvedMenuItem,
+  SegmentRenderContext,
+  SegmentRendererContribution,
   SlotContribution,
   SlotName,
+  SlotPropsMap,
+  StandaloneRenderContext,
+  StandaloneRendererContribution,
   TextTransform,
 } from './types';
 
@@ -73,6 +83,26 @@ export function useSlotEntries<K extends SlotName>(slot: K): readonly SlotContri
     },
     () => (slotSnapshots.get(slot) ?? emptySlots) as readonly SlotContribution<K>[],
   );
+}
+
+/** Evaluates optional `when` predicates for a slot and returns only matching entries. */
+export function filterSlotEntries<K extends SlotName>(
+  entries: readonly SlotContribution<K>[],
+  props: SlotPropsMap[K],
+): SlotContribution<K>[] {
+  const matched: SlotContribution<K>[] = [];
+  for (const entry of entries) {
+    if (!entry.when) {
+      matched.push(entry);
+      continue;
+    }
+    try {
+      if (entry.when(props)) matched.push(entry);
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] slot "${entry.id}" predicate failed`, error);
+    }
+  }
+  return matched;
 }
 
 // --- Command Registry ---
@@ -538,4 +568,259 @@ export function useOverlays(): readonly ActiveOverlay[] {
     },
     () => overlaySnapshot,
   );
+}
+
+// --- Content Renderer Registries (Notice / Standalone / Inline Segment / Gallery) ---
+
+export interface RegisteredNoticeRenderer {
+  id: string;
+  extensionId: string;
+  priority: number;
+  renderer: NoticeRendererContribution;
+}
+
+const noticeRenderers: RegisteredNoticeRenderer[] = [];
+const noticeListeners = new Set<() => void>();
+let noticeVersion = 0;
+
+function notifyNoticeRenderers() {
+  noticeVersion += 1;
+  for (const listener of noticeListeners) listener();
+}
+
+export function registerNoticeRenderer(extensionId: string, renderer: NoticeRendererContribution): Disposable {
+  const entry: RegisteredNoticeRenderer = {
+    id: renderer.id,
+    extensionId,
+    priority: renderer.priority ?? 0,
+    renderer,
+  };
+  noticeRenderers.push(entry);
+  noticeRenderers.sort(comparePriority);
+  notifyNoticeRenderers();
+  return () => {
+    const index = noticeRenderers.indexOf(entry);
+    if (index !== -1) {
+      noticeRenderers.splice(index, 1);
+      notifyNoticeRenderers();
+    }
+  };
+}
+
+export function useNoticeRenderer(segment: NoticeSegment | undefined): RegisteredNoticeRenderer | undefined {
+  useSyncExternalStore(
+    (listener) => {
+      noticeListeners.add(listener);
+      return () => {
+        noticeListeners.delete(listener);
+      };
+    },
+    () => noticeVersion,
+  );
+  if (!segment) return undefined;
+  for (const entry of noticeRenderers) {
+    if (entry.renderer.noticeType !== '*' && entry.renderer.noticeType !== segment.type) continue;
+    try {
+      if (entry.renderer.match && !entry.renderer.match(segment)) continue;
+      return entry;
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] notice renderer "${entry.id}" match failed`, error);
+    }
+  }
+  return undefined;
+}
+
+export interface RegisteredStandaloneRenderer {
+  id: string;
+  extensionId: string;
+  priority: number;
+  renderer: StandaloneRendererContribution;
+}
+
+const standaloneRenderers: RegisteredStandaloneRenderer[] = [];
+const standaloneListeners = new Set<() => void>();
+let standaloneVersion = 0;
+
+function notifyStandaloneRenderers() {
+  standaloneVersion += 1;
+  for (const listener of standaloneListeners) listener();
+}
+
+export function registerStandaloneRenderer(extensionId: string, renderer: StandaloneRendererContribution): Disposable {
+  const entry: RegisteredStandaloneRenderer = {
+    id: renderer.id,
+    extensionId,
+    priority: renderer.priority ?? 0,
+    renderer,
+  };
+  standaloneRenderers.push(entry);
+  standaloneRenderers.sort(comparePriority);
+  notifyStandaloneRenderers();
+  return () => {
+    const index = standaloneRenderers.indexOf(entry);
+    if (index !== -1) {
+      standaloneRenderers.splice(index, 1);
+      notifyStandaloneRenderers();
+    }
+  };
+}
+
+export function useStandaloneRenderer(
+  segment: Segment | undefined,
+  ctx: StandaloneRenderContext | undefined,
+): RegisteredStandaloneRenderer | undefined {
+  useSyncExternalStore(
+    (listener) => {
+      standaloneListeners.add(listener);
+      return () => {
+        standaloneListeners.delete(listener);
+      };
+    },
+    () => standaloneVersion,
+  );
+  if (!segment || !ctx) return undefined;
+  for (const entry of standaloneRenderers) {
+    if (entry.renderer.segmentType !== '*' && entry.renderer.segmentType !== segment.type) continue;
+    try {
+      if (entry.renderer.match && !entry.renderer.match(segment, ctx)) continue;
+      return entry;
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] standalone renderer "${entry.id}" match failed`, error);
+    }
+  }
+  return undefined;
+}
+
+export interface RegisteredSegmentRenderer {
+  id: string;
+  extensionId: string;
+  priority: number;
+  renderer: SegmentRendererContribution;
+}
+
+const segmentRenderers: RegisteredSegmentRenderer[] = [];
+const segmentListeners = new Set<() => void>();
+let segmentVersion = 0;
+
+function notifySegmentRenderers() {
+  segmentVersion += 1;
+  for (const listener of segmentListeners) listener();
+}
+
+export function registerSegmentRenderer(extensionId: string, renderer: SegmentRendererContribution): Disposable {
+  const entry: RegisteredSegmentRenderer = {
+    id: renderer.id,
+    extensionId,
+    priority: renderer.priority ?? 0,
+    renderer,
+  };
+  segmentRenderers.push(entry);
+  segmentRenderers.sort(comparePriority);
+  notifySegmentRenderers();
+  return () => {
+    const index = segmentRenderers.indexOf(entry);
+    if (index !== -1) {
+      segmentRenderers.splice(index, 1);
+      notifySegmentRenderers();
+    }
+  };
+}
+
+export function useSegmentRenderer(segment: Segment, ctx: SegmentRenderContext): RegisteredSegmentRenderer | undefined {
+  useSyncExternalStore(
+    (listener) => {
+      segmentListeners.add(listener);
+      return () => {
+        segmentListeners.delete(listener);
+      };
+    },
+    () => segmentVersion,
+  );
+  for (const entry of segmentRenderers) {
+    if (entry.renderer.segmentType !== '*' && entry.renderer.segmentType !== segment.type) continue;
+    try {
+      if (entry.renderer.match && !entry.renderer.match(segment, ctx)) continue;
+      return entry;
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] segment renderer "${entry.id}" match failed`, error);
+    }
+  }
+  return undefined;
+}
+
+interface RegisteredGalleryExtractor {
+  id: string;
+  extensionId: string;
+  priority: number;
+  extractor: GalleryExtractorContribution;
+}
+
+const galleryExtractors: RegisteredGalleryExtractor[] = [];
+
+export function registerGalleryExtractor(extensionId: string, extractor: GalleryExtractorContribution): Disposable {
+  const entry: RegisteredGalleryExtractor = {
+    id: extractor.id,
+    extensionId,
+    priority: extractor.priority ?? 0,
+    extractor,
+  };
+  galleryExtractors.push(entry);
+  galleryExtractors.sort(comparePriority);
+  return () => {
+    const index = galleryExtractors.indexOf(entry);
+    if (index !== -1) galleryExtractors.splice(index, 1);
+  };
+}
+
+/** Extracts additional gallery images from a segment via registered extension extractors (e.g. Markdown images). */
+export function extractGalleryImages(segment: Segment, baseId: string): ExtractedGalleryImage[] {
+  const results: ExtractedGalleryImage[] = [];
+  for (const entry of galleryExtractors) {
+    if (entry.extractor.segmentType !== '*' && entry.extractor.segmentType !== segment.type) continue;
+    try {
+      results.push(...entry.extractor.extract(segment, baseId));
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] gallery extractor "${entry.id}" failed`, error);
+    }
+  }
+  return results;
+}
+
+// --- Media Viewer Service Bridge ---
+
+type ImageViewerOpener = (item: { id: string; segment: MediaViewerImage }) => void;
+type VideoViewerOpener = (request: { segment: VideoSegment; posterSrc?: string | undefined }) => void;
+
+const imageViewerOpeners: ImageViewerOpener[] = [];
+const videoViewerOpeners: VideoViewerOpener[] = [];
+let nextMediaId = 1;
+
+export function registerImageViewerOpener(opener: ImageViewerOpener): Disposable {
+  imageViewerOpeners.push(opener);
+  return () => {
+    const index = imageViewerOpeners.lastIndexOf(opener);
+    if (index !== -1) imageViewerOpeners.splice(index, 1);
+  };
+}
+
+export function registerVideoViewerOpener(opener: VideoViewerOpener): Disposable {
+  videoViewerOpeners.push(opener);
+  return () => {
+    const index = videoViewerOpeners.lastIndexOf(opener);
+    if (index !== -1) videoViewerOpeners.splice(index, 1);
+  };
+}
+
+export function openMediaImage(image: MediaViewerImage | { url: string; summary?: string }) {
+  const opener = imageViewerOpeners.at(-1);
+  if (!opener) return;
+  const segment: MediaViewerImage =
+    'type' in image ? image : { type: 'url', url: image.url, summary: image.summary ?? '' };
+  opener({ id: `ext-media:${nextMediaId++}`, segment });
+}
+
+export function openMediaVideo(segment: VideoSegment, posterSrc?: string) {
+  const opener = videoViewerOpeners.at(-1);
+  if (!opener) return;
+  opener({ segment, posterSrc });
 }

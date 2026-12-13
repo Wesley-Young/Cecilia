@@ -1,0 +1,128 @@
+import { essentialExtensionIds } from '#core/model/extension.ts';
+import { isSuperFace, SuperFaceView } from '@/components/FaceView';
+import { pictureItemId } from '@/components/ImageViewer';
+import { isPicture, PictureView, VideoView } from '@/components/SegmentView';
+import { VoiceMessage } from '@/components/VoiceMessage';
+import type { RendererExtensionDefinition } from '@/lib/extensions/types';
+
+export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.mediaMessages,
+  activate(ctx) {
+    ctx.messages.registerStandaloneRenderer({
+      id: 'picture-standalone',
+      segmentType: '*',
+      match: (segment) => isPicture(segment),
+      render: ({ segment, messageKey, mediaClassName, actions }) => {
+        if (!isPicture(segment)) return null;
+        return (
+          <PictureView
+            segment={segment}
+            id={pictureItemId(messageKey, 0)}
+            className={mediaClassName}
+            onReply={actions.onReply}
+            onPlusOne={actions.onPlusOne}
+            onForward={actions.onForward}
+            onSelect={actions.onSelect}
+            onRecall={actions.onRecall}
+            onRetry={actions.onRetry}
+            onDelete={actions.onDelete}
+          />
+        );
+      },
+    });
+
+    ctx.messages.registerStandaloneRenderer({
+      id: 'video-standalone',
+      segmentType: 'video',
+      render: ({ segment, mediaClassName, actions }) => {
+        if (segment.type !== 'video') return null;
+        return (
+          <VideoView
+            segment={segment}
+            className={mediaClassName}
+            onReply={actions.onReply}
+            onForward={actions.onForward}
+            onSelect={actions.onSelect}
+            onRecall={actions.onRecall}
+          />
+        );
+      },
+    });
+
+    ctx.messages.registerStandaloneRenderer({
+      id: 'super-face-standalone',
+      segmentType: 'face',
+      match: (segment) => isSuperFace(segment),
+      render: ({ segment, dimClassName, actions }) => {
+        if (!isSuperFace(segment)) return null;
+        return (
+          <SuperFaceView
+            segment={segment}
+            standalone
+            className={dimClassName}
+            onReply={actions.onReply}
+            onPlusOne={actions.onPlusOne}
+            onForward={actions.onForward}
+            onSelect={actions.onSelect}
+            onRecall={actions.onRecall}
+            onRetry={actions.onRetry}
+            onDelete={actions.onDelete}
+          />
+        );
+      },
+    });
+
+    ctx.messages.registerStandaloneRenderer({
+      id: 'record-standalone',
+      segmentType: 'record',
+      render: ({ segment, messageKey, outgoing, cardClassName, inForward, actions }) => {
+        if (segment.type !== 'record') return null;
+        const playbackId = inForward ? `voice:forward:${messageKey}:0` : `voice:${messageKey}:0`;
+        const surface = outgoing
+          ? 'bg-bubble-out text-bubble-out-foreground'
+          : 'bg-bubble-in text-bubble-in-foreground';
+        return (
+          <VoiceMessage
+            segment={segment}
+            playbackId={playbackId}
+            outgoing={outgoing}
+            onReply={actions.onReply}
+            onForward={actions.onForward}
+            onSelect={actions.onSelect}
+            onRecall={actions.onRecall}
+            className={`${cardClassName} ${surface}`}
+          />
+        );
+      },
+    });
+
+    ctx.messages.registerSegmentRenderer({
+      id: 'video-inline',
+      segmentType: 'video',
+      render: ({ segment, pictureClassName, actions }) => {
+        if (segment.type !== 'video') return null;
+        return (
+          <VideoView
+            segment={segment}
+            className={pictureClassName}
+            onReply={actions.onReply}
+            onForward={actions.onForward}
+            onSelect={actions.onSelect}
+            onRecall={actions.onRecall}
+          />
+        );
+      },
+    });
+
+    ctx.messages.registerSegmentRenderer({
+      id: 'record-inline',
+      segmentType: 'record',
+      render: ({ segment, playbackId, outgoing }) => {
+        if (segment.type !== 'record') return null;
+        return (
+          <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />
+        );
+      },
+    });
+  },
+};

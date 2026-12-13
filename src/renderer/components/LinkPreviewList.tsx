@@ -1,21 +1,34 @@
 import { useEffect, useRef } from 'react';
 
+import type { ChatMessage } from '#core/model/message.ts';
 import type { Segment } from '#core/model/segment.ts';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { useSlotEntries } from '@/lib/extensions/registry';
 
 /**
- * Renders extension contributions attached below a message bubble (such as inline link preview cards) and notifies
- * the message list whenever dynamic card height grows so a pinned viewport stays at the bottom.
+ * Renders extension contributions attached below a message bubble (such as inline link preview cards and reaction
+ * bars) and notifies the message list whenever dynamic card height grows so a pinned viewport stays at the bottom.
  */
 export function LinkPreviewList({
+  message,
   segments,
   outgoing,
+  standalone,
+  selecting,
+  recalling,
+  resolveSenderName,
+  onToggleReaction,
   onResize,
   className = '',
 }: {
+  message?: ChatMessage;
   segments: readonly Segment[];
   outgoing?: boolean;
+  standalone?: boolean;
+  selecting?: boolean;
+  recalling?: boolean;
+  resolveSenderName?: (uin: number) => string | undefined;
+  onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
   /** Called when a preview card changes height so a pinned message list can stay at the bottom. */
   onResize?: () => void;
   className?: string;
@@ -45,9 +58,22 @@ export function LinkPreviewList({
   return (
     <div
       ref={containerRef}
-      className={`mt-1.5 flex max-w-full flex-col gap-1 empty:hidden ${outgoing ? 'items-end' : 'items-start'} ${className}`}
+      className={`mt-1.5 flex max-w-full flex-col gap-1.5 empty:hidden ${outgoing ? 'items-end' : 'items-start'} ${className}`}
     >
-      <ExtensionSlot name="message.below" props={{ segments, outgoing, onResize }} />
+      <ExtensionSlot
+        name="message.below"
+        props={{
+          message,
+          segments,
+          outgoing,
+          standalone,
+          selecting,
+          recalling,
+          resolveSenderName,
+          onToggleReaction,
+          onResize,
+        }}
+      />
     </div>
   );
 }

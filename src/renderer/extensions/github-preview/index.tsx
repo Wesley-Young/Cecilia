@@ -143,6 +143,7 @@ export const githubPreviewRendererExtension: RendererExtensionDefinition = {
   activate(ctx) {
     ctx.slots.register('message.below', {
       id: 'github-links',
+      when: ({ standalone }) => !standalone,
       render: ({ segments }) => <GitHubPreviewSlot segments={segments} />,
     });
     ctx.slots.register('settings.extension-config', {

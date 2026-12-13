@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Conversation } from '#core/model/contact.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
-import type { ImageFormat, ImageSubType, Segment } from '#core/model/segment.ts';
+import type { ImageFormat, ImageSubType, NoticeSegment, Segment, VideoSegment } from '#core/model/segment.ts';
 import type { CoreInputs } from '@/lib/rpc';
 
 export type Disposable = () => void;
@@ -47,9 +47,21 @@ export class DisposableBag {
 /** Named UI slots and their strongly typed props contract. */
 export interface SlotPropsMap {
   'message.below': {
+    message?: ChatMessage;
     segments: readonly Segment[];
     outgoing?: boolean;
+    standalone?: boolean;
+    selecting?: boolean;
+    recalling?: boolean;
+    resolveSenderName?: (uin: number) => string | undefined;
+    onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
     onResize?: () => void;
+  };
+  'context-menu.message-header': {
+    message: ChatMessage;
+    at: { x: number; y: number };
+    onClose: () => void;
+    onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
   };
   'settings.extension-config': {
     id: string;
@@ -87,7 +99,112 @@ export interface SlotContribution<K extends SlotName = SlotName> {
   id: string;
   extensionId: string;
   priority: number;
+  when?: (props: SlotPropsMap[K]) => boolean;
   render: (props: SlotPropsMap[K]) => ReactNode;
+}
+
+/** Shared action callbacks passed to standalone and inline message content renderers. */
+export interface MessageActionHandlers {
+  onReply?: () => void;
+  onPlusOne?: () => void;
+  onForward?: () => void;
+  onSelect?: () => void;
+  onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
+}
+
+export interface ContentFileContext {
+  peer: Peer;
+  outgoing: boolean;
+}
+
+export interface ContentMarkdownSource {
+  chat: Peer;
+  message?: ChatMessage;
+  bot?: { uin: number; name: string };
+}
+
+export type ContentInlineFaceSize = 'sm' | 'md' | 'lg';
+
+export interface NoticeRenderContext {
+  chat: Peer;
+  segment: NoticeSegment;
+  resolveSenderName?: (uin: number) => string | undefined;
+  onJumpToEssence?: () => void;
+}
+
+export interface NoticeRendererContribution {
+  id: string;
+  /** Matches a specific notice segment type, or `*` for dynamic matching via `match`. */
+  noticeType: NoticeSegment['type'] | '*';
+  priority?: number;
+  match?: (segment: NoticeSegment) => boolean;
+  render: (ctx: NoticeRenderContext) => ReactNode;
+}
+
+export interface StandaloneRenderContext {
+  message?: ChatMessage;
+  messageKey: string | number;
+  segment: Segment;
+  outgoing: boolean;
+  cornerClassName: string;
+  dimClassName: string;
+  mediaClassName: string;
+  cardClassName: string;
+  inForward?: boolean;
+  fileContext?: ContentFileContext;
+  actions: MessageActionHandlers;
+}
+
+export interface StandaloneRendererContribution {
+  id: string;
+  /** Matches a specific segment type, or `*` for multi-type predicates via `match`. */
+  segmentType: Segment['type'] | '*';
+  priority?: number;
+  match?: (segment: Segment, ctx: StandaloneRenderContext) => boolean;
+  render: (ctx: StandaloneRenderContext) => ReactNode;
+}
+
+export interface SegmentRenderContext {
+  segment: Segment;
+  peer?: string;
+  pictureId?: string;
+  playbackId?: string;
+  outgoing?: boolean;
+  transformText?: TextTransform;
+  faceSize: ContentInlineFaceSize;
+  fileContext?: ContentFileContext;
+  markdownSource?: ContentMarkdownSource;
+  pictureClassName: string;
+  resolveSenderName?: (uin: number) => string | undefined;
+  canMentionAll?: boolean;
+  onMention?: (uin: number | null, name: string) => void;
+  actions: MessageActionHandlers;
+}
+
+export interface SegmentRendererContribution {
+  id: string;
+  segmentType: Segment['type'] | '*';
+  priority?: number;
+  match?: (segment: Segment, ctx: SegmentRenderContext) => boolean;
+  render: (ctx: SegmentRenderContext) => ReactNode;
+}
+
+export type MediaViewerImage =
+  | Extract<Segment, { type: 'image' | 'market-face' }>
+  | { type: 'url'; url: string; summary: string };
+
+export interface ExtractedGalleryImage {
+  id: string;
+  segment: MediaViewerImage;
+}
+
+export interface GalleryExtractorContribution {
+  id: string;
+  segmentType: Segment['type'] | '*';
+  priority?: number;
+  extract: (segment: Segment, baseId: string) => readonly ExtractedGalleryImage[];
 }
 
 export type OutgoingMessageSource = 'composer' | 'super-face' | 'custom-face' | 'market-face' | 'extension';
@@ -260,6 +377,7 @@ export interface RendererExtensionContext {
       entry: {
         id: string;
         priority?: number;
+        when?: (props: SlotPropsMap[K]) => boolean;
         render: (props: SlotPropsMap[K]) => ReactNode;
       },
     ): Disposable;
@@ -285,6 +403,15 @@ export interface RendererExtensionContext {
   readonly messages: {
     onBeforeSend(hook: BeforeSendHook, options?: { priority?: number }): Disposable;
     registerTextTransform(transform: TextTransform, options?: { priority?: number }): Disposable;
+    registerNoticeRenderer(renderer: NoticeRendererContribution): Disposable;
+    registerStandaloneRenderer(renderer: StandaloneRendererContribution): Disposable;
+    registerSegmentRenderer(renderer: SegmentRendererContribution): Disposable;
+    registerGalleryExtractor(extractor: GalleryExtractorContribution): Disposable;
+  };
+
+  readonly media: {
+    openImage(image: MediaViewerImage | { url: string; summary?: string }): void;
+    openVideo(segment: VideoSegment, posterSrc?: string): void;
   };
 
   readonly links: {

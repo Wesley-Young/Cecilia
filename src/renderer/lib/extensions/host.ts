@@ -6,14 +6,20 @@ import {
   closeOverlay,
   closeOverlaysForExtension,
   executeCommand,
+  openMediaImage,
+  openMediaVideo,
   openOverlay,
   registerBeforeSend,
   registerCommand,
   registerComposerToolbarButton,
+  registerGalleryExtractor,
   registerLinkHandler,
   registerMenuItem,
+  registerNoticeRenderer,
+  registerSegmentRenderer,
   registerSidePanel,
   registerSlot,
+  registerStandaloneRenderer,
   registerTextTransform,
 } from './registry';
 import {
@@ -161,6 +167,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
             id: entry.id,
             extensionId: id,
             priority: entry.priority ?? 0,
+            ...(entry.when ? { when: entry.when } : {}),
             render: entry.render,
           }),
         ),
@@ -182,6 +189,14 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       onBeforeSend: (hook, options) => bag.add(registerBeforeSend(id, hook, options?.priority ?? 0)),
       registerTextTransform: (transform, options) =>
         bag.add(registerTextTransform(id, transform, options?.priority ?? 0)),
+      registerNoticeRenderer: (renderer) => bag.add(registerNoticeRenderer(id, renderer)),
+      registerStandaloneRenderer: (renderer) => bag.add(registerStandaloneRenderer(id, renderer)),
+      registerSegmentRenderer: (renderer) => bag.add(registerSegmentRenderer(id, renderer)),
+      registerGalleryExtractor: (extractor) => bag.add(registerGalleryExtractor(id, extractor)),
+    },
+    media: {
+      openImage: (image) => openMediaImage(image),
+      openVideo: (segment, posterSrc) => openMediaVideo(segment, posterSrc),
     },
     links: {
       registerHandler: (handler) => bag.add(registerLinkHandler(id, handler)),
