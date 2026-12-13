@@ -55,6 +55,12 @@
       "formatter": {
         "lineWidth": 80
       }
+    },
+    {
+      "includes": ["skills/**/SKILL.md"],
+      "formatter": {
+        "enabled": false
+      }
     }
   ],
   "css": {

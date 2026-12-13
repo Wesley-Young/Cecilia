@@ -1,0 +1,71 @@
+---
+name: cecilia-plugin-dev
+description: >-
+  Guide for developing, styling, building, and packaging external Cecilia desktop IM plugins with
+  `@acidify/cecilia-plugin-sdk`. Use when creating a new Cecilia plugin, adding main-process or
+  renderer-process hooks, building plugin settings or composer UIs, configuring Vite/tsdown builds,
+  or troubleshooting external plugin manifests, styles, or ZIP packaging.
+---
+
+# Cecilia Plugin Development (`@acidify/cecilia-plugin-sdk`)
+
+Build external Cecilia plugins targeting Plugin API v1 (`apiVersion: 1`) using `@acidify/cecilia-plugin-sdk`.
+
+## 1. Choose the Right Plugin Shape
+
+Pick the minimal entrypoint set that satisfies the feature—omit `main` whenever possible because main-process plugins run in Electron's full Node.js environment and show an elevated security warning during installation.
+
+| Plugin Shape | `manifest.json` Entrypoints | Best For |
+| :--- | :--- | :--- |
+| **Pure CSS** | `styles` | Theme tweaks, layout hiding, visual refinements with zero JS |
+| **Renderer-only** | `renderer` (+ optional `styles`) | Message/segment renderers, link previews/handlers, outgoing `beforeSend` hooks, composer toolbar popovers, context menu items, chat side panels, settings UI |
+| **Main-only** | `main` | Notification filtering/forwarding (`onBeforeNotify`), tray/app menu actions, account status triggers, `window.insertCSS`, local HTTP/OS integrations |
+| **Dual-process** | `main` + `renderer` (+ optional `styles`) | Features combining Node.js/proxy networking/encrypted secrets (`ctx.net`, `ctx.secrets`, `ctx.cache`) with custom chat or settings UI over plugin RPC (`rpc.handle` / `rpc.emit` / `rpc.onEvent`) |
+
+## 2. Package Subpaths
+
+`@acidify/cecilia-plugin-sdk` exposes six focused entrypoints plus a JSON Schema:
+
+- `@acidify/cecilia-plugin-sdk` — `pluginApiVersion` (`1`), `ExternalPluginManifest`, `ExtensionManifest`, `ExtensionPermission`, `Disposable`, `DisposableBag`, `defineManifest()`
+- `@acidify/cecilia-plugin-sdk/model` — pure domain types (`Peer`, `Segment`, `ChatMessage`, `Conversation`, `MessageAlert`, `AccountStatus`, `OutgoingContentSegment`, etc.)
+- `@acidify/cecilia-plugin-sdk/main` — `MainExtensionContext`, `MainExtensionModule`, `ExtensionLogger`, `defineMainPlugin()`
+- `@acidify/cecilia-plugin-sdk/renderer` — `RendererExtensionContext`, `RendererExtensionModule`, `CeciliaRendererSdk`, `getCeciliaSdk()`, `defineRendererPlugin()`
+- `@acidify/cecilia-plugin-sdk/ui` — theme-aware UI primitives (`Button`, `Switch`, `TextField`, `Chip`, `Spinner`, `Card`, `SettingRow`, `Separator`, `Stack`, `Popover`, `toast`)
+- `@acidify/cecilia-plugin-sdk/vite` — `ceciliaPlugin()`, `ceciliaRendererBridge()`, `validatePluginManifest()`, `packagePluginZip()`
+- `@acidify/cecilia-plugin-sdk/manifest.schema.json` — JSON Schema for `manifest.json`
+
+## 3. Standard Development Workflow
+
+1. **Create `manifest.json`** at the project root with `"apiVersion": 1` (required—Cecilia rejects any missing or mismatched version), valid `id` (`^[a-z0-9][a-z0-9._-]{0,63}$`), `name`, `version`, minimal `permissions`, and declared entrypoints (`main`, `renderer`, `styles`).
+   - See [Manifest & Packaging Reference](./references/manifest-and-packaging.md).
+2. **Implement entrypoints**:
+   - **Renderer (`src/renderer.tsx`)**: export `default defineRendererPlugin({ activate(ctx) { ... } })`. Write standard React 19 TSX and `@tanstack/react-query` hooks—never bundle a second copy of React or TanStack Query.
+     - See [Renderer API Reference](./references/renderer-api.md) and [UI Bridge & Styles Reference](./references/ui-and-styles.md).
+   - **Main (`src/main.ts`)**: export `default defineMainPlugin({ activate(ctx) { ... } })`. Declare `network`, `secrets`, `storage`, or `cache` in `manifest.json` before calling the corresponding APIs.
+     - See [Main API Reference](./references/main-api.md).
+3. **Configure builds**:
+   - **Renderer-only**: a minimal `vite.config.ts` with `ceciliaPlugin({ entry: 'src/renderer.tsx', zip: true })` automatically maps `react`, `react/jsx-runtime`, and `@tanstack/react-query` onto Cecilia's host bridge (`globalThis.__CECILIA_SDK__`), matches JS/CSS output names to `manifest.json`, validates/copies `manifest.json`, and builds `<id>-<version>.zip`.
+   - **Dual-process**: build `src/main.ts` to `dist/main.mjs` with `tsdown` first, then run `vite build` with `build.emptyOutDir: false` so `ceciliaPlugin` verifies all declared entries and packs them into one `.zip`.
+   - **Main-only**: bundle `src/main.ts` to `dist/main.mjs` (or ship plain ESM) and package with `packagePluginZip('dist', '<id>-<version>.zip')`.
+4. **Verify before delivering**:
+   - Run TypeScript typechecking (`tsc --noEmit`).
+   - Build the plugin and verify the generated `.zip` archive (`unzip -t <archive>.zip`) contains `manifest.json` at the archive root plus every declared `main` / `renderer` / `styles` file.
+   - Verify the built `renderer.mjs` has no bare `react` or `@tanstack/react-query` imports left unbridged.
+   - Drag and drop the `.zip` into Cecilia's **设置 → 插件** page (or install from folder) and test enable/disable, reload, light/dark themes, and uninstall cleanup.
+
+## 4. Critical Constraints & Pitfalls
+
+- **Never bundle React or TanStack Query**: always build renderer modules through `ceciliaPlugin()` or `ceciliaRendererBridge()` (or access `getCeciliaSdk()` directly in zero-build `.mjs` files).
+- **Use SDK `<Popover>` for composer toolbars**: Cecilia's composer clips absolute-positioned children. Always render composer popovers with `Popover` from `@acidify/cecilia-plugin-sdk/ui` (portal-mounted) rather than `position: absolute`.
+- **Keep components at module top level**: define React components outside `activate(ctx)` so hooks and React reconciliation stay stable across re-renders.
+- **No hardcoded colors**: use `@acidify/cecilia-plugin-sdk/ui` primitives and Cecilia's semantic CSS custom properties (`--surface`, `--foreground`, `--muted`, `--separator`, `--default-hover`, `--overlay-shadow`, `--accent-soft`, `--accent-soft-foreground`, `--danger`) so light mode, dark mode, and all theme accents work automatically.
+- **Respect cleanup & permissions**: register all teardown callbacks via `ctx.subscriptions.add(...)` (built-in registration helpers already attach to `ctx.subscriptions`). Calling `ctx.net.fetch`, `ctx.secrets.*`, or `ctx.cache.registerCleaner` without the matching `manifest.json` permission throws at runtime.
+- **Entrypoint path rules**: `main`, `renderer`, and `styles` must be relative paths inside the plugin directory without `..`, leading `/`, backslashes, or hidden (`.`-prefixed) path segments. Allowed extensions: `main` (`.mjs`/`.js`/`.cjs`), `renderer` (`.mjs`/`.js`), `styles` (`.css`).
+- **UI copy**: Cecilia's interface is in Simplified Chinese; write user-facing plugin names, labels, descriptions, and toasts in concise Chinese unless targeting another locale.
+
+## References
+
+- [Manifest & Packaging Reference](./references/manifest-and-packaging.md) — `manifest.json` fields, limits, Vite/tsdown configs, ZIP packaging
+- [Main Process API Reference](./references/main-api.md) — `MainExtensionContext`, RPC, notifications, tray/menu, secrets, CSS injection
+- [Renderer Process API Reference](./references/renderer-api.md) — `RendererExtensionContext`, slots, menus, composer, message pipelines, content renderers, domain models
+- [UI Bridge & Styles Reference](./references/ui-and-styles.md) — `@acidify/cecilia-plugin-sdk/ui` components and theme CSS variables
