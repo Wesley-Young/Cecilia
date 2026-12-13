@@ -44,6 +44,7 @@
   },
   "scripts": {
     "build": "tsdown",
+    "prepack": "pnpm run typecheck && pnpm run build",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
