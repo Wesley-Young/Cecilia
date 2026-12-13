@@ -18,7 +18,7 @@ import { ContentBubble } from '@/components/SegmentView';
 import { standaloneVisualClasses } from '@/components/standalone-style';
 import { MessageRowContext, type MessageRowContextValue } from '@/lib/extensions/message-context';
 import { useMessageRowRenderers, useNoticeRenderers, useStandaloneRenderers } from '@/lib/extensions/registry';
-import type { StandaloneRenderContext } from '@/lib/extensions/types';
+import type { MessageRowBubbleOptions, StandaloneRenderContext } from '@/lib/extensions/types';
 
 interface Props {
   message: ChatMessage;
@@ -100,7 +100,7 @@ function ignoresRowReply(target: EventTarget | null): boolean {
 /** Rises into place; also used for the time separators above new messages. */
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
-function MessageBubbleRow(props: Props & { forceBubble?: boolean }) {
+function MessageBubbleRow(props: Props & { forceBubble?: boolean; dimmed?: boolean }) {
   const {
     message,
     senderMember,
@@ -129,6 +129,7 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean }) {
     onToggleSelect,
     onPreviewResize,
     forceBubble = false,
+    dimmed = false,
   } = props;
   const [failedMenuAt, setFailedMenuAt] = useState<MenuPosition>();
   const { outgoing } = message;
@@ -305,7 +306,7 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean }) {
           selecting ? 'pointer-events-none' : ''
         }`}
       >
-        <div className="w-8 shrink-0">
+        <div className={`w-8 shrink-0 transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
           {!continued && (
             <PersonButton
               chat={message.peer}
@@ -322,7 +323,7 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean }) {
         {/* At most 70% of the row, and no wider than reads comfortably at the message font size. */}
         <div className={`flex min-w-0 max-w-(--bubble-max-w) flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
           {showName && (
-            <div className="mb-1 flex max-w-full items-center gap-1">
+            <div className={`mb-1 flex max-w-full items-center gap-1 transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
               {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
               {isRobotUin(message.sender.uin) && <RobotIcon />}
               <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
@@ -388,42 +389,60 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean }) {
                   </ContextMenu>
                 </>
               )}
-              {standalone && standaloneCtx ? (
-                composeRendererChain(
-                  standaloneRenderers,
-                  (entry, renderDefault) => entry.renderer.render({ ...standaloneCtx, renderDefault }),
-                  () => null,
-                )
-              ) : (
-                <ContentBubble
-                  message={message}
-                  segments={message.segments}
-                  messageKey={message.id}
-                  outgoing={outgoing}
-                  fileContext={fileContext}
-                  markdownSource={{
-                    chat: message.peer,
+              <div
+                className={`absolute bottom-1.5 flex items-center gap-1.5 whitespace-nowrap empty:hidden ${
+                  outgoing ? 'right-full mr-2 flex-row-reverse' : 'left-full ml-2'
+                }`}
+              >
+                <ExtensionSlot
+                  name="message.beside"
+                  props={{
                     message,
-                    bot: outgoing
-                      ? undefined
-                      : { uin: message.sender.uin, name: senderName || String(message.sender.uin) },
+                    outgoing,
+                    selecting,
+                    recalling,
+                    resolveSenderName,
                   }}
-                  resolveSenderName={resolveSenderName}
-                  canMentionAll={canMentionAll}
-                  onMention={onMention}
-                  onJumpToReply={onJumpToReply}
-                  onReply={onReply}
-                  onPlusOne={onPlusOne}
-                  onForward={bubbleForward}
-                  onSelect={bubbleSelect}
-                  onRecall={onRecall}
-                  onRetry={onRetry}
-                  onDelete={onDelete}
-                  className={`${cornerClassName} ${
-                    outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
-                  } ${bubbleDim}`}
                 />
-              )}
+              </div>
+              <div className={`flex min-w-0 max-w-full transition-opacity ${dimmed && !recalling ? 'opacity-50' : ''}`}>
+                {standalone && standaloneCtx ? (
+                  composeRendererChain(
+                    standaloneRenderers,
+                    (entry, renderDefault) => entry.renderer.render({ ...standaloneCtx, renderDefault }),
+                    () => null,
+                  )
+                ) : (
+                  <ContentBubble
+                    message={message}
+                    segments={message.segments}
+                    messageKey={message.id}
+                    outgoing={outgoing}
+                    fileContext={fileContext}
+                    markdownSource={{
+                      chat: message.peer,
+                      message,
+                      bot: outgoing
+                        ? undefined
+                        : { uin: message.sender.uin, name: senderName || String(message.sender.uin) },
+                    }}
+                    resolveSenderName={resolveSenderName}
+                    canMentionAll={canMentionAll}
+                    onMention={onMention}
+                    onJumpToReply={onJumpToReply}
+                    onReply={onReply}
+                    onPlusOne={onPlusOne}
+                    onForward={bubbleForward}
+                    onSelect={bubbleSelect}
+                    onRecall={onRecall}
+                    onRetry={onRetry}
+                    onDelete={onDelete}
+                    className={`${cornerClassName} ${
+                      outgoing ? 'bg-bubble-out text-bubble-out-foreground' : 'bg-bubble-in text-bubble-in-foreground'
+                    } ${bubbleDim}`}
+                  />
+                )}
+              </div>
             </div>
           </MessageRowContext.Provider>
           <LinkPreviewList
@@ -435,7 +454,7 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean }) {
             recalling={recalling}
             resolveSenderName={resolveSenderName}
             onResize={onPreviewResize}
-            className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
+            className={recalling || dimmed ? 'opacity-50 transition-opacity' : 'transition-opacity'}
           />
         </div>
       </div>
@@ -449,8 +468,8 @@ export default function MessageBubble(props: Props) {
     return <MessageBubbleRow {...props} />;
   }
   const renderDefaultRow = () => <MessageBubbleRow {...props} />;
-  const renderBubble = (override?: ChatMessage) => (
-    <MessageBubbleRow {...props} message={override ?? props.message} forceBubble />
+  const renderBubble = (options?: MessageRowBubbleOptions) => (
+    <MessageBubbleRow {...props} message={options?.message ?? props.message} forceBubble dimmed={options?.dimmed} />
   );
   return composeRendererChain(
     rowRenderers,

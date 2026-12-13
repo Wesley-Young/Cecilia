@@ -337,6 +337,24 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  examples/anti-recall:
+    devDependencies:
+      '@acidify/cecilia-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.5
+        version: 8.3.5(@types/node@24.19.2)(jiti@2.7.0)
+
   examples/quick-reply:
     devDependencies:
       '@acidify/cecilia-plugin-sdk':

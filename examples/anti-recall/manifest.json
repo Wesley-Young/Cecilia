@@ -1,0 +1,29 @@
+{
+  "$schema": "../../packages/plugin-sdk/manifest.schema.json",
+  "apiVersion": 1,
+  "id": "anti-recall",
+  "name": "防撤回",
+  "description": "在消息流中原地保留被撤回的消息气泡，或提供查看原文入口",
+  "version": "1.0.0",
+  "author": "Cecilia",
+  "renderer": "renderer.mjs",
+  "styles": "styles.css",
+  "defaultConfig": {
+    "showInPlace": true,
+    "ignoreSelf": false
+  },
+  "configSchema": {
+    "showInPlace": {
+      "type": "boolean",
+      "title": "消息流原地显示原文",
+      "description": "保留被撤回消息的气泡并附加「已撤回」标签；关闭时在撤回灰条旁提供「查看原文」按钮",
+      "default": true
+    },
+    "ignoreSelf": {
+      "type": "boolean",
+      "title": "忽略自己撤回的消息",
+      "description": "开启后自己撤回的消息维持默认灰条提示，便于使用「重新编辑」",
+      "default": false
+    }
+  }
+}

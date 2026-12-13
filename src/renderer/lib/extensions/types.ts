@@ -52,6 +52,7 @@ export type {
   MenuItemContribution,
   MenuLocation,
   MessageActionHandlers,
+  MessageRowBubbleOptions,
   MessageRowRenderContext,
   MessageRowRendererContribution,
   NavViewContribution,

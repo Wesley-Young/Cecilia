@@ -28,6 +28,13 @@ export interface SlotPropsMap {
     message: ChatMessage;
     outgoing: boolean;
   };
+  'message.beside': {
+    message: ChatMessage;
+    outgoing: boolean;
+    selecting: boolean;
+    recalling: boolean;
+    resolveSenderName?: (uin: number) => string | undefined;
+  };
   'message.below': {
     message?: ChatMessage;
     segments: readonly Segment[];
@@ -105,6 +112,13 @@ export interface ContentMarkdownSource {
 
 export type ContentInlineFaceSize = 'sm' | 'md' | 'lg';
 
+export interface MessageRowBubbleOptions {
+  /** Optional message override rendered inside Cecilia's chat bubble row. */
+  message?: ChatMessage;
+  /** Visually dim the bubble, avatar, and sender header while keeping beside-bubble status slots crisp. */
+  dimmed?: boolean;
+}
+
 export interface MessageRowRenderContext {
   readonly message: ChatMessage;
   readonly outgoing: boolean;
@@ -115,10 +129,10 @@ export interface MessageRowRenderContext {
   /** Delegates to the next lower-priority row renderer or Cecilia's default row (grey tip or bubble). */
   renderDefault: () => ReactNode;
   /**
-   * Renders Cecilia's chat bubble row (bypassing recall/notice grey-tip short-circuits), optionally with an
-   * overridden message object.
+   * Renders Cecilia's chat bubble row (bypassing recall/notice grey-tip short-circuits), optionally overriding the
+   * message object or visual presentation.
    */
-  renderBubble: (override?: ChatMessage) => ReactNode;
+  renderBubble: (options?: MessageRowBubbleOptions) => ReactNode;
 }
 
 export interface MessageRowRendererContribution {
