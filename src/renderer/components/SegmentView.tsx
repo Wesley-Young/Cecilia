@@ -286,6 +286,7 @@ function Picture(props: {
       frame={width / height}
       src={src}
       alt={alt}
+      className={ready ? 'motion-safe:animate-fade-in' : 'opacity-0'}
       onLoad={() => setLoaded(src)}
       onError={() => setBroken(src)}
       // Other apps still get the image as the browser offers it; the composer reads this instead.
@@ -547,7 +548,7 @@ export function VideoView({
           />
         )}
         <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="flex size-12 items-center justify-center rounded-full bg-viewer/65 text-viewer-foreground shadow-sm backdrop-blur-xs transition-transform duration-150 group-hover:scale-105 group-active:scale-95">
+          <span className="flex size-12 items-center justify-center rounded-full bg-viewer/65 text-viewer-foreground shadow-sm backdrop-blur-xs transition-transform duration-200 ease-spring group-hover:scale-108 group-active:scale-92">
             <Play className="size-6 translate-x-0.5 fill-current" />
           </span>
         </span>

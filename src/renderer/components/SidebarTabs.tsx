@@ -57,13 +57,13 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
       role="tablist"
       aria-label="主视图"
       onKeyDown={onKeyDown}
-      className="relative grid shrink-0 grid-cols-3 gap-1 border-separator border-t px-2 py-1.5"
+      className="relative grid shrink-0 grid-cols-3 gap-1 border-separator border-t px-3 py-1.5"
     >
       {/* One highlight slides under the selected tab, a column (plus the gap) per step. */}
       <span
         aria-hidden="true"
         style={{ translate: `calc(${activeIndex} * (100% + 0.25rem)) 0` }}
-        className="pointer-events-none absolute inset-y-1.5 left-2 w-[calc((100%-1.5rem)/3)] rounded-xl bg-accent-soft transition-[translate] duration-250 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+        className="pointer-events-none absolute inset-y-1.5 left-3 w-[calc((100%-2rem)/3)] rounded-xl bg-accent-soft transition-[translate] duration-280 ease-spring-gentle motion-reduce:transition-none"
       />
       {tabs.map((id) => {
         const selected = id === active;
@@ -97,7 +97,7 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
                 onChange(id);
               }
             }}
-            className={`relative flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+            className={`relative flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
               selected
                 ? `text-accent-soft-foreground ${canReclick ? 'hover:bg-accent-soft-hover' : ''}`
                 : 'text-muted hover:bg-default-hover hover:text-foreground'

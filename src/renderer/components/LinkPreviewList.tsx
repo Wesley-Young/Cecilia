@@ -61,7 +61,7 @@ export function LinkPreviewList({
       className={`mt-1.5 flex max-w-full flex-col gap-1 empty:hidden ${outgoing ? 'items-end' : 'items-start'} ${className}`}
     >
       {githubLinks.map((link) => (
-        <GitHubPreviewCard key={link.key} link={link} outgoing={outgoing} />
+        <GitHubPreviewCard key={link.key} link={link} />
       ))}
     </div>
   );

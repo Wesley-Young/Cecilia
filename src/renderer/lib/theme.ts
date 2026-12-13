@@ -42,24 +42,12 @@ export const accentColorLabels = {
   custom: '自定义',
 } satisfies Record<AccentColor, string>;
 
-export type BackgroundTint = Appearance['background'];
-
-export const backgroundTints: readonly BackgroundTint[] = ['neutral', 'accent', 'custom'];
-
-export const backgroundTintLabels = {
-  neutral: '中性',
-  accent: '跟随主题色',
-  custom: '自定义',
-} satisfies Record<BackgroundTint, string>;
-
-export function isBackgroundTint(value: string): value is BackgroundTint {
-  return (backgroundTints as readonly string[]).includes(value);
-}
-
-/** A built-in color theme as the settings list it; `default` stands for the app's own colors. */
+/** A built-in color theme as the settings list it; `default`, `tinted`, and `custom` stand for Cecilia's own surface modes. */
 export type ThemeSummary = ShellOutputs['system']['themes'][number];
 
 export const defaultTheme = 'default';
+export const tintedTheme = 'tinted';
+export const customTheme = 'custom';
 
 function subscribeDarkMode(onChange: () => void): () => void {
   const query = window.matchMedia('(prefers-color-scheme: dark)');

@@ -220,7 +220,11 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
       onPress={copy}
       className="size-6"
     >
-      {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+      {copied ? (
+        <Check key="check" className="size-3.5 text-success motion-safe:animate-pop" />
+      ) : (
+        <Copy key="copy" className="size-3.5 motion-safe:animate-fade-in" />
+      )}
     </Button>
   );
 }

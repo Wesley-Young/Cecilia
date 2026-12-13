@@ -542,7 +542,6 @@ export function createShellRouter(
               .object({
                 accent: z.enum([...accentPresets, 'system', 'custom']),
                 customAccent: z.string().regex(/^#[0-9a-f]{6}$/i),
-                background: z.enum(['neutral', 'accent', 'custom']),
                 backgroundLight: z.string().regex(/^#[0-9a-f]{6}$/i),
                 backgroundDark: z.string().regex(/^#[0-9a-f]{6}$/i),
                 lightTheme: z.string().refine((value) => isThemeChoice(value, false)),

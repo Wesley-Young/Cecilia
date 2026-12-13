@@ -458,13 +458,11 @@ function CardFooter({ data }: { data: GitHubPreviewData }) {
 function CardShell({
   href,
   copyText,
-  outgoing,
   body,
   footer,
 }: {
   href: string;
   copyText: string;
-  outgoing?: boolean;
   body: ReactNode;
   footer: ReactNode;
 }) {
@@ -479,8 +477,7 @@ function CardShell({
   };
 
   const ring = menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
-  const corner = outgoing ? 'rounded-tr-(--bubble-tail-radius)' : 'rounded-tl-(--bubble-tail-radius)';
-  const base = `group block w-80 max-w-full overflow-hidden whitespace-normal rounded-(--bubble-radius) ${corner} bg-bubble-in text-left text-bubble-in-foreground shadow-xs ${ring}`;
+  const base = `group block w-80 max-w-full overflow-hidden whitespace-normal rounded-(--bubble-radius) bg-bubble-in text-left text-bubble-in-foreground shadow-xs ${ring}`;
 
   const content = (
     <>
@@ -553,13 +550,12 @@ function CardShell({
   );
 }
 
-function SkeletonCard({ link, outgoing }: { link: ParsedGitHubLink; outgoing?: boolean }) {
+function SkeletonCard({ link }: { link: ParsedGitHubLink }) {
   const Icon = targetIcons[link.target.kind];
   return (
     <CardShell
       href={link.url}
       copyText={link.label}
-      outgoing={outgoing}
       body={
         <>
           <span className="flex items-center gap-1.5 font-mono text-muted text-xs">
@@ -587,7 +583,7 @@ function SkeletonCard({ link, outgoing }: { link: ParsedGitHubLink; outgoing?: b
  * while loading explicit URLs, stays hidden until verified for speculative shorthand references, and collapses silently
  * when the target is private, missing, skipped, rate-limited, or unreachable.
  */
-export function GitHubPreviewCard({ link, outgoing }: { link: ParsedGitHubLink; outgoing?: boolean }) {
+export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
   const speculative = link.speculative === true;
   const queryOptions = shell.github.preview.queryOptions(link.target, {
     staleTime: previewStaleTime,
@@ -614,7 +610,7 @@ export function GitHubPreviewCard({ link, outgoing }: { link: ParsedGitHubLink; 
   }, [query.data]);
 
   if (!ready || query.isPending) {
-    return speculative ? null : <SkeletonCard link={link} outgoing={outgoing} />;
+    return speculative ? null : <SkeletonCard link={link} />;
   }
   if (query.isError || query.data.status !== 'ok') {
     return null;
@@ -625,7 +621,6 @@ export function GitHubPreviewCard({ link, outgoing }: { link: ParsedGitHubLink; 
     <CardShell
       href={speculative ? data.htmlUrl : link.url}
       copyText={copyTextForData(data)}
-      outgoing={outgoing}
       body={<CardBody data={data} />}
       footer={<CardFooter data={data} />}
     />

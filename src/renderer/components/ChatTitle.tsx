@@ -105,7 +105,7 @@ function GroupCard(props: {
 
 interface Props {
   conversation: Conversation;
-  /** Shows the member column; absent while the column is always on screen. */
+  /** Expands the member column when collapsed; absent while it is already open or for friend conversations. */
   onShowMembers: (() => void) | undefined;
   /** Opens the group's announcements dialog; absent for friend conversations. */
   onShowAnnouncements: (() => void) | undefined;
@@ -143,7 +143,10 @@ export default function ChatTitle({
         className="app-no-drag min-w-0 max-w-full gap-1 px-2 font-semibold text-base"
       >
         <span className="truncate">{name}</span>
-        <ChevronDown className="size-4 shrink-0 text-muted" />
+        <ChevronDown
+          aria-hidden="true"
+          className={`size-4 shrink-0 text-muted transition-transform duration-200 ease-spring-gentle ${popover.isOpen ? 'rotate-180' : ''}`}
+        />
       </Button>
       <Popover.Content placement="bottom start" offset={6} className="app-no-drag w-80">
         <Popover.Dialog aria-label={peer.scene === 'group' ? '群资料' : '好友资料'} className="p-0 text-sm">

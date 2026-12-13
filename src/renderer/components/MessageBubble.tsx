@@ -510,20 +510,20 @@ export default function MessageBubble(props: Props) {
           } group-focus-visible/row:ring-2 group-focus-visible/row:ring-focus group-focus-visible/row:ring-inset`}
         />
       )}
-      {selecting && (
-        <span
-          aria-hidden="true"
-          className={`mt-1.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-            isRowSelected
-              ? 'border-accent bg-accent text-accent-foreground'
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none mt-1.5 flex h-5 shrink-0 items-center justify-center overflow-hidden rounded-full border transition-[width,margin,opacity,scale,background-color,border-color] duration-220 ease-spring-gentle motion-reduce:transition-none ${
+          selecting
+            ? isRowSelected
+              ? 'mr-0 w-5 scale-100 border-accent bg-accent text-accent-foreground opacity-100'
               : selectable
-                ? 'border-separator bg-surface'
-                : 'border-separator/60 bg-default/40'
-          }`}
-        >
-          {isRowSelected && <Check className="size-3" strokeWidth={2.5} />}
-        </span>
-      )}
+                ? 'mr-0 w-5 scale-100 border-separator bg-surface opacity-100'
+                : 'mr-0 w-5 scale-100 border-separator/60 bg-default/40 opacity-100'
+            : '-mr-3 w-0 scale-50 border-transparent opacity-0'
+        }`}
+      >
+        {isRowSelected && <Check className="size-3 motion-safe:animate-pop" strokeWidth={2.5} />}
+      </span>
       <div
         className={`flex min-w-0 flex-1 gap-2.5 ${outgoing ? 'flex-row-reverse' : ''} ${
           selecting ? 'pointer-events-none' : ''
@@ -579,7 +579,7 @@ export default function MessageBubble(props: Props) {
                       const rect = event.currentTarget.getBoundingClientRect();
                       setFailedMenuAt({ x: rect.left, y: rect.bottom + 4 });
                     }}
-                    className={`absolute right-full bottom-1 mr-0.5 flex size-6 cursor-pointer items-center justify-center rounded-full text-danger outline-none transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus ${
+                    className={`absolute right-full bottom-1 mr-0.5 flex size-6 cursor-pointer items-center justify-center rounded-full text-danger outline-none press-scale hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus ${
                       failedMenuAt ? 'bg-danger/10' : ''
                     }`}
                   >

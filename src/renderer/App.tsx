@@ -167,7 +167,7 @@ export default function App() {
         <VideoViewerProvider resetKey={profileKey}>
           <ImageViewerProvider items={[]}>
             {remoteColdStartFailed ? (
-              <div className="flex h-full flex-col bg-sidebar">
+              <div className="flex h-full flex-col bg-sidebar motion-safe:animate-view-enter">
                 <div className="app-drag h-10 shrink-0" />
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-6 pb-6">
                   <div className="my-auto flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl border border-separator bg-surface p-6 text-center">

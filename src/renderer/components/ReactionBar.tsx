@@ -174,7 +174,7 @@ function QuickReactionButton({
         event.stopPropagation();
         onPick();
       }}
-      className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+      className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full outline-none transition-[transform,background-color,box-shadow] duration-200 ease-spring hover:-translate-y-0.5 hover:scale-120 active:translate-y-0 active:scale-90 active:duration-75 focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-colors motion-reduce:hover:translate-y-0 motion-reduce:hover:scale-100 motion-reduce:active:scale-100 ${
         added ? 'bg-accent-soft ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover' : 'hover:bg-default-hover'
       }`}
     >
@@ -239,7 +239,7 @@ export function QuickReactionStrip({
     <div
       role="toolbar"
       aria-label="快捷表情回应"
-      className="flex items-center gap-0.5 rounded-full bg-overlay px-1.5 py-1 shadow-overlay"
+      className="flex items-center gap-0.5 rounded-full bg-overlay px-1.5 py-1 shadow-overlay motion-safe:animate-rise-in"
     >
       {items.map((item) => {
         const key = reactionKey(item.code, item.type);
@@ -372,9 +372,9 @@ function ReactionPill({
     const grew = reaction.count > previousCount.current;
     previousCount.current = reaction.count;
     if (!grew || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    pillRef.current?.animate([{ scale: 0.85 }, { scale: 1 }], {
-      duration: 260,
-      easing: 'cubic-bezier(0.3, 1.5, 0.6, 1)',
+    pillRef.current?.animate([{ scale: 0.82 }, { scale: 1 }], {
+      duration: 280,
+      easing: 'cubic-bezier(0.22, 1.48, 0.36, 1)',
     });
   }, [reaction.count]);
   const [usersMode, setUsersMode] = useState<'hover' | 'pinned' | null>(null);
@@ -606,9 +606,9 @@ function ReactionPill({
         onContextMenu={handleContextMenu}
         onMouseEnter={scheduleHoverOpen}
         onMouseLeave={scheduleHoverClose}
-        className={`inline-flex h-6 items-center gap-1 rounded-full text-xs leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${pillPadding} ${
+        className={`inline-flex h-6 items-center gap-1 rounded-full text-xs leading-none outline-none focus-visible:ring-2 focus-visible:ring-focus ${pillPadding} ${
           isNew ? 'motion-safe:animate-pop' : ''
-        } ${canReact ? 'cursor-pointer' : 'cursor-default opacity-80'} ${
+        } ${canReact ? 'cursor-pointer press-scale' : 'cursor-default opacity-80 transition-colors'} ${
           reaction.isAdded
             ? 'bg-accent-soft text-accent-soft-foreground ring-1 ring-inset ring-accent/35 hover:bg-accent-soft-hover'
             : 'bg-default/65 text-foreground ring-1 ring-inset ring-separator hover:bg-default-hover'
@@ -748,7 +748,7 @@ export default function ReactionBar({
             event.stopPropagation();
             onOpenPicker();
           }}
-          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-default/55 text-muted ring-1 ring-inset ring-separator outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-default/55 text-muted ring-1 ring-inset ring-separator outline-none press-scale hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
         >
           <SmilePlus className="size-3.5" />
         </button>

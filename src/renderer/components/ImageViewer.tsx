@@ -117,6 +117,8 @@ interface OpenState {
   id: string;
   /** Snapshot of the opened or navigated item, so a message recalled while open does not blank the viewer. */
   fallback: GalleryItem;
+  /** Direction of the latest single-step gallery navigation (`-1` prev, `1` next, `0` initial open or fast repeat). */
+  step: -1 | 0 | 1;
 }
 
 /**
@@ -190,7 +192,7 @@ export function ImageViewerProvider({
       setJumping(false);
       clearPendingStep();
       clearNotice();
-      setShown({ isOpen: true, id: item.id, fallback: item });
+      setShown({ isOpen: true, id: item.id, fallback: item, step: 0 });
     },
     [clearNotice, clearPendingStep],
   );
@@ -274,9 +276,10 @@ export function ImageViewerProvider({
     }
     const target = pendingStep === 'prev' ? prevItem : nextItem;
     if (target) {
+      const step = pendingStep === 'prev' ? -1 : 1;
       clearPendingStep();
       clearNotice();
-      setShown({ isOpen: true, id: target.id, fallback: target });
+      setShown({ isOpen: true, id: target.id, fallback: target, step });
       return;
     }
     const busy = pendingStep === 'prev' ? prevBoundaryBusy : nextBoundaryBusy;
@@ -310,7 +313,7 @@ export function ImageViewerProvider({
       if (prevItem) {
         clearPendingStep();
         clearNotice();
-        setShown({ isOpen: true, id: prevItem.id, fallback: prevItem });
+        setShown({ isOpen: true, id: prevItem.id, fallback: prevItem, step: repeat ? 0 : -1 });
         if (!repeat && index === 1) {
           triggerLoad('prev', { stepWhenLoaded: false });
         }
@@ -328,7 +331,7 @@ export function ImageViewerProvider({
       if (nextItem) {
         clearPendingStep();
         clearNotice();
-        setShown({ isOpen: true, id: nextItem.id, fallback: nextItem });
+        setShown({ isOpen: true, id: nextItem.id, fallback: nextItem, step: repeat ? 0 : 1 });
         if (!repeat && index === items.length - 2) {
           triggerLoad('next', { stepWhenLoaded: false });
         }
@@ -387,6 +390,7 @@ export function ImageViewerProvider({
                 item={current}
                 prevItem={prevItem}
                 nextItem={nextItem}
+                step={shown?.step ?? 0}
                 loadingMore={pendingStep !== undefined}
                 jumping={jumping}
                 exiting={!isOpen}
@@ -417,6 +421,7 @@ interface StageProps {
   item: GalleryItem;
   prevItem: GalleryItem | undefined;
   nextItem: GalleryItem | undefined;
+  step: -1 | 0 | 1;
   loadingMore: boolean;
   jumping: boolean;
   exiting: boolean;
@@ -442,6 +447,7 @@ function Stage({
   item,
   prevItem,
   nextItem,
+  step,
   loadingMore,
   jumping,
   exiting,
@@ -546,16 +552,21 @@ function Stage({
   }, [queryClient, prevItem, nextItem]);
 
   // Key zoom/pan and drag by item id so navigating resets to the fitted view on the very first render.
-  const [viewState, setViewState] = useState<{ id: string; view: View }>({ id: item.id, view: fitted });
+  const [viewState, setViewState] = useState<{ id: string; view: View; animated: boolean }>({
+    id: item.id,
+    view: fitted,
+    animated: false,
+  });
   const [dragState, setDragState] = useState<DragState>();
   const view = viewState.id === item.id ? viewState.view : fitted;
+  const animatedTransform = viewState.id === item.id && viewState.animated;
   const drag = dragState?.id === item.id ? dragState : undefined;
 
   const setView = useCallback(
-    (next: View | ((current: View) => View)) => {
+    (next: View | ((current: View) => View), animated = false) => {
       setViewState((previous) => {
         const current = previous.id === item.id ? previous.view : fitted;
-        return { id: item.id, view: typeof next === 'function' ? next(current) : next };
+        return { id: item.id, view: typeof next === 'function' ? next(current) : next, animated };
       });
     },
     [item.id],
@@ -563,14 +574,14 @@ function Stage({
 
   const toggleLongMode = useCallback(() => {
     setDragState(undefined);
-    setView(fitted);
+    setView(fitted, false);
     setExitedLongId((current) => (current === item.id ? undefined : item.id));
     queueMicrotask(focusViewer);
   }, [focusViewer, item.id, setView]);
 
   /** Scales by `factor`, keeping the point under the pointer in place. */
   const zoom = useCallback(
-    (factor: number, clientX: number, clientY: number) => {
+    (factor: number, clientX: number, clientY: number, animated = false) => {
       const rect = stage.current?.getBoundingClientRect();
       if (!rect) return;
       const px = clientX - rect.left - rect.width / 2;
@@ -579,7 +590,7 @@ function Stage({
         const scale = Math.min(Math.max(current.scale * factor, minScale), maxScale);
         const ratio = scale / current.scale;
         return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
-      });
+      }, animated);
     },
     [setView],
   );
@@ -673,6 +684,16 @@ function Stage({
   };
   const onPointerUp = () => setDragState(undefined);
 
+  const lastNoticeRef = useRef<string | undefined>(undefined);
+  if (notice) lastNoticeRef.current = notice;
+  const showStatusPill = loadingMore || notice !== undefined;
+  const stepMotion =
+    ready && step > 0
+      ? 'motion-safe:animate-slide-in-right'
+      : ready && step < 0
+        ? 'motion-safe:animate-slide-in-left'
+        : '';
+
   return (
     // Clicking the dimmed area around the picture closes the viewer; Esc and Space do too.
     <div ref={stage} onContextMenu={onContextMenu} className="relative size-full overflow-hidden outline-none">
@@ -735,11 +756,17 @@ function Stage({
                 onPointerCancel={onPointerUp}
                 // Double-click returns to the fitted view, or zooms in from it (disabled in long-image mode).
                 onDoubleClick={(event) =>
-                  ready && !longMode && (view === fitted ? zoom(2, event.clientX, event.clientY) : setView(fitted))
+                  ready &&
+                  !longMode &&
+                  (view === fitted ? zoom(2, event.clientX, event.clientY, true) : setView(fitted, true))
                 }
                 className={`${
                   longMode ? 'my-auto block h-auto max-w-full shrink-0' : 'max-h-[90%] max-w-[90%] touch-none'
-                } select-none ${ready ? '' : 'opacity-0'} ${drag ? 'cursor-grabbing' : 'cursor-grab'}`}
+                } select-none ${ready ? 'opacity-100' : 'opacity-0'} ${stepMotion} ${
+                  animatedTransform && !drag && !longMode
+                    ? 'transition-[transform,opacity] duration-240 ease-spring-gentle motion-reduce:transition-none'
+                    : 'transition-opacity duration-150'
+                } ${drag ? 'cursor-grabbing' : 'cursor-grab'}`}
                 style={
                   longMode
                     ? { width: longDisplayWidth }
@@ -750,43 +777,44 @@ function Stage({
           </div>
         )}
       </div>
-      {(loadingMore || notice) && (
-        <span
-          aria-live="polite"
-          className="pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 select-none items-center gap-1.5 rounded-full bg-viewer/70 px-3 text-viewer-foreground/85 text-xs tabular-nums ring-1 ring-viewer-foreground/15"
-        >
-          {loadingMore ? (
-            <>
-              <Spinner size="sm" color="current" className="size-3.5" />
-              <span>加载中</span>
-            </>
-          ) : (
-            notice
-          )}
-        </span>
-      )}
-      {isLongImage && (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleLongMode();
-          }}
-          className="absolute bottom-4 left-1/2 z-20 flex h-8 -translate-x-1/2 cursor-pointer select-none items-center gap-1.5 rounded-full bg-viewer/75 px-3 text-viewer-foreground/90 text-xs ring-1 ring-viewer-foreground/15 backdrop-blur-sm transition hover:bg-viewer/90 hover:text-viewer-foreground hover:ring-viewer-foreground/35 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          {longMode ? (
-            <>
-              <FoldVertical className="size-3.5" aria-hidden="true" />
-              退出长图模式
-            </>
-          ) : (
-            <>
-              <UnfoldVertical className="size-3.5" aria-hidden="true" />
-              长图模式
-            </>
-          )}
-        </button>
-      )}
+      <span
+        aria-live="polite"
+        data-hidden={!showStatusPill}
+        data-edge="top"
+        className="pill-toggle pointer-events-none absolute top-3 left-1/2 z-20 flex h-8 -translate-x-1/2 select-none items-center gap-1.5 rounded-full bg-viewer/70 px-3 text-viewer-foreground/85 text-xs tabular-nums ring-1 ring-viewer-foreground/15"
+      >
+        {loadingMore ? (
+          <>
+            <Spinner size="sm" color="current" className="size-3.5" />
+            <span>加载中</span>
+          </>
+        ) : (
+          (notice ?? lastNoticeRef.current)
+        )}
+      </span>
+      <button
+        type="button"
+        inert={!isLongImage}
+        data-hidden={!isLongImage}
+        data-edge="bottom"
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleLongMode();
+        }}
+        className="pill-toggle absolute bottom-4 left-1/2 z-20 flex h-8 -translate-x-1/2 cursor-pointer select-none items-center gap-1.5 rounded-full bg-viewer/75 px-3 text-viewer-foreground/90 text-xs ring-1 ring-viewer-foreground/15 backdrop-blur-sm hover:bg-viewer/90 hover:text-viewer-foreground hover:ring-viewer-foreground/35 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        {longMode ? (
+          <>
+            <FoldVertical className="size-3.5" aria-hidden="true" />
+            退出长图模式
+          </>
+        ) : (
+          <>
+            <UnfoldVertical className="size-3.5" aria-hidden="true" />
+            长图模式
+          </>
+        )}
+      </button>
       <Button
         variant="ghost"
         size="sm"

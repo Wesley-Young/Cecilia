@@ -141,14 +141,30 @@ function ForwardBody({ resId, peer }: { resId: string; peer?: Peer }) {
  * Nested forwards push onto a stack and can step back to the enclosing bundle.
  */
 export function ForwardViewerProvider({ peer, children }: { peer?: Peer; children: ReactNode }) {
-  const [stack, setStack] = useState<ForwardTarget[]>([]);
+  const [nav, setNav] = useState<{ stack: ForwardTarget[]; direction: -1 | 0 | 1 }>({ stack: [], direction: 0 });
   const open = useCallback((target: ForwardTarget) => {
-    setStack((previous) => (previous.at(-1)?.resId === target.resId ? previous : [...previous, target]));
+    setNav((previous) => {
+      if (previous.stack.at(-1)?.resId === target.resId) return previous;
+      return {
+        stack: [...previous.stack, target],
+        direction: previous.stack.length > 0 ? 1 : 0,
+      };
+    });
   }, []);
-  const current = stack.at(-1);
-  const canGoBack = stack.length > 1;
-  const close = () => setStack([]);
-  const back = () => setStack((previous) => previous.slice(0, -1));
+  const current = nav.stack.at(-1);
+  const canGoBack = nav.stack.length > 1;
+  const close = () => setNav({ stack: [], direction: 0 });
+  const back = () =>
+    setNav((previous) => ({
+      stack: previous.stack.slice(0, -1),
+      direction: -1,
+    }));
+  const bodyMotion =
+    nav.direction > 0
+      ? 'motion-safe:animate-slide-in-right'
+      : nav.direction < 0
+        ? 'motion-safe:animate-slide-in-left'
+        : '';
 
   return (
     <ForwardViewerContext value={open}>
@@ -165,13 +181,16 @@ export function ForwardViewerProvider({ peer, children }: { peer?: Peer; childre
               <>
                 <header className="grid h-12 shrink-0 grid-cols-[2rem_1fr_2rem] items-center gap-2 border-separator border-b bg-surface px-3.5">
                   <div className="flex items-center">
-                    {canGoBack && (
+                    <div inert={!canGoBack} data-hidden={!canGoBack} className="pop-toggle">
                       <Button variant="ghost" size="sm" isIconOnly aria-label="返回" onPress={back}>
                         <ChevronLeft className="size-4" />
                       </Button>
-                    )}
+                    </div>
                   </div>
-                  <Modal.Heading className="truncate text-center font-medium text-foreground text-sm">
+                  <Modal.Heading
+                    key={current.resId}
+                    className={`truncate text-center font-medium text-foreground text-sm ${bodyMotion}`}
+                  >
                     {current.title}
                   </Modal.Heading>
                   <div className="flex items-center justify-end">
@@ -180,7 +199,9 @@ export function ForwardViewerProvider({ peer, children }: { peer?: Peer; childre
                     </Button>
                   </div>
                 </header>
-                <ForwardBody key={current.resId} resId={current.resId} peer={peer} />
+                <div key={current.resId} className={`flex min-h-0 flex-1 flex-col ${bodyMotion}`}>
+                  <ForwardBody resId={current.resId} peer={peer} />
+                </div>
               </>
             )}
           </Modal.Dialog>

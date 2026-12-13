@@ -1,5 +1,5 @@
 import type { AccentPreset, AppearancePrefs } from '#main/plugins/prefs/service.ts';
-import { type Theme, themes } from './themes.ts';
+import { customTheme, defaultTheme, type Theme, themes, tintedTheme } from './themes.ts';
 
 type Mode = 'light' | 'dark';
 
@@ -298,9 +298,14 @@ export interface AppearanceInput {
   systemAccent: string | null;
 }
 
+/** The saved theme choice for a mode (`default`, `tinted`, `custom`, or a built-in id). */
+function themeChoiceOf(prefs: AppearancePrefs, mode: Mode): string {
+  return mode === 'dark' ? prefs.darkTheme : prefs.lightTheme;
+}
+
 /** The built-in theme chosen for a mode, if any. */
 function themeOf(prefs: AppearancePrefs, mode: Mode): Theme | undefined {
-  return themes.get(mode === 'dark' ? prefs.darkTheme : prefs.lightTheme);
+  return themes.get(themeChoiceOf(prefs, mode));
 }
 
 /** The accent as the app tunes it: a preset, or tokens derived from a picked color. */
@@ -320,28 +325,28 @@ function modeAccent(input: AppearanceInput, mode: Mode): AccentTokens {
 
 /** What a mode's surfaces are mixed from, where they are not HeroUI's ladder. */
 function paletteOf(prefs: AppearancePrefs, mode: Mode): Palette | undefined {
-  return themeOf(prefs, mode) ?? (prefs.background === 'custom' ? pickedBackground(prefs, mode) : undefined);
+  const choice = themeChoiceOf(prefs, mode);
+  if (choice === customTheme) return pickedBackground(prefs, mode);
+  return themes.get(choice);
 }
 
-/** HeroUI's own page background, which a mode shows while nothing tints it. */
+/** HeroUI's own page background, which a mode shows while neutral. */
 const neutralBackground = {
   light: 'oklch(0.9702 0 0)',
   dark: 'oklch(0.12 0.005 285.823)',
 } satisfies Record<Mode, string>;
 
-/** The page background of one mode under the app's own colors, whichever theme that mode has. */
-function ownBackground(input: AppearanceInput, mode: Mode): string {
-  const { background } = input.prefs;
-  if (background === 'neutral') return neutralBackground[mode];
-  if (background === 'custom') return pickedBackground(input.prefs, mode).background;
+/** The page background of one mode when tinted with the current accent hue. */
+function accentTintedBackground(input: AppearanceInput, mode: Mode): string {
   return css([surfaceLadder[mode].background, tintChroma[mode].background, ownAccent(input).light[2]]);
 }
 
 /** The surfaces of one mode, where they differ from HeroUI's. */
 function modeSurfaces(input: AppearanceInput, mode: Mode): Partial<Record<SurfaceToken, string>> {
+  const choice = themeChoiceOf(input.prefs, mode);
   const palette = paletteOf(input.prefs, mode);
   if (palette) return themeSurfaces(palette);
-  if (input.prefs.background === 'neutral') return {};
+  if (choice === defaultTheme || choice !== tintedTheme) return {};
   // Following the accent keeps HeroUI's ladder and only gives it the accent's hue.
   const hue = ownAccent(input).light[2];
   const ladder = surfaceLadder[mode];
@@ -383,9 +388,11 @@ export function appearanceCss(input: AppearanceInput): string {
     root[`--accent-${name}-dark`] = darkTokens.color;
     root[`--accent-${name}-dark-foreground`] = darkTokens.foreground;
   }
-  // The theme lists preview the app's own colors of each mode, which follow the accent and the background tint.
+  // The theme lists preview Cecilia's neutral, accent-tinted, and clamped custom surfaces per mode.
   for (const mode of modes) {
-    root[`--cecilia-${mode}-background`] = ownBackground(input, mode);
+    root[`--cecilia-${mode}-default-bg`] = neutralBackground[mode];
+    root[`--cecilia-${mode}-tinted-bg`] = accentTintedBackground(input, mode);
+    root[`--cecilia-${mode}-custom-bg`] = pickedBackground(prefs, mode).background;
     root[`--cecilia-${mode}-accent`] = css(ownAccent(input)[mode]);
   }
 
@@ -426,6 +433,6 @@ export function windowBackground(input: AppearanceInput, dark: boolean): string 
   const token = windowBackgroundToken[mode];
   const palette = paletteOf(input.prefs, mode);
   if (palette) return themeSurfaces(palette)[token];
-  if (input.prefs.background === 'neutral') return neutralWindowBackground[mode];
+  if (themeChoiceOf(input.prefs, mode) !== tintedTheme) return neutralWindowBackground[mode];
   return oklchToHex([surfaceLadder[mode][token], tintChroma[mode][token], ownAccent(input).light[2]]);
 }

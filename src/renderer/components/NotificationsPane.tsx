@@ -920,7 +920,7 @@ export default function NotificationsPane({ scene, online, onSelectGroup }: Prop
   const groupMap = useMemo(() => new Map((groups.data ?? []).map((group) => [group.uin, group])), [groups.data]);
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col bg-background">
+    <section className="flex min-w-0 flex-1 flex-col bg-background motion-safe:animate-view-enter">
       <header
         className={`app-drag flex h-14 shrink-0 items-center justify-between gap-3 border-separator border-b pl-6 ${
           hasCustomWindowControls ? 'pr-[152px]' : 'pr-6'
@@ -958,26 +958,26 @@ export default function NotificationsPane({ scene, online, onSelectGroup }: Prop
           </Button>
         </div>
       </header>
-      {scene === 'friend' ? (
-        <FriendNotificationsBody
-          key={`friend:${isFiltered}`}
-          isFiltered={isFiltered}
-          online={online}
-          friends={friends.data ?? []}
-          resolve={resolve}
-          onSyncHeader={setHeaderState}
-        />
-      ) : (
-        <GroupNotificationsBody
-          key={`group:${isFiltered}`}
-          isFiltered={isFiltered}
-          online={online}
-          groups={groupMap}
-          resolve={resolve}
-          onSelectGroup={onSelectGroup}
-          onSyncHeader={setHeaderState}
-        />
-      )}
+      <div key={`${scene}:${isFiltered}`} className="flex min-h-0 flex-1 flex-col motion-safe:animate-view-enter">
+        {scene === 'friend' ? (
+          <FriendNotificationsBody
+            isFiltered={isFiltered}
+            online={online}
+            friends={friends.data ?? []}
+            resolve={resolve}
+            onSyncHeader={setHeaderState}
+          />
+        ) : (
+          <GroupNotificationsBody
+            isFiltered={isFiltered}
+            online={online}
+            groups={groupMap}
+            resolve={resolve}
+            onSelectGroup={onSelectGroup}
+            onSyncHeader={setHeaderState}
+          />
+        )}
+      </div>
     </section>
   );
 }

@@ -91,7 +91,7 @@ function MentionList({ options, selectedIndex, onSelect, onHighlight }: ListProp
           // Keeps the caret in the editor.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onSelect(option)}
-          className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] ${
+          className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-colors duration-100 ${
             selectedIndex === index ? 'bg-default' : ''
           }`}
         >

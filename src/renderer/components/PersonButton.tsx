@@ -102,7 +102,7 @@ const mutePresetDurations: Record<MutePresetAction, number> = {
 /** Wait window to tell a single click (open card) from a double click (nudge) on message avatars. */
 const doubleClickDelay = 250;
 /** Duration of `--animate-nudge` in `styles.css`. */
-const nudgeAnimationMs = 360;
+const nudgeAnimationMs = 380;
 
 function PersonMenu({
   chat,

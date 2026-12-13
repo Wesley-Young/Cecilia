@@ -11,8 +11,8 @@ import { hasCustomWindowControls, useSidebarHeaderMode } from '@/lib/preferences
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const sidebarHeaderClass = hasCustomWindowControls
-  ? 'app-drag flex h-14 shrink-0 items-center gap-3 px-4'
-  : 'flex h-12 shrink-0 items-center gap-3 px-4 pb-3';
+  ? 'app-drag flex h-14 shrink-0 items-center gap-3 px-5'
+  : 'flex h-12 shrink-0 items-center gap-3 px-5 pb-3';
 
 /**
  * Top-left header of the sidebar: shows either the signed-in account or the Cecilia logo while online. Before login
@@ -162,11 +162,11 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
           ) : (
             <ChevronDown
               aria-hidden="true"
-              className="size-3.5 shrink-0 text-muted transition-[color,transform] duration-150 group-hover:text-foreground group-aria-expanded:rotate-180 group-disabled:opacity-40"
+              className="size-3.5 shrink-0 text-muted transition-[color,transform] duration-200 ease-spring-gentle group-hover:text-foreground group-aria-expanded:rotate-180 group-disabled:opacity-40"
             />
           )}
         </Dropdown.Trigger>
-        <Dropdown.Popover placement="bottom start" offset={4} className="app-no-drag max-h-72 w-68 rounded-xl">
+        <Dropdown.Popover placement="bottom start" offset={4} className="app-no-drag max-h-72 w-66 rounded-xl">
           <Dropdown.Menu
             aria-label="切换账号"
             className="gap-0.5"

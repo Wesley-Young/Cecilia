@@ -50,8 +50,13 @@ import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTab
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
-import { useMediaQuery } from '@/lib/media';
-import { hasCustomWindowControls, useComposerMessageFlow } from '@/lib/preferences';
+import {
+  getMemberPanelOpen,
+  hasCustomWindowControls,
+  setMemberPanelOpen,
+  useComposerMessageFlow,
+  useMemberPanelOpen,
+} from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 import { useWindowTitle } from '@/lib/window-title';
@@ -71,8 +76,6 @@ function prefetchPeer(peer: Peer) {
 /** Minimum gap between window-focus staleness checks so rapid app switching does not send redundant RPCs. */
 const focusContactCheckInterval = 60_000;
 
-/** The member column stays beside the messages from this window width: the sidebar's 288px and 720px for the chat. */
-const dockedQuery = '(min-width: 1008px)';
 /** Maximum number of recently sent outgoing messages kept in memory for re-editing in one conversation. */
 const recentSentLimit = 10;
 /**
@@ -81,31 +84,28 @@ const recentSentLimit = 10;
  */
 const composerClipOverlap = 12;
 
-/**
- * Toggle for the floating member column on narrow windows, showing the group's size once the group list has loaded.
- */
-function MemberToggle(props: { group: number; isSelected: boolean; onChange: (selected: boolean) => void }) {
-  const { group, isSelected, onChange } = props;
+/** Toggle for the right-side member column, showing the group's member count once loaded. */
+function MemberToggle(props: { group: number; isOpen: boolean; onToggle: () => void }) {
+  const { group, isOpen, onToggle } = props;
   const info = useQuery(core.contacts.group.queryOptions({ uin: group }));
-  if (!info.data) return null;
+  const count = info.data?.memberCount;
+  const action = isOpen ? '收起群成员' : '展开群成员';
   return (
     <button
       type="button"
-      aria-pressed={isSelected}
-      // The member column ignores presses on it when closing on outside presses.
-      data-members-toggle
-      onClick={() => onChange(!isSelected)}
-      className="app-no-drag flex shrink-0 cursor-pointer rounded-full outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-focus"
+      aria-expanded={isOpen}
+      aria-label={count !== undefined ? `${action}（${count} 位成员）` : action}
+      onClick={onToggle}
+      className="app-no-drag flex shrink-0 cursor-pointer rounded-full outline-none press-scale hover:opacity-85 focus-visible:ring-2 focus-visible:ring-focus"
     >
       <Chip
         variant="soft"
-        color={isSelected ? 'accent' : 'default'}
-        // The height of a small button, so the header lines up; filled a shade darker than a chip when idle.
-        className={`h-9 shrink-0 gap-1 px-3 text-sm ${isSelected ? '' : 'bg-default-hover'}`}
+        color={isOpen ? 'accent' : 'default'}
+        // Match HeroUI's small button height (`h-9` below `md`, `h-8` from `md`) so the header lines up with ChatTitle.
+        className={`h-9 shrink-0 gap-1 rounded-full px-2.5 text-sm leading-none tabular-nums transition-colors duration-180 md:h-8 ${isOpen ? '' : 'bg-default-hover'}`}
       >
-        <Users className="size-3.5" />
-        {info.data.memberCount}
-        <span className="sr-only"> 位成员</span>
+        <Users className="size-3.5 shrink-0" aria-hidden="true" />
+        {count !== undefined && <span>{count}</span>}
       </Chip>
     </button>
   );
@@ -116,6 +116,8 @@ interface ChatPaneProps {
   conversations: readonly Conversation[];
   online: boolean;
   windowFocused: boolean;
+  /** Vertical direction from the previously open conversation (`1` moved down, `-1` moved up, `0` initial/other). */
+  enterDirection: -1 | 0 | 1;
   initialDraft: ComposerDraft | undefined;
   pendingImageDropSeq: number;
   takePendingImageDrop: (key: string) => DroppedImage | undefined;
@@ -141,6 +143,7 @@ const ChatPane = memo(function ChatPane({
   conversations,
   online,
   windowFocused,
+  enterDirection,
   initialDraft,
   pendingImageDropSeq,
   takePendingImageDrop,
@@ -153,10 +156,10 @@ const ChatPane = memo(function ChatPane({
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
-  const docked = useMediaQuery(dockedQuery);
   const composerMessageFlow = useComposerMessageFlow();
-  const [membersOpen, setMembersOpen] = useState(false);
-  const closeMembers = useCallback(() => setMembersOpen(false), []);
+  const membersOpen = useMemberPanelOpen();
+  const openMembers = useCallback(() => setMemberPanelOpen(true), []);
+  const toggleMembers = useCallback(() => setMemberPanelOpen(!getMemberPanelOpen()), []);
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
   const [announcementsMounted, setAnnouncementsMounted] = useState(false);
   const openAnnouncements = useCallback(() => {
@@ -316,8 +319,7 @@ const ChatPane = memo(function ChatPane({
   );
   const group = peer.scene === 'group';
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
-  // Beside the messages the member column always shows; only the floating one has something to toggle.
-  useKeybindingAction('chat.members', group && !docked ? () => setMembersOpen((open) => !open) : undefined);
+  useKeybindingAction('chat.members', group ? toggleMembers : undefined);
   const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
     pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }),
   );
@@ -523,6 +525,7 @@ const ChatPane = memo(function ChatPane({
   const dockHeight = selecting ? selectionBarHeight : composerHeight;
   const bottomClip = composerMessageFlow === 'clip' ? Math.max(0, dockHeight - composerClipOverlap) : 0;
   const listBottomInset = dockHeight - bottomClip;
+  const titleMotion = enterDirection < 0 ? 'motion-safe:animate-chat-title-down' : 'motion-safe:animate-chat-title-up';
 
   return (
     <ChatActionsContext value={actions}>
@@ -555,24 +558,28 @@ const ChatPane = memo(function ChatPane({
             hasCustomWindowControls ? 'pr-[152px]' : 'pr-5'
           }`}
         >
-          <h2 className="-ml-2 flex min-w-0">
+          <h2 className={`-ml-2 flex min-w-0 ${titleMotion}`}>
             <ChatTitle
               conversation={conversation}
-              onShowMembers={docked ? undefined : () => setMembersOpen(true)}
+              onShowMembers={group && !membersOpen ? openMembers : undefined}
               onShowAnnouncements={group ? openAnnouncements : undefined}
               onShowEssence={group ? openEssence : undefined}
               onShowFiles={group ? openFiles : undefined}
             />
           </h2>
-          {group && !docked && <MemberToggle group={peer.uin} isSelected={membersOpen} onChange={setMembersOpen} />}
+          {group && (
+            <div className={titleMotion}>
+              <MemberToggle group={peer.uin} isOpen={membersOpen} onToggle={toggleMembers} />
+            </div>
+          )}
         </header>
-        {/* Clips the member column while it slides in and out. */}
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="relative isolate flex min-w-0 flex-1 flex-col">
             <MessageList
               ref={messageList}
               peer={peer}
               peerName={conversation.name}
+              enterDirection={enterDirection}
               unread={unread}
               bottomInset={listBottomInset}
               bottomClip={bottomClip}
@@ -647,21 +654,20 @@ const ChatPane = memo(function ChatPane({
                 </div>
               </div>
             </div>
-            {droppingFiles && online && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-3xl border-2 border-accent border-dashed bg-background/70 backdrop-blur-xs"
-              >
-                <div className="flex flex-col items-center gap-2 rounded-2xl border border-separator bg-surface/95 px-6 py-4 shadow-overlay">
-                  <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
-                    <Upload className="size-5" strokeWidth={1.75} />
-                  </span>
-                  <p className="font-medium text-foreground text-sm">松开以插入图片或发送文件</p>
-                </div>
+            <div
+              aria-hidden="true"
+              data-visible={droppingFiles && online}
+              className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-3xl border-2 border-accent border-dashed bg-background/70 backdrop-blur-xs transition-[opacity,scale,visibility] duration-200 ease-spring-gentle data-[visible=false]:invisible data-[visible=false]:scale-[0.97] data-[visible=false]:opacity-0 data-[visible=false]:duration-120 data-[visible=false]:ease-exit motion-reduce:transition-none"
+            >
+              <div className="flex flex-col items-center gap-2 rounded-2xl border border-separator bg-surface/95 px-6 py-4 shadow-overlay">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
+                  <Upload className="size-5" strokeWidth={1.75} />
+                </span>
+                <p className="font-medium text-foreground text-sm">松开以插入图片或发送文件</p>
               </div>
-            )}
+            </div>
           </div>
-          {group && <MemberPanel group={peer.uin} docked={docked} isOpen={membersOpen} onClose={closeMembers} />}
+          {group && <MemberPanel group={peer.uin} isOpen={membersOpen} />}
         </div>
         {group && announcementsMounted && (
           <GroupAnnouncementsDialog group={peer.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
@@ -693,6 +699,8 @@ function isWindowFocused(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
+const tabOrder: Record<SidebarTab, number> = { chats: 0, contacts: 1, settings: 2 };
+
 export default function MainView({
   state,
   conversations,
@@ -702,7 +710,14 @@ export default function MainView({
   conversations: Conversation[];
   initialChat?: Peer;
 }) {
-  const [tab, setTab] = useState<SidebarTab>('chats');
+  const [tabState, setTabState] = useState<{ tab: SidebarTab; direction: -1 | 0 | 1 }>({ tab: 'chats', direction: 0 });
+  const { tab, direction: tabDirection } = tabState;
+  const setTab = useCallback((next: SidebarTab) => {
+    setTabState((prev) => {
+      if (prev.tab === next) return prev;
+      return { tab: next, direction: tabOrder[next] > tabOrder[prev.tab] ? 1 : -1 };
+    });
+  }, []);
   const [windowFocused, setWindowFocused] = useState(isWindowFocused);
   useEffect(() => {
     const sync = () => setWindowFocused(isWindowFocused());
@@ -717,23 +732,48 @@ export default function MainView({
   }, []);
   const conversationList = useRef<ConversationListHandle>(null);
   const locateUnread = useCallback(() => conversationList.current?.locateUnread(), []);
-  const [selectedChat, setSelectedChat] = useState<Peer | undefined>(initialChat);
+  const [chatSelection, setChatSelection] = useState<{ peer: Peer | undefined; direction: -1 | 0 | 1 }>(() => ({
+    peer: initialChat,
+    direction: 0,
+  }));
+  const selectedChat = chatSelection.peer;
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
   // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
-  const activeChat = useDeferredValue(selectedChat);
+  const activeSelection = useDeferredValue(chatSelection);
+  const activeChat = activeSelection.peer;
   const pendingImageDropRef = useRef<{ peerKey: string; payload: DroppedImage } | undefined>(undefined);
   const [pendingImageDropSeq, setPendingImageDropSeq] = useState(0);
-  const selectChat = useCallback((peer: Peer) => {
-    pendingImageDropRef.current = undefined;
-    setSelectedChat(peer);
+  const switchChat = useCallback((peer: Peer) => {
+    setChatSelection((prev) => {
+      if (prev.peer && samePeer(prev.peer, peer)) return prev;
+      let direction: -1 | 0 | 1 = 0;
+      if (prev.peer) {
+        const list = conversationsRef.current;
+        const prevIndex = list.findIndex((item) => samePeer(item.peer, prev.peer as Peer));
+        const nextIndex = list.findIndex((item) => samePeer(item.peer, peer));
+        if (prevIndex !== -1 && nextIndex !== -1) direction = nextIndex > prevIndex ? 1 : -1;
+      }
+      return { peer, direction };
+    });
     prefetchPeer(peer);
   }, []);
-  const dropImageOnChat = useCallback((peer: Peer, payload: DroppedImage) => {
-    pendingImageDropRef.current = { peerKey: peerKey(peer), payload };
-    setPendingImageDropSeq((seq) => seq + 1);
-    setSelectedChat(peer);
-    prefetchPeer(peer);
-    setTab('chats');
-  }, []);
+  const selectChat = useCallback(
+    (peer: Peer) => {
+      pendingImageDropRef.current = undefined;
+      switchChat(peer);
+    },
+    [switchChat],
+  );
+  const dropImageOnChat = useCallback(
+    (peer: Peer, payload: DroppedImage) => {
+      pendingImageDropRef.current = { peerKey: peerKey(peer), payload };
+      setPendingImageDropSeq((seq) => seq + 1);
+      switchChat(peer);
+      setTab('chats');
+    },
+    [setTab, switchChat],
+  );
   const takePendingImageDrop = useCallback((key: string): DroppedImage | undefined => {
     const pending = pendingImageDropRef.current;
     if (!pending || pending.peerKey !== key) return undefined;
@@ -799,12 +839,14 @@ export default function MainView({
   const promotePeer = useCallback((peer: Peer) => {
     setPromoted((prev) => ({ key: peerKey(peer), seq: (prev?.seq ?? 0) + 1 }));
   }, []);
-  const openChat = useCallback((peer: Peer) => {
-    pendingImageDropRef.current = undefined;
-    setSelectedChat(peer);
-    prefetchPeer(peer);
-    setTab('chats');
-  }, []);
+  const openChat = useCallback(
+    (peer: Peer) => {
+      pendingImageDropRef.current = undefined;
+      switchChat(peer);
+      setTab('chats');
+    },
+    [setTab, switchChat],
+  );
   const sidebar = useRef<HTMLElement>(null);
   useKeybindingAction('nav.chats', () => setTab('chats'));
   useKeybindingAction('nav.contacts', () => setTab('contacts'));
@@ -821,7 +863,7 @@ export default function MainView({
     selectedChat
       ? () => {
           pendingImageDropRef.current = undefined;
-          setSelectedChat(undefined);
+          setChatSelection({ peer: undefined, direction: 0 });
         }
       : undefined,
   );
@@ -895,14 +937,22 @@ export default function MainView({
     return undefined;
   }, [listed, activeChat, unlistedName, unlistedMuted, unlistedAssistant, unlistedShielded]);
   const titleValues = useWindowTitle({ state, conversations, chat: current, tab: tabLabels[tab] });
+  const sidebarMotion =
+    tabDirection > 0
+      ? 'motion-safe:animate-slide-in-right'
+      : tabDirection < 0
+        ? 'motion-safe:animate-slide-in-left'
+        : 'motion-safe:animate-fade-in';
+  const mainPaneMotion = tab === 'chats' && current ? 'motion-safe:animate-fade-in' : 'motion-safe:animate-view-enter';
+
   return (
-    <div className="flex h-full">
+    <div className="flex h-full motion-safe:animate-fade-in">
       <aside ref={sidebar} className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
         <SidebarHeader state={state} />
-        {/* Keyed by tab, so each tab's list fades in when it takes over the sidebar. */}
-        <div key={tab} className="flex min-h-0 flex-1 flex-col motion-safe:animate-fade-in">
+        {/* Keyed by tab, so each tab's list glides in the direction of the sliding indicator. */}
+        <div key={tab} className={`flex min-h-0 flex-1 flex-col ${sidebarMotion}`}>
           {tab === 'chats' ? (
             <ConversationList
               ref={conversationList}
@@ -933,10 +983,10 @@ export default function MainView({
           onChatsReclick={locateUnread}
         />
       </aside>
-      {/* Keyed by what it shows, so switching tabs or chats fades the new view in. */}
+      {/* Keyed by top-level pane (not peer) so switching between chats keeps the header frame & composer anchored while content glides. */}
       <div
-        key={tab === 'chats' ? (current ? peerKey(current.peer) : 'empty') : tab}
-        className="flex min-w-0 flex-1 motion-safe:animate-fade-in"
+        key={tab === 'chats' ? (current ? 'chat' : 'empty') : tab}
+        className={`flex min-w-0 flex-1 ${mainPaneMotion}`}
       >
         {tab === 'settings' ? (
           <SettingsPane
@@ -964,6 +1014,7 @@ export default function MainView({
             conversations={conversations}
             online={state.kind === 'online'}
             windowFocused={windowFocused}
+            enterDirection={activeSelection.direction}
             initialDraft={drafts.get(peerKey(current.peer))}
             pendingImageDropSeq={pendingImageDropSeq}
             takePendingImageDrop={takePendingImageDrop}
