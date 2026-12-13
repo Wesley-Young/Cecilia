@@ -2,6 +2,7 @@ import { essentialExtensionIds } from '#core/model/extension.ts';
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { pictureItemId } from '@/components/ImageViewer';
 import { isPicture, PictureView, VideoView } from '@/components/SegmentView';
+import { standaloneVisualClasses } from '@/components/standalone-style';
 import { VoiceMessage } from '@/components/VoiceMessage';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
@@ -12,8 +13,9 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
       id: 'picture-standalone',
       segmentType: '*',
       match: (segment) => isPicture(segment),
-      render: ({ segment, messageKey, mediaClassName, actions }) => {
+      render: ({ segment, messageKey, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (!isPicture(segment)) return null;
+        const { mediaClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         return (
           <PictureView
             segment={segment}
@@ -34,8 +36,9 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerStandaloneRenderer({
       id: 'video-standalone',
       segmentType: 'video',
-      render: ({ segment, mediaClassName, actions }) => {
+      render: ({ segment, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (segment.type !== 'video') return null;
+        const { mediaClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         return (
           <VideoView
             segment={segment}
@@ -53,8 +56,9 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
       id: 'super-face-standalone',
       segmentType: 'face',
       match: (segment) => isSuperFace(segment),
-      render: ({ segment, dimClassName, actions }) => {
+      render: ({ segment, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (!isSuperFace(segment)) return null;
+        const { dimClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         return (
           <SuperFaceView
             segment={segment}
@@ -75,8 +79,9 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerStandaloneRenderer({
       id: 'record-standalone',
       segmentType: 'record',
-      render: ({ segment, messageKey, outgoing, cardClassName, inForward, actions }) => {
+      render: ({ segment, messageKey, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (segment.type !== 'record') return null;
+        const { cardClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         const playbackId = inForward ? `voice:forward:${messageKey}:0` : `voice:${messageKey}:0`;
         const surface = outgoing
           ? 'bg-bubble-out text-bubble-out-foreground'
@@ -99,12 +104,12 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerSegmentRenderer({
       id: 'video-inline',
       segmentType: 'video',
-      render: ({ segment, pictureClassName, actions }) => {
+      render: ({ segment, actions }) => {
         if (segment.type !== 'video') return null;
         return (
           <VideoView
             segment={segment}
-            className={pictureClassName}
+            className="my-1 rounded-lg"
             onReply={actions.onReply}
             onForward={actions.onForward}
             onSelect={actions.onSelect}

@@ -10,10 +10,9 @@ import type {
   Friend,
   Group,
   GroupMember,
-  ImageFormat,
-  ImageSubType,
   MessagePage,
   MessageReaction,
+  MessageStatus,
   NoticeSegment,
   OutgoingContentSegment,
   Peer,
@@ -25,6 +24,10 @@ import type { CeciliaUiBridge } from './ui.ts';
 
 /** Named UI slots and their strongly typed props contract. */
 export interface SlotPropsMap {
+  'message.header.badges': {
+    message: ChatMessage;
+    outgoing: boolean;
+  };
   'message.below': {
     message?: ChatMessage;
     segments: readonly Segment[];
@@ -33,14 +36,12 @@ export interface SlotPropsMap {
     selecting?: boolean;
     recalling?: boolean;
     resolveSenderName?: (uin: number) => string | undefined;
-    onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
     onResize?: () => void;
   };
   'context-menu.message-header': {
     message: ChatMessage;
     at: { x: number; y: number };
     onClose: () => void;
-    onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
   };
   'chat.header.actions': {
     conversation: Conversation;
@@ -49,7 +50,6 @@ export interface SlotPropsMap {
     openSidePanel: (id: string) => void;
     toggleSidePanel: (id: string) => void;
     closeSidePanel: () => void;
-    titleMotion: string;
   };
   'chat.title.card-body': {
     conversation: Conversation;
@@ -64,6 +64,10 @@ export interface SlotPropsMap {
   'composer.above': {
     peer: Peer;
     online: boolean;
+  };
+  'conversation.item.badges': {
+    conversation: Conversation;
+    active: boolean;
   };
 }
 
@@ -105,7 +109,8 @@ export interface NoticeRenderContext {
   chat: Peer;
   segment: NoticeSegment;
   resolveSenderName?: (uin: number) => string | undefined;
-  onJumpToEssence?: () => void;
+  /** Delegates to the next lower-priority notice renderer or Cecilia's default fallback. */
+  renderDefault: () => ReactNode;
 }
 
 export interface NoticeRendererContribution {
@@ -122,13 +127,15 @@ export interface StandaloneRenderContext {
   messageKey: string | number;
   segment: Segment;
   outgoing: boolean;
-  cornerClassName: string;
-  dimClassName: string;
-  mediaClassName: string;
-  cardClassName: string;
+  /** Whether this message is visually joined to the following message from the same sender. */
+  grouped: boolean;
+  status?: MessageStatus;
+  recalling?: boolean;
   inForward?: boolean;
   fileContext?: ContentFileContext;
   actions: MessageActionHandlers;
+  /** Delegates to the next lower-priority standalone renderer (or null if none). */
+  renderDefault: () => ReactNode;
 }
 
 export interface StandaloneRendererContribution {
@@ -141,6 +148,7 @@ export interface StandaloneRendererContribution {
 }
 
 export interface SegmentRenderContext {
+  message?: ChatMessage;
   segment: Segment;
   peer?: string;
   pictureId?: string;
@@ -150,11 +158,12 @@ export interface SegmentRenderContext {
   faceSize: ContentInlineFaceSize;
   fileContext?: ContentFileContext;
   markdownSource?: ContentMarkdownSource;
-  pictureClassName: string;
   resolveSenderName?: (uin: number) => string | undefined;
   canMentionAll?: boolean;
   onMention?: (uin: number | null, name: string) => void;
   actions: MessageActionHandlers;
+  /** Delegates to the next lower-priority segment renderer or Cecilia's built-in segment view. */
+  renderDefault: () => ReactNode;
 }
 
 export interface SegmentRendererContribution {
@@ -243,8 +252,33 @@ export type ExtensionDomainEventName = keyof ExtensionDomainEventMap;
 
 export type TextTransform = (text: string) => string;
 
+export interface InlineTextContext {
+  readonly message?: ChatMessage;
+  readonly peer?: Peer;
+  readonly outgoing?: boolean;
+}
+
+export type InlineTextToken = string | ReactNode;
+
+/**
+ * Composable inline text rule:
+ * - `transformText` runs synchronously in plain-text formatting pipelines (bubbles, quotes, Markdown).
+ * - `render` splits a plain text run into rich inline tokens (strings and React elements) with message context.
+ */
+export interface InlineTextRuleContribution {
+  id: string;
+  priority?: number;
+  transformText?: (text: string, ctx: InlineTextContext) => string;
+  render?: (text: string, ctx: InlineTextContext) => readonly InlineTextToken[] | null;
+}
+
 export interface LinkOpenHelpers {
   openPeer?: (peer: Peer) => void;
+}
+
+export interface LinkResolveContext {
+  readonly message?: ChatMessage;
+  readonly peer?: Peer;
 }
 
 export type LinkResolution =
@@ -262,7 +296,7 @@ export type LinkResolution =
 export interface LinkHandler {
   id: string;
   priority?: number;
-  resolve: (url: string) => LinkResolution | null;
+  resolve: (url: string, ctx?: LinkResolveContext) => LinkResolution | null;
 }
 
 export type OverlayRenderer = (controls: { close: () => void }) => ReactNode;
@@ -320,6 +354,18 @@ export interface ChatSidePanelContribution {
   render: (ctx: { conversation: Conversation; isOpen: boolean; close: () => void }) => ReactNode;
 }
 
+/** Top-level navigation tab registered in the main sidebar tab bar alongside Chats / Contacts / Settings. */
+export interface NavViewContribution {
+  id: string;
+  title: string;
+  icon: ReactNode;
+  priority?: number;
+  /** Optional sidebar pane rendered when this view is active (defaults to a compact header if omitted). */
+  renderSidebar?: () => ReactNode;
+  /** Main right-hand pane rendered when this view is active. */
+  renderMain: () => ReactNode;
+}
+
 export type ComposerToolbarSide = 'left' | 'right';
 
 export type ComposerInlineItem =
@@ -330,14 +376,6 @@ export type ComposerInlineItem =
 export interface ComposerSendOptions {
   /** Origin tag passed to `beforeSend` hooks (defaults to `'extension'`). */
   source?: OutgoingMessageSource;
-  /** Optional image payload recorded for the local recall-reedit window when the sent message is an editable sticker/image. */
-  reeditImage?: {
-    blob: Blob;
-    format: ImageFormat;
-    width: number;
-    height: number;
-    subType?: ImageSubType;
-  };
   /** Whether to consume and clear the active reply quote when sending (default true). */
   consumeReply?: boolean;
   /** Whether to return focus to the composer editor after sending (default true). */
@@ -484,6 +522,7 @@ export interface RendererExtensionContext {
 
   readonly panels: {
     registerChatSidePanel(panel: ChatSidePanelContribution): Disposable;
+    registerNavView(view: NavViewContribution): Disposable;
   };
 
   readonly composer: {
@@ -493,7 +532,7 @@ export interface RendererExtensionContext {
   readonly messages: {
     onBeforeSend(hook: BeforeSendHook, options?: { priority?: number }): Disposable;
     onAfterSend(hook: AfterSendHook, options?: { priority?: number }): Disposable;
-    registerTextTransform(transform: TextTransform, options?: { priority?: number }): Disposable;
+    registerInlineRule(rule: InlineTextRuleContribution): Disposable;
     registerNoticeRenderer(renderer: NoticeRendererContribution): Disposable;
     registerStandaloneRenderer(renderer: StandaloneRendererContribution): Disposable;
     registerSegmentRenderer(renderer: SegmentRendererContribution): Disposable;

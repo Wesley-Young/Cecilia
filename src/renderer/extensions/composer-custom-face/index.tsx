@@ -67,7 +67,6 @@ function CustomFaceButton({ disabled, placement, sendContent, setError, focus }:
         ],
         {
           source: 'custom-face',
-          reeditImage: { blob, format: asset.format, width, height, subType: 'sticker' },
         },
       );
     } catch (error) {

@@ -6,7 +6,8 @@ import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts
 import { type ChatMessage, noticeSegment, recallNoticeParts } from '#core/model/message.ts';
 import { summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { composeRendererChain } from '@/components/ExtensionRendererChain';
+import { ExtensionSlot } from '@/components/ExtensionSlot';
 import Flash from '@/components/Flash';
 import GreyTip, { GreyTipPerson } from '@/components/GreyTip';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
@@ -14,8 +15,9 @@ import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { ContentBubble } from '@/components/SegmentView';
+import { standaloneVisualClasses } from '@/components/standalone-style';
 import { MessageRowContext, type MessageRowContextValue } from '@/lib/extensions/message-context';
-import { useNoticeRenderer, useStandaloneRenderer } from '@/lib/extensions/registry';
+import { useNoticeRenderers, useStandaloneRenderers } from '@/lib/extensions/registry';
 import type { StandaloneRenderContext } from '@/lib/extensions/types';
 
 interface Props {
@@ -42,14 +44,10 @@ interface Props {
   recalling: boolean;
   /** Scrolls to the quoted message; absent when it is not loaded or too far back. */
   onJumpToReply: (() => void) | undefined;
-  /** Scrolls to the message referenced by an essence grey-tip; absent for other rows. */
-  onJumpToEssence: (() => void) | undefined;
   /** Replies to this message; absent when it cannot be replied to. */
   onReply: (() => void) | undefined;
   /** Sends the same message again in a group chat (+1); absent when not allowed. */
   onPlusOne: (() => void) | undefined;
-  /** Toggles an emoji reaction on a group message; absent when offline, non-group, or not sent. */
-  onToggleReaction: ((code: string, type: number, isAdd: boolean) => void) | undefined;
   /** Recalls this message; absent when the current user is not allowed to recall it. */
   onRecall: (() => void) | undefined;
   /** Resends this failed outgoing message; absent when offline or not failed. */
@@ -75,19 +73,6 @@ interface Props {
   /** Called when an inline link preview card grows so the list can stay pinned to the bottom. */
   onPreviewResize?: () => void;
 }
-
-// A run from one sender reads as one column: the corner toward the avatar is the tail, and the corners between
-// bubbles of the run are tightened.
-const corners = {
-  in: {
-    end: 'rounded-tl-(--bubble-tail-radius)',
-    joined: 'rounded-tl-(--bubble-tail-radius) rounded-bl-(--bubble-tail-radius)',
-  },
-  out: {
-    end: 'rounded-tr-(--bubble-tail-radius)',
-    joined: 'rounded-tr-(--bubble-tail-radius) rounded-br-(--bubble-tail-radius)',
-  },
-};
 
 const interactiveTargetSelector = 'button, a, [role="button"], [role="slider"]';
 
@@ -129,10 +114,8 @@ export default function MessageBubble(props: Props) {
     entering,
     recalling,
     onJumpToReply,
-    onJumpToEssence,
     onReply,
     onPlusOne,
-    onToggleReaction,
     onRecall,
     onRetry,
     onDelete,
@@ -151,13 +134,13 @@ export default function MessageBubble(props: Props) {
   const enter = entering ? enterClass : '';
   const recall = recallNoticeParts(message, resolveSenderName);
   const notice = recall === undefined ? noticeSegment(message) : undefined;
-  const noticeRenderer = useNoticeRenderer(notice);
-  const cornerClassName = corners[outgoing ? 'out' : 'in'][followed ? 'joined' : 'end'];
-  const bubbleDim = recalling
-    ? 'opacity-50 transition-opacity'
-    : message.status === 'sending'
-      ? 'opacity-70 transition-opacity'
-      : 'transition-opacity';
+  const noticeRenderers = useNoticeRenderers(notice);
+  const { cornerClassName, dimClassName: bubbleDim } = standaloneVisualClasses({
+    outgoing,
+    grouped: followed,
+    status: message.status,
+    recalling,
+  });
   const fileContext = { peer: message.peer, outgoing };
   const bubbleForward = selecting ? undefined : onForward;
   const bubbleSelect = selecting ? undefined : onSelect;
@@ -169,10 +152,9 @@ export default function MessageBubble(props: Props) {
           messageKey: message.id,
           segment: only,
           outgoing,
-          cornerClassName,
-          dimClassName: bubbleDim,
-          mediaClassName: `rounded-(--bubble-radius) ${cornerClassName} ${bubbleDim}`,
-          cardClassName: `rounded-(--bubble-radius) shadow-xs ${cornerClassName} ${bubbleDim}`,
+          grouped: followed,
+          status: message.status,
+          recalling,
           fileContext,
           actions: {
             onReply,
@@ -183,12 +165,13 @@ export default function MessageBubble(props: Props) {
             onRetry,
             onDelete,
           },
+          renderDefault: () => null,
         }
       : undefined;
-  const standaloneRenderer = useStandaloneRenderer(standaloneCtx?.segment, standaloneCtx);
+  const standaloneRenderers = useStandaloneRenderers(standaloneCtx?.segment, standaloneCtx);
   const rowContext = useMemo<MessageRowContextValue | undefined>(
-    () => (selecting ? undefined : { message, onToggleReaction }),
-    [selecting, message, onToggleReaction],
+    () => (selecting ? undefined : { message }),
+    [selecting, message],
   );
 
   if (recall !== undefined) {
@@ -219,28 +202,30 @@ export default function MessageBubble(props: Props) {
     );
   }
   if (notice !== undefined) {
+    const fallbackNotice = () => <span className="truncate">{summarize([notice])}</span>;
     return (
       <GreyTip highlighted={highlighted} className={enter}>
         <span className="inline-flex max-w-[min(100%,34rem)] items-center align-middle whitespace-nowrap">
-          {noticeRenderer ? (
-            <ExtensionErrorBoundary extensionId={noticeRenderer.extensionId}>
-              {noticeRenderer.renderer.render({
-                chat: message.peer,
-                segment: notice,
-                resolveSenderName,
-                onJumpToEssence: notice.type === 'group-essence' ? onJumpToEssence : undefined,
-              })}
-            </ExtensionErrorBoundary>
-          ) : (
-            <span className="truncate">{summarize([notice])}</span>
-          )}
+          {noticeRenderers.length > 0
+            ? composeRendererChain(
+                noticeRenderers,
+                (entry, renderDefault) =>
+                  entry.renderer.render({
+                    chat: message.peer,
+                    segment: notice,
+                    resolveSenderName,
+                    renderDefault,
+                  }),
+                fallbackNotice,
+              )
+            : fallbackNotice()}
         </span>
       </GreyTip>
     );
   }
 
   const senderName = senderMember ? memberName(senderMember) : message.sender.name;
-  const standalone = standaloneRenderer !== undefined && standaloneCtx !== undefined;
+  const standalone = standaloneRenderers.length > 0 && standaloneCtx !== undefined;
   const showName = !continued && message.peer.scene === 'group';
   const onMouseDown = (event: MouseEvent) => {
     if (event.button === 0 && event.detail > 1 && !ignoresRowReply(event.target)) {
@@ -340,6 +325,7 @@ export default function MessageBubble(props: Props) {
               {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
               {isRobotUin(message.sender.uin) && <RobotIcon />}
               <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
+              <ExtensionSlot name="message.header.badges" props={{ message, outgoing }} />
             </div>
           )}
           <MessageRowContext.Provider value={rowContext}>
@@ -401,10 +387,12 @@ export default function MessageBubble(props: Props) {
                   </ContextMenu>
                 </>
               )}
-              {standalone ? (
-                <ExtensionErrorBoundary extensionId={standaloneRenderer.extensionId}>
-                  {standaloneRenderer.renderer.render(standaloneCtx)}
-                </ExtensionErrorBoundary>
+              {standalone && standaloneCtx ? (
+                composeRendererChain(
+                  standaloneRenderers,
+                  (entry, renderDefault) => entry.renderer.render({ ...standaloneCtx, renderDefault }),
+                  () => null,
+                )
               ) : (
                 <ContentBubble
                   message={message}
@@ -445,7 +433,6 @@ export default function MessageBubble(props: Props) {
             selecting={selecting}
             recalling={recalling}
             resolveSenderName={resolveSenderName}
-            onToggleReaction={onToggleReaction}
             onResize={onPreviewResize}
             className={recalling ? 'opacity-50 transition-opacity' : 'transition-opacity'}
           />

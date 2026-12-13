@@ -2,20 +2,27 @@ import { MessagesSquare, Settings, Users } from 'lucide-react';
 import { type KeyboardEvent, useRef } from 'react';
 
 import { useIncreaseCount } from '@/components/useIncreaseCount';
+import type { RegisteredNavView } from '@/lib/extensions/registry';
 
-export type SidebarTab = 'chats' | 'contacts' | 'settings';
+export type BuiltinSidebarTab = 'chats' | 'contacts' | 'settings';
+export type SidebarTab = BuiltinSidebarTab | (string & {});
 
-const tabs: readonly SidebarTab[] = ['chats', 'contacts', 'settings'];
-export const tabLabels = { chats: '会话', contacts: '联系人', settings: '设置' } satisfies Record<SidebarTab, string>;
+const builtinTabs: readonly BuiltinSidebarTab[] = ['chats', 'contacts', 'settings'];
+export const tabLabels = { chats: '会话', contacts: '联系人', settings: '设置' } satisfies Record<
+  BuiltinSidebarTab,
+  string
+>;
 
 const tabIcons = {
   chats: MessagesSquare,
   contacts: Users,
   settings: Settings,
-} satisfies Record<SidebarTab, typeof MessagesSquare>;
+} satisfies Record<BuiltinSidebarTab, typeof MessagesSquare>;
 
 interface Props {
   active: SidebarTab;
+  /** Extension-contributed top-level navigation views rendered alongside the built-in tabs. */
+  extraViews?: readonly RegisteredNavView[];
   /** Total unread messages across non-muted conversations, shown on the chats tab icon. */
   unreadCount?: number;
   /** Whether a newer Cecilia version is available or ready to install. */
@@ -25,11 +32,24 @@ interface Props {
   onChatsReclick?: () => void;
 }
 
+export function navViewTabId(view: Pick<RegisteredNavView, 'extensionId' | 'id'>): string {
+  return `ext:${view.extensionId}:${view.id}`;
+}
+
 /** Telegram-style bottom tab bar at the foot of the sidebar to switch between main views. */
-export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false, onChange, onChatsReclick }: Props) {
-  const refs = useRef<Partial<Record<SidebarTab, HTMLButtonElement | null>>>({});
+export default function SidebarTabs({
+  active,
+  extraViews = [],
+  unreadCount = 0,
+  hasUpdate = false,
+  onChange,
+  onChatsReclick,
+}: Props) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const unreadIncreases = useIncreaseCount(unreadCount);
-  const activeIndex = tabs.indexOf(active);
+  const allTabIds: SidebarTab[] = [...builtinTabs, ...extraViews.map((entry) => navViewTabId(entry))];
+  const activeIndex = Math.max(0, allTabIds.indexOf(active));
+  const tabCount = allTabIds.length;
 
   const move = (next: SidebarTab) => {
     onChange(next);
@@ -37,18 +57,20 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = tabs.indexOf(active);
+    const index = allTabIds.indexOf(active);
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       const offset = event.key === 'ArrowRight' ? 1 : -1;
-      const next = tabs[(index + offset + tabs.length) % tabs.length];
+      const next = allTabIds[(index + offset + tabCount) % tabCount];
       if (next) move(next);
     } else if (event.key === 'Home') {
       event.preventDefault();
-      move('chats');
+      const first = allTabIds[0];
+      if (first) move(first);
     } else if (event.key === 'End') {
       event.preventDefault();
-      move('settings');
+      const last = allTabIds.at(-1);
+      if (last) move(last);
     }
   };
 
@@ -57,15 +79,19 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
       role="tablist"
       aria-label="主视图"
       onKeyDown={onKeyDown}
-      className="relative grid shrink-0 grid-cols-3 gap-1 border-separator border-t px-3 py-1.5"
+      style={{ gridTemplateColumns: `repeat(${tabCount}, minmax(0, 1fr))` }}
+      className="relative grid shrink-0 gap-1 border-separator border-t px-3 py-1.5"
     >
       {/* One highlight slides under the selected tab, a column (plus the gap) per step. */}
       <span
         aria-hidden="true"
-        style={{ translate: `calc(${activeIndex} * (100% + 0.25rem)) 0` }}
-        className="pointer-events-none absolute inset-y-1.5 left-3 w-[calc((100%-2rem)/3)] rounded-xl bg-accent-soft transition-[translate] duration-280 ease-spring-gentle motion-reduce:transition-none"
+        style={{
+          translate: `calc(${activeIndex} * (100% + 0.25rem)) 0`,
+          width: `calc((100% - 1.5rem - ${(tabCount - 1) * 0.25}rem) / ${tabCount})`,
+        }}
+        className="pointer-events-none absolute inset-y-1.5 left-3 rounded-xl bg-accent-soft transition-[translate,width] duration-280 ease-spring-gentle motion-reduce:transition-none"
       />
-      {tabs.map((id) => {
+      {builtinTabs.map((id) => {
         const selected = id === active;
         const Icon = tabIcons[id];
         const badge = id === 'chats' ? unreadCount : 0;
@@ -121,6 +147,30 @@ export default function SidebarTabs({ active, unreadCount = 0, hasUpdate = false
                 />
               )}
             </span>
+          </button>
+        );
+      })}
+      {extraViews.map((entry) => {
+        const id = navViewTabId(entry);
+        const selected = id === active;
+        return (
+          <button
+            key={id}
+            ref={(element) => {
+              refs.current[id] = element;
+            }}
+            type="button"
+            role="tab"
+            title={entry.view.title}
+            aria-label={entry.view.title}
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(id)}
+            className={`relative flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
+              selected ? 'text-accent-soft-foreground' : 'text-muted hover:bg-default-hover hover:text-foreground'
+            }`}
+          >
+            <span className="relative inline-flex">{entry.view.icon}</span>
           </button>
         );
       })}

@@ -1,3 +1,4 @@
+import { toast } from '@heroui/react';
 import { useMemo, useRef, useState } from 'react';
 
 import { essentialExtensionIds } from '#core/model/extension.ts';
@@ -7,20 +8,28 @@ import ReactionBar, { QuickReactionStrip } from '@/components/ReactionBar';
 import ReactionPicker from '@/components/ReactionPicker';
 import { recordRecentReaction } from '@/lib/emoji-reactions';
 import type { RendererExtensionContext, RendererExtensionDefinition } from '@/lib/extensions/types';
+import { errorMessage } from '@/lib/rpc';
+
+function canReactTo(message: ChatMessage, online: boolean): boolean {
+  return online && message.peer.scene === 'group' && message.seq !== null && message.status === 'sent';
+}
 
 function MessageReactionsSlot({
+  ext,
   message,
   outgoing,
   selecting,
+  recalling,
   resolveSenderName,
-  onToggleReaction,
 }: {
+  ext: RendererExtensionContext;
   message: ChatMessage;
   outgoing: boolean;
   selecting: boolean;
+  recalling: boolean;
   resolveSenderName?: (uin: number) => string | undefined;
-  onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
 }) {
+  const { online } = ext.account.useAccount();
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const addedReactionKeys = useMemo(
@@ -30,11 +39,19 @@ function MessageReactionsSlot({
 
   if (message.peer.scene !== 'group' || message.reactions.length === 0) return null;
 
+  const canReact = !selecting && !recalling && canReactTo(message, online);
+
+  const toggle = (code: string, type: number, isAdd: boolean) => {
+    if (!canReact || message.seq === null) return;
+    if (isAdd) recordRecentReaction(code, type);
+    void ext.chat.toggleReaction(message.peer, message.seq, code, type, isAdd).catch((error: unknown) => {
+      toast.danger(errorMessage(error));
+    });
+  };
+
   const pickReaction = (code: string, type: number) => {
-    if (!onToggleReaction) return;
     const isAdded = addedReactionKeys.has(reactionKey(code, type));
-    if (!isAdded) recordRecentReaction(code, type);
-    onToggleReaction(code, type, !isAdded);
+    toggle(code, type, !isAdded);
   };
 
   return (
@@ -44,16 +61,13 @@ function MessageReactionsSlot({
         seq={message.seq}
         reactions={message.reactions}
         outgoing={outgoing}
-        canReact={!selecting && onToggleReaction !== undefined}
+        canReact={canReact}
         addButtonRef={addButtonRef}
         resolveSenderName={resolveSenderName}
-        onToggle={(code, type, isAdd) => {
-          if (isAdd) recordRecentReaction(code, type);
-          onToggleReaction?.(code, type, isAdd);
-        }}
+        onToggle={toggle}
         onOpenPicker={() => setPickerOpen(true)}
       />
-      {!selecting && pickerOpen && onToggleReaction && (
+      {canReact && pickerOpen && (
         <ReactionPicker
           open
           onOpenChange={(open) => {
@@ -74,13 +88,11 @@ function QuickReactionHeaderSlot({
   message,
   at,
   onClose,
-  onToggleReaction,
 }: {
   ext: RendererExtensionContext;
   message: ChatMessage;
   at: { x: number; y: number };
   onClose: () => void;
-  onToggleReaction: (code: string, type: number, isAdd: boolean) => void;
 }) {
   const addedReactionKeys = useMemo(
     () => new Set(message.reactions.filter((item) => item.isAdded).map((item) => reactionKey(item.code, item.type))),
@@ -88,9 +100,12 @@ function QuickReactionHeaderSlot({
   );
 
   const pickReaction = (code: string, type: number) => {
+    if (message.seq === null) return;
     const isAdded = addedReactionKeys.has(reactionKey(code, type));
     if (!isAdded) recordRecentReaction(code, type);
-    onToggleReaction(code, type, !isAdded);
+    void ext.chat.toggleReaction(message.peer, message.seq, code, type, !isAdded).catch((error: unknown) => {
+      toast.danger(errorMessage(error));
+    });
   };
 
   const openMorePicker = (point: { x: number; y: number }) => {
@@ -127,31 +142,25 @@ export const reactionsEssentialExtension: RendererExtensionDefinition = {
       id: 'reactions',
       priority: -10,
       when: ({ message }) => message !== undefined && message.peer.scene === 'group' && message.reactions.length > 0,
-      render: ({ message, outgoing, selecting, resolveSenderName, onToggleReaction }) =>
+      render: ({ message, outgoing, selecting, recalling, resolveSenderName }) =>
         message ? (
           <MessageReactionsSlot
+            ext={ctx}
             message={message}
             outgoing={outgoing ?? false}
             selecting={selecting ?? false}
+            recalling={recalling ?? false}
             resolveSenderName={resolveSenderName}
-            onToggleReaction={onToggleReaction}
           />
         ) : null,
     });
 
     ctx.slots.register('context-menu.message-header', {
       id: 'quick-reactions',
-      when: ({ message, onToggleReaction }) => message.peer.scene === 'group' && onToggleReaction !== undefined,
-      render: ({ message, at, onClose, onToggleReaction }) =>
-        onToggleReaction ? (
-          <QuickReactionHeaderSlot
-            ext={ctx}
-            message={message}
-            at={at}
-            onClose={onClose}
-            onToggleReaction={onToggleReaction}
-          />
-        ) : null,
+      when: ({ message }) => canReactTo(message, ctx.account.isOnline()),
+      render: ({ message, at, onClose }) => (
+        <QuickReactionHeaderSlot ext={ctx} message={message} at={at} onClose={onClose} />
+      ),
     });
   },
 };

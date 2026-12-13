@@ -6,7 +6,6 @@ import { filterSlotEntries, useSlotEntries } from './registry';
 /** Message-level context supplied by `MessageBubble` so context menus and floating headers stay decoupled from features. */
 export interface MessageRowContextValue {
   message: ChatMessage;
-  onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
 }
 
 export const MessageRowContext = createContext<MessageRowContextValue | undefined>(undefined);
@@ -27,7 +26,6 @@ export function useHasMessageMenuHeader(): boolean {
       message: row.message,
       at: probePoint,
       onClose: noop,
-      ...(row.onToggleReaction ? { onToggleReaction: row.onToggleReaction } : {}),
     }).length > 0
   );
 }

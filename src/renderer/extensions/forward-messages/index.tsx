@@ -1,5 +1,6 @@
 import { essentialExtensionIds } from '#core/model/extension.ts';
 import { ForwardCard } from '@/components/ForwardCard';
+import { standaloneVisualClasses } from '@/components/standalone-style';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const forwardMessagesEssentialExtension: RendererExtensionDefinition = {
@@ -8,8 +9,9 @@ export const forwardMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerStandaloneRenderer({
       id: 'forward-standalone',
       segmentType: 'forward',
-      render: ({ segment, cardClassName, actions }) => {
+      render: ({ segment, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (segment.type !== 'forward') return null;
+        const { cardClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         return (
           <ForwardCard
             segment={segment}

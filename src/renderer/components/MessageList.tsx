@@ -358,7 +358,6 @@ export default function MessageList({
   const repeat = useMutation(core.messages.repeat.mutationOptions());
   const retry = useMutation(core.messages.retry.mutationOptions());
   const deleteFailed = useMutation(core.messages.deleteFailed.mutationOptions());
-  const react = useMutation(core.messages.setReaction.mutationOptions());
   const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
   const selfNickname = login.data?.kind === 'online' ? login.data.self.nickname : undefined;
   const online = selfUin !== undefined;
@@ -482,14 +481,6 @@ export default function MessageList({
   const deleteFailedMessage = (message: ChatMessage) => {
     deleteFailed.mutate(
       { peer: message.peer, messageId: message.id },
-      { onError: (error) => toast.danger(errorMessage(error)) },
-    );
-  };
-  const canReact = (message: ChatMessage) => online && peer.scene === 'group' && canReply(message);
-  const toggleReaction = (message: ChatMessage, code: string, type: number, isAdd: boolean) => {
-    if (message.seq === null) return;
-    react.mutate(
-      { peer: message.peer, seq: message.seq, code, type, isAdd },
       { onError: (error) => toast.danger(errorMessage(error)) },
     );
   };
@@ -1957,8 +1948,6 @@ export default function MessageList({
                       ? (recentSent?.get(row.message.id) ?? undefined)
                       : undefined;
                     const recalling = recallingIds.has(row.message.id);
-                    const notice = noticeSegment(row.message);
-                    const essenceSeq = notice?.type === 'group-essence' && notice.seq > 0 ? notice.seq : undefined;
                     const selectable = !recalling && isForwardableMessage(row.message);
                     const singleForwardable = !recalling && isSingleForwardableMessage(row.message);
                     const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
@@ -1998,15 +1987,6 @@ export default function MessageList({
                         onJumpToReply={
                           selecting || row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)
                         }
-                        onJumpToEssence={
-                          selecting || essenceSeq === undefined
-                            ? undefined
-                            : () =>
-                                void jumpToSeq(essenceSeq, {
-                                  origin: { seq: row.message.seq ?? 0, id: row.message.id },
-                                  originRowIndex: rowIndex,
-                                })
-                        }
                         onReply={
                           !selecting && !recalling && canReply(row.message)
                             ? () => {
@@ -2022,11 +2002,6 @@ export default function MessageList({
                         onPlusOne={
                           !selecting && !recalling && canPlusOne(row.message)
                             ? () => repeatMessage(row.message)
-                            : undefined
-                        }
-                        onToggleReaction={
-                          !selecting && !recalling && canReact(row.message)
-                            ? (code, type, isAdd) => toggleReaction(row.message, code, type, isAdd)
                             : undefined
                         }
                         onRecall={

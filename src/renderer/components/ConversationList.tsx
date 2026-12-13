@@ -29,6 +29,7 @@ import {
 import { chordOf } from '#core/model/keybinding.ts';
 import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
+import { ExtensionSlot } from '@/components/ExtensionSlot';
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
@@ -207,6 +208,7 @@ const ConversationRow = memo(function ConversationRow({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-2">
               <span className="truncate font-medium text-sm">{conversation.name}</span>
+              <ExtensionSlot name="conversation.item.badges" props={{ conversation, active }} />
               {conversation.pinned && (
                 <Pin className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`} aria-label="已置顶" />
               )}

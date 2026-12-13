@@ -1,6 +1,7 @@
 import { essentialExtensionIds } from '#core/model/extension.ts';
 import { parseLightApp } from '#core/model/light-app.ts';
 import { LightAppCard } from '@/components/LightAppCard';
+import { standaloneVisualClasses } from '@/components/standalone-style';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const lightAppEssentialExtension: RendererExtensionDefinition = {
@@ -10,10 +11,11 @@ export const lightAppEssentialExtension: RendererExtensionDefinition = {
       id: 'light-app-standalone',
       segmentType: 'light-app',
       match: (segment) => segment.type === 'light-app' && parseLightApp(segment.appName, segment.payload) !== null,
-      render: ({ segment, cardClassName, actions }) => {
+      render: ({ segment, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (segment.type !== 'light-app') return null;
         const card = parseLightApp(segment.appName, segment.payload);
         if (!card) return null;
+        const { cardClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         return (
           <LightAppCard
             card={card}

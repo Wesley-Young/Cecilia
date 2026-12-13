@@ -57,15 +57,13 @@ export const groupMembersEssentialExtension: RendererExtensionDefinition = {
     ctx.slots.register('chat.header.actions', {
       id: 'member-toggle',
       priority: 100,
-      render: ({ conversation, activeSidePanel, toggleSidePanel, titleMotion }) =>
+      render: ({ conversation, activeSidePanel, toggleSidePanel }) =>
         conversation.peer.scene === 'group' ? (
-          <div className={titleMotion}>
-            <MemberToggle
-              group={conversation.peer.uin}
-              isOpen={activeSidePanel === groupMembersPanelId}
-              onToggle={() => toggleSidePanel(groupMembersPanelId)}
-            />
-          </div>
+          <MemberToggle
+            group={conversation.peer.uin}
+            isOpen={activeSidePanel === groupMembersPanelId}
+            onToggle={() => toggleSidePanel(groupMembersPanelId)}
+          />
         ) : null,
     });
   },

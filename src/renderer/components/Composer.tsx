@@ -1132,14 +1132,18 @@ function Editor({
       }
 
       let draft: ComposerDraft | null = null;
-      if (options?.reeditImage) {
-        const { blob, format, width, height, subType } = options.reeditImage;
+      const single = pipeline.content.length === 1 ? pipeline.content[0] : undefined;
+      if (single?.type === 'image') {
+        const mime = `image/${single.format === 'jpeg' ? 'jpeg' : single.format}`;
+        const copy = new Uint8Array(single.data.byteLength);
+        copy.set(single.data);
+        const blob = new Blob([copy], { type: mime });
         const image: PastedImage = {
           file: blob,
-          format,
-          width,
-          height,
-          ...(subType ? { subType } : {}),
+          format: single.format,
+          width: single.width,
+          height: single.height,
+          ...(single.subType ? { subType: single.subType } : {}),
         };
         draft = { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) };
       }

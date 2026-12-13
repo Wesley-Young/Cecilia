@@ -214,12 +214,16 @@ export const noticesEssentialExtension: RendererExtensionDefinition = {
       ctx.messages.registerNoticeRenderer({
         id: noticeType,
         noticeType,
-        render: ({ chat, segment, resolveSenderName, onJumpToEssence }) => (
+        render: ({ chat, segment, resolveSenderName }) => (
           <NoticeContent
             chat={chat}
             segment={segment}
             resolveSenderName={resolveSenderName}
-            onJumpToEssence={noticeType === 'group-essence' ? onJumpToEssence : undefined}
+            onJumpToEssence={
+              segment.type === 'group-essence' && segment.seq > 0
+                ? () => void ctx.workspace.jumpToMessage(chat, segment.seq)
+                : undefined
+            }
           />
         ),
       });

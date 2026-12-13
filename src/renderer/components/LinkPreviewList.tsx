@@ -17,7 +17,6 @@ export function LinkPreviewList({
   selecting,
   recalling,
   resolveSenderName,
-  onToggleReaction,
   onResize,
   className = '',
 }: {
@@ -28,7 +27,6 @@ export function LinkPreviewList({
   selecting?: boolean;
   recalling?: boolean;
   resolveSenderName?: (uin: number) => string | undefined;
-  onToggleReaction?: (code: string, type: number, isAdd: boolean) => void;
   /** Called when a preview card changes height so a pinned message list can stay at the bottom. */
   onResize?: () => void;
   className?: string;
@@ -70,7 +68,6 @@ export function LinkPreviewList({
           selecting,
           recalling,
           resolveSenderName,
-          onToggleReaction,
           onResize,
         }}
       />

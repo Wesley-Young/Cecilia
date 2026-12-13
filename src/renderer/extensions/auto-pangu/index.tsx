@@ -23,7 +23,10 @@ export const autoPanguRendererExtension: RendererExtensionDefinition = {
     const syncTextTransform = (raw: Record<string, unknown>) => {
       const { incoming } = readConfig(raw);
       if (incoming && !offTextTransform) {
-        offTextTransform = ctx.messages.registerTextTransform(formatPanguText);
+        offTextTransform = ctx.messages.registerInlineRule({
+          id: 'pangu',
+          transformText: (text) => formatPanguText(text),
+        });
       } else if (!incoming && offTextTransform) {
         offTextTransform();
         offTextTransform = undefined;

@@ -1,5 +1,6 @@
 import { essentialExtensionIds } from '#core/model/extension.ts';
 import { FileCard } from '@/components/FileCard';
+import { standaloneVisualClasses } from '@/components/standalone-style';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const fileMessagesEssentialExtension: RendererExtensionDefinition = {
@@ -8,8 +9,9 @@ export const fileMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerStandaloneRenderer({
       id: 'file-standalone',
       segmentType: 'file',
-      render: ({ segment, fileContext, cardClassName, actions }) => {
+      render: ({ segment, fileContext, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (segment.type !== 'file') return null;
+        const { cardClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         return (
           <FileCard
             segment={segment}

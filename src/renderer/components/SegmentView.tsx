@@ -28,7 +28,7 @@ import {
 } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import CoverImage from '@/components/CoverImage';
-import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import type { FileContext } from '@/components/FileCard';
@@ -62,9 +62,9 @@ import {
   useDisplayTextTransform,
   useLinkResolution,
   useMenuItems,
-  useSegmentRenderer,
+  useSegmentRenderers,
 } from '@/lib/extensions/registry';
-import type { SegmentRenderContext, TextTransform } from '@/lib/extensions/types';
+import type { TextTransform } from '@/lib/extensions/types';
 import { videoDuration } from '@/lib/format';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
 import { core, errorMessage } from '@/lib/rpc';
@@ -662,6 +662,7 @@ function MentionView({
 }
 
 export function SegmentView({
+  message,
   segment,
   peer,
   pictureId,
@@ -683,6 +684,7 @@ export function SegmentView({
   onRetry,
   onDelete,
 }: {
+  message?: ChatMessage;
   segment: Segment;
   peer?: string;
   pictureId?: string;
@@ -705,7 +707,8 @@ export function SegmentView({
   onRetry?: () => void;
   onDelete?: () => void;
 }) {
-  const renderCtx: SegmentRenderContext = {
+  const baseRenderCtx = {
+    message,
     segment,
     peer,
     pictureId,
@@ -715,7 +718,6 @@ export function SegmentView({
     faceSize,
     fileContext,
     markdownSource,
-    pictureClassName,
     resolveSenderName,
     canMentionAll,
     onMention,
@@ -729,66 +731,74 @@ export function SegmentView({
       onDelete,
     },
   };
-  const customRenderer = useSegmentRenderer(segment, renderCtx);
-  if (customRenderer) {
-    return (
-      <ExtensionErrorBoundary extensionId={customRenderer.extensionId}>
-        {customRenderer.renderer.render(renderCtx)}
-      </ExtensionErrorBoundary>
+  const renderBuiltin = () => {
+    switch (segment.type) {
+      case 'text':
+        return (
+          <LinkedText
+            text={segment.text}
+            transformText={transformText}
+            inlineContext={{ message, peer: fileContext?.peer ?? message?.peer, outgoing }}
+          />
+        );
+      case 'mention':
+        return (
+          <MentionView
+            segment={segment}
+            peer={peer}
+            resolveSenderName={resolveSenderName}
+            canMentionAll={canMentionAll}
+            onMention={onMention}
+          />
+        );
+      case 'face':
+        return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} size={faceSize} />;
+      case 'image':
+        return (
+          <PictureView
+            segment={segment}
+            id={pictureId}
+            className={pictureClassName}
+            onReply={onReply}
+            onPlusOne={onPlusOne}
+            onForward={onForward}
+            onSelect={onSelect}
+            onRecall={onRecall}
+            onRetry={onRetry}
+            onDelete={onDelete}
+          />
+        );
+      case 'market-face':
+        return (
+          <PictureView
+            segment={segment}
+            id={pictureId}
+            className="my-1 rounded-lg"
+            onReply={onReply}
+            onPlusOne={onPlusOne}
+            onForward={onForward}
+            onSelect={onSelect}
+            onRecall={onRecall}
+            onRetry={onRetry}
+            onDelete={onDelete}
+          />
+        );
+      case 'reply':
+        // Rendered by the bubble as a quote above the text.
+        return null;
+      default:
+        return <span className="opacity-80">{summarize([segment])}</span>;
+    }
+  };
+  const customRenderers = useSegmentRenderers(segment, { ...baseRenderCtx, renderDefault: renderBuiltin });
+  if (customRenderers.length > 0) {
+    return composeRendererChain(
+      customRenderers,
+      (entry, renderDefault) => entry.renderer.render({ ...baseRenderCtx, renderDefault }),
+      renderBuiltin,
     );
   }
-
-  switch (segment.type) {
-    case 'text':
-      return <LinkedText text={segment.text} transformText={transformText} />;
-    case 'mention':
-      return (
-        <MentionView
-          segment={segment}
-          peer={peer}
-          resolveSenderName={resolveSenderName}
-          canMentionAll={canMentionAll}
-          onMention={onMention}
-        />
-      );
-    case 'face':
-      return <FaceView faceId={segment.faceId} summary={segment.summary} isLarge={segment.isLarge} size={faceSize} />;
-    case 'image':
-      return (
-        <PictureView
-          segment={segment}
-          id={pictureId}
-          className={pictureClassName}
-          onReply={onReply}
-          onPlusOne={onPlusOne}
-          onForward={onForward}
-          onSelect={onSelect}
-          onRecall={onRecall}
-          onRetry={onRetry}
-          onDelete={onDelete}
-        />
-      );
-    case 'market-face':
-      return (
-        <PictureView
-          segment={segment}
-          id={pictureId}
-          className="my-1 rounded-lg"
-          onReply={onReply}
-          onPlusOne={onPlusOne}
-          onForward={onForward}
-          onSelect={onSelect}
-          onRecall={onRecall}
-          onRetry={onRetry}
-          onDelete={onDelete}
-        />
-      );
-    case 'reply':
-      // Rendered by the bubble as a quote above the text.
-      return null;
-    default:
-      return <span className="opacity-80">{summarize([segment])}</span>;
-  }
+  return renderBuiltin();
 }
 
 type QuoteThumbnailSegment = PictureSegment | VideoSegment;
@@ -967,7 +977,7 @@ export function ContentBubble({
   const openLink = useExternalLink();
   const transformText = useDisplayTextTransform();
   const [menu, setMenu] = useState<{ at: MenuPosition; parts: ClipboardPart[]; linkHref?: string }>();
-  const linkAction = useLinkResolution(menu?.linkHref);
+  const linkAction = useLinkResolution(menu?.linkHref, { message, peer: fileContext?.peer ?? message?.peer });
   const extMenuItems = useMenuItems(
     'menu.message',
     menu
@@ -1056,6 +1066,7 @@ export function ContentBubble({
             <SegmentView
               // biome-ignore lint/suspicious/noArrayIndexKey: see above
               key={index}
+              message={message}
               segment={segment}
               peer={peer}
               pictureId={messageKey !== undefined ? pictureItemId(messageKey, index) : undefined}

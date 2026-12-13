@@ -44,11 +44,16 @@ import NotificationsPane from '@/components/NotificationsPane';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
-import SidebarTabs, { type SidebarTab, tabLabels } from '@/components/SidebarTabs';
+import SidebarTabs, {
+  type BuiltinSidebarTab,
+  navViewTabId,
+  type SidebarTab,
+  tabLabels,
+} from '@/components/SidebarTabs';
 import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
-import { executeCommand, useChatSidePanels } from '@/lib/extensions/registry';
+import { executeCommand, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
 import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
 import {
@@ -565,18 +570,19 @@ const ChatPane = memo(function ChatPane({
               openSidePanel={openSidePanel}
             />
           </h2>
-          <ExtensionSlot
-            name="chat.header.actions"
-            props={{
-              conversation,
-              online,
-              activeSidePanel,
-              openSidePanel,
-              toggleSidePanel,
-              closeSidePanel,
-              titleMotion,
-            }}
-          />
+          <div className={`flex items-center gap-1.5 ${titleMotion}`}>
+            <ExtensionSlot
+              name="chat.header.actions"
+              props={{
+                conversation,
+                online,
+                activeSidePanel,
+                openSidePanel,
+                toggleSidePanel,
+                closeSidePanel,
+              }}
+            />
+          </div>
         </header>
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="relative isolate flex min-w-0 flex-1 flex-col">
@@ -703,7 +709,7 @@ function isWindowFocused(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
-const tabOrder: Record<SidebarTab, number> = { chats: 0, contacts: 1, settings: 2 };
+const builtinTabOrder: Record<BuiltinSidebarTab, number> = { chats: 0, contacts: 1, settings: 2 };
 
 export default function MainView({
   state,
@@ -714,14 +720,32 @@ export default function MainView({
   conversations: Conversation[];
   initialChat?: Peer;
 }) {
+  const navViews = useNavViews();
   const [tabState, setTabState] = useState<{ tab: SidebarTab; direction: -1 | 0 | 1 }>({ tab: 'chats', direction: 0 });
   const { tab, direction: tabDirection } = tabState;
-  const setTab = useCallback((next: SidebarTab) => {
-    setTabState((prev) => {
-      if (prev.tab === next) return prev;
-      return { tab: next, direction: tabOrder[next] > tabOrder[prev.tab] ? 1 : -1 };
-    });
-  }, []);
+  const tabIndexOf = useCallback(
+    (id: SidebarTab) => {
+      if (id in builtinTabOrder) return builtinTabOrder[id as BuiltinSidebarTab];
+      const extIndex = navViews.findIndex((entry) => navViewTabId(entry) === id);
+      return extIndex === -1 ? 99 : 3 + extIndex;
+    },
+    [navViews],
+  );
+  const setTab = useCallback(
+    (next: SidebarTab) => {
+      setTabState((prev) => {
+        if (prev.tab === next) return prev;
+        return { tab: next, direction: tabIndexOf(next) > tabIndexOf(prev.tab) ? 1 : -1 };
+      });
+    },
+    [tabIndexOf],
+  );
+  const activeNavView = navViews.find((entry) => navViewTabId(entry) === tab);
+  useEffect(() => {
+    if (!(tab in builtinTabOrder) && !activeNavView) {
+      setTabState({ tab: 'chats', direction: -1 });
+    }
+  }, [activeNavView, tab]);
   const [windowFocused, setWindowFocused] = useState(isWindowFocused);
   useEffect(() => {
     const sync = () => setWindowFocused(isWindowFocused());
@@ -940,7 +964,9 @@ export default function MainView({
     }
     return undefined;
   }, [listed, activeChat, unlistedName, unlistedMuted, unlistedAssistant, unlistedShielded]);
-  const titleValues = useWindowTitle({ state, conversations, chat: current, tab: tabLabels[tab] });
+  const currentTabLabel =
+    tab in tabLabels ? tabLabels[tab as BuiltinSidebarTab] : (activeNavView?.view.title ?? tabLabels.chats);
+  const titleValues = useWindowTitle({ state, conversations, chat: current, tab: currentTabLabel });
   const sidebarMotion =
     tabDirection > 0
       ? 'motion-safe:animate-slide-in-right'
@@ -975,12 +1001,21 @@ export default function MainView({
               onSelect={setSelectedContact}
               onOpenChat={openChat}
             />
-          ) : (
+          ) : tab === 'settings' ? (
             <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
-          )}
+          ) : activeNavView ? (
+            <ExtensionErrorBoundary extensionId={activeNavView.extensionId}>
+              {activeNavView.view.renderSidebar ? (
+                activeNavView.view.renderSidebar()
+              ) : (
+                <div className="px-4 py-3 font-medium text-muted text-xs">{activeNavView.view.title}</div>
+              )}
+            </ExtensionErrorBoundary>
+          ) : null}
         </div>
         <SidebarTabs
           active={tab}
+          extraViews={navViews}
           unreadCount={unreadCount}
           hasUpdate={hasUpdate}
           onChange={setTab}
@@ -992,7 +1027,16 @@ export default function MainView({
         key={tab === 'chats' ? (current ? 'chat' : 'empty') : tab}
         className={`flex min-w-0 flex-1 ${mainPaneMotion}`}
       >
-        {tab === 'settings' ? (
+        {activeNavView ? (
+          <ExtensionErrorBoundary extensionId={activeNavView.extensionId}>
+            <section className="flex min-w-0 flex-1 flex-col bg-background">
+              <div className="app-drag h-14 shrink-0 border-separator border-b px-5 flex items-center">
+                <h2 className="font-semibold text-base">{activeNavView.view.title}</h2>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto">{activeNavView.view.renderMain()}</div>
+            </section>
+          </ExtensionErrorBoundary>
+        ) : tab === 'settings' ? (
           <SettingsPane
             section={settingsSection}
             state={state}

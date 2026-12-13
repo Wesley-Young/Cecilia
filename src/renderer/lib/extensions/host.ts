@@ -29,15 +29,16 @@ import {
   registerCommand,
   registerComposerToolbarButton,
   registerGalleryExtractor,
+  registerInlineRule,
   registerLinkHandler,
   registerMenuItem,
+  registerNavView,
   registerNoticeRenderer,
   registerSegmentRenderer,
   registerSettingsPanel,
   registerSidePanel,
   registerSlot,
   registerStandaloneRenderer,
-  registerTextTransform,
   runAfterSend,
   runBeforeSend,
 } from './registry';
@@ -463,6 +464,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     },
     panels: {
       registerChatSidePanel: (panel) => bag.add(registerSidePanel(id, panel)),
+      registerNavView: (view) => bag.add(registerNavView(id, view)),
     },
     composer: {
       registerToolbarButton: (button) => bag.add(registerComposerToolbarButton(id, button)),
@@ -470,8 +472,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     messages: {
       onBeforeSend: (hook, options) => bag.add(registerBeforeSend(id, hook, options?.priority ?? 0)),
       onAfterSend: (hook, options) => bag.add(registerAfterSend(id, hook, options?.priority ?? 0)),
-      registerTextTransform: (transform, options) =>
-        bag.add(registerTextTransform(id, transform, options?.priority ?? 0)),
+      registerInlineRule: (rule) => bag.add(registerInlineRule(id, rule)),
       registerNoticeRenderer: (renderer) => bag.add(registerNoticeRenderer(id, renderer)),
       registerStandaloneRenderer: (renderer) => bag.add(registerStandaloneRenderer(id, renderer)),
       registerSegmentRenderer: (renderer) => bag.add(registerSegmentRenderer(id, renderer)),

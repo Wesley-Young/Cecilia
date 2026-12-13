@@ -207,7 +207,6 @@ export function ContextMenu({
           message: rowContext.message,
           at,
           onClose,
-          ...(rowContext.onToggleReaction ? { onToggleReaction: rowContext.onToggleReaction } : {}),
         }
       : undefined;
   const headerEntries = headerProps ? filterSlotEntries(slotEntries, headerProps) : [];

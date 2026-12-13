@@ -5,13 +5,13 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import type { ForwardedMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
-import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import Flash from '@/components/Flash';
 import { type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
 import { ContentBubble } from '@/components/SegmentView';
-import { useStandaloneRenderer } from '@/lib/extensions/registry';
+import { useStandaloneRenderers } from '@/lib/extensions/registry';
 import type { StandaloneRenderContext } from '@/lib/extensions/types';
 import { initial, messageTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
@@ -90,16 +90,14 @@ function ForwardedRow({
           messageKey,
           segment: only,
           outgoing: false,
-          cornerClassName: 'rounded-tl-md',
-          dimClassName: '',
-          mediaClassName: 'rounded-2xl',
-          cardClassName: 'rounded-2xl rounded-tl-md shadow-xs',
+          grouped: false,
           inForward: true,
           fileContext,
           actions: {},
+          renderDefault: () => null,
         }
       : undefined;
-  const standalone = useStandaloneRenderer(standaloneCtx?.segment, standaloneCtx);
+  const standaloneRenderers = useStandaloneRenderers(standaloneCtx?.segment, standaloneCtx);
 
   return (
     <div ref={rowRef} className="relative isolate flex gap-2.5 px-5 pt-3">
@@ -110,10 +108,12 @@ function ForwardedRow({
       </Avatar>
       <div className="flex min-w-0 max-w-[min(80%,32rem)] flex-col items-start">
         <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>
-        {standalone && standaloneCtx ? (
-          <ExtensionErrorBoundary extensionId={standalone.extensionId}>
-            {standalone.renderer.render(standaloneCtx)}
-          </ExtensionErrorBoundary>
+        {standaloneRenderers.length > 0 && standaloneCtx ? (
+          composeRendererChain(
+            standaloneRenderers,
+            (entry, renderDefault) => entry.renderer.render({ ...standaloneCtx, renderDefault }),
+            () => null,
+          )
         ) : (
           <>
             <ContentBubble

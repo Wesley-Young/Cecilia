@@ -11,12 +11,15 @@ import type {
   Disposable,
   ExtractedGalleryImage,
   GalleryExtractorContribution,
+  InlineTextRuleContribution,
   LinkHandler,
   LinkResolution,
+  LinkResolveContext,
   MediaViewerImage,
   MenuContextMap,
   MenuItemContribution,
   MenuLocation,
+  NavViewContribution,
   NoticeRendererContribution,
   OutgoingMessageDraft,
   OverlayRenderer,
@@ -289,6 +292,57 @@ export function useChatSidePanels(): readonly RegisteredSidePanel[] {
   );
 }
 
+// --- Top-level Nav View Registry ---
+
+export interface RegisteredNavView {
+  id: string;
+  extensionId: string;
+  priority: number;
+  view: NavViewContribution;
+}
+
+const navViews: RegisteredNavView[] = [];
+const navViewListeners = new Set<() => void>();
+let navViewSnapshot: readonly RegisteredNavView[] = [];
+
+function notifyNavViews() {
+  navViewSnapshot = [...navViews];
+  for (const listener of navViewListeners) listener();
+}
+
+export function registerNavView(extensionId: string, view: NavViewContribution): Disposable {
+  const entry: RegisteredNavView = {
+    id: view.id,
+    extensionId,
+    priority: view.priority ?? 0,
+    view,
+  };
+  const existing = navViews.findIndex((item) => item.extensionId === extensionId && item.id === view.id);
+  if (existing !== -1) navViews.splice(existing, 1);
+  navViews.push(entry);
+  navViews.sort(comparePriority);
+  notifyNavViews();
+  return () => {
+    const index = navViews.indexOf(entry);
+    if (index !== -1) {
+      navViews.splice(index, 1);
+      notifyNavViews();
+    }
+  };
+}
+
+export function useNavViews(): readonly RegisteredNavView[] {
+  return useSyncExternalStore(
+    (listener) => {
+      navViewListeners.add(listener);
+      return () => {
+        navViewListeners.delete(listener);
+      };
+    },
+    () => navViewSnapshot,
+  );
+}
+
 // --- Composer Toolbar Registry ---
 
 export interface RegisteredComposerToolbarButton {
@@ -425,64 +479,92 @@ export function runAfterSend(event: AfterSendEvent) {
   }
 }
 
-// --- Display Text Transform Pipeline ---
+// --- Inline Text Rule Pipeline ---
 
-interface RegisteredTextTransform {
+export interface RegisteredInlineRule {
   id: string;
   extensionId: string;
   priority: number;
-  transform: TextTransform;
+  rule: InlineTextRuleContribution;
 }
 
 const identityTextTransform: TextTransform = (text) => text;
-const textTransforms: RegisteredTextTransform[] = [];
-const textTransformListeners = new Set<() => void>();
+const inlineRules: RegisteredInlineRule[] = [];
+const inlineRuleListeners = new Set<() => void>();
 let combinedTextTransform: TextTransform = identityTextTransform;
+let inlineRuleSnapshot: readonly RegisteredInlineRule[] = [];
 
-function rebuildTextTransform() {
-  if (textTransforms.length === 0) {
+function rebuildInlineRules() {
+  inlineRuleSnapshot = [...inlineRules];
+  const transforms = inlineRules
+    .filter(
+      (
+        entry,
+      ): entry is RegisteredInlineRule & {
+        rule: { transformText: NonNullable<InlineTextRuleContribution['transformText']> };
+      } => entry.rule.transformText !== undefined,
+    )
+    .map((entry) => ({ extensionId: entry.extensionId, fn: entry.rule.transformText }));
+  if (transforms.length === 0) {
     combinedTextTransform = identityTextTransform;
   } else {
-    const chain = textTransforms.map((entry) => ({ extensionId: entry.extensionId, fn: entry.transform }));
     combinedTextTransform = (text: string) => {
       let current = text;
-      for (const item of chain) {
+      for (const item of transforms) {
         try {
-          current = item.fn(current);
+          current = item.fn(current, {});
         } catch (error) {
-          console.error(`[extension:${item.extensionId}] textTransform failed`, error);
+          console.error(`[extension:${item.extensionId}] inline rule transformText failed`, error);
         }
       }
       return current;
     };
   }
-  for (const listener of textTransformListeners) listener();
+  for (const listener of inlineRuleListeners) listener();
 }
 
-export function registerTextTransform(extensionId: string, transform: TextTransform, priority = 0): Disposable {
-  const entry: RegisteredTextTransform = { id: String(nextHookId++), extensionId, priority, transform };
-  textTransforms.push(entry);
-  textTransforms.sort(comparePriority);
-  rebuildTextTransform();
+export function registerInlineRule(extensionId: string, rule: InlineTextRuleContribution): Disposable {
+  const entry: RegisteredInlineRule = {
+    id: rule.id,
+    extensionId,
+    priority: rule.priority ?? 0,
+    rule,
+  };
+  inlineRules.push(entry);
+  inlineRules.sort(comparePriority);
+  rebuildInlineRules();
   return () => {
-    const index = textTransforms.indexOf(entry);
+    const index = inlineRules.indexOf(entry);
     if (index !== -1) {
-      textTransforms.splice(index, 1);
-      rebuildTextTransform();
+      inlineRules.splice(index, 1);
+      rebuildInlineRules();
     }
   };
 }
 
-/** Returns a stable display-text transform function (identity when no transform extensions are active). */
+/** Returns a stable display-text transform function (identity when no transform rules are active). */
 export function useDisplayTextTransform(): TextTransform {
   return useSyncExternalStore(
     (listener) => {
-      textTransformListeners.add(listener);
+      inlineRuleListeners.add(listener);
       return () => {
-        textTransformListeners.delete(listener);
+        inlineRuleListeners.delete(listener);
       };
     },
     () => combinedTextTransform,
+  );
+}
+
+/** Returns all active inline text rules (both plain transforms and rich tokenizers) in priority order. */
+export function useInlineTextRules(): readonly RegisteredInlineRule[] {
+  return useSyncExternalStore(
+    (listener) => {
+      inlineRuleListeners.add(listener);
+      return () => {
+        inlineRuleListeners.delete(listener);
+      };
+    },
+    () => inlineRuleSnapshot,
   );
 }
 
@@ -529,10 +611,10 @@ export function registerLinkHandler(extensionId: string, handler: LinkHandler): 
 }
 
 /** Resolves a URL through registered extension link handlers in priority order, or returns null for default handling. */
-export function resolveLink(url: string): LinkResolution | null {
+export function resolveLink(url: string, ctx?: LinkResolveContext): LinkResolution | null {
   for (const entry of linkHandlers) {
     try {
-      const resolution = entry.handler.resolve(url);
+      const resolution = entry.handler.resolve(url, ctx);
       if (resolution !== null) return resolution;
     } catch (error) {
       console.error(`[extension:${entry.extensionId}] link handler "${entry.id}" failed`, error);
@@ -542,7 +624,7 @@ export function resolveLink(url: string): LinkResolution | null {
 }
 
 /** Subscribes to link handler changes and resolves `url` reactively for context menus and cards. */
-export function useLinkResolution(url: string | undefined): LinkResolution | null {
+export function useLinkResolution(url: string | undefined, ctx?: LinkResolveContext): LinkResolution | null {
   useSyncExternalStore(
     (listener) => {
       linkListeners.add(listener);
@@ -552,7 +634,7 @@ export function useLinkResolution(url: string | undefined): LinkResolution | nul
     },
     () => linkVersion,
   );
-  return url ? resolveLink(url) : null;
+  return url ? resolveLink(url, ctx) : null;
 }
 
 // --- Overlay Registry ---
@@ -646,7 +728,7 @@ export function registerNoticeRenderer(extensionId: string, renderer: NoticeRend
   };
 }
 
-export function useNoticeRenderer(segment: NoticeSegment | undefined): RegisteredNoticeRenderer | undefined {
+export function useNoticeRenderers(segment: NoticeSegment | undefined): readonly RegisteredNoticeRenderer[] {
   useSyncExternalStore(
     (listener) => {
       noticeListeners.add(listener);
@@ -656,17 +738,18 @@ export function useNoticeRenderer(segment: NoticeSegment | undefined): Registere
     },
     () => noticeVersion,
   );
-  if (!segment) return undefined;
+  if (!segment) return [];
+  const matched: RegisteredNoticeRenderer[] = [];
   for (const entry of noticeRenderers) {
     if (entry.renderer.noticeType !== '*' && entry.renderer.noticeType !== segment.type) continue;
     try {
       if (entry.renderer.match && !entry.renderer.match(segment)) continue;
-      return entry;
+      matched.push(entry);
     } catch (error) {
       console.error(`[extension:${entry.extensionId}] notice renderer "${entry.id}" match failed`, error);
     }
   }
-  return undefined;
+  return matched;
 }
 
 export interface RegisteredStandaloneRenderer {
@@ -704,10 +787,10 @@ export function registerStandaloneRenderer(extensionId: string, renderer: Standa
   };
 }
 
-export function useStandaloneRenderer(
+export function useStandaloneRenderers(
   segment: Segment | undefined,
   ctx: StandaloneRenderContext | undefined,
-): RegisteredStandaloneRenderer | undefined {
+): readonly RegisteredStandaloneRenderer[] {
   useSyncExternalStore(
     (listener) => {
       standaloneListeners.add(listener);
@@ -717,17 +800,18 @@ export function useStandaloneRenderer(
     },
     () => standaloneVersion,
   );
-  if (!segment || !ctx) return undefined;
+  if (!segment || !ctx) return [];
+  const matched: RegisteredStandaloneRenderer[] = [];
   for (const entry of standaloneRenderers) {
     if (entry.renderer.segmentType !== '*' && entry.renderer.segmentType !== segment.type) continue;
     try {
       if (entry.renderer.match && !entry.renderer.match(segment, ctx)) continue;
-      return entry;
+      matched.push(entry);
     } catch (error) {
       console.error(`[extension:${entry.extensionId}] standalone renderer "${entry.id}" match failed`, error);
     }
   }
-  return undefined;
+  return matched;
 }
 
 export interface RegisteredSegmentRenderer {
@@ -765,7 +849,7 @@ export function registerSegmentRenderer(extensionId: string, renderer: SegmentRe
   };
 }
 
-export function useSegmentRenderer(segment: Segment, ctx: SegmentRenderContext): RegisteredSegmentRenderer | undefined {
+export function useSegmentRenderers(segment: Segment, ctx: SegmentRenderContext): readonly RegisteredSegmentRenderer[] {
   useSyncExternalStore(
     (listener) => {
       segmentListeners.add(listener);
@@ -775,16 +859,17 @@ export function useSegmentRenderer(segment: Segment, ctx: SegmentRenderContext):
     },
     () => segmentVersion,
   );
+  const matched: RegisteredSegmentRenderer[] = [];
   for (const entry of segmentRenderers) {
     if (entry.renderer.segmentType !== '*' && entry.renderer.segmentType !== segment.type) continue;
     try {
       if (entry.renderer.match && !entry.renderer.match(segment, ctx)) continue;
-      return entry;
+      matched.push(entry);
     } catch (error) {
       console.error(`[extension:${entry.extensionId}] segment renderer "${entry.id}" match failed`, error);
     }
   }
-  return undefined;
+  return matched;
 }
 
 interface RegisteredGalleryExtractor {
