@@ -1,31 +1,33 @@
-import { type Logger, serviceToken } from '@fraqjs/kernel';
+import type { Logger } from '@fraqjs/kernel';
 
-import type { NetworkService } from '#main/plugins/network/service.ts';
-import type { SecretStore } from '#main/plugins/secrets/service.ts';
-import type {
-  GitHubCommitPreview,
-  GitHubIssuePreview,
-  GitHubPreviewData,
-  GitHubPreviewResult,
-  GitHubProfilePreview,
-  GitHubPullPreview,
-  GitHubReleasePreview,
-  GitHubRepoPreview,
-  GitHubStatus,
-  GitHubTarget,
+import { builtinExtensionDefaults, builtinExtensionIds, findBuiltinManifest } from '#core/model/extension.ts';
+import type { MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
+import {
+  type GitHubCommitPreview,
+  type GitHubIssuePreview,
+  type GitHubPreviewData,
+  type GitHubPreviewResult,
+  type GitHubProfilePreview,
+  type GitHubPullPreview,
+  type GitHubReleasePreview,
+  type GitHubRepoPreview,
+  type GitHubStatus,
+  type GitHubTarget,
+  githubSetTokenSchema,
+  githubTargetSchema,
 } from './schema.ts';
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const apiOrigin = 'https://api.github.com';
-const tokenSecretKey = 'github-preview-token';
+const legacyTokenSecretKey = 'github-preview-token';
+const tokenSecretKey = 'token';
 const maxCacheEntries = 200;
 const maxNotFoundEntries = 1_000;
 const maxConcurrency = 3;
 const requestTimeoutMs = 8_000;
 const saveDebounceMs = 1_500;
-/** Minimum remaining API quota reserved for explicit GitHub URLs before skipping speculative shorthand probes. */
 const speculativeRateLimitReserve = 100;
 
 const ttlDefaultMs = 15 * 60 * 1000;
@@ -34,11 +36,6 @@ const ttlNotFoundMs = 10 * 60 * 1000;
 const ttlSpeculativeNotFoundMs = 24 * 60 * 60 * 1000;
 
 const validPreviewKinds = new Set(['repo', 'issue', 'pull', 'release', 'commit', 'profile']);
-
-export interface GitHubPreviewOptions {
-  cacheFile: string;
-  userAgent: string;
-}
 
 interface CachedEntry {
   data: GitHubPreviewData;
@@ -145,7 +142,6 @@ function safeAvatarUrl(value: unknown): string | null {
   return null;
 }
 
-/** Strips common Markdown syntax from release notes into a concise plain-text excerpt. */
 function stripMarkdown(raw: string): string {
   if (!raw) return '';
   const cleaned = raw
@@ -313,17 +309,9 @@ function mapProfile(raw: Record<string, unknown>, fallbackLogin: string): GitHub
   };
 }
 
-/**
- * Fetches, normalizes, and caches GitHub metadata for inline chat previews via Cecilia's shared `NetworkService`
- * (honoring the global proxy setting), with ETag revalidation, concurrency limiting, and rate-limit protection.
- */
-export class GitHubPreviewService {
-  static readonly token = serviceToken<GitHubPreviewService>('cecilia/GitHubPreviewService');
-  private readonly secrets: SecretStore;
-  private readonly network: NetworkService;
+class GitHubPreviewRuntime {
+  private readonly ctx: MainExtensionContext;
   private readonly cacheFile: string;
-  private readonly userAgent: string;
-  private readonly logger: Logger;
   private readonly cache = new Map<string, CachedEntry>();
   private readonly notFoundCache = new Map<string, NotFoundEntry>();
   private readonly inflight = new Map<string, Promise<GitHubPreviewResult>>();
@@ -338,47 +326,20 @@ export class GitHubPreviewService {
   private pendingSave: Promise<void> = Promise.resolve();
 
   constructor(
-    secrets: SecretStore,
-    network: NetworkService,
+    ctx: MainExtensionContext,
     cacheFile: string,
-    userAgent: string,
     initialToken: string | undefined,
     initialCache: LoadedCache,
-    logger: Logger,
   ) {
-    this.secrets = secrets;
-    this.network = network;
+    this.ctx = ctx;
     this.cacheFile = cacheFile;
-    this.userAgent = userAgent;
     this.cachedToken = initialToken;
-    this.logger = logger;
     for (const [key, entry] of initialCache.entries) {
       this.cache.set(key, entry);
     }
     for (const [key, entry] of initialCache.notFound) {
       this.notFoundCache.set(key, entry);
     }
-  }
-
-  static async create(
-    options: GitHubPreviewOptions,
-    secrets: SecretStore,
-    network: NetworkService,
-    logger: Logger,
-  ): Promise<GitHubPreviewService> {
-    const [token, initialCache] = await Promise.all([
-      secrets.get(tokenSecretKey).catch(() => undefined),
-      loadCache(options.cacheFile, logger),
-    ]);
-    return new GitHubPreviewService(
-      secrets,
-      network,
-      options.cacheFile,
-      options.userAgent,
-      token,
-      initialCache,
-      logger,
-    );
   }
 
   getStatus(): GitHubStatus {
@@ -392,14 +353,13 @@ export class GitHubPreviewService {
     };
   }
 
-  /** Stores or clears the optional GitHub Personal Access Token (never logged) and resets caches. */
   async setToken(rawToken: string): Promise<GitHubStatus> {
     const trimmed = rawToken.trim();
     if (trimmed) {
-      await this.secrets.set(tokenSecretKey, trimmed);
+      await this.ctx.secrets.set(tokenSecretKey, trimmed);
       this.cachedToken = trimmed;
     } else {
-      await this.secrets.delete(tokenSecretKey);
+      await this.ctx.secrets.delete(tokenSecretKey);
       this.cachedToken = undefined;
     }
     this.rateLimitedUntil = null;
@@ -426,7 +386,6 @@ export class GitHubPreviewService {
 
     const cached = this.cache.get(key);
     if (cached && cached.expiresAt > now) {
-      // Refresh LRU order.
       this.cache.delete(key);
       this.cache.set(key, cached);
       if (
@@ -466,8 +425,6 @@ export class GitHubPreviewService {
       return Promise.resolve({ status: 'ok', data: cached.data });
     }
 
-    // Reuse an already-cached pull request when resolving `owner/repo#number` as an issue (and vice versa),
-    // or a fresh `@latest` release entry when resolving its tag directly.
     if (target.kind === 'issue') {
       const pullKey = `pull:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}#${target.number}`;
       const pullCached = this.cache.get(pullKey);
@@ -575,7 +532,6 @@ export class GitHubPreviewService {
           return { status: 'rate-limited', resetAt: res.resetAt ?? Date.now() + 60_000 };
         const raw = asRecord(res.body);
         if (res.status !== 'ok' || !raw) return { status: 'error' };
-        // GitHub's issues endpoint also returns PRs; resolve full PR stats when an /issues/:n link points to a PR.
         if (raw.pull_request !== undefined) {
           const prRes = await this.fetchApi(
             `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/pulls/${target.number}`,
@@ -666,15 +622,10 @@ export class GitHubPreviewService {
       return false;
     }
     if (speculative || !negative.speculative) return true;
-    // Explicit URLs only honor a speculative 404 for the shorter explicit negative TTL.
     const explicitExpiry = negative.expiresAt - ttlSpeculativeNotFoundMs + ttlNotFoundMs;
     return explicitExpiry > now;
   }
 
-  /**
-   * Resolves the repository's latest release tag via the shared `@latest` preview cache. Returns the tag string when
-   * known, `null` when the repository has no published non-prerelease release, or `undefined` when unavailable.
-   */
   private async resolveLatestTag(
     owner: string,
     repo: string,
@@ -760,7 +711,7 @@ export class GitHubPreviewService {
           'utf8',
         );
       } catch (error) {
-        this.logger.warn('Failed to persist GitHub preview cache', error);
+        this.ctx.logger.warn('Failed to persist GitHub preview cache', error);
       }
     });
   }
@@ -792,13 +743,13 @@ export class GitHubPreviewService {
       const headers: Record<string, string> = {
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': this.userAgent,
+        'User-Agent': this.ctx.userAgent,
       };
       if (this.cachedToken) headers.Authorization = `Bearer ${this.cachedToken}`;
       if (etag) headers['If-None-Match'] = etag;
 
       const signal = AbortSignal.any([this.abortController.signal, AbortSignal.timeout(requestTimeoutMs)]);
-      const response = await this.network.fetch(`${apiOrigin}${path}`, { headers, signal });
+      const response = await this.ctx.net.fetch(`${apiOrigin}${path}`, { headers, signal });
 
       const remaining = response.headers.get('x-ratelimit-remaining');
       const resetHeader = response.headers.get('x-ratelimit-reset');
@@ -808,9 +759,7 @@ export class GitHubPreviewService {
         this.rateLimitResetAt = resetAt;
       }
 
-      if (response.status === 304) {
-        return { status: 'not-modified' };
-      }
+      if (response.status === 304) return { status: 'not-modified' };
       if (response.status === 429 || (response.status === 403 && remaining === '0')) {
         this.rateLimitedUntil = resetAt;
         return { status: 'rate-limited', resetAt };
@@ -818,12 +767,9 @@ export class GitHubPreviewService {
       if (response.status === 404 || response.status === 401 || response.status === 403 || response.status === 451) {
         return { status: 'not-found' };
       }
-      if (!response.ok) {
-        return { status: 'error' };
-      }
-      if (remaining === '0') {
-        this.rateLimitedUntil = resetAt;
-      }
+      if (!response.ok) return { status: 'error' };
+      if (remaining === '0') this.rateLimitedUntil = resetAt;
+
       const body: unknown = await response.json();
       const nextEtag = response.headers.get('etag') ?? undefined;
       return { status: 'ok', body, ...(nextEtag ? { etag: nextEtag } : {}) };
@@ -834,7 +780,6 @@ export class GitHubPreviewService {
     }
   }
 
-  /** Clears cached GitHub link previews from memory and disk without affecting the saved token. */
   async clearCache(): Promise<void> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
@@ -913,3 +858,26 @@ async function loadCache(file: string, logger: Logger): Promise<LoadedCache> {
   }
   return { entries, notFound };
 }
+
+export const githubPreviewMainExtension: MainExtensionDefinition = {
+  manifest: findBuiltinManifest(builtinExtensionIds.githubPreview),
+  defaultConfig: builtinExtensionDefaults[builtinExtensionIds.githubPreview],
+  async activate(ctx) {
+    const cacheFile = join(ctx.cache.dir, 'previews.json');
+    await ctx.secrets.migrateLegacyKey(legacyTokenSecretKey, tokenSecretKey);
+    const [token, initialCache] = await Promise.all([
+      ctx.secrets.get(tokenSecretKey).catch(() => undefined),
+      loadCache(cacheFile, ctx.logger),
+    ]);
+    const runtime = new GitHubPreviewRuntime(ctx, cacheFile, token, initialCache);
+    ctx.subscriptions.add(() => runtime.dispose());
+    ctx.cache.registerCleaner(
+      'previews',
+      () => runtime.clearCache(),
+      () => [cacheFile],
+    );
+    ctx.rpc.handle('preview', (input) => runtime.preview(githubTargetSchema.parse(input)));
+    ctx.rpc.handle('status', () => runtime.getStatus());
+    ctx.rpc.handle('setToken', (input) => runtime.setToken(githubSetTokenSchema.parse(input).token));
+  },
+};

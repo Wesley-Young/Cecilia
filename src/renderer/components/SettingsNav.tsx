@@ -1,13 +1,4 @@
-import {
-  HardDrive,
-  Info,
-  Keyboard,
-  MessageSquare,
-  Palette,
-  SlidersHorizontal,
-  Sparkles,
-  UserRound,
-} from 'lucide-react';
+import { HardDrive, Info, Keyboard, MessageSquare, Palette, Puzzle, SlidersHorizontal, UserRound } from 'lucide-react';
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 
 export type SettingsSection =
@@ -15,7 +6,7 @@ export type SettingsSection =
   | 'chat'
   | 'appearance'
   | 'shortcuts'
-  | 'toolbox'
+  | 'plugins'
   | 'storage'
   | 'account'
   | 'about';
@@ -25,7 +16,7 @@ const sections: readonly SettingsSection[] = [
   'chat',
   'appearance',
   'shortcuts',
-  'toolbox',
+  'plugins',
   'storage',
   'account',
   'about',
@@ -35,7 +26,7 @@ export const settingsSectionLabels = {
   chat: '聊天',
   appearance: '外观',
   shortcuts: '快捷键',
-  toolbox: '百宝箱',
+  plugins: '插件',
   storage: '存储',
   account: '账号',
   about: '关于',
@@ -46,7 +37,7 @@ const sectionIcons = {
   chat: MessageSquare,
   appearance: Palette,
   shortcuts: Keyboard,
-  toolbox: Sparkles,
+  plugins: Puzzle,
   storage: HardDrive,
   account: UserRound,
   about: Info,

@@ -28,6 +28,8 @@ export interface AppConfig {
   remote: RemoteAccountConfig;
   /** Whether `--no-custom-css` was passed on the command line to bypass custom CSS for this session. */
   noCustomCss: boolean;
+  /** Whether `--no-plugins` was passed on the command line to bypass optional plugins for this session. */
+  noPlugins: boolean;
 }
 
 const env = process.env;
@@ -91,5 +93,6 @@ export function loadConfig(): AppConfig {
     account: { mock: env.CECILIA_MOCK === '1', mockQuiet: env.CECILIA_MOCK_QUIET === '1' },
     remote: loadRemoteConfig(),
     noCustomCss: process.argv.includes('--no-custom-css'),
+    noPlugins: process.argv.includes('--no-plugins'),
   };
 }

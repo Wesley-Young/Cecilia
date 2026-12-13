@@ -4,11 +4,12 @@ import { CircleAlert, Copy, Link2, RotateCw, User, Users } from 'lucide-react';
 import { useState } from 'react';
 
 import { friendName } from '#core/model/contact.ts';
+import { builtinExtensionIds } from '#core/model/extension.ts';
 import type { Peer } from '#core/model/peer.ts';
 import QrCode from '@/components/QrCode';
 import { initial } from '@/lib/format';
-import type { ParsedQmLink } from '@/lib/qm';
-import { core, shell } from '@/lib/rpc';
+import { core, type QmPreviewResult, shell } from '@/lib/rpc';
+import type { ParsedQmLink } from './links';
 
 const previewStaleTime = 30 * 60 * 1000;
 
@@ -47,15 +48,23 @@ export function QmShareDialog({
   onOpenPeer?: (peer: Peer) => void;
 }) {
   const query = useQuery({
-    ...shell.qm.preview.queryOptions(link?.target ?? { kind: 'short', code: 'placeholder' }, {
-      staleTime: previewStaleTime,
-      retry: false,
-    }),
+    ...shell.extensions.query.queryOptions(
+      {
+        id: builtinExtensionIds.qmPreview,
+        method: 'preview',
+        payload: link?.target ?? { kind: 'short', code: 'placeholder' },
+      },
+      {
+        staleTime: previewStaleTime,
+        retry: false,
+      },
+    ),
     enabled: link !== undefined,
   });
 
-  const data = query.data?.status === 'ok' ? query.data.data : undefined;
-  const notFound = !query.isPending && !query.isError && query.data?.status === 'not-found';
+  const result = query.data as QmPreviewResult | undefined;
+  const data = result?.status === 'ok' ? result.data : undefined;
+  const notFound = !query.isPending && !query.isError && result?.status === 'not-found';
 
   const joinedGroup = useQuery({
     ...core.contacts.groups.queryOptions(),

@@ -9,7 +9,7 @@ const endsWithCjk = new RegExp(`[${CJK}]$`);
  * Splits `text` into plain-text and link parts while applying pangu spacing only to plain text, keeping detected
  * http(s) URLs intact and adding a single space where CJK text directly touches a link boundary.
  */
-export function formatPanguParts(text: string): TextPart[] {
+function formatPanguParts(text: string): TextPart[] {
   const parts = splitTextLinks(text);
   if (parts.length === 0) return parts;
 

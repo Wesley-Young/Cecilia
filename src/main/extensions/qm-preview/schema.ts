@@ -3,7 +3,7 @@ import { z } from 'zod';
 const shortCodePattern = /^[A-Za-z0-9_-]{4,64}$/;
 const safeQueryPattern = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/;
 
-/** Structured `qm.qq.com` target accepted by the main-process preview service; prevents arbitrary URL fetching (SSRF). */
+/** Structured `qm.qq.com` target accepted by the main-process preview extension; prevents arbitrary URL fetching (SSRF). */
 export const qmTargetSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('short'),

@@ -1,10 +1,8 @@
 import type { Segment } from '#core/model/segment.ts';
 import { splitTextLinks } from '@/lib/links';
-import type { ShellInputs, ShellOutputs } from '@/lib/rpc';
+import type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget } from '@/lib/rpc';
 
-export type GitHubTarget = ShellInputs['github']['preview'];
-export type GitHubPreviewResult = ShellOutputs['github']['preview'];
-export type GitHubPreviewData = Extract<GitHubPreviewResult, { status: 'ok' }>['data'];
+export type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget };
 
 export interface ParsedGitHubLink {
   /** Stable deduplication key for this GitHub resource. */

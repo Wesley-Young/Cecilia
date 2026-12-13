@@ -1,0 +1,349 @@
+import { useSyncExternalStore } from 'react';
+
+import type { ExtensionsState, LegacyToolboxMigrationInput } from '#core/model/extension.ts';
+import { queryClient, shell, shellClient } from '@/lib/rpc';
+import {
+  closeOverlay,
+  closeOverlaysForExtension,
+  openOverlay,
+  registerBeforeSend,
+  registerLinkHandler,
+  registerSlot,
+  registerTextTransform,
+} from './registry';
+import {
+  type Disposable,
+  DisposableBag,
+  type RendererExtensionContext,
+  type RendererExtensionDefinition,
+} from './types';
+
+interface ActiveExtension {
+  definition: RendererExtensionDefinition;
+  bag: DisposableBag;
+}
+
+const definitions = new Map<string, RendererExtensionDefinition>();
+const activeExtensions = new Map<string, ActiveExtension>();
+const configStore = new Map<string, Record<string, unknown>>();
+const configListeners = new Map<string, Set<() => void>>();
+const configChangeCallbacks = new Map<string, Set<(config: Record<string, unknown>) => void>>();
+const rendererErrors = new Map<string, string>();
+const errorListeners = new Set<() => void>();
+let errorSnapshot: ReadonlyMap<string, string> = new Map();
+const emptyConfig: Record<string, unknown> = Object.freeze({});
+
+function notifyConfig(id: string, next: Record<string, unknown>) {
+  const listeners = configListeners.get(id);
+  if (listeners) {
+    for (const listener of listeners) listener();
+  }
+  const callbacks = configChangeCallbacks.get(id);
+  if (callbacks) {
+    for (const cb of callbacks) {
+      try {
+        cb({ ...next });
+      } catch (error) {
+        console.error(`[extension:${id}] config onChange listener failed`, error);
+      }
+    }
+  }
+}
+
+function setRendererError(id: string, message: string | undefined) {
+  if (message === undefined) {
+    if (!rendererErrors.delete(id)) return;
+  } else {
+    if (rendererErrors.get(id) === message) return;
+    rendererErrors.set(id, message);
+  }
+  errorSnapshot = new Map(rendererErrors);
+  for (const listener of errorListeners) listener();
+}
+
+export function useRendererExtensionErrors(): ReadonlyMap<string, string> {
+  return useSyncExternalStore(
+    (listener) => {
+      errorListeners.add(listener);
+      return () => {
+        errorListeners.delete(listener);
+      };
+    },
+    () => errorSnapshot,
+  );
+}
+
+export function getExtensionConfig<T extends Record<string, unknown> = Record<string, unknown>>(id: string): T {
+  return (configStore.get(id) ?? emptyConfig) as T;
+}
+
+export function useExtensionConfig<T extends Record<string, unknown> = Record<string, unknown>>(id: string): T {
+  return useSyncExternalStore(
+    (listener) => {
+      let set = configListeners.get(id);
+      if (!set) {
+        set = new Set();
+        configListeners.set(id, set);
+      }
+      set.add(listener);
+      return () => {
+        set?.delete(listener);
+      };
+    },
+    () => (configStore.get(id) ?? emptyConfig) as T,
+  );
+}
+
+function shallowEqualRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.is(a[key], b[key])) return false;
+  }
+  return true;
+}
+
+function createRendererContext(id: string, bag: DisposableBag): RendererExtensionContext {
+  return {
+    id,
+    subscriptions: bag,
+    rpc: {
+      query: async <TOutput = unknown>(method: string, payload?: unknown) =>
+        (await shellClient.extensions.query.query({ id, method, payload })) as TOutput,
+      mutate: async <TOutput = unknown>(method: string, payload?: unknown) =>
+        (await shellClient.extensions.mutate.mutate({ id, method, payload })) as TOutput,
+      queryKey: (method?: string, payload?: unknown) =>
+        method !== undefined
+          ? shell.extensions.query.queryKey(payload !== undefined ? { id, method, payload } : { id, method })
+          : shell.extensions.query.pathKey(),
+      invalidate: async (method?: string) => {
+        await queryClient.invalidateQueries({
+          queryKey: shell.extensions.query.pathKey(),
+          predicate: (query) => {
+            const meta = query.queryKey[1] as { input?: { id?: string; method?: string } } | undefined;
+            if (meta?.input?.id !== id) return false;
+            return method === undefined || meta.input.method === method;
+          },
+        });
+      },
+    },
+    config: {
+      get: <T extends Record<string, unknown>>() => getExtensionConfig<T>(id),
+      useConfig: <T extends Record<string, unknown>>() => useExtensionConfig<T>(id),
+      update: async (patch) => {
+        const nextState = await shellClient.extensions.updateConfig.mutate({ id, patch });
+        queryClient.setQueryData(shell.extensions.state.queryKey(), nextState);
+        syncExtensionsState(nextState);
+      },
+      onChange: (listener) => {
+        let set = configChangeCallbacks.get(id);
+        if (!set) {
+          set = new Set();
+          configChangeCallbacks.set(id, set);
+        }
+        set.add(listener);
+        return bag.add(() => {
+          set?.delete(listener);
+        });
+      },
+    },
+    slots: {
+      register: (slot, entry) =>
+        bag.add(
+          registerSlot(slot, {
+            id: entry.id,
+            extensionId: id,
+            priority: entry.priority ?? 0,
+            render: entry.render,
+          }),
+        ),
+    },
+    messages: {
+      onBeforeSend: (hook, options) => bag.add(registerBeforeSend(id, hook, options?.priority ?? 0)),
+      registerTextTransform: (transform, options) =>
+        bag.add(registerTextTransform(id, transform, options?.priority ?? 0)),
+    },
+    links: {
+      registerHandler: (handler) => bag.add(registerLinkHandler(id, handler)),
+    },
+    overlays: {
+      open: (key, render) => bag.add(openOverlay(id, key, render)),
+      close: (key) => closeOverlay(id, key),
+    },
+  };
+}
+
+function activateExtension(definition: RendererExtensionDefinition) {
+  if (activeExtensions.has(definition.id)) return;
+  const bag = new DisposableBag();
+  const active: ActiveExtension = { definition, bag };
+  activeExtensions.set(definition.id, active);
+  setRendererError(definition.id, undefined);
+  const ctx = createRendererContext(definition.id, bag);
+  try {
+    const result = definition.activate(ctx);
+    if (result && typeof (result as Promise<void>).catch === 'function') {
+      void (result as Promise<void>).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`[extension:${definition.id}] async activate failed`, error);
+        setRendererError(definition.id, message);
+        deactivateExtension(definition.id);
+      });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[extension:${definition.id}] activate failed`, error);
+    setRendererError(definition.id, message);
+    deactivateExtension(definition.id);
+  }
+}
+
+function deactivateExtension(id: string) {
+  const active = activeExtensions.get(id);
+  if (!active) return;
+  activeExtensions.delete(id);
+  try {
+    const result = active.definition.deactivate?.();
+    if (result && typeof (result as Promise<void>).catch === 'function') {
+      void (result as Promise<void>).catch((error: unknown) => {
+        console.error(`[extension:${id}] async deactivate failed`, error);
+      });
+    }
+  } catch (error) {
+    console.error(`[extension:${id}] deactivate failed`, error);
+  }
+  active.bag.dispose();
+  closeOverlaysForExtension(id);
+}
+
+/** Registers built-in renderer extension definitions once at startup. */
+export function registerBuiltinRendererExtensions(list: readonly RendererExtensionDefinition[]) {
+  for (const def of list) {
+    definitions.set(def.id, def);
+  }
+}
+
+/** Reconciles renderer extension activation and cached configs with the authoritative main-process state. */
+export function syncExtensionsState(state: ExtensionsState) {
+  const desiredActive = new Set<string>();
+  for (const item of state.items) {
+    const id = item.manifest.id;
+    const prevConfig = configStore.get(id);
+    if (!prevConfig || !shallowEqualRecord(prevConfig, item.config)) {
+      const nextConfig = { ...item.config };
+      configStore.set(id, nextConfig);
+      notifyConfig(id, nextConfig);
+    }
+    if (item.enabled && item.status === 'active') {
+      desiredActive.add(id);
+    }
+  }
+
+  for (const id of [...activeExtensions.keys()]) {
+    if (!desiredActive.has(id)) {
+      deactivateExtension(id);
+      setRendererError(id, undefined);
+    }
+  }
+
+  for (const item of state.items) {
+    const id = item.manifest.id;
+    if (!desiredActive.has(id)) continue;
+    const def = definitions.get(id);
+    if (def && !activeExtensions.has(id)) {
+      activateExtension(def);
+    }
+  }
+}
+
+/**
+ * One-time lossless migration from legacy localStorage Toolbox keys into main-process extension storage.
+ * Runs at most once per browser profile and never overwrites settings already saved in `data/extensions.json`.
+ */
+const legacyMigratedKey = 'cecilia:toolbox:migrated';
+let migrationStarted = false;
+
+function readJsonRecord(key: string): Record<string, unknown> | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function runLegacyToolboxMigrationOnce(): Disposable {
+  if (migrationStarted) return () => {};
+  migrationStarted = true;
+  try {
+    if (localStorage.getItem(legacyMigratedKey) === '1') return () => {};
+  } catch {
+    return () => {};
+  }
+
+  const legacyEnabled = readJsonRecord('cecilia:toolbox');
+  const legacyGithub = readJsonRecord('cecilia:toolbox:github-preview');
+  const legacyPangu = readJsonRecord('cecilia:toolbox:auto-pangu');
+  let legacyImageSummary: string | null = null;
+  try {
+    legacyImageSummary = localStorage.getItem('cecilia:toolbox:image-summary');
+  } catch {
+    // Ignore storage read failures.
+  }
+
+  const hasAnyLegacy =
+    legacyEnabled !== null || legacyGithub !== null || legacyPangu !== null || legacyImageSummary !== null;
+
+  if (!hasAnyLegacy) {
+    try {
+      localStorage.setItem(legacyMigratedKey, '1');
+    } catch {
+      // Ignore storage write failures.
+    }
+    return () => {};
+  }
+
+  const payload: LegacyToolboxMigrationInput = {};
+  if (legacyEnabled) {
+    const enabled: NonNullable<LegacyToolboxMigrationInput['enabled']> = {};
+    if (typeof legacyEnabled['github-preview'] === 'boolean')
+      enabled['github-preview'] = legacyEnabled['github-preview'];
+    if (typeof legacyEnabled['auto-pangu'] === 'boolean') enabled['auto-pangu'] = legacyEnabled['auto-pangu'];
+    if (typeof legacyEnabled['image-summary'] === 'boolean') enabled['image-summary'] = legacyEnabled['image-summary'];
+    if (Object.keys(enabled).length > 0) payload.enabled = enabled;
+  }
+  if (legacyGithub && typeof legacyGithub.enhanced === 'boolean') {
+    payload.githubPreview = { enhanced: legacyGithub.enhanced };
+  }
+  if (legacyPangu) {
+    const autoPangu: NonNullable<LegacyToolboxMigrationInput['autoPangu']> = {};
+    if (typeof legacyPangu.outgoing === 'boolean') autoPangu.outgoing = legacyPangu.outgoing;
+    if (typeof legacyPangu.incoming === 'boolean') autoPangu.incoming = legacyPangu.incoming;
+    if (Object.keys(autoPangu).length > 0) payload.autoPangu = autoPangu;
+  }
+  if (legacyImageSummary !== null) {
+    payload.imageSummary = { summary: legacyImageSummary };
+  }
+
+  void shellClient.extensions.migrateLegacyToolbox
+    .mutate(payload)
+    .then((nextState) => {
+      queryClient.setQueryData(shell.extensions.state.queryKey(), nextState);
+      syncExtensionsState(nextState);
+      try {
+        localStorage.setItem(legacyMigratedKey, '1');
+      } catch {
+        // Ignore storage write failures.
+      }
+    })
+    .catch((error: unknown) => {
+      console.warn('Failed to migrate legacy Toolbox settings', error);
+    });
+
+  return () => {};
+}

@@ -1,8 +1,6 @@
-import type { ShellInputs, ShellOutputs } from '@/lib/rpc';
+import type { QmPreviewData, QmPreviewResult, QmTarget } from '@/lib/rpc';
 
-export type QmTarget = ShellInputs['qm']['preview'];
-export type QmPreviewResult = ShellOutputs['qm']['preview'];
-export type QmPreviewData = Extract<QmPreviewResult, { status: 'ok' }>['data'];
+export type { QmPreviewData, QmPreviewResult, QmTarget };
 
 export interface ParsedQmLink {
   /** Stable deduplication key for this QQ share link. */

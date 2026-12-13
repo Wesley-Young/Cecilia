@@ -6,10 +6,9 @@ import { AccountBackend } from '#main/plugins/accounts/service.ts';
 import { AppearanceService } from '#main/plugins/appearance/service.ts';
 import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { DownloadService } from '#main/plugins/downloads/service.ts';
-import { GitHubPreviewService } from '#main/plugins/github/service.ts';
+import { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import { QmPreviewService } from '#main/plugins/qm/service.ts';
 import { GlobalShortcutService } from '#main/plugins/shortcuts/service.ts';
 import { StorageService } from '#main/plugins/storage/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
@@ -42,8 +41,7 @@ export const ProtocolPlugin = definePlugin({
   inject: {
     window: WindowService,
     prefs: ShellPrefsStore,
-    github: GitHubPreviewService,
-    qm: QmPreviewService,
+    extensions: ExtensionHostService,
     updater: UpdaterService,
     accounts: AccountBackend,
     customCss: CustomCssService,
@@ -60,8 +58,7 @@ export const ProtocolPlugin = definePlugin({
       options.info,
       ctx.window,
       ctx.prefs,
-      ctx.github,
-      ctx.qm,
+      ctx.extensions,
       ctx.updater,
       ctx.accounts,
       ctx.customCss,

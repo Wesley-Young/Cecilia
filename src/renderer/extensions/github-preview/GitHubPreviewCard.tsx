@@ -24,12 +24,13 @@ import {
 } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 
+import { builtinExtensionIds } from '#core/model/extension.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { copyParts } from '@/lib/clipboard';
 import { initial } from '@/lib/format';
-import type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget, ParsedGitHubLink } from '@/lib/github';
-import { queryClient, shell } from '@/lib/rpc';
+import { type GitHubStatus, queryClient, shell } from '@/lib/rpc';
+import type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget, ParsedGitHubLink } from './links';
 
 const previewStaleTime = 10 * 60 * 1000;
 const fetchDelayMs = 150;
@@ -585,10 +586,13 @@ function SkeletonCard({ link }: { link: ParsedGitHubLink }) {
  */
 export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
   const speculative = link.speculative === true;
-  const queryOptions = shell.github.preview.queryOptions(link.target, {
-    staleTime: previewStaleTime,
-    retry: false,
-  });
+  const queryOptions = shell.extensions.query.queryOptions(
+    { id: builtinExtensionIds.githubPreview, method: 'preview', payload: link.target },
+    {
+      staleTime: previewStaleTime,
+      retry: false,
+    },
+  );
   const [ready, setReady] = useState(
     () => queryClient.getQueryData<GitHubPreviewResult>(queryOptions.queryKey) !== undefined,
   );
@@ -600,23 +604,23 @@ export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
   }, [ready, speculative]);
 
   const query = useQuery({ ...queryOptions, enabled: ready });
+  const result = query.data as GitHubPreviewResult | undefined;
 
   useEffect(() => {
-    if (query.data?.status !== 'rate-limited') return;
-    const { resetAt } = query.data;
-    queryClient.setQueryData(shell.github.status.queryKey(), (prev) =>
-      prev ? { ...prev, rateLimitedUntil: resetAt } : prev,
-    );
-  }, [query.data]);
+    if (result?.status !== 'rate-limited') return;
+    const { resetAt } = result;
+    const statusKey = shell.extensions.query.queryKey({ id: builtinExtensionIds.githubPreview, method: 'status' });
+    queryClient.setQueryData<GitHubStatus>(statusKey, (prev) => (prev ? { ...prev, rateLimitedUntil: resetAt } : prev));
+  }, [result]);
 
   if (!ready || query.isPending) {
     return speculative ? null : <SkeletonCard link={link} />;
   }
-  if (query.isError || query.data.status !== 'ok') {
+  if (query.isError || !result || result.status !== 'ok') {
     return null;
   }
 
-  const { data } = query.data;
+  const { data } = result;
   return (
     <CardShell
       href={speculative ? data.htmlUrl : link.url}

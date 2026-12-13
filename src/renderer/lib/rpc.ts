@@ -9,6 +9,25 @@ import { PortConnection, portLink } from './port-link.ts';
 
 export type { ChatUpdate, CoreInputs, CoreOutputs } from '#account/rpc/router.ts';
 export type {
+  GitHubCommitPreview,
+  GitHubIssuePreview,
+  GitHubPreviewData,
+  GitHubPreviewResult,
+  GitHubProfilePreview,
+  GitHubPullPreview,
+  GitHubReleasePreview,
+  GitHubRepoPreview,
+  GitHubStatus,
+  GitHubTarget,
+} from '#main/extensions/github-preview/schema.ts';
+export type {
+  QmGroupPreview,
+  QmPreviewData,
+  QmPreviewResult,
+  QmTarget,
+  QmUserPreview,
+} from '#main/extensions/qm-preview/schema.ts';
+export type {
   ShellInputs,
   ShellOutputs,
   StartUploadRequest,

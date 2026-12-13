@@ -1,10 +1,18 @@
-import { type Logger, serviceToken } from '@fraqjs/kernel';
+import type { Logger } from '@fraqjs/kernel';
 
-import type { NetworkService } from '#main/plugins/network/service.ts';
-import type { QmGroupPreview, QmPreviewData, QmPreviewResult, QmTarget, QmUserPreview } from './schema.ts';
+import { builtinExtensionDefaults, builtinExtensionIds, findBuiltinManifest } from '#core/model/extension.ts';
+import type { MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
+import {
+  type QmGroupPreview,
+  type QmPreviewData,
+  type QmPreviewResult,
+  type QmTarget,
+  type QmUserPreview,
+  qmTargetSchema,
+} from './schema.ts';
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const qmOrigin = 'https://qm.qq.com';
 const maxHtmlBytes = 512 * 1024;
@@ -14,11 +22,6 @@ const requestTimeoutMs = 8_000;
 const saveDebounceMs = 1_500;
 const ttlOkMs = 30 * 60 * 1000;
 const ttlNotFoundMs = 10 * 60 * 1000;
-
-export interface QmPreviewOptions {
-  cacheFile: string;
-  userAgent: string;
-}
 
 interface CachedEntry {
   data: QmPreviewData;
@@ -100,7 +103,6 @@ function safeQqAvatarUrl(value: unknown): string | null {
       return null;
     }
     parsed.protocol = 'https:';
-    // QQ group share pages emit `https://p.qlogo.cn/gh/<id>/<id>/` (640px ~130 KB); `/100` is a crisp ~4 KB thumbnail.
     if (host === 'p.qlogo.cn' && /^\/gh\/\d+\/\d+\/$/.test(parsed.pathname)) {
       parsed.pathname = `${parsed.pathname}100`;
     }
@@ -165,7 +167,6 @@ function extractGroupNameFromSubtitle(cardInfo: Record<string, unknown> | null):
   return '';
 }
 
-/** Parses the Nuxt 3 SSR payload (`__NUXT_DATA__`) embedded in `qun.qq.com/universal-share/share`. */
 function parseNuxtPayload(html: string, hints: UrlHints): QmPreviewData | null {
   const match = html.match(/<script[^>]*id=["']__NUXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
   if (!match?.[1]) return null;
@@ -297,17 +298,9 @@ function isValidPreviewData(raw: unknown): raw is QmPreviewData {
   return false;
 }
 
-/**
- * Resolves `qm.qq.com` share links in the main process into structured group/user metadata, keeping an on-disk cache
- * and enforcing strict redirect-host allowlisting to prevent SSRF.
- */
-export class QmPreviewService {
-  static readonly token = serviceToken<QmPreviewService>('cecilia:qm-preview');
-
+class QmPreviewRuntime {
+  private readonly ctx: MainExtensionContext;
   private readonly cacheFile: string;
-  private readonly userAgent: string;
-  private readonly network: NetworkService;
-  private readonly logger: Logger;
   private readonly cache: Map<string, CachedEntry>;
   private readonly notFoundCache = new Map<string, number>();
   private readonly inflight = new Map<string, Promise<QmPreviewResult>>();
@@ -317,17 +310,10 @@ export class QmPreviewService {
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingSave: Promise<void> = Promise.resolve();
 
-  constructor(options: QmPreviewOptions, network: NetworkService, logger: Logger, cache: Map<string, CachedEntry>) {
-    this.cacheFile = options.cacheFile;
-    this.userAgent = options.userAgent;
-    this.network = network;
-    this.logger = logger;
+  constructor(ctx: MainExtensionContext, cacheFile: string, cache: Map<string, CachedEntry>) {
+    this.ctx = ctx;
+    this.cacheFile = cacheFile;
     this.cache = cache;
-  }
-
-  static async create(options: QmPreviewOptions, network: NetworkService, logger: Logger): Promise<QmPreviewService> {
-    const cache = await loadCache(options.cacheFile, logger);
-    return new QmPreviewService(options, network, logger, cache);
   }
 
   preview(target: QmTarget): Promise<QmPreviewResult> {
@@ -368,12 +354,10 @@ export class QmPreviewService {
       const headers = {
         Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'zh-CN,zh;q=0.9',
-        'User-Agent': this.userAgent,
+        'User-Agent': this.ctx.userAgent,
       };
 
-      // Electron's `session.fetch` follows browser Fetch semantics where `redirect: 'manual'` yields an opaque
-      // redirect (`status: 0`, empty headers), so follow redirects and validate the landed `response.url` instead.
-      const response = await this.network.fetch(initialUrl.href, {
+      const response = await this.ctx.net.fetch(initialUrl.href, {
         headers,
         redirect: 'follow',
         signal,
@@ -407,7 +391,6 @@ export class QmPreviewService {
         await response.body?.cancel().catch(() => undefined);
       }
 
-      // Fall back to the group code extracted from redirect query parameters if SSR parsing fails.
       if (!parsed && hints.groupCode !== undefined) {
         parsed = {
           kind: 'group',
@@ -420,14 +403,14 @@ export class QmPreviewService {
       }
 
       if (!parsed) {
-        this.logger.warn(`QQ share preview failed to parse (${key}, status=${response.status})`);
+        this.ctx.logger.warn(`QQ share preview failed to parse (${key}, status=${response.status})`);
         return { status: 'error' };
       }
 
       this.putCache(key, { data: parsed, expiresAt: Date.now() + ttlOkMs });
       return { status: 'ok', data: parsed };
     } catch (error) {
-      this.logger.warn(`QQ share preview request failed (${key})`, error);
+      this.ctx.logger.warn(`QQ share preview request failed (${key})`, error);
       return { status: 'error' };
     } finally {
       this.releaseSlot();
@@ -469,7 +452,7 @@ export class QmPreviewService {
         await mkdir(dirname(this.cacheFile), { recursive: true });
         await writeFile(this.cacheFile, `${JSON.stringify({ entries: snapshot })}\n`, 'utf8');
       } catch (error) {
-        this.logger.warn('Failed to persist QQ share preview cache', error);
+        this.ctx.logger.warn('Failed to persist QQ share preview cache', error);
       }
     });
   }
@@ -489,7 +472,6 @@ export class QmPreviewService {
     if (next) next();
   }
 
-  /** Clears cached QQ share link previews from memory and disk. */
   async clearCache(): Promise<void> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
@@ -537,3 +519,20 @@ async function loadCache(file: string, logger: Logger): Promise<Map<string, Cach
   }
   return result;
 }
+
+export const qmPreviewMainExtension: MainExtensionDefinition = {
+  manifest: findBuiltinManifest(builtinExtensionIds.qmPreview),
+  defaultConfig: builtinExtensionDefaults[builtinExtensionIds.qmPreview],
+  async activate(ctx) {
+    const cacheFile = join(ctx.cache.dir, 'previews.json');
+    const initialCache = await loadCache(cacheFile, ctx.logger);
+    const runtime = new QmPreviewRuntime(ctx, cacheFile, initialCache);
+    ctx.subscriptions.add(() => runtime.dispose());
+    ctx.cache.registerCleaner(
+      'previews',
+      () => runtime.clearCache(),
+      () => [cacheFile],
+    );
+    ctx.rpc.handle('preview', (input) => runtime.preview(qmTargetSchema.parse(input)));
+  },
+};

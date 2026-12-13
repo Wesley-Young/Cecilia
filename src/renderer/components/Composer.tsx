@@ -48,7 +48,7 @@ import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
 import { chordLabel, chordOf } from '#core/model/keybinding.ts';
 import type { ChatMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import { type ImageSubType, maxImageSize, maxMessageTextLength, type Segment } from '#core/model/segment.ts';
+import { type ImageSubType, maxImageSize, type Segment } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
@@ -70,6 +70,7 @@ import { $createMentionNode, $isMentionNode, MentionExtension } from '@/componen
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
+import { runBeforeSend, useDisplayTextTransform } from '@/lib/extensions/registry';
 import {
   carriesDraggedImage,
   type DroppedImage,
@@ -78,7 +79,6 @@ import {
   readDraggedImage,
 } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
-import { formatPanguText } from '@/lib/pangu';
 import {
   type ComposerToolButton,
   type ComposerToolbarSide,
@@ -90,7 +90,6 @@ import {
   useUpToReeditEnabled,
 } from '@/lib/preferences';
 import { type CoreInputs, core, errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
-import { getOutgoingImageSummary, shouldPanguOutgoing, usePanguRender } from '@/lib/toolbox';
 import {
   hasPeerUpload,
   startUploadBatch,
@@ -142,14 +141,14 @@ export function estimateComposerHeight(): number {
 
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
-  const pangu = usePanguRender();
+  const transformText = useDisplayTextTransform();
   return (
     <div className="mx-2 mt-2 flex shrink-0 items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs motion-safe:animate-bar-enter">
       <Quote className="size-3.5 shrink-0 text-muted" aria-label="引用" />
       <p className="min-w-0 flex-1 truncate">
         <span className="font-medium">{message.sender.name || message.sender.uin}</span>
         <span className="text-muted">
-          ：<InlineSummary segments={message.segments} pangu={pangu} />
+          ：<InlineSummary segments={message.segments} transformText={transformText} />
         </span>
       </p>
       <Button
@@ -273,17 +272,16 @@ export function draftFromSegments(segments: readonly Segment[], replyTo?: ChatMe
   return replyTo ? { parts, replyTo } : { parts };
 }
 
-/** Applies pangu spacing to outgoing text parts unless doing so would exceed the server's text length limit. */
-function applyOutgoingPangu(parts: LocalPart[]): LocalPart[] {
-  if (!shouldPanguOutgoing()) return parts;
-  let totalLength = 0;
-  const formatted = parts.map((part) => {
-    if (part.type !== 'text') return part;
-    const text = formatPanguText(part.text);
-    totalLength += text.length;
-    return { type: 'text' as const, text };
+/** Applies text changes from the `beforeSend` pipeline back onto local draft parts for accurate recall re-editing. */
+function syncDraftTextParts(parts: LocalPart[], content: Content): LocalPart[] {
+  if (parts.length !== content.length) return parts;
+  return parts.map((part, index) => {
+    const outgoing = content[index];
+    if (part.type === 'text' && outgoing?.type === 'text') {
+      return { type: 'text' as const, text: outgoing.text };
+    }
+    return part;
   });
-  return totalLength <= maxMessageTextLength ? formatted : parts;
 }
 
 /**
@@ -1093,7 +1091,7 @@ function Editor({
       setPasteError(pendingSendMessage);
       return;
     }
-    const parts = applyOutgoingPangu(readContent(editor));
+    const parts = readContent(editor);
     const quoted = replyTo;
     const reply = quoted?.seq;
     // Undo does not bring a sent message back.
@@ -1105,8 +1103,7 @@ function Editor({
     onCancelReply();
     onDraftChangeRef.current?.(undefined);
     setPasteError(undefined);
-    const imageSummary = getOutgoingImageSummary();
-    const content: Content = await Promise.all(
+    const rawContent: Content = await Promise.all(
       parts.map(async (part) => {
         if (part.type === 'face') return { type: 'face' as const, faceId: part.faceId };
         if (part.type !== 'image') return part;
@@ -1119,11 +1116,17 @@ function Editor({
           width: image.width,
           height: image.height,
           ...(image.subType ? { subType: image.subType } : {}),
-          ...(imageSummary ? { summary: imageSummary } : {}),
         };
       }),
     );
-    const draft: ComposerDraft = quoted ? { parts, replyTo: quoted } : { parts };
+    const pipeline = await runBeforeSend({ peer, source: 'composer', content: rawContent, reply });
+    if (pipeline.cancelled) {
+      if (pipeline.reason) toast.danger(pipeline.reason);
+      return;
+    }
+    const content = pipeline.content;
+    const syncedParts = syncDraftTextParts(parts, content);
+    const draft: ComposerDraft = quoted ? { parts: syncedParts, replyTo: quoted } : { parts: syncedParts };
     send.mutate(
       { peer, content, reply },
       {
@@ -1246,22 +1249,26 @@ function Editor({
       const draft: ComposerDraft | null = image
         ? { parts: [{ type: 'image', image }], ...(quoted ? { replyTo: quoted } : {}) }
         : null;
-      const imageSummary = getOutgoingImageSummary();
+      const rawContent: Content = [
+        {
+          type: 'image',
+          data,
+          format: asset.format,
+          width,
+          height,
+          subType: 'sticker',
+        },
+      ];
+      const pipeline = await runBeforeSend({ peer, source: 'custom-face', content: rawContent, reply });
+      if (pipeline.cancelled) {
+        if (pipeline.reason) toast.danger(pipeline.reason);
+        return;
+      }
       onCancelReply();
       send.mutate(
         {
           peer,
-          content: [
-            {
-              type: 'image',
-              data,
-              format: asset.format,
-              width,
-              height,
-              subType: 'sticker',
-              ...(imageSummary ? { summary: imageSummary } : {}),
-            },
-          ],
+          content: pipeline.content,
           reply,
         },
         {

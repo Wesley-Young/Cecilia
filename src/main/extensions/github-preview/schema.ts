@@ -15,7 +15,7 @@ const safeSegmentSchema = z
   .max(200)
   .refine((value) => !value.includes('..') && !value.includes('\\') && !/[\r\n\0]/.test(value));
 
-/** Structured GitHub target accepted by the main-process preview service; prevents arbitrary URL fetching (SSRF). */
+/** Structured GitHub target accepted by the main-process preview extension; prevents arbitrary URL fetching (SSRF). */
 export const githubTargetSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('repo'),
@@ -58,6 +58,8 @@ export const githubTargetSchema = z.discriminatedUnion('kind', [
     speculative: z.boolean().optional(),
   }),
 ]);
+
+export const githubSetTokenSchema = z.object({ token: z.string().max(500) });
 
 export type GitHubTarget = z.infer<typeof githubTargetSchema>;
 
