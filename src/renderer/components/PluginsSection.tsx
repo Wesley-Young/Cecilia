@@ -1,8 +1,10 @@
-import { AlertDialog, Button, Chip, Dropdown, Modal, Spinner, Switch, toast } from '@heroui/react';
+import { AlertDialog, Button, Chip, Dropdown, Modal, Separator, Spinner, Switch, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Captions,
   ChevronDown,
+  Copy,
+  Ellipsis,
   FileArchive,
   FolderGit2,
   FolderOpen,
@@ -142,31 +144,36 @@ function PluginRow({
   const hasError = status === 'error' || rendererError !== undefined;
   const isExternal = manifest.source === 'external';
   const capabilities = isExternal ? capabilitiesOf(manifest) : [];
+  const hasDevMenuActions = developerMode || (item.devDir !== undefined && onOpenDir !== undefined);
+
+  const copyId = () => {
+    void navigator.clipboard.writeText(manifest.id).then(
+      () => toast('已复制插件 ID'),
+      () => toast.danger('复制失败'),
+    );
+  };
 
   return (
     <div className="flex flex-col gap-1.5 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span
-            aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-default text-muted"
+            title={item.devLink ? (item.watching ? '开发链接 · 自动热重载中' : '开发链接') : undefined}
+            className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-default text-muted"
           >
-            <Icon className="size-4" />
+            <Icon className="size-4" aria-hidden="true" />
+            {item.devLink && (
+              <span
+                aria-hidden="true"
+                className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface ${
+                  item.watching ? 'bg-success' : 'bg-muted/60'
+                }`}
+              />
+            )}
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate font-medium text-sm">{manifest.name}</span>
-              {item.devLink && (
-                <Chip
-                  size="sm"
-                  variant="soft"
-                  color={item.watching ? 'success' : 'accent'}
-                  className="h-5 shrink-0 gap-1 px-2 text-[11px]"
-                >
-                  {item.watching && <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />}
-                  {item.watching ? '开发中' : '开发链接'}
-                </Chip>
-              )}
               {capabilities.length > 0 && (
                 <span className="flex shrink-0 items-center gap-1">
                   {capabilities.map(({ key, icon: CapIcon, label, elevated }) => (
@@ -189,37 +196,9 @@ function PluginRow({
               )}
             </div>
             {manifest.description && <p className="truncate text-muted text-xs">{manifest.description}</p>}
-            {developerMode && isExternal && (
-              <div className="flex min-w-0 items-center gap-2 pt-0.5">
-                <span className="shrink-0 font-mono text-[11px] text-muted">{manifest.id}</span>
-                {item.devDir && onOpenDir && (
-                  <button
-                    type="button"
-                    title={item.devDir}
-                    onClick={onOpenDir}
-                    className="min-w-0 truncate rounded-sm text-left font-mono text-[11px] text-muted underline-offset-2 outline-none transition-colors hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    {item.devDir}
-                  </button>
-                )}
-              </div>
-            )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {developerMode && isExternal && onReload && (
-            <Button
-              variant="ghost"
-              size="sm"
-              isIconOnly
-              aria-label={`重载${manifest.name}`}
-              isDisabled={reloading}
-              onPress={onReload}
-              className="size-8 rounded-full text-muted hover:text-foreground"
-            >
-              <RefreshCw className={`size-3.5 ${reloading ? 'animate-spin' : ''}`} aria-hidden="true" />
-            </Button>
-          )}
           {hasConfig && (
             <Button
               variant="ghost"
@@ -232,17 +211,48 @@ function PluginRow({
               <Settings className="size-4" aria-hidden="true" />
             </Button>
           )}
-          {onRequestUninstall && (
-            <Button
-              variant="ghost"
-              size="sm"
-              isIconOnly
-              aria-label={item.devLink ? `移除${manifest.name}开发链接` : `卸载${manifest.name}`}
-              onPress={onRequestUninstall}
-              className="size-8 rounded-full text-muted hover:text-danger"
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-            </Button>
+          {isExternal && onRequestUninstall && (
+            <Dropdown>
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                isPending={reloading}
+                aria-label={`${manifest.name}更多操作`}
+                className="size-8 rounded-full text-muted hover:text-foreground"
+              >
+                <Ellipsis className="size-4" aria-hidden="true" />
+              </Button>
+              <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag min-w-36 rounded-xl">
+                <Dropdown.Menu
+                  aria-label={`${manifest.name}操作`}
+                  className="gap-0.5"
+                  onAction={(key) => {
+                    if (key === 'reload') onReload?.();
+                    if (key === 'open-dir') onOpenDir?.();
+                    if (key === 'copy-id') copyId();
+                    if (key === 'uninstall') onRequestUninstall();
+                  }}
+                >
+                  {developerMode && onReload && (
+                    <ContextMenuItem id="reload" icon={<RefreshCw className="size-3.5" />} label="重载插件" />
+                  )}
+                  {item.devDir && onOpenDir && (
+                    <ContextMenuItem id="open-dir" icon={<FolderOpen className="size-3.5" />} label="打开本地目录" />
+                  )}
+                  {developerMode && (
+                    <ContextMenuItem id="copy-id" icon={<Copy className="size-3.5" />} label="复制插件 ID" />
+                  )}
+                  {hasDevMenuActions && <Separator />}
+                  <ContextMenuItem
+                    id="uninstall"
+                    variant="danger"
+                    icon={<Trash2 className="size-3.5" />}
+                    label={item.devLink ? '移除开发链接' : '卸载插件'}
+                  />
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
           )}
           <Switch
             aria-label={manifest.name}
