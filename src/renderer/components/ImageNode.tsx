@@ -1,17 +1,16 @@
 import { Spinner } from '@heroui/react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
-import { useLexicalNodeSelection } from '@lexical/react/useLexicalNodeSelection';
 import {
+  $createRangeSelection,
   $createTextNode,
   $getNodeByKey,
   $getSelection,
-  $isNodeSelection,
+  $isRangeSelection,
+  $setSelection,
   CLICK_COMMAND,
   COMMAND_PRIORITY_LOW,
   DecoratorNode,
   type DOMExportOutput,
-  KEY_BACKSPACE_COMMAND,
-  KEY_DELETE_COMMAND,
   type LexicalNode,
   type NodeKey,
 } from 'lexical';
@@ -91,38 +90,46 @@ function useImageLoadProgress(id: string): ImageLoadProgress | undefined {
   );
 }
 
-/** Lets a click select this decorator node so Backspace or Delete removes it. */
+/** Whether a selection covers this image. */
+function $isSelected(nodeKey: NodeKey): boolean {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection) || selection.isCollapsed()) return false;
+  return selection.getNodes().some((node) => node.getKey() === nodeKey);
+}
+
+/**
+ * Lets a click select this image, and tells whether a selection covers it. The selection is the one text has, around
+ * the image, rather than a node selection: the plain-text editor moves, extends, replaces and copies only the former.
+ */
 function useSelectableImageNode<T extends HTMLElement>(nodeKey: NodeKey) {
   const [editor] = useLexicalComposerContext();
-  const [selected, setSelected, clearSelection] = useLexicalNodeSelection(nodeKey);
+  const [selected, setSelected] = useState(() => editor.getEditorState().read(() => $isSelected(nodeKey)));
   const element = useRef<T>(null);
 
   useEffect(() => {
-    const remove = (event: KeyboardEvent | null) => {
-      const selection = $getSelection();
-      if (!$isNodeSelection(selection) || !selection.has(nodeKey)) return false;
-      event?.preventDefault();
-      $getNodeByKey(nodeKey)?.remove();
-      return true;
-    };
     const unregister = [
       editor.registerCommand(
         CLICK_COMMAND,
         (event) => {
           if (!(event.target instanceof Node) || !element.current?.contains(event.target)) return false;
-          if (!event.shiftKey) clearSelection();
-          setSelected(true);
+          const node = $getNodeByKey(nodeKey);
+          const parent = node?.getParent();
+          if (!node || !parent) return false;
+          const index = node.getIndexWithinParent();
+          const selection = $createRangeSelection();
+          selection.anchor.set(parent.getKey(), index, 'element');
+          selection.focus.set(parent.getKey(), index + 1, 'element');
+          $setSelection(selection);
           return true;
         },
         COMMAND_PRIORITY_LOW,
       ),
-      editor.registerCommand(KEY_BACKSPACE_COMMAND, remove, COMMAND_PRIORITY_LOW),
-      editor.registerCommand(KEY_DELETE_COMMAND, remove, COMMAND_PRIORITY_LOW),
+      editor.registerUpdateListener(({ editorState }) => setSelected(editorState.read(() => $isSelected(nodeKey)))),
     ];
     return () => {
       for (const done of unregister) done();
     };
-  }, [editor, nodeKey, setSelected, clearSelection]);
+  }, [editor, nodeKey]);
 
   return { element, selected };
 }
@@ -224,7 +231,11 @@ function PendingImageView({ nodeKey, pending }: { nodeKey: NodeKey; pending: Pen
   );
 }
 
-/** An image in the composer's text, either still downloading or ready to send as an image segment. */
+/**
+ * An image in the composer's text, either still downloading or ready to send as an image segment. As an inline
+ * decorator with `isKeyboardSelectable() = false`, the caret passes it like a single character and Backspace/Delete
+ * removes it in one step.
+ */
 export class ImageNode extends DecoratorNode<ReactNode> {
   __content: ImageNodeContent;
 
@@ -278,6 +289,10 @@ export class ImageNode extends DecoratorNode<ReactNode> {
 
   isInline(): boolean {
     return true;
+  }
+
+  isKeyboardSelectable(): boolean {
+    return false;
   }
 
   getTextContent(): string {
