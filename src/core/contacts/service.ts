@@ -123,13 +123,10 @@ export class ContactService {
     return '';
   }
 
-  async refresh(forceUpdate = false) {
+  async refresh() {
     const generation = this.sessionGeneration;
     const task = (async () => {
-      const [rawFriends, groups] = await Promise.all([
-        this.client.getFriends(forceUpdate),
-        this.client.getGroups(forceUpdate),
-      ]);
+      const [rawFriends, groups] = await Promise.all([this.client.getFriends(), this.client.getGroups()]);
       if (this.sessionGeneration !== generation) return;
       const friends = this.normalizeFriends(rawFriends);
       const now = Date.now();
@@ -273,12 +270,12 @@ export class ContactService {
       if (loaded && (uin === undefined || loaded.has(uin))) return;
       if (loaded && Date.now() - previous.at < memberRefreshInterval) return;
     }
-    await this.fetchMembers(group, previous !== undefined);
+    await this.fetchMembers(group);
   }
 
-  private fetchMembers(group: number, forceUpdate: boolean): Promise<void> {
+  private fetchMembers(group: number): Promise<void> {
     const entry: MemberFetch = { at: Date.now(), done: Promise.resolve() };
-    const done = this.client.getGroupMembers(group, forceUpdate).then(
+    const done = this.client.getGroupMembers(group).then(
       (members) => {
         // Ignore a stale fetch if clear(), refresh(), or a newer fetch superseded it.
         if (this.memberFetches.get(group) !== entry) return;
@@ -329,7 +326,7 @@ export class ContactService {
     const generation = this.sessionGeneration;
     if (!this.loaded) {
       try {
-        await this.refresh(true);
+        await this.refresh();
       } catch (error) {
         if (error instanceof AppError) throw error;
         this.ctx.logger.warn('Cannot refresh contacts', error);
@@ -535,7 +532,7 @@ export class ContactService {
     this.friendsRefreshStartedAt = Date.now();
     const task = (async () => {
       try {
-        const rawFriends = await this.client.getFriends(true);
+        const rawFriends = await this.client.getFriends();
         if (!this.loaded || this.sessionGeneration !== generation) return false;
         const friends = this.normalizeFriends(rawFriends);
         this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
@@ -577,7 +574,7 @@ export class ContactService {
     this.groupsRefreshStartedAt = Date.now();
     const task = (async () => {
       try {
-        const groups = await this.client.getGroups(true);
+        const groups = await this.client.getGroups();
         if (!this.loaded || this.sessionGeneration !== generation) return false;
         this.groups = new Map(groups.map((group) => [group.uin, group]));
         for (const group of groups) {
@@ -726,7 +723,7 @@ export class ContactService {
     this.groups.set(group, nextGroup);
     this.ctx.emit('contacts/group', nextGroup);
     // acidify has already updated its internal memberCache before emitting GroupMemberIncreaseEvent.
-    if (this.memberFetches.has(group)) await this.fetchMembers(group, false);
+    if (this.memberFetches.has(group)) await this.fetchMembers(group);
   }
 
   /** Removes a leaving member (or the group itself if this account left) and updates the member count. */

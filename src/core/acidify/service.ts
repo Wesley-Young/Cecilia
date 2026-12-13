@@ -1,29 +1,56 @@
 import {
-  type AppInfo,
-  Bot,
-  type BotFaceDetail,
-  BotFriendSyncRange,
-  BotGroupSyncRange,
-  BotOnlineException,
-  type BotOutgoingMessageBuilder,
+  AcidifyClient as AcidifyProtocolClient,
+  type BundledAppInfo,
+  ConnectionStateDisconnected,
+  ConnectionStateOnline,
   CoroutineScope,
+  classifyError,
+  type FriendSyncRangeInput,
+  type GroupSyncRangeInput,
   LagrangeUrlSignProvider,
-  LogHandler,
-  LogLevel,
-  ServiceException,
-  SessionRenewalException,
-  SessionStore,
-  StreamMediaSource,
-  UnexpectedUinException,
+  PeerFriend,
+  type ProtocolEvent,
+  ProtocolEventDisconnected,
+  ProtocolEventFriendDoNotDisturbChanged,
+  ProtocolEventFriendNudge,
+  ProtocolEventFriendRequestReceived,
+  ProtocolEventGroupAdminChanged,
+  ProtocolEventGroupEssenceMessageChanged,
+  ProtocolEventGroupFileUploaded,
+  ProtocolEventGroupInvitationPush,
+  ProtocolEventGroupInvitedJoinRequestPush,
+  ProtocolEventGroupJoinRequestPush,
+  ProtocolEventGroupMemberDecreased,
+  ProtocolEventGroupMemberIncreased,
+  ProtocolEventGroupMsgMaskChanged,
+  ProtocolEventGroupMuted,
+  ProtocolEventGroupNameChanged,
+  ProtocolEventGroupNudge,
+  ProtocolEventGroupReactionChanged,
+  ProtocolEventGroupSpecialTitleGranted,
+  ProtocolEventGroupWholeMuted,
+  ProtocolEventMessageRecalled,
+  ProtocolEventMessageReceived,
+  ProtocolEventPinChanged,
+  ProtocolEventReadReceipt,
+  ProtocolEventSessionUpdated,
+  QrCodePollResultConfirmed,
+  QrCodePollResultPending,
+  QrCodeStatus,
+  RecordFormat,
+  TicketRenewalResultRejected,
+  TicketRenewalResultSuccess,
+  TicketRenewalResultUnusualDevice,
 } from '@acidify/core';
-import type { Logger } from '@fraqjs/kernel';
 
 import {
   ChatClient,
+  type FaceDetailLookup,
   type FileDownloadTarget,
   type FileUploadTarget,
   type LogoutOptions,
   type PinnedPeers,
+  type RecallReceipt,
   type SendResult,
 } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
@@ -47,7 +74,7 @@ import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
-import { defaultImageSummary, type OutgoingSegment } from '#core/model/segment.ts';
+import type { OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
 import type {
   FriendSyncRange,
@@ -60,11 +87,11 @@ import type {
 import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 import { bundledAppInfo } from './app-info.ts';
+import type { IdentityCache } from './identities.ts';
 import {
   fromGroupMsgMask,
   fromGroupRequestType,
-  fromImageFormat,
-  fromImageSubType,
+  fromRecallReceipt,
   fromSyncCursor,
   toDataUrl,
   toFaceDetail,
@@ -83,7 +110,9 @@ import {
   toInfoSyncSnapshot,
   toMarketFace,
   toMarketFacePackage,
-  toPeer,
+  toOutgoingSegments,
+  toPeerFromModel,
+  toPeerInput,
   toQrCodeState,
   toReactionUser,
   toRemoteMessage,
@@ -92,10 +121,11 @@ import {
   toUinList,
   toUserProfile,
 } from './mapper.ts';
+import { createFaceDetailProvider, createIdentityResolver, createLogCallback, createStreamMediaSource } from './spi.ts';
 
 const sessionKey = 'session';
-/** Poll interval for QR code state queries (1s, the minimum accepted by acidify). */
-const qrQueryInterval = 1_000n;
+/** Poll interval for QR code state queries (1s). */
+const qrQueryIntervalMs = 1_000;
 /** Delays between reconnect attempts after going offline; the last one repeats. */
 const retryDelays = [2_000, 5_000, 15_000, 60_000, 300_000];
 /**
@@ -112,130 +142,102 @@ class SessionExpiredError extends Error {
   }
 }
 
-const mismatchMessage = (actualUin: bigint, expectedUin: number | bigint) =>
-  `登录的账号 ${actualUin} 与设置的 ${expectedUin} 不一致`;
+class UnexpectedUinError extends Error {
+  readonly expectedUin: number;
+  readonly actualUin: number;
 
-function qua(appInfo: AppInfo): string {
-  const os = appInfo.os === 'Mac' ? 'MAC' : appInfo.os === 'Windows' ? 'WIN' : 'LNX';
-  return `V1_${os}_NQ_${appInfo.currentVersion.replace('-', '_')}_GW_B`;
-}
-
-function logHandler(logger: Logger): LogHandler {
-  return {
-    handleLog(level, tag, message, throwable) {
-      const line = `[${tag}] ${message}`;
-      switch (level.name) {
-        case 'VERBOSE':
-        case 'DEBUG':
-          return logger.debug(line);
-        case 'INFO':
-          return logger.info(line);
-        case 'WARN':
-          return logger.warn(line, throwable ?? undefined);
-        case 'ERROR':
-          return logger.error(line, throwable ?? undefined);
-      }
-    },
-    [LogHandler.Symbol]: true,
-  };
-}
-
-const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-function hasCredentials(session: SessionStore): boolean {
-  return session.a2.length > 0 || session.encryptedA1.length > 0;
-}
-
-function hasUsableSession(session: SessionStore | undefined, uin: number): boolean {
-  return session !== undefined && Number(session.uin) === uin && hasCredentials(session);
-}
-
-const toInt8Array = (data: Uint8Array) => new Int8Array(data.buffer, data.byteOffset, data.byteLength);
-
-function buildOutgoingSegments(builder: BotOutgoingMessageBuilder, segments: readonly OutgoingSegment[]) {
-  for (const segment of segments) {
-    switch (segment.type) {
-      case 'text':
-        builder.text(segment.text);
-        break;
-      case 'mention':
-        builder.mention(segment.uin == null ? null : BigInt(segment.uin), segment.name);
-        break;
-      case 'face':
-        builder.face(segment.faceId, segment.isLarge ?? false);
-        break;
-      case 'reply':
-        builder.reply(BigInt(segment.seq));
-        break;
-      case 'image': {
-        const subType = segment.subType ?? 'normal';
-        const summary = segment.summary?.trim() || defaultImageSummary(subType);
-        builder.image(
-          toInt8Array(segment.data),
-          fromImageFormat(segment.format),
-          segment.width,
-          segment.height,
-          fromImageSubType(subType),
-          summary,
-        );
-        break;
-      }
-      case 'record':
-        builder.record(toInt8Array(segment.data), BigInt(Math.max(1, Math.round(segment.duration))));
-        break;
-      case 'video':
-        builder.video(
-          toInt8Array(segment.data),
-          Math.max(1, Math.round(segment.width)),
-          Math.max(1, Math.round(segment.height)),
-          BigInt(Math.max(1, Math.round(segment.duration))),
-          toInt8Array(segment.thumb),
-          fromImageFormat(segment.thumbFormat),
-        );
-        break;
-      case 'market-face':
-        builder.marketFace(segment.emojiId, segment.emojiPackageId, segment.key, segment.summary?.trim() || undefined);
-        break;
-      case 'light-app':
-        builder.lightApp(segment.payload);
-        break;
-      case 'forward':
-        builder.forward((forward) => {
-          forward.title = segment.title;
-          forward.preview = [...segment.preview];
-          forward.summary = segment.summary;
-          forward.prompt = segment.prompt;
-          for (const node of segment.nodes) {
-            forward.node(
-              BigInt(node.senderUin),
-              node.senderName,
-              (inner) => buildOutgoingSegments(inner, node.segments),
-              BigInt(node.timestamp),
-              node.senderUid ?? null,
-              node.avatarUrl ?? null,
-              node.sourceGroupUin != null ? BigInt(node.sourceGroupUin) : null,
-            );
-          }
-        });
-        break;
-    }
+  constructor(expectedUin: number, actualUin: number) {
+    super(mismatchMessage(actualUin, expectedUin));
+    this.name = 'UnexpectedUinError';
+    this.expectedUin = expectedUin;
+    this.actualUin = actualUin;
   }
 }
 
-/** Validated settings needed to construct a fresh single-use Bot for each login attempt. */
-interface BotConfig {
+const mismatchMessage = (actualUin: number | bigint, expectedUin: number | bigint) =>
+  `登录的账号 ${actualUin} 与设置的 ${expectedUin} 不一致`;
+
+const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Subset of acidify's `PcSessionStore` JSON inspected locally without crossing into Kotlin objects. */
+interface StoredPcSession {
+  uin?: number;
+  uid?: string;
+  a2?: number[];
+  d2?: number[];
+  d2Key?: number[];
+  tgtgt?: number[];
+  encryptedA1?: number[];
+  noPicSig?: number[];
+  qrSig?: number[];
+  guid?: number[];
+  deviceName?: string;
+  credentialsUpdatedAtEpochSeconds?: number | null;
+}
+
+interface ParsedSession {
+  raw: string;
+  data: StoredPcSession;
+}
+
+function parseSessionJson(raw: string): StoredPcSession | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined;
+    return parsed as StoredPcSession;
+  } catch {
+    return undefined;
+  }
+}
+
+function hasA2(session: StoredPcSession | undefined): boolean {
+  return Array.isArray(session?.a2) && session.a2.length > 0;
+}
+
+function hasA1(session: StoredPcSession | undefined): boolean {
+  return Array.isArray(session?.encryptedA1) && session.encryptedA1.length > 0;
+}
+
+function hasCredentials(session: StoredPcSession | undefined): boolean {
+  return hasA2(session) || hasA1(session);
+}
+
+function hasUsableSession(session: StoredPcSession | undefined, uin: number): boolean {
+  return session !== undefined && session.uin === uin && hasCredentials(session);
+}
+
+function clearSessionCredentialsJson(session: StoredPcSession): string {
+  const cleared: StoredPcSession = {
+    ...session,
+    uin: 0,
+    uid: '',
+    a2: [],
+    d2: [],
+    d2Key: Array<number>(16).fill(0),
+    tgtgt: [],
+    encryptedA1: [],
+    noPicSig: [],
+    qrSig: [],
+    credentialsUpdatedAtEpochSeconds: null,
+  };
+  return JSON.stringify(cleared);
+}
+
+/** Validated settings needed to construct a fresh single-use `AcidifyClient` for each login attempt. */
+interface ClientOptionsConfig {
   uin: number;
   signUrl: string;
   signToken: string;
-  appInfo: AppInfo;
+  appInfo: BundledAppInfo;
 }
 
-/** One single-use bot and the coroutine scope it runs in; torn down whenever it goes offline or fails to log in. */
+/** One single-use protocol client and the coroutine scope it runs in; torn down on logout, offline, or settings change. */
 interface Connection {
-  bot: Bot;
+  client: AcidifyProtocolClient;
   scope: CoroutineScope;
-  sessionStore: SessionStore;
   uin: number;
+  unsubscribeEvents: () => void;
+  abortController: AbortController;
 }
 
 export interface AcidifyOptions {
@@ -244,12 +246,12 @@ export interface AcidifyOptions {
 }
 
 /**
- * ChatClient backed by an acidify PC protocol bot. A fresh Bot is created for each login attempt and destroyed on
- * logout, offline, failure, or settings change; callbacks from a replaced bot are ignored.
+ * ChatClient backed by `@acidify/core` v2's stateless PC protocol client. A fresh client is created for each login
+ * attempt and destroyed on logout, offline, failure, or settings change; events from a replaced client are ignored.
  */
 export class AcidifyClient extends ChatClient {
   private state: LoginState = { kind: 'unconfigured', message: '请先完成账号设置' };
-  private config: BotConfig | undefined;
+  private config: ClientOptionsConfig | undefined;
   private connection: Connection | undefined;
   private hasSession = false;
   private loggingIn: Promise<void> | undefined;
@@ -257,21 +259,39 @@ export class AcidifyClient extends ChatClient {
   private retries = 0;
   private retryTimer: NodeJS.Timeout | undefined;
   private disposed = false;
+  private faceDetailLookup: FaceDetailLookup | undefined;
   private readonly ctx: ChatContext;
   private readonly secrets: Secrets;
   private readonly settings: SettingsStore;
+  private readonly identities: IdentityCache;
   private readonly signBridgeUrl: string | undefined;
 
-  constructor(ctx: ChatContext, secrets: Secrets, settings: SettingsStore, options: AcidifyOptions = {}) {
+  constructor(
+    ctx: ChatContext,
+    secrets: Secrets,
+    settings: SettingsStore,
+    identities: IdentityCache,
+    options: AcidifyOptions = {},
+  ) {
     super();
     this.ctx = ctx;
     this.secrets = secrets;
     this.settings = settings;
+    this.identities = identities;
     this.signBridgeUrl = options.signBridgeUrl;
   }
 
   get loginState(): LoginState {
     return this.state;
+  }
+
+  override setFaceDetailLookup(lookup: FaceDetailLookup): void {
+    this.faceDetailLookup = lookup;
+  }
+
+  /** Preloads the persisted uin <-> uid cache into memory after database migrations finish. */
+  async loadIdentities(): Promise<void> {
+    await this.identities.load();
   }
 
   async applySettings(settings: AccountSettings) {
@@ -301,273 +321,373 @@ export class AcidifyClient extends ChatClient {
       signToken: settings.signToken,
       appInfo,
     };
-    const saved = await this.loadSessionStore(settings.uin);
+    const saved = await this.loadSession(settings.uin);
     const autoLogin = await this.settings.isAutoLogin();
     if (this.disposed || this.generation !== generation) return;
-    this.hasSession = hasUsableSession(saved, settings.uin);
+    this.hasSession = hasUsableSession(saved?.data, settings.uin);
     this.retries = 0;
     this.setState({ kind: 'idle', withSession: this.hasSession });
     // A saved session logs in by itself unless the user explicitly logged out.
     if (this.hasSession && autoLogin) void this.login();
   }
 
-  private async readRawSession(): Promise<SessionStore | undefined> {
+  private async readRawSession(): Promise<ParsedSession | undefined> {
     const saved = await this.secrets.get(sessionKey);
     if (!saved) return undefined;
-    try {
-      return SessionStore.fromJson(saved);
-    } catch (error) {
-      this.ctx.logger.warn('Cannot parse the saved session; dropping it', error);
+    const parsed = parseSessionJson(saved);
+    if (!parsed) {
+      this.ctx.logger.warn('Cannot parse the saved session; dropping it');
       await this.secrets.delete(sessionKey);
       return undefined;
     }
+    return { raw: saved, data: parsed };
   }
 
   /**
-   * Loads the profile's stored SessionStore, preserving its device identity (`guid` and `deviceName`). If saved
+   * Loads the profile's stored session JSON, preserving its device identity (`guid` and `deviceName`). If saved
    * credentials belong to another UIN, clears only the credentials so the device identity remains stable.
    */
-  private async loadSessionStore(uin: number): Promise<SessionStore | undefined> {
+  private async loadSession(uin: number): Promise<ParsedSession | undefined> {
     const session = await this.readRawSession();
     if (!session) return undefined;
-    if (session.uin !== 0n && Number(session.uin) !== uin) {
-      await this.clearSavedCredentials(session);
+    if (session.data.uin && session.data.uin !== uin) {
+      const clearedRaw = clearSessionCredentialsJson(session.data);
+      await this.secrets.set(sessionKey, clearedRaw);
+      const clearedData = parseSessionJson(clearedRaw);
+      return clearedData ? { raw: clearedRaw, data: clearedData } : undefined;
     }
     return session;
   }
 
-  /** Clears login tickets from the stored SessionStore while keeping the profile's device `guid` and `deviceName`. */
-  private async clearSavedCredentials(existing?: SessionStore): Promise<void> {
-    const session = existing ?? (await this.readRawSession());
-    if (!session) return;
-    session.clear();
-    session.uin = 0n;
-    session.uid = '';
-    await this.secrets.set(sessionKey, session.toJson());
+  /** Clears login tickets from the stored session while keeping the profile's device `guid` and `deviceName`. */
+  private async clearSavedCredentials(existingJson?: string): Promise<void> {
+    const existing = existingJson ? parseSessionJson(existingJson) : (await this.readRawSession())?.data;
+    if (!existing) return;
+    await this.secrets.set(sessionKey, clearSessionCredentialsJson(existing));
   }
 
-  private createConnection(config: BotConfig, sessionStore: SessionStore): Connection {
+  private createConnection(config: ClientOptionsConfig, sessionJson?: string): Connection {
     const scope = new CoroutineScope(true);
-    const guid = Buffer.from(sessionStore.guid.buffer, sessionStore.guid.byteOffset, sessionStore.guid.byteLength);
     const signUrl = this.signBridgeUrl
       ? `${this.signBridgeUrl}/${Buffer.from(config.signUrl, 'utf8').toString('base64url')}`
       : config.signUrl;
-    const signProvider = new LagrangeUrlSignProvider(
-      scope,
-      signUrl,
-      config.signToken,
-      BigInt(config.uin),
-      guid.toString('hex'),
-      qua(config.appInfo),
-    );
-    const bot = Bot.create(
-      config.appInfo,
-      sessionStore,
+    const signProvider = new LagrangeUrlSignProvider(scope, signUrl, config.signToken, BigInt(config.uin));
+    const client = AcidifyProtocolClient.createPc({
+      appInfoJson: config.appInfo.json,
+      sessionJson: sessionJson ?? null,
       signProvider,
       scope,
-      LogLevel.INFO,
-      logHandler(this.ctx.logger),
-    );
-    const connection: Connection = { bot, scope, sessionStore, uin: config.uin };
-    const current = () => this.connection === connection;
+      identityResolver: createIdentityResolver(this.identities),
+      faceDetailProvider: createFaceDetailProvider(() => this.faceDetailLookup),
+      minLogLevel: 'INFO',
+      onLog: createLogCallback(this.ctx.logger),
+    });
 
-    bot.onQRCodeGenerated((event) => {
-      if (current()) {
-        this.setState({
-          kind: 'qrcode',
-          image: toDataUrl(event.png),
-          url: event.url || undefined,
-          state: 'waiting',
-        });
-      }
-    });
-    bot.onQRCodeStateQuery((event) => {
-      if (!current()) return;
-      // Do not advance to "scanned" if the scanning account already mismatches; acidify will abort the login next.
-      if (event.uin != null && event.uin > 0n && event.uin !== BigInt(connection.uin)) return;
-      const qrState = toQrCodeState(event.state);
-      if (qrState && this.state.kind === 'qrcode' && this.state.state !== qrState) {
-        this.setState({ ...this.state, state: qrState });
-      }
-    });
-    bot.onSessionStoreUpdated((event) => {
-      if (!current() || Number(event.sessionStore.uin) !== connection.uin) return;
-      this.hasSession = hasCredentials(event.sessionStore);
-      this.secrets
-        .set(sessionKey, event.sessionStore.toJson())
-        .catch((error: unknown) => this.ctx.logger.error('Cannot save the session', error));
-    });
-    bot.onBotOffline((event) => {
-      if (!current() || this.state.kind !== 'online') return;
-      // Tear down the single-use bot right away; the scheduled retry builds a fresh instance.
-      void this.destroyConnection(connection, false);
-      this.scheduleRetry(event.reason);
-    });
-    bot.onMessageReceive((event) => {
-      const message = current() ? toRemoteMessage(event.message) : undefined;
-      if (message) this.ctx.emit('client/message', message);
-    });
-    bot.onMessageRecall((event) => {
-      const peer = current() ? toPeer(event.scene, event.peerUin) : undefined;
-      if (peer) {
-        this.ctx.emit('client/recall', {
-          peer,
-          seq: Number(event.messageSeq),
-          operatorUin: Number(event.operatorUin) || undefined,
-        });
-      }
-    });
-    bot.onFriendMessageRead((event) => {
-      if (!current()) return;
-      const uin = Number(event.userUin);
-      const readSeq = Number(event.readSeq);
-      const readTime = Number(event.readTime);
-      if (uin > 0 && (readSeq > 0 || readTime > 0)) {
-        this.ctx.emit('client/read', { peer: { scene: 'friend', uin }, readSeq, readTime });
-      }
-    });
-    bot.onGroupMessageRead((event) => {
-      if (!current()) return;
-      const uin = Number(event.groupUin);
-      const readSeq = Number(event.readSeq);
-      if (uin > 0 && readSeq > 0) {
-        this.ctx.emit('client/read', { peer: { scene: 'group', uin }, readSeq, readTime: 0 });
-      }
-    });
-    bot.onPinChanged((event) => {
-      const peer = current() ? toPeer(event.scene, event.peerUin) : undefined;
-      if (peer) this.ctx.emit('client/pin', { peer, pinned: event.isPinned });
-    });
-    bot.onFriendDoNotDisturbChange((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/friend-dnd', {
-        uin: Number(event.userUin),
-        doNotDisturb: event.isDoNotDisturb,
+    const abortController = new AbortController();
+    const connection: Connection = {
+      client,
+      scope,
+      uin: config.uin,
+      unsubscribeEvents: () => {},
+      abortController,
+    };
+
+    connection.unsubscribeEvents = client.onEvent((event) => {
+      if (this.connection !== connection || this.disposed) return;
+      void this.handleProtocolEvent(connection, event).catch((error: unknown) => {
+        this.ctx.logger.warn(`Error handling protocol event ${event.type}`, error);
       });
-    });
-    bot.onFriendRequest(() => {
-      if (current()) this.ctx.emit('client/friend-request', undefined);
-    });
-    bot.onGroupJoinRequest(() => {
-      if (current()) this.ctx.emit('client/group-notification', undefined);
-    });
-    bot.onGroupInvitedJoinRequest(() => {
-      if (current()) this.ctx.emit('client/group-notification', undefined);
-    });
-    bot.onGroupAdminChange((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-admin', {
-        group: Number(event.groupUin),
-        uin: Number(event.userUin),
-        role: event.isSet ? 'admin' : 'member',
-      });
-    });
-    bot.onGroupSpecialTitleGrant((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-title', {
-        group: Number(event.groupUin),
-        uin: Number(event.userUin),
-        title: event.specialTitle,
-      });
-    });
-    bot.onGroupMemberIncrease((event) => {
-      if (!current()) return;
-      const operatorUin = event.operatorUin != null ? Number(event.operatorUin) || undefined : undefined;
-      const invitorUin = event.invitorUin != null ? Number(event.invitorUin) || undefined : undefined;
-      this.ctx.emit('client/group-member-increase', {
-        group: Number(event.groupUin),
-        uin: Number(event.userUin),
-        operatorUin,
-        invitorUin,
-      });
-    });
-    bot.onGroupMemberDecrease((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-member-decrease', {
-        group: Number(event.groupUin),
-        uin: Number(event.userUin),
-      });
-    });
-    bot.onGroupMute((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-mute', {
-        group: Number(event.groupUin),
-        userUin: Number(event.userUin),
-        operatorUin: Number(event.operatorUin),
-        duration: event.duration,
-      });
-    });
-    bot.onGroupWholeMute((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-whole-mute', {
-        group: Number(event.groupUin),
-        operatorUin: Number(event.operatorUin),
-        isMute: event.isMute,
-      });
-    });
-    bot.onGroupNameChange((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-name', {
-        group: Number(event.groupUin),
-        name: event.newGroupName,
-      });
-    });
-    bot.onGroupMsgMaskChange((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-msg-mask', {
-        group: Number(event.groupUin),
-        msgMask: toGroupMsgMask(event.msgMask),
-      });
-    });
-    bot.onGroupMessageReaction((event) => {
-      if (!current() || !event.faceId) return;
-      this.ctx.emit('client/group-reaction', {
-        group: Number(event.groupUin),
-        seq: Number(event.messageSeq),
-        userUin: Number(event.userUin),
-        code: event.faceId,
-        type: event.type,
-        isAdd: event.isAdd,
-      });
-    });
-    bot.onGroupEssenceMessageChange((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-essence', {
-        group: Number(event.groupUin),
-        seq: Number(event.messageSeq),
-        operatorUin: Number(event.operatorUin),
-        isSet: event.isSet,
-      });
-    });
-    bot.onGroupFileUpload((event) => {
-      if (!current()) return;
-      this.ctx.emit('client/group-files', { group: Number(event.groupUin) });
-    });
-    bot.onFriendNudge((event) => {
-      const self = current() ? this.self : undefined;
-      if (self) this.ctx.emit('client/nudge', toFriendNudgeEvent(event, self.uin));
-    });
-    bot.onGroupNudge((event) => {
-      const self = current() ? this.self : undefined;
-      if (self) this.ctx.emit('client/nudge', toGroupNudgeEvent(event, self.uin));
     });
 
     return connection;
   }
 
-  /** Goes offline (when requested) and cancels a bot's coroutine scope; nothing it does afterwards reaches the context. */
+  private async resolveEventUin(
+    connection: Connection,
+    uin: bigint | null | undefined,
+    uid: string | null | undefined,
+  ): Promise<number | undefined> {
+    if (uin != null && uin > 0n) {
+      const value = Number(uin);
+      if (uid) this.identities.record(value, uid);
+      return value;
+    }
+    if (!uid) return undefined;
+    const cached = this.identities.getUin(uid);
+    if (cached !== undefined) return cached;
+    try {
+      const info = await connection.client.contacts.fetchUserInfoByUid(uid);
+      if (this.connection !== connection || this.disposed) return undefined;
+      if (info.uin > 0n) {
+        const resolved = Number(info.uin);
+        this.identities.record(resolved, uid);
+        return resolved;
+      }
+    } catch (error) {
+      this.ctx.logger.debug(`Cannot resolve uin for uid ${uid}: ${describe(error)}`);
+    }
+    return undefined;
+  }
+
+  private async resolvePeer(
+    connection: Connection,
+    rawPeer: ProtocolEventPinChanged['peer'],
+  ): Promise<Peer | undefined> {
+    const mapped = toPeerFromModel(rawPeer);
+    if (!mapped) return undefined;
+    if (mapped.uin > 0) return mapped;
+    if (rawPeer instanceof PeerFriend && rawPeer.uid) {
+      const resolved = await this.resolveEventUin(connection, null, rawPeer.uid);
+      if (resolved) return { scene: 'friend', uin: resolved };
+    }
+    return undefined;
+  }
+
+  private async handleProtocolEvent(connection: Connection, event: ProtocolEvent): Promise<void> {
+    const current = () => this.connection === connection && !this.disposed;
+
+    if (event instanceof ProtocolEventSessionUpdated) {
+      const parsed = parseSessionJson(event.session);
+      if (!parsed || parsed.uin !== connection.uin) return;
+      this.hasSession = hasCredentials(parsed);
+      await this.secrets
+        .set(sessionKey, event.session)
+        .catch((error: unknown) => this.ctx.logger.error('Cannot save the session', error));
+      return;
+    }
+
+    if (event instanceof ProtocolEventDisconnected) {
+      if (!current() || this.state.kind !== 'online') return;
+      // Tear down the single-use client right away; the scheduled retry builds a fresh instance.
+      void this.destroyConnection(connection, false);
+      this.scheduleRetry(event.reason);
+      return;
+    }
+
+    if (event instanceof ProtocolEventMessageReceived) {
+      const message = toRemoteMessage(event.message);
+      if (message) this.ctx.emit('client/message', message);
+      return;
+    }
+
+    if (event instanceof ProtocolEventMessageRecalled) {
+      const peer = await this.resolvePeer(connection, event.peer);
+      if (!peer || !current()) return;
+      const operatorUin = await this.resolveEventUin(connection, event.operatorUin, event.operatorUid);
+      if (!current()) return;
+      this.ctx.emit('client/recall', {
+        peer,
+        seq: Number(event.sequence),
+        operatorUin,
+      });
+      return;
+    }
+
+    if (event instanceof ProtocolEventReadReceipt) {
+      const peer = await this.resolvePeer(connection, event.peer);
+      if (!peer || !current()) return;
+      const readSeq = Number(event.readSequence);
+      const readTime = Number(event.readTime);
+      if (peer.scene === 'friend' && (readSeq > 0 || readTime > 0)) {
+        this.ctx.emit('client/read', { peer, readSeq, readTime });
+      } else if (peer.scene === 'group' && readSeq > 0) {
+        this.ctx.emit('client/read', { peer, readSeq, readTime: 0 });
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventPinChanged) {
+      const peer = await this.resolvePeer(connection, event.peer);
+      if (peer && current()) this.ctx.emit('client/pin', { peer, pinned: event.isPinned });
+      return;
+    }
+
+    if (event instanceof ProtocolEventFriendDoNotDisturbChanged) {
+      const uin = await this.resolveEventUin(connection, event.friendUin, event.friendUid);
+      if (uin && current()) {
+        this.ctx.emit('client/friend-dnd', { uin, doNotDisturb: event.enabled });
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventFriendRequestReceived) {
+      this.ctx.emit('client/friend-request', undefined);
+      return;
+    }
+
+    if (
+      event instanceof ProtocolEventGroupJoinRequestPush ||
+      event instanceof ProtocolEventGroupInvitedJoinRequestPush ||
+      event instanceof ProtocolEventGroupInvitationPush
+    ) {
+      this.ctx.emit('client/group-notification', undefined);
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupAdminChanged) {
+      const uin = await this.resolveEventUin(connection, event.userUin, event.userUid);
+      if (uin && current()) {
+        this.ctx.emit('client/group-admin', {
+          group: Number(event.groupUin),
+          uin,
+          role: event.isSet ? 'admin' : 'member',
+        });
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupSpecialTitleGranted) {
+      this.ctx.emit('client/group-title', {
+        group: Number(event.groupUin),
+        uin: Number(event.userUin),
+        title: event.specialTitle,
+      });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupMemberIncreased) {
+      const [userUin, operatorUin, invitorUin] = await Promise.all([
+        this.resolveEventUin(connection, event.userUin, event.userUid),
+        this.resolveEventUin(connection, event.operatorUin, event.operatorUid),
+        this.resolveEventUin(connection, event.invitorUin, event.invitorUid),
+      ]);
+      if (userUin && current()) {
+        this.ctx.emit('client/group-member-increase', {
+          group: Number(event.groupUin),
+          uin: userUin,
+          operatorUin,
+          invitorUin,
+        });
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupMemberDecreased) {
+      const uin = await this.resolveEventUin(connection, event.userUin, event.userUid);
+      if (uin && current()) {
+        this.ctx.emit('client/group-member-decrease', {
+          group: Number(event.groupUin),
+          uin,
+        });
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupMuted) {
+      const [userUin, operatorUin] = await Promise.all([
+        this.resolveEventUin(connection, event.userUin, event.userUid),
+        this.resolveEventUin(connection, event.operatorUin, event.operatorUid),
+      ]);
+      if (userUin && current()) {
+        this.ctx.emit('client/group-mute', {
+          group: Number(event.groupUin),
+          userUin,
+          operatorUin: operatorUin ?? 0,
+          duration: event.durationSeconds,
+        });
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupWholeMuted) {
+      const operatorUin = await this.resolveEventUin(connection, event.operatorUin, event.operatorUid);
+      if (!current()) return;
+      this.ctx.emit('client/group-whole-mute', {
+        group: Number(event.groupUin),
+        operatorUin: operatorUin ?? 0,
+        isMute: event.isMute,
+      });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupNameChanged) {
+      this.ctx.emit('client/group-name', {
+        group: Number(event.groupUin),
+        name: event.name,
+      });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupMsgMaskChanged) {
+      const groupUin = Number(event.groupUin);
+      if (event.msgMask != null) {
+        this.ctx.emit('client/group-msg-mask', { group: groupUin, msgMask: toGroupMsgMask(event.msgMask) });
+        return;
+      }
+      // Server 0x2DC type 17 notifications omit the new mask value; fetch the authoritative group list to read it.
+      const groups = await connection.client.groups.fetchGroups();
+      if (!current()) return;
+      const updated = groups.find((item) => Number(item.uin) === groupUin);
+      if (updated) {
+        this.ctx.emit('client/group-msg-mask', { group: groupUin, msgMask: toGroupMsgMask(updated.msgMask) });
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupReactionChanged) {
+      if (!event.code) return;
+      const userUin = await this.resolveEventUin(connection, event.userUin, event.userUid);
+      if (!current()) return;
+      this.ctx.emit('client/group-reaction', {
+        group: Number(event.groupUin),
+        seq: Number(event.sequence),
+        userUin: userUin ?? 0,
+        code: event.code,
+        type: event.reactionType,
+        isAdd: event.isAdd,
+      });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupEssenceMessageChanged) {
+      this.ctx.emit('client/group-essence', {
+        group: Number(event.groupUin),
+        seq: Number(event.sequence),
+        operatorUin: Number(event.operatorUin),
+        isSet: event.isSet,
+      });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupFileUploaded) {
+      this.ctx.emit('client/group-files', { group: Number(event.groupUin) });
+      return;
+    }
+
+    if (event instanceof ProtocolEventFriendNudge) {
+      const self = this.self;
+      if (self) this.ctx.emit('client/nudge', toFriendNudgeEvent(event, self.uin));
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupNudge) {
+      const self = this.self;
+      if (self) this.ctx.emit('client/nudge', toGroupNudgeEvent(event, self.uin));
+    }
+  }
+
+  /** Goes offline (when requested), closes transport/HTTP resources, and cancels the coroutine scope. */
   private async destroyConnection(connection: Connection, sendOffline = true) {
     if (this.connection === connection) this.connection = undefined;
+    connection.abortController.abort();
+    connection.unsubscribeEvents();
     try {
-      if (sendOffline && connection.bot.isLoggedIn) await connection.bot.offline();
+      if (sendOffline && connection.client.connectionState instanceof ConnectionStateOnline) {
+        await connection.client.auth.offline();
+      }
     } catch (error) {
       this.ctx.logger.warn('Cannot go offline cleanly', error);
+    }
+    try {
+      await connection.client.close();
+    } catch (error) {
+      this.ctx.logger.debug(`Cannot close acidify client cleanly: ${describe(error)}`);
     } finally {
       connection.scope.cancel();
     }
   }
 
-  /** Detaches and stops the active bot connection, cancelling any scheduled reconnect. */
+  /** Detaches and stops the active client connection, cancelling any scheduled reconnect. */
   private async disconnect(sendOffline = true) {
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
@@ -625,28 +745,138 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  /**
-   * Re-authenticates a saved session without falling back to an unsolicited QR code on transient network errors (such
-   * as Wi-Fi still associating after system wake-up). Only explicit server ticket rejections advance to EasyLogin or
-   * fail permanently.
-   */
-  private async authenticateSession(bot: Bot, sessionStore: SessionStore): Promise<void> {
-    if (sessionStore.a2.length > 0) {
-      try {
-        await bot.online(false);
-        return;
-      } catch (error) {
-        if (!(error instanceof BotOnlineException) && !(error instanceof ServiceException)) {
-          throw error;
+  private sleep(ms: number, signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve(false);
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(true);
+      }, ms);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  private async ensureConnected(client: AcidifyProtocolClient): Promise<void> {
+    if (client.connectionState instanceof ConnectionStateDisconnected) {
+      await client.connect();
+    }
+  }
+
+  private async qrCodeLogin(connection: Connection, unusualSig?: Int8Array): Promise<void> {
+    const pcAuth = connection.client.pcAuth;
+    if (!pcAuth) throw new Error('PC authentication is unavailable');
+    const current = () => this.connection === connection && !this.disposed;
+
+    await this.ensureConnected(connection.client);
+    if (!current()) return;
+
+    const session = await pcAuth.fetchQrCode(unusualSig ?? null);
+    if (!current()) return;
+
+    this.setState({
+      kind: 'qrcode',
+      image: toDataUrl(session.png),
+      url: session.url || undefined,
+      state: 'waiting',
+    });
+
+    const expectedUin = BigInt(connection.uin);
+    while (current()) {
+      const waited = await this.sleep(qrQueryIntervalMs, connection.abortController.signal);
+      if (!waited || !current()) return;
+
+      const poll = await pcAuth.queryQrCodeState(session, true);
+      if (!current()) return;
+
+      if (poll instanceof QrCodePollResultConfirmed) {
+        if (poll.uin !== expectedUin) {
+          throw new UnexpectedUinError(connection.uin, Number(poll.uin));
         }
-        this.ctx.logger.warn('Saved session rejected during reconnect; attempting EasyLogin', error);
+        await pcAuth.completeQrLogin(poll, unusualSig ?? null);
+        if (!current()) return;
+        await pcAuth.online();
+        return;
+      }
+
+      if (poll instanceof QrCodePollResultPending) {
+        if (poll.scannedUin != null && poll.scannedUin > 0n && poll.scannedUin !== expectedUin) {
+          throw new UnexpectedUinError(connection.uin, Number(poll.scannedUin));
+        }
+        const qrState = toQrCodeState(poll.status);
+        if (qrState && this.state.kind === 'qrcode' && this.state.state !== qrState) {
+          this.setState({ ...this.state, state: qrState });
+        }
+        if (poll.status === QrCodeStatus.EXPIRED) {
+          throw new Error('二维码已过期，请重新登录');
+        }
+        if (poll.status === QrCodeStatus.CANCELLED) {
+          throw new Error('已取消扫码登录');
+        }
       }
     }
-    if (sessionStore.encryptedA1.length > 0) {
-      await bot.renewSession();
-      return;
+  }
+
+  /**
+   * Authenticates using saved tickets without falling back to an unsolicited QR code on transient network errors
+   * (such as Wi-Fi still associating after system wake-up). Only explicit server ticket rejections advance to
+   * EasyLogin or (on user-initiated login) QR code login.
+   */
+  private async authenticateSession(
+    connection: Connection,
+    saved: StoredPcSession | undefined,
+    autoReconnect: boolean,
+  ): Promise<void> {
+    const pcAuth = connection.client.pcAuth;
+    if (!pcAuth) throw new Error('PC authentication is unavailable');
+
+    await this.ensureConnected(connection.client);
+    if (this.connection !== connection || this.disposed) return;
+
+    if (hasA2(saved)) {
+      try {
+        await pcAuth.online();
+        return;
+      } catch (error) {
+        const info = classifyError(error);
+        if (info.kind !== 'online' && info.kind !== 'service') {
+          throw error;
+        }
+        this.ctx.logger.warn('Saved session rejected; attempting ticket renewal', error);
+      }
     }
-    throw new SessionExpiredError();
+
+    if (hasA1(saved)) {
+      const renewal = await pcAuth.renewTickets();
+      if (this.connection !== connection || this.disposed) return;
+      if (renewal instanceof TicketRenewalResultSuccess) {
+        await pcAuth.online();
+        return;
+      }
+      if (renewal instanceof TicketRenewalResultUnusualDevice) {
+        if (autoReconnect) {
+          throw new SessionExpiredError('检测到异常设备，请重新扫码登录');
+        }
+        await this.qrCodeLogin(connection, renewal.unusualSig);
+        return;
+      }
+      if (renewal instanceof TicketRenewalResultRejected) {
+        if (autoReconnect) {
+          throw new SessionExpiredError(renewal.message || '登录态已过期，请重新登录');
+        }
+        this.ctx.logger.warn(`Ticket renewal rejected (${renewal.code}: ${renewal.message}); falling back to QR login`);
+        await this.qrCodeLogin(connection);
+        return;
+      }
+    }
+
+    if (autoReconnect) {
+      throw new SessionExpiredError();
+    }
+    await this.qrCodeLogin(connection);
   }
 
   private async doLogin(autoReconnect = false, sendOfflineOnDisconnect = true) {
@@ -658,9 +888,9 @@ export class AcidifyClient extends ChatClient {
     await this.disconnect(sendOfflineOnDisconnect);
     if (this.disposed || this.generation !== generation) return;
 
-    const saved = await this.loadSessionStore(config.uin);
+    const saved = await this.loadSession(config.uin);
     if (this.disposed || this.generation !== generation) return;
-    this.hasSession = hasUsableSession(saved, config.uin);
+    this.hasSession = hasUsableSession(saved?.data, config.uin);
     if (autoReconnect && !this.hasSession) {
       this.retries = 0;
       this.setState({ kind: 'idle', withSession: false });
@@ -668,70 +898,89 @@ export class AcidifyClient extends ChatClient {
     }
     this.setState({ kind: 'logging-in', withSession: this.hasSession });
 
-    const connection = this.createConnection(config, saved ?? SessionStore.empty());
+    const connection = this.createConnection(config, saved?.raw);
     this.connection = connection;
-    const { bot, uin } = connection;
+    const { client, uin } = connection;
 
     try {
-      const expectedUin = BigInt(uin);
-      if (autoReconnect) await this.authenticateSession(bot, connection.sessionStore);
-      else if (this.hasSession) await bot.login(qrQueryInterval, false, expectedUin);
-      else await bot.qrCodeLogin(qrQueryInterval, false, expectedUin);
-      if (Number(bot.uin) !== uin) {
-        const actualUin = bot.uin;
+      if (autoReconnect || this.hasSession) {
+        await this.authenticateSession(connection, saved?.data, autoReconnect);
+      } else {
+        await this.qrCodeLogin(connection);
+      }
+      if (this.disposed || this.connection !== connection) return;
+
+      if (Number(client.uin) !== uin) {
+        const actualUin = Number(client.uin);
+        const rawSession = client.sessionJson();
         await this.destroyConnection(connection);
         this.hasSession = false;
         this.retries = 0;
-        await this.clearSavedCredentials(connection.sessionStore);
+        await this.clearSavedCredentials(rawSession);
         if (this.disposed || this.generation !== generation) return;
         this.setState({
           kind: 'failed',
           message: mismatchMessage(actualUin, uin),
           withSession: false,
-          mismatch: { expectedUin: uin, actualUin: Number(actualUin) },
+          mismatch: { expectedUin: uin, actualUin },
         });
         return;
       }
-      const info = await bot.fetchUserInfoByUin(bot.uin);
+
+      if (client.uid) this.identities.record(uin, client.uid);
+      const info = await client.contacts.fetchUserInfoByUin(client.uin);
       if (this.disposed || this.connection !== connection) return;
       await this.settings.setAutoLogin(true);
       if (this.disposed || this.connection !== connection) return;
       this.retries = 0;
       this.setState({ kind: 'online', self: { uin, nickname: info.nickname } });
     } catch (error) {
-      // Tear down the single-use bot instance before reporting failure or scheduling a retry.
+      // Tear down the single-use client instance before reporting failure or scheduling a retry.
+      const sessionSnapshot = this.safeSessionJson(client);
       if (this.connection === connection) await this.destroyConnection(connection, !autoReconnect);
       else connection.scope.cancel();
       // The settings changed, logout ran, or the client stopped meanwhile; the newer flow owns the state now.
       if (this.disposed || this.generation !== generation) return;
       this.ctx.logger.warn('Login failed', error);
-      if (error instanceof UnexpectedUinException) {
+
+      if (error instanceof UnexpectedUinError) {
         this.retries = 0;
-        if (this.hasSession && Number(connection.sessionStore.uin) !== uin) {
+        const parsedSnapshot = sessionSnapshot ? parseSessionJson(sessionSnapshot) : undefined;
+        if (this.hasSession && parsedSnapshot?.uin !== uin) {
           this.hasSession = false;
-          await this.clearSavedCredentials(connection.sessionStore);
+          await this.clearSavedCredentials(sessionSnapshot);
         }
         if (this.disposed || this.generation !== generation) return;
         this.setState({
           kind: 'failed',
-          message: mismatchMessage(error.actualUin, error.expectedUin),
+          message: error.message,
           withSession: this.hasSession,
-          mismatch: { expectedUin: Number(error.expectedUin), actualUin: Number(error.actualUin) },
+          mismatch: { expectedUin: error.expectedUin, actualUin: error.actualUin },
         });
         return;
       }
-      if (error instanceof SessionRenewalException || error instanceof SessionExpiredError) {
+
+      if (error instanceof SessionExpiredError) {
         this.retries = 0;
         this.setState({
           kind: 'failed',
-          message: error.message || '登录态已过期，请重新登录',
+          message: error.message,
           withSession: this.hasSession,
         });
         return;
       }
+
       // A dropped connection with a valid session is worth retrying; anything else needs the user.
       if (this.hasSession && (autoReconnect || this.retries > 0)) this.scheduleRetry(describe(error));
       else this.setState({ kind: 'failed', message: describe(error), withSession: this.hasSession });
+    }
+  }
+
+  private safeSessionJson(client: AcidifyProtocolClient): string | undefined {
+    try {
+      return client.sessionJson();
+    } catch {
+      return undefined;
     }
   }
 
@@ -748,15 +997,15 @@ export class AcidifyClient extends ChatClient {
     this.generation += 1;
     const generation = this.generation;
     this.loggingIn = undefined;
-    const activeSession = this.connection?.sessionStore;
+    const activeSession = this.connection ? this.safeSessionJson(this.connection.client) : undefined;
     await this.disconnect();
     await this.settings.setAutoLogin(false);
     if (options.clearCredentials) {
       await this.clearSavedCredentials(activeSession);
       this.hasSession = false;
     } else if (this.config) {
-      const saved = await this.loadSessionStore(this.config.uin);
-      this.hasSession = hasUsableSession(saved, this.config.uin);
+      const saved = await this.loadSession(this.config.uin);
+      this.hasSession = hasUsableSession(saved?.data, this.config.uin);
     }
     this.retries = 0;
     if (!this.disposed && this.generation === generation && this.config) {
@@ -764,14 +1013,14 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  private online(): Bot {
-    const bot = this.connection?.bot;
-    if (!bot || this.state.kind !== 'online') throw new AppError('precondition_failed', '尚未登录');
-    return bot;
+  private online(): AcidifyProtocolClient {
+    const client = this.connection?.client;
+    if (!client || this.state.kind !== 'online') throw new AppError('precondition_failed', '尚未登录');
+    return client;
   }
 
-  async getFriends(forceUpdate = false): Promise<Friend[]> {
-    const friends = (await this.online().getFriends(forceUpdate)).map(toFriend);
+  async getFriends(): Promise<Friend[]> {
+    const friends = (await this.online().contacts.fetchFriends()).map(toFriend);
     // acidify maps categoryName per 300-friend IncPull page; later pages can omit category metadata even though
     // categoryId is present, so backfill missing names from any friend sharing the same categoryId.
     const categoryNames = new Map<number, string>();
@@ -783,18 +1032,18 @@ export class AcidifyClient extends ChatClient {
     );
   }
 
-  async getGroups(forceUpdate = false): Promise<Group[]> {
-    return (await this.online().getGroups(forceUpdate)).map(toGroup);
+  async getGroups(): Promise<Group[]> {
+    return (await this.online().groups.fetchGroups()).map(toGroup);
   }
 
-  async getGroupMembers(group: number, forceUpdate = false): Promise<GroupMember[]> {
-    return ((await this.online().getGroupMembers(BigInt(group), forceUpdate)) ?? []).map(toGroupMember);
+  async getGroupMembers(group: number): Promise<GroupMember[]> {
+    return (await this.online().groups.fetchMembers(BigInt(group))).map(toGroupMember);
   }
 
   async getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      return (await bot.getGroupAnnouncements(BigInt(group))).map(toGroupAnnouncement);
+      return (await client.groups.fetchAnnouncements(BigInt(group))).map(toGroupAnnouncement);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch announcements of group ${group}`, error);
@@ -803,9 +1052,9 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getFriendRequests(isFiltered = false, limit = 80): Promise<FriendNotification[]> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      return (await bot.getFriendRequests(isFiltered, limit)).map(toFriendNotification);
+      return (await client.contacts.fetchFriendRequests(isFiltered, limit)).map(toFriendNotification);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch friend requests (filtered=${isFiltered}, limit=${limit})`, error);
@@ -814,12 +1063,13 @@ export class AcidifyClient extends ChatClient {
   }
 
   async setFriendRequest(initiatorUid: string, accept: boolean, isFiltered = false): Promise<void> {
-    const bot = this.online();
+    const client = this.online();
     if (isFiltered && !accept) {
       throw new AppError('bad_request', '已过滤的好友申请仅支持同意');
     }
     try {
-      await bot.setFriendRequest(initiatorUid, accept, isFiltered);
+      if (accept) await client.contacts.acceptFriendRequest(initiatorUid, isFiltered);
+      else await client.contacts.rejectFriendRequest(initiatorUid, isFiltered);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot ${accept ? 'accept' : 'reject'} friend request from ${initiatorUid}`, error);
@@ -828,9 +1078,9 @@ export class AcidifyClient extends ChatClient {
   }
 
   async setFriendRemark(uin: number, remark: string): Promise<void> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      await bot.setFriendRemark(BigInt(uin), remark);
+      await client.contacts.setFriendRemarkByFriendUin(BigInt(uin), remark);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot set remark for friend ${uin}`, error);
@@ -839,9 +1089,9 @@ export class AcidifyClient extends ChatClient {
   }
 
   async setFriendCategory(uin: number, categoryId: number): Promise<void> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      await bot.setFriendCategory(BigInt(uin), categoryId);
+      await client.contacts.setFriendCategoryByFriendUin(BigInt(uin), categoryId);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot set category ${categoryId} for friend ${uin}`, error);
@@ -850,10 +1100,13 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getGroupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
-    const bot = this.online();
+    const client = this.online();
     const start = startSequence ? BigInt(startSequence) : null;
     try {
-      const page = toGroupNotificationPage(await bot.getGroupNotifications(start, isFiltered, count), isFiltered);
+      const page = toGroupNotificationPage(
+        await client.groups.fetchNotifications(isFiltered, start, count),
+        isFiltered,
+      );
       if (page.nextSequence && page.nextSequence === startSequence) {
         return { ...page, nextSequence: null };
       }
@@ -876,9 +1129,16 @@ export class AcidifyClient extends ChatClient {
     isFiltered = false,
     reason = '',
   ): Promise<void> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      await bot.setGroupRequest(BigInt(group), BigInt(seq), fromGroupRequestType(type), accept, isFiltered, reason);
+      await client.groups.setGroupRequest(
+        BigInt(group),
+        BigInt(seq),
+        fromGroupRequestType(type),
+        accept,
+        isFiltered,
+        reason,
+      );
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(
@@ -890,20 +1150,20 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getUserProfile(uin: number): Promise<UserProfile> {
-    return toUserProfile(await this.online().fetchUserInfoByUin(BigInt(uin)));
+    return toUserProfile(await this.online().contacts.fetchUserInfoByUin(BigInt(uin)));
   }
 
   async setMemberCard(group: number, uin: number, card: string) {
-    await this.online().setGroupMemberCard(BigInt(group), BigInt(uin), card);
+    await this.online().groups.setMemberCard(BigInt(group), BigInt(uin), card);
   }
 
   async setMemberTitle(group: number, uin: number, title: string) {
-    const bot = this.online();
+    const client = this.online();
     if (utf8ByteLength(title) > maxMemberTitleBytes) {
       throw new AppError('bad_request', `群头衔不能超过 ${maxMemberTitleBytes} 个字节`);
     }
     try {
-      await bot.setGroupMemberSpecialTitle(BigInt(group), BigInt(uin), title);
+      await client.groups.setMemberSpecialTitle(BigInt(group), BigInt(uin), title);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot set special title of ${uin} in group ${group}`, error);
@@ -912,12 +1172,12 @@ export class AcidifyClient extends ChatClient {
   }
 
   async setMemberMute(group: number, uin: number, duration: number) {
-    const bot = this.online();
+    const client = this.online();
     if (!isValidMuteDuration(duration)) {
       throw new AppError('bad_request', '禁言时长须在 1 分钟至 30 天之间');
     }
     try {
-      await bot.setGroupMemberMute(BigInt(group), BigInt(uin), duration);
+      await client.groups.setMemberMute(BigInt(group), BigInt(uin), duration);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot set mute=${duration}s of ${uin} in group ${group}`, error);
@@ -927,7 +1187,7 @@ export class AcidifyClient extends ChatClient {
 
   async setGroupMsgMask(group: number, msgMask: GroupMsgMask): Promise<void> {
     try {
-      await this.online().setGroupMsgMask(BigInt(group), fromGroupMsgMask(msgMask));
+      await this.online().groups.setMsgMask(BigInt(group), fromGroupMsgMask(msgMask));
     } catch (error) {
       this.ctx.logger.warn(`Cannot set message mask ${msgMask} for group ${group}`, error);
       throw new AppError('bad_gateway', '无法修改消息提醒方式');
@@ -935,15 +1195,14 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getPinned(): Promise<PinnedPeers> {
-    const pins = await this.online().getPins();
+    const pins = await this.online().contacts.fetchPins();
     return { friends: toUinList(pins.friendUins), groups: toUinList(pins.groupUins) };
   }
 
   async setPinned(peer: Peer, pinned: boolean): Promise<void> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      if (peer.scene === 'friend') await bot.setFriendPin(BigInt(peer.uin), pinned);
-      else await bot.setGroupPin(BigInt(peer.uin), pinned);
+      await client.contacts.setPinned(toPeerInput(peer), pinned);
     } catch (error) {
       this.ctx.logger.warn(`Cannot set pin=${pinned} for ${peer.scene} ${peer.uin}`, error);
       throw new AppError('bad_gateway', pinned ? '无法置顶会话' : '无法取消置顶');
@@ -951,34 +1210,36 @@ export class AcidifyClient extends ChatClient {
   }
 
   async syncInfo(cursor?: SyncCursor): Promise<InfoSyncSnapshot> {
-    const result = await this.online().syncInfo(cursor ? fromSyncCursor(cursor) : undefined);
+    const result = await this.online().sync.syncInfo(cursor ? fromSyncCursor(cursor) : null);
     return toInfoSyncSnapshot(result);
   }
 
   async batchSyncGroupMessages(ranges: GroupSyncRange[]): Promise<SyncGroupMessages[]> {
     if (ranges.length === 0) return [];
-    const items = ranges.map(
-      (range) => new BotGroupSyncRange(BigInt(range.groupUin), BigInt(range.beginSeq), BigInt(range.endSeq)),
-    );
-    return (await this.online().batchSyncGroupMessages(items)).map(toSyncGroupMessages);
+    const items: GroupSyncRangeInput[] = ranges.map((range) => ({
+      groupUin: BigInt(range.groupUin),
+      beginSeq: BigInt(range.beginSeq),
+      endSeq: BigInt(range.endSeq),
+    }));
+    return (await this.online().sync.batchSyncGroupMessages(items)).map(toSyncGroupMessages);
   }
 
   async batchSyncFriendMessages(ranges: FriendSyncRange[]): Promise<SyncFriendMessages[]> {
     if (ranges.length === 0) return [];
-    const items = ranges.map(
-      (range) => new BotFriendSyncRange(BigInt(range.friendUin), BigInt(range.beginSeq), BigInt(range.endSeq)),
-    );
-    return (await this.online().batchSyncFriendMessages(items)).map(toSyncFriendMessages);
+    const items: FriendSyncRangeInput[] = ranges.map((range) => ({
+      friendUin: BigInt(range.friendUin),
+      beginSeq: BigInt(range.beginSeq),
+      endSeq: BigInt(range.endSeq),
+    }));
+    return (await this.online().sync.batchSyncFriendMessages(items)).map(toSyncFriendMessages);
   }
 
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {
-    const bot = this.online();
-    const uin = BigInt(peer.uin);
-    const build = (builder: BotOutgoingMessageBuilder) => buildOutgoingSegments(builder, segments);
-    const result =
-      peer.scene === 'friend'
-        ? await bot.sendFriendMessageRich(uin, BigInt(clientSeq), random, build)
-        : await bot.sendGroupMessageRich(uin, BigInt(clientSeq), random, build);
+    const client = this.online();
+    const result = await client.messages.send(toPeerInput(peer), toOutgoingSegments(segments), {
+      clientSequence: BigInt(clientSeq),
+      random,
+    });
     return {
       seq: Number(result.sequence),
       time: Number(result.sendTime),
@@ -987,39 +1248,30 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getHistory(peer: Peer, limit: number, startSeq?: number): Promise<RemoteMessage[]> {
-    const bot = this.online();
-    const uin = BigInt(peer.uin);
+    const client = this.online();
     const start = startSeq === undefined ? null : BigInt(startSeq);
-    const history =
-      peer.scene === 'friend'
-        ? await bot.getFriendHistoryMessages(uin, limit, start)
-        : await bot.getGroupHistoryMessages(uin, limit, start);
-    return history.messages
-      .asJsReadonlyArrayView()
-      .flatMap((message) => toRemoteMessage(message) ?? [])
-      .sort((a, b) => a.seq - b.seq);
+    const history = await client.messages.fetchHistory(toPeerInput(peer), limit, start);
+    return history.messages.flatMap((message) => toRemoteMessage(message) ?? []).sort((a, b) => a.seq - b.seq);
   }
 
   async markRead(peer: Peer, seq: number, time: number) {
-    const bot = this.online();
-    if (peer.scene === 'friend') await bot.markFriendMessagesAsRead(BigInt(peer.uin), BigInt(seq), BigInt(time));
-    else await bot.markGroupMessagesAsRead(BigInt(peer.uin), BigInt(seq));
+    const client = this.online();
+    await client.messages.markRead(toPeerInput(peer), BigInt(seq), peer.scene === 'friend' ? BigInt(time) : null);
   }
 
-  async recallMessage(peer: Peer, seq: number) {
-    const bot = this.online();
-    if (peer.scene === 'friend') await bot.recallFriendMessage(BigInt(peer.uin), BigInt(seq));
-    else await bot.recallGroupMessage(BigInt(peer.uin), BigInt(seq));
+  async recallMessage(peer: Peer, seq: number, receipt?: RecallReceipt) {
+    const client = this.online();
+    await client.messages.recall(toPeerInput(peer), BigInt(seq), receipt ? fromRecallReceipt(receipt) : null);
   }
 
   async sendNudge(peer: Peer, targetUin: number) {
-    const bot = this.online();
+    const client = this.online();
     const self = this.self;
     try {
       if (peer.scene === 'friend') {
-        await bot.sendFriendNudge(BigInt(peer.uin), self !== undefined && targetUin === self.uin);
+        await client.contacts.sendFriendNudge(BigInt(peer.uin), self !== undefined && targetUin === self.uin);
       } else {
-        await bot.sendGroupNudge(BigInt(peer.uin), BigInt(targetUin));
+        await client.groups.sendNudge(BigInt(peer.uin), BigInt(targetUin));
       }
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -1029,9 +1281,9 @@ export class AcidifyClient extends ChatClient {
   }
 
   async setGroupMessageReaction(group: number, seq: number, code: string, type: number, isAdd: boolean) {
-    const bot = this.online();
+    const client = this.online();
     try {
-      await bot.setGroupMessageReaction(BigInt(group), BigInt(seq), code, type, isAdd);
+      await client.groups.setReaction(BigInt(group), BigInt(seq), code, type, isAdd);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot ${isAdd ? 'add' : 'remove'} reaction ${type}:${code} on ${group}#${seq}`, error);
@@ -1040,9 +1292,9 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getGroupMessageReactionUsers(group: number, seq: number, code: string, type: number): Promise<ReactionUser[]> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      return (await bot.getGroupMessageReactionUsers(BigInt(group), BigInt(seq), code, type)).map(toReactionUser);
+      return (await client.groups.fetchReactionUsers(BigInt(group), BigInt(seq), code, type)).map(toReactionUser);
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch reaction users for ${type}:${code} on ${group}#${seq}`, error);
@@ -1051,43 +1303,31 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getImageUrl(fileId: string): Promise<string> {
-    return this.online().getDownloadUrl(fileId);
+    return this.online().media.getDownloadUrl(fileId);
   }
 
   async getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
-    const bot = this.online();
+    const client = this.online();
     if (thumbFileId && thumbFileId !== fileId) {
       try {
-        return await bot.getVideoThumbnailDownloadUrl(thumbFileId);
+        return await client.media.getVideoThumbnailUrl(thumbFileId);
       } catch (error) {
         this.ctx.logger.warn('Cannot fetch video thumbnail via thumbFileId, falling back to fileId', error);
       }
     }
-    return bot.getVideoThumbnailDownloadUrl(fileId);
+    return client.media.getVideoThumbnailUrl(fileId);
   }
 
   async getVideoUrl(fileId: string): Promise<string> {
-    return this.online().getDownloadUrl(fileId);
+    return this.online().media.getDownloadUrl(fileId);
   }
 
   async getRecordUrl(fileId: string): Promise<string> {
-    const url = await this.online().getDownloadUrl(fileId);
-    try {
-      const parsed = new URL(url);
-      // NTQQ RichMedia download URLs carry `format=amr`, which makes the CDN transcode to 8 kHz AMR-NB;
-      // dropping it returns the original 24 kHz Tencent SILK V3 stream.
-      if (parsed.searchParams.get('format') === 'amr') {
-        parsed.searchParams.delete('format');
-        return parsed.href;
-      }
-    } catch {
-      // Let VoiceService handle invalid URLs uniformly.
-    }
-    return url;
+    return this.online().media.getRecordDownloadUrl(fileId, RecordFormat.ORIGINAL_SILK);
   }
 
   async getFileUrl(target: FileDownloadTarget): Promise<string> {
-    const bot = this.online();
+    const client = this.online();
     const validUrl = (raw: string): string | null => {
       try {
         const parsed = new URL(raw);
@@ -1104,7 +1344,11 @@ export class AcidifyClient extends ChatClient {
       }
       let url: string;
       try {
-        url = await bot.getPrivateFileDownloadUrl(BigInt(target.peer.uin), target.fileId, target.hash, target.outgoing);
+        url = await client.files.getPrivateFileDownloadUrlByFriendUin(
+          BigInt(target.peer.uin),
+          target.fileId,
+          target.hash,
+        );
       } catch (error) {
         if (error instanceof AppError) throw error;
         this.ctx.logger.warn(`Cannot resolve file download URL for friend ${target.peer.uin}`, error);
@@ -1117,7 +1361,7 @@ export class AcidifyClient extends ChatClient {
 
     let groupError: unknown;
     try {
-      const parsed = validUrl(await bot.getGroupFileDownloadUrl(BigInt(target.peer.uin), target.fileId));
+      const parsed = validUrl(await client.files.getGroupFileDownloadUrl(BigInt(target.peer.uin), target.fileId));
       if (parsed) return parsed;
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -1128,7 +1372,7 @@ export class AcidifyClient extends ChatClient {
     if (target.hash) {
       try {
         const parsed = validUrl(
-          await bot.getPrivateFileDownloadUrl(BigInt(target.peer.uin), target.fileId, target.hash, target.outgoing),
+          await client.files.getPrivateFileDownloadUrlByFriendUin(BigInt(target.peer.uin), target.fileId, target.hash),
         );
         if (parsed) return parsed;
       } catch (error) {
@@ -1144,13 +1388,13 @@ export class AcidifyClient extends ChatClient {
   }
 
   async uploadFile(target: FileUploadTarget): Promise<string> {
-    const bot = this.online();
+    const client = this.online();
     const fileName = target.fileName.trim();
     if (!fileName) throw new AppError('bad_request', '文件名不能为空');
     if (!Number.isSafeInteger(target.size) || target.size <= 0) {
       throw new AppError('bad_request', '不能发送空文件');
     }
-    const source = new StreamMediaSource(BigInt(target.size), () => target.openStream());
+    const { source, dispose } = createStreamMediaSource(target.size, () => target.openStream());
     const onProgress = target.onProgress
       ? (uploadedBytes: bigint, totalBytes: bigint) => {
           const parsedTotal = Number(totalBytes);
@@ -1159,12 +1403,17 @@ export class AcidifyClient extends ChatClient {
           const uploaded = Number.isFinite(parsedUploaded) ? Math.min(total, Math.max(0, parsedUploaded)) : 0;
           target.onProgress?.(uploaded, total);
         }
-      : undefined;
+      : null;
     try {
       if (target.peer.scene === 'friend') {
-        return await bot.uploadPrivateFileFromSource(BigInt(target.peer.uin), fileName, source, onProgress);
+        return await client.files.uploadPrivateFileByFriendUinAndSource(
+          BigInt(target.peer.uin),
+          fileName,
+          source,
+          onProgress,
+        );
       }
-      return await bot.uploadGroupFileFromSource(
+      return await client.files.uploadGroupFileBySource(
         BigInt(target.peer.uin),
         fileName,
         source,
@@ -1176,14 +1425,14 @@ export class AcidifyClient extends ChatClient {
       this.ctx.logger.warn(`Cannot upload file "${fileName}" to ${target.peer.scene} ${target.peer.uin}`, error);
       throw new AppError('bad_gateway', '文件上传失败');
     } finally {
-      source.dispose();
+      await dispose();
     }
   }
 
   async getGroupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      const result = await bot.getGroupFileList(BigInt(group), folderId, startIndex, limit);
+      const result = await client.files.listGroupFiles(BigInt(group), folderId, startIndex, limit);
       return toGroupFileList(folderId, result);
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -1196,9 +1445,9 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage> {
-    const bot = this.online();
+    const client = this.online();
     try {
-      const result = await bot.getGroupEssenceMessages(BigInt(group), pageIndex, pageSize);
+      const result = await client.groups.fetchEssenceMessages(BigInt(group), pageIndex, pageSize);
       return toGroupEssencePage(result);
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -1208,45 +1457,28 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getForwardedMessages(resId: string): Promise<ForwardedMessage[]> {
-    return (await this.online().getForwardedMessages(resId)).map(toForwardedMessage);
+    return (await this.online().messages.fetchForwardedMessages(resId)).map(toForwardedMessage);
   }
 
   async getFaceDetails(): Promise<FaceDetail[]> {
-    const bot = this.online();
-    let entries: BotFaceDetail[] = [];
-    try {
-      entries = [...bot.faceDetailMap.asJsReadonlyMapView().values()];
-    } catch {
-      // `faceDetailMap` stays uninitialized when the login-time refresh failed; retry below.
-    }
-    if (entries.length === 0) {
-      await bot.refreshFaceDetailsMap();
-      try {
-        entries = [...bot.faceDetailMap.asJsReadonlyMapView().values()];
-      } catch {
-        return [];
-      }
-    }
-    return entries.map(toFaceDetail);
+    return (await this.online().faces.fetchSystemFaces()).map(toFaceDetail);
   }
 
   async getFaceDetail(faceId: string): Promise<FaceDetail | null> {
-    const detail = await this.online().getFaceDetail(faceId);
+    const detail = await this.online().faces.fetchSystemFace(faceId);
     return detail ? toFaceDetail(detail) : null;
   }
 
   async getCustomFaceUrls(): Promise<string[]> {
-    return this.online().getCustomFaceUrl();
+    return (await this.online().faces.fetchCustomFaces()).map((face) => face.url).filter(Boolean);
   }
 
   async getMarketFacePackages(): Promise<MarketFacePackage[]> {
-    const packages = await this.online().getMarketFacePackages();
-    return packages.map(toMarketFacePackage);
+    return (await this.online().faces.fetchMarketFacePackages()).map(toMarketFacePackage);
   }
 
   async getMarketFaces(emojiPackageId: number, fetchKeys = true): Promise<MarketFace[]> {
-    const faces = await this.online().getMarketFaces(emojiPackageId, fetchKeys);
-    return faces.map(toMarketFace);
+    return (await this.online().faces.fetchMarketFaces(emojiPackageId, fetchKeys)).map(toMarketFace);
   }
 
   private setState(state: LoginState) {
@@ -1259,5 +1491,6 @@ export class AcidifyClient extends ChatClient {
     this.generation += 1;
     this.loggingIn = undefined;
     await this.disconnect();
+    await this.identities.dispose();
   }
 }

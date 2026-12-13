@@ -204,6 +204,11 @@ export class FaceService {
     return detail;
   }
 
+  /** Synchronous lookup into the in-memory system face catalog and on-demand extras. */
+  cachedDetail(faceId: string): FaceDetail | null {
+    return this.details.get(faceId) ?? this.extras.get(faceId) ?? null;
+  }
+
   /** Bracketed summary for a face id, falling back to `[表情]` when the catalog does not know it. */
   summaryOf(faceId: number): string {
     const key = String(faceId);

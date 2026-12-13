@@ -17,6 +17,7 @@ export const FacesPlugin = definePlugin({
       options.cacheDir ? join(options.cacheDir, 'market-faces') : null,
     );
     await faces.loadCachedCatalog();
+    ctx.client.setFaceDetailLookup((faceId) => faces.cachedDetail(faceId));
     ctx.provide(FaceService, faces);
     ctx.on('client/login', async (state) => {
       if (state.kind === 'online') {

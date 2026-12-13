@@ -45,6 +45,14 @@ export interface PinnedPeers {
   groups: number[];
 }
 
+export interface RecallReceipt {
+  clientSeq: number;
+  random: number;
+  time: number;
+}
+
+export type FaceDetailLookup = (faceId: string) => FaceDetail | null;
+
 export interface FileDownloadTarget {
   peer: Peer;
   fileId: string;
@@ -99,9 +107,12 @@ export abstract class ChatClient {
    */
   handleSystemResume(_sleepMs?: number): void {}
 
-  abstract getFriends(forceUpdate?: boolean): Promise<Friend[]>;
-  abstract getGroups(forceUpdate?: boolean): Promise<Group[]>;
-  abstract getGroupMembers(group: number, forceUpdate?: boolean): Promise<GroupMember[]>;
+  /** Registers a fast local face-catalog lookup so the protocol layer never needs its own face cache or timer. */
+  setFaceDetailLookup(_lookup: FaceDetailLookup): void {}
+
+  abstract getFriends(): Promise<Friend[]>;
+  abstract getGroups(): Promise<Group[]>;
+  abstract getGroupMembers(group: number): Promise<GroupMember[]>;
   abstract getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]>;
   /** Recent friend request notifications, newest first. */
   abstract getFriendRequests(isFiltered?: boolean, limit?: number): Promise<FriendNotification[]>;
@@ -149,7 +160,7 @@ export abstract class ChatClient {
   /** `clientSeq` and `random` come back on the echoed message, so the caller can match it to its pending copy. */
   abstract sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult>;
 
-  abstract recallMessage(peer: Peer, seq: number): Promise<void>;
+  abstract recallMessage(peer: Peer, seq: number, receipt?: RecallReceipt): Promise<void>;
 
   /** Sends a poke / nudge in a friend or group chat. */
   abstract sendNudge(peer: Peer, targetUin: number): Promise<void>;

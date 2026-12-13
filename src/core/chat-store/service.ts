@@ -379,7 +379,18 @@ export class ChatStore {
 
   /** Asks the server to recall a sent message, then marks the local copy recalled. */
   async recallMessage(peer: Peer, seq: number) {
-    await this.client.recallMessage(peer, seq);
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .select(['client_seq', 'random', 'time'])
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', '=', seq)
+      .executeTakeFirst();
+    const receipt =
+      row && row.client_seq !== null && row.random !== null && row.time > 0
+        ? { clientSeq: row.client_seq, random: row.random, time: row.time }
+        : undefined;
+    await this.client.recallMessage(peer, seq, receipt);
     await this.recall(peer, seq, this.client.self?.uin);
   }
 

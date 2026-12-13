@@ -1,46 +1,77 @@
 import {
+  type EssenceSegment as AcidifyEssenceSegment,
+  type FaceDetail as AcidifyFaceDetail,
+  type ForwardedMessage as AcidifyForwardedMessage,
+  type GroupAnnouncement as AcidifyGroupAnnouncement,
+  type GroupNotification as AcidifyGroupNotification,
+  type MarketFace as AcidifyMarketFace,
+  type MarketFacePackage as AcidifyMarketFacePackage,
   type MarketFaceTabType as AcidifyMarketFaceTabType,
+  type OnlineDevice as AcidifyOnlineDevice,
+  type Peer as AcidifyPeer,
   type RequestState as AcidifyRequestState,
-  type BotEssenceMessage,
-  type BotEssenceMessageResult,
-  BotEssenceSegment,
-  type BotFaceDetail,
-  type BotForwardedMessage,
-  type BotFriend,
-  type BotFriendRequest,
-  type BotGroup,
-  type BotGroupAnnouncement,
-  type BotGroupFileEntry,
-  type BotGroupFileSystemList,
-  type BotGroupFolderEntry,
-  type BotGroupMember,
-  type BotGroupMessageReactionUser,
-  BotGroupNotification,
-  type BotIncomingMessage,
-  BotIncomingSegment,
-  type BotInfoSyncResult,
-  type BotMarketFace,
-  type BotMarketFacePackage,
-  type BotOnlineDevice,
-  BotSyncCursor,
-  type BotSyncFriendMessages,
-  type BotSyncFriendSession,
-  type BotSyncGroupMessages,
-  type BotSyncGroupNode,
-  type BotUserInfo,
-  type FriendNudgeEvent,
+  type SyncCursor as AcidifySyncCursor,
+  type SyncFriendMessages as AcidifySyncFriendMessages,
+  type SyncFriendSession as AcidifySyncFriendSession,
+  type SyncGroupMessages as AcidifySyncGroupMessages,
+  type SyncGroupNode as AcidifySyncGroupNode,
+  type EssenceMessage,
+  type EssenceMessageResult,
+  EssenceSegmentFace,
+  EssenceSegmentImage,
+  EssenceSegmentText,
+  EssenceSegmentVideo,
+  type FaceDetailInput,
+  type FriendInfo,
+  type FriendRequest,
+  type GroupFileEntry,
+  type GroupFileSystemList,
+  type GroupFolderEntry,
+  type GroupInfo,
+  type GroupMemberInfo,
   type GroupMemberRole,
+  type GroupMessageReactionUser,
   GroupMsgMask,
-  type GroupNudgeEvent,
+  GroupNotificationAdminChange,
+  GroupNotificationInvitedJoinRequest,
+  GroupNotificationJoinRequest,
+  GroupNotificationKick,
+  GroupNotificationQuit,
   ImageFormat,
   ImageSubType,
-  type JsGroupNotifications,
-  type KtList,
+  type IncomingMessage,
+  type IncomingMessageReaction,
+  type IncomingSegment,
+  IncomingSegmentFace,
+  IncomingSegmentFile,
+  IncomingSegmentForward,
+  IncomingSegmentImage,
+  IncomingSegmentLightApp,
+  IncomingSegmentMarkdown,
+  IncomingSegmentMarketFace,
+  IncomingSegmentMention,
+  IncomingSegmentRecord,
+  IncomingSegmentReply,
+  IncomingSegmentText,
+  IncomingSegmentVideo,
+  type InfoSyncResult,
+  type MessageRecallReceiptInput,
   MessageScene,
-  type QRCodeState,
-  type UserInfoGender,
+  type OutgoingSegmentForwardNodeInput,
+  type OutgoingSegmentInput,
+  type Pair,
+  PeerFriend,
+  PeerGroup,
+  type PeerInput,
+  type ProtocolEventFriendNudge,
+  type ProtocolEventGroupNudge,
+  type QrCodeStatus,
+  type SyncCursorInput,
+  type UserGender,
+  type UserInfo,
 } from '@acidify/core';
 
+import type { RecallReceipt } from '#core/client/service.ts';
 import type {
   Friend,
   Gender,
@@ -72,8 +103,10 @@ import type {
 import type { Peer, Scene } from '#core/model/peer.ts';
 import { type MessageReaction, type ReactionUser, reactionKey } from '#core/model/reaction.ts';
 import {
+  defaultImageSummary,
   type ImageFormat as Format,
   mergeAdjacentTextSegments,
+  type OutgoingSegment,
   type Segment,
   type ImageSubType as SubType,
 } from '#core/model/segment.ts';
@@ -86,10 +119,9 @@ import type {
   SyncGroupMessages,
   SyncGroupNode,
 } from '#core/model/sync.ts';
+import { fromBytesMediaSource } from './spi.ts';
 
-// The only module that reads acidify's Kotlin objects; everything past it sees plain data.
-
-const list = <T>(items: KtList<T>): readonly T[] => items.asJsReadonlyArrayView();
+// The only module that maps acidify's Kotlin/JS objects; everything past `core/acidify/` sees plain data.
 
 export function fromImageFormat(format: Format): ImageFormat {
   const formats = {
@@ -125,15 +157,121 @@ export function toPeer(scene: MessageScene, uin: bigint): Peer | undefined {
   return mapped ? { scene: mapped, uin: Number(uin) } : undefined;
 }
 
-export function toSegment(segment: BotIncomingSegment): Segment {
-  if (segment instanceof BotIncomingSegment.Text) return { type: 'text', text: segment.text };
-  if (segment instanceof BotIncomingSegment.Mention) {
+export function toPeerFromModel(peer: AcidifyPeer): Peer | undefined {
+  if (peer instanceof PeerFriend) return { scene: 'friend', uin: Number(peer.uin) };
+  if (peer instanceof PeerGroup) return { scene: 'group', uin: Number(peer.uin) };
+  return undefined;
+}
+
+export function toPeerInput(peer: Peer, uid?: string): PeerInput {
+  if (peer.scene === 'friend') {
+    return { type: 'friend', uin: BigInt(peer.uin), ...(uid ? { uid } : {}) };
+  }
+  return { type: 'group', uin: BigInt(peer.uin) };
+}
+
+export function fromRecallReceipt(receipt: RecallReceipt): MessageRecallReceiptInput {
+  return {
+    clientSequence: BigInt(receipt.clientSeq),
+    random: receipt.random,
+    timestamp: BigInt(receipt.time),
+  };
+}
+
+export function toOutgoingSegments(segments: readonly OutgoingSegment[]): OutgoingSegmentInput[] {
+  return segments.map((segment): OutgoingSegmentInput => {
+    switch (segment.type) {
+      case 'text':
+        return { type: 'text', text: segment.text };
+      case 'mention':
+        return {
+          type: 'mention',
+          uin: segment.uin == null ? null : BigInt(segment.uin),
+          name: segment.name,
+        };
+      case 'face':
+        return {
+          type: 'face',
+          faceId: segment.faceId,
+          isLarge: segment.isLarge ?? false,
+        };
+      case 'reply':
+        return { type: 'reply', sequence: BigInt(segment.seq) };
+      case 'image': {
+        const subType = segment.subType ?? 'normal';
+        const summary = segment.summary?.trim() || defaultImageSummary(subType);
+        return {
+          type: 'image',
+          raw: fromBytesMediaSource(segment.data),
+          format: fromImageFormat(segment.format),
+          width: segment.width,
+          height: segment.height,
+          subType: fromImageSubType(subType),
+          summary,
+        };
+      }
+      case 'record':
+        return {
+          type: 'record',
+          rawSilk: fromBytesMediaSource(segment.data),
+          duration: BigInt(Math.max(1, Math.round(segment.duration))),
+        };
+      case 'video':
+        return {
+          type: 'video',
+          raw: fromBytesMediaSource(segment.data),
+          width: Math.max(1, Math.round(segment.width)),
+          height: Math.max(1, Math.round(segment.height)),
+          duration: BigInt(Math.max(1, Math.round(segment.duration))),
+          thumb: fromBytesMediaSource(segment.thumb),
+          thumbFormat: fromImageFormat(segment.thumbFormat),
+        };
+      case 'market-face':
+        return {
+          type: 'marketFace',
+          emojiId: segment.emojiId,
+          emojiPackageId: segment.emojiPackageId,
+          key: segment.key,
+          ...(segment.summary?.trim() ? { summary: segment.summary.trim() } : {}),
+        };
+      case 'light-app':
+        return { type: 'lightApp', jsonPayload: segment.payload };
+      case 'forward':
+        return {
+          type: 'forward',
+          title: segment.title,
+          preview: [...segment.preview],
+          summary: segment.summary,
+          prompt: segment.prompt,
+          nodes: segment.nodes.map(
+            (node): OutgoingSegmentForwardNodeInput => ({
+              senderUin: BigInt(node.senderUin),
+              senderName: node.senderName,
+              segments: toOutgoingSegments(node.segments),
+              timestamp: BigInt(node.timestamp),
+              senderUid: node.senderUid ?? null,
+              avatarUrl: node.avatarUrl ?? null,
+              sourceGroupUin: node.sourceGroupUin != null ? BigInt(node.sourceGroupUin) : null,
+            }),
+          ),
+        };
+      default: {
+        const exhaustive: never = segment;
+        throw new Error(`Unsupported outgoing segment: ${JSON.stringify(exhaustive)}`);
+      }
+    }
+  });
+}
+
+export function toSegment(segment: IncomingSegment): Segment {
+  if (segment instanceof IncomingSegmentText) return { type: 'text', text: segment.text };
+  if (segment instanceof IncomingSegmentMention) {
     return { type: 'mention', uin: segment.uin == null ? null : Number(segment.uin), name: segment.name };
   }
-  if (segment instanceof BotIncomingSegment.Face) {
+  if (segment instanceof IncomingSegmentFace) {
     return { type: 'face', faceId: segment.faceId, summary: segment.summary, isLarge: segment.isLarge };
   }
-  if (segment instanceof BotIncomingSegment.Reply) {
+  if (segment instanceof IncomingSegmentReply) {
     return {
       type: 'reply',
       seq: Number(segment.sequence),
@@ -143,7 +281,7 @@ export function toSegment(segment: BotIncomingSegment): Segment {
       segments: toSegments(segment.segments),
     };
   }
-  if (segment instanceof BotIncomingSegment.Image) {
+  if (segment instanceof IncomingSegmentImage) {
     return {
       type: 'image',
       fileId: segment.fileId,
@@ -153,10 +291,10 @@ export function toSegment(segment: BotIncomingSegment): Segment {
       subType: imageSubTypes[segment.subType.name],
     };
   }
-  if (segment instanceof BotIncomingSegment.Record) {
+  if (segment instanceof IncomingSegmentRecord) {
     return { type: 'record', fileId: segment.fileId, duration: segment.duration };
   }
-  if (segment instanceof BotIncomingSegment.Video) {
+  if (segment instanceof IncomingSegmentVideo) {
     return {
       type: 'video',
       fileId: segment.fileId,
@@ -166,7 +304,7 @@ export function toSegment(segment: BotIncomingSegment): Segment {
       height: segment.height,
     };
   }
-  if (segment instanceof BotIncomingSegment.File) {
+  if (segment instanceof IncomingSegmentFile) {
     return {
       type: 'file',
       fileId: segment.fileId,
@@ -175,16 +313,16 @@ export function toSegment(segment: BotIncomingSegment): Segment {
       hash: segment.fileHash ?? null,
     };
   }
-  if (segment instanceof BotIncomingSegment.Forward) {
+  if (segment instanceof IncomingSegmentForward) {
     return {
       type: 'forward',
       resId: segment.resId,
       title: segment.title,
-      preview: [...list(segment.preview)],
+      preview: [...segment.preview],
       summary: segment.summary,
     };
   }
-  if (segment instanceof BotIncomingSegment.MarketFace) {
+  if (segment instanceof IncomingSegmentMarketFace) {
     return {
       type: 'market-face',
       url: normalizeRemoteImageUrl(segment.url),
@@ -194,15 +332,15 @@ export function toSegment(segment: BotIncomingSegment): Segment {
       key: segment.key,
     };
   }
-  if (segment instanceof BotIncomingSegment.LightApp) {
+  if (segment instanceof IncomingSegmentLightApp) {
     return { type: 'light-app', appName: segment.appName, payload: segment.jsonPayload };
   }
-  if (segment instanceof BotIncomingSegment.Markdown) return { type: 'markdown', content: segment.content };
+  if (segment instanceof IncomingSegmentMarkdown) return { type: 'markdown', content: segment.content };
   return { type: 'unknown', summary: '[不支持的消息]' };
 }
 
-function toSegments(segments: KtList<BotIncomingSegment>): Segment[] {
-  return mergeAdjacentTextSegments(list(segments).map(toSegment));
+function toSegments(segments: readonly IncomingSegment[]): Segment[] {
+  return mergeAdjacentTextSegments(segments.map(toSegment));
 }
 
 const roles = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } satisfies Record<
@@ -210,10 +348,10 @@ const roles = { OWNER: 'owner', ADMIN: 'admin', MEMBER: 'member' } satisfies Rec
   MemberRole
 >;
 
-function toMessageReactions(reactions: KtList<BotIncomingMessage.Reaction>): MessageReaction[] {
+function toMessageReactions(reactions: readonly IncomingMessageReaction[]): MessageReaction[] {
   const result: MessageReaction[] = [];
   const seen = new Set<string>();
-  for (const item of list(reactions)) {
+  for (const item of reactions) {
     const code = item.faceId;
     if (!code || item.count <= 0) continue;
     const key = reactionKey(code, item.type);
@@ -224,11 +362,11 @@ function toMessageReactions(reactions: KtList<BotIncomingMessage.Reaction>): Mes
   return result;
 }
 
-export function toReactionUser(user: BotGroupMessageReactionUser): ReactionUser {
+export function toReactionUser(user: GroupMessageReactionUser): ReactionUser {
   return { uin: Number(user.uin), nickname: user.nickname };
 }
 
-export function toRemoteMessage(message: BotIncomingMessage): RemoteMessage | undefined {
+export function toRemoteMessage(message: IncomingMessage): RemoteMessage | undefined {
   const peer = toPeer(message.scene, message.peerUin);
   if (!peer) return undefined;
   const extra = message.extraInfo;
@@ -274,7 +412,7 @@ function normalizeRemoteImageUrl(raw: string): string {
   return '';
 }
 
-export function toForwardedMessage(message: BotForwardedMessage): ForwardedMessage {
+export function toForwardedMessage(message: AcidifyForwardedMessage): ForwardedMessage {
   return {
     seq: Number(message.sequence),
     senderName: message.senderName,
@@ -284,7 +422,7 @@ export function toForwardedMessage(message: BotForwardedMessage): ForwardedMessa
   };
 }
 
-export function toFriendNudgeEvent(event: FriendNudgeEvent, selfUin: number): NudgeEvent {
+export function toFriendNudgeEvent(event: ProtocolEventFriendNudge, selfUin: number): NudgeEvent {
   const friendUin = Number(event.userUin);
   return {
     peer: { scene: 'friend', uin: friendUin },
@@ -298,7 +436,7 @@ export function toFriendNudgeEvent(event: FriendNudgeEvent, selfUin: number): Nu
   };
 }
 
-export function toGroupNudgeEvent(event: GroupNudgeEvent, selfUin: number): NudgeEvent {
+export function toGroupNudgeEvent(event: ProtocolEventGroupNudge, selfUin: number): NudgeEvent {
   const senderUin = Number(event.senderUin);
   const receiverUin = Number(event.receiverUin);
   return {
@@ -313,7 +451,7 @@ export function toGroupNudgeEvent(event: GroupNudgeEvent, selfUin: number): Nudg
   };
 }
 
-function toGender(gender: UserInfoGender): Gender {
+function toGender(gender: UserGender): Gender {
   switch (gender.name) {
     case 'MALE':
       return 'male';
@@ -325,10 +463,10 @@ function toGender(gender: UserInfoGender): Gender {
 }
 
 const groupMsgMasks = {
-  NOTIFY: 'notify',
-  ASSISTANT: 'assistant',
-  SHIELD: 'shield',
-  RECEIVE: 'receive',
+  RECEIVE_AND_NOTIFY: 'notify',
+  RECEIVE_FOLDED: 'assistant',
+  BLOCK: 'shield',
+  RECEIVE_SILENT: 'receive',
 } satisfies Record<GroupMsgMask['name'], MsgMask>;
 
 export function toGroupMsgMask(mask: GroupMsgMask): MsgMask {
@@ -338,17 +476,17 @@ export function toGroupMsgMask(mask: GroupMsgMask): MsgMask {
 export function fromGroupMsgMask(mask: MsgMask): GroupMsgMask {
   switch (mask) {
     case 'notify':
-      return GroupMsgMask.NOTIFY;
+      return GroupMsgMask.RECEIVE_AND_NOTIFY;
     case 'assistant':
-      return GroupMsgMask.ASSISTANT;
+      return GroupMsgMask.RECEIVE_FOLDED;
     case 'shield':
-      return GroupMsgMask.SHIELD;
+      return GroupMsgMask.BLOCK;
     case 'receive':
-      return GroupMsgMask.RECEIVE;
+      return GroupMsgMask.RECEIVE_SILENT;
   }
 }
 
-export function toFriend(friend: BotFriend): Friend {
+export function toFriend(friend: FriendInfo): Friend {
   return {
     uin: Number(friend.uin),
     nickname: friend.nickname,
@@ -363,8 +501,7 @@ export function toFriend(friend: BotFriend): Friend {
   };
 }
 
-export function toGroup(group: BotGroup): Group {
-  // `owner` is left out: acidify throws until the member list has been fetched.
+export function toGroup(group: GroupInfo): Group {
   return {
     uin: Number(group.uin),
     name: group.name,
@@ -378,7 +515,7 @@ export function toGroup(group: BotGroup): Group {
   };
 }
 
-export function toGroupMember(member: BotGroupMember): GroupMember {
+export function toGroupMember(member: GroupMemberInfo): GroupMember {
   return {
     uin: Number(member.uin),
     nickname: member.nickname,
@@ -392,7 +529,7 @@ export function toGroupMember(member: BotGroupMember): GroupMember {
   };
 }
 
-export function toGroupAnnouncement(announcement: BotGroupAnnouncement): GroupAnnouncement {
+export function toGroupAnnouncement(announcement: AcidifyGroupAnnouncement): GroupAnnouncement {
   return {
     id: announcement.announcementId,
     senderUin: Number(announcement.senderId),
@@ -418,7 +555,7 @@ function toOptionalUin(uin: bigint | null | undefined): number | null {
   return value > 0 ? value : null;
 }
 
-export function toFriendNotification(request: BotFriendRequest): FriendNotification {
+export function toFriendNotification(request: FriendRequest): FriendNotification {
   return {
     time: Number(request.time),
     initiatorUin: Number(request.initiatorUin),
@@ -441,8 +578,11 @@ export function fromGroupRequestType(type: GroupRequestType): number {
   return groupRequestEventTypes[type];
 }
 
-function toGroupNotification(notification: BotGroupNotification, isFiltered: boolean): GroupNotification | undefined {
-  if (notification instanceof BotGroupNotification.JoinRequest) {
+function toGroupNotification(
+  notification: AcidifyGroupNotification,
+  isFiltered: boolean,
+): GroupNotification | undefined {
+  if (notification instanceof GroupNotificationJoinRequest) {
     return {
       type: 'join-request',
       groupUin: Number(notification.groupUin),
@@ -454,7 +594,7 @@ function toGroupNotification(notification: BotGroupNotification, isFiltered: boo
       comment: notification.comment,
     };
   }
-  if (notification instanceof BotGroupNotification.InvitedJoinRequest) {
+  if (notification instanceof GroupNotificationInvitedJoinRequest) {
     return {
       type: 'invited-join-request',
       groupUin: Number(notification.groupUin),
@@ -466,7 +606,7 @@ function toGroupNotification(notification: BotGroupNotification, isFiltered: boo
       operatorUin: toOptionalUin(notification.operatorUin),
     };
   }
-  if (notification instanceof BotGroupNotification.AdminChange) {
+  if (notification instanceof GroupNotificationAdminChange) {
     return {
       type: 'admin-change',
       groupUin: Number(notification.groupUin),
@@ -476,7 +616,7 @@ function toGroupNotification(notification: BotGroupNotification, isFiltered: boo
       operatorUin: Number(notification.operatorUin),
     };
   }
-  if (notification instanceof BotGroupNotification.Kick) {
+  if (notification instanceof GroupNotificationKick) {
     return {
       type: 'kick',
       groupUin: Number(notification.groupUin),
@@ -485,7 +625,7 @@ function toGroupNotification(notification: BotGroupNotification, isFiltered: boo
       operatorUin: Number(notification.operatorUin),
     };
   }
-  if (notification instanceof BotGroupNotification.Quit) {
+  if (notification instanceof GroupNotificationQuit) {
     return {
       type: 'quit',
       groupUin: Number(notification.groupUin),
@@ -496,15 +636,19 @@ function toGroupNotification(notification: BotGroupNotification, isFiltered: boo
   return undefined;
 }
 
-export function toGroupNotificationPage(result: JsGroupNotifications, isFiltered: boolean): GroupNotificationPage {
-  const notifications = result.notifications.flatMap((item) => toGroupNotification(item, isFiltered) ?? []);
+export function toGroupNotificationPage(
+  result: Pair<Array<AcidifyGroupNotification>, bigint | null | undefined>,
+  isFiltered: boolean,
+): GroupNotificationPage {
+  const notifications = result.first.flatMap((item) => toGroupNotification(item, isFiltered) ?? []);
+  const next = result.second;
   return {
     notifications,
-    nextSequence: result.nextSequence == null || result.nextSequence === 0n ? null : result.nextSequence.toString(),
+    nextSequence: next == null || next === 0n ? null : next.toString(),
   };
 }
 
-function toGroupFile(file: BotGroupFileEntry): GroupFile {
+function toGroupFile(file: GroupFileEntry): GroupFile {
   return {
     fileId: file.fileId,
     name: file.fileName,
@@ -518,7 +662,7 @@ function toGroupFile(file: BotGroupFileEntry): GroupFile {
   };
 }
 
-function toGroupFolder(folder: BotGroupFolderEntry): GroupFolder {
+function toGroupFolder(folder: GroupFolderEntry): GroupFolder {
   return {
     folderId: folder.folderId,
     parentFolderId: folder.parentFolderId,
@@ -530,30 +674,30 @@ function toGroupFolder(folder: BotGroupFolderEntry): GroupFolder {
   };
 }
 
-export function toGroupFileList(folderId: string, result: BotGroupFileSystemList): GroupFileList {
+export function toGroupFileList(folderId: string, result: GroupFileSystemList): GroupFileList {
   return {
     folderId,
-    folders: list(result.folders).map(toGroupFolder),
-    files: list(result.files).map(toGroupFile),
+    folders: result.folders.map(toGroupFolder),
+    files: result.files.map(toGroupFile),
     isEnd: result.isEnd,
   };
 }
 
-function toEssenceSegment(segment: BotEssenceSegment): EssenceSegment | undefined {
-  if (segment instanceof BotEssenceSegment.Text) return { type: 'text', text: segment.text };
-  if (segment instanceof BotEssenceSegment.Face) return { type: 'face', faceId: segment.faceId, summary: '[表情]' };
-  if (segment instanceof BotEssenceSegment.Image) {
+function toEssenceSegment(segment: AcidifyEssenceSegment): EssenceSegment | undefined {
+  if (segment instanceof EssenceSegmentText) return { type: 'text', text: segment.text };
+  if (segment instanceof EssenceSegmentFace) return { type: 'face', faceId: segment.faceId, summary: '[表情]' };
+  if (segment instanceof EssenceSegmentImage) {
     return { type: 'image', url: normalizeRemoteImageUrl(segment.imageUrl) };
   }
-  if (segment instanceof BotEssenceSegment.Video) {
+  if (segment instanceof EssenceSegmentVideo) {
     return { type: 'video', thumbnailUrl: normalizeRemoteImageUrl(segment.thumbnailUrl) };
   }
   return undefined;
 }
 
-function toEssenceSegments(segments: KtList<BotEssenceSegment>): EssenceSegment[] {
+function toEssenceSegments(segments: readonly AcidifyEssenceSegment[]): EssenceSegment[] {
   const result: EssenceSegment[] = [];
-  for (const segment of list(segments)) {
+  for (const segment of segments) {
     const mapped = toEssenceSegment(segment);
     if (!mapped) continue;
     const previous = result.at(-1);
@@ -566,7 +710,7 @@ function toEssenceSegments(segments: KtList<BotEssenceSegment>): EssenceSegment[
   return result;
 }
 
-function toGroupEssenceMessage(message: BotEssenceMessage): GroupEssenceMessage {
+function toGroupEssenceMessage(message: EssenceMessage): GroupEssenceMessage {
   return {
     groupUin: Number(message.groupUin),
     seq: Number(message.messageSeq),
@@ -580,15 +724,15 @@ function toGroupEssenceMessage(message: BotEssenceMessage): GroupEssenceMessage 
   };
 }
 
-export function toGroupEssencePage(result: BotEssenceMessageResult): GroupEssencePage {
-  const messages = list(result.messages).map(toGroupEssenceMessage);
+export function toGroupEssencePage(result: EssenceMessageResult): GroupEssencePage {
+  const messages = result.messages.map(toGroupEssenceMessage);
   return {
     messages,
     isEnd: result.isEnd || messages.length === 0,
   };
 }
 
-export function toUserProfile(info: BotUserInfo): UserProfile {
+export function toUserProfile(info: UserInfo): UserProfile {
   return {
     uin: Number(info.uin),
     nickname: info.nickname,
@@ -602,7 +746,7 @@ export function toUserProfile(info: BotUserInfo): UserProfile {
   };
 }
 
-export function toFaceDetail(detail: BotFaceDetail): FaceDetail {
+export function toFaceDetail(detail: AcidifyFaceDetail): FaceDetail {
   return {
     qSid: detail.qSid,
     qDes: detail.qDes,
@@ -613,7 +757,24 @@ export function toFaceDetail(detail: BotFaceDetail): FaceDetail {
     aniStickerId: detail.aniStickerId,
     baseUrl: detail.baseUrl,
     advUrl: detail.advUrl,
-    emojiNameAlias: [...list(detail.emojiNameAlias)],
+    emojiNameAlias: [...detail.emojiNameAlias],
+    aniStickerWidth: detail.aniStickerWidth,
+    aniStickerHeight: detail.aniStickerHeight,
+  };
+}
+
+export function fromFaceDetail(detail: FaceDetail): FaceDetailInput {
+  return {
+    qSid: detail.qSid,
+    qDes: detail.qDes,
+    emCode: detail.emCode,
+    qCid: detail.qCid,
+    aniStickerType: detail.aniStickerType,
+    aniStickerPackId: detail.aniStickerPackId,
+    aniStickerId: detail.aniStickerId,
+    baseUrl: detail.baseUrl,
+    advUrl: detail.advUrl,
+    emojiNameAlias: [...detail.emojiNameAlias],
     aniStickerWidth: detail.aniStickerWidth,
     aniStickerHeight: detail.aniStickerHeight,
   };
@@ -628,7 +789,7 @@ const marketFaceTabTypes = {
   UNKNOWN: 'unknown',
 } satisfies Record<AcidifyMarketFaceTabType['name'], MarketFaceTabType>;
 
-export function toMarketFacePackage(pkg: BotMarketFacePackage): MarketFacePackage {
+export function toMarketFacePackage(pkg: AcidifyMarketFacePackage): MarketFacePackage {
   return {
     emojiPackageId: pkg.emojiPackageId,
     name: pkg.name,
@@ -641,7 +802,7 @@ export function toMarketFacePackage(pkg: BotMarketFacePackage): MarketFacePackag
   };
 }
 
-export function toMarketFace(face: BotMarketFace): MarketFace {
+export function toMarketFace(face: AcidifyMarketFace): MarketFace {
   return {
     emojiPackageId: face.emojiPackageId,
     emojiId: face.emojiId,
@@ -654,20 +815,20 @@ export function toMarketFace(face: BotMarketFace): MarketFace {
   };
 }
 
-export function toUinList(uins: KtList<bigint>): number[] {
-  return list(uins).map(Number);
+export function toUinList(uins: readonly bigint[]): number[] {
+  return uins.map(Number);
 }
 
-export function fromSyncCursor(cursor: SyncCursor): BotSyncCursor {
-  return new BotSyncCursor(
-    cursor.c2cCookie,
-    cursor.lastC2cCookie,
-    BigInt(cursor.c2cLastMsgTime),
-    BigInt(cursor.groupLastMsgTime),
-  );
+export function fromSyncCursor(cursor: SyncCursor): SyncCursorInput {
+  return {
+    c2cCookie: cursor.c2cCookie,
+    lastC2cCookie: cursor.lastC2cCookie,
+    c2cLastMsgTime: BigInt(cursor.c2cLastMsgTime),
+    groupLastMsgTime: BigInt(cursor.groupLastMsgTime),
+  };
 }
 
-function toSyncCursor(cursor: BotSyncCursor): SyncCursor {
+function toSyncCursor(cursor: AcidifySyncCursor): SyncCursor {
   return {
     c2cCookie: cursor.c2cCookie ?? null,
     lastC2cCookie: cursor.lastC2cCookie ?? null,
@@ -676,7 +837,7 @@ function toSyncCursor(cursor: BotSyncCursor): SyncCursor {
   };
 }
 
-function toSyncGroupNode(node: BotSyncGroupNode): SyncGroupNode {
+function toSyncGroupNode(node: AcidifySyncGroupNode): SyncGroupNode {
   return {
     groupUin: Number(node.groupUin),
     groupName: node.groupName,
@@ -692,9 +853,9 @@ function toSyncGroupNode(node: BotSyncGroupNode): SyncGroupNode {
   };
 }
 
-export function toSyncGroupMessages(batch: BotSyncGroupMessages): SyncGroupMessages {
+export function toSyncGroupMessages(batch: AcidifySyncGroupMessages): SyncGroupMessages {
   const messages: RemoteMessage[] = [];
-  for (const raw of list(batch.messages)) {
+  for (const raw of batch.messages) {
     const mapped = toRemoteMessage(raw);
     if (mapped) messages.push(mapped);
   }
@@ -706,9 +867,9 @@ export function toSyncGroupMessages(batch: BotSyncGroupMessages): SyncGroupMessa
   };
 }
 
-function toSyncFriendSession(session: BotSyncFriendSession): SyncFriendSession {
+function toSyncFriendSession(session: AcidifySyncFriendSession): SyncFriendSession {
   const messages: RemoteMessage[] = [];
-  for (const raw of list(session.messages)) {
+  for (const raw of session.messages) {
     const mapped = toRemoteMessage(raw);
     if (mapped) messages.push(mapped);
   }
@@ -726,9 +887,9 @@ function toSyncFriendSession(session: BotSyncFriendSession): SyncFriendSession {
   };
 }
 
-export function toSyncFriendMessages(batch: BotSyncFriendMessages): SyncFriendMessages {
+export function toSyncFriendMessages(batch: AcidifySyncFriendMessages): SyncFriendMessages {
   const messages: RemoteMessage[] = [];
-  for (const raw of list(batch.messages)) {
+  for (const raw of batch.messages) {
     const mapped = toRemoteMessage(raw);
     if (mapped) messages.push(mapped);
   }
@@ -739,7 +900,7 @@ export function toSyncFriendMessages(batch: BotSyncFriendMessages): SyncFriendMe
   };
 }
 
-function toOnlineDevice(device: BotOnlineDevice): OnlineDevice {
+function toOnlineDevice(device: AcidifyOnlineDevice): OnlineDevice {
   return {
     instanceId: device.instanceId,
     clientType: device.clientType,
@@ -752,15 +913,15 @@ function toOnlineDevice(device: BotOnlineDevice): OnlineDevice {
   };
 }
 
-export function toInfoSyncSnapshot(result: BotInfoSyncResult): InfoSyncSnapshot {
+export function toInfoSyncSnapshot(result: InfoSyncResult): InfoSyncSnapshot {
   const pinned = result.pinnedChats;
   return {
     cursor: toSyncCursor(result.cursor),
-    groupNodes: list(result.groupNodes).map(toSyncGroupNode),
-    groupMessages: list(result.groupMessages).map(toSyncGroupMessages),
-    friendSessions: list(result.friendSessions).map(toSyncFriendSession),
+    groupNodes: result.groupNodes.map(toSyncGroupNode),
+    groupMessages: result.groupMessages.map(toSyncGroupMessages),
+    friendSessions: result.friendSessions.map(toSyncFriendSession),
     pinnedChats: pinned ? { friends: toUinList(pinned.friendUins), groups: toUinList(pinned.groupUins) } : null,
-    onlineDevices: list(result.onlineDevices).map(toOnlineDevice),
+    onlineDevices: result.onlineDevices.map(toOnlineDevice),
     suggestSyncInterval: result.suggestSyncInterval,
     groupReplenishLimit: result.groupReplenishLimit,
     friendListSmallSeq: result.friendListSmallSeq,
@@ -770,13 +931,13 @@ export function toInfoSyncSnapshot(result: BotInfoSyncResult): InfoSyncSnapshot 
 }
 
 /** Null for states that need no change on screen (the code was confirmed, or the state is unknown). */
-export function toQrCodeState(state: QRCodeState): QrCodeState | null {
+export function toQrCodeState(state: QrCodeStatus): QrCodeState | null {
   switch (state.name) {
     case 'WAITING_FOR_SCAN':
       return 'waiting';
     case 'WAITING_FOR_CONFIRMATION':
       return 'scanned';
-    case 'CODE_EXPIRED':
+    case 'EXPIRED':
       return 'expired';
     case 'CANCELLED':
       return 'canceled';
