@@ -38,6 +38,7 @@ const definitions = new Map<string, RendererExtensionDefinition>();
 const essentialIds = new Set<string>();
 const activeExtensions = new Map<string, ActiveExtension>();
 const configStore = new Map<string, Record<string, unknown>>();
+let lastSyncedState: ExtensionsState | undefined;
 const configListeners = new Map<string, Set<() => void>>();
 const configChangeCallbacks = new Map<string, Set<(config: Record<string, unknown>) => void>>();
 const rendererErrors = new Map<string, string>();
@@ -267,8 +268,61 @@ export function registerEssentialRendererExtensions(list: readonly RendererExten
   }
 }
 
+/**
+ * Hot-replaces renderer extension definitions during Vite HMR without reloading the window.
+ * Unchanged extension object references stay active untouched; changed definitions cleanly
+ * deactivate and reactivate in place while preserving cached configs and enablement state.
+ */
+export function hotReloadRendererExtensions(
+  essentialList: readonly RendererExtensionDefinition[],
+  bundledList: readonly RendererExtensionDefinition[],
+) {
+  const nextEssentialIds = new Set(essentialList.map((def) => def.id));
+  const nextAll = new Map<string, RendererExtensionDefinition>();
+  for (const def of essentialList) nextAll.set(def.id, def);
+  for (const def of bundledList) nextAll.set(def.id, def);
+
+  const syncedEnabled = new Set<string>();
+  if (lastSyncedState) {
+    for (const item of lastSyncedState.items) {
+      if (item.enabled && item.status === 'active') syncedEnabled.add(item.manifest.id);
+    }
+  }
+
+  // Deactivate removed extensions first.
+  for (const id of [...definitions.keys()]) {
+    if (!nextAll.has(id)) {
+      deactivateExtension(id);
+      setRendererError(id, undefined);
+      definitions.delete(id);
+    }
+  }
+
+  essentialIds.clear();
+  for (const id of nextEssentialIds) essentialIds.add(id);
+
+  for (const [id, def] of nextAll) {
+    const prevDef = definitions.get(id);
+    const wasActive = activeExtensions.has(id);
+    const shouldBeActive = nextEssentialIds.has(id) || (lastSyncedState ? syncedEnabled.has(id) : wasActive);
+    definitions.set(id, def);
+
+    if (!shouldBeActive) {
+      if (wasActive) deactivateExtension(id);
+      setRendererError(id, undefined);
+      continue;
+    }
+
+    if (prevDef !== def || !wasActive) {
+      if (wasActive) deactivateExtension(id);
+      activateExtension(def);
+    }
+  }
+}
+
 /** Reconciles renderer extension activation and cached configs with the authoritative main-process state. */
 export function syncExtensionsState(state: ExtensionsState) {
+  lastSyncedState = state;
   const desiredActive = new Set<string>(essentialIds);
   for (const item of state.items) {
     const id = item.manifest.id;

@@ -6,7 +6,12 @@ import { createRoot } from 'react-dom/client';
 
 import App from '@/App';
 import { bundledRendererExtensions, essentialRendererExtensions } from '@/extensions';
-import { registerBundledRendererExtensions, registerEssentialRendererExtensions } from '@/lib/extensions/host';
+import {
+  hotReloadRendererExtensions,
+  registerBundledRendererExtensions,
+  registerEssentialRendererExtensions,
+} from '@/lib/extensions/host';
+import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { migrateLegacySendShortcut } from '@/lib/keybindings';
 import { queryClient } from '@/lib/rpc';
 import { syncTheme } from '@/lib/theme';
@@ -15,6 +20,16 @@ syncTheme();
 migrateLegacySendShortcut();
 registerEssentialRendererExtensions(essentialRendererExtensions);
 registerBundledRendererExtensions(bundledRendererExtensions);
+
+if (import.meta.hot) {
+  import.meta.hot.accept('@/extensions', (next) => {
+    if (!next) return;
+    hotReloadRendererExtensions(
+      next.essentialRendererExtensions as readonly RendererExtensionDefinition[],
+      next.bundledRendererExtensions as readonly RendererExtensionDefinition[],
+    );
+  });
+}
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing root element');
