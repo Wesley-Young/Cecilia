@@ -18,26 +18,76 @@ Every external Cecilia plugin requires a `manifest.json` at its root directory (
   "renderer": "renderer.mjs",
   "styles": "styles.css",
   "defaultConfig": {
-    "enabledFeature": true
+    "enabledFeature": true,
+    "limit": 20
+  },
+  "configSchema": {
+    "enabledFeature": {
+      "type": "boolean",
+      "title": "启用功能",
+      "description": "开启后在聊天界面中生效",
+      "default": true
+    },
+    "limit": {
+      "type": "number",
+      "title": "条数上限",
+      "default": 20,
+      "min": 5,
+      "max": 100,
+      "step": 5
+    }
   }
 }
 ```
 
 ### Field Rules
 
-| Field           | Required | Constraints                                                                                                                |
-| :-------------- | :------- | :------------------------------------------------------------------------------------------------------------------------- |
-| `apiVersion`    | **Yes**  | Must be the integer `1` (`pluginApiVersion`). Missing or mismatched values are rejected on install and load.               |
-| `id`            | **Yes**  | Matches `/^[a-z0-9][a-z0-9._-]{0,63}$/`. Must not collide with bundled Cecilia plugin IDs (`cecilia.*`).                   |
-| `name`          | **Yes**  | 1–64 characters.                                                                                                           |
-| `description`   | No       | Up to 200 characters (defaults to `""`).                                                                                   |
-| `version`       | **Yes**  | 1–32 characters (e.g. `1.0.0`).                                                                                            |
-| `author`        | No       | 1–64 characters.                                                                                                           |
-| `permissions`   | No       | Array of `'network' \| 'secrets' \| 'storage' \| 'cache'`.                                                                 |
-| `main`          | No       | Relative path inside plugin root; `.mjs`, `.js`, or `.cjs`. No `..`, leading `/`, `\`, or hidden segments.                 |
-| `renderer`      | No       | Relative path inside plugin root; `.mjs` or `.js` (ESM). Served from `app://cecilia/ext-plugins/<id>/<path>?v=<rev>`.      |
-| `styles`        | No       | Relative path inside plugin root; `.css`. Auto-mounted into `<head>` while active and removed on disable/uninstall/reload. |
-| `defaultConfig` | No       | Plain JSON object merged as defaults under the user's persisted `config.json`.                                             |
+| Field           | Required | Constraints                                                                                                                                                    |
+| :-------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiVersion`    | **Yes**  | Must be the integer `1` (`pluginApiVersion`). Missing or mismatched values are rejected on install and load.                                                   |
+| `id`            | **Yes**  | Matches `/^[a-z0-9][a-z0-9._-]{0,63}$/`. Must not collide with bundled Cecilia plugin IDs (`cecilia.*`).                                                       |
+| `name`          | **Yes**  | 1–64 characters.                                                                                                                                               |
+| `description`   | No       | Up to 200 characters (defaults to `""`). Shown truncated on the plugin list row and in full inside the plugin details dialog.                                  |
+| `version`       | **Yes**  | 1–32 characters (e.g. `1.0.0`).                                                                                                                                |
+| `author`        | No       | 1–64 characters.                                                                                                                                               |
+| `permissions`   | No       | Unique array of `ExtensionPermission` strings (see table below). Request only what you actually call.                                                          |
+| `main`          | No       | Relative path inside plugin root; `.mjs`, `.js`, or `.cjs`. No `..`, leading `/`, `\`, or hidden segments. Displayed as an elevated capability during install. |
+| `renderer`      | No       | Relative path inside plugin root; `.mjs` or `.js` (ESM). Served from `app://cecilia/ext-plugins/<id>/<path>?v=<rev>`.                                          |
+| `styles`        | No       | Relative path inside plugin root; `.css`. Auto-mounted into `<head>` while active and removed on disable/uninstall/reload.                                     |
+| `defaultConfig` | No       | Plain JSON object merged as defaults under the user's persisted `config.json`.                                                                                 |
+| `configSchema`  | No       | Declarative settings schema automatically rendered by Cecilia's plugin settings dialog (unless overridden by `ctx.settings.registerPanel`).                    |
+
+### Permissions (`permissions`)
+
+All permissions are enforced at runtime in both main and renderer contexts—calling a gated API without declaring its permission throws an error.
+
+| Permission      | Elevated? | APIs Unlocked                                                                                                                                |
+| :-------------- | :-------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat:read`     | No        | `ctx.chat.listConversations`, `getConversation`, `getMessages`; `ctx.events.on` for chat/conversation events (`message:*`, `conversation:*`) |
+| `chat:write`    | **Yes**   | `ctx.chat.send`, `toggleReaction`, `recall`; `ctx.composer.insert`, `insertText`, `setReply`                                                 |
+| `contacts:read` | No        | `ctx.contacts.listFriends`, `getFriend`, `listGroups`, `getGroup`, `getGroupMembers`                                                         |
+| `media:read`    | No        | `ctx.media.resolveUrl`                                                                                                                       |
+| `network`       | No        | `ctx.net.fetch` (main process, proxy-aware)                                                                                                  |
+| `secrets`       | No        | `ctx.secrets.get/set/delete` (main process) and `type: "secret"` fields in `configSchema`                                                    |
+| `storage`       | No        | `ctx.storage.global.*` and `ctx.storage.profile.*` (both main and renderer)                                                                  |
+| `cache`         | No        | `ctx.cache.get/set/delete/clear` (both main and renderer) and `ctx.cache.dir` / `registerCleaner` (main)                                     |
+| `notifications` | No        | `ctx.notifications.onBeforeNotify` (main process)                                                                                            |
+| `shell:ui`      | No        | `ctx.menu.addItem`, `ctx.tray.addMenuItem`, `ctx.window.insertCSS`, `ctx.window.focus` (main process)                                        |
+
+> **Zero-permission plugins**: Pure renderer UI plugins that only read props passed into slots/renderers and persist simple preferences in `config` (e.g. `examples/anti-recall`) do not need any `permissions` at all.
+
+### Declarative `configSchema` Fields
+
+Each entry in `configSchema` maps a config key to a field definition with required `type` and `title` (1–64 chars) plus optional `description` (up to 200 chars):
+
+| `type`          | Additional Properties                                                                      | Storage                                                                                                                  |
+| :-------------- | :----------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| `'boolean'`     | `default?: boolean`                                                                        | Persisted in plugin `config` (`ctx.config`)                                                                              |
+| `'string'`      | `default?: string`, `placeholder?`, `minLength?`, `maxLength?`, `monospace?`, `multiline?` | Persisted in plugin `config`                                                                                             |
+| `'number'`      | `default?: number`, `min?`, `max?`, `step?`                                                | Persisted in plugin `config`                                                                                             |
+| `'enum'`        | `default?: string`, `options: { value: string; label: string }[]` (at least 1)             | Persisted in plugin `config`                                                                                             |
+| `'secret'`      | `placeholder?`                                                                             | Stored encrypted via Electron `safeStorage` (requires `"secrets"` permission; read in `main` via `ctx.secrets.get(key)`) |
+| `'string-list'` | `default?: string[]`, `placeholder?`, `maxItems?`                                          | Persisted in plugin `config` as `string[]`                                                                               |
 
 ### Archive & Runtime Limits
 
@@ -185,7 +235,7 @@ Cecilia's **Developer Mode** supports linking a local directory directly into th
 
 ### Recommended Watch Scripts
 
-For a **renderer-only** plugin, add a `dev` script using Vite's watch mode (disable ZIP creation in watch mode if you want faster rebuilds):
+For a **renderer-only** plugin, add a `dev` script using Vite's watch mode (disable ZIP creation in watch mode for faster rebuilds):
 
 ```json
 {
@@ -219,4 +269,5 @@ For a **dual-process** plugin, run `tsdown --watch` and `vite build --watch` tog
 2. While Developer Mode is on and the plugin is enabled, Cecilia watches the linked directory (`fs.watch`, recursive on macOS/Windows; root + declared entry parent dirs on Linux) and ignores `.git`, `node_modules`, `.DS_Store`, `.zip`, and editor swap/temp files.
 3. File changes are debounced (~250ms) and trigger a single-plugin reload (`reloadOne`) that increments the plugin revision, reloads `main` (re-running `deactivate` → `activate`), re-imports `renderer` (`?v=<rev>`), and remounts `styles.css` (`?v=<rev>`).
 4. If a mid-build save leaves `manifest.json` or an entry file temporarily invalid, the plugin switches to `异常` while keeping its watcher alive—the next clean build recovers it automatically.
-5. Disabling the plugin or turning off Developer Mode stops all watchers immediately. Removing the link (**移除开发链接**) only clears the link entry from Cecilia's host state and never deletes files from your local workspace.
+5. Clicking the plugin title in **设置 → 插件** opens the details dialog, where clicking the displayed local directory path reveals it in the OS file manager.
+6. Disabling the plugin or turning off Developer Mode stops all watchers immediately. Removing the link (**移除开发链接**) only clears the link entry from Cecilia's host state and never deletes files from your local workspace.
