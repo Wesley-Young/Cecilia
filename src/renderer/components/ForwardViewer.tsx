@@ -1,11 +1,12 @@
 import { Avatar, Button, Modal, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronLeft, X } from 'lucide-react';
-import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { ChevronLeft, Undo2, X } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ForwardedMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import Flash from '@/components/Flash';
 import { type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
@@ -17,25 +18,70 @@ import { core, errorMessage } from '@/lib/rpc';
 
 /** A time separator appears when this much passes between two forwarded messages. */
 const separatorGap = 5 * 60;
+/** Matches `--animate-flash` duration in `styles.css`. */
+const highlightDuration = 1500;
 
-type Row = { kind: 'time'; key: string; time: number } | { kind: 'message'; key: string; message: ForwardedMessage };
+type Row =
+  | { kind: 'time'; key: string; time: number }
+  | { kind: 'message'; key: string; message: ForwardedMessage; replyTargetKey?: string };
 
 const forwardedMessageKey = (message: ForwardedMessage, index: number) => `message:${index}:${message.seq}`;
 
+function isElementVisible(container: HTMLElement, element: HTMLElement): boolean {
+  const containerRect = container.getBoundingClientRect();
+  const elementRect = element.getBoundingClientRect();
+  return elementRect.top >= containerRect.top && elementRect.bottom <= containerRect.bottom;
+}
+
 function toRows(messages: readonly ForwardedMessage[]): Row[] {
+  const keys = messages.map((message, index) => forwardedMessageKey(message, index));
+  const anyKeyBySeq = new Map<number, string>();
+  for (const [index, message] of messages.entries()) {
+    const key = keys[index];
+    if (message.seq > 0 && key && !anyKeyBySeq.has(message.seq)) {
+      anyKeyBySeq.set(message.seq, key);
+    }
+  }
+
   const rows: Row[] = [];
+  const seenKeyBySeq = new Map<number, string>();
   let previousTime: number | undefined;
   for (const [index, message] of messages.entries()) {
+    const key = keys[index] ?? forwardedMessageKey(message, index);
     if (message.time > 0 && (previousTime === undefined || message.time - previousTime > separatorGap)) {
       rows.push({ kind: 'time', key: `time:${index}:${message.time}`, time: message.time });
     }
     if (message.time > 0) previousTime = message.time;
-    rows.push({ kind: 'message', key: forwardedMessageKey(message, index), message });
+    const reply = message.segments.find((segment) => segment.type === 'reply');
+    let replyTargetKey: string | undefined;
+    if (reply && Number.isInteger(reply.seq) && reply.seq > 0) {
+      // Prefer the nearest preceding message with the quoted seq; fall back to any other match in the bundle.
+      const target = seenKeyBySeq.get(reply.seq) ?? anyKeyBySeq.get(reply.seq);
+      if (target && target !== key) replyTargetKey = target;
+    }
+    rows.push({ kind: 'message', key, message, replyTargetKey });
+    if (message.seq > 0) seenKeyBySeq.set(message.seq, key);
   }
   return rows;
 }
 
-function ForwardedRow({ message, messageKey, peer }: { message: ForwardedMessage; messageKey: string; peer?: Peer }) {
+function ForwardedRow({
+  message,
+  messageKey,
+  peer,
+  highlighted,
+  highlightSeq,
+  rowRef,
+  onJumpToReply,
+}: {
+  message: ForwardedMessage;
+  messageKey: string;
+  peer?: Peer;
+  highlighted: boolean;
+  highlightSeq: number;
+  rowRef: (element: HTMLDivElement | null) => void;
+  onJumpToReply?: () => void;
+}) {
   const fileContext = peer ? { peer, outgoing: false } : undefined;
   const [only] = message.segments;
   const standaloneCtx: StandaloneRenderContext | undefined =
@@ -56,7 +102,8 @@ function ForwardedRow({ message, messageKey, peer }: { message: ForwardedMessage
   const standalone = useStandaloneRenderer(standaloneCtx?.segment, standaloneCtx);
 
   return (
-    <div className="flex gap-2.5 pt-3">
+    <div ref={rowRef} className="relative isolate flex gap-2.5 px-5 pt-3">
+      {highlighted && <Flash key={highlightSeq} className="top-2.5 -bottom-0.5" />}
       <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
         {message.avatarUrl && <Avatar.Image src={message.avatarUrl} alt="" loading="lazy" />}
         <Avatar.Fallback>{initial(message.senderName)}</Avatar.Fallback>
@@ -73,6 +120,7 @@ function ForwardedRow({ message, messageKey, peer }: { message: ForwardedMessage
               segments={message.segments}
               messageKey={messageKey}
               fileContext={fileContext}
+              onJumpToReply={onJumpToReply}
               className="rounded-tl-md bg-bubble-in text-bubble-in-foreground"
             />
             <LinkPreviewList segments={message.segments} />
@@ -90,6 +138,61 @@ function ForwardBody({ resId, peer }: { resId: string; peer?: Peer }) {
     () => (query.data ? collectPictures(query.data, forwardedMessageKey, (message) => message.segments) : []),
     [query.data],
   );
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const rowElementsRef = useRef(new Map<string, HTMLDivElement>());
+  const [highlight, setHighlight] = useState<{ key: string; seq: number }>();
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [jumpStack, setJumpStack] = useState<string[]>([]);
+
+  useEffect(
+    () => () => {
+      clearTimeout(highlightTimerRef.current);
+    },
+    [],
+  );
+
+  const flashRow = useCallback((key: string) => {
+    setHighlight((previous) => ({ key, seq: (previous?.seq ?? 0) + 1 }));
+    clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => setHighlight(undefined), highlightDuration);
+  }, []);
+
+  const scrollToRow = useCallback(
+    (targetKey: string) => {
+      const container = scrollRef.current;
+      const element = rowElementsRef.current.get(targetKey);
+      if (!container || !element) return;
+      const containerRect = container.getBoundingClientRect();
+      const elementRect = element.getBoundingClientRect();
+      const offset =
+        elementRect.height < container.clientHeight ? (container.clientHeight - elementRect.height) / 2 : 0;
+      const top = Math.max(0, container.scrollTop + (elementRect.top - containerRect.top) - offset);
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      container.scrollTo({ top, behavior: reducedMotion ? 'auto' : 'smooth' });
+      flashRow(targetKey);
+    },
+    [flashRow],
+  );
+
+  const jumpToReply = useCallback(
+    (targetKey: string, originKey: string) => {
+      const container = scrollRef.current;
+      const element = rowElementsRef.current.get(targetKey);
+      if (!container || !element) return;
+      if (!isElementVisible(container, element)) {
+        setJumpStack((previous) => (previous.at(-1) === originKey ? previous : [...previous, originKey]));
+      }
+      scrollToRow(targetKey);
+    },
+    [scrollToRow],
+  );
+
+  const returnToOrigin = useCallback(() => {
+    const originKey = jumpStack.at(-1);
+    if (!originKey) return;
+    setJumpStack((previous) => previous.slice(0, -1));
+    scrollToRow(originKey);
+  }, [jumpStack, scrollToRow]);
 
   if (query.isPending) {
     return (
@@ -113,16 +216,50 @@ function ForwardBody({ resId, peer }: { resId: string; peer?: Peer }) {
   }
   return (
     <ImageViewerProvider items={pictures}>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-        {rows.map((row) =>
-          row.kind === 'time' ? (
-            <p key={row.key} className="pt-4 pb-1 text-center text-[11px] text-muted">
-              {messageTime(row.time)}
-            </p>
-          ) : (
-            <ForwardedRow key={row.key} messageKey={row.key} message={row.message} peer={peer} />
-          ),
-        )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pb-4">
+          {rows.map((row) => {
+            if (row.kind === 'time') {
+              return (
+                <p key={row.key} className="px-5 pt-4 pb-1 text-center text-[11px] text-muted">
+                  {messageTime(row.time)}
+                </p>
+              );
+            }
+            const { replyTargetKey } = row;
+            return (
+              <ForwardedRow
+                key={row.key}
+                messageKey={row.key}
+                message={row.message}
+                peer={peer}
+                highlighted={highlight?.key === row.key}
+                highlightSeq={highlight?.seq ?? 0}
+                rowRef={(element) => {
+                  if (element) rowElementsRef.current.set(row.key, element);
+                  else rowElementsRef.current.delete(row.key);
+                }}
+                onJumpToReply={replyTargetKey ? () => jumpToReply(replyTargetKey, row.key) : undefined}
+              />
+            );
+          })}
+        </div>
+        <div
+          inert={jumpStack.length === 0}
+          data-hidden={jumpStack.length === 0}
+          className="pop-toggle pointer-events-auto absolute right-4 bottom-4 z-10"
+        >
+          <Button
+            size="sm"
+            variant="secondary"
+            isIconOnly
+            aria-label="返回原位"
+            onPress={returnToOrigin}
+            className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+          >
+            <Undo2 className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     </ImageViewerProvider>
   );
