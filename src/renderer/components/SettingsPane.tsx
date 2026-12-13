@@ -454,6 +454,23 @@ function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
       <WindowTitleCard values={titleValues} />
 
       <NetworkProxyCard />
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Switch
+          isSelected={prefs.data?.developerMode ?? false}
+          isDisabled={prefs.data === undefined || updatePrefs.isPending}
+          onChange={(developerMode) => updatePrefs.mutate({ developerMode })}
+          className="w-full"
+        >
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">开发者模式</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">允许链接本地插件目录并在变更时自动热重载</Description>
+        </Switch>
+      </div>
     </div>
   );
 }

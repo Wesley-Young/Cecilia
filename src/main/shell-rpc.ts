@@ -264,10 +264,13 @@ export interface ExtensionsSession {
   onPluginEvent(id: string, listener: (event: ExtensionEvent | null) => void): () => void;
   migrateLegacyToolbox(input: LegacyToolboxMigrationInput): Promise<ExtensionsState>;
   reloadExternal(): Promise<ExtensionsState>;
+  reloadOne(id: string): Promise<ExtensionsState>;
   openPluginsFolder(): Promise<void>;
+  openPluginDir(id: string): Promise<void>;
   prepareInstallFromZip(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
   prepareInstallFromZipBytes(bytes: Uint8Array): Promise<ExternalPluginInstallPreview>;
   prepareInstallFromFolder(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
+  prepareLinkDevFolder(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
   confirmInstall(token: string): Promise<{ installedId: string; state: ExtensionsState }>;
   cancelInstall(token: string): Promise<void>;
   uninstall(id: string): Promise<ExtensionsState>;
@@ -559,6 +562,7 @@ export function createShellRouter(
             allowPrerelease: z.boolean().optional(),
             proxyMode: z.enum(['system', 'direct', 'custom']).optional(),
             proxyUrl: z.string().max(500).optional(),
+            developerMode: z.boolean().optional(),
             appearance: z
               .object({
                 accent: z.enum([...accentPresets, 'system', 'custom']),
@@ -789,7 +793,13 @@ export function createShellRouter(
         .input(legacyToolboxMigrationSchema)
         .mutation(({ input }) => extensions.migrateLegacyToolbox(input)),
       reload: t.procedure.mutation(() => extensions.reloadExternal()),
+      reloadOne: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .mutation(({ input }) => extensions.reloadOne(input.id)),
       openPluginsFolder: t.procedure.mutation(() => extensions.openPluginsFolder()),
+      openPluginDir: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .mutation(({ input }) => extensions.openPluginDir(input.id)),
       prepareInstallFromZip: t.procedure.mutation(() => extensions.prepareInstallFromZip()),
       prepareInstallFromZipBytes: t.procedure
         .input(
@@ -802,6 +812,7 @@ export function createShellRouter(
         )
         .mutation(({ input }) => extensions.prepareInstallFromZipBytes(Buffer.from(input.dataBase64, 'base64'))),
       prepareInstallFromFolder: t.procedure.mutation(() => extensions.prepareInstallFromFolder()),
+      prepareLinkDevFolder: t.procedure.mutation(() => extensions.prepareLinkDevFolder()),
       confirmInstall: t.procedure
         .input(z.object({ token: z.string().regex(/^[0-9a-f]{32}$/, '无效的安装会话') }))
         .mutation(({ input }) => extensions.confirmInstall(input.token)),

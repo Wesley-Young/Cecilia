@@ -33,6 +33,12 @@ export interface ExtensionSnapshot {
   status: ExtensionStatus;
   error?: string;
   config: Record<string, unknown>;
+  /** True when this external plugin is linked directly to a local development directory instead of copied. */
+  devLink?: boolean;
+  /** Absolute path to the linked local development directory (set when `devLink` is true). */
+  devDir?: string;
+  /** True when file-system hot-reload watching is currently active for this dev-linked plugin. */
+  watching?: boolean;
 }
 
 /** Snapshot of all extensions and whether safe mode (`--no-plugins`) bypassed optional plugins. */
@@ -48,6 +54,10 @@ export interface ExternalPluginInstallPreview {
   hasMainEntry: boolean;
   hasRendererEntry: boolean;
   replacingVersion?: string;
+  /** `'dev-link'` links a local development folder directly without copying; defaults to `'install'`. */
+  mode?: 'install' | 'dev-link';
+  /** Local directory path displayed for `'dev-link'` previews. */
+  sourceDir?: string;
 }
 
 /** Maximum accepted size for an external plugin ZIP archive (32 MiB). */

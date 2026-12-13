@@ -11,6 +11,7 @@ import {
   HardDrive,
   KeyRound,
   LayoutPanelTop,
+  Link2,
   type LucideIcon,
   Plus,
   Puzzle,
@@ -113,17 +114,25 @@ function readFileAsBase64(file: File): Promise<string> {
 function PluginRow({
   item,
   hasConfig,
+  developerMode,
   rendererError,
   toggling,
+  reloading,
   onToggle,
+  onReload,
+  onOpenDir,
   onOpenConfig,
   onRequestUninstall,
 }: {
   item: ExtensionSnapshot;
   hasConfig: boolean;
+  developerMode: boolean;
   rendererError?: string;
   toggling: boolean;
+  reloading?: boolean;
   onToggle: (enabled: boolean) => void;
+  onReload?: () => void;
+  onOpenDir?: () => void;
   onOpenConfig: () => void;
   onRequestUninstall?: () => void;
 }) {
@@ -147,6 +156,17 @@ function PluginRow({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate font-medium text-sm">{manifest.name}</span>
+              {item.devLink && (
+                <Chip
+                  size="sm"
+                  variant="soft"
+                  color={item.watching ? 'success' : 'accent'}
+                  className="h-5 shrink-0 gap-1 px-2 text-[11px]"
+                >
+                  {item.watching && <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />}
+                  {item.watching ? '开发中' : '开发链接'}
+                </Chip>
+              )}
               {capabilities.length > 0 && (
                 <span className="flex shrink-0 items-center gap-1">
                   {capabilities.map(({ key, icon: CapIcon, label, elevated }) => (
@@ -169,9 +189,37 @@ function PluginRow({
               )}
             </div>
             {manifest.description && <p className="truncate text-muted text-xs">{manifest.description}</p>}
+            {developerMode && isExternal && (
+              <div className="flex min-w-0 items-center gap-2 pt-0.5">
+                <span className="shrink-0 font-mono text-[11px] text-muted">{manifest.id}</span>
+                {item.devDir && onOpenDir && (
+                  <button
+                    type="button"
+                    title={item.devDir}
+                    onClick={onOpenDir}
+                    className="min-w-0 truncate rounded-sm text-left font-mono text-[11px] text-muted underline-offset-2 outline-none transition-colors hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    {item.devDir}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {developerMode && isExternal && onReload && (
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label={`重载${manifest.name}`}
+              isDisabled={reloading}
+              onPress={onReload}
+              className="size-8 rounded-full text-muted hover:text-foreground"
+            >
+              <RefreshCw className={`size-3.5 ${reloading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            </Button>
+          )}
           {hasConfig && (
             <Button
               variant="ghost"
@@ -189,7 +237,7 @@ function PluginRow({
               variant="ghost"
               size="sm"
               isIconOnly
-              aria-label={`卸载${manifest.name}`}
+              aria-label={item.devLink ? `移除${manifest.name}开发链接` : `卸载${manifest.name}`}
               onPress={onRequestUninstall}
               className="size-8 rounded-full text-muted hover:text-danger"
             >
@@ -278,6 +326,7 @@ function InstallPluginDialog({
   if (preview) lastRef.current = preview;
   const active = preview ?? lastRef.current;
   const manifest = active?.manifest;
+  const isDevLink = active?.mode === 'dev-link';
   const isReplacing = active?.replacingVersion !== undefined;
   const allCapabilities =
     active && manifest
@@ -304,7 +353,9 @@ function InstallPluginDialog({
             <AlertDialog.Icon status="danger">
               <TriangleAlert className="size-5" aria-hidden="true" />
             </AlertDialog.Icon>
-            <AlertDialog.Heading>{isReplacing ? '覆盖安装外部插件？' : '安装外部插件？'}</AlertDialog.Heading>
+            <AlertDialog.Heading>
+              {isDevLink ? '链接本地开发插件？' : isReplacing ? '覆盖安装外部插件？' : '安装外部插件？'}
+            </AlertDialog.Heading>
           </AlertDialog.Header>
           <AlertDialog.Body className="flex max-h-[calc(100vh-14rem)] flex-col gap-3 overflow-y-auto">
             <div className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2.5 text-danger-soft-foreground text-xs leading-relaxed">
@@ -330,6 +381,14 @@ function InstallPluginDialog({
                   </div>
                 </div>
                 {manifest.description && <p className="text-muted leading-relaxed">{manifest.description}</p>}
+                {isDevLink && active.sourceDir && (
+                  <div className="flex flex-col gap-0.5 border-separator border-t pt-2">
+                    <span className="truncate font-mono text-[11px] text-foreground" title={active.sourceDir}>
+                      {active.sourceDir}
+                    </span>
+                    <span className="text-[11px] text-muted">直接从该目录加载并在变更时自动热重载，不复制文件</span>
+                  </div>
+                )}
                 {active.replacingVersion && (
                   <p className="border-separator border-t pt-2 text-warning-soft-foreground">
                     将覆盖已安装的 <span className="font-mono">v{active.replacingVersion}</span>
@@ -378,7 +437,7 @@ function InstallPluginDialog({
               取消
             </Button>
             <Button variant="danger" isPending={pending} onPress={() => active && onConfirm(active.token)}>
-              {isReplacing ? '信任并覆盖' : '信任并安装'}
+              {isDevLink ? '信任并链接' : isReplacing ? '信任并覆盖' : '信任并安装'}
             </Button>
           </AlertDialog.Footer>
         </AlertDialog.Dialog>
@@ -403,6 +462,7 @@ function UninstallPluginDialog({
   const lastRef = useRef<ExtensionSnapshot>(undefined);
   if (item) lastRef.current = item;
   const active = item ?? lastRef.current;
+  const isDevLink = active?.devLink === true;
 
   return (
     <AlertDialog.Backdrop
@@ -415,10 +475,14 @@ function UninstallPluginDialog({
       <AlertDialog.Container>
         <AlertDialog.Dialog className="w-80">
           <AlertDialog.Header>
-            <AlertDialog.Heading>卸载插件？</AlertDialog.Heading>
+            <AlertDialog.Heading>{isDevLink ? '移除开发链接？' : '卸载插件？'}</AlertDialog.Heading>
           </AlertDialog.Header>
           <AlertDialog.Body>
-            <p>将从插件目录移除「{active?.manifest.name}」，此操作无法撤销。</p>
+            <p>
+              {isDevLink
+                ? `将取消「${active?.manifest.name}」的本地目录链接，不会删除本地目录中的文件。`
+                : `将从插件目录移除「${active?.manifest.name}」，此操作无法撤销。`}
+            </p>
             {error && <p className="mt-2 text-danger text-xs">{error}</p>}
           </AlertDialog.Body>
           <AlertDialog.Footer>
@@ -426,7 +490,7 @@ function UninstallPluginDialog({
               取消
             </Button>
             <Button variant="danger" isPending={pending} onPress={() => active && onConfirm(active.manifest.id)}>
-              卸载
+              {isDevLink ? '移除链接' : '卸载'}
             </Button>
           </AlertDialog.Footer>
         </AlertDialog.Dialog>
@@ -438,6 +502,8 @@ function UninstallPluginDialog({
 /** Settings section for managing bundled and external Cecilia plugins. */
 export default function PluginsSection() {
   const stateQuery = useQuery(shell.extensions.state.queryOptions());
+  const prefsQuery = useQuery(shell.prefs.get.queryOptions());
+  const developerMode = prefsQuery.data?.developerMode ?? false;
   const rendererErrors = useRendererExtensionErrors();
   const allConfigEntries = useSlotEntries('settings.extension-config');
   const [configuringId, setConfiguringId] = useState<string>();
@@ -483,19 +549,40 @@ export default function PluginsSection() {
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
+  const reloadOne = useMutation(
+    shell.extensions.reloadOne.mutationOptions({
+      onSuccess: (next, variables) => {
+        queryClient.setQueryData(shell.extensions.state.queryKey(), next);
+        syncExtensionsState(next);
+        const reloaded = next.items.find((entry) => entry.manifest.id === variables.id);
+        if (reloaded?.status === 'error') {
+          toast.danger(reloaded.error ?? '重载插件失败');
+        } else {
+          toast(`已重载「${reloaded?.manifest.name ?? variables.id}」`);
+        }
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
   const openPluginsFolder = useMutation(
     shell.extensions.openPluginsFolder.mutationOptions({
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const openPluginDir = useMutation(
+    shell.extensions.openPluginDir.mutationOptions({
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
   const confirmInstall = useMutation(
     shell.extensions.confirmInstall.mutationOptions({
       onSuccess: (result) => {
+        const wasDevLink = pendingInstall?.mode === 'dev-link';
         queryClient.setQueryData(shell.extensions.state.queryKey(), result.state);
         syncExtensionsState(result.state);
         const installed = result.state.items.find((entry) => entry.manifest.id === result.installedId);
         setPendingInstall(undefined);
-        toast(`已安装「${installed?.manifest.name ?? result.installedId}」`);
+        toast(`${wasDevLink ? '已链接开发插件' : '已安装'}「${installed?.manifest.name ?? result.installedId}」`);
       },
     }),
   );
@@ -531,13 +618,22 @@ export default function PluginsSection() {
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
+  const prepareLinkDevFolder = useMutation(
+    shell.extensions.prepareLinkDevFolder.mutationOptions({
+      onSuccess: (result) => {
+        if (!result.cancelled && result.preview) openInstallPreview(result.preview);
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
   const uninstall = useMutation(
     shell.extensions.uninstall.mutationOptions({
       onSuccess: (next) => {
+        const wasDevLink = uninstallingItem?.devLink === true;
         queryClient.setQueryData(shell.extensions.state.queryKey(), next);
         syncExtensionsState(next);
         setUninstallingItem(undefined);
-        toast('已卸载插件');
+        toast(wasDevLink ? '已移除开发链接' : '已卸载插件');
       },
     }),
   );
@@ -570,7 +666,11 @@ export default function PluginsSection() {
     [prepareFromZipBytes],
   );
 
-  const preparing = prepareFromZip.isPending || prepareFromZipBytes.isPending || prepareFromFolder.isPending;
+  const preparing =
+    prepareFromZip.isPending ||
+    prepareFromZipBytes.isPending ||
+    prepareFromFolder.isPending ||
+    prepareLinkDevFolder.isPending;
   const dialogBusy =
     configuringId !== undefined ||
     uninstallingItem !== undefined ||
@@ -665,6 +765,7 @@ export default function PluginsSection() {
   const bundledItems = items.filter((item) => item.manifest.source === 'bundled' && !item.manifest.essential);
   const externalItems = items.filter((item) => item.manifest.source === 'external');
   const togglingId = setEnabled.isPending ? setEnabled.variables?.id : undefined;
+  const reloadingId = reloadOne.isPending ? reloadOne.variables?.id : undefined;
 
   return (
     <div className="flex flex-col gap-6">
@@ -692,6 +793,7 @@ export default function PluginsSection() {
                   key={item.manifest.id}
                   item={item}
                   hasConfig={hasConfig}
+                  developerMode={developerMode}
                   rendererError={rendererErrors.get(item.manifest.id)}
                   toggling={togglingId === item.manifest.id}
                   onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
@@ -742,10 +844,14 @@ export default function PluginsSection() {
                   onAction={(key) => {
                     if (key === 'zip') prepareFromZip.mutate();
                     if (key === 'folder') prepareFromFolder.mutate();
+                    if (key === 'dev-link') prepareLinkDevFolder.mutate();
                   }}
                 >
                   <ContextMenuItem id="zip" icon={<FileArchive className="size-3.5" />} label="从 ZIP 安装" />
                   <ContextMenuItem id="folder" icon={<FolderPlus className="size-3.5" />} label="从目录安装" />
+                  {developerMode && (
+                    <ContextMenuItem id="dev-link" icon={<Link2 className="size-3.5" />} label="链接开发目录" />
+                  )}
                 </Dropdown.Menu>
               </Dropdown.Popover>
             </Dropdown>
@@ -762,9 +868,13 @@ export default function PluginsSection() {
                   key={item.manifest.id}
                   item={item}
                   hasConfig={hasConfig}
+                  developerMode={developerMode}
                   rendererError={rendererErrors.get(item.manifest.id)}
                   toggling={togglingId === item.manifest.id}
+                  reloading={reloadingId === item.manifest.id}
                   onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
+                  onReload={() => reloadOne.mutate({ id: item.manifest.id })}
+                  onOpenDir={item.devDir ? () => openPluginDir.mutate({ id: item.manifest.id }) : undefined}
                   onOpenConfig={() => setConfiguringId(item.manifest.id)}
                   onRequestUninstall={() => {
                     uninstall.reset();

@@ -294,6 +294,8 @@ export interface ShellPrefs {
   proxyUrl: string;
   /** Whether the user's `data/custom.css` override is enabled. */
   customCssEnabled: boolean;
+  /** Whether Developer Mode is enabled (local plugin linking, hot reload, and inspection tools). */
+  developerMode: boolean;
   /** Saved account backend mode (`local` colocated process or `remote` HTTP/2 daemon). */
   backendMode: BackendMode;
   /** Saved remote daemon URL used when `backendMode` is `'remote'`. */
@@ -326,6 +328,7 @@ const defaultPrefs: ShellPrefs = {
   proxyMode: 'system',
   proxyUrl: '',
   customCssEnabled: false,
+  developerMode: false,
   backendMode: 'local',
   remoteUrl: '',
   remoteInsecure: false,
@@ -354,6 +357,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     proxyUrl: normalizedProxy ?? '',
     customCssEnabled:
       typeof record.customCssEnabled === 'boolean' ? record.customCssEnabled : defaults.customCssEnabled,
+    developerMode: typeof record.developerMode === 'boolean' ? record.developerMode : defaults.developerMode,
     backendMode: rawBackendMode === 'remote' && !normalizedRemote ? 'local' : rawBackendMode,
     remoteUrl: normalizedRemote ?? '',
     remoteInsecure: typeof record.remoteInsecure === 'boolean' ? record.remoteInsecure : defaults.remoteInsecure,
@@ -431,6 +435,7 @@ export class ShellPrefsStore {
       proxyMode: nextProxyMode,
       proxyUrl: nextProxyUrl,
       customCssEnabled: patch.customCssEnabled ?? this.current.customCssEnabled,
+      developerMode: patch.developerMode ?? this.current.developerMode,
       backendMode: nextBackendMode,
       remoteUrl: nextRemoteUrl,
       remoteInsecure: patch.remoteInsecure ?? this.current.remoteInsecure,
@@ -449,6 +454,7 @@ export class ShellPrefsStore {
       next.proxyMode === this.current.proxyMode &&
       next.proxyUrl === this.current.proxyUrl &&
       next.customCssEnabled === this.current.customCssEnabled &&
+      next.developerMode === this.current.developerMode &&
       next.backendMode === this.current.backendMode &&
       next.remoteUrl === this.current.remoteUrl &&
       next.remoteInsecure === this.current.remoteInsecure &&
