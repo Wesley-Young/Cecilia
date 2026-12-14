@@ -73,7 +73,7 @@ import {
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
-import type { DisconnectNotice, LoginState } from '#core/model/login.ts';
+import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -1644,6 +1644,35 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch web credentials for ${domain}`, error);
       throw new AppError('bad_gateway', `无法获取 ${domain} 的网页登录态`);
+    }
+  }
+
+  async getQuickLoginCredentials(): Promise<QuickLoginCredentials> {
+    const client = this.online();
+    const self = this.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    try {
+      const [cipher, keyInfo] = await Promise.all([client.web.getPtloginCipher(), client.web.getClientKeyInfo()]);
+      const aesKey = new Uint8Array(cipher.aesKey.buffer, cipher.aesKey.byteOffset, cipher.aesKey.byteLength).slice();
+      const cipherTicket = new Uint8Array(
+        cipher.cipherTicket.buffer,
+        cipher.cipherTicket.byteOffset,
+        cipher.cipherTicket.byteLength,
+      ).slice();
+      const expireSeconds = Number(keyInfo.expireTime);
+      return {
+        uin: self.uin,
+        nickname: self.nickname || String(self.uin),
+        clientKey: keyInfo.clientKey,
+        keyIndex: keyInfo.keyIndex > 0 ? keyInfo.keyIndex : 19,
+        clientKeyExpireSeconds: Number.isFinite(expireSeconds) && expireSeconds > 0 ? expireSeconds : 1800,
+        aesKey,
+        cipherTicket,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn('Cannot fetch quick-login credentials', error);
+      throw new AppError('bad_gateway', '无法获取快捷登录凭据');
     }
   }
 

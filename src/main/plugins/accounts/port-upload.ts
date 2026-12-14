@@ -23,17 +23,60 @@ const validErrorCodes = new Set<TRPCErrorCode>([
   'SERVICE_UNAVAILABLE',
 ]);
 
-function toTrpcError(raw: unknown): TRPCError {
+function toTrpcError(raw: unknown, fallbackMessage = '文件上传失败'): TRPCError {
   if (raw && typeof raw === 'object') {
     const shape = raw as { message?: unknown; data?: { code?: unknown } };
     const code =
       typeof shape.data?.code === 'string' && validErrorCodes.has(shape.data.code as TRPCErrorCode)
         ? (shape.data.code as TRPCErrorCode)
         : 'INTERNAL_SERVER_ERROR';
-    const message = typeof shape.message === 'string' && shape.message ? shape.message : '文件上传失败';
+    const message = typeof shape.message === 'string' && shape.message ? shape.message : fallbackMessage;
     return new TRPCError({ code, message });
   }
-  return new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '文件上传失败' });
+  return new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: fallbackMessage });
+}
+
+/** Runs a single unary mutation over a dedicated `MessagePortMain` and closes the port when settled. */
+export function callPortMutation<T>(
+  port: MessagePortMain,
+  path: string,
+  input: unknown,
+  options?: { signal?: AbortSignal | undefined; fallbackErrorMessage?: string | undefined },
+): Promise<T> {
+  const signal = options?.signal;
+  const fallback = options?.fallbackErrorMessage ?? '操作失败，请稍后重试';
+  if (signal?.aborted) {
+    port.close();
+    return Promise.reject(new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: '请求已取消' }));
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      port.close();
+      cb();
+    };
+    const onAbort = () => {
+      finish(() => reject(new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: '请求已取消' })));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    port.on('message', (event) => {
+      const message = event.data as PortServerMessage;
+      if (message.id !== 1) return;
+      if (message.kind === 'result') finish(() => resolve(message.data as T));
+      else if (message.kind === 'error') finish(() => reject(toTrpcError(message.error, fallback)));
+      else finish(() => reject(new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '账号进程响应异常' })));
+    });
+    port.on('close', () => {
+      finish(() => reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' })));
+    });
+    port.start();
+    port.postMessage({ kind: 'request', id: 1, type: 'mutation', path, input } satisfies PortClientMessage);
+  });
 }
 
 /**

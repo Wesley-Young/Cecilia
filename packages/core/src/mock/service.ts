@@ -30,7 +30,7 @@ import {
 import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
 import { type FaceDetail, faceSummary, type MarketFace, type MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
-import type { LoginState } from '#core/model/login.ts';
+import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
 import type {
   FriendNotification,
@@ -3897,6 +3897,10 @@ export class MockClient extends ChatClient {
       pSkey: 'mock-p-skey',
       gTk: 5381,
     };
+  }
+
+  getQuickLoginCredentials(): Promise<QuickLoginCredentials> {
+    return Promise.reject(new AppError('precondition_failed', '模拟账号不支持网页快捷登录'));
   }
 
   private setState(state: LoginState) {

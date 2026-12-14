@@ -8,6 +8,7 @@ import {
 import type { BundledMainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import { githubPreviewMainExtension } from './github-preview/index.ts';
 import { qmPreviewMainExtension } from './qm-preview/index.ts';
+import { quickLoginMainExtension } from './quick-login/index.ts';
 
 /** Pure renderer-side bundled extensions registered in main so enablement & config stay centrally persisted. */
 const autoPanguMainExtension: BundledMainExtensionDefinition = {
@@ -32,5 +33,6 @@ export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = 
   autoPanguMainExtension,
   imageSummaryMainExtension,
   qmPreviewMainExtension,
+  quickLoginMainExtension,
   ...essentialMainExtensions,
 ];

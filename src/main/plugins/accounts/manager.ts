@@ -1,3 +1,4 @@
+import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import { type AccountsState, type AddAccountInput, ProfileStore } from '@acidify/cecilia-core/profiles';
 import { Http2CoreClient, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
 import type { Logger } from '@fraqjs/kernel';
@@ -412,6 +413,13 @@ export class AccountManager extends AccountBackend {
 
   openFileUploadTransport(): FileUploadTransport | undefined {
     return this.active?.openFileUploadTransport();
+  }
+
+  fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {
+    if (!this.active) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
+    }
+    return this.active.fetchQuickLoginCredentials(signal);
   }
 
   async dispose(): Promise<void> {

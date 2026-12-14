@@ -108,6 +108,7 @@ export const bundledExtensionIds = {
   autoPangu: 'cecilia.auto-pangu',
   imageSummary: 'cecilia.image-summary',
   qmPreview: 'cecilia.qm-preview',
+  quickLogin: 'cecilia.quick-login',
 } as const;
 
 export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundledExtensionIds];
@@ -352,6 +353,17 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     defaultEnabled: true,
     permissions: ['network', 'cache', 'contacts:read'],
   },
+  {
+    id: bundledExtensionIds.quickLogin,
+    name: '网页快捷登录',
+    description: '在浏览器 QQ 登录页一键快捷登录当前账号',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: false,
+    permissions: ['network'],
+  },
 ];
 
 export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string, unknown>> = {
@@ -359,6 +371,7 @@ export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string,
   [bundledExtensionIds.autoPangu]: { outgoing: true, incoming: true },
   [bundledExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },
   [bundledExtensionIds.qmPreview]: {},
+  [bundledExtensionIds.quickLogin]: {},
 };
 
 export function findBundledManifest(id: BundledExtensionId): ExtensionManifest {

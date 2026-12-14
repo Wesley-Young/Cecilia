@@ -40,3 +40,16 @@ export type LoginState =
   | { kind: 'failed'; message: string; withSession: boolean; mismatch?: UinMismatch };
 
 export type LoginStateKind = LoginState['kind'];
+
+/** Server-issued credentials required to serve desktop web quick-login (`localhost.ptlogin2.qq.com`). */
+export interface QuickLoginCredentials {
+  uin: number;
+  nickname: string;
+  clientKey: string;
+  keyIndex: number;
+  clientKeyExpireSeconds: number;
+  /** 16-byte AES-128-CBC key from `OidbSvcTrpcTcp.0x773_0`. */
+  aesKey: Uint8Array;
+  /** Opaque encryption context ticket from `OidbSvcTrpcTcp.0x773_0`. */
+  cipherTicket: Uint8Array;
+}

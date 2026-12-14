@@ -28,6 +28,7 @@ export type {
   QmTarget,
   QmUserPreview,
 } from '#main/extensions/qm-preview/schema.ts';
+export type { QuickLoginStateKind, QuickLoginStatus } from '#main/extensions/quick-login/schema.ts';
 export type {
   ImageCacheProgressUpdate,
   ShellInputs,

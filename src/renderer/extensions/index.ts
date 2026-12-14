@@ -17,6 +17,7 @@ import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
 import { noticesEssentialExtension } from './notices';
 import { qmPreviewRendererExtension } from './qm-preview';
+import { quickLoginRendererExtension } from './quick-login';
 import { reactionsEssentialExtension } from './reactions';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
@@ -44,4 +45,5 @@ export const bundledRendererExtensions: readonly RendererExtensionDefinition[] =
   autoPanguRendererExtension,
   imageSummaryRendererExtension,
   qmPreviewRendererExtension,
+  quickLoginRendererExtension,
 ];
