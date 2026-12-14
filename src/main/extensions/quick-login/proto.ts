@@ -147,8 +147,6 @@ class ChaCha20Stream implements StreamDecryptor {
   private offset = 64;
 
   constructor(key: Uint8Array, nonce12: Uint8Array, initialCounter = 1) {
-    if (key.byteLength !== 32) throw new RangeError('ChaCha20 key must be 32 bytes');
-    if (nonce12.byteLength !== 12) throw new RangeError('ChaCha20 nonce must be 12 bytes');
     const keyView = new DataView(key.buffer, key.byteOffset, 32);
     const nonceView = new DataView(nonce12.buffer, nonce12.byteOffset, 12);
     this.state.set(chachaConstants, 0);

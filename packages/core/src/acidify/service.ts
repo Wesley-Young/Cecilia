@@ -1633,9 +1633,6 @@ export class AcidifyClient extends ChatClient {
         cipher.cipherTicket.byteOffset,
         cipher.cipherTicket.byteLength,
       ).slice();
-      if (aesKey.byteLength !== 16 || cipherTicket.byteLength === 0 || !keyInfo.clientKey) {
-        throw new AppError('bad_gateway', '服务端返回的快捷登录凭据无效');
-      }
       const expireSeconds = Number(keyInfo.expireTime);
       return {
         uin: self.uin,
