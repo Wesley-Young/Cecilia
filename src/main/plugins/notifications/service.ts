@@ -16,6 +16,10 @@ const burstWindowMs = 1_500;
 const normalSoundCooldownMs = 4_000;
 /** Minimum gap between alert sounds for mention/reply/@all messages in the same conversation, in ms. */
 const mentionSoundCooldownMs = 2_000;
+/** Minimum gap between alert sounds for normal messages across all conversations, in ms. */
+const globalNormalSoundCooldownMs = 5_000;
+/** Minimum gap between any two alert sounds across all conversations, so simultaneous mentions don't stack, in ms. */
+const globalSoundCooldownMs = 1_000;
 /** Maximum characters kept in a notification body before truncating with an ellipsis. */
 const maxBodyChars = 120;
 /** Maximum tracked live Notification instances kept per peer to bound memory. */
@@ -86,6 +90,8 @@ export class NotificationService {
   private readonly bursts = new Map<string, PendingBurst>();
   private readonly lastNormalShownAt = new Map<string, number>();
   private readonly lastSoundAt = new Map<string, number>();
+  /** Timestamp of the most recent alert sound in any conversation. */
+  private lastGlobalSoundAt = 0;
   private readonly peerDismissGen = new Map<string, number>();
   /** Tracks `${peerKey}:${seq}` currently awaiting avatar resolution so mid-flight recalls cancel delivery. */
   private readonly inFlight = new Set<string>();
@@ -212,10 +218,20 @@ export class NotificationService {
     if (!prefs.enabled || this.window.isViewingChat(alert.peer)) return;
 
     const now = Date.now();
-    const cooldown = alert.mention !== undefined ? mentionSoundCooldownMs : normalSoundCooldownMs;
+    const mentioned = alert.mention !== undefined;
+    const peerCooldown = mentioned ? mentionSoundCooldownMs : normalSoundCooldownMs;
+    const globalCooldown = mentioned ? globalSoundCooldownMs : globalNormalSoundCooldownMs;
     const lastSound = this.lastSoundAt.get(key) ?? 0;
-    const playSound = prefs.sound && now - lastSound >= cooldown;
-    if (playSound) this.lastSoundAt.set(key, now);
+    // Stay silent while the window is focused: the user is already looking at Cecilia.
+    const playSound =
+      prefs.sound &&
+      !this.window.isFocused() &&
+      now - lastSound >= peerCooldown &&
+      now - this.lastGlobalSoundAt >= globalCooldown;
+    if (playSound) {
+      this.lastSoundAt.set(key, now);
+      this.lastGlobalSoundAt = now;
+    }
 
     const raw = this.buildContent(alert, count, prefs.showPreview, !playSound);
     const hooked = await this.extensions.runBeforeNotify({
@@ -357,6 +373,7 @@ export class NotificationService {
     this.bursts.clear();
     this.lastNormalShownAt.clear();
     this.lastSoundAt.clear();
+    this.lastGlobalSoundAt = 0;
     this.peerDismissGen.clear();
     this.inFlight.clear();
     for (const map of this.active.values()) {
