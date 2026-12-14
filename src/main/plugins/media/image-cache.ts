@@ -1,7 +1,7 @@
+import { type ImageFormat, imageFormats, maxImageSize, sniffImageFormat } from '@acidify/cecilia-core/model/segment';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 
-import { type ImageFormat, imageFormats, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 import { mimeTypes } from './images.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
