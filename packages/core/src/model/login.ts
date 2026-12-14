@@ -2,6 +2,21 @@ import type { SelfInfo } from './contact.ts';
 
 export type QrCodeState = 'waiting' | 'scanned' | 'expired' | 'canceled';
 
+/** Structured reason when the server kicks this client offline. */
+export type KickReason = 'multi-instance' | 'mobile' | 'password-change' | 'low-version' | 'unknown';
+
+/** Details of a non-reconnectable disconnect (e.g. kicked by another client), shown once on the login screen. */
+export interface DisconnectNotice {
+  /** Monotonic timestamp in epoch milliseconds identifying this disconnect occurrence so the UI shows its dialog once. */
+  at: number;
+  /** Short dialog heading from the server (`KickNT.title`) or a localized fallback. */
+  title: string;
+  /** Detailed disconnect reason from the server (`KickNT.tip`) or a localized fallback. */
+  message: string;
+  /** Structured kick category when reported by the protocol. */
+  kickReason?: KickReason;
+}
+
 /** Details when a QR login was scanned or confirmed with a different QQ account than configured. */
 export interface UinMismatch {
   expectedUin: number;
@@ -11,7 +26,7 @@ export interface UinMismatch {
 /** Where the account is in logging in; drives the login screen and the online status. */
 export type LoginState =
   /** Nothing is happening; logging in needs the user to start it. `withSession` is whether saved credentials exist. */
-  | { kind: 'idle'; withSession: boolean }
+  | { kind: 'idle'; withSession: boolean; disconnect?: DisconnectNotice }
   /** The client cannot log in until it is configured, for example without a sign service. */
   | { kind: 'unconfigured'; message: string }
   /** `withSession` is whether the attempt uses a saved session; without one, a QR code is on the way. */

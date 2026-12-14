@@ -69,7 +69,7 @@ import {
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
-import type { LoginState } from '#core/model/login.ts';
+import type { DisconnectNotice, LoginState } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -94,6 +94,7 @@ import {
   fromRecallReceipt,
   fromSyncCursor,
   toDataUrl,
+  toDisconnectNotice,
   toFaceDetail,
   toForwardedMessage,
   toFriend,
@@ -238,6 +239,7 @@ interface Connection {
   uin: number;
   unsubscribeEvents: () => void;
   abortController: AbortController;
+  terminalDisconnect?: DisconnectNotice;
 }
 
 export interface AcidifyOptions {
@@ -258,6 +260,7 @@ export class AcidifyClient extends ChatClient {
   private generation = 0;
   private retries = 0;
   private retryTimer: NodeJS.Timeout | undefined;
+  private lastDisconnectNoticeAt = 0;
   private disposed = false;
   private faceDetailLookup: FaceDetailLookup | undefined;
   private readonly ctx: ChatContext;
@@ -457,7 +460,16 @@ export class AcidifyClient extends ChatClient {
     }
 
     if (event instanceof ProtocolEventDisconnected) {
-      if (!current() || this.state.kind !== 'online') return;
+      if (!current()) return;
+      if (!event.reconnectable) {
+        const notice = toDisconnectNotice(event, this.nextDisconnectNoticeAt());
+        connection.terminalDisconnect = notice;
+        if (this.state.kind === 'online') {
+          this.handleTerminalDisconnect(connection, notice);
+        }
+        return;
+      }
+      if (this.state.kind !== 'online') return;
       // Tear down the single-use client right away; the scheduled retry builds a fresh instance.
       void this.destroyConnection(connection, false);
       this.scheduleRetry(event.reason);
@@ -721,6 +733,7 @@ export class AcidifyClient extends ChatClient {
   override handleSystemResume(sleepMs?: number): void {
     if (this.disposed || !this.config) return;
     if (this.state.kind === 'offline') {
+      if (this.state.retryAt === null) return;
       this.ctx.logger.info('System resumed while offline; retrying login immediately');
       clearTimeout(this.retryTimer);
       this.retryTimer = undefined;
@@ -932,15 +945,36 @@ export class AcidifyClient extends ChatClient {
       if (this.disposed || this.connection !== connection) return;
       await this.settings.setAutoLogin(true);
       if (this.disposed || this.connection !== connection) return;
+      if (connection.terminalDisconnect) {
+        this.handleTerminalDisconnect(connection, connection.terminalDisconnect);
+        return;
+      }
       this.retries = 0;
       this.setState({ kind: 'online', self: { uin, nickname: info.nickname } });
     } catch (error) {
       // Tear down the single-use client instance before reporting failure or scheduling a retry.
       const sessionSnapshot = this.safeSessionJson(client);
-      if (this.connection === connection) await this.destroyConnection(connection, !autoReconnect);
-      else connection.scope.cancel();
+      if (this.connection === connection) {
+        await this.destroyConnection(connection, !autoReconnect && !connection.terminalDisconnect);
+      } else {
+        connection.scope.cancel();
+      }
       // The settings changed, logout ran, or the client stopped meanwhile; the newer flow owns the state now.
       if (this.disposed || this.generation !== generation) return;
+
+      if (connection.terminalDisconnect) {
+        this.ctx.logger.warn(
+          `Disconnected without auto-reconnect (${connection.terminalDisconnect.title}): ${connection.terminalDisconnect.message}`,
+        );
+        this.retries = 0;
+        this.setState({
+          kind: 'idle',
+          withSession: this.hasSession,
+          disconnect: connection.terminalDisconnect,
+        });
+        return;
+      }
+
       this.ctx.logger.warn('Login failed', error);
 
       if (error instanceof UnexpectedUinError) {
@@ -982,6 +1016,27 @@ export class AcidifyClient extends ChatClient {
     } catch {
       return undefined;
     }
+  }
+
+  private nextDisconnectNoticeAt(): number {
+    const next = Math.max(Date.now(), this.lastDisconnectNoticeAt + 1);
+    this.lastDisconnectNoticeAt = next;
+    return next;
+  }
+
+  /**
+   * Stops reconnects for a non-reconnectable server disconnect (such as `KickNT`) and returns to `idle` with the
+   * server's reason, while leaving persisted `autoLogin` intact so the next app launch still logs in automatically.
+   */
+  private handleTerminalDisconnect(connection: Connection, notice: DisconnectNotice) {
+    this.ctx.logger.warn(`Disconnected without auto-reconnect (${notice.title}): ${notice.message}`);
+    this.generation += 1;
+    this.loggingIn = undefined;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.retries = 0;
+    void this.destroyConnection(connection, false);
+    this.setState({ kind: 'idle', withSession: this.hasSession, disconnect: notice });
   }
 
   private scheduleRetry(reason: string) {

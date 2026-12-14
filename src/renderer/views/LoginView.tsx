@@ -1,4 +1,4 @@
-import type { LoginState, QrCodeState } from '@acidify/cecilia-core/model/login';
+import type { DisconnectNotice, LoginState, QrCodeState } from '@acidify/cecilia-core/model/login';
 import { AlertDialog, Button, Chip, Dropdown, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleAlert, Ellipsis, KeyRound, Laptop, RotateCw, Server } from 'lucide-react';
@@ -25,6 +25,44 @@ const qrCaptions = {
 } satisfies Record<QrCodeState, string>;
 
 type BodyMode = 'login' | 'settings' | 'accounts' | 'add';
+
+/** Tracks dismissed disconnect notices (`${profileKey}:${at}`) so remounts do not re-open the same dialog. */
+const dismissedDisconnectKeys = new Set<string>();
+
+function DisconnectReasonDialog({
+  notice,
+  isOpen,
+  onClose,
+}: {
+  notice: DisconnectNotice | undefined;
+  isOpen: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <AlertDialog.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && onClose()}
+      isDismissable
+      className="app-no-drag"
+    >
+      <AlertDialog.Container>
+        <AlertDialog.Dialog className="w-80">
+          <AlertDialog.Header>
+            <AlertDialog.Heading>{notice?.title ?? '下线通知'}</AlertDialog.Heading>
+          </AlertDialog.Header>
+          <AlertDialog.Body>
+            <p className="whitespace-pre-line break-words">{notice?.message}</p>
+          </AlertDialog.Body>
+          <AlertDialog.Footer>
+            <Button variant="primary" autoFocus onPress={onClose}>
+              知道了
+            </Button>
+          </AlertDialog.Footer>
+        </AlertDialog.Dialog>
+      </AlertDialog.Container>
+    </AlertDialog.Backdrop>
+  );
+}
 
 function ClearCredentialsDialog({
   isOpen,
@@ -93,7 +131,15 @@ function ClearCredentialsDialog({
  * Account-scoped login/setup body, keyed by `profileKey` so switching accounts or backends resets form drafts and
  * mutation errors cleanly without remounting the outer window header and corner backend switcher.
  */
-function LoginBody({ state, configurable }: { state: LoginState; configurable: boolean }) {
+function LoginBody({
+  state,
+  configurable,
+  profileKey,
+}: {
+  state: LoginState;
+  configurable: boolean;
+  profileKey: string;
+}) {
   const accounts = useQuery(shell.accounts.state.queryOptions());
   const settings = useQuery(core.settings.get.queryOptions());
   const start = useMutation(core.login.start.mutationOptions());
@@ -109,6 +155,15 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
   const [mode, setMode] = useState<BodyMode>('login');
   const [prefillUin, setPrefillUin] = useState<string>();
   const [clearCredentialsOpen, setClearCredentialsOpen] = useState(false);
+  const [, setDismissedVersion] = useState(0);
+  const disconnectNotice = state.kind === 'idle' ? state.disconnect : undefined;
+  const disconnectKey = disconnectNotice ? `${profileKey}:${disconnectNotice.at}` : undefined;
+  const disconnectDialogOpen = disconnectKey !== undefined && !dismissedDisconnectKeys.has(disconnectKey);
+  const dismissDisconnectDialog = () => {
+    if (!disconnectKey) return;
+    dismissedDisconnectKeys.add(disconnectKey);
+    setDismissedVersion((v) => v + 1);
+  };
   const login = () => start.mutate();
   const error = start.error ?? reset.error;
   const actionBusy = start.isPending || reset.isPending;
@@ -451,6 +506,11 @@ function LoginBody({ state, configurable }: { state: LoginState; configurable: b
             </div>
           )}
       </div>
+      <DisconnectReasonDialog
+        notice={disconnectNotice}
+        isOpen={disconnectDialogOpen}
+        onClose={dismissDisconnectDialog}
+      />
       <ClearCredentialsDialog
         isOpen={clearCredentialsOpen}
         onClose={() => setClearCredentialsOpen(false)}
@@ -585,7 +645,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
               <Spinner />
             </div>
           ) : (
-            <LoginBody key={profileKey} state={state} configurable={configurable} />
+            <LoginBody key={profileKey} state={state} configurable={configurable} profileKey={profileKey} />
           )}
         </div>
         <div className="flex min-h-6 shrink-0 flex-wrap items-center justify-center gap-2 pt-2 text-muted text-xs">
