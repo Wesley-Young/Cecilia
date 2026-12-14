@@ -1247,5 +1247,9 @@ export default function OverlayScrollbars() {
     };
   }, []);
 
-  return createPortal(<div ref={rootRef} aria-hidden="true" className="overlay-scrollbar-root" />, document.body);
+  // Opt out of React Aria's `ariaHideOutside` (`inert`) so scrollbars inside modals remain interactive.
+  return createPortal(
+    <div ref={rootRef} aria-hidden="true" data-react-aria-top-layer="" className="overlay-scrollbar-root" />,
+    document.body,
+  );
 }
