@@ -181,13 +181,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@acidify/core@2.0.0-rc.88': 8347f5217ec8be25706f2b05469b3b664cc9cac9d4754490fd11b102ca79bb67
+
 importers:
 
   .:
     dependencies:
       '@acidify/core':
         specifier: 2.0.0-rc.88
-        version: 2.0.0-rc.88
+        version: 2.0.0-rc.88(patch_hash=8347f5217ec8be25706f2b05469b3b664cc9cac9d4754490fd11b102ca79bb67)
       silk-wasm:
         specifier: ^3.7.1
         version: 3.7.1
@@ -398,7 +401,7 @@ importers:
         version: link:../plugin-sdk
       '@acidify/core':
         specifier: 2.0.0-rc.88
-        version: 2.0.0-rc.88
+        version: 2.0.0-rc.88(patch_hash=8347f5217ec8be25706f2b05469b3b664cc9cac9d4754490fd11b102ca79bb67)
       '@fraqjs/kernel':
         specifier: 1.1.1
         version: 1.1.1
@@ -475,7 +478,7 @@ importers:
         version: link:../rpc
       '@acidify/core':
         specifier: 2.0.0-rc.88
-        version: 2.0.0-rc.88
+        version: 2.0.0-rc.88(patch_hash=8347f5217ec8be25706f2b05469b3b664cc9cac9d4754490fd11b102ca79bb67)
       '@fraqjs/kernel':
         specifier: 1.1.1
         version: 1.1.1
@@ -3407,7 +3410,7 @@ packages:
 
 snapshots:
 
-  '@acidify/core@2.0.0-rc.88':
+  '@acidify/core@2.0.0-rc.88(patch_hash=8347f5217ec8be25706f2b05469b3b664cc9cac9d4754490fd11b102ca79bb67)':
     dependencies:
       fflate: 0.8.3
       ws: 8.22.1

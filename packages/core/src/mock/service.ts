@@ -990,6 +990,20 @@ const mockMarketFacePackageSpecs: readonly {
     coverSeed: 303,
     items: ['开心', '疑惑', '害羞', '生气', '晚安', '鼓掌'],
   },
+  {
+    emojiPackageId: 10004,
+    name: '烟花',
+    tabType: 'magic',
+    coverSeed: 404,
+    items: ['烟花'],
+  },
+  {
+    emojiPackageId: 10005,
+    name: '吹吹爱心',
+    tabType: 'magic',
+    coverSeed: 505,
+    items: ['吹吹爱心'],
+  },
 ];
 
 function buildMockMarketFacePackages(): MarketFacePackage[] {

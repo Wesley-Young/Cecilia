@@ -5,6 +5,7 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /src
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ ./patches/
 COPY packages/plugin-sdk/package.json ./packages/plugin-sdk/
 COPY packages/core/package.json ./packages/core/
 COPY packages/rpc/package.json ./packages/rpc/

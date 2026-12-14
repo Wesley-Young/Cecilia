@@ -1,7 +1,7 @@
 import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '@acidify/cecilia-core/model/face';
 import { Button, Popover, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Heart, ImageOff, RefreshCw, Sticker } from 'lucide-react';
+import { Heart, ImageOff, RefreshCw, Sparkles, Sticker } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import { useMediaQuery } from '@/lib/media';
@@ -10,7 +10,7 @@ import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 const customColumns = 5;
 const marketColumns = 4;
 
-type CategoryKey = 'custom' | number;
+type CategoryKey = 'custom' | 'magic' | number;
 type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
 
 function marketFacePreviewUrl(url: string): string {
@@ -246,20 +246,67 @@ function MarketFaceCell({
   );
 }
 
-function MarketPackageTab({
+function MagicPackageCells({
+  pkg,
+  observe,
+  reducedMotion,
+  onPick,
+}: {
+  pkg: MarketFacePackage;
+  observe: ObserveVisibility;
+  reducedMotion: boolean;
+  onPick: (face: MarketFace) => void;
+}) {
+  // Each magic sticker has its own package. Only request details for packages near the viewport.
+  const [visible, setVisible] = useState(false);
+  const placeholder = useRef<HTMLDivElement>(null);
+  const query = useQuery(
+    core.faces.marketFaces.queryOptions({ emojiPackageId: pkg.emojiPackageId }, { enabled: visible }),
+  );
+  useEffect(() => {
+    if (!visible && placeholder.current) return observe(placeholder.current, () => setVisible(true));
+    return undefined;
+  }, [visible, observe]);
+
+  if (!visible || query.isPending) return <div ref={placeholder} className="h-[4.5rem] rounded-lg bg-default" />;
+  if (query.isError) {
+    return (
+      <div className="flex min-w-0 flex-col items-center justify-center gap-1">
+        <span className="max-w-full truncate text-danger text-xs" title={errorMessage(query.error)}>
+          {packageTitle(pkg)}
+        </span>
+        <Button size="sm" variant="secondary" isPending={query.isFetching} onPress={() => void query.refetch()}>
+          重试
+        </Button>
+      </div>
+    );
+  }
+  if (!query.data.length) {
+    return (
+      <div className="flex h-[4.5rem] min-w-0 flex-col justify-center text-center text-muted text-xs">
+        <span className="truncate">{packageTitle(pkg)}</span>
+        暂无表情
+      </div>
+    );
+  }
+  return query.data.map((face) => (
+    <MarketFaceCell key={face.emojiId} face={face} observe={observe} reducedMotion={reducedMotion} onPick={onPick} />
+  ));
+}
+
+function CategoryTab({
   pkg,
   selected,
   tabRef,
   onSelect,
 }: {
-  pkg: MarketFacePackage;
+  pkg: MarketFacePackage | 'custom' | 'magic';
   selected: boolean;
   tabRef: (element: HTMLButtonElement | null) => void;
   onSelect: () => void;
 }) {
   const [brokenUrl, setBrokenUrl] = useState<string>();
-  const label = packageTitle(pkg);
-  const showCover = Boolean(pkg.coverUrl) && brokenUrl !== pkg.coverUrl;
+  const label = pkg === 'custom' ? '收藏表情' : pkg === 'magic' ? '魔法表情' : packageTitle(pkg);
 
   return (
     <button
@@ -277,7 +324,11 @@ function MarketPackageTab({
           : 'text-muted hover:bg-default-hover hover:text-foreground'
       }`}
     >
-      {showCover ? (
+      {pkg === 'custom' ? (
+        <Heart aria-hidden="true" className={`size-4 ${selected ? 'fill-current' : ''}`} />
+      ) : pkg === 'magic' ? (
+        <Sparkles aria-hidden="true" className="size-4" />
+      ) : pkg.coverUrl && brokenUrl !== pkg.coverUrl ? (
         <img
           src={pkg.coverUrl}
           alt=""
@@ -356,13 +407,18 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   const accountId = accountsQuery.data?.activeId ?? null;
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
   const marketPackagesQuery = useQuery(core.faces.marketPackages.queryOptions(undefined, { enabled: open }));
-  // Reverse the server-returned package order so newly added packages appear first.
-  const packages = useMemo(() => [...(marketPackagesQuery.data ?? [])].reverse(), [marketPackagesQuery.data]);
-  const activePackage =
-    selectedCategory === 'custom'
-      ? undefined
-      : packages.find((candidate) => candidate.emojiPackageId === selectedCategory);
-  const activeCategory: CategoryKey = activePackage ? activePackage.emojiPackageId : 'custom';
+  const { packages, magic } = useMemo(() => {
+    const packages: MarketFacePackage[] = [];
+    const magic: MarketFacePackage[] = [];
+    for (const pkg of marketPackagesQuery.data ?? []) {
+      if (pkg.tabType === 'magic' || pkg.tabType === 'h5-magic') magic.push(pkg);
+      else packages.push(pkg);
+    }
+    return { packages: packages.reverse(), magic };
+  }, [marketPackagesQuery.data]);
+  const activePackage = packages.find((pkg) => pkg.emojiPackageId === selectedCategory);
+  const activeCategory: CategoryKey =
+    selectedCategory === 'magic' && magic.length ? 'magic' : (activePackage?.emojiPackageId ?? 'custom');
 
   useEffect(() => {
     if (!open || !tabList) return;
@@ -393,10 +449,11 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   // The server lists older favorites first, so reverse to show newly added stickers at the top.
   const urls = useMemo(() => [...(customListQuery.data ?? [])].reverse(), [customListQuery.data]);
   const marketFaces = marketFacesQuery.data ?? [];
-  const categoryKeys = useMemo<readonly CategoryKey[]>(
-    () => ['custom', ...packages.map((pkg) => pkg.emojiPackageId)],
-    [packages],
-  );
+  const categoryKeys = useMemo<readonly CategoryKey[]>(() => {
+    const keys: CategoryKey[] = ['custom', ...packages.map((pkg) => pkg.emojiPackageId)];
+    if (magic.length) keys.push('magic');
+    return keys;
+  }, [packages, magic]);
 
   const selectCategory = (next: CategoryKey, focusTab = false) => {
     setSelectedCategory(next);
@@ -432,19 +489,14 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   };
 
   const refreshActive = () => {
-    if (activePackage) {
-      marketPackagesRefresh.mutate();
-      marketFacesRefresh.mutate({ emojiPackageId: activePackage.emojiPackageId });
-      return;
-    }
-    customRefresh.mutate();
     marketPackagesRefresh.mutate();
+    if (activeCategory === 'custom') customRefresh.mutate();
+    if (activePackage) marketFacesRefresh.mutate({ emojiPackageId: activePackage.emojiPackageId });
   };
 
-  const isRefreshing = activePackage
-    ? marketPackagesRefresh.isPending || marketFacesRefresh.isPending
-    : customRefresh.isPending || marketPackagesRefresh.isPending;
-  const refreshError = activePackage ? (marketFacesRefresh.error ?? marketPackagesRefresh.error) : customRefresh.error;
+  const refresh = activePackage ? marketFacesRefresh : activeCategory === 'custom' ? customRefresh : undefined;
+  const isRefreshing = marketPackagesRefresh.isPending || refresh?.isPending;
+  const refreshError = refresh?.error ?? marketPackagesRefresh.error;
 
   const pickCustom = (picked: PickedCustomFace) => {
     setOpen(false);
@@ -457,7 +509,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   };
 
   const columns = activeCategory === 'custom' ? customColumns : marketColumns;
-  const heading = activePackage ? packageTitle(activePackage) : '收藏表情';
+  const heading = activePackage ? packageTitle(activePackage) : activeCategory === 'magic' ? '魔法表情' : '收藏表情';
 
   return (
     <Popover isOpen={open} onOpenChange={setOpen}>
@@ -482,7 +534,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
               size="sm"
               isIconOnly
               isDisabled={isRefreshing}
-              aria-label={activePackage ? `刷新${heading}` : '刷新收藏表情'}
+              aria-label={`刷新${heading}`}
               onPress={refreshActive}
               className="size-6 shrink-0 rounded-md text-muted hover:text-foreground"
             >
@@ -500,7 +552,19 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
             className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
           >
             <div key={String(activeCategory)} className="h-full motion-safe:animate-fade-in">
-              {activePackage ? (
+              {activeCategory === 'magic' ? (
+                <div className="grid grid-cols-4 gap-1">
+                  {magic.map((pkg) => (
+                    <MagicPackageCells
+                      key={pkg.emojiPackageId}
+                      pkg={pkg}
+                      observe={observe}
+                      reducedMotion={reducedMotion}
+                      onPick={pickMarket}
+                    />
+                  ))}
+                </div>
+              ) : activePackage ? (
                 marketFacesQuery.isPending ? (
                   <div className="flex h-full items-center justify-center">
                     <Spinner size="sm" aria-label="正在加载表情包" />
@@ -580,25 +644,14 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
               onKeyDown={onTabListKeyDown}
               className="flex items-center gap-1 overflow-x-auto"
             >
-              <button
-                ref={setTabRef('custom')}
-                type="button"
-                role="tab"
-                aria-selected={activeCategory === 'custom'}
-                aria-label="收藏表情"
-                title="收藏表情"
-                tabIndex={activeCategory === 'custom' ? 0 : -1}
-                onClick={() => selectCategory('custom')}
-                className={`flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
-                  activeCategory === 'custom'
-                    ? 'bg-accent-soft text-accent-soft-foreground'
-                    : 'text-muted hover:bg-default-hover hover:text-foreground'
-                }`}
-              >
-                <Heart aria-hidden="true" className={`size-4 ${activeCategory === 'custom' ? 'fill-current' : ''}`} />
-              </button>
+              <CategoryTab
+                pkg="custom"
+                selected={activeCategory === 'custom'}
+                tabRef={setTabRef('custom')}
+                onSelect={() => selectCategory('custom')}
+              />
               {packages.map((pkg) => (
-                <MarketPackageTab
+                <CategoryTab
                   key={pkg.emojiPackageId}
                   pkg={pkg}
                   selected={activeCategory === pkg.emojiPackageId}
@@ -606,12 +659,20 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
                   onSelect={() => selectCategory(pkg.emojiPackageId)}
                 />
               ))}
-              {packages.length === 0 && marketPackagesQuery.isPending && (
+              {magic.length > 0 && (
+                <CategoryTab
+                  pkg="magic"
+                  selected={activeCategory === 'magic'}
+                  tabRef={setTabRef('magic')}
+                  onSelect={() => selectCategory('magic')}
+                />
+              )}
+              {marketPackagesQuery.isPending && (
                 <span className="flex size-8 shrink-0 items-center justify-center">
                   <Spinner size="sm" aria-label="正在加载市场表情包" className="size-3.5" />
                 </span>
               )}
-              {packages.length === 0 && marketPackagesQuery.isError && (
+              {marketPackagesQuery.isError && (
                 <button
                   type="button"
                   title="加载市场表情包失败，点击重试"

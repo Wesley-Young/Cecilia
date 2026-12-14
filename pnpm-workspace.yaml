@@ -1,6 +1,9 @@
 packages:
   - "packages/*"
   - "examples/*"
+# Keep the tab mapping in sync with acidify until the next core release.
+patchedDependencies:
+  "@acidify/core@2.0.0-rc.88": patches/acidify-market-tabs.patch
 allowBuilds:
   electron: true
   electron-winstaller: false
