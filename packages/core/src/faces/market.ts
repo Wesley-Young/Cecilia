@@ -79,8 +79,10 @@ export class MarketFaceCache {
     }
     try {
       const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) return;
-      this.setPackages(parsed.flatMap((item) => parseCachedPackage(item) ?? []));
+      // The old bare array conflated normal tabs with magic and lost the distinction between types 1 and 2.
+      // Let the next login rebuild it instead of guessing from package names or IDs.
+      if (!parsed || typeof parsed !== 'object' || !('packages' in parsed) || !Array.isArray(parsed.packages)) return;
+      this.setPackages(parsed.packages.flatMap((item) => parseCachedPackage(item) ?? []));
     } catch (error) {
       this.ctx.logger.warn('Cannot read cached market face packages', error);
     }
@@ -164,7 +166,7 @@ export class MarketFaceCache {
       try {
         await mkdir(this.cacheDir, { recursive: true });
         const tmp = join(this.cacheDir, `.${packagesFile}.${randomBytes(6).toString('hex')}.tmp`);
-        await writeFile(tmp, JSON.stringify(this.packageList));
+        await writeFile(tmp, JSON.stringify({ packages: this.packageList }));
         await rename(tmp, join(this.cacheDir, packagesFile));
       } catch (error) {
         this.ctx.logger.warn('Cannot persist market face packages to disk', error);
