@@ -1,7 +1,7 @@
 import { type GroupMember, isMemberMuted, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
-import { Button, SearchField, Spinner } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { MicOff } from 'lucide-react';
+import { Button, SearchField, Spinner, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { MicOff, RefreshCw } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
@@ -82,6 +82,12 @@ interface Props {
 
 function MemberPanelContent({ group, isOpen }: Props) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
+  const online = useQuery(core.login.state.queryOptions()).data?.kind === 'online';
+  const refreshMembers = useMutation({
+    ...core.contacts.refreshMembers.mutationOptions(),
+    onSuccess: () => toast('群成员已刷新'),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
   const [query, setQuery] = useState('');
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000));
 
@@ -157,8 +163,19 @@ function MemberPanelContent({ group, isOpen }: Props) {
         isOpen ? 'translate-x-0 opacity-100' : 'translate-x-3 opacity-0'
       }`}
     >
-      <div className="flex h-12 shrink-0 items-center gap-2 pt-1 pr-2 pl-3">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 pt-1 pr-2 pl-3">
         <h3 className="font-semibold text-sm">成员</h3>
+        <Button
+          variant="ghost"
+          size="sm"
+          isIconOnly
+          aria-label="刷新群成员"
+          isDisabled={!online || refreshMembers.isPending}
+          onPress={() => refreshMembers.mutate({ group })}
+          className="text-muted hover:text-foreground"
+        >
+          <RefreshCw className={`size-3.5 ${refreshMembers.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
+        </Button>
       </div>
       <SearchField aria-label="搜索成员" value={query} onChange={setQuery} className="shrink-0 px-2 pb-1">
         <SearchField.Group>

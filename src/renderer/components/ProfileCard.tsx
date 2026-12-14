@@ -9,7 +9,21 @@ import {
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Chip, Skeleton } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { BellRing, Cake, Check, Copy, Crown, Mars, MessageCircle, MicOff, Moon, Star, Sun, Venus } from 'lucide-react';
+import {
+  BellRing,
+  Cake,
+  Check,
+  Copy,
+  Crown,
+  Heart,
+  Mars,
+  MessageCircle,
+  MicOff,
+  Moon,
+  Star,
+  Sun,
+  Venus,
+} from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
@@ -376,7 +390,15 @@ export function FriendCard({ uin, name }: { uin: number; name: string }) {
         subtitle={friend?.remark && friend.nickname !== friend.remark ? friend.nickname : undefined}
         copyLabel="复制 QQ 号"
       />
-      <Badges>{friend && <GenderAgeChip gender={friend.gender} age={friend.age} />}</Badges>
+      <Badges>
+        {friend?.specialCare && (
+          <Chip size="sm" variant="soft" color="danger" className="gap-1">
+            <Heart className="size-3 fill-current" aria-hidden="true" />
+            特别关心
+          </Chip>
+        )}
+        {friend && <GenderAgeChip gender={friend.gender} age={friend.age} />}
+      </Badges>
       {friend?.bio && <About text={friend.bio} />}
       <Fields>
         {friend?.qid && (

@@ -2,6 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 
 import type {
   Friend,
+  FriendCategory,
   Group,
   GroupAnnouncement,
   GroupMember,
@@ -111,6 +112,12 @@ export abstract class ChatClient {
   setFaceDetailLookup(_lookup: FaceDetailLookup): void {}
 
   abstract getFriends(): Promise<Friend[]>;
+  /** Server friend categories ordered by `sortId`. */
+  abstract getFriendCategories(): Promise<FriendCategory[]>;
+  abstract createFriendCategory(name: string, sortId?: number): Promise<FriendCategory>;
+  abstract renameFriendCategory(categoryId: number, name: string): Promise<void>;
+  abstract deleteFriendCategory(categoryId: number): Promise<void>;
+  abstract reorderFriendCategories(categoryIds: number[]): Promise<void>;
   abstract getGroups(): Promise<Group[]>;
   abstract getGroupMembers(group: number): Promise<GroupMember[]>;
   abstract getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]>;

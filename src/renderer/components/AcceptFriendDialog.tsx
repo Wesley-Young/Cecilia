@@ -37,7 +37,8 @@ interface Props {
 export default function AcceptFriendDialog({ request, name: initialName, friends, online, onClose }: Props) {
   const [remark, setRemark] = useState(() => extractRemarkFromComment(request.comment));
   const [categoryId, setCategoryId] = useState(0);
-  const categories = useMemo(() => friendCategories(friends), [friends]);
+  const serverCategories = useQuery(core.contacts.categories.queryOptions()).data;
+  const categories = useMemo(() => friendCategories(friends, serverCategories), [friends, serverCategories]);
   const acceptMutation = useMutation(core.contacts.handleFriendRequest.mutationOptions());
 
   const profile = useQuery({

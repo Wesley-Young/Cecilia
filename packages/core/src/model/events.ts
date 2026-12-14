@@ -1,5 +1,5 @@
 import type { AlertDismiss, MessageAlert } from './alert.ts';
-import type { Conversation, Friend, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
+import type { Conversation, Friend, FriendCategory, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
 import type { LoginState } from './login.ts';
 import type {
   ChatMessage,
@@ -26,6 +26,8 @@ export type ChatEvents = {
   'client/nudge': NudgeEvent;
   'client/pin': { peer: Peer; pinned: boolean };
   'client/friend-dnd': { uin: number; doNotDisturb: boolean };
+  'client/friend-special-care': { uin: number; specialCare: boolean };
+  'client/friend-categories-changed': undefined;
   'client/friend-request': undefined;
   'client/group-notification': undefined;
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
@@ -40,7 +42,9 @@ export type ChatEvents = {
   'client/group-essence': GroupEssenceEvent;
   'client/group-files': { group: number };
   'contacts/updated': { friends: Friend[]; groups: Group[]; scope?: 'friends' | 'groups' };
-  /** One friend's metadata changed (e.g. do-not-disturb, remark, or category). */
+  /** The ordered server friend category list changed or was refreshed. */
+  'contacts/categories': FriendCategory[];
+  /** One friend's metadata changed (e.g. do-not-disturb, special care, remark, or category). */
   'contacts/friend': Friend;
   /** One non-friend peer's fallback display name was resolved from their profile. */
   'contacts/peer-name': { peer: Peer; name: string };

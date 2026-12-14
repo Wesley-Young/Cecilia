@@ -2,6 +2,7 @@ import {
   type EssenceSegment as AcidifyEssenceSegment,
   type FaceDetail as AcidifyFaceDetail,
   type ForwardedMessage as AcidifyForwardedMessage,
+  type FriendCategory as AcidifyFriendCategory,
   type GroupAnnouncement as AcidifyGroupAnnouncement,
   type GroupNotification as AcidifyGroupNotification,
   type MarketFace as AcidifyMarketFace,
@@ -76,6 +77,7 @@ import {
 import type { RecallReceipt } from '#core/client/service.ts';
 import type {
   Friend,
+  FriendCategory,
   Gender,
   Group,
   GroupAnnouncement,
@@ -500,6 +502,15 @@ export function toFriend(friend: FriendInfo): Friend {
     categoryId: friend.categoryId,
     category: friend.categoryName,
     doNotDisturb: friend.isDoNotDisturb,
+    specialCare: friend.isSpecialCare,
+  };
+}
+
+export function toFriendCategory(category: AcidifyFriendCategory): FriendCategory {
+  return {
+    id: category.id,
+    name: category.name,
+    sortId: category.sortId,
   };
 }
 
@@ -528,6 +539,7 @@ export function toGroupMember(member: GroupMemberInfo): GroupMember {
     joinedAt: Number(member.joinedAt),
     lastSpokeAt: Number(member.lastSpokeAt),
     mutedUntil: member.mutedUntil == null ? 0 : Number(member.mutedUntil),
+    specialConcerned: member.isSpecialConcerned,
   };
 }
 

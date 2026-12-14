@@ -6,6 +6,7 @@ import { AppError } from '#core/errors.ts';
 import {
   canMuteMember,
   type Friend,
+  type FriendCategory,
   friendName,
   type Group,
   type GroupAnnouncement,
@@ -19,10 +20,12 @@ import {
   isServerCategoryId,
   isValidMuteDuration,
   type MemberRole,
+  maxFriendCategoryNameLength,
   maxMemberTitleBytes,
   memberName,
   robotCategoryId,
   robotCategoryName,
+  sortFriendCategories,
   type UserProfile,
   utf8ByteLength,
 } from '#core/model/contact.ts';
@@ -68,7 +71,7 @@ export interface HandleFriendRequestResult {
 export class ContactService {
   static readonly token = serviceToken<ContactService>('cecilia/ContactService');
   private friends = new Map<number, Friend>();
-  private categoryNames = new Map<number, string>();
+  private friendCategories: FriendCategory[] = [];
   private groups = new Map<number, Group>();
   private members = new Map<number, Map<number, GroupMember>>();
   private memberFetches = new Map<number, MemberFetch>();
@@ -101,38 +104,88 @@ export class ContactService {
     this.client = client;
   }
 
-  private normalizeFriends(rawFriends: readonly Friend[]): Friend[] {
-    return rawFriends.map((friend) =>
-      isRobotUin(friend.uin) ? { ...friend, categoryId: robotCategoryId, category: robotCategoryName } : friend,
-    );
+  private normalizeCategories(rawCategories: readonly FriendCategory[]): FriendCategory[] {
+    const byId = new Map<number, FriendCategory>();
+    for (const category of rawCategories) {
+      if (!isServerCategoryId(category.id)) continue;
+      byId.set(category.id, { id: category.id, name: category.name, sortId: category.sortId });
+    }
+    return sortFriendCategories([...byId.values()]);
   }
 
-  private recordCategories(friends: readonly Friend[]) {
+  private inferCategoriesFromFriends(friends: readonly Friend[]): FriendCategory[] {
+    const byId = new Map<number, string>();
     for (const friend of friends) {
       if (!isServerCategoryId(friend.categoryId)) continue;
-      if (friend.category) this.categoryNames.set(friend.categoryId, friend.category);
+      if (friend.category || !byId.has(friend.categoryId)) {
+        byId.set(friend.categoryId, friend.category);
+      }
+    }
+    if (!byId.has(0)) byId.set(0, '');
+    return [...byId.entries()].sort(([a], [b]) => a - b).map(([id, name], index) => ({ id, name, sortId: index }));
+  }
+
+  private normalizeFriends(rawFriends: readonly Friend[], categories: readonly FriendCategory[]): Friend[] {
+    const names = new Map(categories.filter((c) => c.name).map((c) => [c.id, c.name]));
+    return rawFriends.map((friend) => {
+      if (isRobotUin(friend.uin)) {
+        return { ...friend, categoryId: robotCategoryId, category: robotCategoryName };
+      }
+      const resolved = names.get(friend.categoryId);
+      if (resolved && resolved !== friend.category) {
+        return { ...friend, category: resolved };
+      }
+      return friend;
+    });
+  }
+
+  private async fetchCategoriesQuiet(): Promise<FriendCategory[] | null> {
+    try {
+      return await this.client.getFriendCategories();
+    } catch (error) {
+      this.ctx.logger.warn('Cannot fetch friend categories', error);
+      return null;
     }
   }
 
   private resolveCategoryName(categoryId: number): string {
-    const cached = this.categoryNames.get(categoryId);
-    if (cached) return cached;
+    const known = this.friendCategories.find((category) => category.id === categoryId);
+    if (known?.name) return known.name;
     for (const friend of this.friends.values()) {
       if (friend.categoryId === categoryId && friend.category) return friend.category;
     }
     return '';
   }
 
+  private syncFriendNamesFromCategories(categories: readonly FriendCategory[]): boolean {
+    const names = new Map(categories.filter((c) => c.name).map((c) => [c.id, c.name]));
+    let changed = false;
+    for (const [uin, friend] of this.friends) {
+      if (!isServerCategoryId(friend.categoryId)) continue;
+      const nextName = names.get(friend.categoryId);
+      if (nextName && nextName !== friend.category) {
+        this.friends.set(uin, { ...friend, category: nextName });
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   async refresh() {
     const generation = this.sessionGeneration;
     const task = (async () => {
-      const [rawFriends, groups] = await Promise.all([this.client.getFriends(), this.client.getGroups()]);
+      const [rawFriends, groups, rawCategories] = await Promise.all([
+        this.client.getFriends(),
+        this.client.getGroups(),
+        this.fetchCategoriesQuiet(),
+      ]);
       if (this.sessionGeneration !== generation) return;
-      const friends = this.normalizeFriends(rawFriends);
+      const categories =
+        rawCategories !== null ? this.normalizeCategories(rawCategories) : this.inferCategoriesFromFriends(rawFriends);
+      const friends = this.normalizeFriends(rawFriends, categories);
       const now = Date.now();
+      this.friendCategories = categories;
       this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
-      this.categoryNames.clear();
-      this.recordCategories(friends);
       this.groups = new Map(groups.map((group) => [group.uin, group]));
       this.members = new Map();
       this.memberFetches = new Map();
@@ -149,6 +202,7 @@ export class ContactService {
       this.friendsSyncedAt = now;
       this.groupsSyncedAt = now;
       this.loaded = true;
+      this.ctx.emit('contacts/categories', [...categories]);
       this.ctx.emit('contacts/updated', { friends, groups });
     })();
     this.refreshing = task;
@@ -175,7 +229,7 @@ export class ContactService {
     this.friendsSyncedAt = 0;
     this.groupsSyncedAt = 0;
     this.friends = new Map();
-    this.categoryNames = new Map();
+    this.friendCategories = [];
     this.groups = new Map();
     this.members = new Map();
     this.memberFetches = new Map();
@@ -207,6 +261,11 @@ export class ContactService {
   async listFriends(): Promise<Friend[]> {
     await this.ensureLoaded();
     return [...this.friends.values()];
+  }
+
+  async listFriendCategories(): Promise<FriendCategory[]> {
+    await this.ensureLoaded();
+    return [...this.friendCategories];
   }
 
   async listGroups(): Promise<Group[]> {
@@ -293,6 +352,40 @@ export class ContactService {
     entry.done = done;
     this.memberFetches.set(group, entry);
     return done;
+  }
+
+  /** Forces a fresh fetch of a group's member list from the server and announces the update. */
+  async refreshMembers(group: number): Promise<GroupMember[]> {
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
+    }
+    const entry: MemberFetch = { at: Date.now(), done: Promise.resolve() };
+    let resolveDone!: () => void;
+    entry.done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    this.memberFetches.set(group, entry);
+    try {
+      const members = await this.client.getGroupMembers(group);
+      if (this.memberFetches.get(group) !== entry) {
+        return [...(this.members.get(group)?.values() ?? members)];
+      }
+      this.members.set(group, new Map(members.map((member) => [member.uin, member])));
+      const currentGroup = this.groups.get(group);
+      if (currentGroup && currentGroup.memberCount !== members.length) {
+        const nextGroup: Group = { ...currentGroup, memberCount: members.length };
+        this.groups.set(group, nextGroup);
+        this.ctx.emit('contacts/group', nextGroup);
+      }
+      this.ctx.emit('contacts/members', { group });
+      return members;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot refresh members of group ${group}`, error);
+      throw new AppError('bad_gateway', '无法刷新群成员');
+    } finally {
+      resolveDone();
+    }
   }
 
   /**
@@ -532,17 +625,24 @@ export class ContactService {
     this.friendsRefreshStartedAt = Date.now();
     const task = (async () => {
       try {
-        const rawFriends = await this.client.getFriends();
+        const [rawFriends, rawCategories] = await Promise.all([this.client.getFriends(), this.fetchCategoriesQuiet()]);
         if (!this.loaded || this.sessionGeneration !== generation) return false;
-        const friends = this.normalizeFriends(rawFriends);
+        const categories =
+          rawCategories !== null
+            ? this.normalizeCategories(rawCategories)
+            : this.friendCategories.length > 0
+              ? this.friendCategories
+              : this.inferCategoriesFromFriends(rawFriends);
+        const friends = this.normalizeFriends(rawFriends, categories);
+        this.friendCategories = categories;
         this.friends = new Map(friends.map((friend) => [friend.uin, friend]));
-        this.recordCategories(friends);
         for (const friend of friends) {
           this.fallbackFriendNames.delete(friend.uin);
           this.fallbackNameMisses.delete(friend.uin);
           this.missingFriends.delete(friend.uin);
         }
         this.friendsSyncedAt = Date.now();
+        this.ctx.emit('contacts/categories', [...categories]);
         this.ctx.emit('contacts/updated', { friends, groups: [...this.groups.values()], scope: 'friends' });
         return true;
       } catch (error) {
@@ -678,6 +778,25 @@ export class ContactService {
     const next: Friend = { ...current, doNotDisturb };
     this.friends.set(uin, next);
     this.ctx.emit('contacts/friend', next);
+  }
+
+  /** Updates a friend's special care flag after a server push. */
+  applyFriendSpecialCare(uin: number, specialCare: boolean) {
+    const current = this.friends.get(uin);
+    if (!current) {
+      void this.ensureFriend(uin);
+      return;
+    }
+    if (current.specialCare === specialCare) return;
+    const next: Friend = { ...current, specialCare };
+    this.friends.set(uin, next);
+    this.ctx.emit('contacts/friend', next);
+  }
+
+  /** Refreshes friend categories and friends after a server-side category change push. */
+  applyFriendCategoriesChanged() {
+    if (!this.loaded || this.client.loginState.kind !== 'online') return;
+    void this.scheduleFriendsRefresh();
   }
 
   /** Updates a group's cached name after a group name change push. */
@@ -877,6 +996,142 @@ export class ContactService {
       return;
     }
     if (this.loaded) void this.refreshFriends(true);
+  }
+
+  /** Forces a fresh fetch of server friend categories and updates cached category names on friends. */
+  async refreshFriendCategories(): Promise<FriendCategory[]> {
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
+    }
+    const generation = this.sessionGeneration;
+    const raw = await this.client.getFriendCategories();
+    if (this.sessionGeneration !== generation) return [...this.friendCategories];
+    const categories = this.normalizeCategories(raw);
+    this.friendCategories = categories;
+    const friendsChanged = this.syncFriendNamesFromCategories(categories);
+    this.ctx.emit('contacts/categories', [...categories]);
+    if (friendsChanged) {
+      this.ctx.emit('contacts/updated', {
+        friends: [...this.friends.values()],
+        groups: [...this.groups.values()],
+        scope: 'friends',
+      });
+    }
+    return [...categories];
+  }
+
+  /** Creates a new server friend category and announces the updated category list. */
+  async createFriendCategory(name: string): Promise<FriendCategory> {
+    const trimmed = name.trim();
+    if (!trimmed) throw new AppError('bad_request', '分组名称不能为空');
+    if (trimmed.length > maxFriendCategoryNameLength) {
+      throw new AppError('bad_request', `分组名称不能超过 ${maxFriendCategoryNameLength} 个字符`);
+    }
+    if (this.friendCategories.some((category) => category.name === trimmed)) {
+      throw new AppError('bad_request', '已存在同名分组');
+    }
+    const created = await this.client.createFriendCategory(trimmed);
+    const refreshed = await this.fetchCategoriesQuiet();
+    const categories =
+      refreshed !== null
+        ? this.normalizeCategories(refreshed)
+        : this.normalizeCategories([...this.friendCategories, created]);
+    this.friendCategories = categories;
+    this.ctx.emit('contacts/categories', [...categories]);
+    return categories.find((category) => category.id === created.id) ?? created;
+  }
+
+  /** Renames an existing server friend category and updates cached friends in that category. */
+  async renameFriendCategory(categoryId: number, name: string): Promise<FriendCategory[]> {
+    if (!isServerCategoryId(categoryId)) {
+      throw new AppError('bad_request', '无效的好友分组');
+    }
+    const trimmed = name.trim();
+    if (!trimmed) throw new AppError('bad_request', '分组名称不能为空');
+    if (trimmed.length > maxFriendCategoryNameLength) {
+      throw new AppError('bad_request', `分组名称不能超过 ${maxFriendCategoryNameLength} 个字符`);
+    }
+    if (this.friendCategories.some((category) => category.id !== categoryId && category.name === trimmed)) {
+      throw new AppError('bad_request', '已存在同名分组');
+    }
+    await this.client.renameFriendCategory(categoryId, trimmed);
+    const exists = this.friendCategories.some((category) => category.id === categoryId);
+    this.friendCategories = exists
+      ? this.friendCategories.map((category) =>
+          category.id === categoryId ? { ...category, name: trimmed } : category,
+        )
+      : this.normalizeCategories([
+          ...this.friendCategories,
+          { id: categoryId, name: trimmed, sortId: this.friendCategories.length },
+        ]);
+    const friendsChanged = this.syncFriendNamesFromCategories(this.friendCategories);
+    this.ctx.emit('contacts/categories', [...this.friendCategories]);
+    if (friendsChanged) {
+      this.ctx.emit('contacts/updated', {
+        friends: [...this.friends.values()],
+        groups: [...this.groups.values()],
+        scope: 'friends',
+      });
+    }
+    return [...this.friendCategories];
+  }
+
+  /** Deletes a non-default server friend category and moves its cached friends back to the default category. */
+  async deleteFriendCategory(categoryId: number): Promise<FriendCategory[]> {
+    if (!isServerCategoryId(categoryId)) {
+      throw new AppError('bad_request', '无效的好友分组');
+    }
+    if (categoryId === 0) {
+      throw new AppError('bad_request', '默认分组不能删除');
+    }
+    await this.client.deleteFriendCategory(categoryId);
+    this.friendCategories = this.friendCategories.filter((category) => category.id !== categoryId);
+    const defaultName = this.resolveCategoryName(0);
+    let friendsChanged = false;
+    for (const [uin, friend] of this.friends) {
+      if (friend.categoryId === categoryId) {
+        this.friends.set(uin, { ...friend, categoryId: 0, category: defaultName });
+        friendsChanged = true;
+      }
+    }
+    this.ctx.emit('contacts/categories', [...this.friendCategories]);
+    if (friendsChanged) {
+      this.ctx.emit('contacts/updated', {
+        friends: [...this.friends.values()],
+        groups: [...this.groups.values()],
+        scope: 'friends',
+      });
+    }
+    if (this.loaded) void this.refreshFriends(true);
+    return [...this.friendCategories];
+  }
+
+  /** Saves a new server friend category display order (`sortId = 0, 1, 2, ...`). */
+  async reorderFriendCategories(categoryIds: number[]): Promise<FriendCategory[]> {
+    if (categoryIds.length === 0) {
+      throw new AppError('bad_request', '分组顺序不能为空');
+    }
+    const seen = new Set<number>();
+    for (const id of categoryIds) {
+      if (!isServerCategoryId(id) || seen.has(id)) {
+        throw new AppError('bad_request', '无效的分组顺序');
+      }
+      seen.add(id);
+    }
+    await this.client.reorderFriendCategories(categoryIds);
+    const byId = new Map(this.friendCategories.map((category) => [category.id, category]));
+    const ordered: FriendCategory[] = [];
+    for (const id of categoryIds) {
+      const existing = byId.get(id);
+      ordered.push(existing ?? { id, name: this.resolveCategoryName(id), sortId: ordered.length });
+      byId.delete(id);
+    }
+    for (const remaining of sortFriendCategories([...byId.values()])) {
+      ordered.push(remaining);
+    }
+    this.friendCategories = ordered.map((category, index) => ({ ...category, sortId: index }));
+    this.ctx.emit('contacts/categories', [...this.friendCategories]);
+    return [...this.friendCategories];
   }
 
   /** One page of group notifications starting from `startSequence` (the latest when omitted). */

@@ -2,6 +2,7 @@ import type { ContactService } from '@acidify/cecilia-core/contacts/service';
 import {
   groupMsgMasks,
   isValidMuteDuration,
+  maxFriendCategoryNameLength,
   maxMemberTitleBytes,
   maxServerCategoryId,
   utf8ByteLength,
@@ -11,11 +12,36 @@ import { z } from 'zod';
 import { publicProcedure } from '../procedures.ts';
 
 const uin = z.number().int().positive();
+const categoryId = z.number().int().min(0).max(maxServerCategoryId);
+const categoryName = z
+  .string()
+  .trim()
+  .min(1, '分组名称不能为空')
+  .max(maxFriendCategoryNameLength, `分组名称不能超过 ${maxFriendCategoryNameLength} 个字符`);
 
 export function contactRoutes(contacts: ContactService) {
   return {
     friends: publicProcedure.query(() => contacts.listFriends()),
+    categories: publicProcedure.query(() => contacts.listFriendCategories()),
     groups: publicProcedure.query(() => contacts.listGroups()),
+    /** Forces a fresh fetch of server friend categories. */
+    refreshCategories: publicProcedure.mutation(() => contacts.refreshFriendCategories()),
+    /** Creates a new server friend category. */
+    createFriendCategory: publicProcedure
+      .input(z.object({ name: categoryName }))
+      .mutation(({ input }) => contacts.createFriendCategory(input.name)),
+    /** Renames an existing server friend category. */
+    renameFriendCategory: publicProcedure
+      .input(z.object({ categoryId, name: categoryName }))
+      .mutation(({ input }) => contacts.renameFriendCategory(input.categoryId, input.name)),
+    /** Deletes a non-default server friend category. */
+    deleteFriendCategory: publicProcedure
+      .input(z.object({ categoryId }))
+      .mutation(({ input }) => contacts.deleteFriendCategory(input.categoryId)),
+    /** Saves a new server friend category display order. */
+    reorderFriendCategories: publicProcedure
+      .input(z.object({ categoryIds: z.array(categoryId).min(1) }))
+      .mutation(({ input }) => contacts.reorderFriendCategories(input.categoryIds)),
     /** Forces a fresh fetch from the server, or silently refreshes stale lists when `ifStale` is true. */
     refresh: publicProcedure
       .input(
@@ -33,6 +59,10 @@ export function contactRoutes(contacts: ContactService) {
     /** Null until the group list has loaded, or for a group this account has left. */
     group: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.group(input.uin) ?? null),
     members: publicProcedure.input(z.object({ group: uin })).query(({ input }) => contacts.membersOf(input.group)),
+    /** Forces a fresh fetch of a group's member list from the server. */
+    refreshMembers: publicProcedure
+      .input(z.object({ group: uin }))
+      .mutation(({ input }) => contacts.refreshMembers(input.group)),
     announcements: publicProcedure
       .input(z.object({ group: uin }))
       .query(({ input }) => contacts.announcementsOf(input.group)),

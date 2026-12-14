@@ -359,6 +359,7 @@ export class ConversationService {
                   : undefined) ||
                 rawSenderName ||
                 fallbackUin;
+          const specialCare = peer.scene === 'friend' && this.contacts.friend(peer.uin)?.specialCare === true;
           const alert: MessageAlert = {
             peer,
             seq: message.seq,
@@ -368,6 +369,7 @@ export class ConversationService {
             senderUin: message.sender.uin,
             body: summarize(message.segments).trim() || '[新消息]',
             ...(mention !== undefined ? { mention } : {}),
+            ...(specialCare ? { specialCare: true } : {}),
           };
           this.ctx.emit('store/alert', alert);
         }

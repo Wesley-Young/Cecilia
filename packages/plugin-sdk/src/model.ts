@@ -27,6 +27,8 @@ export interface MessageAlert {
   body: string;
   /** Present when a group message mentions or replies to the signed-in user, or mentions @all. */
   mention?: AlertMentionKind | undefined;
+  /** True when the friend conversation is marked as Special Care (特别关心). */
+  specialCare?: boolean | undefined;
 }
 
 export type AccountLoginState = 'online' | 'offline' | 'logging-in' | 'logged-out';
@@ -54,6 +56,15 @@ export interface Friend {
   category: string;
   /** Whether message notifications are muted for this friend. */
   doNotDisturb: boolean;
+  /** Whether this friend is marked as Special Care (特别关心). */
+  specialCare: boolean;
+}
+
+export interface FriendCategory {
+  id: number;
+  name: string;
+  /** Display order reported by the server (ascending). */
+  sortId: number;
 }
 
 /** In the order a menu offers them. */
@@ -93,6 +104,8 @@ export interface GroupMember {
   lastSpokeAt: number;
   /** Unix time in seconds when the member's mute expires; 0 when not muted. */
   mutedUntil: number;
+  /** Whether this group member is marked as Specially Concerned (特别关注). */
+  specialConcerned: boolean;
 }
 
 /** High-level account status forwarded to the main process for the tray, Dock badge, and extensions. */

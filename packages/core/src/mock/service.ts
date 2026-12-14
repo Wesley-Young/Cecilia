@@ -13,6 +13,7 @@ import { AppError } from '#core/errors.ts';
 import {
   canMuteMember,
   type Friend,
+  type FriendCategory,
   type Group,
   type GroupAnnouncement,
   type GroupMember,
@@ -21,6 +22,7 @@ import {
   maxMemberTitleBytes,
   memberName,
   type SelfInfo,
+  sortFriendCategories,
   type UserProfile,
   utf8ByteLength,
 } from '#core/model/contact.ts';
@@ -341,6 +343,13 @@ function createMockGroupNotifications(now: number): { normal: GroupNotification[
   return { normal, filtered };
 }
 
+const initialFriendCategories: readonly FriendCategory[] = [
+  { id: 0, name: '我的好友', sortId: 0 },
+  { id: 2, name: '同好', sortId: 1 },
+  { id: 1, name: '教堂', sortId: 2 },
+  { id: 3, name: '待整理', sortId: 3 },
+];
+
 const friends: Friend[] = [
   {
     uin: 10001,
@@ -353,6 +362,7 @@ const friends: Friend[] = [
     categoryId: 1,
     category: '教堂',
     doNotDisturb: false,
+    specialCare: true,
   },
   {
     uin: 10002,
@@ -365,6 +375,7 @@ const friends: Friend[] = [
     categoryId: 0,
     category: '我的好友',
     doNotDisturb: true,
+    specialCare: false,
   },
   {
     uin: 10003,
@@ -377,6 +388,7 @@ const friends: Friend[] = [
     categoryId: 1,
     category: '教堂',
     doNotDisturb: false,
+    specialCare: true,
   },
   {
     uin: 10004,
@@ -389,6 +401,7 @@ const friends: Friend[] = [
     categoryId: 2,
     category: '同好',
     doNotDisturb: false,
+    specialCare: false,
   },
   {
     uin: 10006,
@@ -401,6 +414,7 @@ const friends: Friend[] = [
     categoryId: 2,
     category: '同好',
     doNotDisturb: false,
+    specialCare: false,
   },
   {
     uin: 10007,
@@ -413,6 +427,7 @@ const friends: Friend[] = [
     categoryId: 2,
     category: '同好',
     doNotDisturb: false,
+    specialCare: false,
   },
   {
     uin: 10008,
@@ -425,6 +440,7 @@ const friends: Friend[] = [
     categoryId: 2,
     category: '同好',
     doNotDisturb: false,
+    specialCare: false,
   },
 ];
 
@@ -438,6 +454,7 @@ const member = (uin: number, nickname: string, extra: Partial<GroupMember> = {})
   joinedAt: 1_600_000_000 + (uin % 1000) * 86_400,
   lastSpokeAt: 0,
   mutedUntil: 0,
+  specialConcerned: false,
   ...extra,
 });
 
@@ -1945,9 +1962,8 @@ export class MockClient extends ChatClient {
   private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
   private readonly groupList: Group[] = groups.map((group) => ({ ...group }));
   private readonly handledGroupInvitations = new Set<string>();
-  private readonly categoryNames = new Map<number, string>(
-    friends.filter((friend) => friend.category).map((friend) => [friend.categoryId, friend.category]),
-  );
+  private friendCategories: FriendCategory[] = initialFriendCategories.map((category) => ({ ...category }));
+  private nextCategoryId = 4;
   /** Per-group member lists; this account owns group 20002 so owner-only features can be exercised in mock mode. */
   private readonly membersByGroup = new Map<number, GroupMember[]>();
   private readonly friendNotificationsNormal: FriendNotification[];
@@ -2009,6 +2025,67 @@ export class MockClient extends ChatClient {
     return this.friendList.map((friend) => ({ ...friend }));
   }
 
+  async getFriendCategories(): Promise<FriendCategory[]> {
+    return sortFriendCategories(this.friendCategories).map((category) => ({ ...category }));
+  }
+
+  async createFriendCategory(name: string, sortId?: number): Promise<FriendCategory> {
+    this.ensureOnline();
+    await delay(180);
+    const maxSort = this.friendCategories.reduce((max, item) => Math.max(max, item.sortId), -1);
+    const created: FriendCategory = {
+      id: this.nextCategoryId++,
+      name,
+      sortId: sortId ?? maxSort + 1,
+    };
+    this.friendCategories.push(created);
+    return { ...created };
+  }
+
+  async renameFriendCategory(categoryId: number, name: string): Promise<void> {
+    this.ensureOnline();
+    await delay(180);
+    const target = this.friendCategories.find((item) => item.id === categoryId);
+    if (!target) throw new AppError('not_found', '好友分组不存在');
+    target.name = name;
+    for (const friend of this.friendList) {
+      if (friend.categoryId === categoryId) friend.category = name;
+    }
+  }
+
+  async deleteFriendCategory(categoryId: number): Promise<void> {
+    this.ensureOnline();
+    await delay(180);
+    if (categoryId === 0) throw new AppError('bad_request', '默认分组不能删除');
+    const index = this.friendCategories.findIndex((item) => item.id === categoryId);
+    if (index === -1) throw new AppError('not_found', '好友分组不存在');
+    this.friendCategories.splice(index, 1);
+    const defaultName = this.friendCategories.find((item) => item.id === 0)?.name ?? '我的好友';
+    for (const friend of this.friendList) {
+      if (friend.categoryId === categoryId) {
+        friend.categoryId = 0;
+        friend.category = defaultName;
+      }
+    }
+  }
+
+  async reorderFriendCategories(categoryIds: number[]): Promise<void> {
+    this.ensureOnline();
+    await delay(180);
+    const byId = new Map(this.friendCategories.map((item) => [item.id, item]));
+    const ordered: FriendCategory[] = [];
+    for (const id of categoryIds) {
+      const category = byId.get(id);
+      if (!category) continue;
+      ordered.push(category);
+      byId.delete(id);
+    }
+    for (const remaining of sortFriendCategories([...byId.values()])) {
+      ordered.push(remaining);
+    }
+    this.friendCategories = ordered.map((category, index) => ({ ...category, sortId: index }));
+  }
+
   async getGroups(): Promise<Group[]> {
     return this.groupList.map((group) => ({ ...group }));
   }
@@ -2018,7 +2095,11 @@ export class MockClient extends ChatClient {
     if (!list) {
       const initialMutedUntil = Math.floor(Date.now() / 1000) + 2 * 3600;
       list = members.map((entry) => {
-        const base = entry.uin === 10006 ? { ...entry, mutedUntil: initialMutedUntil } : { ...entry };
+        const specialConcerned = entry.uin === 10001 || entry.uin === 10003;
+        const base =
+          entry.uin === 10006
+            ? { ...entry, mutedUntil: initialMutedUntil, specialConcerned }
+            : { ...entry, specialConcerned };
         if (group !== 20002) return base;
         if (base.uin === self.uin) return { ...base, role: 'owner', title: '群主大人' };
         if (base.uin === 10001) return { ...base, role: 'admin' };
@@ -2114,8 +2195,9 @@ export class MockClient extends ChatClient {
         age: 18 + (target.initiatorUin % 15),
         gender: (['male', 'female', 'unknown'] as const)[target.initiatorUin % 3] ?? 'unknown',
         categoryId: 0,
-        category: '我的好友',
+        category: this.friendCategories.find((item) => item.id === 0)?.name ?? '我的好友',
         doNotDisturb: false,
+        specialCare: false,
       });
     }
   }
@@ -2134,7 +2216,7 @@ export class MockClient extends ChatClient {
     const friend = this.friendList.find((item) => item.uin === uin);
     if (!friend) throw new AppError('not_found', '好友不存在');
     const existingName =
-      this.categoryNames.get(categoryId) ??
+      this.friendCategories.find((item) => item.id === categoryId)?.name ??
       this.friendList.find((item) => item.categoryId === categoryId && item.category)?.category;
     friend.categoryId = categoryId;
     friend.category = existingName ?? (categoryId === 0 ? '我的好友' : `分组 ${categoryId}`);

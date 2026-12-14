@@ -429,6 +429,7 @@ export function applyUpdate(update: ChatUpdate) {
         resetKnownFriendCategories();
         void queryClient.invalidateQueries({ queryKey: core.contacts.friends.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.contacts.friend.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.contacts.categories.pathKey() });
       } else if (update.scope === 'groups') {
         void queryClient.invalidateQueries({ queryKey: core.contacts.groups.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.contacts.group.pathKey() });
@@ -436,6 +437,9 @@ export function applyUpdate(update: ChatUpdate) {
         resetKnownFriendCategories();
         void queryClient.invalidateQueries({ queryKey: core.contacts.pathKey() });
       }
+      break;
+    case 'friend-categories':
+      queryClient.setQueryData(core.contacts.categories.queryKey(), update.categories);
       break;
     case 'friend':
       queryClient.setQueryData(core.contacts.friend.queryKey({ uin: update.friend.uin }), (current) =>

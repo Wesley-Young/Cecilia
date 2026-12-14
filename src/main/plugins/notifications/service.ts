@@ -298,7 +298,7 @@ export class NotificationService {
     silent: boolean,
   ): { title: string; body: string; silent: boolean } {
     const mentionLabel = alert.mention ? mentionLabels[alert.mention] : undefined;
-    const title = alert.conversationName;
+    const title = alert.specialCare ? `[特别关心] ${alert.conversationName}` : alert.conversationName;
     let body: string;
 
     if (!showPreview) {

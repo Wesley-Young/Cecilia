@@ -27,6 +27,8 @@ export const ContactsPlugin = definePlugin({
       void contacts.ensurePeer(peer);
     });
     ctx.on('client/friend-dnd', ({ uin, doNotDisturb }) => contacts.applyFriendDoNotDisturb(uin, doNotDisturb));
+    ctx.on('client/friend-special-care', ({ uin, specialCare }) => contacts.applyFriendSpecialCare(uin, specialCare));
+    ctx.on('client/friend-categories-changed', () => contacts.applyFriendCategoriesChanged());
     ctx.on('client/friend-request', () => ctx.emit('contacts/friend-notifications', undefined));
     ctx.on('client/group-notification', () => ctx.emit('contacts/group-notifications', undefined));
     ctx.on('client/group-admin', ({ group, uin, role }) => {

@@ -1,6 +1,7 @@
 import {
   type Conversation,
   type Friend,
+  type FriendCategory,
   type Gender,
   type Group,
   type GroupMember,
@@ -13,6 +14,7 @@ import {
 export {
   type Conversation,
   type Friend,
+  type FriendCategory,
   type Gender,
   type Group,
   type GroupMember,
@@ -136,13 +138,21 @@ export function isServerCategoryId(id: number): boolean {
   return Number.isInteger(id) && id >= 0 && id <= maxServerCategoryId;
 }
 
+/** Maximum character length for a server friend category name. */
+export const maxFriendCategoryNameLength = 48;
+
 export interface FriendCategoryOption {
   id: number;
   name: string;
 }
 
 export function friendCategoryLabel(id: number, name: string): string {
-  return name || (id === 0 ? '未分组' : `分组 ${id}`);
+  return name || (id === 0 ? '我的好友' : `分组 ${id}`);
+}
+
+/** Sorts friend categories in server display order (`sortId` ascending, then `id` ascending). */
+export function sortFriendCategories(categories: readonly FriendCategory[]): FriendCategory[] {
+  return categories.toSorted((a, b) => a.sortId - b.sortId || a.id - b.id);
 }
 
 /** Official QQ robot UIN ranges (`minUin`..`maxUin`, inclusive). */

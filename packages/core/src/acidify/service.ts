@@ -11,9 +11,11 @@ import {
   PeerFriend,
   type ProtocolEvent,
   ProtocolEventDisconnected,
+  ProtocolEventFriendCategoriesChanged,
   ProtocolEventFriendDoNotDisturbChanged,
   ProtocolEventFriendNudge,
   ProtocolEventFriendRequestReceived,
+  ProtocolEventFriendSpecialCareChanged,
   ProtocolEventGroupAdminChanged,
   ProtocolEventGroupEssenceMessageChanged,
   ProtocolEventGroupFileUploaded,
@@ -57,6 +59,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
   type Friend,
+  type FriendCategory,
   type Group,
   type GroupAnnouncement,
   type GroupMember,
@@ -98,6 +101,7 @@ import {
   toFaceDetail,
   toForwardedMessage,
   toFriend,
+  toFriendCategory,
   toFriendNotification,
   toFriendNudgeEvent,
   toGroup,
@@ -519,6 +523,21 @@ export class AcidifyClient extends ChatClient {
       if (uin && current()) {
         this.ctx.emit('client/friend-dnd', { uin, doNotDisturb: event.enabled });
       }
+      return;
+    }
+
+    if (event instanceof ProtocolEventFriendSpecialCareChanged) {
+      if (typeof event.isSpecialCare === 'boolean') {
+        const uin = await this.resolveEventUin(connection, event.friendUin, event.friendUid);
+        if (uin && current()) {
+          this.ctx.emit('client/friend-special-care', { uin, specialCare: event.isSpecialCare });
+        }
+      }
+      return;
+    }
+
+    if (event instanceof ProtocolEventFriendCategoriesChanged) {
+      this.ctx.emit('client/friend-categories-changed', undefined);
       return;
     }
 
@@ -1085,6 +1104,61 @@ export class AcidifyClient extends ChatClient {
     return friends.map((friend) =>
       friend.category ? friend : { ...friend, category: categoryNames.get(friend.categoryId) ?? '' },
     );
+  }
+
+  async getFriendCategories(): Promise<FriendCategory[]> {
+    const client = this.online();
+    try {
+      return (await client.contacts.fetchFriendCategories()).map(toFriendCategory);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn('Cannot fetch friend categories', error);
+      throw new AppError('bad_gateway', '无法获取好友分组');
+    }
+  }
+
+  async createFriendCategory(name: string, sortId?: number): Promise<FriendCategory> {
+    const client = this.online();
+    try {
+      return toFriendCategory(await client.contacts.createFriendCategory(name, sortId ?? null));
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot create friend category "${name}"`, error);
+      throw new AppError('bad_gateway', '无法新建好友分组');
+    }
+  }
+
+  async renameFriendCategory(categoryId: number, name: string): Promise<void> {
+    const client = this.online();
+    try {
+      await client.contacts.renameFriendCategory(categoryId, name);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot rename friend category ${categoryId}`, error);
+      throw new AppError('bad_gateway', '无法重命名好友分组');
+    }
+  }
+
+  async deleteFriendCategory(categoryId: number): Promise<void> {
+    const client = this.online();
+    try {
+      await client.contacts.deleteFriendCategory(categoryId);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot delete friend category ${categoryId}`, error);
+      throw new AppError('bad_gateway', '无法删除好友分组');
+    }
+  }
+
+  async reorderFriendCategories(categoryIds: number[]): Promise<void> {
+    const client = this.online();
+    try {
+      await client.contacts.reorderFriendCategories(categoryIds);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn('Cannot reorder friend categories', error);
+      throw new AppError('bad_gateway', '无法保存分组顺序');
+    }
   }
 
   async getGroups(): Promise<Group[]> {

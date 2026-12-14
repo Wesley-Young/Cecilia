@@ -1,5 +1,6 @@
 import {
   type Friend,
+  type FriendCategory,
   friendCategoryLabel,
   friendName,
   type Group,
@@ -8,9 +9,9 @@ import {
   robotCategoryName,
 } from '@acidify/cecilia-core/model/contact';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
-import { Button, Dropdown, Input, Label, Skeleton, Spinner, TextField, toast } from '@heroui/react';
+import { Button, Chip, Dropdown, Input, Label, Skeleton, Spinner, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronRight, Megaphone, MessageCircle, Pencil, Users, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Heart, Megaphone, MessageCircle, Pencil, Users, X } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import type { Selection } from 'react-aria-components';
 
@@ -159,8 +160,18 @@ function RemarkRow({ friend, online }: { friend: Friend; online: boolean }) {
   );
 }
 
-function CategoryRow({ friend, friends, online }: { friend: Friend; friends: readonly Friend[]; online: boolean }) {
-  const categories = useMemo(() => friendCategories(friends), [friends]);
+function CategoryRow({
+  friend,
+  friends,
+  serverCategories,
+  online,
+}: {
+  friend: Friend;
+  friends: readonly Friend[];
+  serverCategories: readonly FriendCategory[] | undefined;
+  online: boolean;
+}) {
+  const categories = useMemo(() => friendCategories(friends, serverCategories), [friends, serverCategories]);
   const setCategory = useMutation(core.contacts.setFriendCategory.mutationOptions());
 
   if (isRobotUin(friend.uin)) {
@@ -239,11 +250,13 @@ function CategoryRow({ friend, friends, online }: { friend: Friend; friends: rea
 function FriendDetail({
   friend,
   friends,
+  serverCategories,
   online,
   onOpenChat,
 }: {
   friend: Friend;
   friends: readonly Friend[];
+  serverCategories: readonly FriendCategory[] | undefined;
   online: boolean;
   onOpenChat: (peer: Peer) => void;
 }) {
@@ -272,6 +285,12 @@ function FriendDetail({
                   <CopyButton text={String(friend.uin)} label="复制 QQ 号" />
                 </span>
                 <GenderAgeChip gender={friend.gender} age={friend.age} />
+                {friend.specialCare && (
+                  <Chip size="sm" variant="soft" color="danger" className="gap-1">
+                    <Heart className="size-3 fill-current" aria-hidden="true" />
+                    特别关心
+                  </Chip>
+                )}
               </div>
             </div>
           </div>
@@ -292,7 +311,7 @@ function FriendDetail({
 
           <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm">
             <RemarkRow friend={friend} online={online} />
-            <CategoryRow friend={friend} friends={friends} online={online} />
+            <CategoryRow friend={friend} friends={friends} serverCategories={serverCategories} online={online} />
             {qid && (
               <DetailRow label="QID">
                 <span className="inline-flex items-center gap-0.5">
@@ -400,6 +419,10 @@ export default function ContactDetail({ selected, online, onOpenChat }: Props) {
     ...core.contacts.friends.queryOptions(),
     enabled: selected?.scene === 'friend',
   });
+  const categories = useQuery({
+    ...core.contacts.categories.queryOptions(),
+    enabled: selected?.scene === 'friend',
+  });
   const groups = useQuery({
     ...core.contacts.groups.queryOptions(),
     enabled: selected?.scene === 'group',
@@ -422,6 +445,7 @@ export default function ContactDetail({ selected, online, onOpenChat }: Props) {
         key={friend.uin}
         friend={friend}
         friends={friends.data ?? []}
+        serverCategories={categories.data}
         online={online}
         onOpenChat={onOpenChat}
       />
