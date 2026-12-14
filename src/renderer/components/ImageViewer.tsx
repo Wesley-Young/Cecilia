@@ -17,9 +17,16 @@ import {
 } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import {
+  ImageProgressRing,
+  imageProgressLabel,
+  imageProgressPercent,
+  useDelayedVisible,
+} from '@/components/ImageProgressRing';
 import { copyImage } from '@/lib/clipboard';
 import { extractGalleryImages, registerImageViewerOpener } from '@/lib/extensions/registry';
-import { chatImageOptions } from '@/lib/image-cache';
+import { fileSize } from '@/lib/format';
+import { chatImageOptions, retryChatImage, useChatImageProgress } from '@/lib/image-cache';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { errorMessage } from '@/lib/rpc';
 
@@ -460,10 +467,13 @@ function Stage({
   const queryClient = useQueryClient();
   const copy = useMutation({ mutationFn: copyImage });
 
+  const imageFileId = item.segment.type === 'image' ? item.segment.fileId : undefined;
   const imageQuery = useQuery({
-    ...chatImageOptions(item.segment.type === 'image' ? item.segment.fileId : ''),
-    enabled: item.segment.type === 'image',
+    ...chatImageOptions(imageFileId ?? ''),
+    enabled: imageFileId !== undefined,
   });
+  const progress = useChatImageProgress(imageFileId);
+  const progressPercent = imageProgressPercent(progress);
   const src = item.segment.type === 'image' ? imageQuery.data : item.segment.url;
   const alt = item.segment.summary;
   const queryFailed = item.segment.type === 'image' && imageQuery.isError;
@@ -475,6 +485,7 @@ function Stage({
   const [exitedLongId, setExitedLongId] = useState<string>();
   const failed = queryFailed || (src !== undefined && broken === src);
   const ready = src !== undefined && loaded?.src === src && !failed;
+  const showLoading = useDelayedVisible(!ready && !failed, 120);
   const naturalSize = ready && loaded.width > 0 && loaded.height > 0 ? loaded : undefined;
   const isLongImage =
     naturalSize !== undefined &&
@@ -703,13 +714,13 @@ function Stage({
           <div className="flex flex-col items-center gap-3 px-6 text-center text-viewer-foreground/80">
             <ImageOff className="size-8 opacity-75" aria-hidden="true" />
             <p className="text-sm">{queryFailed ? errorMessage(imageQuery.error) : '图片加载失败'}</p>
-            {item.segment.type === 'image' && (
+            {imageFileId && (
               <Button
                 variant="secondary"
                 size="sm"
                 onPress={() => {
                   setBroken(undefined);
-                  void imageQuery.refetch();
+                  void retryChatImage(imageFileId);
                 }}
               >
                 重试
@@ -725,7 +736,29 @@ function Stage({
                 : 'flex size-full items-center justify-center'
             }
           >
-            {!ready && <Spinner color="current" className="pointer-events-none absolute text-viewer-foreground" />}
+            {showLoading && (
+              <div
+                role="status"
+                aria-label={imageProgressLabel(progress)}
+                className="pointer-events-none absolute flex flex-col items-center gap-2.5 text-center text-viewer-foreground motion-safe:animate-fade-in"
+              >
+                <ImageProgressRing progress={progress} complete={Boolean(src?.startsWith('/images/'))} size="lg" />
+                {progress?.phase === 'queued' ? (
+                  <span className="text-viewer-foreground/75 text-xs">等待下载</span>
+                ) : progress && (progress.total > 0 || progress.received > 0) ? (
+                  <div className="flex flex-col items-center gap-0.5 tabular-nums">
+                    {progressPercent !== undefined && (
+                      <span className="font-medium text-sm leading-tight">{progressPercent}%</span>
+                    )}
+                    <span className="text-viewer-foreground/75 text-xs leading-tight">
+                      {progress.total > 0
+                        ? `${fileSize(progress.received)} / ${fileSize(progress.total)}`
+                        : fileSize(progress.received)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            )}
             {src && (
               <img
                 ref={imageRef}

@@ -8,7 +8,7 @@ import type { InfiniteData } from '@tanstack/react-query';
 
 import { resetKnownFriendCategories } from './contacts.ts';
 import { emitDomainEvent, setExtensionAccountSnapshot } from './extensions/domain-events.ts';
-import { chatImageKey } from './image-cache.ts';
+import { chatImageKey, clearImageCacheProgress } from './image-cache.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearActiveUploads } from './upload.ts';
 import { clearVideoCache } from './video-cache.ts';
@@ -71,6 +71,7 @@ export function resetAccountCache() {
   clearPendingConversations();
   watchedForwards.clear();
   clearActiveUploads();
+  clearImageCacheProgress();
   clearVoiceCache();
   clearVideoCache();
   resetKnownFriendCategories();

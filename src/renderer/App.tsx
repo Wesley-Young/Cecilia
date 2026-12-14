@@ -16,6 +16,7 @@ import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { setExtensionAccountSnapshot } from '@/lib/extensions/domain-events';
 import { runLegacyToolboxMigrationOnce, syncExtensionsState } from '@/lib/extensions/host';
+import { applyImageCacheProgress, clearImageCacheProgress } from '@/lib/image-cache';
 import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
@@ -50,6 +51,7 @@ export default function App() {
     }),
   );
   useSubscription(shell.downloads.updates.subscriptionOptions(undefined, { onData: applyDownloadUpdate }));
+  useSubscription(shell.media.imageProgress.subscriptionOptions(undefined, { onData: applyImageCacheProgress }));
   useSubscription(
     shell.updater.stateUpdates.subscriptionOptions(undefined, {
       onData: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
@@ -172,6 +174,7 @@ export default function App() {
   useEffect(() => {
     if (!showLogin) return;
     clearActiveUploads();
+    clearImageCacheProgress();
     clearVoiceCache();
     clearVideoCache();
     if (isMac) queryClient.setQueryData(shell.window.restoredChat.queryKey(), null);

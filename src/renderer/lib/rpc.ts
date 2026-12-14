@@ -29,6 +29,7 @@ export type {
   QmUserPreview,
 } from '#main/extensions/qm-preview/schema.ts';
 export type {
+  ImageCacheProgressUpdate,
   ShellInputs,
   ShellOutputs,
   StartUploadRequest,

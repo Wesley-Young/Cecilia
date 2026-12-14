@@ -7,7 +7,13 @@ import type { WindowService } from '#main/plugins/window/service.ts';
 import { AvatarCache, type AvatarResponse, type AvatarSize, type CachedAvatar } from './avatars.ts';
 import { CustomFaceAssetCache } from './custom-faces.ts';
 import { type FaceAdvRequest, FaceAssetCache, type FaceBaseRequest } from './faces.ts';
-import { type CachedImage, type CachedImageFile, ImageCache, type ImageCacheUsage } from './image-cache.ts';
+import {
+  type CachedImage,
+  type CachedImageFile,
+  ImageCache,
+  type ImageCacheProgressUpdate,
+  type ImageCacheUsage,
+} from './image-cache.ts';
 import { type ImageDownloadEvent, ImageDownloader, type StagedImage } from './images.ts';
 import { type CachedVideo, type SaveVideoResult, VideoCache, type VideoCacheEvent } from './video.ts';
 import { type CachedVoice, VoiceCache } from './voice.ts';
@@ -120,6 +126,10 @@ export class MediaCacheService {
 
   cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage> {
     return this.imageCache.cache(accountId, fileId, url);
+  }
+
+  onImageProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void {
+    return this.imageCache.onProgress(listener);
   }
 
   readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined> {

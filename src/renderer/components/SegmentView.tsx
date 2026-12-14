@@ -32,6 +32,7 @@ import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import type { FileContext } from '@/components/FileCard';
+import { ImageProgressRing, imageProgressLabel, useDelayedVisible } from '@/components/ImageProgressRing';
 import { isPicture, type PictureSegment, pictureItemId, useImageViewer } from '@/components/ImageViewer';
 import { LinkedText } from '@/components/LinkedText';
 import type { MarkdownSource } from '@/components/MarkdownView';
@@ -60,7 +61,13 @@ import {
 } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
 import { videoDuration } from '@/lib/format';
-import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
+import {
+  type ChatImageProgress,
+  chatImageOptions,
+  imageUrlLifetime,
+  retryChatImage,
+  useChatImageProgress,
+} from '@/lib/image-cache';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
 import { core, errorMessage } from '@/lib/rpc';
 import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
@@ -79,6 +86,10 @@ const marketFaceSize = 120;
 const defaultVideoSize = { width: imageBox, height: Math.round((imageBox * 9) / 16) };
 /** Minimum short side so the centered play icon and duration badge never clip on tiny videos. */
 const minVideoSide = 88;
+/** Minimum box side (px) to show the centered loading ring inside a chat picture placeholder. */
+const minPictureRingSide = 64;
+/** Threshold below which the chat picture loading badge uses its compact size. */
+const compactPictureRingSide = 108;
 
 const isCopyShortcut = (event: KeyboardEvent) =>
   event.key.toLowerCase() === 'c' && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey;
@@ -157,6 +168,7 @@ function fitVideo(width: number, height: number) {
 function Picture(props: {
   fileId?: string;
   src: string | undefined;
+  progress?: ChatImageProgress;
   subType: ImageSubType;
   failed: boolean;
   width: number;
@@ -164,6 +176,7 @@ function Picture(props: {
   alt: string;
   className: string;
   onOpen?: () => void;
+  onReload?: () => void;
   onReply?: () => void;
   onPlusOne?: () => void;
   onForward?: () => void;
@@ -175,12 +188,14 @@ function Picture(props: {
   const {
     fileId,
     src,
+    progress,
     subType,
     width,
     height,
     alt,
     className,
     onOpen,
+    onReload,
     onReply,
     onPlusOne,
     onForward,
@@ -194,8 +209,14 @@ function Picture(props: {
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
   const failed = props.failed || (src !== undefined && src === broken);
   const ready = src !== undefined && src === loaded && !failed;
+  const showLoading = useDelayedVisible(!ready && !failed, 160);
+  const minSide = Math.min(width, height);
+  const showRing = showLoading && minSide >= minPictureRingSide;
+  const compactRing = minSide < compactPictureRingSide;
+  const showRetryHint = width >= 96 && height >= 68;
   // Regular images need a readable image URL to `+1`, whereas market faces resend from stored protocol metadata.
   const showPlusOne = Boolean(onPlusOne) && (!failed || !fileId);
   const box = `relative block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
@@ -205,6 +226,13 @@ function Picture(props: {
     ...(src ? { [imageSrcAttr]: src } : {}),
     [imageSubTypeAttr]: subType,
     [imageSummaryAttr]: alt,
+  };
+
+  const reloadPicture = () => {
+    setBroken(undefined);
+    setLoaded(undefined);
+    setAttempt((count) => count + 1);
+    onReload?.();
   };
 
   const copyPicture = () => {
@@ -266,20 +294,30 @@ function Picture(props: {
   if (failed) {
     return (
       <>
-        <span
+        <button
+          type="button"
           {...imageAttrs}
+          aria-label="图片加载失败，点击重试"
+          onClick={(event) => {
+            event.stopPropagation();
+            reloadPicture();
+          }}
           onContextMenu={hasMenu ? openMenu : undefined}
-          className={`${box} flex items-center justify-center ${hasMenu && menuAt ? 'ring-2 ring-focus' : ''}`}
+          className={`${box} flex cursor-pointer items-center justify-center outline-none transition-colors hover:bg-current/15 focus-visible:ring-2 focus-visible:ring-focus ${hasMenu && menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
-          <ImageOff className="size-5 opacity-60" aria-label="图片加载失败" />
-        </span>
+          <span className="flex flex-col items-center gap-1 px-2 text-center">
+            <ImageOff className="size-5 opacity-60" aria-hidden="true" />
+            {showRetryHint && <span className="text-[11px] leading-none opacity-65">点击重试</span>}
+          </span>
+        </button>
         {menu}
       </>
     );
   }
   const image = src && (
     <CoverImage
+      key={attempt > 0 ? `${src}:${attempt}` : undefined}
       frame={width / height}
       src={src}
       alt={alt}
@@ -300,11 +338,37 @@ function Picture(props: {
       <>
         <span
           {...imageAttrs}
+          onDoubleClick={onOpen}
           onContextMenu={hasMenu ? openMenu : undefined}
           className={`${box} ${hasMenu && menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
           {image}
+          {showLoading && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden motion-safe:animate-fade-in"
+            >
+              <span className="block size-full bg-linear-to-r from-transparent via-current/10 to-transparent motion-safe:animate-image-shimmer motion-reduce:hidden" />
+            </span>
+          )}
+          {showRing && (
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center motion-safe:animate-fade-in">
+              <span
+                role="status"
+                aria-label={imageProgressLabel(progress)}
+                className={`flex items-center justify-center rounded-full bg-viewer/55 text-viewer-foreground shadow-xs backdrop-blur-xs ${
+                  compactRing ? 'size-7' : 'size-9'
+                }`}
+              >
+                <ImageProgressRing
+                  progress={progress}
+                  complete={Boolean(src?.startsWith('/images/'))}
+                  size={compactRing ? 'sm' : 'md'}
+                />
+              </span>
+            </span>
+          )}
         </span>
         {menu}
       </>
@@ -367,17 +431,22 @@ function ImageView({
   onDelete?: () => void;
 }) {
   const url = useQuery(chatImageOptions(segment.fileId));
+  const progress = useChatImageProgress(segment.fileId);
   const subType = segment.subType ?? 'normal';
   return (
     <Picture
       fileId={segment.fileId}
       src={url.data}
+      progress={progress}
       subType={subType}
       failed={url.isError}
       {...fit(segment.width, segment.height, subType === 'sticker')}
       alt={segment.summary}
       className={className}
       onOpen={onOpen}
+      onReload={() => {
+        void retryChatImage(segment.fileId);
+      }}
       onReply={onReply}
       onPlusOne={onPlusOne}
       onForward={onForward}
@@ -820,11 +889,34 @@ function QuoteThumbnail({ segment }: { segment: QuoteThumbnailSegment }) {
     enabled: segment.type === 'video',
   });
   const src = segment.type === 'image' ? imageUrl.data : segment.type === 'video' ? videoUrl.data : segment.url;
+  const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
+  const failed =
+    (segment.type === 'image' && imageUrl.isError) ||
+    (segment.type === 'video' && videoUrl.isError) ||
+    (src !== undefined && src === broken);
+  const ready = src !== undefined && src === loaded && !failed;
+  const showShimmer = useDelayedVisible(!ready && !failed, 160);
   return (
     <span className="relative block size-8 shrink-0 overflow-hidden rounded-[3px] bg-current/10">
       {src && src !== broken && (
-        <CoverImage frame={1} src={src} alt="" draggable={false} onError={() => setBroken(src)} />
+        <CoverImage
+          frame={1}
+          src={src}
+          alt=""
+          draggable={false}
+          className={ready ? 'motion-safe:animate-fade-in' : 'opacity-0'}
+          onLoad={() => setLoaded(src)}
+          onError={() => setBroken(src)}
+        />
+      )}
+      {showShimmer && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden motion-safe:animate-fade-in"
+        >
+          <span className="block size-full bg-linear-to-r from-transparent via-current/12 to-transparent motion-safe:animate-image-shimmer motion-reduce:hidden" />
+        </span>
       )}
       {segment.type === 'video' && (
         <span

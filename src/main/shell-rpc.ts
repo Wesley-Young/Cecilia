@@ -36,7 +36,7 @@ import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-cs
 import type { DownloadedFileEntry, DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import type { AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
-import type { CachedImage, CachedImageFile } from '#main/plugins/media/image-cache.ts';
+import type { CachedImage, CachedImageFile, ImageCacheProgressUpdate } from '#main/plugins/media/image-cache.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
@@ -351,6 +351,8 @@ export interface CustomCssSession {
   revealFile(): Promise<void>;
 }
 
+export type { ImageCacheProgressUpdate };
+
 export interface MediaCacheSession {
   getAvatar(peer: Peer, size: AvatarSize): Promise<CachedAvatar | undefined>;
   getFaceBase(request: FaceBaseRequest): Promise<FaceBaseAsset>;
@@ -359,6 +361,8 @@ export interface MediaCacheSession {
   reloadCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
   getImageCached(accountId: string, fileId: string): Promise<CachedImage | null>;
   cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage>;
+  /** Emits queue/download progress updates for chat images, or `null` when the service disposes. */
+  onImageProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void;
   readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined>;
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
@@ -737,6 +741,9 @@ export function createShellRouter(
           }),
         )
         .mutation(({ input }) => media.cacheImage(input.accountId, input.fileId, input.url)),
+      imageProgress: t.procedure.subscription(({ signal }) =>
+        listenEvents<ImageCacheProgressUpdate>((listener) => media.onImageProgress(listener), signal),
+      ),
       voiceCached: t.procedure
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
         .query(({ input }) => media.getVoiceCached(input.accountId, input.fileId)),

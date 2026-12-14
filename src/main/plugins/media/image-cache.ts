@@ -16,6 +16,7 @@ const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
  */
 const cachedImageFile = new RegExp(`^([0-9a-f]{40}|[0-9a-f]{64})-([1-9]\\d*)\\.(${imageFormats.join('|')})$`);
 const fetchTimeoutMs = 20_000;
+const progressIntervalMs = 80;
 const maxConcurrentDownloads = 6;
 const defaultMaxCacheBytes = 1024 * 1024 * 1024;
 const pruneTargetRatio = 0.8;
@@ -67,6 +68,29 @@ export interface ImageCacheUsage {
   count: number;
 }
 
+/** Live queue/download state pushed to the renderer while an uncached chat image is being fetched. */
+export type ImageCacheProgressUpdate =
+  | {
+      accountId: string;
+      /** Every `fileId` sharing this download (identical images with different `fileId`s share one fetch). */
+      fileIds: string[];
+      phase: 'queued' | 'downloading';
+      received: number;
+      total: number;
+    }
+  | {
+      accountId: string;
+      fileIds: string[];
+      phase: 'done';
+    };
+
+/** One deduplicated in-flight download, tracking all waiting `fileId`s and its latest reported state. */
+interface InFlightImage {
+  promise: Promise<CachedImage>;
+  fileIds: Set<string>;
+  lastState: { phase: 'queued' | 'downloading'; received: number; total: number } | undefined;
+}
+
 /** What one profile's directory holds, kept in step with every write and removal made here. */
 interface ProfileIndex {
   /** File name by cache key. */
@@ -84,7 +108,8 @@ export class ImageCache {
   private readonly logger: Logger;
   private readonly controller = new AbortController();
   private readonly indexes = new Map<string, Promise<ProfileIndex>>();
-  private readonly inFlight = new Map<string, Promise<CachedImage>>();
+  private readonly inFlight = new Map<string, InFlightImage>();
+  private readonly progressListeners = new Set<(update: ImageCacheProgressUpdate | null) => void>();
   private readonly pruning = new Map<string, Promise<void>>();
   private readonly downloadWaiters: Array<() => void> = [];
   private activeDownloads = 0;
@@ -136,17 +161,43 @@ export class ImageCache {
     return { src: this.publicUrlOf(profileId, name) };
   }
 
+  /** Subscribes to live queue/download progress updates, receiving `null` when the cache disposes. */
+  onProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void {
+    this.progressListeners.add(listener);
+    return () => {
+      this.progressListeners.delete(listener);
+    };
+  }
+
   /** Downloads the image of `fileId` from `url` into the cache, returning its `/images/` path. */
   cache(accountId: string, fileId: string, url: string): Promise<CachedImage> {
     const profileId = assertProfileId(accountId);
     // By cache key, so that two messages carrying the same picture share one download.
     const key = `${profileId}\0${cacheKey(fileId)}`;
     const existing = this.inFlight.get(key);
-    if (existing) return existing;
-    const promise = this.loadAndCache(profileId, fileId, url).finally(() => {
+    if (existing) {
+      if (!existing.fileIds.has(fileId)) {
+        existing.fileIds.add(fileId);
+        if (existing.lastState) {
+          this.emitProgress({ accountId: profileId, fileIds: [fileId], ...existing.lastState });
+        }
+      }
+      return existing.promise;
+    }
+    const entry: InFlightImage = {
+      promise: undefined as unknown as Promise<CachedImage>,
+      fileIds: new Set([fileId]),
+      lastState: undefined,
+    };
+    const promise = this.loadAndCache(profileId, fileId, url, entry).finally(() => {
       this.inFlight.delete(key);
+      if (entry.lastState) {
+        entry.lastState = undefined;
+        this.emitProgress({ accountId: profileId, fileIds: [...entry.fileIds], phase: 'done' });
+      }
     });
-    this.inFlight.set(key, promise);
+    entry.promise = promise;
+    this.inFlight.set(key, entry);
     return promise;
   }
 
@@ -178,6 +229,23 @@ export class ImageCache {
     this.controller.abort();
     this.inFlight.clear();
     for (const wake of this.downloadWaiters.splice(0)) wake();
+    for (const listener of this.progressListeners) listener(null);
+    this.progressListeners.clear();
+  }
+
+  private emitProgress(update: ImageCacheProgressUpdate) {
+    for (const listener of this.progressListeners) listener(update);
+  }
+
+  private reportProgress(
+    profileId: string,
+    entry: InFlightImage,
+    phase: 'queued' | 'downloading',
+    received: number,
+    total: number,
+  ) {
+    entry.lastState = { phase, received, total };
+    this.emitProgress({ accountId: profileId, fileIds: [...entry.fileIds], phase, received, total });
   }
 
   private cacheDirOf(profileId: string): string {
@@ -227,11 +295,22 @@ export class ImageCache {
     index.bytes -= Number(cachedImageFile.exec(name)?.[2] ?? 0);
   }
 
-  private async loadAndCache(profileId: string, fileId: string, url: string): Promise<CachedImage> {
+  private async loadAndCache(
+    profileId: string,
+    fileId: string,
+    url: string,
+    entry: InFlightImage,
+  ): Promise<CachedImage> {
     const cached = await this.getCached(profileId, fileId);
     if (cached) return cached;
 
-    const bytes = await this.withDownloadSlot(() => this.download(url));
+    const bytes = await this.withDownloadSlot(
+      () => this.reportProgress(profileId, entry, 'queued', 0, 0),
+      () =>
+        this.download(url, (received, total) => {
+          this.reportProgress(profileId, entry, 'downloading', received, total);
+        }),
+    );
     const format = sniffImageFormat(bytes);
     if (!format) throw new TRPCError({ code: 'BAD_GATEWAY', message: '不支持的图片格式' });
 
@@ -260,14 +339,34 @@ export class ImageCache {
     index.names.set(key, name);
     index.bytes += bytes.byteLength;
     if (index.bytes > this.maxCacheBytes) this.schedulePrune(profileId);
+    if (entry.lastState) this.reportProgress(profileId, entry, 'downloading', bytes.byteLength, bytes.byteLength);
     return { src: this.publicUrlOf(profileId, name) };
   }
 
-  private async download(url: string): Promise<Uint8Array> {
+  private async download(url: string, onProgress: (received: number, total: number) => void): Promise<Uint8Array> {
     if (this.controller.signal.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片加载已取消' });
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(fetchTimeoutMs)]);
+    onProgress(0, 0);
+
+    const timeoutController = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armTimeout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timedOut = true;
+        timeoutController.abort();
+      }, fetchTimeoutMs);
+    };
+    const signal = AbortSignal.any([this.controller.signal, timeoutController.signal]);
+
     try {
-      const response = await fetch(url, { signal });
+      let response: Response;
+      armTimeout();
+      try {
+        response = await fetch(url, { signal });
+      } finally {
+        clearTimeout(timer);
+      }
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
         throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败，图片可能已过期' });
@@ -275,11 +374,67 @@ export class ImageCache {
       const headerLength = response.headers.has('content-encoding')
         ? Number.NaN
         : Number(response.headers.get('content-length'));
-      if (headerLength > maxImageSize) {
+      const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
+      if (total > maxImageSize) {
         await response.body?.cancel().catch(() => undefined);
         throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片大小异常' });
       }
-      const bytes = new Uint8Array(await response.arrayBuffer());
+
+      let bytes: Uint8Array;
+      if (!response.body) {
+        armTimeout();
+        try {
+          bytes = new Uint8Array(await response.arrayBuffer());
+        } finally {
+          clearTimeout(timer);
+        }
+      } else {
+        let lastEmitted = Date.now();
+        let received = 0;
+        const chunks: Uint8Array[] = [];
+        if (total > 0) onProgress(0, total);
+
+        const reader = response.body.getReader();
+        try {
+          while (true) {
+            let read: ReadableStreamReadResult<Uint8Array>;
+            armTimeout();
+            try {
+              read = await reader.read();
+            } finally {
+              clearTimeout(timer);
+            }
+            if (read.done) break;
+            const chunk = read.value;
+            if (chunk.byteLength === 0) continue;
+            received += chunk.byteLength;
+            if (received > maxImageSize) {
+              await reader.cancel().catch(() => undefined);
+              throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片大小异常' });
+            }
+            chunks.push(chunk);
+            const now = Date.now();
+            if (now - lastEmitted >= progressIntervalMs) {
+              lastEmitted = now;
+              onProgress(received, total);
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+
+        if (chunks.length === 1 && chunks[0]) {
+          bytes = chunks[0];
+        } else {
+          bytes = new Uint8Array(received);
+          let offset = 0;
+          for (const chunk of chunks) {
+            bytes.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+        }
+      }
+
       if (bytes.byteLength === 0 || bytes.byteLength > maxImageSize) {
         throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片大小异常' });
       }
@@ -287,8 +442,14 @@ export class ImageCache {
     } catch (error) {
       if (error instanceof TRPCError) throw error;
       if (this.controller.signal.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片加载已取消' });
+      if (timedOut) {
+        this.logger.warn('Chat image download timed out');
+        throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载超时，请重试' });
+      }
       this.logger.warn('Cannot download chat image', error);
       throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败，请检查网络连接' });
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -296,8 +457,9 @@ export class ImageCache {
    * Runs `task` once fewer than `maxConcurrentDownloads` others run. The one asked for last goes first: scrolling
    * through a chat asks for every picture passed, and the ones wanted now are those of the place scrolled to.
    */
-  private async withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+  private async withDownloadSlot<T>(onQueued: () => void, task: () => Promise<T>): Promise<T> {
     if (this.activeDownloads >= maxConcurrentDownloads) {
+      onQueued();
       const { promise, resolve } = Promise.withResolvers<void>();
       this.downloadWaiters.push(resolve);
       await promise;
