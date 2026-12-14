@@ -1,11 +1,17 @@
+import {
+  type Friend,
+  friendCategoryLabel,
+  friendName,
+  type Group,
+  groupName,
+} from '@acidify/cecilia-core/model/contact';
+import { type Peer, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
 import { Button, SearchField, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, ChevronRight, RefreshCw, UserPlus } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
-import { type Friend, friendCategoryLabel, friendName, type Group, groupName } from '#core/model/contact.ts';
-import { type Peer, type Scene, samePeer } from '#core/model/peer.ts';
 import PeerAvatar from '@/components/PeerAvatar';
 import { compareNames } from '@/lib/collate';
 import { core, errorMessage } from '@/lib/rpc';

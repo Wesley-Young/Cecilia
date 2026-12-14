@@ -1,4 +1,5 @@
-import type { ChatMessage } from '#core/model/message.ts';
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+
 import type { ComposerInlineItem } from './types';
 
 /** Live imperative bridge for the active chat pane's composer editor, consumed by `ctx.composer.*`. */

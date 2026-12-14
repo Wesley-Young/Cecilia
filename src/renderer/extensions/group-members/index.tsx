@@ -1,8 +1,8 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Chip } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Users } from 'lucide-react';
 
-import { essentialExtensionIds } from '#core/model/extension.ts';
 import MemberPanel from '@/components/MemberPanel';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { core } from '@/lib/rpc';

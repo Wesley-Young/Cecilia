@@ -1,8 +1,8 @@
+import { type GroupMember, maxMemberTitleBytes, utf8ByteLength } from '@acidify/cecilia-core/model/contact';
 import { Button, Description, FieldError, Input, Modal, TextField, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 
-import { type GroupMember, maxMemberTitleBytes, utf8ByteLength } from '#core/model/contact.ts';
 import { core, errorMessage } from '@/lib/rpc';
 
 interface Props {

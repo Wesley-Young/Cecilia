@@ -1,9 +1,9 @@
+import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { Button, Chip, Dropdown, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, RotateCw, WifiOff } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import type { LoginState } from '#core/model/login.ts';
 import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels } from '@/components/BackendCard';
 import PeerAvatar from '@/components/PeerAvatar';

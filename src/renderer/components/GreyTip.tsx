@@ -1,6 +1,6 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { ReactNode } from 'react';
 
-import type { Peer } from '#core/model/peer.ts';
 import Flash from '@/components/Flash';
 import PersonButton from '@/components/PersonButton';
 

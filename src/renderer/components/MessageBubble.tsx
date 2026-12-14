@@ -1,10 +1,10 @@
+import { type GroupMember, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import { type ChatMessage, noticeSegment, recallNoticeParts } from '@acidify/cecilia-core/model/message';
+import { summarize } from '@acidify/cecilia-core/model/segment';
 import { Dropdown, Separator, Spinner } from '@heroui/react';
 import { Check, CircleAlert, RotateCw, Trash2 } from 'lucide-react';
 import { type MouseEvent, useMemo, useState } from 'react';
 
-import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
-import { type ChatMessage, noticeSegment, recallNoticeParts } from '#core/model/message.ts';
-import { summarize } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import { ExtensionSlot } from '@/components/ExtensionSlot';

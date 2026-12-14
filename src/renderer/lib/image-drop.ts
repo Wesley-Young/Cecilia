@@ -1,4 +1,4 @@
-import { type ImageFormat, type ImageSubType, imageFormats, maxImageSize } from '#core/model/segment.ts';
+import { type ImageFormat, type ImageSubType, imageFormats, maxImageSize } from '@acidify/cecilia-core/model/segment';
 
 /** Carries the address of a picture dragged out of a message, so the composer or a conversation row can insert it. */
 export const imageDragType = 'application/x-cecilia-image';

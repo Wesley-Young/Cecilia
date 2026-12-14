@@ -1,0 +1,142 @@
+import type { ContactService } from '@acidify/cecilia-core/contacts/service';
+import {
+  groupMsgMasks,
+  isValidMuteDuration,
+  maxMemberTitleBytes,
+  maxServerCategoryId,
+  utf8ByteLength,
+} from '@acidify/cecilia-core/model/contact';
+import { z } from 'zod';
+
+import { publicProcedure } from '../procedures.ts';
+
+const uin = z.number().int().positive();
+
+export function contactRoutes(contacts: ContactService) {
+  return {
+    friends: publicProcedure.query(() => contacts.listFriends()),
+    groups: publicProcedure.query(() => contacts.listGroups()),
+    /** Forces a fresh fetch from the server, or silently refreshes stale lists when `ifStale` is true. */
+    refresh: publicProcedure
+      .input(
+        z
+          .object({
+            scope: z.enum(['friends', 'groups']).optional(),
+            ifStale: z.boolean().default(false),
+          })
+          .default({ ifStale: false }),
+      )
+      .mutation(({ input }) => contacts.sync({ scope: input.scope, ifStale: input.ifStale })),
+    /** Null until the friend list has loaded, or for someone who is no longer a friend. */
+    friend: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.friend(input.uin) ?? null),
+    profile: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.profile(input.uin)),
+    /** Null until the group list has loaded, or for a group this account has left. */
+    group: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.group(input.uin) ?? null),
+    members: publicProcedure.input(z.object({ group: uin })).query(({ input }) => contacts.membersOf(input.group)),
+    announcements: publicProcedure
+      .input(z.object({ group: uin }))
+      .query(({ input }) => contacts.announcementsOf(input.group)),
+    friendNotifications: publicProcedure
+      .input(
+        z
+          .object({
+            isFiltered: z.boolean().default(false),
+            limit: z.number().int().min(1).max(100).default(80),
+          })
+          .default({ isFiltered: false, limit: 80 }),
+      )
+      .query(({ input }) => contacts.friendNotifications(input.isFiltered, input.limit)),
+    handleFriendRequest: publicProcedure
+      .input(
+        z.object({
+          initiatorUid: z.string().min(1),
+          accept: z.boolean(),
+          isFiltered: z.boolean().default(false),
+          initiatorUin: uin.optional(),
+          remark: z.string().trim().optional(),
+          categoryId: z.number().int().min(0).max(maxServerCategoryId).optional(),
+        }),
+      )
+      .mutation(({ input }) =>
+        contacts.handleFriendRequest(input.initiatorUid, input.accept, input.isFiltered, {
+          initiatorUin: input.initiatorUin,
+          remark: input.remark,
+          categoryId: input.categoryId,
+        }),
+      ),
+    /** Cursor-paginated group notifications; `cursor` is the sequence returned by the previous page. */
+    groupNotifications: publicProcedure
+      .input(
+        z.object({
+          cursor: z.string().regex(/^\d+$/).nullish(),
+          isFiltered: z.boolean().default(false),
+          count: z.number().int().min(1).max(50).default(20),
+        }),
+      )
+      .query(async ({ input }) => {
+        const page = await contacts.groupNotifications(input.cursor ?? undefined, input.isFiltered, input.count);
+        return { ...page, nextCursor: page.nextSequence };
+      }),
+    handleGroupRequest: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          seq: z.string().regex(/^\d+$/),
+          type: z.enum(['join-request', 'invited-join-request']),
+          accept: z.boolean(),
+          isFiltered: z.boolean().default(false),
+          reason: z.string().trim().max(200).optional(),
+        }),
+      )
+      .mutation(({ input }) =>
+        contacts.handleGroupRequest(
+          input.group,
+          input.seq,
+          input.type,
+          input.accept,
+          input.isFiltered,
+          input.reason ?? '',
+        ),
+      ),
+    setGroupMsgMask: publicProcedure
+      .input(z.object({ group: uin, msgMask: z.enum(groupMsgMasks) }))
+      .mutation(({ input }) => contacts.setGroupMsgMask(input.group, input.msgMask)),
+    /** An empty remark clears it. */
+    setFriendRemark: publicProcedure
+      .input(z.object({ uin, remark: z.string().trim() }))
+      .mutation(({ input }) => contacts.setFriendRemark(input.uin, input.remark)),
+    /** Moves a friend into another server friend category. */
+    setFriendCategory: publicProcedure
+      .input(z.object({ uin, categoryId: z.number().int().min(0).max(maxServerCategoryId) }))
+      .mutation(({ input }) => contacts.setFriendCategory(input.uin, input.categoryId)),
+    /** An empty card clears it. */
+    setMemberCard: publicProcedure
+      .input(z.object({ group: uin, uin, card: z.string().trim() }))
+      .mutation(({ input }) => contacts.setMemberCard(input.group, input.uin, input.card)),
+    /** An empty title clears it; QQ limits special titles to 18 UTF-8 bytes. */
+    setMemberTitle: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          uin,
+          title: z
+            .string()
+            .trim()
+            .refine((value) => utf8ByteLength(value) <= maxMemberTitleBytes, {
+              message: `群头衔不能超过 ${maxMemberTitleBytes} 个字节`,
+            }),
+        }),
+      )
+      .mutation(({ input }) => contacts.setMemberTitle(input.group, input.uin, input.title)),
+    /** Mutes a group member for `duration` seconds (`0` unmutes); non-zero durations are 1 minute to 30 days. */
+    setMemberMute: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          uin,
+          duration: z.number().int().refine(isValidMuteDuration, { message: '禁言时长须在 1 分钟至 30 天之间' }),
+        }),
+      )
+      .mutation(({ input }) => contacts.setMemberMute(input.group, input.uin, input.duration)),
+  };
+}

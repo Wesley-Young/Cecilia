@@ -1,4 +1,5 @@
-import { essentialExtensionIds } from '#core/model/extension.ts';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { pictureItemId } from '@/components/ImageViewer';
 import { isPicture, PictureView, VideoView } from '@/components/SegmentView';

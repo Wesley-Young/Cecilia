@@ -1,9 +1,9 @@
+import type { Conversation } from '@acidify/cecilia-core/model/contact';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Skeleton } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Megaphone } from 'lucide-react';
 
-import type { Conversation } from '#core/model/contact.ts';
-import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';

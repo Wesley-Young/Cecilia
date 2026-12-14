@@ -1,7 +1,5 @@
-import { useState } from 'react';
-
-import { essentialExtensionIds } from '#core/model/extension.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import {
   groupEssenceParts,
   groupMemberIncreaseParts,
@@ -9,7 +7,9 @@ import {
   groupWholeMuteParts,
   type NoticeSegment,
   nudgeParts,
-} from '#core/model/segment.ts';
+} from '@acidify/cecilia-core/model/segment';
+import { useState } from 'react';
+
 import { GreyTipPerson } from '@/components/GreyTip';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 

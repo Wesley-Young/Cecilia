@@ -1,3 +1,4 @@
+import type { LightAppCardData, LightAppSourceKind } from '@acidify/cecilia-core/model/light-app';
 import { Dropdown, Separator, toast } from '@heroui/react';
 import {
   AppWindow,
@@ -17,7 +18,6 @@ import {
 } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 
-import type { LightAppCardData, LightAppSourceKind } from '#core/model/light-app.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { copyParts } from '@/lib/clipboard';

@@ -1,11 +1,11 @@
+import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
+import type { AlertDismiss, MessageAlert } from '@acidify/cecilia-core/model/alert';
+import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
+import type { Http2ConnectionState } from '@acidify/cecilia-rpc/h2-client';
 import { serviceToken } from '@fraqjs/kernel';
 import type { WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
-import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
-import type { Http2ConnectionState } from '#account/rpc/h2-client.ts';
-import type { BeginFileUploadInput } from '#core/chat-store/files.ts';
-import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
 import type { AccountsSession, BackendSession } from '#main/shell-rpc.ts';
 
 /** How the desktop shell connects to the active account backend. */

@@ -1,12 +1,11 @@
-import { useSyncExternalStore } from 'react';
-
 import {
   emojiFromReactionCode,
   isEmojiReactionCode,
   reactionKey,
   reactionTypeEmoji,
   reactionTypeFace,
-} from '#core/model/reaction.ts';
+} from '@acidify/cecilia-core/model/reaction';
+import { useSyncExternalStore } from 'react';
 
 export interface EmojiReactionItem {
   /** Decimal Unicode code point string sent as NTQQ `type = 2` reaction code. */

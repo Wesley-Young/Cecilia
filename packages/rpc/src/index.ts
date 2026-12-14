@@ -1,0 +1,38 @@
+import { AccountService } from '@acidify/cecilia-core/account/service';
+import { ChatStore } from '@acidify/cecilia-core/chat-store/service';
+import { ChatClient } from '@acidify/cecilia-core/client';
+import { ContactService } from '@acidify/cecilia-core/contacts/service';
+import { definePlugin } from '@acidify/cecilia-core/context';
+import { ConversationService } from '@acidify/cecilia-core/conversations/service';
+import { FaceService } from '@acidify/cecilia-core/faces/service';
+import { SyncService } from '@acidify/cecilia-core/sync/service';
+
+import { createCoreRouter } from './router.ts';
+import { CoreRpc } from './service.ts';
+
+export const RpcPlugin = definePlugin({
+  name: 'rpc',
+  inject: {
+    client: ChatClient,
+    store: ChatStore,
+    contacts: ContactService,
+    conversations: ConversationService,
+    faces: FaceService,
+    sync: SyncService,
+    account: AccountService,
+  },
+  provides: [CoreRpc],
+  apply(ctx) {
+    const router = createCoreRouter({
+      ctx,
+      client: ctx.client,
+      store: ctx.store,
+      contacts: ctx.contacts,
+      conversations: ctx.conversations,
+      faces: ctx.faces,
+      sync: ctx.sync,
+      account: ctx.account,
+    });
+    ctx.provide(CoreRpc, new CoreRpc(router, ctx.logger));
+  },
+});

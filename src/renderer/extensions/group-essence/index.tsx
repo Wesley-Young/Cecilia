@@ -1,7 +1,7 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Button } from '@heroui/react';
 import { Sparkles } from 'lucide-react';
 
-import { essentialExtensionIds } from '#core/model/extension.ts';
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupEssenceDialog from '@/components/GroupEssenceDialog';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';

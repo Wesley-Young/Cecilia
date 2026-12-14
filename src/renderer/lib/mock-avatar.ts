@@ -1,4 +1,5 @@
-import type { Peer } from '#core/model/peer.ts';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+
 import { initial } from '@/lib/format';
 
 const mockAvatarPalettes: readonly (readonly [string, string])[] = [

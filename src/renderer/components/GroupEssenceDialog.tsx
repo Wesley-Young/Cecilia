@@ -1,3 +1,6 @@
+import { isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import type { EssenceSegment, GroupEssenceMessage } from '@acidify/cecilia-core/model/essence';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink, ImageOff, Link2, LocateFixed, Play, RefreshCw, Sparkles, Video, X } from 'lucide-react';
@@ -13,9 +16,6 @@ import {
   useState,
 } from 'react';
 
-import { isRobotUin, memberName } from '#core/model/contact.ts';
-import type { EssenceSegment, GroupEssenceMessage } from '#core/model/essence.ts';
-import type { Peer } from '#core/model/peer.ts';
 import { type ChatActions, ChatActionsContext, useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';

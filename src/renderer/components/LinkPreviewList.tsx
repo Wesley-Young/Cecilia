@@ -1,7 +1,7 @@
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { useEffect, useRef } from 'react';
 
-import type { ChatMessage } from '#core/model/message.ts';
-import type { Segment } from '#core/model/segment.ts';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { useSlotEntries } from '@/lib/extensions/registry';
 

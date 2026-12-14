@@ -1,4 +1,9 @@
-import { bundledExtensionDefaults, bundledExtensionIds, findBundledManifest } from '#core/model/extension.ts';
+import {
+  bundledExtensionDefaults,
+  bundledExtensionIds,
+  findBundledManifest,
+} from '@acidify/cecilia-core/model/extension';
+
 import type { ExtensionLogger, MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import {
   type QmGroupPreview,

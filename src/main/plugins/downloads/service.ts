@@ -1,9 +1,8 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { type FileDownloadState, fileDownloadKey } from '@acidify/cecilia-core/model/segment';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { shell } from 'electron';
-
-import type { Peer } from '#core/model/peer.ts';
-import { type FileDownloadState, fileDownloadKey } from '#core/model/segment.ts';
 
 import { randomBytes } from 'node:crypto';
 import { access, type FileHandle, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';

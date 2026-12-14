@@ -1,3 +1,4 @@
+import type { PluginConfigField, PluginConfigSchema } from '@acidify/cecilia-core/model/extension';
 import {
   Button,
   Description,
@@ -15,7 +16,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 
-import type { PluginConfigField, PluginConfigSchema } from '#core/model/extension.ts';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 function StringFieldRow({

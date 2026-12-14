@@ -1,5 +1,6 @@
-import { bundledExtensionIds, defaultCustomImageSummary } from '#core/model/extension.ts';
-import { maxImageSummaryLength } from '#core/model/segment.ts';
+import { bundledExtensionIds, defaultCustomImageSummary } from '@acidify/cecilia-core/model/extension';
+import { maxImageSummaryLength } from '@acidify/cecilia-core/model/segment';
+
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 function readSummary(raw: Record<string, unknown>): string {

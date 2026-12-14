@@ -1,3 +1,10 @@
+import {
+  bundledExtensionIds,
+  type ExtensionPermission,
+  type ExtensionSnapshot,
+  type ExternalPluginInstallPreview,
+  maxPluginZipFileBytes,
+} from '@acidify/cecilia-core/model/extension';
 import { AlertDialog, Button, Chip, Dropdown, Modal, Separator, Spinner, Switch, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -35,13 +42,6 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
-import {
-  bundledExtensionIds,
-  type ExtensionPermission,
-  type ExtensionSnapshot,
-  type ExternalPluginInstallPreview,
-  maxPluginZipFileBytes,
-} from '#core/model/extension.ts';
 import { ContextMenuItem } from '@/components/ContextMenu';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { PluginConfigSchemaForm } from '@/components/PluginConfigSchemaForm';

@@ -1,6 +1,5 @@
+import { AppError } from '@acidify/cecilia-core/errors';
 import type { Logger } from '@fraqjs/kernel';
-
-import { AppError } from '#core/errors.ts';
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';

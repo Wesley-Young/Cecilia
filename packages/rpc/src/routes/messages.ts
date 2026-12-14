@@ -1,0 +1,192 @@
+import type { ChatStore } from '@acidify/cecilia-core/chat-store/service';
+import {
+  imageFormats,
+  maxForwardMessages,
+  maxForwardTargets,
+  maxImageSize,
+  maxImageSummaryLength,
+  maxMessageTextLength,
+  type OutgoingContentSegment,
+  type OutgoingSegment,
+} from '@acidify/cecilia-core/model/segment';
+import { z } from 'zod';
+
+import { peerInput, publicProcedure } from '../procedures.ts';
+
+/** What the composer sends, in order: text, and the mentions, faces, and images among it. */
+const contentInput = z
+  .array(
+    z.discriminatedUnion('type', [
+      z.object({ type: z.literal('text'), text: z.string().min(1) }),
+      // `uin` is null for @全体成员; `name` is without the '@', which the server adds.
+      z.object({ type: z.literal('mention'), uin: z.number().int().positive().nullable(), name: z.string().min(1) }),
+      z.object({ type: z.literal('face'), faceId: z.number().int().nonnegative(), isLarge: z.boolean().optional() }),
+      z.object({
+        type: z.literal('image'),
+        data: z
+          .custom<Uint8Array>((value): value is Uint8Array => value instanceof Uint8Array, '无效的图片数据')
+          .refine((data) => data.byteLength <= maxImageSize, '图片不能超过 30 MB'),
+        format: z.enum(imageFormats),
+        width: z.number().int().positive(),
+        height: z.number().int().positive(),
+        subType: z.enum(['normal', 'sticker']).optional(),
+        summary: z.string().trim().min(1).max(maxImageSummaryLength).optional(),
+      }),
+      z.object({
+        type: z.literal('market-face'),
+        emojiId: z
+          .string()
+          .min(1)
+          .refine((value) => value.length % 2 === 0 && /^[0-9a-f]+$/i.test(value), '无效的市场表情 ID'),
+        emojiPackageId: z.number().int().positive(),
+        key: z.string().min(1),
+        summary: z.string().trim().min(1).max(maxImageSummaryLength).optional(),
+      }),
+    ]),
+  )
+  .refine((segments) => segments.some((segment) => segment.type !== 'text' || segment.text.trim()), '消息不能为空')
+  .refine(
+    (segments) =>
+      segments.reduce((length, segment) => length + (segment.type === 'text' ? segment.text.length : 0), 0) <=
+      maxMessageTextLength,
+    '消息太长了',
+  ) satisfies z.ZodType<OutgoingContentSegment[]>;
+
+export function messageRoutes(store: ChatStore) {
+  return {
+    /** Pages run from the newest backwards; `cursor` is the seq the next older page ends before. */
+    history: publicProcedure
+      .input(z.object({ peer: peerInput, cursor: z.number().int().positive().nullish() }))
+      .query(async ({ input }) => {
+        const page = await store.history(input.peer, input.cursor ?? undefined);
+        const oldest = page.messages.find((message) => message.seq !== null)?.seq;
+        return { ...page, nextCursor: page.hasMore && oldest != null ? oldest : null };
+      }),
+    /**
+     * Bidirectional window anchored around `seq`. Initial load omits `cursor`; backward pages fetch strictly before
+     * `cursor`, and forward pages fetch strictly after `cursor`.
+     */
+    historyAround: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          seq: z.number().int().positive(),
+          cursor: z.number().int().positive().nullish(),
+          direction: z.enum(['forward', 'backward']).optional(),
+        }),
+      )
+      .query(async ({ input }) => {
+        if (input.cursor != null && input.direction === 'backward') {
+          const page = await store.history(input.peer, input.cursor);
+          const oldest = page.messages.find((message) => message.seq !== null)?.seq;
+          return {
+            messages: page.messages,
+            hasOlder: page.hasMore,
+            hasNewer: true,
+            prevCursor: page.hasMore && oldest != null ? oldest : null,
+            nextCursor: null,
+          };
+        }
+        if (input.cursor != null && input.direction === 'forward') {
+          return store.historyAfter(input.peer, input.cursor);
+        }
+        return store.historyAround(input.peer, input.seq);
+      }),
+    send: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          content: contentInput,
+          /** The seq of the message replied to. */
+          reply: z.number().int().positive().nullish(),
+        }),
+      )
+      .mutation(({ input }) => {
+        const content: OutgoingSegment[] = input.content;
+        // A reply always comes first.
+        return store.send(
+          input.peer,
+          input.reply == null ? content : [{ type: 'reply', seq: input.reply }, ...content],
+        );
+      }),
+    forwarded: publicProcedure
+      .input(z.object({ resId: z.string().min(1) }))
+      .query(({ input }) => store.forwarded(input.resId)),
+    essence: publicProcedure
+      .input(
+        z.object({
+          group: z.number().int().positive(),
+          cursor: z.number().int().nonnegative().nullish(),
+          pageSize: z.number().int().min(1).max(50).default(20),
+        }),
+      )
+      .query(async ({ input }) => {
+        const pageIndex = input.cursor ?? 0;
+        const page = await store.groupEssenceMessages(input.group, pageIndex, input.pageSize);
+        return { ...page, nextCursor: page.isEnd ? null : pageIndex + 1 };
+      }),
+    recall: publicProcedure
+      .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
+      .mutation(({ input }) => store.recallMessage(input.peer, input.seq)),
+    nudge: publicProcedure
+      .input(z.object({ peer: peerInput, targetUin: z.number().int().positive() }))
+      .mutation(({ input }) => store.sendNudge(input.peer, input.targetUin)),
+    repeat: publicProcedure
+      .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
+      .mutation(({ input }) => store.repeat(input.peer, input.messageId)),
+    forward: publicProcedure
+      .input(
+        z.object({
+          sourcePeer: peerInput,
+          messageIds: z
+            .array(z.number().int().positive())
+            .min(1, '请先选择要转发的消息')
+            .max(maxForwardMessages, `一次最多合并转发 ${maxForwardMessages} 条消息`),
+          targetPeers: z
+            .array(peerInput)
+            .min(1, '请选择转发目标')
+            .max(maxForwardTargets, `一次最多同时转发给 ${maxForwardTargets} 个会话`),
+        }),
+      )
+      .mutation(({ input }) => store.forwardMerged(input.sourcePeer, input.messageIds, input.targetPeers)),
+    forwardSingle: publicProcedure
+      .input(
+        z.object({
+          sourcePeer: peerInput,
+          messageId: z.number().int().positive(),
+          targetPeers: z
+            .array(peerInput)
+            .min(1, '请选择转发目标')
+            .max(maxForwardTargets, `一次最多同时转发给 ${maxForwardTargets} 个会话`),
+        }),
+      )
+      .mutation(({ input }) => store.forwardSingle(input.sourcePeer, input.messageId, input.targetPeers)),
+    retry: publicProcedure
+      .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
+      .mutation(({ input }) => store.retry(input.peer, input.messageId)),
+    deleteFailed: publicProcedure
+      .input(z.object({ peer: peerInput, messageId: z.number().int().positive() }))
+      .mutation(({ input }) => store.deleteFailed(input.peer, input.messageId)),
+    setReaction: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          seq: z.number().int().positive(),
+          code: z.string().min(1).max(64),
+          type: z.number().int().positive(),
+          isAdd: z.boolean(),
+        }),
+      )
+      .mutation(({ input }) => store.setReaction(input.peer, input.seq, input.code, input.type, input.isAdd)),
+    reactionUsers: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          seq: z.number().int().positive(),
+          code: z.string().min(1).max(64),
+          type: z.number().int().positive(),
+        }),
+      )
+      .query(({ input }) => store.reactionUsers(input.peer, input.seq, input.code, input.type)),
+  };
+}

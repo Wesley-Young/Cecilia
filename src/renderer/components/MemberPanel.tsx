@@ -1,10 +1,10 @@
+import { type GroupMember, isMemberMuted, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
 import { Button, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { MicOff } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
-import { type GroupMember, isMemberMuted, isRobotUin, memberName } from '#core/model/contact.ts';
 import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';

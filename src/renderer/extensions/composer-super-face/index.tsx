@@ -1,6 +1,6 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { WandSparkles } from 'lucide-react';
 
-import { essentialExtensionIds } from '#core/model/extension.ts';
 import { SuperFacePicker } from '@/components/FacePicker';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 

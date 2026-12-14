@@ -1,8 +1,7 @@
+import type { CustomFaceAsset } from '@acidify/cecilia-core/model/face';
+import { imageFormats, maxImageSize, sniffImageFormat } from '@acidify/cecilia-core/model/segment';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-
-import type { CustomFaceAsset } from '#core/model/face.ts';
-import { imageFormats, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
 import { access, mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';

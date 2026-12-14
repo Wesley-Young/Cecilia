@@ -1,3 +1,4 @@
+import { type FaceDetail, faceLabel, faceSummary } from '@acidify/cecilia-core/model/face';
 import { Button, Popover, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Smile, WandSparkles } from 'lucide-react';
@@ -12,7 +13,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import { type FaceDetail, faceLabel, faceSummary } from '#core/model/face.ts';
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
 import { faceAdvInput, faceBaseInput, findFaceDetail, useFaceDetail } from '@/lib/faces';
 import { useMediaQuery } from '@/lib/media';

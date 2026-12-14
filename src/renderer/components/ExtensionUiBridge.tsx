@@ -1,3 +1,5 @@
+import { peerKey } from '@acidify/cecilia-core/model/peer';
+import { isMarkdownFallbackSegment, summarize } from '@acidify/cecilia-core/model/segment';
 import type {
   CeciliaUiBridge,
   PluginAlertDialogProps,
@@ -49,8 +51,6 @@ import {
 } from '@heroui/react';
 import { useState } from 'react';
 
-import { peerKey } from '#core/model/peer.ts';
-import { isMarkdownFallbackSegment, summarize } from '#core/model/segment.ts';
 import { SegmentView } from '@/components/SegmentView';
 import { useDisplayTextTransform } from '@/lib/extensions/registry';
 import { initial } from '@/lib/format';

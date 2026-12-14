@@ -1,5 +1,6 @@
-import { bundledExtensionIds } from '#core/model/extension.ts';
-import { maxMessageTextLength } from '#core/model/segment.ts';
+import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { maxMessageTextLength } from '@acidify/cecilia-core/model/segment';
+
 import type { Disposable, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { formatPanguText } from './pangu';
 

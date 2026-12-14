@@ -29,7 +29,7 @@ export default defineConfig({
         input: {
           index: src('main/index.ts'),
           account: src('account/index.ts'),
-          server: src('account/server/dev.ts'),
+          server: fileURLToPath(new URL('packages/server/src/dev.ts', import.meta.url)),
         },
       },
     },

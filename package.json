@@ -9,7 +9,6 @@
   "type": "module",
   "main": "out/main/index.js",
   "imports": {
-    "#core/*": "./src/core/*",
     "#main/*": "./src/main/*",
     "#account/*": "./src/account/*"
   },
@@ -23,16 +22,16 @@
     "dev:mock": "cross-env CECILIA_MOCK=1 pnpm run dev",
     "dev:remote": "cross-env CECILIA_REMOTE_DEV=1 pnpm run dev",
     "dev:remote:mock": "cross-env CECILIA_MOCK=1 CECILIA_REMOTE_DEV=1 pnpm run dev",
-    "server": "node out/server/index.mjs",
+    "server": "node packages/server/dist/index.mjs",
     "server:mock": "cross-env CECILIA_MOCK=1 node out/main/server.js",
     "build": "electron-vite build",
     "build:sdk": "pnpm --filter @acidify/cecilia-plugin-sdk build",
-    "build:server": "tsdown",
+    "build:server": "pnpm --filter @acidify/cecilia-server build",
     "preview": "node --import ./scripts/dev-runtime.mjs ./node_modules/electron-vite/bin/electron-vite.js preview",
     "package": "electron-vite build && electron-builder --dir",
     "dist": "electron-vite build && electron-builder",
     "icons": "node scripts/generate-icons.mjs",
-    "typecheck": "tsc --noEmit -p packages/plugin-sdk/tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "tsc --noEmit -p packages/plugin-sdk/tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p packages/rpc/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "biome check .",
     "format": "biome check --write ."
   },
@@ -42,7 +41,10 @@
     "velopack": "1.3.39-g8d2844f"
   },
   "devDependencies": {
+    "@acidify/cecilia-core": "workspace:*",
     "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "@acidify/cecilia-rpc": "workspace:*",
+    "@acidify/cecilia-server": "workspace:*",
     "@biomejs/biome": "2.6.4",
     "@fraqjs/kernel": "1.1.1",
     "@fraqjs/plugin-kysely": "1.1.0",

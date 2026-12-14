@@ -1,3 +1,4 @@
+import { type GroupMember, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { LexicalTypeaheadMenuPlugin, MenuOption, type TriggerFn } from '@lexical/react/LexicalTypeaheadMenuPlugin';
 import { useQuery } from '@tanstack/react-query';
@@ -5,7 +6,6 @@ import { $createTextNode, $insertNodes, type TextNode } from 'lexical';
 import { Users } from 'lucide-react';
 import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react';
 
-import { type GroupMember, isRobotUin, memberName } from '#core/model/contact.ts';
 import { RobotIcon } from '@/components/MemberBadge';
 import { $createMentionNode } from '@/components/MentionNode';
 import PeerAvatar from '@/components/PeerAvatar';

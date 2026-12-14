@@ -3,7 +3,7 @@ import {
   type FriendCategoryOption,
   friendCategoryLabel,
   isServerCategoryId,
-} from '#core/model/contact.ts';
+} from '@acidify/cecilia-core/model/contact';
 
 /**
  * Remembers server friend categories seen during the current account session so moving the last friend out of a

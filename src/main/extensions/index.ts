@@ -3,7 +3,8 @@ import {
   bundledExtensionIds,
   essentialExtensionManifests,
   findBundledManifest,
-} from '#core/model/extension.ts';
+} from '@acidify/cecilia-core/model/extension';
+
 import type { BundledMainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import { githubPreviewMainExtension } from './github-preview/index.ts';
 import { qmPreviewMainExtension } from './qm-preview/index.ts';

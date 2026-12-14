@@ -1,9 +1,4 @@
-import { type Logger, serviceToken } from '@fraqjs/kernel';
-import { TRPCError } from '@trpc/server';
-import { dialog, shell } from 'electron';
-import { z } from 'zod';
-
-import { AppError, type AppErrorKind } from '#core/errors.ts';
+import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
 import {
   bundledExtensionIds,
   defaultCustomImageSummary,
@@ -20,8 +15,13 @@ import {
   extensionIdPattern,
   extensionMethodPattern,
   type LegacyToolboxMigrationInput,
-} from '#core/model/extension.ts';
-import { maxImageSummaryLength } from '#core/model/segment.ts';
+} from '@acidify/cecilia-core/model/extension';
+import { maxImageSummaryLength } from '@acidify/cecilia-core/model/segment';
+import { type Logger, serviceToken } from '@fraqjs/kernel';
+import { TRPCError } from '@trpc/server';
+import { dialog, shell } from 'electron';
+import { z } from 'zod';
+
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';

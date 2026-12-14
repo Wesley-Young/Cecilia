@@ -1,9 +1,9 @@
+import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
+import type { PortClientMessage, PortServerMessage } from '@acidify/cecilia-rpc/port-protocol';
+import type { FileUploadFinishEvent } from '@acidify/cecilia-rpc/routes/media';
 import { TRPCError } from '@trpc/server';
 import type { MessagePortMain } from 'electron';
 
-import type { PortClientMessage, PortServerMessage } from '#account/rpc/port-protocol.ts';
-import type { FileUploadFinishEvent } from '#account/rpc/routes/media.ts';
-import type { BeginFileUploadInput } from '#core/chat-store/files.ts';
 import type { FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 type TRPCErrorCode = TRPCError['code'];

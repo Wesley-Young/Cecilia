@@ -1,3 +1,13 @@
+import { faceLabel, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import {
+  emojiFromReactionCode,
+  isEmojiReactionCode,
+  type MessageReaction,
+  reactionKey,
+  reactionTypeEmoji,
+  reactionTypeFace,
+} from '@acidify/cecilia-core/model/reaction';
 import { Button, Popover, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Ellipsis, SmilePlus } from 'lucide-react';
@@ -14,16 +24,6 @@ import {
 } from 'react';
 import { Pressable } from 'react-aria-components';
 
-import { faceLabel, isOnDemandFaceId } from '#core/model/face.ts';
-import type { Peer } from '#core/model/peer.ts';
-import {
-  emojiFromReactionCode,
-  isEmojiReactionCode,
-  type MessageReaction,
-  reactionKey,
-  reactionTypeEmoji,
-  reactionTypeFace,
-} from '#core/model/reaction.ts';
 import { toNormalFaceItems } from '@/components/FacePicker';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';

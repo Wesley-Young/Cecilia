@@ -1,7 +1,6 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { type ImageFormat, sniffImageFormat } from '@acidify/cecilia-core/model/segment';
 import type { Logger } from '@fraqjs/kernel';
-
-import type { Peer } from '#core/model/peer.ts';
-import { type ImageFormat, sniffImageFormat } from '#core/model/segment.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
 import { access, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';

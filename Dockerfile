@@ -6,17 +6,23 @@ WORKDIR /src
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/plugin-sdk/package.json ./packages/plugin-sdk/
+COPY packages/core/package.json ./packages/core/
+COPY packages/rpc/package.json ./packages/rpc/
+COPY packages/server/package.json ./packages/server/
 RUN npm install -g "$(node -p "require('./package.json').packageManager")"
 
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
-    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store
+    pnpm install --frozen-lockfile --ignore-scripts --filter @acidify/cecilia-server... --store-dir /pnpm/store
 
-COPY tsconfig.node.json tsdown.config.ts ./
 COPY scripts/stage-server-deps.mjs ./scripts/
 COPY packages/plugin-sdk/src ./packages/plugin-sdk/src
-COPY src/core ./src/core
-COPY src/account ./src/account
+COPY packages/core/tsconfig.json ./packages/core/
+COPY packages/core/src ./packages/core/src
+COPY packages/rpc/tsconfig.json ./packages/rpc/
+COPY packages/rpc/src ./packages/rpc/src
+COPY packages/server/tsconfig.json packages/server/tsdown.config.ts ./packages/server/
+COPY packages/server/src ./packages/server/src
 
 RUN pnpm build:server \
     && node scripts/stage-server-deps.mjs /runtime \

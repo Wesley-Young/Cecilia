@@ -19,9 +19,8 @@ biome.json
 electron-builder.yml
 electron.vite.config.ts
 tsconfig.web.json
-src/renderer
-src/main
-src/preload
-src/core/mock
+src
+examples
+packages/core/src/mock
 scripts/dev-runtime.mjs
 scripts/generate-icons.mjs

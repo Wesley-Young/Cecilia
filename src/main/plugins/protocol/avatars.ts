@@ -1,4 +1,5 @@
-import type { Peer } from '#core/model/peer.ts';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+
 import type { AvatarResponse, AvatarSize } from '#main/plugins/media/avatars.ts';
 import { avatarsPrefix } from './scheme.ts';
 

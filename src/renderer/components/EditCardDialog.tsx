@@ -1,8 +1,8 @@
+import type { GroupMember } from '@acidify/cecilia-core/model/contact';
 import { Button, FieldError, Input, Modal, TextField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 
-import type { GroupMember } from '#core/model/contact.ts';
 import { core, errorMessage } from '@/lib/rpc';
 
 interface Props {

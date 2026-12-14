@@ -1,8 +1,8 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { type MarketFace, marketFaceSummary } from '@acidify/cecilia-core/model/face';
+import { maxImageSize } from '@acidify/cecilia-core/model/segment';
 import { Sticker } from 'lucide-react';
 
-import { essentialExtensionIds } from '#core/model/extension.ts';
-import { type MarketFace, marketFaceSummary } from '#core/model/face.ts';
-import { maxImageSize } from '#core/model/segment.ts';
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import type { ComposerToolbarContext, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';

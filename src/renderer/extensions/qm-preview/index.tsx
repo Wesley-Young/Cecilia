@@ -1,6 +1,6 @@
+import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { QrCode } from 'lucide-react';
 
-import { bundledExtensionIds } from '#core/model/extension.ts';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { isQmShareUrl, parseQmUrl } from './links';
 import { QmShareDialog } from './QmShareDialog';

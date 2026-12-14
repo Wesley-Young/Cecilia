@@ -1,9 +1,9 @@
+import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '@acidify/cecilia-core/model/face';
 import { Button, Popover, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Heart, ImageOff, RefreshCw, Sticker } from 'lucide-react';
 import { type KeyboardEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
-import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import { useMediaQuery } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 

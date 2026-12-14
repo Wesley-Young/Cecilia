@@ -1,6 +1,6 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Smile } from 'lucide-react';
 
-import { essentialExtensionIds } from '#core/model/extension.ts';
 import FacePicker from '@/components/FacePicker';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 

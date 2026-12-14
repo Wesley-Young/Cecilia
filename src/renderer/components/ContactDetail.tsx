@@ -1,9 +1,3 @@
-import { Button, Dropdown, Input, Label, Skeleton, Spinner, TextField, toast } from '@heroui/react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronRight, Megaphone, MessageCircle, Pencil, Users, X } from 'lucide-react';
-import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
-import type { Selection } from 'react-aria-components';
-
 import {
   type Friend,
   friendCategoryLabel,
@@ -12,8 +6,14 @@ import {
   groupName,
   isRobotUin,
   robotCategoryName,
-} from '#core/model/contact.ts';
-import type { Peer } from '#core/model/peer.ts';
+} from '@acidify/cecilia-core/model/contact';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { Button, Dropdown, Input, Label, Skeleton, Spinner, TextField, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Check, ChevronDown, ChevronRight, Megaphone, MessageCircle, Pencil, Users, X } from 'lucide-react';
+import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
+import type { Selection } from 'react-aria-components';
+
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { AccountLevel, CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';

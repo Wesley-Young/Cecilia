@@ -1,11 +1,11 @@
+import { type Conversation, friendName, groupName } from '@acidify/cecilia-core/model/contact';
+import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
+import { maxForwardTargets } from '@acidify/cecilia-core/model/segment';
 import { Button, Modal, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 
-import { type Conversation, friendName, groupName } from '#core/model/contact.ts';
-import { type Peer, peerKey } from '#core/model/peer.ts';
-import { maxForwardTargets } from '#core/model/segment.ts';
 import PeerAvatar from '@/components/PeerAvatar';
 import { compareNames } from '@/lib/collate';
 import { core, errorMessage } from '@/lib/rpc';

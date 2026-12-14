@@ -1,13 +1,13 @@
-import { useSyncExternalStore } from 'react';
-
 import type {
   ExtensionCacheCategory,
   ExtensionPermission,
   ExtensionStorageScope,
   ExtensionsState,
   LegacyToolboxMigrationInput,
-} from '#core/model/extension.ts';
-import { samePeer } from '#core/model/peer.ts';
+} from '@acidify/cecilia-core/model/extension';
+import { samePeer } from '@acidify/cecilia-core/model/peer';
+import { useSyncExternalStore } from 'react';
+
 import { core, coreClient, queryClient, shell, shellClient } from '@/lib/rpc';
 import {
   getActiveChatSession,

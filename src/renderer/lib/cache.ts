@@ -1,11 +1,11 @@
+import type { Conversation } from '@acidify/cecilia-core/model/contact';
+import { type ChatMessage, compareMessages, noticeSegment } from '@acidify/cecilia-core/model/message';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
+import type { MessageReaction } from '@acidify/cecilia-core/model/reaction';
+import type { FileDownloadState } from '@acidify/cecilia-core/model/segment';
 import type { InfiniteData } from '@tanstack/react-query';
 
-import type { Conversation } from '#core/model/contact.ts';
-import { type ChatMessage, compareMessages, noticeSegment } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
-import { peerKey, samePeer } from '#core/model/peer.ts';
-import type { MessageReaction } from '#core/model/reaction.ts';
-import type { FileDownloadState } from '#core/model/segment.ts';
 import { resetKnownFriendCategories } from './contacts.ts';
 import { emitDomainEvent, setExtensionAccountSnapshot } from './extensions/domain-events.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';

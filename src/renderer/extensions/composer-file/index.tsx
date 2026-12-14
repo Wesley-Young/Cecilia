@@ -1,7 +1,7 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Button, Spinner, toast } from '@heroui/react';
 import { Paperclip } from 'lucide-react';
 
-import { essentialExtensionIds } from '#core/model/extension.ts';
 import type { ComposerToolbarContext, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { errorMessage, shellClient } from '@/lib/rpc';
 import { hasPeerUpload, startUploadBatch, uploadPickedFile, usePeerUpload } from '@/lib/upload';

@@ -1,9 +1,14 @@
+import {
+  type GroupMember,
+  maxMemberMuteSeconds,
+  memberName,
+  minMemberMuteSeconds,
+} from '@acidify/cecilia-core/model/contact';
+import { formatMuteDuration } from '@acidify/cecilia-core/model/segment';
 import { Button, Label, Modal, NumberField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
-import { type GroupMember, maxMemberMuteSeconds, memberName, minMemberMuteSeconds } from '#core/model/contact.ts';
-import { formatMuteDuration } from '#core/model/segment.ts';
 import PeerAvatar from '@/components/PeerAvatar';
 import { muteUntilTime } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';

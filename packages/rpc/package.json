@@ -1,0 +1,85 @@
+{
+  "name": "@acidify/cecilia-rpc",
+  "version": "0.17.0",
+  "description": "Core tRPC router, MessagePort transport, and HTTP/2+CBOR wire protocols for Cecilia",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": {
+      "cecilia-source": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./cbor": {
+      "cecilia-source": "./src/cbor.ts",
+      "default": "./src/cbor.ts"
+    },
+    "./control-protocol": {
+      "cecilia-source": "./src/control-protocol.ts",
+      "default": "./src/control-protocol.ts"
+    },
+    "./h2-client": {
+      "cecilia-source": "./src/h2-client.ts",
+      "default": "./src/h2-client.ts"
+    },
+    "./h2-protocol": {
+      "cecilia-source": "./src/h2-protocol.ts",
+      "default": "./src/h2-protocol.ts"
+    },
+    "./h2-server": {
+      "cecilia-source": "./src/h2-server.ts",
+      "default": "./src/h2-server.ts"
+    },
+    "./port-link": {
+      "cecilia-source": "./src/port-link.ts",
+      "default": "./src/port-link.ts"
+    },
+    "./port-protocol": {
+      "cecilia-source": "./src/port-protocol.ts",
+      "default": "./src/port-protocol.ts"
+    },
+    "./port-server": {
+      "cecilia-source": "./src/port-server.ts",
+      "default": "./src/port-server.ts"
+    },
+    "./router": {
+      "cecilia-source": "./src/router.ts",
+      "default": "./src/router.ts"
+    },
+    "./routes/media": {
+      "cecilia-source": "./src/routes/media.ts",
+      "default": "./src/routes/media.ts"
+    },
+    "./service": {
+      "cecilia-source": "./src/service.ts",
+      "default": "./src/service.ts"
+    },
+    "./updates-buffer": {
+      "cecilia-source": "./src/updates-buffer.ts",
+      "default": "./src/updates-buffer.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acidify/cecilia-core": "workspace:*",
+    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "@fraqjs/kernel": "1.1.1",
+    "@trpc/server": "11.22.1",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@trpc/client": "11.22.1"
+  },
+  "peerDependenciesMeta": {
+    "@trpc/client": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@trpc/client": "11.22.1",
+    "@types/node": "^24.19.2",
+    "typescript": "7.0.2"
+  }
+}

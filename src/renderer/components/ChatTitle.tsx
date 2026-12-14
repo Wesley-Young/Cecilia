@@ -1,9 +1,9 @@
+import { type Conversation, groupName } from '@acidify/cecilia-core/model/contact';
 import { Button, Popover } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useRef } from 'react';
 
-import { type Conversation, groupName } from '#core/model/contact.ts';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { About, CardHeader, Field, Fields, FriendCard, useProfilePopover } from '@/components/ProfileCard';
 import { fullDate } from '@/lib/format';

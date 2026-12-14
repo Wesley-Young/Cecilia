@@ -1,6 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
-
 import {
   chordOf,
   defaultKeybindings,
@@ -12,7 +9,10 @@ import {
   keybindingOverrides,
   platformChord,
   resolveKeybindings,
-} from '#core/model/keybinding.ts';
+} from '@acidify/cecilia-core/model/keybinding';
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef } from 'react';
+
 import { executeCommand, getCommands } from '@/lib/extensions/registry';
 import { isMac } from '@/lib/preferences';
 import { queryClient, shell, shellClient } from '@/lib/rpc';

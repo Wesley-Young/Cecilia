@@ -1,9 +1,9 @@
+import type { Friend } from '@acidify/cecilia-core/model/contact';
+import type { FriendNotification } from '@acidify/cecilia-core/model/notification';
 import { Button, Input, Label, ListBox, Modal, Select, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { type FormEvent, useMemo, useState } from 'react';
 
-import type { Friend } from '#core/model/contact.ts';
-import type { FriendNotification } from '#core/model/notification.ts';
 import PeerAvatar from '@/components/PeerAvatar';
 import { friendCategories } from '@/lib/contacts';
 import { core, errorMessage } from '@/lib/rpc';

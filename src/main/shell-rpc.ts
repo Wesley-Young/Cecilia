@@ -1,8 +1,3 @@
-import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
-import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
-import { z } from 'zod';
-
-import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
 import {
   type ExtensionCacheCategory,
   type ExtensionEvent,
@@ -15,11 +10,21 @@ import {
   extensionStorageScopes,
   type LegacyToolboxMigrationInput,
   maxPluginZipFileBytes,
-} from '#core/model/extension.ts';
-import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
-import { keybindingActions, maxChordsPerAction } from '#core/model/keybinding.ts';
-import type { Peer } from '#core/model/peer.ts';
-import { type FileDownloadState, type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
+} from '@acidify/cecilia-core/model/extension';
+import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '@acidify/cecilia-core/model/face';
+import { keybindingActions, maxChordsPerAction } from '@acidify/cecilia-core/model/keybinding';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import {
+  type FileDownloadState,
+  type ImageFormat,
+  maxImageSize,
+  sniffImageFormat,
+} from '@acidify/cecilia-core/model/segment';
+import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
+import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
+import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
+import { z } from 'zod';
+
 import type {
   ApplyBackendInput,
   BackendState,

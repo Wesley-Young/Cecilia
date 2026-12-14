@@ -1,8 +1,3 @@
-import { AlertDialog, Button, Chip, CloseButton, Kbd, Spinner, toast } from '@heroui/react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Plus, RotateCcw } from 'lucide-react';
-import { useEffect, useEffectEvent, useState } from 'react';
-
 import {
   bindChord,
   type ChordProblem,
@@ -16,7 +11,12 @@ import {
   keybindingOverrides,
   maxChordsPerAction,
   sameChords,
-} from '#core/model/keybinding.ts';
+} from '@acidify/cecilia-core/model/keybinding';
+import { AlertDialog, Button, Chip, CloseButton, Kbd, Spinner, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Plus, RotateCcw } from 'lucide-react';
+import { useEffect, useEffectEvent, useState } from 'react';
+
 import { keybindingActionLabels, keybindingGroups, keyRecorderAttr, useKeybindings } from '@/lib/keybindings';
 import { isMac, useUpToReeditEnabled } from '@/lib/preferences';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';

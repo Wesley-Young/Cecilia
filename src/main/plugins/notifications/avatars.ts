@@ -1,7 +1,7 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { Logger } from '@fraqjs/kernel';
 import { nativeImage } from 'electron';
 
-import type { Peer } from '#core/model/peer.ts';
 import { avatarCacheTtlMs } from '#main/plugins/media/avatars.ts';
 import type { MediaCacheService } from '#main/plugins/media/service.ts';
 

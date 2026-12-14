@@ -1,8 +1,8 @@
+import type { AlertMentionKind, MessageAlert } from '@acidify/cecilia-core/model/alert';
+import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { Notification, type NotificationConstructorOptions } from 'electron';
 
-import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
-import { type Peer, peerKey } from '#core/model/peer.ts';
 import type { AccountAlertEvent, AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import type { MediaCacheService } from '#main/plugins/media/service.ts';

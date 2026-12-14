@@ -1,6 +1,6 @@
+import type { SettingsView } from '@acidify/cecilia-core/model/settings';
 import { Modal } from '@heroui/react';
 
-import type { SettingsView } from '#core/model/settings.ts';
 import AddAccountForm from '@/components/AddAccountForm';
 
 interface Props {

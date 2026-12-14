@@ -1,6 +1,6 @@
-import type { MemberRole } from '#core/model/contact.ts';
-import type { Peer } from '#core/model/peer.ts';
-import { formatMuteDuration } from '#core/model/segment.ts';
+import type { MemberRole } from '@acidify/cecilia-core/model/contact';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { formatMuteDuration } from '@acidify/cecilia-core/model/segment';
 
 export function avatarUrl(peer: Peer, size: 100 | 640 = 100, version = 0): string {
   const base = `/avatars/${peer.scene}/${peer.uin}/${size}`;

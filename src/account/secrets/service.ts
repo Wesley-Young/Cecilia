@@ -1,7 +1,7 @@
+import { Secrets } from '@acidify/cecilia-core/secrets/service';
 import type {} from 'electron';
 
 import type { AccountMessage, SecretOperation } from '#account/control.ts';
-import { Secrets } from '#core/secrets/service.ts';
 
 /** Secrets kept by the main process, which owns safeStorage; requests go over the control channel. */
 export class HostSecrets extends Secrets {

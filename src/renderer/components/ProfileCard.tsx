@@ -1,8 +1,3 @@
-import { Button, Chip, Skeleton } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { BellRing, Cake, Check, Copy, Crown, Mars, MessageCircle, MicOff, Moon, Star, Sun, Venus } from 'lucide-react';
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-
 import {
   friendName,
   type Gender,
@@ -10,8 +5,13 @@ import {
   isRobotUin,
   memberName,
   type UserProfile,
-} from '#core/model/contact.ts';
-import type { Peer } from '#core/model/peer.ts';
+} from '@acidify/cecilia-core/model/contact';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { Button, Chip, Skeleton } from '@heroui/react';
+import { useQuery } from '@tanstack/react-query';
+import { BellRing, Cake, Check, Copy, Crown, Mars, MessageCircle, MicOff, Moon, Star, Sun, Venus } from 'lucide-react';
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+
 import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fullDate, messageTime, muteRemaining, muteUntilTime, roleLabels } from '@/lib/format';

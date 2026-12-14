@@ -1,7 +1,7 @@
+import { chordAccelerator, resolveKeybindings, sameChords } from '@acidify/cecilia-core/model/keybinding';
 import { serviceToken } from '@fraqjs/kernel';
 import { globalShortcut } from 'electron';
 
-import { chordAccelerator, resolveKeybindings, sameChords } from '#core/model/keybinding.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
 

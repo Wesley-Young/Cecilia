@@ -1,10 +1,10 @@
-import { type Logger, serviceToken } from '@fraqjs/kernel';
-
 import {
   type KeybindingOverrides,
   normalizeKeybindingOverrides,
   sameKeybindingOverrides,
-} from '#core/model/keybinding.ts';
+} from '@acidify/cecilia-core/model/keybinding';
+import { type Logger, serviceToken } from '@fraqjs/kernel';
+
 import { tintedBackground } from '#main/plugins/appearance/colors.ts';
 import { customTheme, defaultTheme, isThemeChoice, tintedTheme } from '#main/plugins/appearance/themes.ts';
 

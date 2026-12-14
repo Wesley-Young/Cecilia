@@ -1,7 +1,7 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Avatar } from '@heroui/react';
 import { createContext, memo, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
 
-import type { Peer } from '#core/model/peer.ts';
 import { useImageViewer } from '@/components/ImageViewer';
 import { avatarUrl, initial } from '@/lib/format';
 import { mockAvatarUrl } from '@/lib/mock-avatar';

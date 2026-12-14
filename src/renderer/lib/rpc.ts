@@ -1,13 +1,14 @@
+import { PortConnection, portLink } from '@acidify/cecilia-rpc/port-link';
+import type { CoreRouter } from '@acidify/cecilia-rpc/router';
 import { QueryClient } from '@tanstack/react-query';
 import { createTRPCClient, httpLink, httpSubscriptionLink, splitLink, TRPCClientError } from '@trpc/client';
 import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query';
 
-// The only renderer file allowed to reach into other processes, and only for types.
-import type { CoreRouter } from '#account/rpc/router.ts';
+// The only renderer file allowed to reach into the main process, and only for types.
 import type { ShellRouter } from '#main/shell-rpc.ts';
-import { PortConnection, portLink } from './port-link.ts';
 
-export type { ChatUpdate, CoreInputs, CoreOutputs } from '#account/rpc/router.ts';
+export type { ChatUpdate, CoreInputs, CoreOutputs } from '@acidify/cecilia-rpc/router';
+
 export type {
   GitHubCommitPreview,
   GitHubIssuePreview,

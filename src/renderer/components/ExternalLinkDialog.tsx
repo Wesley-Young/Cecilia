@@ -1,9 +1,9 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { AlertDialog, Button, Checkbox, Label, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 
-import type { Peer } from '#core/model/peer.ts';
 import { OverlayHost } from '@/components/OverlayHost';
 import { registerExternalLinkOpener, resolveLink } from '@/lib/extensions/registry';
 import { getConfirmExternalLinks, setConfirmExternalLinks } from '@/lib/preferences';

@@ -1,3 +1,5 @@
+import { chordOf } from '@acidify/cecilia-core/model/keybinding';
+import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { Button, Dropdown, Modal, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, FoldVertical, ImageOff, LocateFixed, UnfoldVertical, X } from 'lucide-react';
@@ -14,8 +16,6 @@ import {
   useState,
 } from 'react';
 
-import { chordOf } from '#core/model/keybinding.ts';
-import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { copyImage } from '@/lib/clipboard';
 import { extractGalleryImages, registerImageViewerOpener } from '@/lib/extensions/registry';

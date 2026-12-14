@@ -1,9 +1,9 @@
+import type { LoginState, QrCodeState } from '@acidify/cecilia-core/model/login';
 import { AlertDialog, Button, Chip, Dropdown, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleAlert, Ellipsis, KeyRound, Laptop, RotateCw, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
-import type { LoginState, QrCodeState } from '#core/model/login.ts';
 import AccountList from '@/components/AccountList';
 import AddAccountForm from '@/components/AddAccountForm';
 import AppLogo from '@/components/AppLogo';

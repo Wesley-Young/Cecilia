@@ -1,7 +1,7 @@
+import { chordAccelerator, type KeybindingAction, resolveKeybindings } from '@acidify/cecilia-core/model/keybinding';
 import { serviceToken } from '@fraqjs/kernel';
 import { app, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 
-import { chordAccelerator, type KeybindingAction, resolveKeybindings } from '#core/model/keybinding.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ExtensionHostService, RegisteredExtensionMenuItem } from '#main/plugins/extensions/service.ts';
 import { defaultZoom, type ShellPrefsStore, snapZoom, zoomStep } from '#main/plugins/prefs/service.ts';

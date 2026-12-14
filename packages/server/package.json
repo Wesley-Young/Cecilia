@@ -1,0 +1,42 @@
+{
+  "name": "@acidify/cecilia-server",
+  "version": "0.17.0",
+  "description": "Standalone headless HTTP/2 daemon for Cecilia",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "bin": {
+    "cecilia-server": "./dist/index.mjs"
+  },
+  "exports": {
+    ".": {
+      "cecilia-source": "./src/daemon.ts",
+      "default": "./src/daemon.ts"
+    },
+    "./dev": {
+      "cecilia-source": "./src/dev.ts",
+      "default": "./src/dev.ts"
+    },
+    "./secrets": {
+      "cecilia-source": "./src/secrets.ts",
+      "default": "./src/secrets.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acidify/cecilia-core": "workspace:*",
+    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "@acidify/cecilia-rpc": "workspace:*",
+    "@acidify/core": "2.0.0-rc.87",
+    "@fraqjs/kernel": "1.1.1",
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "tsdown": "^0.23.8",
+    "typescript": "7.0.2"
+  }
+}

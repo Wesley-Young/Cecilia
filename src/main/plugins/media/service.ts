@@ -1,6 +1,6 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
-import type { Peer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CacheLimitPrefs, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';

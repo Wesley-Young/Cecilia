@@ -1,0 +1,157 @@
+{
+  "name": "@acidify/cecilia-core",
+  "version": "0.17.0",
+  "description": "Headless IM domain services, plugins, and models for Cecilia",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "imports": {
+    "#core/*": "./src/*"
+  },
+  "exports": {
+    ".": {
+      "cecilia-source": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./app": {
+      "cecilia-source": "./src/app.ts",
+      "default": "./src/app.ts"
+    },
+    "./context": {
+      "cecilia-source": "./src/context.ts",
+      "default": "./src/context.ts"
+    },
+    "./errors": {
+      "cecilia-source": "./src/errors.ts",
+      "default": "./src/errors.ts"
+    },
+    "./profiles": {
+      "cecilia-source": "./src/profiles.ts",
+      "default": "./src/profiles.ts"
+    },
+    "./status": {
+      "cecilia-source": "./src/status.ts",
+      "default": "./src/status.ts"
+    },
+    "./account": {
+      "cecilia-source": "./src/account/index.ts",
+      "default": "./src/account/index.ts"
+    },
+    "./account/service": {
+      "cecilia-source": "./src/account/service.ts",
+      "default": "./src/account/service.ts"
+    },
+    "./acidify": {
+      "cecilia-source": "./src/acidify/index.ts",
+      "default": "./src/acidify/index.ts"
+    },
+    "./acidify/app-info": {
+      "cecilia-source": "./src/acidify/app-info.ts",
+      "default": "./src/acidify/app-info.ts"
+    },
+    "./chat-store": {
+      "cecilia-source": "./src/chat-store/index.ts",
+      "default": "./src/chat-store/index.ts"
+    },
+    "./chat-store/service": {
+      "cecilia-source": "./src/chat-store/service.ts",
+      "default": "./src/chat-store/service.ts"
+    },
+    "./chat-store/files": {
+      "cecilia-source": "./src/chat-store/files.ts",
+      "default": "./src/chat-store/files.ts"
+    },
+    "./chat-store/schema": {
+      "cecilia-source": "./src/chat-store/schema.ts",
+      "default": "./src/chat-store/schema.ts"
+    },
+    "./client": {
+      "cecilia-source": "./src/client/service.ts",
+      "default": "./src/client/service.ts"
+    },
+    "./contacts": {
+      "cecilia-source": "./src/contacts/index.ts",
+      "default": "./src/contacts/index.ts"
+    },
+    "./contacts/service": {
+      "cecilia-source": "./src/contacts/service.ts",
+      "default": "./src/contacts/service.ts"
+    },
+    "./conversations": {
+      "cecilia-source": "./src/conversations/index.ts",
+      "default": "./src/conversations/index.ts"
+    },
+    "./conversations/service": {
+      "cecilia-source": "./src/conversations/service.ts",
+      "default": "./src/conversations/service.ts"
+    },
+    "./database": {
+      "cecilia-source": "./src/database/index.ts",
+      "default": "./src/database/index.ts"
+    },
+    "./faces": {
+      "cecilia-source": "./src/faces/index.ts",
+      "default": "./src/faces/index.ts"
+    },
+    "./faces/service": {
+      "cecilia-source": "./src/faces/service.ts",
+      "default": "./src/faces/service.ts"
+    },
+    "./mock": {
+      "cecilia-source": "./src/mock/index.ts",
+      "default": "./src/mock/index.ts"
+    },
+    "./secrets": {
+      "cecilia-source": "./src/secrets/index.ts",
+      "default": "./src/secrets/index.ts"
+    },
+    "./secrets/service": {
+      "cecilia-source": "./src/secrets/service.ts",
+      "default": "./src/secrets/service.ts"
+    },
+    "./settings": {
+      "cecilia-source": "./src/settings/index.ts",
+      "default": "./src/settings/index.ts"
+    },
+    "./settings/service": {
+      "cecilia-source": "./src/settings/service.ts",
+      "default": "./src/settings/service.ts"
+    },
+    "./sync": {
+      "cecilia-source": "./src/sync/index.ts",
+      "default": "./src/sync/index.ts"
+    },
+    "./sync/service": {
+      "cecilia-source": "./src/sync/service.ts",
+      "default": "./src/sync/service.ts"
+    },
+    "./model/*": {
+      "cecilia-source": "./src/model/*.ts",
+      "default": "./src/model/*.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "@acidify/core": "2.0.0-rc.87",
+    "@fraqjs/kernel": "1.1.1",
+    "@fraqjs/plugin-kysely": "1.1.0",
+    "kysely": "0.29.8",
+    "mitt": "3.0.1"
+  },
+  "peerDependencies": {
+    "silk-wasm": "^3.7.1"
+  },
+  "peerDependenciesMeta": {
+    "silk-wasm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "silk-wasm": "^3.7.1",
+    "typescript": "7.0.2"
+  }
+}

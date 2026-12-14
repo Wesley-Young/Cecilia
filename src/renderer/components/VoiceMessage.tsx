@@ -1,8 +1,8 @@
+import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { Forward, ListChecks, Pause, Play, Quote, Undo2 } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useRef, useState } from 'react';
 
-import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
 import { voiceDuration } from '@/lib/format';

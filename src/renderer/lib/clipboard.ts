@@ -1,4 +1,5 @@
-import { copyableText, type ImageSubType, type Segment, visibleSegments } from '#core/model/segment.ts';
+import { copyableText, type ImageSubType, type Segment, visibleSegments } from '@acidify/cecilia-core/model/segment';
+
 import { shellClient } from '@/lib/rpc';
 
 export const faceIdAttr = 'data-cecilia-face-id';

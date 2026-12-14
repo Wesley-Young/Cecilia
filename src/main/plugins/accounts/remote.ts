@@ -1,10 +1,4 @@
-import type { Logger } from '@fraqjs/kernel';
-import { TRPCError } from '@trpc/server';
-import { MessageChannelMain, type WebContents } from 'electron';
-
-import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
-import type { AccountsState, AddAccountInput } from '#account/profiles.ts';
-import { type Http2ConnectionState, Http2CoreClient, Http2TransportError } from '#account/rpc/h2-client.ts';
+import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import {
   type ControlAccountIdPayload,
   type ControlAddAccountPayload,
@@ -18,7 +12,13 @@ import {
   h2ControlRemoveAccountPath,
   h2ControlStatePath,
   h2ControlSwitchAccountPath,
-} from '#account/server/control-protocol.ts';
+} from '@acidify/cecilia-rpc/control-protocol';
+import { type Http2ConnectionState, Http2CoreClient, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
+import type { Logger } from '@fraqjs/kernel';
+import { TRPCError } from '@trpc/server';
+import { MessageChannelMain, type WebContents } from 'electron';
+
+import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
 import { bridgePortToHttp2, Http2FileUploadTransport } from './h2-bridge.ts';
 import { corePortChannel } from './local.ts';
 import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';

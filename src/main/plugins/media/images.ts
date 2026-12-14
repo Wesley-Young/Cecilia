@@ -1,7 +1,6 @@
+import { type ImageFormat, maxImageSize, sniffImageFormat } from '@acidify/cecilia-core/model/segment';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-
-import { type ImageFormat, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 
 import { randomBytes } from 'node:crypto';
 

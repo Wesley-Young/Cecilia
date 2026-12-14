@@ -1,18 +1,18 @@
-import { Button, Chip, Popover, Spinner, Tabs, toast } from '@heroui/react';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { Bell, CircleHelp, RefreshCw, UserPlus } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { VList, type VListHandle } from 'virtua';
-
-import { type Friend, friendName, type Group } from '#core/model/contact.ts';
+import { type Friend, friendName, type Group } from '@acidify/cecilia-core/model/contact';
 import {
   type FriendNotification,
   type GroupNotification,
   type GroupRequestType,
   groupNotificationTime,
   type RequestState,
-} from '#core/model/notification.ts';
-import type { Scene } from '#core/model/peer.ts';
+} from '@acidify/cecilia-core/model/notification';
+import type { Scene } from '@acidify/cecilia-core/model/peer';
+import { Button, Chip, Popover, Spinner, Tabs, toast } from '@heroui/react';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { Bell, CircleHelp, RefreshCw, UserPlus } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { VList, type VListHandle } from 'virtua';
+
 import AcceptFriendDialog from '@/components/AcceptFriendDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { FriendCard, UserCard, useProfilePopover } from '@/components/ProfileCard';

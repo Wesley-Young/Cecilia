@@ -1,3 +1,11 @@
+import type { AppErrorKind } from '@acidify/cecilia-core/errors';
+import type { AccountSettings } from '@acidify/cecilia-core/model/settings';
+import {
+  type AccountsState,
+  type AddAccountInput,
+  type ProfileStore,
+  profileIdOf,
+} from '@acidify/cecilia-core/profiles';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { MessageChannelMain, type UtilityProcess, utilityProcess, type WebContents } from 'electron';
@@ -10,9 +18,6 @@ import type {
   LocalFileUploadError,
   LocalFileUploadRequest,
 } from '#account/control.ts';
-import { type AccountsState, type AddAccountInput, type ProfileStore, profileIdOf } from '#account/profiles.ts';
-import type { AppErrorKind } from '#core/errors.ts';
-import type { AccountSettings } from '#core/model/settings.ts';
 import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';

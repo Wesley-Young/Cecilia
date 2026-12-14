@@ -2,6 +2,15 @@ import { Dropdown, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
+import {
+  type MarkdownImageMeta,
+  normalizeMarkdownImageUrl,
+  parseMarkdownImageAlt,
+  parseMarkdownLinkTarget,
+  stripLeadingLinkEmoji,
+} from '@acidify/cecilia-core/model/markdown';
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Check, CheckSquare, Copy, Expand, ImageOff, Link2, Square } from 'lucide-react';
 import type { Token, Tokens } from 'marked';
 import {
@@ -17,15 +26,6 @@ import {
   useState,
 } from 'react';
 
-import {
-  type MarkdownImageMeta,
-  normalizeMarkdownImageUrl,
-  parseMarkdownImageAlt,
-  parseMarkdownLinkTarget,
-  stripLeadingLinkEmoji,
-} from '#core/model/markdown.ts';
-import type { ChatMessage } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
 import { type ChatActions, useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';

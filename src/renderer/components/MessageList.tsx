@@ -1,3 +1,14 @@
+import { type MemberRole, memberName } from '@acidify/cecilia-core/model/contact';
+import {
+  type ChatMessage,
+  isForwardableMessage,
+  isSingleForwardableMessage,
+  noticeSegment,
+  nudgeSegment,
+  recallNotice,
+} from '@acidify/cecilia-core/model/message';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { isRepeatableSegments, summarize } from '@acidify/cecilia-core/model/segment';
 import { Button, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Undo2, X } from 'lucide-react';
@@ -15,17 +26,6 @@ import {
 } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
-import { type MemberRole, memberName } from '#core/model/contact.ts';
-import {
-  type ChatMessage,
-  isForwardableMessage,
-  isSingleForwardableMessage,
-  noticeSegment,
-  nudgeSegment,
-  recallNotice,
-} from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
-import { isRepeatableSegments, summarize } from '#core/model/segment.ts';
 import { useChatActions } from '@/components/ChatActions';
 import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';

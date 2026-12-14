@@ -1,3 +1,12 @@
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import { peerKey } from '@acidify/cecilia-core/model/peer';
+import {
+  type ImageSubType,
+  isMarkdownFallbackSegment,
+  type Segment,
+  summarize,
+  type VideoSegment,
+} from '@acidify/cecilia-core/model/segment';
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -17,15 +26,6 @@ import {
 } from 'lucide-react';
 import { type ClipboardEvent, type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
 
-import type { ChatMessage } from '#core/model/message.ts';
-import { peerKey } from '#core/model/peer.ts';
-import {
-  type ImageSubType,
-  isMarkdownFallbackSegment,
-  type Segment,
-  summarize,
-  type VideoSegment,
-} from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import CoverImage from '@/components/CoverImage';
 import { composeRendererChain } from '@/components/ExtensionRendererChain';

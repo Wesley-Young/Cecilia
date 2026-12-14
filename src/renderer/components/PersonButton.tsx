@@ -1,10 +1,10 @@
+import { canMuteMember, type GroupMember, isMemberMuted, memberName } from '@acidify/cecilia-core/model/contact';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Dropdown, Popover, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Award, BellRing, MessageCircle, Mic, MicOff, PenLine, Pointer } from 'lucide-react';
 import { type Key, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
-import { canMuteMember, type GroupMember, isMemberMuted, memberName } from '#core/model/contact.ts';
-import type { Peer } from '#core/model/peer.ts';
 import { useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import EditCardDialog from '@/components/EditCardDialog';

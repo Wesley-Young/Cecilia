@@ -1,7 +1,7 @@
+import type { GroupMember } from '@acidify/cecilia-core/model/contact';
 import { Chip } from '@heroui/react';
 import { Bot } from 'lucide-react';
 
-import type { GroupMember } from '#core/model/contact.ts';
 import { roleLabels } from '@/lib/format';
 
 export type MemberBadgeTone = 'owner' | 'admin' | 'titled' | 'member';

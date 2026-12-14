@@ -1,4 +1,4 @@
-import { extensionIdPattern } from '#core/model/extension.ts';
+import { extensionIdPattern } from '@acidify/cecilia-core/model/extension';
 
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';

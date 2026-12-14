@@ -1,10 +1,10 @@
+import type { ForwardedMessage } from '@acidify/cecilia-core/model/message';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Avatar, Button, Modal, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, Undo2, X } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { ForwardedMessage } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
 import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import Flash from '@/components/Flash';
 import { type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCard';

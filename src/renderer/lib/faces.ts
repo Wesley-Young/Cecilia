@@ -1,7 +1,7 @@
+import { type FaceDetail, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { type FaceDetail, isOnDemandFaceId } from '#core/model/face.ts';
 import { useInViewport, useWindowActive } from './animation.ts';
 import { useMediaQuery } from './media.ts';
 import { core, shell } from './rpc.ts';

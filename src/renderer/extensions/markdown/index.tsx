@@ -1,4 +1,5 @@
-import { essentialExtensionIds } from '#core/model/extension.ts';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+
 import { MarkdownView } from '@/components/MarkdownView';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { extractMarkdownImages, markdownImageItemId } from '@/lib/markdown';

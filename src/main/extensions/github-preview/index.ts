@@ -1,4 +1,9 @@
-import { bundledExtensionDefaults, bundledExtensionIds, findBundledManifest } from '#core/model/extension.ts';
+import {
+  bundledExtensionDefaults,
+  bundledExtensionIds,
+  findBundledManifest,
+} from '@acidify/cecilia-core/model/extension';
+
 import type {
   BundledMainExtensionDefinition,
   ExtensionLogger,

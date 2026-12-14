@@ -1,10 +1,10 @@
+import { type GroupAnnouncement, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Chip, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, RefreshCw, X } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { type GroupAnnouncement, isRobotUin, memberName } from '#core/model/contact.ts';
-import type { Peer } from '#core/model/peer.ts';
 import { type ChatActions, ChatActionsContext, useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';

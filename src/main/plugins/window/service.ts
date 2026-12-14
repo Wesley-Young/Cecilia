@@ -1,7 +1,7 @@
+import { type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
 import { serviceToken } from '@fraqjs/kernel';
 import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
-import { type Peer, samePeer } from '#core/model/peer.ts';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';

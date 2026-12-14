@@ -1,7 +1,4 @@
-import type { Logger } from '@fraqjs/kernel';
-import { z } from 'zod';
-
-import { AppError } from '#core/errors.ts';
+import { AppError } from '@acidify/cecilia-core/errors';
 import {
   type ExtensionManifest,
   type ExternalPluginManifest,
@@ -11,7 +8,10 @@ import {
   type PluginConfigField,
   type PluginConfigSchema,
   pluginApiVersion,
-} from '#core/model/extension.ts';
+} from '@acidify/cecilia-core/model/extension';
+import type { Logger } from '@fraqjs/kernel';
+import { z } from 'zod';
+
 import { extractZip, type ZipEntry } from '#main/plugins/media/zip.ts';
 import type { MainExtensionModule } from './types.ts';
 

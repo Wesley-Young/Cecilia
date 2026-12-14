@@ -195,9 +195,18 @@ importers:
         specifier: 1.3.39-g8d2844f
         version: 1.3.39-g8d2844f
     devDependencies:
+      '@acidify/cecilia-core':
+        specifier: workspace:*
+        version: link:packages/core
       '@acidify/cecilia-plugin-sdk':
         specifier: workspace:*
         version: link:packages/plugin-sdk
+      '@acidify/cecilia-rpc':
+        specifier: workspace:*
+        version: link:packages/rpc
+      '@acidify/cecilia-server':
+        specifier: workspace:*
+        version: link:packages/server
       '@biomejs/biome':
         specifier: 2.6.4
         version: 2.6.4
@@ -376,6 +385,37 @@ importers:
         specifier: 8.3.5
         version: 8.3.5(@types/node@24.19.2)(jiti@2.7.0)
 
+  packages/core:
+    dependencies:
+      '@acidify/cecilia-plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@acidify/core':
+        specifier: 2.0.0-rc.87
+        version: 2.0.0-rc.87
+      '@fraqjs/kernel':
+        specifier: 1.1.1
+        version: 1.1.1
+      '@fraqjs/plugin-kysely':
+        specifier: 1.1.0
+        version: 1.1.0(@fraqjs/kernel@1.1.1)
+      kysely:
+        specifier: 0.29.8
+        version: 0.29.8
+      mitt:
+        specifier: 3.0.1
+        version: 3.0.1
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      silk-wasm:
+        specifier: ^3.7.1
+        version: 3.7.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/plugin-sdk:
     dependencies:
       '@tanstack/react-query':
@@ -387,6 +427,65 @@ importers:
       vite:
         specifier: '>=6.0.0'
         version: 8.3.5(@types/node@24.19.2)(jiti@2.7.0)
+
+  packages/rpc:
+    dependencies:
+      '@acidify/cecilia-core':
+        specifier: workspace:*
+        version: link:../core
+      '@acidify/cecilia-plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@fraqjs/kernel':
+        specifier: 1.1.1
+        version: 1.1.1
+      '@trpc/server':
+        specifier: 11.22.1
+        version: 11.22.1(typescript@7.0.2)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@trpc/client':
+        specifier: 11.22.1
+        version: 11.22.1(@trpc/server@11.22.1(typescript@7.0.2))(typescript@7.0.2)
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  packages/server:
+    dependencies:
+      '@acidify/cecilia-core':
+        specifier: workspace:*
+        version: link:../core
+      '@acidify/cecilia-plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@acidify/cecilia-rpc':
+        specifier: workspace:*
+        version: link:../rpc
+      '@acidify/core':
+        specifier: 2.0.0-rc.87
+        version: 2.0.0-rc.87
+      '@fraqjs/kernel':
+        specifier: 1.1.1
+        version: 1.1.1
+      commander:
+        specifier: ^15.1.0
+        version: 15.1.0
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.2
+      tsdown:
+        specifier: ^0.23.8
+        version: 0.23.8(typescript@7.0.2)
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
 
 packages:
 

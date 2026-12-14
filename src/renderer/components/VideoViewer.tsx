@@ -1,3 +1,5 @@
+import { chordOf, type KeybindingAction } from '@acidify/cecilia-core/model/keybinding';
+import type { VideoSegment } from '@acidify/cecilia-core/model/segment';
 import { Button, Dropdown, Label, Modal, Spinner, toast } from '@heroui/react';
 import {
   AlertCircle,
@@ -27,8 +29,6 @@ import {
 } from 'react';
 import type { Selection } from 'react-aria-components';
 
-import { chordOf, type KeybindingAction } from '#core/model/keybinding.ts';
-import type { VideoSegment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { registerVideoViewerOpener } from '@/lib/extensions/registry';
 import { fileSize, videoDuration } from '@/lib/format';

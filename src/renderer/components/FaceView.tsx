@@ -1,3 +1,5 @@
+import { faceSummary } from '@acidify/cecilia-core/model/face';
+import { type Segment, summarize, visibleSegments } from '@acidify/cecilia-core/model/segment';
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light';
@@ -13,8 +15,6 @@ import {
   useState,
 } from 'react';
 
-import { faceSummary } from '#core/model/face.ts';
-import { type Segment, summarize, visibleSegments } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';

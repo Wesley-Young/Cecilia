@@ -1,4 +1,4 @@
-import type { MessageStatus } from '#core/model/message.ts';
+import type { MessageStatus } from '@acidify/cecilia-core/model/message';
 
 const corners = {
   in: {

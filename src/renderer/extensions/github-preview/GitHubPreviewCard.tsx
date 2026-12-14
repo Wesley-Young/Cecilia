@@ -1,3 +1,4 @@
+import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Chip, Dropdown, Separator, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -24,7 +25,6 @@ import {
 } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 
-import { bundledExtensionIds } from '#core/model/extension.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { copyParts } from '@/lib/clipboard';

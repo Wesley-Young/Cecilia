@@ -1,3 +1,14 @@
+import {
+  type Conversation,
+  friendName,
+  type GroupMsgMask,
+  groupMsgMasks,
+  groupName,
+  isFoldedInAssistant,
+  isFoldedInShielded,
+} from '@acidify/cecilia-core/model/contact';
+import { chordOf } from '@acidify/cecilia-core/model/keybinding';
+import { type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
 import { Avatar, Button, Chip, Dropdown, SearchField, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, ChevronLeft, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
@@ -17,17 +28,6 @@ import {
 } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
-import {
-  type Conversation,
-  friendName,
-  type GroupMsgMask,
-  groupMsgMasks,
-  groupName,
-  isFoldedInAssistant,
-  isFoldedInShielded,
-} from '#core/model/contact.ts';
-import { chordOf } from '#core/model/keybinding.ts';
-import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
 import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import Flash from '@/components/Flash';

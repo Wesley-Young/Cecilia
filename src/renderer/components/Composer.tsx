@@ -1,3 +1,7 @@
+import { chordLabel, chordOf } from '@acidify/cecilia-core/model/keybinding';
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
+import { type ImageSubType, maxImageSize, type Segment } from '@acidify/cecilia-core/model/segment';
 import { Button, Dropdown, Spinner, toast } from '@heroui/react';
 import { HistoryExtension } from '@lexical/history';
 import { PlainTextExtension } from '@lexical/plain-text';
@@ -47,10 +51,6 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import { chordLabel, chordOf } from '#core/model/keybinding.ts';
-import type { ChatMessage } from '#core/model/message.ts';
-import { type Peer, peerKey } from '#core/model/peer.ts';
-import { type ImageSubType, maxImageSize, type Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { ExtensionSlot } from '@/components/ExtensionSlot';

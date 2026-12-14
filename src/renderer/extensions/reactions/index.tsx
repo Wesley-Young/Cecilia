@@ -1,9 +1,9 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import { reactionKey } from '@acidify/cecilia-core/model/reaction';
 import { toast } from '@heroui/react';
 import { useMemo, useRef, useState } from 'react';
 
-import { essentialExtensionIds } from '#core/model/extension.ts';
-import type { ChatMessage } from '#core/model/message.ts';
-import { reactionKey } from '#core/model/reaction.ts';
 import ReactionBar, { QuickReactionStrip } from '@/components/ReactionBar';
 import ReactionPicker from '@/components/ReactionPicker';
 import { recordRecentReaction } from '@/lib/emoji-reactions';

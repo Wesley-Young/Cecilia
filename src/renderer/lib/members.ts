@@ -1,4 +1,5 @@
-import { type GroupMember, type MemberRole, memberName } from '#core/model/contact.ts';
+import { type GroupMember, type MemberRole, memberName } from '@acidify/cecilia-core/model/contact';
+
 import { compareNames } from '@/lib/collate';
 
 /** Roles in the order members are listed: the owner, then admins, then everyone else. */

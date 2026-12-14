@@ -1,9 +1,3 @@
-import { Button, Chip, toast } from '@heroui/react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useSubscription } from '@trpc/tanstack-react-query';
-import { Forward, Upload } from 'lucide-react';
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-
 import {
   type Conversation,
   friendName,
@@ -11,11 +5,17 @@ import {
   isGroupAssistant,
   isGroupMuted,
   isGroupShielded,
-} from '#core/model/contact.ts';
-import type { LoginState } from '#core/model/login.ts';
-import { type ChatMessage, isForwardableMessage } from '#core/model/message.ts';
-import { type Peer, peerKey, samePeer } from '#core/model/peer.ts';
-import { maxForwardMessages } from '#core/model/segment.ts';
+} from '@acidify/cecilia-core/model/contact';
+import type { LoginState } from '@acidify/cecilia-core/model/login';
+import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
+import { type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
+import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
+import { Button, Chip, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useSubscription } from '@trpc/tanstack-react-query';
+import { Forward, Upload } from 'lucide-react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';

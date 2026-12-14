@@ -1,9 +1,9 @@
+import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { Button, Checkbox, Stack, TextField, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useMemo, useState } from 'react';
 
-import { bundledExtensionIds } from '#core/model/extension.ts';
-import type { Segment } from '#core/model/segment.ts';
 import type { RendererExtensionContext, RendererExtensionDefinition } from '@/lib/extensions/types';
 import type { GitHubStatus } from '@/lib/rpc';
 import { GitHubPreviewCard } from './GitHubPreviewCard';

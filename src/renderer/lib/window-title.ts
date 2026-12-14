@@ -1,9 +1,9 @@
+import type { Conversation } from '@acidify/cecilia-core/model/contact';
+import type { LoginState, LoginStateKind } from '@acidify/cecilia-core/model/login';
+import type { Scene } from '@acidify/cecilia-core/model/peer';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
-import type { Conversation } from '#core/model/contact.ts';
-import type { LoginState, LoginStateKind } from '#core/model/login.ts';
-import type { Scene } from '#core/model/peer.ts';
 import { useWindowTitleTemplate } from '@/lib/preferences';
 import { core, type ShellOutputs, shell } from '@/lib/rpc';
 

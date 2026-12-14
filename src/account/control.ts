@@ -1,30 +1,13 @@
 // The control channel between the main process and an account process (`process.parentPort`). RPC from windows
 // does not go through here: each window gets its own MessagePort, handed over with a `connect` message.
 
+import type { AppErrorKind } from '@acidify/cecilia-core/errors';
+import type { AlertDismiss, MessageAlert } from '@acidify/cecilia-core/model/alert';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import type { AccountConfig, AppInfoOption } from '@acidify/cecilia-core/model/settings';
 import type { AccountLoginState, AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
 
-import type { AppErrorKind } from '#core/errors.ts';
-import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
-import type { Peer } from '#core/model/peer.ts';
-import type { AccountSettings, AppInfoOption } from '#core/model/settings.ts';
-
-export type { AccountLoginState, AccountStatus };
-
-/** How the main process starts an account. Everything about logging in is in the account's own settings. */
-export interface AccountConfig {
-  /** Stable identifier of the active profile (`mock` or `uin-<qq>`), or null before any real account exists. */
-  profileId: string | null;
-  /** Holds the database and private metadata/outgoing cache of this account, or null for an unconfigured process. */
-  profileDir: string | null;
-  /** Local authenticated bridge URL forwarding Sign API requests through the main process's proxy session. */
-  signBridgeUrl?: string;
-  /** Use the mock client instead of logging in. */
-  mock: boolean;
-  /** Suppress periodic random mock chatter when running in mock mode. */
-  mockQuiet?: boolean | undefined;
-  /** Seed settings written once when starting a freshly added account profile. */
-  initialSettings?: AccountSettings | undefined;
-}
+export type { AccountConfig, AccountLoginState, AccountStatus };
 
 export type SecretOperation =
   | { op: 'get'; key: string }

@@ -1,7 +1,7 @@
+import type { FaceAdvAsset, FaceBaseAsset } from '@acidify/cecilia-core/model/face';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 
-import type { FaceAdvAsset, FaceBaseAsset } from '#core/model/face.ts';
 import { extractZip, type ZipEntry } from './zip.ts';
 
 import { createHash, randomBytes } from 'node:crypto';

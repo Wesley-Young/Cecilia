@@ -1,7 +1,7 @@
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import type { NoticeSegment, Segment, VideoSegment } from '@acidify/cecilia-core/model/segment';
 import { useSyncExternalStore } from 'react';
 
-import type { ChatMessage } from '#core/model/message.ts';
-import type { NoticeSegment, Segment, VideoSegment } from '#core/model/segment.ts';
 import type {
   AfterSendEvent,
   AfterSendHook,

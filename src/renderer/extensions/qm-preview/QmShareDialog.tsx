@@ -1,10 +1,10 @@
+import { friendName } from '@acidify/cecilia-core/model/contact';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { getCeciliaSdk } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Avatar, Button, Chip, Dialog, Skeleton, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, Copy, Link2, RotateCw, User, Users } from 'lucide-react';
 
-import { friendName } from '#core/model/contact.ts';
-import type { Peer } from '#core/model/peer.ts';
 import QrCode from '@/components/QrCode';
 import type { RendererExtensionContext } from '@/lib/extensions/types';
 import type { ParsedQmLink, QmPreviewResult } from './links';

@@ -4,7 +4,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } fro
 import { dirname, join, resolve } from 'node:path';
 
 const targetDir = resolve(process.argv[2] ?? 'out/server-runtime');
-const bundlePath = resolve('out/server/index.mjs');
+const serverDir = resolve('packages/server');
+const bundlePath = join(serverDir, 'dist/index.mjs');
 
 if (!existsSync(bundlePath)) {
   throw new Error(`Server bundle not found at ${bundlePath}. Run "pnpm build:server" first.`);
@@ -57,7 +58,7 @@ function stagePackage(pkgName, fromDir) {
 }
 
 for (const pkgName of rootExternals) {
-  stagePackage(pkgName, process.cwd());
+  stagePackage(pkgName, serverDir);
 }
 
 console.log(`Staged cecilia-server into ${targetDir} (${[...staged.keys()].join(', ')})`);

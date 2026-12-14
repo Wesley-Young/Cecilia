@@ -1,4 +1,4 @@
-import type { ImageFormat, ImageSubType } from '#core/model/segment.ts';
+import type { ImageFormat, ImageSubType } from '@acidify/cecilia-core/model/segment';
 
 /** A picture put into the composer, kept as the file it came from until it is sent. */
 export interface PastedImage {

@@ -1,6 +1,6 @@
+import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import { useCallback, useSyncExternalStore } from 'react';
 
-import { type Peer, peerKey } from '#core/model/peer.ts';
 import { coreClient, type StartUploadRequest, shellClient, type UploadPhase } from '@/lib/rpc';
 
 /** Size of each chunk streamed from a dropped `File` to the account backend. */

@@ -10,20 +10,20 @@
 ## 进程与目录
 
 - 主进程（`src/main/`）负责桌面外壳与本机资源：窗口、`app://` 协议、账号进程管理、safeStorage、扩展宿主，以及客户端本地的媒体缓存与解码（系统表情包、收藏表情图片、语音解码缓存、远端图片暂存）和文件下载。`app.ts` 是唯一的组装入口，kernel 插件在 `plugins/` 中，内置应用扩展的主进程入口在 `extensions/` 中。
-- 每个账号一个 utilityProcess（`src/account/`）。`app.ts` 是它的组装入口；`control.ts` 定义它与主进程之间的控制消息。
-- `src/core/`：与 Electron 无关的业务插件，运行在账号进程的 `ChatContext` 中。
-- 账号进程（`src/account/` + `src/core/`）只持有协议与权威状态：QQ 连接、会话与设置、SQLite 数据库、轻量元数据索引、发送中临时媒体，以及签发临时 CDN URL；不做客户端媒体二进制缓存、语音解码、表情包解压或系统目录文件下载。主进程的媒体与文件下载直连 CDN，不走 `NetworkService` 代理。
+- 每个账号一个 utilityProcess（`src/account/`）。`index.ts` 是 Electron utilityProcess 入口，调用 `@acidify/cecilia-core/app` 的 `createAccount` 并安装 `RpcPlugin`；`control.ts` 定义它与主进程之间的控制消息。
+- `packages/core/`（`@acidify/cecilia-core`）：与 Electron 无关的业务插件、领域模型、`createAccount` 组装入口、`ProfileStore` 与状态追踪，运行在账号进程或独立服务端的 `ChatContext` 中；`packages/rpc/`（`@acidify/cecilia-rpc`）：core tRPC 路由、MessagePort 传输与 HTTP/2+CBOR 线协议及控制面协议；`packages/server/`（`@acidify/cecilia-server`）：独立无头 HTTP/2 daemon 与 CLI。
+- 账号侧（`src/account/`、`@acidify/cecilia-core`、`@acidify/cecilia-rpc`、`@acidify/cecilia-server`）只持有协议与权威状态：QQ 连接、会话与设置、SQLite 数据库、轻量元数据索引、发送中临时媒体，以及签发临时 CDN URL；不做客户端媒体二进制缓存、语音解码、表情包解压或系统目录文件下载。主进程的媒体与文件下载直连 CDN，不走 `NetworkService` 代理。
 - `src/renderer/`：沙箱中的页面，不使用 Electron 和 Node API。`views/` 只放页面，页面之间不互相导入；共享界面在 `components/`；内置应用扩展的渲染入口在 `extensions/`；`lib/` 只放数据和工具函数，不依赖界面。
-- 依赖只能单向：renderer →（仅类型）account / main → core → `@acidify/cecilia-plugin-sdk`（`packages/plugin-sdk/`）。仓库采用 pnpm workspace（`packages/*`、`examples/*`），开发期通过 `cecilia-source` export condition 直接解析 SDK 源码。离开当前目录时用 subpath imports（`#core/*`、`#main/*`、`#account/*`，写 `.ts` 后缀）；渲染进程内部用 `@/`，不写后缀。
+- 依赖只能单向：renderer →（仅类型）main / `@acidify/cecilia-rpc` → `@acidify/cecilia-core` → `@acidify/cecilia-plugin-sdk`（`packages/plugin-sdk/`）；`server` 与 `account` 依赖 `@acidify/cecilia-rpc` 与 `@acidify/cecilia-core`，`main` 仅使用 `@acidify/cecilia-rpc` 客户端协议与 `@acidify/cecilia-core` 的纯模型/配置（不引入 `@acidify/core`）。仓库采用 pnpm workspace（`packages/*`、`examples/*`），开发与打包通过 `cecilia-source` export condition 直接解析 workspace 包源码。包内离开当前目录时用 subpath imports（`packages/core` 内用 `#core/*`，桌面端用 `#main/*`、`#account/*`，写 `.ts` 后缀）；跨包用 `@acidify/cecilia-*` 子路径导入；渲染进程内部用 `@/`，不写后缀。
 - Cecilia 的文件放在 Electron 的 userData 下，不在 home 下建点目录。本地运行时把 `CECILIA_HOME` 设为另一个目录，就不影响已安装的应用。
 - 日志经 kernel 的 logger 输出，账号进程的日志转发给主进程写出；日志文件只由持有单实例锁的进程打开。
 
 ## Kernel 插件
 
-本节约定 `@fraqjs/kernel` 服务插件（`src/core/` 与 `src/main/plugins/`）；用户可见的应用功能扩展见下一节。
+本节约定 `@fraqjs/kernel` 服务插件（`packages/core/src/`、`packages/rpc/src/` 与 `src/main/plugins/`）；用户可见的应用功能扩展见下一节。
 
 - `@fraqjs/kernel` 和 `@fraqjs/plugin-kysely` 的行为以 fraqjs/fraq 中对应版本的源码为准，`@acidify/core` 以 LagrangeDev/acidify 中对应版本的源码为准。
-- 每个插件独占一个目录，统一拆分为 `index.ts`（`definePlugin` 插件定义）和 `service.ts`（带 `static token` 的服务类；无服务类的纯初始化插件可省略 `service.ts`）。插件用 `#core/context.ts`（账号进程）或 `#main/context.ts`（主进程）的 `definePlugin` 定义，通过 `inject` / `provides` 声明依赖；kernel 按依赖排序，组装入口中的顺序无关紧要。
+- 每个插件独占一个目录，统一拆分为 `index.ts`（`definePlugin` 插件定义）和 `service.ts`（带 `static token` 的服务类；无服务类的纯初始化插件可省略 `service.ts`）。插件用 `@acidify/cecilia-core/context`（core 包内用 `#core/context.ts`，账号侧）或 `#main/context.ts`（主进程）的 `definePlugin` 定义，通过 `inject` / `provides` 声明依赖；kernel 按依赖排序，组装入口中的顺序无关紧要。
 - 异步准备写在插件的 `apply` 中，启动后才开始的工作写在 `start` 中；资源释放写在服务的 `dispose()` 里，kernel 按 provide 的逆序调用。
 - kernel 不支持热插拔：插件在启动前装好，Context 停止后不能重启。
 - 不使用构造函数参数属性（`erasableSyntaxOnly`），字段在类中声明后在构造函数里赋值。
@@ -41,7 +41,7 @@
 
 ## 数据边界
 
-- `@acidify/core` 的 Kotlin 对象只出现在 `core/acidify/`，由 `mapper.ts` 转成 `core/model/` 中的普通数据；对插件公开的纯领域类型由 `@acidify/cecilia-plugin-sdk/model` 唯一定义、`core/model/` 复导出并补充内部辅助函数。其他模块只用领域模型和 `ChatClient`。
+- `@acidify/core` 的 Kotlin 对象只出现在 `packages/core/src/acidify/`，由 `mapper.ts` 转成 `packages/core/src/model/` 中的普通数据；对插件公开的纯领域类型由 `@acidify/cecilia-plugin-sdk/model` 唯一定义、`@acidify/cecilia-core/model/*` 复导出并补充内部辅助函数。其他模块只用领域模型和 `ChatClient`。
 - uin、seq、时间在领域模型中是 `number`；只有超过 2^53 的值（如 messageUid）才用 `string`。
 - `ChatClient` 有两个实现：`acidify`（真实账号）和 `mock`（开发用），组装时二选一。
 - 事件只在 `ChatEvents` 中声明：`client/*` 是服务器报告的原始变化，`contacts/*` 和 `store/*` 是插件处理后的结果，界面只跟随后者。
@@ -50,7 +50,7 @@
 
 ## RPC
 
-- 账号与协议功能走 core router（`src/account/rpc/`，经主进程转交给窗口的 MessagePort），涉及外部资源时只提供元数据与临时 URL；桌面外壳、扩展宿主、本机媒体缓存/解码与文件下载走 shell router（`src/main/shell-rpc.ts`，走 `app://`）。
+- 账号与协议功能走 core router（`packages/rpc/src/`，经主进程转交给窗口的 MessagePort），涉及外部资源时只提供元数据与临时 URL；桌面外壳、扩展宿主、本机媒体缓存/解码与文件下载走 shell router（`src/main/shell-rpc.ts`，走 `app://`）。
 - 远程部署通过主进程托管的单连接 HTTP/2（CBOR 帧）复用 core router 与控制面，窗口侧仍走主进程桥接的 MessagePort；同一能力可同时保留本地同机快路径与远程慢路径（如文件上传）。
 - 远程协议兼容性由独立整数 `h2ProtocolVersion`（`x-cecilia-protocol`）控制，与 `package.json` 的应用版本号解耦：仅在对 core router 签名、控制面路由、事件结构或线协议做破坏性变更时递增，新增可选字段或纯界面/修复改动不递增；服务端鉴权后校验不通过统一返回 `426`，客户端收到后停止自动重连并提示升级。
 - preload 只负责转交 port，不暴露任何 API。不使用 `ipcMain`，新增能力一律写成 tRPC 过程；主动通知界面用 subscription。
@@ -90,5 +90,5 @@
 
 ## 验证
 
-- 日常验证：`pnpm typecheck`（覆盖 SDK、Node 与 Renderer）、`pnpm lint`、`pnpm build`；改动涉及 SDK 或账号/服务端共享代码时同时运行 `pnpm build:sdk` 与 `pnpm build:server`。
+- 日常验证：`pnpm typecheck`（覆盖 `plugin-sdk`、`core`、`rpc`、`server`、Node 与 Renderer）、`pnpm lint`、`pnpm build`；改动涉及 SDK 或核心/RPC/服务端代码时同时运行 `pnpm build:sdk` 与 `pnpm build:server`。
 - 不写测试。

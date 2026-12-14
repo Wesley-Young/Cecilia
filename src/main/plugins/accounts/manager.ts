@@ -1,10 +1,10 @@
+import { type AccountsState, type AddAccountInput, ProfileStore } from '@acidify/cecilia-core/profiles';
+import { Http2CoreClient, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { powerMonitor, type WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
-import { type AccountsState, type AddAccountInput, ProfileStore } from '#account/profiles.ts';
-import { Http2CoreClient, Http2TransportError } from '#account/rpc/h2-client.ts';
 import type { RemoteAccountConfig } from '#main/config.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import { normalizeRemoteUrl, type ShellPrefsStore } from '#main/plugins/prefs/service.ts';

@@ -1,6 +1,6 @@
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { createContext, useContext } from 'react';
 
-import type { ChatMessage } from '#core/model/message.ts';
 import { filterSlotEntries, useSlotEntries } from './registry';
 
 /** Message-level context supplied by `MessageBubble` so context menus and floating headers stay decoupled from features. */

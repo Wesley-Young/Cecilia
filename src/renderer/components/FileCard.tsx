@@ -1,11 +1,11 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { fileDownloadKey, type Segment } from '@acidify/cecilia-core/model/segment';
 import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
 import { Download, FolderOpen, Quote, Undo2 } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 
-import type { Peer } from '#core/model/peer.ts';
-import { fileDownloadKey, type Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon } from '@/components/FileIcon';
 import { fileSize } from '@/lib/format';

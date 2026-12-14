@@ -1,8 +1,8 @@
+import type { Conversation } from '@acidify/cecilia-core/model/contact';
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { useSyncExternalStore } from 'react';
 
-import type { Conversation } from '#core/model/contact.ts';
-import type { ChatMessage } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
 import type { ChatActions } from '@/components/ChatActions';
 import type { ActiveChatSnapshot, Disposable } from './types';
 

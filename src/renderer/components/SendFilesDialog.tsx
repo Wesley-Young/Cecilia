@@ -1,8 +1,8 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Modal } from '@heroui/react';
 import { X } from 'lucide-react';
 import { useRef } from 'react';
 
-import type { Peer } from '#core/model/peer.ts';
 import { FileIcon } from '@/components/FileIcon';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fileSize } from '@/lib/format';

@@ -1,4 +1,5 @@
-import type { Segment } from '#core/model/segment.ts';
+import type { Segment } from '@acidify/cecilia-core/model/segment';
+
 import { splitTextLinks } from '@/lib/links';
 import type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget } from '@/lib/rpc';
 

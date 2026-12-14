@@ -1,17 +1,18 @@
+import { bundledAppInfoOptions } from '@acidify/cecilia-core/acidify/app-info';
+import { createAccount } from '@acidify/cecilia-core/app';
+import { ChatStore } from '@acidify/cecilia-core/chat-store/service';
+import { ChatClient } from '@acidify/cecilia-core/client';
+import type { ChatContext } from '@acidify/cecilia-core/context';
+import { AppError } from '@acidify/cecilia-core/errors';
+import { trackAccountAlerts, trackAccountStatus } from '@acidify/cecilia-core/status';
+import { RpcPlugin } from '@acidify/cecilia-rpc';
+import { PortRpcServer } from '@acidify/cecilia-rpc/port-server';
+import { CoreRpc } from '@acidify/cecilia-rpc/service';
 import type { Logger, LogMessage } from '@fraqjs/kernel';
 import type { MessagePortMain } from 'electron';
 
-import { bundledAppInfoOptions } from '#core/acidify/app-info.ts';
-import { ChatStore } from '#core/chat-store/service.ts';
-import { ChatClient } from '#core/client/service.ts';
-import type { ChatContext } from '#core/context.ts';
-import { AppError } from '#core/errors.ts';
-import { createAccount } from './app.ts';
 import type { AccountMessage, HostMessage, LocalFileUploadRequest } from './control.ts';
-import { PortRpcServer } from './rpc/port-server.ts';
-import { CoreRpc } from './rpc/service.ts';
 import { HostSecrets } from './secrets/service.ts';
-import { trackAccountAlerts, trackAccountStatus } from './server/status.ts';
 
 import { createReadStream, mkdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -54,11 +55,12 @@ let stopAlerts: (() => void) | undefined;
 async function start(message: Extract<HostMessage, { type: 'init' }>) {
   if (message.config.profileDir) mkdirSync(message.config.profileDir, { recursive: true });
   const installClient = message.config.mock
-    ? await import('#core/mock/index.ts').then(({ MockPlugin }) => (ctx: ChatContext) => {
+    ? await import('@acidify/cecilia-core/mock').then(({ MockPlugin }) => (ctx: ChatContext) => {
         ctx.install(MockPlugin, { quiet: message.config.mockQuiet });
       })
     : undefined;
   const ctx = createAccount(message.config, secrets, installClient);
+  ctx.install(RpcPlugin);
   ctx.logBus.on('log', forwardLog);
   stop = async () => {
     rpc?.dispose();

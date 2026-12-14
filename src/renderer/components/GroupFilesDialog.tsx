@@ -1,3 +1,7 @@
+import { memberName } from '@acidify/cecilia-core/model/contact';
+import type { GroupFile, GroupFolder } from '@acidify/cecilia-core/model/group-file';
+import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { type FileDownloadState, fileDownloadKey } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, Dropdown, Modal, SearchField, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
@@ -5,10 +9,6 @@ import { ChevronLeft, ChevronRight, Download, FolderOpen, RefreshCw, Upload, X }
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
-import { memberName } from '#core/model/contact.ts';
-import type { GroupFile, GroupFolder } from '#core/model/group-file.ts';
-import type { Peer } from '#core/model/peer.ts';
-import { type FileDownloadState, fileDownloadKey } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon, FolderIcon } from '@/components/FileIcon';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';

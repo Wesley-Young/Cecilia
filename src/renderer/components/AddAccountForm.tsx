@@ -1,8 +1,8 @@
+import type { SettingsView } from '@acidify/cecilia-core/model/settings';
 import { Button, FieldError, Input, Label, ListBox, Select, TextField, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 
-import type { SettingsView } from '#core/model/settings.ts';
 import { errorMessage, fieldErrors, queryClient, shell } from '@/lib/rpc';
 
 interface Props {

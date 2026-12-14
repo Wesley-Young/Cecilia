@@ -1,4 +1,5 @@
-import { essentialExtensionIds } from '#core/model/extension.ts';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+
 import { ForwardCard } from '@/components/ForwardCard';
 import { standaloneVisualClasses } from '@/components/standalone-style';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';

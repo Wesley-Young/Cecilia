@@ -1,0 +1,53 @@
+import type { AccountService } from '@acidify/cecilia-core/account/service';
+import type { ChatStore } from '@acidify/cecilia-core/chat-store/service';
+import type { ChatClient } from '@acidify/cecilia-core/client';
+import type { ContactService } from '@acidify/cecilia-core/contacts/service';
+import type { ChatContext } from '@acidify/cecilia-core/context';
+import type { ConversationService } from '@acidify/cecilia-core/conversations/service';
+import type { FaceService } from '@acidify/cecilia-core/faces/service';
+import type { SyncService } from '@acidify/cecilia-core/sync/service';
+import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server';
+
+import { router } from './procedures.ts';
+import { contactRoutes } from './routes/contacts.ts';
+import { conversationRoutes } from './routes/conversations.ts';
+import { faceRoutes } from './routes/faces.ts';
+import { loginRoutes } from './routes/login.ts';
+import { mediaRoutes } from './routes/media.ts';
+import { messageRoutes } from './routes/messages.ts';
+import { settingRoutes } from './routes/settings.ts';
+import { syncRoutes } from './routes/sync.ts';
+import { updateRoutes } from './routes/updates.ts';
+
+export type { ChatUpdate } from './routes/updates.ts';
+
+/** The services behind the routes; the RPC plugin, which injects them, passes them in. */
+export interface RouterServices {
+  ctx: ChatContext;
+  client: ChatClient;
+  store: ChatStore;
+  contacts: ContactService;
+  conversations: ConversationService;
+  faces: FaceService;
+  sync: SyncService;
+  account: AccountService;
+}
+
+/** Combines every module's routes; this is the complete RPC surface of an account. */
+export function createCoreRouter(services: RouterServices) {
+  return router({
+    login: loginRoutes(services.client, services.account),
+    sync: syncRoutes(services.sync),
+    conversations: conversationRoutes(services.conversations),
+    contacts: contactRoutes(services.contacts),
+    messages: messageRoutes(services.store),
+    media: mediaRoutes(services.store, services.client),
+    faces: faceRoutes(services.faces),
+    settings: settingRoutes(services.account),
+    ...updateRoutes(services.ctx),
+  });
+}
+
+export type CoreRouter = ReturnType<typeof createCoreRouter>;
+export type CoreOutputs = inferRouterOutputs<CoreRouter>;
+export type CoreInputs = inferRouterInputs<CoreRouter>;

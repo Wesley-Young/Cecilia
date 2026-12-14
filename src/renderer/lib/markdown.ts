@@ -1,6 +1,9 @@
+import {
+  normalizeMarkdownImageUrl,
+  parseMarkdownImageAlt,
+  preprocessMarkdown,
+} from '@acidify/cecilia-core/model/markdown';
 import { Marked, type Token, type TokenizerExtension, type Tokens, type TokensList } from 'marked';
-
-import { normalizeMarkdownImageUrl, parseMarkdownImageAlt, preprocessMarkdown } from '#core/model/markdown.ts';
 
 /** An image extracted from a Markdown message in display order for the image viewer gallery. */
 export interface MarkdownGalleryImage {

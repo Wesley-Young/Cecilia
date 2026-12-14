@@ -1,8 +1,8 @@
+import { chordLabel, platformChord } from '@acidify/cecilia-core/model/keybinding';
 import { Input, Modal, TextField } from '@heroui/react';
 import { Search, Terminal } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
 
-import { chordLabel, platformChord } from '#core/model/keybinding.ts';
 import { executeCommand, useCommands } from '@/lib/extensions/registry';
 import { isMac } from '@/lib/preferences';
 

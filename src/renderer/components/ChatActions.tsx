@@ -1,6 +1,5 @@
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { createContext, useContext } from 'react';
-
-import type { ChatMessage } from '#core/model/message.ts';
 
 /** Payload for a QQ bot inline command link (`mqqapi://aio/inlinecmd`). */
 export interface BotCommandInvocation {

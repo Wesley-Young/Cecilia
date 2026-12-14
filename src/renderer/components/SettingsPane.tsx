@@ -1,3 +1,6 @@
+import { chordLabel } from '@acidify/cecilia-core/model/keybinding';
+import type { LoginState } from '@acidify/cecilia-core/model/login';
+import type { Segment } from '@acidify/cecilia-core/model/segment';
 import {
   Button,
   Chip,
@@ -54,9 +57,6 @@ import {
   useState,
 } from 'react';
 
-import { chordLabel } from '#core/model/keybinding.ts';
-import type { LoginState } from '#core/model/login.ts';
-import type { Segment } from '#core/model/segment.ts';
 import AccountList from '@/components/AccountList';
 import AddAccountDialog from '@/components/AddAccountDialog';
 import AppLogo from '@/components/AppLogo';

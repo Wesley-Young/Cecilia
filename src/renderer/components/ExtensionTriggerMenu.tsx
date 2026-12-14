@@ -1,9 +1,9 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { LexicalTypeaheadMenuPlugin, MenuOption, type TriggerFn } from '@lexical/react/LexicalTypeaheadMenuPlugin';
 import { $createLineBreakNode, $createTextNode, $insertNodes, type LexicalNode, type TextNode } from 'lexical';
 import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { Peer } from '#core/model/peer.ts';
 import { $createFaceNode } from '@/components/FaceNode';
 import { $createMentionNode } from '@/components/MentionNode';
 import { type RegisteredComposerTrigger, useComposerTriggers } from '@/lib/extensions/registry';

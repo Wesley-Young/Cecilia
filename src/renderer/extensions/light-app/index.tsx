@@ -1,5 +1,6 @@
-import { essentialExtensionIds } from '#core/model/extension.ts';
-import { parseLightApp } from '#core/model/light-app.ts';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { parseLightApp } from '@acidify/cecilia-core/model/light-app';
+
 import { LightAppCard } from '@/components/LightAppCard';
 import { standaloneVisualClasses } from '@/components/standalone-style';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';

@@ -1,10 +1,4 @@
-import { Button, Popover, SearchField, Spinner, Tabs } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable } from 'react-aria-components';
-import { createPortal } from 'react-dom';
-
-import { faceLabel, faceSummary, isOnDemandFaceId } from '#core/model/face.ts';
+import { faceLabel, faceSummary, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
 import {
   emojiFromReactionCode,
   isEmojiReactionCode,
@@ -12,7 +6,13 @@ import {
   reactionTypeEmoji,
   reactionTypeFace,
   singleEmojiCodeFromInput,
-} from '#core/model/reaction.ts';
+} from '@acidify/cecilia-core/model/reaction';
+import { Button, Popover, SearchField, Spinner, Tabs } from '@heroui/react';
+import { useQuery } from '@tanstack/react-query';
+import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable } from 'react-aria-components';
+import { createPortal } from 'react-dom';
+
 import {
   type FaceItem,
   moveGridFocus,
