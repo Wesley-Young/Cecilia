@@ -41,7 +41,8 @@ jobs:
         run: |
           node <<'NODE'
           const { execFileSync } = require('node:child_process');
-          const { appendFileSync } = require('node:fs');
+          const { appendFileSync, existsSync, readdirSync, readFileSync } = require('node:fs');
+          const path = require('node:path');
           const { version } = require('./package.json');
 
           const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
@@ -84,6 +85,24 @@ jobs:
               }
               shouldBuild = true;
               shouldRelease = true;
+            }
+          }
+
+          if (shouldBuild) {
+            const mismatches = [];
+            for (const entry of readdirSync('packages', { withFileTypes: true })) {
+              if (!entry.isDirectory()) continue;
+              const pkgPath = path.join('packages', entry.name, 'package.json');
+              if (!existsSync(pkgPath)) continue;
+              const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+              if (pkg.version !== version) {
+                mismatches.push(`${pkgPath} (${pkg.version ?? 'missing'})`);
+              }
+            }
+            if (mismatches.length > 0) {
+              throw new Error(
+                `Workspace package versions must match root package.json (${version}): ${mismatches.join(', ')}`,
+              );
             }
           }
 
@@ -442,6 +461,44 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          node <<'NODE'
+          const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+
+          const version = process.env.VERSION;
+          const tag = process.env.TAG;
+          const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+          let body = '';
+          if (existsSync('CHANGELOG.md')) {
+            const content = readFileSync('CHANGELOG.md', 'utf8');
+            const headingRe = new RegExp(
+              `^## \\[(?:${escapeRegExp(tag)}|${escapeRegExp(version)})\\](?:\\s|$).*$`,
+              'm',
+            );
+            const match = headingRe.exec(content);
+            if (match) {
+              const afterHeading = content.slice(match.index + match[0].length);
+              const nextHeading = afterHeading.search(/^## \[/m);
+              body = (nextHeading === -1 ? afterHeading : afterHeading.slice(0, nextHeading)).trim();
+            }
+          }
+
+          if (body) {
+            writeFileSync('release-notes.md', `${body}\n`, 'utf8');
+            appendFileSync(process.env.GITHUB_OUTPUT, 'has_notes=true\nbody_path=release-notes.md\n');
+            console.log(`Extracted release notes for ${tag} (${body.length} chars).`);
+          } else {
+            appendFileSync(process.env.GITHUB_OUTPUT, 'has_notes=false\nbody_path=\n');
+            console.log(`No CHANGELOG.md entry found for ${tag}; falling back to GitHub generated release notes.`);
+          }
+          NODE
       - uses: actions/download-artifact@v7
         with:
           pattern: Cecilia-${{ needs.verify.outputs.version }}-*
@@ -459,7 +516,8 @@ jobs:
             release/*.nupkg
             release/releases.*.json
           fail_on_unmatched_files: true
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.body_path }}
+          generate_release_notes: ${{ steps.notes.outputs.has_notes != 'true' }}
           prerelease: ${{ needs.verify.outputs.prerelease }}
           # A rerun after a partial upload should be able to replace an existing asset.
           overwrite_files: true

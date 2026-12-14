@@ -1,0 +1,80 @@
+# git-cliff configuration for Cecilia
+# https://git-cliff.org/docs/configuration
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to Cecilia are documented in this file.
+"""
+body = """
+{% if commits | length > 0 %}\
+{% if version %}\
+## [{{ version }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## [Unreleased]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
+
+{% for commit in commits %}\
+- {{ commit.message | split(pat="\n") | first | trim | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/Wesley-Young/Cecilia/commit/{{ commit.id }}))
+{% endfor %}\
+{% endfor %}\
+{% if version and previous.version %}
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/{{ previous.version }}...{{ version }}
+{% endif %}\
+{% endif %}\
+"""
+trim = true
+postprocessors = [
+  # Ensure a single blank line before every release heading.
+  { pattern = '(?m)^## \[', replace = "\n## [" },
+]
+
+[git]
+# Accept both Conventional Commits and imperative messages.
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+tag_pattern = "v[0-9].*"
+protect_breaking_commits = false
+filter_commits = false
+topo_order = false
+sort_commits = "newest"
+
+commit_preprocessors = [
+  # Trim leading whitespace before commit_parsers run.
+  { pattern = '^\s+', replace = "" },
+  # Link GitHub PR / issue references like (#35) or #37.
+  { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/Wesley-Young/Cecilia/issues/${1}))" },
+  { pattern = '(\s)#([0-9]+)\b', replace = "${1}[#${2}](https://github.com/Wesley-Young/Cecilia/issues/${2})" },
+]
+
+commit_parsers = [
+  # Skip release / version sync commits.
+  { message = "^Bump version\\b", skip = true },
+  { message = "^Release v?[0-9]", skip = true },
+  { message = "^Sync .* version$", skip = true },
+  { message = "^chore(?:\\(release\\))?:\\s*release\\b", skip = true },
+  { message = "^Merge pull request\\b", skip = true },
+  { message = "^Merge branch\\b", skip = true },
+
+  # Bug fixes
+  { message = "^(?i)(fix(?:\\([^)]+\\))?!?:|fix\\b|resolve\\b|prevent\\b|correct\\b|repair\\b|avoid\\b)", group = "<!-- 1 -->Bug Fixes" },
+
+  # Features
+  { message = "^(?i)(feat(?:\\([^)]+\\))?!?:|implement\\b|add\\b|support\\b|enable\\b|introduce\\b|allow\\b|expose\\b|show\\b|display\\b|warn\\b)", group = "<!-- 0 -->Features" },
+
+  # Performance
+  { message = "^(?i)(perf(?:\\([^)]+\\))?!?:|optimi[sz]e\\b|cache\\b|throttle\\b|speed up\\b)", group = "<!-- 2 -->Performance" },
+
+  # Refactoring & improvements
+  { message = "^(?i)(refactor(?:\\([^)]+\\))?!?:|refactor\\b|migrate\\b|replace\\b|decouple\\b|overhaul\\b|expand\\b|refine\\b|shrink\\b|rearrange\\b|simplify\\b|unify\\b|move\\b|adopt\\b|drop\\b|remove\\b|clean\\b|free\\b|make\\b|use\\b|keep\\b|follow\\b|find\\b)", group = "<!-- 3 -->Improvements & Refactors" },
+
+  # Documentation
+  { message = "^(?i)(docs(?:\\([^)]+\\))?!?:|doc(?:s)?\\b|update .*skill\\b|append .*section\\b|readme\\b)", group = "<!-- 4 -->Documentation" },
+
+  # Everything else
+  { message = ".*", group = "<!-- 5 -->Other Changes" },
+]

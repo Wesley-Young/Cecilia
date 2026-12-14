@@ -17,5 +17,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/main", "src/account", "src/preload", "electron.vite.config.ts"]
+  "include": ["src/main", "src/account", "src/preload", "electron.vite.config.ts", "bump.config.ts"]
 }
