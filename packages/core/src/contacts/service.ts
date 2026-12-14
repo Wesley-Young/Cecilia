@@ -897,6 +897,13 @@ export class ContactService {
     this.ctx.emit('contacts/group-notifications', undefined);
   }
 
+  /** Accepts or rejects a pending group invitation and refreshes the group list when accepted. */
+  async handleGroupInvitation(group: number, seq: string, accept: boolean): Promise<void> {
+    await this.client.setGroupInvitation(group, seq, accept);
+    this.ctx.emit('contacts/group-notifications', undefined);
+    if (accept && this.loaded) await this.refreshGroups(true);
+  }
+
   /** Changes a member's group card, here as well as on the server, and announces the change. */
   async setMemberCard(group: number, uin: number, card: string) {
     await this.client.setMemberCard(group, uin, card);

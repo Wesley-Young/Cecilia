@@ -98,6 +98,15 @@ export function contactRoutes(contacts: ContactService) {
           input.reason ?? '',
         ),
       ),
+    handleGroupInvitation: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          seq: z.string().regex(/^\d+$/),
+          accept: z.boolean(),
+        }),
+      )
+      .mutation(({ input }) => contacts.handleGroupInvitation(input.group, input.seq, input.accept)),
     setGroupMsgMask: publicProcedure
       .input(z.object({ group: uin, msgMask: z.enum(groupMsgMasks) }))
       .mutation(({ input }) => contacts.setGroupMsgMask(input.group, input.msgMask)),

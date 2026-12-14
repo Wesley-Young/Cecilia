@@ -1149,6 +1149,17 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
+  async setGroupInvitation(group: number, seq: string, accept: boolean): Promise<void> {
+    const client = this.online();
+    try {
+      await client.groups.setGroupInvitation(BigInt(group), BigInt(seq), accept);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot ${accept ? 'accept' : 'reject'} group invitation ${group}#${seq}`, error);
+      throw new AppError('bad_gateway', accept ? '无法同意群邀请' : '无法拒绝群邀请');
+    }
+  }
+
   async getUserProfile(uin: number): Promise<UserProfile> {
     return toUserProfile(await this.online().contacts.fetchUserInfoByUin(BigInt(uin)));
   }

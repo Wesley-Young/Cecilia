@@ -1439,7 +1439,7 @@ function mockLightAppIcon(hue: number, label: string): string {
 }
 
 function mockLightApp(at: number): Segment {
-  const variant = Math.floor(Math.abs(at) / 10) % 5;
+  const variant = Math.floor(Math.abs(at) / 10) % 6;
   if (variant === 0) {
     return {
       type: 'light-app',
@@ -1514,6 +1514,28 @@ function mockLightApp(at: number): Segment {
             avatar: placeholderImage({ width: 400, height: 400, sticker: false, hue: 175 }),
             tag: '群名片',
             jumpUrl: 'mqqapi://card/show_pslcard?card_type=group&src_type=internal&source=sharecard&uin=20001',
+          },
+        },
+      }),
+    };
+  }
+  if (variant === 4) {
+    const seq = `${Math.floor(Date.now() / 1000)}000123`;
+    return {
+      type: 'light-app',
+      appName: 'com.tencent.tuwen.lua',
+      payload: JSON.stringify({
+        app: 'com.tencent.tuwen.lua',
+        prompt: '[链接]邀请你加入群聊',
+        bizsrc: 'qun.invite',
+        meta: {
+          news: {
+            title: '邀请你加入群聊',
+            desc: '邀请你加入群聊“Cecilia 体验群”，进入可查看详情。',
+            preview: placeholderImage({ width: 400, height: 400, sticker: false, hue: 260 }),
+            tag: '邀请加群',
+            tagIcon: mockLightAppIcon(260, '群'),
+            jumpUrl: `mqqapi://group/invite_join?src_type=internal&version=1&groupcode=20099&msgseq=${seq}&groupname=${encodeURIComponent('Cecilia 体验群')}&senderuin=10001&receiveruin=${self.uin}`,
           },
         },
       }),
@@ -1921,6 +1943,8 @@ export class MockClient extends ChatClient {
   /** Group files uploaded during this mock session, keyed by `${group}:${folderId}`, newest first. */
   private readonly uploadedGroupFiles = new Map<string, GroupFile[]>();
   private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
+  private readonly groupList: Group[] = groups.map((group) => ({ ...group }));
+  private readonly handledGroupInvitations = new Set<string>();
   private readonly categoryNames = new Map<number, string>(
     friends.filter((friend) => friend.category).map((friend) => [friend.categoryId, friend.category]),
   );
@@ -1986,7 +2010,7 @@ export class MockClient extends ChatClient {
   }
 
   async getGroups(): Promise<Group[]> {
-    return groups;
+    return this.groupList.map((group) => ({ ...group }));
   }
 
   private groupMembersOf(group: number): GroupMember[] {
@@ -2164,6 +2188,29 @@ export class MockClient extends ChatClient {
         group,
         uin: joiningUin,
         ...(target.type === 'invited-join-request' ? { invitorUin: target.initiatorUin } : { operatorUin: self.uin }),
+      });
+    }
+  }
+
+  async setGroupInvitation(group: number, seq: string, accept: boolean): Promise<void> {
+    this.ensureOnline();
+    await delay(250);
+    const key = `${group}:${seq}`;
+    if (this.handledGroupInvitations.has(key)) {
+      throw new AppError('not_found', '群邀请已失效或已处理');
+    }
+    this.handledGroupInvitations.add(key);
+    if (accept && !this.groupList.some((item) => item.uin === group)) {
+      this.groupList.push({
+        uin: group,
+        name: group === 20099 ? 'Cecilia 体验群' : `QQ 群 ${group}`,
+        remark: '',
+        memberCount: 42,
+        capacity: 200,
+        createdAt: this.mockNow() - 86_400 * 120,
+        description: '通过群邀请加入的模拟群聊',
+        announcement: '',
+        msgMask: 'notify',
       });
     }
   }

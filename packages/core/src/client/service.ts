@@ -137,6 +137,8 @@ export abstract class ChatClient {
     isFiltered?: boolean,
     reason?: string,
   ): Promise<void>;
+  /** Accepts or rejects a pending group invitation addressed to the signed-in account. */
+  abstract setGroupInvitation(group: number, seq: string, accept: boolean): Promise<void>;
   abstract getUserProfile(uin: number): Promise<UserProfile>;
   /** An empty `card` clears it, so the member shows under their nickname. */
   abstract setMemberCard(group: number, uin: number, card: string): Promise<void>;

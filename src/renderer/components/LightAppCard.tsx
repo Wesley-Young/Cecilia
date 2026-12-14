@@ -1,4 +1,9 @@
-import type { LightAppCardData, LightAppGroupCard, LightAppSourceKind } from '@acidify/cecilia-core/model/light-app';
+import type {
+  LightAppCardData,
+  LightAppGroupCard,
+  LightAppGroupInvite,
+  LightAppSourceKind,
+} from '@acidify/cecilia-core/model/light-app';
 import { Dropdown, Separator, toast } from '@heroui/react';
 import {
   AppWindow,
@@ -15,6 +20,7 @@ import {
   Rss,
   Undo2,
   User,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
@@ -56,12 +62,13 @@ function SourceIcon({ kind, src }: { kind: LightAppSourceKind; src?: string }) {
 
 /**
  * Share card for standard LightApp payloads (`kind: 'card'`). Always renders on the neutral card surface, matching
- * `ForwardCard` and `FileCard`; clicking opens external `http(s)` links through `ExternalLinkProvider` or opens the
- * group-card QR dialog for `群名片` payloads.
+ * `ForwardCard` and `FileCard`; clicking opens external `http(s)` links through `ExternalLinkProvider`, opens the
+ * group-card QR dialog for `群名片` payloads, or opens the group invitation dialog for `邀请加群` payloads.
  */
 export function LightAppCard({
   card,
   onOpenGroupCard,
+  onOpenGroupInvite,
   onReply,
   onForward,
   onSelect,
@@ -70,6 +77,7 @@ export function LightAppCard({
 }: {
   card: LightAppCardData;
   onOpenGroupCard?: (card: LightAppCardData, groupCard: LightAppGroupCard) => void;
+  onOpenGroupInvite?: (card: LightAppCardData, groupInvite: LightAppGroupInvite) => void;
   onReply?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
@@ -81,12 +89,16 @@ export function LightAppCard({
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const showImage = card.image !== undefined && brokenImage !== card.image;
   const groupCard = card.groupCard;
+  const groupInvite = card.groupInvite;
   const hasGroupCardAction = groupCard !== undefined && onOpenGroupCard !== undefined;
+  const hasGroupInviteAction = !hasGroupCardAction && groupInvite !== undefined && onOpenGroupInvite !== undefined;
   const targetUrl = card.url;
-  const hasLinkAction = !hasGroupCardAction && targetUrl !== undefined && openLink !== undefined;
-  const clickable = hasGroupCardAction || hasLinkAction;
+  const hasLinkAction =
+    !hasGroupCardAction && !hasGroupInviteAction && targetUrl !== undefined && openLink !== undefined;
+  const clickable = hasGroupCardAction || hasGroupInviteAction || hasLinkAction;
   const linkAction = useLinkResolution(hasLinkAction ? targetUrl : undefined);
   const copyableLink = groupCard?.shareUrl ?? targetUrl;
+  const groupCodeToCopy = groupCard?.groupCode ?? groupInvite?.groupCode;
 
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -99,9 +111,9 @@ export function LightAppCard({
   };
 
   const copyGroupCode = () => {
-    if (!groupCard) return;
+    if (groupCodeToCopy === undefined) return;
     navigator.clipboard
-      .writeText(String(groupCard.groupCode))
+      .writeText(String(groupCodeToCopy))
       .then(() => toast('已复制群号'))
       .catch(() => toast.danger('复制失败'));
   };
@@ -160,6 +172,11 @@ export function LightAppCard({
               aria-hidden="true"
               className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
             />
+          ) : hasGroupInviteAction ? (
+            <UserPlus
+              aria-hidden="true"
+              className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
+            />
           ) : (
             <ExternalLink
               aria-hidden="true"
@@ -180,6 +197,19 @@ export function LightAppCard({
         event.preventDefault();
         event.stopPropagation();
         onOpenGroupCard(card, groupCard);
+      }}
+      onContextMenu={onContextMenu}
+      className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
+    >
+      {content}
+    </button>
+  ) : hasGroupInviteAction ? (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onOpenGroupInvite(card, groupInvite);
       }}
       onContextMenu={onContextMenu}
       className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
@@ -213,7 +243,11 @@ export function LightAppCard({
   );
 
   const hasTopMenuSection =
-    hasGroupCardAction || groupCard !== undefined || hasLinkAction || copyableLink !== undefined;
+    hasGroupCardAction ||
+    hasGroupInviteAction ||
+    groupCodeToCopy !== undefined ||
+    hasLinkAction ||
+    copyableLink !== undefined;
 
   return (
     <>
@@ -226,6 +260,7 @@ export function LightAppCard({
           onAction={(key) => {
             setMenuAt(undefined);
             if (key === 'open-group-card' && groupCard) onOpenGroupCard?.(card, groupCard);
+            if (key === 'open-group-invite' && groupInvite) onOpenGroupInvite?.(card, groupInvite);
             if (key === 'copy-group-code') copyGroupCode();
             if (key === 'open-link' && targetUrl) openLink?.(targetUrl);
             if (key === 'copy-link') copyLink();
@@ -239,7 +274,12 @@ export function LightAppCard({
           {hasGroupCardAction && (
             <ContextMenuItem id="open-group-card" icon={<QrCode className="size-3.5" />} label="查看二维码" />
           )}
-          {groupCard && <ContextMenuItem id="copy-group-code" icon={<Copy className="size-3.5" />} label="复制群号" />}
+          {hasGroupInviteAction && (
+            <ContextMenuItem id="open-group-invite" icon={<UserPlus className="size-3.5" />} label="查看群邀请" />
+          )}
+          {groupCodeToCopy !== undefined && (
+            <ContextMenuItem id="copy-group-code" icon={<Copy className="size-3.5" />} label="复制群号" />
+          )}
           {hasLinkAction &&
             (linkAction?.kind === 'handle' ? (
               <ContextMenuItem

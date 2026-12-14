@@ -4,11 +4,11 @@ import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { getCeciliaSdk } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Avatar, Button, Chip, Dialog, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, Users } from 'lucide-react';
+import { Copy, TriangleAlert, Users } from 'lucide-react';
 
 import { usePeerOpener } from '@/components/ExternalLinkDialog';
 import QrCode from '@/components/QrCode';
-import type { RendererExtensionContext } from '@/lib/extensions/types';
+import { core } from '@/lib/rpc';
 
 function copyText(value: string, successMessage: string) {
   getCeciliaSdk()
@@ -26,12 +26,10 @@ function defaultGroupAvatar(groupCode: number): string {
  * code for Mobile QQ matching `QmShareDialog`, and offers direct navigation when the group is already joined.
  */
 export function GroupCardDialog({
-  ctx,
   card,
   groupCard,
   onClose,
 }: {
-  ctx: RendererExtensionContext;
   card: LightAppCardData;
   groupCard: LightAppGroupCard;
   onClose: () => void;
@@ -39,8 +37,7 @@ export function GroupCardDialog({
   const openPeer = usePeerOpener();
 
   const joinedGroup = useQuery({
-    queryKey: ['ext', ctx.id, 'groups'],
-    queryFn: () => ctx.contacts.listGroups(),
+    ...core.contacts.groups.queryOptions(),
     select: (list) => list.find((group) => group.uin === groupCard.groupCode),
   }).data;
 
@@ -116,7 +113,16 @@ export function GroupCardDialog({
         <div className="rounded-2xl bg-white p-3.5 shadow-sm">
           <QrCode value={groupCard.qrUrl} label={title} className="size-48" />
         </div>
-        <p className="text-muted text-xs">使用手机 QQ 扫码加群</p>
+        {shareUrl ? (
+          <p className="text-muted text-xs">使用手机 QQ 扫码加群</p>
+        ) : (
+          <div className="flex w-full items-start gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 text-warning-soft-foreground text-xs leading-relaxed">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              请使用<strong className="font-semibold">系统浏览器</strong>扫码打开，手机 QQ 扫一扫无法识别
+            </span>
+          </div>
+        )}
       </div>
     </Dialog>
   );

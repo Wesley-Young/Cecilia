@@ -18,6 +18,20 @@ export interface LightAppGroupCard {
   intro?: string;
 }
 
+/** Structured QQ group invitation metadata parsed from `mqqapi://group/invite_join` LightApp cards. */
+export interface LightAppGroupInvite {
+  /** Target QQ group code (UIN). */
+  groupCode: number;
+  /** Group name carried by the invitation (`groupname` query param or extracted from `desc`). */
+  groupName: string;
+  /** 64-bit invitation sequence (`msgseq`), stored as a decimal string because it can exceed 2^53. */
+  invitationSeq: string;
+  /** UIN of the user who sent the invitation (`senderuin`). */
+  invitorUin?: number;
+  /** UIN of the invited recipient (`receiveruin`). */
+  receiverUin?: number;
+}
+
 /** Normalized data for standard LightApp share cards (`tuwen`, `miniapp`, `music`, `feed`, `plaintext`, `contact`). */
 export interface LightAppCardData {
   kind: 'card';
@@ -31,6 +45,7 @@ export interface LightAppCardData {
   sourceKind: LightAppSourceKind;
   url?: string;
   groupCard?: LightAppGroupCard;
+  groupInvite?: LightAppGroupInvite;
 }
 
 export type ParsedLightApp = LightAppCardData;
@@ -39,8 +54,10 @@ type JsonRecord = Record<string, unknown>;
 
 const bareHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[:/?#].*)?$/i;
 const positiveIntPattern = /^\d{4,15}$/;
+const positiveDecimalSeqPattern = /^\d+$/;
 const hexStringPattern = /^[0-9a-f]+$/i;
 const defaultGroupCardContact = '在这里，发现更多~';
+const quotedGroupNamePattern = /“([^”]+)”/;
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -77,6 +94,45 @@ function decodeHexJson(hex: string): JsonRecord | null {
   } catch {
     return null;
   }
+}
+
+function parsePositiveSeq(value: string | null): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!positiveDecimalSeqPattern.test(trimmed)) return undefined;
+  return BigInt(trimmed) > 0n ? trimmed : undefined;
+}
+
+function parseGroupInvite(news: JsonRecord, desc: string | undefined): LightAppGroupInvite | undefined {
+  const rawJumpUrl = readString(news, 'jumpUrl');
+  if (!rawJumpUrl) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawJumpUrl);
+  } catch {
+    return undefined;
+  }
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+  if (parsed.protocol !== 'mqqapi:' || host !== 'group' || path !== '/invite_join') return undefined;
+
+  const groupCode = parsePositiveInt(parsed.searchParams.get('groupcode') ?? parsed.searchParams.get('groupCode'));
+  const invitationSeq = parsePositiveSeq(parsed.searchParams.get('msgseq'));
+  if (groupCode === undefined || !invitationSeq) return undefined;
+
+  const rawGroupName = parsed.searchParams.get('groupname')?.trim();
+  const fallbackGroupName = desc?.match(quotedGroupNamePattern)?.[1]?.trim();
+  const groupName = rawGroupName || fallbackGroupName || '';
+  const invitorUin = parsePositiveInt(parsed.searchParams.get('senderuin'));
+  const receiverUin = parsePositiveInt(parsed.searchParams.get('receiveruin'));
+
+  return {
+    groupCode,
+    groupName,
+    invitationSeq,
+    ...(invitorUin !== undefined ? { invitorUin } : {}),
+    ...(receiverUin !== undefined ? { receiverUin } : {}),
+  };
 }
 
 function parseGroupCard(contact: JsonRecord, rawContact: string | undefined): LightAppGroupCard | undefined {
@@ -217,7 +273,8 @@ function parseJsonObject(payload: string): JsonRecord | null {
 
 function parseCard(appName: string, meta: JsonRecord): LightAppCardData | null {
   switch (appName) {
-    case 'com.tencent.tuwen.lua': {
+    case 'com.tencent.tuwen.lua':
+    case 'com.tencent.qun.invite': {
       const news = meta.news;
       if (!isRecord(news)) return null;
       const title = readString(news, 'title') ?? readString(news, 'desc');
@@ -226,6 +283,7 @@ function parseCard(appName: string, meta: JsonRecord): LightAppCardData | null {
       const image = normalizeImageUrl(readString(news, 'preview'));
       const sourceIcon = normalizeImageUrl(readString(news, 'tagIcon'));
       const url = normalizeJumpUrl(readString(news, 'pcJumpUrl')) ?? normalizeJumpUrl(readString(news, 'jumpUrl'));
+      const groupInvite = !url ? parseGroupInvite(news, desc) : undefined;
       return {
         kind: 'card',
         layout: 'compact',
@@ -233,10 +291,11 @@ function parseCard(appName: string, meta: JsonRecord): LightAppCardData | null {
         title,
         ...(desc && desc !== title ? { description: desc } : {}),
         ...(image ? { image } : {}),
-        sourceName: readString(news, 'tag') ?? '网页分享',
+        sourceName: readString(news, 'tag') ?? (groupInvite ? '邀请加群' : '网页分享'),
         ...(sourceIcon ? { sourceIcon } : {}),
-        sourceKind: 'link',
+        sourceKind: groupInvite ? 'group' : 'link',
         ...(url ? { url } : {}),
+        ...(groupInvite ? { groupInvite } : {}),
       };
     }
 
