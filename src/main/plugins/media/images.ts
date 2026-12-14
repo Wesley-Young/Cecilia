@@ -11,7 +11,7 @@ const imageDownloadTimeoutMs = 20_000;
 const stagedTtlMs = 60_000;
 const maxStagedEntries = 32;
 
-const mimeTypes = {
+export const mimeTypes = {
   png: 'image/png',
   jpeg: 'image/jpeg',
   gif: 'image/gif',

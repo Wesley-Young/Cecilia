@@ -32,13 +32,7 @@ import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
 import type { FileContext } from '@/components/FileCard';
-import {
-  imageUrlLifetime,
-  isPicture,
-  type PictureSegment,
-  pictureItemId,
-  useImageViewer,
-} from '@/components/ImageViewer';
+import { isPicture, type PictureSegment, pictureItemId, useImageViewer } from '@/components/ImageViewer';
 import { LinkedText } from '@/components/LinkedText';
 import type { MarkdownSource } from '@/components/MarkdownView';
 import { useVideoViewer } from '@/components/VideoViewer';
@@ -66,6 +60,7 @@ import {
 } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
 import { videoDuration } from '@/lib/format';
+import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
 import { core, errorMessage } from '@/lib/rpc';
 import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
@@ -371,7 +366,7 @@ function ImageView({
   onRetry?: () => void;
   onDelete?: () => void;
 }) {
-  const url = useQuery(core.media.imageUrl.queryOptions({ fileId: segment.fileId }, { staleTime: imageUrlLifetime }));
+  const url = useQuery(chatImageOptions(segment.fileId));
   const subType = segment.subType ?? 'normal';
   return (
     <Picture
@@ -809,12 +804,7 @@ const isQuoteThumbnail = (segment: Segment): segment is QuoteThumbnailSegment =>
 /** A small square preview of the first picture or video in a quoted message. */
 function QuoteThumbnail({ segment }: { segment: QuoteThumbnailSegment }) {
   const imageUrl = useQuery({
-    ...core.media.imageUrl.queryOptions(
-      { fileId: segment.type === 'image' ? segment.fileId : '' },
-      {
-        staleTime: imageUrlLifetime,
-      },
-    ),
+    ...chatImageOptions(segment.type === 'image' ? segment.fileId : ''),
     enabled: segment.type === 'image',
   });
   const videoUrl = useQuery({

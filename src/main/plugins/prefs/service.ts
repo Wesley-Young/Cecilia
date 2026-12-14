@@ -94,6 +94,8 @@ export const videoCacheLimitOptionsMb = [256, 512, 1024, 2048] as const;
 export const voiceCacheLimitOptionsMb = [50, 100, 200, 500] as const;
 export const faceCacheLimitOptions = [500, 1000, 2000] as const;
 
+export const minImageCacheMb = 128;
+export const maxImageCacheMb = 8192;
 export const minVideoCacheMb = 128;
 export const maxVideoCacheMb = 8192;
 export const minVoiceCacheMb = 20;
@@ -103,6 +105,8 @@ export const maxFaceCachePackages = 5000;
 
 /** Configurable upper bounds for local main-process media caches (custom faces remain fixed at 1000 items). */
 export interface CacheLimitPrefs {
+  /** Maximum per-profile chat image cache size in MiB. */
+  imageMaxMb: number;
   /** Maximum per-profile video cache size in MiB. */
   videoMaxMb: number;
   /** Maximum per-profile decoded voice cache size in MiB. */
@@ -112,6 +116,7 @@ export interface CacheLimitPrefs {
 }
 
 const defaultCacheLimits: CacheLimitPrefs = {
+  imageMaxMb: 1024,
   videoMaxMb: 1024,
   voiceMaxMb: 100,
   faceMaxPackages: 1000,
@@ -209,6 +214,7 @@ function mergeCacheLimits(base: CacheLimitPrefs, raw: unknown): CacheLimitPrefs 
   if (!raw || typeof raw !== 'object') return base;
   const record = raw as Record<string, unknown>;
   return {
+    imageMaxMb: isIntInRange(record.imageMaxMb, minImageCacheMb, maxImageCacheMb) ? record.imageMaxMb : base.imageMaxMb,
     videoMaxMb: isIntInRange(record.videoMaxMb, minVideoCacheMb, maxVideoCacheMb) ? record.videoMaxMb : base.videoMaxMb,
     voiceMaxMb: isIntInRange(record.voiceMaxMb, minVoiceCacheMb, maxVoiceCacheMb) ? record.voiceMaxMb : base.voiceMaxMb,
     faceMaxPackages: isIntInRange(record.faceMaxPackages, minFaceCachePackages, maxFaceCachePackages)
@@ -218,7 +224,12 @@ function mergeCacheLimits(base: CacheLimitPrefs, raw: unknown): CacheLimitPrefs 
 }
 
 function sameCacheLimits(a: CacheLimitPrefs, b: CacheLimitPrefs): boolean {
-  return a.videoMaxMb === b.videoMaxMb && a.voiceMaxMb === b.voiceMaxMb && a.faceMaxPackages === b.faceMaxPackages;
+  return (
+    a.imageMaxMb === b.imageMaxMb &&
+    a.videoMaxMb === b.videoMaxMb &&
+    a.voiceMaxMb === b.voiceMaxMb &&
+    a.faceMaxPackages === b.faceMaxPackages
+  );
 }
 
 const allowedProxyProtocols = new Set(['http:', 'https:', 'socks4:', 'socks5:']);

@@ -19,8 +19,9 @@ import type { Segment } from '#core/model/segment.ts';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { copyImage } from '@/lib/clipboard';
 import { extractGalleryImages, registerImageViewerOpener } from '@/lib/extensions/registry';
+import { chatImageOptions } from '@/lib/image-cache';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
-import { core, errorMessage } from '@/lib/rpc';
+import { errorMessage } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
 
@@ -29,9 +30,6 @@ export type ViewerImage = PictureSegment | { type: 'url'; url: string; summary: 
 
 export const isPicture = (segment: Segment): segment is PictureSegment =>
   segment.type === 'image' || segment.type === 'market-face';
-
-/** Image URLs expire; one this old is fetched again the next time it is shown. */
-export const imageUrlLifetime = 30 * 60 * 1000;
 
 export interface GalleryItem {
   /** Stable identifier within the current chat or forwarded-message context. */
@@ -463,10 +461,7 @@ function Stage({
   const copy = useMutation({ mutationFn: copyImage });
 
   const imageQuery = useQuery({
-    ...core.media.imageUrl.queryOptions(
-      { fileId: item.segment.type === 'image' ? item.segment.fileId : '' },
-      { staleTime: imageUrlLifetime },
-    ),
+    ...chatImageOptions(item.segment.type === 'image' ? item.segment.fileId : ''),
     enabled: item.segment.type === 'image',
   });
   const src = item.segment.type === 'image' ? imageQuery.data : item.segment.url;
@@ -539,13 +534,11 @@ function Stage({
     }
   }, [exiting, focusViewer, longSessionKey, menuAt]);
 
-  // Warm only the immediately adjacent URLs already in this context so stepping left/right feels instant.
+  // Warm only the immediately adjacent pictures already in this context so stepping left/right feels instant.
   useEffect(() => {
     for (const neighbor of [prevItem, nextItem]) {
       if (neighbor?.segment.type === 'image') {
-        void queryClient.prefetchQuery(
-          core.media.imageUrl.queryOptions({ fileId: neighbor.segment.fileId }, { staleTime: imageUrlLifetime }),
-        );
+        void queryClient.prefetchQuery(chatImageOptions(neighbor.segment.fileId));
       }
     }
   }, [queryClient, prevItem, nextItem]);

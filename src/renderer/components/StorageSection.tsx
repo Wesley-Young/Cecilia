@@ -10,6 +10,7 @@ import {
   Film,
   FolderDown,
   FolderOpen,
+  Globe,
   Image,
   Link2,
   RefreshCw,
@@ -24,6 +25,7 @@ import type { ClearableCacheCategoryId, StorageFolderTarget } from '#main/plugin
 import DownloadedFilesDialog from '@/components/DownloadedFilesDialog';
 import { invalidateAvatarCache } from '@/components/PeerAvatar';
 import { fileSize } from '@/lib/format';
+import { chatImageKey } from '@/lib/image-cache';
 import { errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 import { clearVideoCache } from '@/lib/video-cache';
 import { clearVoiceCache } from '@/lib/voice-player';
@@ -34,50 +36,55 @@ type CategoryId = CategoryStats['id'];
 type ClearableCategoryId = ClearableCacheCategoryId;
 
 const categoryLabels = {
+  images: '图片缓存',
   video: '视频缓存',
   voice: '语音缓存',
   'custom-faces': '收藏表情缓存',
   'other-accounts': '其他账号缓存',
   faces: '系统表情包',
   avatars: '头像缓存',
-  web: '图片与网页缓存',
+  web: '网页缓存',
   previews: '链接预览缓存',
 } satisfies Record<CategoryId, string>;
 
 const categoryIcons = {
+  images: Image,
   video: Film,
   voice: AudioLines,
   'custom-faces': Sticker,
   'other-accounts': Users,
   faces: Smile,
   avatars: UserRound,
-  web: Image,
+  web: Globe,
   previews: Link2,
 } satisfies Record<CategoryId, typeof Film>;
 
 const categoryTileClass = {
+  images: 'bg-file-image text-file-image-foreground',
   video: 'bg-file-video text-file-video-foreground',
   voice: 'bg-file-audio text-file-audio-foreground',
   'custom-faces': 'bg-file-slide text-file-slide-foreground',
   'other-accounts': 'bg-file-archive text-file-archive-foreground',
   faces: 'bg-file-sheet text-file-sheet-foreground',
   avatars: 'bg-file-package text-file-package-foreground',
-  web: 'bg-file-image text-file-image-foreground',
+  web: 'bg-file-code text-file-code-foreground',
   previews: 'bg-file-doc text-file-doc-foreground',
 } satisfies Record<CategoryId, string>;
 
 const categoryBarClass = {
+  images: 'bg-file-image-foreground',
   video: 'bg-file-video-foreground',
   voice: 'bg-file-audio-foreground',
   'custom-faces': 'bg-file-slide-foreground',
   'other-accounts': 'bg-file-archive-foreground',
   faces: 'bg-file-sheet-foreground',
   avatars: 'bg-file-package-foreground',
-  web: 'bg-file-image-foreground',
+  web: 'bg-file-code-foreground',
   previews: 'bg-file-doc-foreground',
 } satisfies Record<CategoryId, string>;
 
 const categoryUnitLabels = {
+  images: '张图片',
   video: '个视频',
   voice: '条语音',
   'custom-faces': '张图片',
@@ -87,6 +94,13 @@ const categoryUnitLabels = {
   web: '',
   previews: '项',
 } satisfies Record<CategoryId, string>;
+
+const imageLimitOptions = [
+  { value: 256, label: '256 MB' },
+  { value: 512, label: '512 MB' },
+  { value: 1024, label: '1 GB' },
+  { value: 2048, label: '2 GB' },
+] as const;
 
 const videoLimitOptions = [
   { value: 256, label: '256 MB' },
@@ -115,7 +129,6 @@ const folderRows = [
 ] as const satisfies readonly { target: StorageFolderTarget; label: string; icon: typeof FolderOpen }[];
 
 function categoryDetail(item: CategoryStats): string | undefined {
-  if (item.id === 'web') return '聊天图片';
   if (item.count === null || item.count <= 0) return undefined;
   return `${item.count} ${categoryUnitLabels[item.id]}`;
 }
@@ -123,6 +136,9 @@ function categoryDetail(item: CategoryStats): string | undefined {
 function invalidateRendererCaches(cleared: readonly ClearableCategoryId[] | undefined) {
   const all = !cleared || cleared.length === 0;
   const set = new Set<ClearableCategoryId>(cleared);
+  if (all || set.has('images')) {
+    void queryClient.invalidateQueries({ queryKey: chatImageKey });
+  }
   if (all || set.has('video')) {
     clearVideoCache();
     void queryClient.invalidateQueries({ queryKey: shell.media.videoCached.pathKey() });
@@ -271,6 +287,7 @@ function CacheLimitsCard() {
 
   const saved = prefs.data?.cacheLimits;
   const pending = updatePrefs.isPending ? updatePrefs.variables?.cacheLimits : undefined;
+  const imageMaxMb = pending?.imageMaxMb ?? saved?.imageMaxMb ?? 1024;
   const videoMaxMb = pending?.videoMaxMb ?? saved?.videoMaxMb ?? 1024;
   const voiceMaxMb = pending?.voiceMaxMb ?? saved?.voiceMaxMb ?? 100;
   const faceMaxPackages = pending?.faceMaxPackages ?? saved?.faceMaxPackages ?? 1000;
@@ -279,6 +296,14 @@ function CacheLimitsCard() {
   return (
     <div className="flex flex-col gap-4 rounded-2xl border border-separator bg-surface p-5">
       <h3 className="font-semibold text-sm">缓存上限</h3>
+      <LimitGroup
+        id="cache-limit-images"
+        label="图片缓存"
+        value={imageMaxMb}
+        options={imageLimitOptions}
+        disabled={disabled}
+        onChange={(next) => updatePrefs.mutate({ cacheLimits: { imageMaxMb: next } })}
+      />
       <LimitGroup
         id="cache-limit-video"
         label="视频缓存"

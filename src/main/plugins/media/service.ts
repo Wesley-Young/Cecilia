@@ -7,6 +7,7 @@ import type { WindowService } from '#main/plugins/window/service.ts';
 import { AvatarCache, type AvatarResponse, type AvatarSize, type CachedAvatar } from './avatars.ts';
 import { CustomFaceAssetCache } from './custom-faces.ts';
 import { type FaceAdvRequest, FaceAssetCache, type FaceBaseRequest } from './faces.ts';
+import { type CachedImage, type CachedImageFile, ImageCache, type ImageCacheUsage } from './image-cache.ts';
 import { type ImageDownloadEvent, ImageDownloader, type StagedImage } from './images.ts';
 import { type CachedVideo, type SaveVideoResult, VideoCache, type VideoCacheEvent } from './video.ts';
 import { type CachedVoice, VoiceCache } from './voice.ts';
@@ -23,7 +24,8 @@ const bytesPerMiB = 1024 * 1024;
 
 /**
  * Local client-side media asset cache owned by the main process: global system face packages, global peer avatars,
- * per-profile custom face images, decoded SILK V3 voice WAVs, cached chat videos, and staged remote image downloads.
+ * per-profile custom face images, cached chat images, decoded SILK V3 voice WAVs, cached chat videos, and staged
+ * remote image downloads.
  * All fetches connect directly to CDN without routing through the proxy session.
  */
 export class MediaCacheService {
@@ -33,6 +35,7 @@ export class MediaCacheService {
   private readonly faces: FaceAssetCache;
   private readonly avatars: AvatarCache;
   private readonly customFaces: CustomFaceAssetCache;
+  private readonly imageCache: ImageCache;
   private readonly voice: VoiceCache;
   private readonly video: VideoCache;
   private readonly images: ImageDownloader;
@@ -51,6 +54,7 @@ export class MediaCacheService {
     this.faces = new FaceAssetCache(options.facesDir, logger, limits.faceMaxPackages);
     this.avatars = new AvatarCache(options.avatarsDir, options.mock, logger);
     this.customFaces = new CustomFaceAssetCache(options.profilesDir, logger);
+    this.imageCache = new ImageCache(options.profilesDir, logger, limits.imageMaxMb * bytesPerMiB);
     this.voice = new VoiceCache(options.profilesDir, logger, limits.voiceMaxMb * bytesPerMiB);
     this.video = new VideoCache(
       options.profilesDir,
@@ -71,6 +75,7 @@ export class MediaCacheService {
   private applyLimits(limits: CacheLimitPrefs) {
     const activeId = this.accounts.getAccountsState().activeId;
     this.faces.setMaxCachedPackages(limits.faceMaxPackages);
+    this.imageCache.setMaxCacheBytes(limits.imageMaxMb * bytesPerMiB, activeId);
     this.voice.setMaxCacheBytes(limits.voiceMaxMb * bytesPerMiB, activeId);
     this.video.setMaxCacheBytes(limits.videoMaxMb * bytesPerMiB, activeId);
   }
@@ -79,6 +84,7 @@ export class MediaCacheService {
     await Promise.all([
       this.faces.waitForPruning(),
       this.avatars.waitForPruning(),
+      this.imageCache.waitForPruning(),
       this.voice.waitForPruning(),
       this.video.waitForPruning(),
     ]);
@@ -106,6 +112,22 @@ export class MediaCacheService {
 
   reloadCustomFace(accountId: string, url: string) {
     return this.customFaces.reloadAsset(accountId, url);
+  }
+
+  getImageCached(accountId: string, fileId: string): Promise<CachedImage | null> {
+    return this.imageCache.getCached(accountId, fileId);
+  }
+
+  cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage> {
+    return this.imageCache.cache(accountId, fileId, url);
+  }
+
+  readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined> {
+    return this.imageCache.read(profileId, name);
+  }
+
+  getImageCacheUsage(profileId: string): Promise<ImageCacheUsage> {
+    return this.imageCache.usage(profileId);
   }
 
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null> {
@@ -152,6 +174,10 @@ export class MediaCacheService {
     return this.customFaces.clear(accountId);
   }
 
+  clearImages(accountId: string): Promise<void> {
+    return this.imageCache.clear(accountId);
+  }
+
   clearVoice(accountId: string): Promise<void> {
     return this.voice.clear(accountId);
   }
@@ -166,6 +192,7 @@ export class MediaCacheService {
     this.faces.dispose();
     this.avatars.dispose();
     this.customFaces.dispose();
+    this.imageCache.dispose();
     this.voice.dispose();
     this.video.dispose();
     this.images.dispose();
