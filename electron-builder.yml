@@ -14,11 +14,6 @@ mac:
   icon: build/icon.icns
   electronLanguages: [en, zh_CN]
   category: public.app-category.social-networking
-  files:
-    - out/**/*
-    - package.json
-    - "!node_modules/velopack/lib/native/*_linux_*.node"
-    - "!node_modules/velopack/lib/native/*_win_*.node"
   target:
     - target: dmg
       arch: [arm64]
@@ -30,13 +25,6 @@ dmg:
   writeUpdateInfo: false
 win:
   icon: build/icon.ico
-  files:
-    - out/**/*
-    - package.json
-    - "!node_modules/velopack/lib/native/*_linux_*.node"
-    - "!node_modules/velopack/lib/native/*_osx.node"
-    - "!node_modules/velopack/lib/native/*_win_x86_*.node"
-    - "!node_modules/velopack/lib/native/*_win_arm64_*.node"
   target:
     - target: nsis
       arch: [x64]
@@ -45,10 +33,4 @@ nsis:
 linux:
   icon: build/icon.png
   category: Network
-  files:
-    - out/**/*
-    - package.json
-    - "!node_modules/velopack/lib/native/*_osx.node"
-    - "!node_modules/velopack/lib/native/*_win_*.node"
-    - "!node_modules/velopack/lib/native/*_linux_arm64_*.node"
   target: [AppImage]

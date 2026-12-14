@@ -1,10 +1,16 @@
+import {
+  type DownloadStage,
+  GitHubReleasesSource,
+  isAbortError,
+  type UpdateInfo,
+  UpdateManager,
+  type VelopackAsset,
+} from '@acidify/velopack-ts';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { app } from 'electron';
-import { HttpSource, type UpdateInfo, UpdateManager, type VelopackAsset } from 'velopack';
 
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import { GitHubUpdateBridge } from './bridge.ts';
 import { releaseUrlFor, type UpdateErrorStage, type UpdateState } from './schema.ts';
 
 export interface UpdaterOptions {
@@ -29,11 +35,14 @@ interface PendingUpdate {
 }
 
 interface UpdateBackend {
-  getPendingRestart(): PendingUpdate | null;
-  check(prerelease: boolean): Promise<PendingUpdate | null>;
-  download(target: PendingUpdate, onProgress: (percent: number) => void): Promise<PendingUpdate>;
+  getPendingRestart(): Promise<PendingUpdate | null>;
+  check(prerelease: boolean, signal: AbortSignal): Promise<PendingUpdate | null>;
+  download(
+    target: PendingUpdate,
+    onProgress: (percent: number, stage: DownloadStage) => void,
+    signal: AbortSignal,
+  ): Promise<PendingUpdate>;
   applyAndRestart(target: PendingUpdate): Promise<void>;
-  consumeDiagnosticError(): string | null;
   dispose(): void;
 }
 
@@ -41,8 +50,8 @@ const initialCheckDelayMs = 20_000;
 const periodicCheckIntervalMs = 4 * 60 * 60 * 1000;
 const progressEmitIntervalMs = 100;
 
-function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?: string | null): string {
-  const raw = diagnostic || (error instanceof Error ? error.message : String(error));
+function formatUpdateError(stage: UpdateErrorStage, error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
   if (lower.includes('apptranslocation') || lower.includes('read-only') || lower.includes('erofs')) {
     return '请先将 Cecilia 移到“应用程序”目录';
@@ -76,7 +85,7 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown, diagnostic?:
   ) {
     return '网络连接失败，请检查网络或代理';
   }
-  if (lower.includes('checksum') || lower.includes('sha') || lower.includes('hash')) {
+  if (lower.includes('checksum') || lower.includes('sha') || lower.includes('hash') || lower.includes('crc32')) {
     return '更新包校验失败，请重新下载';
   }
   if (lower.includes('lock')) {
@@ -108,6 +117,24 @@ function nextMockVersion(current: string, prerelease: boolean): string {
   return prerelease ? `${next}-beta.1` : next;
 }
 
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error('Aborted'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error('Aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 function createVelopackBackend(
   repoUrl: string,
   currentVersion: string,
@@ -115,35 +142,24 @@ function createVelopackBackend(
   network: NetworkService,
   logger: Logger,
 ): UpdateBackend | null {
-  // Probe Velopack's local manifest first without starting the HTTP bridge.
-  let probeManager: UpdateManager;
+  const source = new GitHubReleasesSource(repoUrl, {
+    prerelease: initialPrerelease,
+    userAgent: `Cecilia/${currentVersion}`,
+    fetch: (input, init) => network.fetch(input, init),
+  });
+
+  let manager: UpdateManager;
   try {
-    probeManager = new UpdateManager(new HttpSource('http://127.0.0.1:1'));
+    manager = new UpdateManager(source, { logger });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logger.info(`Velopack installation not detected; auto-updates disabled (${detail})`);
     return null;
   }
 
-  const bridge = new GitHubUpdateBridge(repoUrl, `Cecilia/${currentVersion}`, initialPrerelease, network, logger);
-  let liveManager: UpdateManager | undefined;
-
-  const ensureLiveManager = async (): Promise<UpdateManager> => {
-    const endpoint = await bridge.ensureReady();
-    if (!liveManager) {
-      liveManager = new UpdateManager(
-        new HttpSource(endpoint.baseUrl, {
-          Headers: [{ Name: 'Authorization', Value: `Bearer ${endpoint.token}` }],
-          TimeoutMilliseconds: 0,
-        }),
-      );
-    }
-    return liveManager;
-  };
-
   return {
-    getPendingRestart() {
-      const asset = (liveManager ?? probeManager).getUpdatePendingRestart();
+    async getPendingRestart() {
+      const asset = await manager.getUpdatePendingRestart();
       if (!asset) return null;
       return {
         version: asset.Version,
@@ -154,11 +170,9 @@ function createVelopackBackend(
         asset,
       };
     },
-    async check(prerelease) {
-      bridge.clearLastError();
-      bridge.setAllowPrerelease(prerelease);
-      const manager = await ensureLiveManager();
-      const info = await manager.checkForUpdatesAsync();
+    async check(prerelease, signal) {
+      source.setAllowPrerelease(prerelease);
+      const info = await manager.checkForUpdates({ signal });
       if (!info) return null;
       const { size, isDelta } = updateSizeOf(info);
       return {
@@ -171,12 +185,10 @@ function createVelopackBackend(
         asset: info.TargetFullRelease,
       };
     },
-    async download(target, onProgress) {
+    async download(target, onProgress, signal) {
       if (!target.info) throw new Error('Update metadata is missing');
-      bridge.clearLastError();
-      const manager = await ensureLiveManager();
-      await manager.downloadUpdateAsync(target.info, onProgress);
-      const pending = manager.getUpdatePendingRestart() ?? target.info.TargetFullRelease;
+      await manager.downloadUpdate(target.info, { onProgress, signal });
+      const pending = (await manager.getUpdatePendingRestart()) ?? target.info.TargetFullRelease;
       return {
         ...target,
         version: pending.Version,
@@ -188,26 +200,21 @@ function createVelopackBackend(
     async applyAndRestart(target) {
       const asset = target.asset ?? target.info;
       if (!asset) throw new Error('Downloaded update package is missing');
-      (liveManager ?? probeManager).waitExitThenApplyUpdate(asset, false, true);
+      manager.waitExitThenApplyUpdate(asset, { silent: false, restart: true });
       app.quit();
     },
-    consumeDiagnosticError() {
-      return bridge.consumeLastError();
-    },
-    dispose() {
-      bridge.dispose();
-    },
+    dispose() {},
   };
 }
 
 function createMockBackend(repoUrl: string, currentVersion: string, logger: Logger): UpdateBackend {
   let installed = false;
   return {
-    getPendingRestart() {
+    async getPendingRestart() {
       return null;
     },
-    async check(prerelease) {
-      await new Promise((resolve) => setTimeout(resolve, 600));
+    async check(prerelease, signal) {
+      await sleep(600, signal);
       if (installed) return null;
       const version = nextMockVersion(currentVersion, prerelease);
       return {
@@ -218,19 +225,20 @@ function createMockBackend(repoUrl: string, currentVersion: string, logger: Logg
         releaseUrl: releaseUrlFor(repoUrl, version),
       };
     },
-    async download(target, onProgress) {
-      for (let percent = 0; percent <= 100; percent += 5) {
-        onProgress(percent);
-        await new Promise((resolve) => setTimeout(resolve, 75));
+    async download(target, onProgress, signal) {
+      for (let percent = 0; percent <= 70; percent += 5) {
+        onProgress(percent, 'downloading');
+        await sleep(65, signal);
+      }
+      for (let percent = 75; percent <= 100; percent += 5) {
+        onProgress(percent, 'patching');
+        await sleep(55, signal);
       }
       return target;
     },
     async applyAndRestart(target) {
       logger.info(`Mock mode: simulated restart to apply Cecilia v${target.version}`);
       installed = true;
-    },
-    consumeDiagnosticError() {
-      return null;
     },
     dispose() {},
   };
@@ -243,6 +251,7 @@ export class UpdaterService {
   private readonly logger: Logger;
   private readonly backend: UpdateBackend | null;
   private readonly mock: boolean;
+  private readonly abortController = new AbortController();
   private readonly listeners = new Set<(state: UpdateState | null) => void>();
   private state: UpdateState;
   private pending: PendingUpdate | null = null;
@@ -283,18 +292,21 @@ export class UpdaterService {
       return;
     }
 
-    const pendingRestart = this.backend.getPendingRestart();
-    if (pendingRestart) {
-      this.pending = pendingRestart;
-      this.state = {
-        kind: 'ready',
-        version: pendingRestart.version,
-        notesMarkdown: pendingRestart.notesMarkdown,
-        releaseUrl: pendingRestart.releaseUrl,
-      };
-    } else {
-      this.state = { kind: 'idle', lastCheckedAt: null };
-    }
+    this.state = { kind: 'idle', lastCheckedAt: null };
+  }
+
+  /** Probes the local packages directory for a previously downloaded update pending restart. */
+  async init(): Promise<void> {
+    if (!this.backend || this.disposed) return;
+    const pendingRestart = await this.backend.getPendingRestart();
+    if (this.disposed || !pendingRestart) return;
+    this.pending = pendingRestart;
+    this.state = {
+      kind: 'ready',
+      version: pendingRestart.version,
+      notesMarkdown: pendingRestart.notesMarkdown,
+      releaseUrl: pendingRestart.releaseUrl,
+    };
   }
 
   getState(): UpdateState {
@@ -332,7 +344,7 @@ export class UpdaterService {
     if (!silent) this.setState({ kind: 'checking' });
 
     try {
-      const found = await this.backend.check(this.prefs.get().allowPrerelease);
+      const found = await this.backend.check(this.prefs.get().allowPrerelease, this.abortController.signal);
       if (this.disposed) return this.getState();
       if (found) {
         this.pending = found;
@@ -349,11 +361,10 @@ export class UpdaterService {
         this.setState({ kind: 'up-to-date', lastCheckedAt: Date.now() });
       }
     } catch (error) {
-      const diagnostic = this.backend.consumeDiagnosticError();
+      if (this.disposed || isAbortError(error, this.abortController.signal)) return this.getState();
       this.logger.warn('Update check failed', error);
-      if (this.disposed) return this.getState();
       if (!silent) {
-        this.setState({ kind: 'error', stage: 'check', message: formatUpdateError('check', error, diagnostic) });
+        this.setState({ kind: 'error', stage: 'check', message: formatUpdateError('check', error) });
       }
     } finally {
       this.checking = false;
@@ -367,21 +378,35 @@ export class UpdaterService {
     const target = this.pending;
     if (!target) return this.getState();
 
-    this.setState({ kind: 'downloading', version: target.version, progress: 0 });
+    this.setState({ kind: 'downloading', version: target.version, progress: 0, stage: 'downloading' });
     let lastPercent = 0;
+    let lastStage: DownloadStage = 'downloading';
     let lastEmitAt = Date.now();
 
     try {
-      const ready = await this.backend.download(target, (rawPercent) => {
-        if (this.disposed) return;
-        const percent = Math.max(0, Math.min(100, Math.round(rawPercent)));
-        const now = Date.now();
-        if (percent === lastPercent) return;
-        if (percent !== 100 && percent - lastPercent < 2 && now - lastEmitAt < progressEmitIntervalMs) return;
-        lastPercent = percent;
-        lastEmitAt = now;
-        this.setState({ kind: 'downloading', version: target.version, progress: percent });
-      });
+      const ready = await this.backend.download(
+        target,
+        (rawPercent, stage) => {
+          if (this.disposed) return;
+          const percent = Math.max(0, Math.min(100, Math.round(rawPercent)));
+          const now = Date.now();
+          const stageChanged = stage !== lastStage;
+          if (!stageChanged && percent === lastPercent) return;
+          if (
+            !stageChanged &&
+            percent !== 100 &&
+            percent - lastPercent < 2 &&
+            now - lastEmitAt < progressEmitIntervalMs
+          ) {
+            return;
+          }
+          lastPercent = percent;
+          lastStage = stage;
+          lastEmitAt = now;
+          this.setState({ kind: 'downloading', version: target.version, progress: percent, stage });
+        },
+        this.abortController.signal,
+      );
       if (this.disposed) return this.getState();
       this.pending = ready;
       this.setState({
@@ -391,11 +416,9 @@ export class UpdaterService {
         releaseUrl: ready.releaseUrl,
       });
     } catch (error) {
-      const diagnostic = this.backend.consumeDiagnosticError();
+      if (this.disposed || isAbortError(error, this.abortController.signal)) return this.getState();
       this.logger.warn('Update download failed', error);
-      if (!this.disposed) {
-        this.setState({ kind: 'error', stage: 'download', message: formatUpdateError('download', error, diagnostic) });
-      }
+      this.setState({ kind: 'error', stage: 'download', message: formatUpdateError('download', error) });
     }
     return this.getState();
   }
@@ -469,6 +492,7 @@ export class UpdaterService {
 
   dispose() {
     this.disposed = true;
+    this.abortController.abort();
     this.clearTimers();
     this.offPrefs?.();
     this.offPrefs = undefined;

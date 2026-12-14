@@ -1,5 +1,7 @@
 export type UpdateErrorStage = 'check' | 'download' | 'apply';
 
+export type UpdateDownloadStage = 'downloading' | 'patching';
+
 export type UpdateState =
   | { kind: 'unsupported'; reason: 'dev' | 'not-installed' }
   | { kind: 'idle'; lastCheckedAt: number | null }
@@ -13,7 +15,7 @@ export type UpdateState =
       notesMarkdown: string;
       releaseUrl: string;
     }
-  | { kind: 'downloading'; version: string; progress: number }
+  | { kind: 'downloading'; version: string; progress: number; stage: UpdateDownloadStage }
   | { kind: 'ready'; version: string; notesMarkdown: string; releaseUrl: string }
   | { kind: 'error'; stage: UpdateErrorStage; message: string };
 

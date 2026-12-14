@@ -20,10 +20,9 @@ export default defineConfig({
       },
     },
     build: {
-      // Everything is bundled into out/main except `dependencies` (@acidify/core, silk-wasm, velopack), which ship in
-      // app.asar (with `.node` addons unpacked): acidify's fflate declares a top-level `require` that collides with the
-      // bundle's own, silk-wasm loads its sibling `silk.wasm` binary relative to `import.meta.url`, and velopack loads
-      // its native `.node` addon at runtime.
+      // Everything is bundled into out/main except `dependencies` (@acidify/core, silk-wasm), which ship in app.asar
+      // (with `.node` addons unpacked): acidify's fflate declares a top-level `require` that collides with the
+      // bundle's own, and silk-wasm loads its sibling `silk.wasm` binary relative to `import.meta.url`.
       rollupOptions: {
         // The account utilityProcess and dev-mode HTTP/2 daemon build alongside the main process.
         input: {

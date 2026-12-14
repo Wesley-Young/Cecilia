@@ -1,19 +1,23 @@
+import { VelopackApp } from '@acidify/velopack-ts';
 import { app, dialog } from 'electron';
-import { VelopackApp } from 'velopack';
 
 import { createShell } from './app.ts';
-import { applyUserDataPath, ensureLoopbackNoProxy, loadConfig } from './config.ts';
+import { applyUserDataPath, loadConfig } from './config.ts';
 import type { ShellContext } from './context.ts';
 import { logError, logInfo, openLogFile, writeLog } from './logging.ts';
 import { registerAppScheme } from './plugins/protocol/scheme.ts';
 import { WindowService } from './plugins/window/service.ts';
 
-// Handle Velopack install/update/uninstall startup hooks before acquiring locks or touching user data.
-// Do not attach `setLogger`: velopack's Node binding registers its callback logger at `LevelFilter::max()` (TRACE),
-// which makes `ureq` hex-dump every 16 bytes of downloaded update packages onto the Electron main thread.
-if (app.isPackaged) {
-  VelopackApp.build().setAutoApplyOnStartup(true).run();
-}
+// Handle Windows Velopack fast-callback CLI hooks (`--veloapp-*`) before acquiring locks or touching user data.
+const velopackApp = app.isPackaged
+  ? VelopackApp.build()
+      .setAutoApplyOnStartup(true)
+      .setLogger({
+        info: (message) => logInfo(message),
+        error: (message, error) => logError(message, error),
+      })
+  : undefined;
+velopackApp?.handleFastCallbacksSync();
 
 // Process-level lifecycle only: the single-instance lock, startup and shutdown. Everything else is a plugin.
 app.setName('Cecilia');
@@ -26,7 +30,6 @@ app.commandLine.appendSwitch(
   disabledFeatures ? `${disabledFeatures},CompositeBGColorAnimation` : 'CompositeBGColorAnimation',
 );
 applyUserDataPath();
-ensureLoopbackNoProxy();
 registerAppScheme();
 
 /**
@@ -66,6 +69,7 @@ function onSignal(signal: NodeJS.Signals) {
 async function start() {
   const config = loadConfig();
   openLogFile(config.dirs.logs);
+  if (velopackApp) await velopackApp.run();
   await app.whenReady();
   // Register after ready: Chromium installs a one-shot (SA_RESETHAND) SIGINT/SIGTERM handler during startup, which
   // would let the second SIGINT forwarded by electron-vite on Ctrl+C kill Electron before `before-quit` finishes.

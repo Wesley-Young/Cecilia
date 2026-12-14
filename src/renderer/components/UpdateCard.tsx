@@ -79,7 +79,8 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
       case 'downloading':
         return (
           <>
-            {updateStatusLabels.downloading} <span className="font-mono text-foreground">v{state.version}</span>
+            {state.stage === 'patching' ? '正在合并更新' : updateStatusLabels.downloading}{' '}
+            <span className="font-mono text-foreground">v{state.version}</span>
           </>
         );
       case 'ready':

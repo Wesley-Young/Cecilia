@@ -54,7 +54,7 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
 
 /**
  * Shared proxy-aware HTTP service backed by an isolated in-memory Electron `Session`. Used directly by main-process
- * plugins (GitHub link previews, Velopack update bridge) and exposed to the account process over a localhost-only
+ * plugins (GitHub link previews, auto-updater) and exposed to the account process over a localhost-only
  * authenticated Sign API bridge.
  */
 export class NetworkService {
