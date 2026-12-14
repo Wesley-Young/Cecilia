@@ -17,13 +17,23 @@ interface Props {
   peerName: string;
   files: PendingDropFile[] | undefined;
   disabled: boolean;
+  disabledReason?: string;
   onRemove: (id: number) => void;
   onCancel: () => void;
   onConfirm: (files: File[]) => void;
 }
 
 /** Confirmation dialog shown when files that are not inline images are dropped onto or pasted into the composer. */
-export default function SendFilesDialog({ peer, peerName, files, disabled, onRemove, onCancel, onConfirm }: Props) {
+export default function SendFilesDialog({
+  peer,
+  peerName,
+  files,
+  disabled,
+  disabledReason,
+  onRemove,
+  onCancel,
+  onConfirm,
+}: Props) {
   // Keep the last non-empty list visible during the modal's exit transition.
   const lastFilesRef = useRef<PendingDropFile[]>([]);
   if (files && files.length > 0) lastFilesRef.current = files;
@@ -95,7 +105,7 @@ export default function SendFilesDialog({ peer, peerName, files, disabled, onRem
                 </div>
               </>
             )}
-            {disabled && <p className="text-danger text-xs">离线中</p>}
+            {disabled && <p className="text-danger text-xs tabular-nums">{disabledReason ?? '离线中'}</p>}
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" onPress={onCancel}>

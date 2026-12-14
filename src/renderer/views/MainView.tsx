@@ -57,6 +57,7 @@ import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
 import { executeCommand, resolveMessageRowKind, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
+import { muteComposerNotice, muteUntilTime } from '@/lib/format';
 import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
 import {
@@ -94,10 +95,46 @@ const recentSentLimit = 10;
  */
 const composerClipOverlap = 12;
 
+/** Remaining mute seconds for a Unix expiration timestamp (`mutedUntil`), ticking on minute boundaries and right at expiry. */
+function useMuteRemainingSeconds(mutedUntil: number): number {
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    if (mutedUntil <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      const remainingMs = mutedUntil * 1000 - Date.now();
+      if (remainingMs <= 0) return;
+      const delay = remainingMs <= 60_000 ? remainingMs : remainingMs % 60_000 || 60_000;
+      timer = setTimeout(() => {
+        setTick((n) => n + 1);
+        schedule();
+      }, delay + 50);
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      setTick((n) => n + 1);
+      schedule();
+    };
+    schedule();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [mutedUntil]);
+
+  if (mutedUntil <= 0) return 0;
+  const remainingMs = mutedUntil * 1000 - Date.now();
+  return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
+}
+
 interface ChatPaneProps {
   conversation: Conversation;
   conversations: readonly Conversation[];
   online: boolean;
+  selfUin: number | null;
   windowFocused: boolean;
   /** Vertical direction from the previously open conversation (`1` moved down, `-1` moved up, `0` initial/other). */
   enterDirection: -1 | 0 | 1;
@@ -125,6 +162,7 @@ const ChatPane = memo(function ChatPane({
   conversation,
   conversations,
   online,
+  selfUin,
   windowFocused,
   enterDirection,
   initialDraft,
@@ -282,6 +320,18 @@ const ChatPane = memo(function ChatPane({
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
+  const groupMembers = useQuery({
+    ...core.contacts.members.queryOptions({ group: peer.uin }),
+    enabled: group,
+  });
+  const selfMember =
+    group && selfUin !== null ? groupMembers.data?.find((member) => member.uin === selfUin) : undefined;
+  const selfMutedUntil = online && selfMember ? selfMember.mutedUntil : 0;
+  const selfMuteRemaining = useMuteRemainingSeconds(selfMutedUntil);
+  const selfMuted = selfMuteRemaining > 0;
+  const selfMuteNotice = selfMuted ? muteComposerNotice(selfMuteRemaining) : undefined;
+  const selfMuteTooltip = selfMuted ? `至 ${muteUntilTime(selfMutedUntil)} 解禁` : undefined;
+  const canCompose = online && !selfMuted;
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
   useKeybindingAction('chat.members', group ? () => void executeCommand('group.members.toggle') : undefined);
   const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
@@ -314,13 +364,13 @@ const ChatPane = memo(function ChatPane({
   useEffect(() => {
     if (pendingImageDropSeq === 0) return;
     const dropped = takePendingImageDrop(chatKey);
-    if (!dropped || !online) return;
+    if (!dropped || !canCompose) return;
     if (selecting) {
       focusComposerAfterExitSelectRef.current = true;
       exitSelect();
     }
     composer.current?.insertDroppedImage(dropped);
-  }, [chatKey, exitSelect, online, pendingImageDropSeq, selecting, takePendingImageDrop]);
+  }, [canCompose, chatKey, exitSelect, pendingImageDropSeq, selecting, takePendingImageDrop]);
   useEffect(() => {
     if (!selecting && focusComposerAfterExitSelectRef.current) {
       focusComposerAfterExitSelectRef.current = false;
@@ -433,10 +483,14 @@ const ChatPane = memo(function ChatPane({
   if (forwardModal) {
     lastForwardHeadingRef.current = forwardModal.kind === 'single' ? '转发消息' : `合并转发 ${selectedIds.size} 条消息`;
   }
-  const reedit = useCallback((draft: ComposerDraft) => {
-    setReplyTo(draft.replyTo);
-    composer.current?.restore(draft);
-  }, []);
+  const reedit = useCallback(
+    (draft: ComposerDraft) => {
+      if (!canCompose) return;
+      setReplyTo(draft.replyTo);
+      composer.current?.restore(draft);
+    },
+    [canCompose],
+  );
   const upToReedit = useCallback(() => messageList.current?.recallLatestForReedit() ?? false, []);
   const nudgeMutate = sendNudge.mutate;
   const sendBotCommandMutate = sendBotCommand.mutate;
@@ -453,6 +507,10 @@ const ChatPane = memo(function ChatPane({
         if (enter) {
           if (!online) {
             toast.danger('离线中');
+            return;
+          }
+          if (selfMuted) {
+            toast.danger(selfMuteNotice ?? '禁言中');
             return;
           }
           const targetPeer: Peer = { scene, uin };
@@ -479,11 +537,24 @@ const ChatPane = memo(function ChatPane({
           );
           return;
         }
+        if (!canCompose) return;
         if (reply && message) setReplyTo(message);
         composer.current?.insertCommand(command, mentionBot);
       },
     }),
-    [dismissUnread, nudgeMutate, onOpenChat, onSendMessage, online, scene, sendBotCommandMutate, uin],
+    [
+      canCompose,
+      dismissUnread,
+      nudgeMutate,
+      onOpenChat,
+      onSendMessage,
+      online,
+      scene,
+      selfMuted,
+      selfMuteNotice,
+      sendBotCommandMutate,
+      uin,
+    ],
   );
   const activeSidePanel = customSidePanel ?? (group && membersOpen ? groupMembersPanelId : null);
   const openSidePanel = useCallback((id: string) => {
@@ -548,8 +619,8 @@ const ChatPane = memo(function ChatPane({
           if (selecting || !(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
           if (!carriesExternalFiles(event.dataTransfer)) return;
           event.preventDefault();
-          event.dataTransfer.dropEffect = online ? 'copy' : 'none';
-          if (online) setDroppingFiles(true);
+          event.dataTransfer.dropEffect = canCompose ? 'copy' : 'none';
+          if (canCompose) setDroppingFiles(true);
         }}
         onDragLeave={(event) => {
           if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
@@ -561,7 +632,7 @@ const ChatPane = memo(function ChatPane({
           if (!carriesExternalFiles(event.dataTransfer)) return;
           event.preventDefault();
           setDroppingFiles(false);
-          if (!online) return;
+          if (!canCompose) return;
           composer.current?.dropFiles(event.dataTransfer, { x: event.clientX, y: event.clientY });
         }}
         className="flex min-w-0 flex-1 flex-col bg-background"
@@ -607,6 +678,7 @@ const ChatPane = memo(function ChatPane({
               unreadTarget={unreadTarget}
               onDismissUnread={dismissUnread}
               onReachEnd={onReachEnd}
+              muted={selfMuted}
               onReply={setReplyTo}
               onSend={handleSend}
               recentSent={recentSent}
@@ -624,7 +696,10 @@ const ChatPane = memo(function ChatPane({
               ref={composer}
               peer={peer}
               peerName={conversation.name}
-              disabled={!online}
+              online={online}
+              disabled={!canCompose}
+              disabledNotice={selfMuteNotice}
+              disabledTooltip={selfMuteTooltip}
               hidden={selecting}
               replyTo={replyTo}
               initialDraft={initialDraft}
@@ -675,7 +750,7 @@ const ChatPane = memo(function ChatPane({
             </div>
             <div
               aria-hidden="true"
-              data-visible={droppingFiles && online}
+              data-visible={droppingFiles && canCompose}
               className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-3xl border-2 border-accent border-dashed bg-background/70 backdrop-blur-xs transition-[opacity,scale,visibility] duration-200 ease-spring-gentle data-[visible=false]:invisible data-[visible=false]:scale-[0.97] data-[visible=false]:opacity-0 data-[visible=false]:duration-120 data-[visible=false]:ease-exit motion-reduce:transition-none"
             >
               <div className="flex flex-col items-center gap-2 rounded-2xl border border-separator bg-surface/95 px-6 py-4 shadow-overlay">
@@ -1085,6 +1160,7 @@ export default function MainView({
             conversation={current}
             conversations={conversations}
             online={state.kind === 'online'}
+            selfUin={selfUin}
             windowFocused={windowFocused}
             enterDirection={activeSelection.direction}
             initialDraft={drafts.get(peerKey(current.peer))}

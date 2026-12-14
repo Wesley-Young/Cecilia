@@ -301,6 +301,8 @@ interface Props {
   unreadTarget?: UnreadTarget;
   onDismissUnread?: () => void;
   onReachEnd: () => void;
+  /** Whether the current user is muted in this group, disabling send-side actions. */
+  muted?: boolean;
   /** Starts a reply to a message, on a double click on its row. */
   onReply: (message: ChatMessage) => void;
   onSend?: () => void;
@@ -339,6 +341,7 @@ export default function MessageList({
   unreadTarget,
   onDismissUnread,
   onReachEnd,
+  muted = false,
   onReply,
   onSend,
   recentSent,
@@ -390,7 +393,7 @@ export default function MessageList({
   const selfRole = selfUin === undefined ? undefined : membersByUin.get(selfUin)?.role;
   const unlimitedRecall = peer.scene === 'group' && (selfRole === 'owner' || selfRole === 'admin');
   const canMentionAll = unlimitedRecall;
-  const onMention = online && peer.scene === 'group' ? actions?.mention : undefined;
+  const onMention = online && !muted && peer.scene === 'group' ? actions?.mention : undefined;
   const canRecall = (message: ChatMessage) => {
     if (!canReply(message)) return false;
     if (message.outgoing) return unlimitedRecall || now < (message.time + recallWindow) * 1000;
@@ -441,7 +444,8 @@ export default function MessageList({
     if (message.seq === null) return;
     startRecall(message.id, message.peer, message.seq);
   };
-  const canPlusOne = (message: ChatMessage) => online && peer.scene === 'group' && isRepeatableMessage(message);
+  const canPlusOne = (message: ChatMessage) =>
+    online && !muted && peer.scene === 'group' && isRepeatableMessage(message);
   const repeatMessage = (message: ChatMessage) => {
     repeat.mutate(
       { peer: message.peer, messageId: message.id },
@@ -459,7 +463,7 @@ export default function MessageList({
   };
   const isFailedOutgoing = (message: ChatMessage) =>
     message.outgoing && message.status === 'failed' && message.seq === null;
-  const canRetry = (message: ChatMessage) => online && isFailedOutgoing(message);
+  const canRetry = (message: ChatMessage) => online && !muted && isFailedOutgoing(message);
   const retryMessage = (message: ChatMessage) => {
     retry.mutate(
       { peer: message.peer, messageId: message.id },
@@ -1150,7 +1154,7 @@ export default function MessageList({
   );
 
   const recallLatestForReedit = useCallback((): boolean => {
-    if (!online || inContextMode || !recentSent || !onReedit) return false;
+    if (!online || muted || inContextMode || !recentSent || !onReedit) return false;
     let trailingOthers = 0;
     let candidate: ChatMessage | undefined;
     for (let index = liveMessages.length - 1; index >= 0; index -= 1) {
@@ -1180,7 +1184,7 @@ export default function MessageList({
     if (!startRecall(candidate.id, candidate.peer, candidate.seq)) return false;
     onReedit(resolveReeditDraft(draft));
     return true;
-  }, [inContextMode, liveMessages, onReedit, online, recentSent, resolveReeditDraft, startRecall]);
+  }, [inContextMode, liveMessages, muted, onReedit, online, recentSent, resolveReeditDraft, startRecall]);
 
   const isAtLiveBottom = useCallback(() => atBottom.current && atLiveTailRef.current, []);
 
@@ -1978,7 +1982,7 @@ export default function MessageList({
                             ? undefined
                             : () => void jumpToReply(effectiveMessage, replySeq, rowIndex),
                         onReply:
-                          !selecting && !effectiveRecalling && canReply(effectiveMessage)
+                          !selecting && !muted && !effectiveRecalling && canReply(effectiveMessage)
                             ? () => {
                                 const liveName = resolveSenderName?.(effectiveMessage.sender.uin);
                                 onReply(
@@ -2037,7 +2041,7 @@ export default function MessageList({
                             : undefined
                         }
                         onReedit={
-                          !selecting && reeditDraft && onReedit
+                          !selecting && !muted && reeditDraft && onReedit
                             ? () => onReedit(resolveReeditDraft(reeditDraft))
                             : undefined
                         }

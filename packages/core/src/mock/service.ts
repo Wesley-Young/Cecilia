@@ -2696,6 +2696,17 @@ export class MockClient extends ChatClient {
         run();
       });
     };
+    const emitMute = (delayMs: number, userUin: number, duration: number) => {
+      emit(delayMs, () => {
+        const index = groupMembers.findIndex((candidate) => candidate.uin === userUin);
+        const target = groupMembers[index];
+        if (target) {
+          const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
+          groupMembers[index] = { ...target, mutedUntil };
+        }
+        this.ctx.emit('client/group-mute', { group, userUin, operatorUin, duration });
+      });
+    };
 
     switch (command) {
       case '/join':
@@ -2705,10 +2716,13 @@ export class MockClient extends ChatClient {
         emit(200, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, invitorUin }));
         return true;
       case '/mute':
-        emit(200, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 600 }));
+        emitMute(200, targetUin, 600);
         return true;
       case '/unmute':
-        emit(200, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 0 }));
+        emitMute(200, targetUin, 0);
+        return true;
+      case '/mute-self':
+        emitMute(200, self.uin, 60);
         return true;
       case '/whole-mute':
         emit(200, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: true }));
@@ -2725,11 +2739,9 @@ export class MockClient extends ChatClient {
       case '/greytip':
         emit(200, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, operatorUin }));
         emit(350, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, invitorUin }));
-        emit(500, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 600 }));
-        emit(650, () =>
-          this.ctx.emit('client/group-mute', { group, userUin: self.uin, operatorUin, duration: 93_600 }),
-        );
-        emit(800, () => this.ctx.emit('client/group-mute', { group, userUin: targetUin, operatorUin, duration: 0 }));
+        emitMute(500, targetUin, 600);
+        emitMute(650, self.uin, 93_600);
+        emitMute(800, targetUin, 0);
         emit(950, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: true }));
         emit(1100, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: false }));
         emit(1250, () => this.ctx.emit('client/group-essence', { group, seq, operatorUin, isSet: true }));

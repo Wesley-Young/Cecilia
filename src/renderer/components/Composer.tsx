@@ -37,7 +37,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { ArrowUp, Quote, X } from 'lucide-react';
+import { ArrowUp, MicOff, Quote, X } from 'lucide-react';
 import {
   type MouseEvent,
   type Ref,
@@ -442,7 +442,13 @@ export interface ComposerHandle {
 interface Props {
   peer: Peer;
   peerName: string;
+  /** Account connection state for extension slots; defaults to `!disabled`. */
+  online?: boolean;
   disabled: boolean;
+  /** Reason shown when disabled while online (e.g. muted in a group). */
+  disabledNotice?: string;
+  /** Hover tooltip paired with `disabledNotice` (e.g. exact unmute time). */
+  disabledTooltip?: string;
   /** Hides the floating composer (e.g. during message multi-select) while preserving its draft state. */
   hidden?: boolean;
   replyTo: ChatMessage | undefined;
@@ -631,7 +637,10 @@ async function resolveRemoteImage(
 function Editor({
   peer,
   peerName,
+  online,
   disabled,
+  disabledNotice,
+  disabledTooltip,
   hidden = false,
   replyTo,
   initialDraft,
@@ -652,6 +661,7 @@ function Editor({
   const toolbar = useComposerToolbarLayout();
   const upToReedit = useUpToReeditEnabled();
   const [hasContent, setHasContent] = useState(false);
+  const [isEmpty, setIsEmpty] = useState(true);
   const store = imagesOf(editor);
   const hasPendingImages = useSyncExternalStore(store.subscribe, store.hasLoading);
   const [pasteError, setPasteError] = useState<string>();
@@ -910,6 +920,7 @@ function Editor({
         editor.focus();
       },
       insertCommand(command, bot) {
+        if (disabled) return;
         editor.update(() => {
           const selection = $getSelection() ?? $getRoot().selectEnd();
           const nodes: LexicalNode[] = [];
@@ -928,6 +939,7 @@ function Editor({
         editor.focus();
       },
       restore(draft) {
+        if (disabled) return;
         populateEditor(draft, { focus: true });
       },
       dropFiles(dataTransfer, at) {
@@ -975,12 +987,22 @@ function Editor({
     [disabled, editor, insertImages, insertInlineItems, insertShownImage, peer, populateEditor, takeFiles],
   );
 
-  useEffect(() => editor.setEditable(!disabled), [editor, disabled]);
+  useEffect(() => {
+    editor.setEditable(!disabled);
+    if (disabled) {
+      setComposerMenu(undefined);
+      const root = editor.getRootElement();
+      if (root && document.activeElement === root) root.blur();
+    }
+  }, [editor, disabled]);
   // Images count as content: they read as their summary.
   useEffect(
     () =>
       editor.registerUpdateListener(({ editorState }) => {
-        setHasContent(editorState.read(() => $getRoot().getTextContent().trim().length > 0));
+        editorState.read(() => {
+          setHasContent($getRoot().getTextContent().trim().length > 0);
+          setIsEmpty($isEditorEmpty());
+        });
       }),
     [editor],
   );
@@ -1085,8 +1107,8 @@ function Editor({
 
   // Choosing a message to reply to goes straight on to typing the reply.
   useEffect(() => {
-    if (replyTo) editor.focus();
-  }, [editor, replyTo]);
+    if (replyTo && !disabled && editor.isEditable()) editor.focus();
+  }, [disabled, editor, replyTo]);
 
   // Return focus to the composer when an upload batch completes while this conversation is active.
   const wasUploadingRef = useRef(false);
@@ -1338,6 +1360,7 @@ function Editor({
   // arrows for itself, and Enter while an IME is composing picks a candidate.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (
+      disabled ||
       event.isComposing ||
       event.key === 'Process' ||
       mentioning.current ||
@@ -1374,13 +1397,13 @@ function Editor({
   });
   const onBackspace = useEffectEvent((event: KeyboardEvent) => {
     // The reply sits before the text, so Backspace at the very start deletes it like a character.
-    if (!replyTo || !$caretAtStart()) return false;
+    if (disabled || !replyTo || !$caretAtStart()) return false;
     event.preventDefault();
     onCancelReply();
     return true;
   });
   const onPaste = useEffectEvent((event: ClipboardEvent | InputEvent | KeyboardEvent) => {
-    if (!(event instanceof ClipboardEvent) || !event.clipboardData) return false;
+    if (disabled || !(event instanceof ClipboardEvent) || !event.clipboardData) return false;
     const html = event.clipboardData.getData('text/html');
     const plain = event.clipboardData.getData('text/plain');
     if (hasComposerPasteHandlers()) {
@@ -1444,7 +1467,8 @@ function Editor({
     ...(sendKey ? [`${chordLabel(sendKey, isMac)} 发送`] : []),
     ...(newlineKey ? [`${chordLabel(newlineKey, isMac)} 换行`] : []),
   ];
-  const placeholder = disabled ? '离线中' : keyHints.length > 0 ? keyHints.join('，') : '输入消息';
+  const disabledReason = disabled ? (disabledNotice ?? '离线中') : undefined;
+  const placeholder = disabledReason ?? (keyHints.length > 0 ? keyHints.join('，') : '输入消息');
   const registeredToolButtons = useComposerToolbarButtons();
   const toolButtonMap = useMemo(
     () => new Map(registeredToolButtons.map((entry) => [entry.button.id, entry])),
@@ -1530,7 +1554,7 @@ function Editor({
       className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
     >
       <div className="pointer-events-auto empty:hidden">
-        <ExtensionSlot name="composer.above" props={{ peer, online: !disabled }} />
+        <ExtensionSlot name="composer.above" props={{ peer, online: online ?? !disabled }} />
       </div>
       <div inert={!uploadingFile} data-open={Boolean(uploadingFile)} className="collapsible-row pointer-events-auto">
         <div className="collapsible-row__inner">
@@ -1586,9 +1610,10 @@ function Editor({
             {/* The text spans the full width and fills the height above the tools, so a click anywhere there lands in it. */}
             <div className="flex max-h-[min(40vh,16rem)] min-h-0 flex-1 flex-col overflow-y-auto">
               <div
+                title={disabled ? disabledTooltip : undefined}
                 className="relative flex flex-1 flex-col motion-safe:animate-fade-in"
                 onContextMenu={(event) => {
-                  if (probeComposerMenuItems.length === 0) return;
+                  if (disabled || probeComposerMenuItems.length === 0) return;
                   event.preventDefault();
                   event.stopPropagation();
                   const selectedText = window.getSelection()?.toString().trim() || undefined;
@@ -1605,8 +1630,11 @@ function Editor({
                   aria-placeholder={placeholder}
                   {...{ [clipboardPeerAttr]: peerKey(peer) }}
                   placeholder={
-                    <p className="pointer-events-none absolute inset-x-4 top-2.5 truncate text-muted text-sm leading-5.5">
-                      {placeholder}
+                    <p className="pointer-events-none absolute inset-x-4 top-2.5 flex items-center gap-1.5 text-muted text-sm leading-5.5 tabular-nums">
+                      {disabled && disabledNotice && (
+                        <MicOff className="size-3.5 shrink-0 text-warning-soft-foreground" aria-hidden="true" />
+                      )}
+                      <span className="truncate">{placeholder}</span>
                     </p>
                   }
                   className={`selectable flex-1 whitespace-pre-wrap wrap-anywhere px-4 pt-2.5 pb-1 text-sm leading-5.5 outline-none ${
@@ -1615,6 +1643,15 @@ function Editor({
                 />
               </div>
             </div>
+            {disabled && disabledNotice && !isEmpty && (
+              <p
+                title={disabledTooltip}
+                className="flex shrink-0 items-center gap-1.5 px-4 pb-1 text-warning-soft-foreground text-xs tabular-nums"
+              >
+                <MicOff className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{disabledNotice}</span>
+              </p>
+            )}
             {error && <p className="shrink-0 px-4 pb-1 text-danger text-xs">{error}</p>}
             {hasToolbar && (
               <div onMouseDown={focusEditor} className="flex shrink-0 items-center justify-between gap-2 px-2 pb-2">
@@ -1651,9 +1688,9 @@ function Editor({
             )}
           </div>
         </div>
-        {peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
-        {slashFaceMenu && <FaceMenu active={pickingFace} />}
-        <ExtensionTriggerMenu peer={peer} active={pickingTrigger} />
+        {!disabled && peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
+        {!disabled && slashFaceMenu && <FaceMenu active={pickingFace} />}
+        {!disabled && <ExtensionTriggerMenu peer={peer} active={pickingTrigger} />}
       </div>
       <ContextMenu at={composerMenu?.at} onClose={() => setComposerMenu(undefined)} reactions={false}>
         <Dropdown.Menu
@@ -1681,6 +1718,7 @@ function Editor({
         peerName={peerName}
         files={pendingDropFiles}
         disabled={disabled}
+        disabledReason={disabledReason}
         onRemove={removePendingDropFile}
         onCancel={cancelSendDroppedFiles}
         onConfirm={confirmSendDroppedFiles}

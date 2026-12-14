@@ -103,4 +103,11 @@ export function muteRemaining(remainingSeconds: number): string {
   return formatMuteDuration(Math.ceil(remainingSeconds / 60) * 60);
 }
 
+/** Composer status copy for a muted self member (e.g. `禁言中，约 10 分钟后解禁`). */
+export function muteComposerNotice(remainingSeconds: number): string {
+  if (!Number.isFinite(remainingSeconds) || remainingSeconds <= 0) return '';
+  const roundedMinutes = Math.max(1, Math.ceil(remainingSeconds / 60));
+  return `禁言中，约 ${formatMuteDuration(roundedMinutes * 60)}后解禁`;
+}
+
 export const roleLabels = { owner: '群主', admin: '管理员', member: '成员' } satisfies Record<MemberRole, string>;
