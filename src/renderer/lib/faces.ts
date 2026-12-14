@@ -7,6 +7,11 @@ import { useMediaQuery } from './media.ts';
 import { core, shell } from './rpc.ts';
 
 const catalogIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
+const catalogEmCodeIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
+
+function normalizeEmCode(code: string): string {
+  return code.trim().replace(/^e/i, '');
+}
 
 /** Looks up one system face entry in the catalog in O(1) time via a cached per-array index. */
 export function findFaceDetail(catalog: readonly FaceDetail[] | undefined, faceId: number): FaceDetail | undefined {
@@ -18,6 +23,64 @@ export function findFaceDetail(catalog: readonly FaceDetail[] | undefined, faceI
     catalogIndex.set(catalog, byId);
   }
   return byId.get(String(faceId));
+}
+
+/**
+ * Looks up one system face entry in the catalog by its Qzone/QQ `emCode` (with or without a leading `e`).
+ * Used to upgrade Qzone's degraded `qzone/em/eXXX.gif` system faces to Cecilia's locally cached QQ face assets.
+ */
+export function findFaceDetailByEmCode(
+  catalog: readonly FaceDetail[] | undefined,
+  code: string,
+): FaceDetail | undefined {
+  if (!catalog) return undefined;
+  const normalized = normalizeEmCode(code);
+  if (!normalized) return undefined;
+
+  let byEmCode = catalogEmCodeIndex.get(catalog);
+  if (!byEmCode) {
+    byEmCode = new Map<string, FaceDetail>();
+    for (const detail of catalog) {
+      const key = normalizeEmCode(detail.emCode);
+      if (!key) continue;
+      const existing = byEmCode.get(key);
+      if (!existing || (!existing.baseUrl && !existing.advUrl && (detail.baseUrl || detail.advUrl))) {
+        byEmCode.set(key, detail);
+      }
+    }
+    catalogEmCodeIndex.set(catalog, byEmCode);
+  }
+
+  const exact = byEmCode.get(normalized);
+  if (exact) return exact;
+
+  // Modern QQ system faces (`qSid >= 260`) assign `emCode = 10000 + qSid`; only fall back to `qSid` when that entry
+  // does not already declare a different `emCode`.
+  if (/^1\d{4}$/.test(normalized)) {
+    const faceId = Number(normalized) - 10000;
+    if (faceId >= 260) {
+      const candidate = findFaceDetail(catalog, faceId);
+      if (candidate && !normalizeEmCode(candidate.emCode)) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Resolves a system face from the cached panel catalog by Qzone/QQ `emCode` (e.g. `e105` or `105`). */
+export function useFaceDetailByEmCode(code: string | null) {
+  const enabled = Boolean(code);
+  const catalogQuery = useQuery(
+    core.faces.catalog.queryOptions(undefined, {
+      enabled,
+      select: (list) => (code ? findFaceDetailByEmCode(list, code) : undefined),
+    }),
+  );
+  return {
+    detail: catalogQuery.data,
+    isPending: enabled && catalogQuery.isPending,
+  };
 }
 
 /**

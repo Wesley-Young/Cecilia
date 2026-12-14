@@ -62,7 +62,8 @@ import {
 } from '#main/plugins/prefs/service.ts';
 import { parseAvatarPath } from '#main/plugins/protocol/avatars.ts';
 import { parseImagePath } from '#main/plugins/protocol/images.ts';
-import { appOrigin, avatarsPrefix, imagesPrefix } from '#main/plugins/protocol/scheme.ts';
+import type { CachedQzoneMedia } from '#main/plugins/protocol/qzone-media.ts';
+import { appOrigin, avatarsPrefix, imagesPrefix, qzoneMediaPath } from '#main/plugins/protocol/scheme.ts';
 import {
   type ClearableCacheCategoryId,
   type ClearCacheResult,
@@ -171,7 +172,12 @@ async function writeClipboardImage(image: Electron.NativeImage, html?: string) {
  * Electron's `nativeImage` only decodes PNG and JPEG; for other formats (GIF, WebP, etc.) this returns the
  * downloaded bytes as a data URL so the renderer can rasterize the first frame to PNG and call back.
  */
-async function copyImage(src: string, media: MediaCacheSession, html?: string): Promise<CopyImageResult> {
+async function copyImage(
+  src: string,
+  media: MediaCacheSession,
+  readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
+  html?: string,
+): Promise<CopyImageResult> {
   if (src.startsWith('data:')) {
     const image = nativeImage.createFromDataURL(src);
     if (image.isEmpty()) return { status: 'decode' };
@@ -200,6 +206,17 @@ async function copyImage(src: string, media: MediaCacheSession, html?: string): 
     if (!image) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片已不存在' });
     buffer = image.data;
     headerMime = image.mimeType;
+  } else if (src.startsWith(`${qzoneMediaPath}?`)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(src, appOrigin);
+    } catch {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的图片地址' });
+    }
+    const entry = await readQzoneMedia(parsed);
+    if (!entry) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
+    buffer = Buffer.from(entry.data);
+    headerMime = entry.mimeType;
   } else {
     let response: Response;
     try {
@@ -510,6 +527,7 @@ export function createShellRouter(
   appearance: AppearanceSession,
   storage: StorageSession,
   shortcuts: GlobalShortcutSession,
+  readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
 ) {
   return t.router({
     system: {
@@ -703,11 +721,11 @@ export function createShellRouter(
       copyImage: t.procedure
         .input(
           z.object({
-            src: z.string().regex(/^(\/avatars\/|\/images\/|https:|data:image\/)/),
+            src: z.string().regex(/^(\/avatars\/|\/images\/|\/qzone-media\?|https:|data:image\/)/),
             html: z.string().optional(),
           }),
         )
-        .mutation(({ input }) => copyImage(input.src, media, input.html)),
+        .mutation(({ input }) => copyImage(input.src, media, readQzoneMedia, input.html)),
     },
     media: {
       faceBase: t.procedure

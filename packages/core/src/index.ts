@@ -28,6 +28,8 @@ export {
   readProfileSettings,
   saveRegistry,
 } from './profiles.ts';
+export { QzonePlugin } from './qzone/index.ts';
+export { QzoneService } from './qzone/service.ts';
 export { HostSecretsPlugin } from './secrets/index.ts';
 export { Secrets } from './secrets/service.ts';
 export { SettingsPlugin } from './settings/index.ts';

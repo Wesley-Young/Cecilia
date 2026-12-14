@@ -1,12 +1,13 @@
-import { type Conversation, groupName } from '@acidify/cecilia-core/model/contact';
+import { type Conversation, groupName, isRobotUin } from '@acidify/cecilia-core/model/contact';
 import { Button, Popover } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Compass } from 'lucide-react';
 import { useRef } from 'react';
 
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { About, CardHeader, Field, Fields, FriendCard, useProfilePopover } from '@/components/ProfileCard';
 import { fullDate } from '@/lib/format';
+import { openQzoneView } from '@/lib/qzone';
 import { core } from '@/lib/rpc';
 
 function GroupCard(props: {
@@ -111,6 +112,20 @@ export default function ChatTitle({ conversation, onShowMembers, openSidePanel }
             </>
           )}
           <div className="flex gap-1 border-separator border-t p-1.5 empty:hidden">
+            {peer.scene === 'friend' && !isRobotUin(peer.uin) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="flex-1"
+                onPress={() => {
+                  popover.close();
+                  openQzoneView({ kind: 'user', uin: peer.uin, name });
+                }}
+              >
+                <Compass className="size-4" aria-hidden="true" />
+                查看空间
+              </Button>
+            )}
             <ExtensionSlot
               name="chat.title.card-actions"
               props={{ conversation, closePopover: popover.close, openSidePanel }}

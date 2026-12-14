@@ -85,6 +85,7 @@ import {
   setComposerMessageFlow,
   setConfirmExternalLinks,
   setFocusComposerOnOpen,
+  setShowQzoneInNavBar,
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
   setTypeToFocusComposer,
@@ -94,6 +95,7 @@ import {
   useComposerMessageFlow,
   useConfirmExternalLinks,
   useFocusComposerOnOpen,
+  useShowQzoneInNavBar,
   useSidebarHeaderMode,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
@@ -345,6 +347,7 @@ function NetworkProxyCard() {
 
 function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
   const sidebarHeader = useSidebarHeaderMode();
+  const showQzoneInNavBar = useShowQzoneInNavBar();
   const info = useQuery(shell.system.info.queryOptions());
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
@@ -449,6 +452,17 @@ function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
             </Radio>
           ))}
         </RadioGroup>
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={showQzoneInNavBar} onChange={setShowQzoneInNavBar} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">在导航栏显示「空间」按钮</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
       </div>
 
       <WindowTitleCard values={titleValues} />

@@ -11,7 +11,7 @@ import {
 import { type Peer, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
 import { Button, Dropdown, SearchField, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Bell, ChevronRight, FolderCog, Heart, RefreshCw, UserPlus } from 'lucide-react';
+import { Bell, ChevronRight, Ellipsis, FolderCog, Heart, RefreshCw, UserPlus } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
@@ -390,30 +390,49 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
                   </Tabs.Tab>
                 </Tabs.List>
               </Tabs.ListContainer>
-              {kind === 'friend' && (
+              <Dropdown>
                 <Button
                   variant="ghost"
                   size="sm"
                   isIconOnly
-                  aria-label="管理好友分组"
+                  aria-label="更多联系人操作"
                   isDisabled={!online}
-                  onPress={() => setCategoriesOpen(true)}
                   className="shrink-0 text-muted hover:text-foreground"
                 >
-                  <FolderCog className="size-4" aria-hidden="true" />
+                  {manualRefresh.isPending ? (
+                    <Spinner size="sm" color="current" className="size-3.5" />
+                  ) : (
+                    <Ellipsis className="size-4" aria-hidden="true" />
+                  )}
                 </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                aria-label="刷新联系人"
-                isDisabled={!online || manualRefresh.isPending}
-                onPress={() => manualRefresh.mutate({})}
-                className="shrink-0 text-muted hover:text-foreground"
-              >
-                <RefreshCw className={`size-4 ${manualRefresh.isPending ? 'animate-spin' : ''}`} aria-hidden="true" />
-              </Button>
+                <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag min-w-36 rounded-xl">
+                  <Dropdown.Menu
+                    aria-label="联系人操作"
+                    className="gap-0.5"
+                    disabledKeys={!online ? ['manage', 'refresh'] : manualRefresh.isPending ? ['refresh'] : undefined}
+                    onAction={(key) => {
+                      if (key === 'manage') setCategoriesOpen(true);
+                      if (key === 'refresh') manualRefresh.mutate({});
+                    }}
+                  >
+                    <ContextMenuItem
+                      id="manage"
+                      icon={<FolderCog className="size-3.5" aria-hidden="true" />}
+                      label="管理好友分组"
+                    />
+                    <ContextMenuItem
+                      id="refresh"
+                      icon={
+                        <RefreshCw
+                          className={`size-3.5 ${manualRefresh.isPending ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                      }
+                      label="刷新联系人"
+                    />
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
             </div>
             <Tabs.Panel id="friend" className="mt-0 flex min-h-0 flex-1 flex-col p-0">
               {body}

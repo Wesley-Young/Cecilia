@@ -52,6 +52,14 @@ export interface RecallReceipt {
   time: number;
 }
 
+/** Domain-scoped web session credentials obtained from the IM protocol layer; never exposed over RPC or logs. */
+export interface WebAuthBundle {
+  uin: number;
+  skey: string;
+  pSkey: string;
+  gTk: number;
+}
+
 export type FaceDetailLookup = (faceId: string) => FaceDetail | null;
 
 export interface FileDownloadTarget {
@@ -91,6 +99,11 @@ export abstract class ChatClient {
   get self(): SelfInfo | undefined {
     const state = this.loginState;
     return state.kind === 'online' ? state.self : undefined;
+  }
+
+  /** True for the in-memory development mock client. */
+  get isMock(): boolean {
+    return false;
   }
 
   /** Logs in with the saved session, or shows a QR code when there is none. */
@@ -247,6 +260,9 @@ export abstract class ChatClient {
 
   /** Stickers inside one owned market face package (`getMarketFaces`). */
   abstract getMarketFaces(emojiPackageId: number, fetchKeys?: boolean): Promise<MarketFace[]>;
+
+  /** Domain-scoped web cookies and CSRF token (`g_tk`) for internal protocol services such as Qzone. */
+  abstract getWebAuth(domain: string): Promise<WebAuthBundle>;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */
   abstract getQuickLoginCredentials(): Promise<QuickLoginCredentials>;

@@ -12,6 +12,7 @@ export const imagesPrefix = '/images/';
 export const voicePrefix = '/voice/';
 export const videoPrefix = '/video/';
 export const stagedPrefix = '/staged/';
+export const qzoneMediaPath = '/qzone-media';
 /** External plugin assets/modules; kept distinct from `/extensions/` so Vite dev paths (`src/renderer/extensions/*`) never collide. */
 export const extensionsPrefix = '/ext-plugins/';
 /** Generated from the appearance preferences; linked from `index.html` so it blocks the first paint. */

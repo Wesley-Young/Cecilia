@@ -143,7 +143,11 @@ function UserPopoverTrigger({
       <Popover.Content ref={card} placement={placement} offset={8} className="w-80">
         <Popover.Dialog aria-label={`${name} 的资料`} className="p-0 text-sm">
           <div ref={cardContent}>
-            {isFriend ? <FriendCard uin={uin} name={name} /> : <UserCard uin={uin} name={name} />}
+            {isFriend ? (
+              <FriendCard uin={uin} name={name} onDone={popover.close} />
+            ) : (
+              <UserCard uin={uin} name={name} />
+            )}
           </div>
         </Popover.Dialog>
       </Popover.Content>
