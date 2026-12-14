@@ -1,4 +1,4 @@
-import type { LightAppCardData, LightAppSourceKind } from '@acidify/cecilia-core/model/light-app';
+import type { LightAppCardData, LightAppGroupCard, LightAppSourceKind } from '@acidify/cecilia-core/model/light-app';
 import { Dropdown, Separator, toast } from '@heroui/react';
 import {
   AppWindow,
@@ -10,6 +10,7 @@ import {
   ListChecks,
   type LucideIcon,
   Music,
+  QrCode,
   Quote,
   Rss,
   Undo2,
@@ -55,10 +56,12 @@ function SourceIcon({ kind, src }: { kind: LightAppSourceKind; src?: string }) {
 
 /**
  * Share card for standard LightApp payloads (`kind: 'card'`). Always renders on the neutral card surface, matching
- * `ForwardCard` and `FileCard`; clicking opens external `http(s)` links through `ExternalLinkProvider`.
+ * `ForwardCard` and `FileCard`; clicking opens external `http(s)` links through `ExternalLinkProvider` or opens the
+ * group-card QR dialog for `群名片` payloads.
  */
 export function LightAppCard({
   card,
+  onOpenGroupCard,
   onReply,
   onForward,
   onSelect,
@@ -66,6 +69,7 @@ export function LightAppCard({
   className = '',
 }: {
   card: LightAppCardData;
+  onOpenGroupCard?: (card: LightAppCardData, groupCard: LightAppGroupCard) => void;
   onReply?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
@@ -76,9 +80,13 @@ export function LightAppCard({
   const [brokenImage, setBrokenImage] = useState<string>();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const showImage = card.image !== undefined && brokenImage !== card.image;
+  const groupCard = card.groupCard;
+  const hasGroupCardAction = groupCard !== undefined && onOpenGroupCard !== undefined;
   const targetUrl = card.url;
-  const clickable = targetUrl !== undefined && openLink !== undefined;
-  const linkAction = useLinkResolution(targetUrl);
+  const hasLinkAction = !hasGroupCardAction && targetUrl !== undefined && openLink !== undefined;
+  const clickable = hasGroupCardAction || hasLinkAction;
+  const linkAction = useLinkResolution(hasLinkAction ? targetUrl : undefined);
+  const copyableLink = groupCard?.shareUrl ?? targetUrl;
 
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -90,9 +98,17 @@ export function LightAppCard({
     copyParts([{ type: 'text', text: card.title }]).catch(() => toast.danger('复制失败'));
   };
 
+  const copyGroupCode = () => {
+    if (!groupCard) return;
+    navigator.clipboard
+      .writeText(String(groupCard.groupCode))
+      .then(() => toast('已复制群号'))
+      .catch(() => toast.danger('复制失败'));
+  };
+
   const copyLink = () => {
-    if (!targetUrl) return;
-    navigator.clipboard.writeText(targetUrl).catch(() => toast.danger('复制失败'));
+    if (!copyableLink) return;
+    navigator.clipboard.writeText(copyableLink).catch(() => toast.danger('复制失败'));
   };
 
   const thumbnail = showImage && (
@@ -138,12 +154,18 @@ export function LightAppCard({
       <span className="flex items-center gap-1.5 px-3.5 py-2 text-muted text-xs">
         <SourceIcon kind={card.sourceKind} src={card.sourceIcon} />
         <span className="min-w-0 flex-1 truncate">{card.sourceName}</span>
-        {clickable && (
-          <ExternalLink
-            aria-hidden="true"
-            className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
-          />
-        )}
+        {clickable &&
+          (hasGroupCardAction ? (
+            <QrCode
+              aria-hidden="true"
+              className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
+            />
+          ) : (
+            <ExternalLink
+              aria-hidden="true"
+              className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
+            />
+          ))}
       </span>
     </>
   );
@@ -151,7 +173,20 @@ export function LightAppCard({
   const ring = menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `group block w-72 max-w-full overflow-hidden whitespace-normal bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
 
-  const element = clickable ? (
+  const element = hasGroupCardAction ? (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onOpenGroupCard(card, groupCard);
+      }}
+      onContextMenu={onContextMenu}
+      className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
+    >
+      {content}
+    </button>
+  ) : hasLinkAction ? (
     <a
       href={targetUrl}
       draggable={false}
@@ -177,6 +212,9 @@ export function LightAppCard({
     </div>
   );
 
+  const hasTopMenuSection =
+    hasGroupCardAction || groupCard !== undefined || hasLinkAction || copyableLink !== undefined;
+
   return (
     <>
       {element}
@@ -187,6 +225,8 @@ export function LightAppCard({
           className="gap-0.5"
           onAction={(key) => {
             setMenuAt(undefined);
+            if (key === 'open-group-card' && groupCard) onOpenGroupCard?.(card, groupCard);
+            if (key === 'copy-group-code') copyGroupCode();
             if (key === 'open-link' && targetUrl) openLink?.(targetUrl);
             if (key === 'copy-link') copyLink();
             if (key === 'copy') copyTitle();
@@ -196,7 +236,11 @@ export function LightAppCard({
             if (key === 'recall') onRecall?.();
           }}
         >
-          {clickable &&
+          {hasGroupCardAction && (
+            <ContextMenuItem id="open-group-card" icon={<QrCode className="size-3.5" />} label="查看二维码" />
+          )}
+          {groupCard && <ContextMenuItem id="copy-group-code" icon={<Copy className="size-3.5" />} label="复制群号" />}
+          {hasLinkAction &&
             (linkAction?.kind === 'handle' ? (
               <ContextMenuItem
                 id="open-link"
@@ -208,8 +252,8 @@ export function LightAppCard({
                 <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
               )
             ))}
-          {targetUrl && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
-          {targetUrl && <Separator />}
+          {copyableLink && <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />}
+          {hasTopMenuSection && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}

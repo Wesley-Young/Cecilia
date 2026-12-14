@@ -6,6 +6,18 @@ export type LightAppSourceKind = 'link' | 'miniapp' | 'music' | 'feed' | 'user' 
  */
 export type LightAppCardLayout = 'cover' | 'compact';
 
+/** Structured QQ group share metadata parsed from a `com.tencent.contact.lua` group card (`tag: '群名片'`). */
+export interface LightAppGroupCard {
+  /** Target QQ group code (UIN). */
+  groupCode: number;
+  /** Target URL encoded into the scannable QR code (`legacyUrl` HTTP share link or `mqqapi://card/show_pslcard?...`). */
+  qrUrl: string;
+  /** Optional web share URL (e.g. `qm.qq.com`) carried by `legacyUrl` or `pcJumpUrl`. */
+  shareUrl?: string;
+  /** Meaningful group intro when the payload provides one other than QQ's generic placeholder. */
+  intro?: string;
+}
+
 /** Normalized data for standard LightApp share cards (`tuwen`, `miniapp`, `music`, `feed`, `plaintext`, `contact`). */
 export interface LightAppCardData {
   kind: 'card';
@@ -18,6 +30,7 @@ export interface LightAppCardData {
   sourceIcon?: string;
   sourceKind: LightAppSourceKind;
   url?: string;
+  groupCard?: LightAppGroupCard;
 }
 
 export type ParsedLightApp = LightAppCardData;
@@ -25,6 +38,9 @@ export type ParsedLightApp = LightAppCardData;
 type JsonRecord = Record<string, unknown>;
 
 const bareHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[:/?#].*)?$/i;
+const positiveIntPattern = /^\d{4,15}$/;
+const hexStringPattern = /^[0-9a-f]+$/i;
+const defaultGroupCardContact = '在这里，发现更多~';
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -35,6 +51,107 @@ function readString(record: JsonRecord, key: string): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parsePositiveInt(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!positiveIntPattern.test(trimmed)) return undefined;
+    const num = Number(trimmed);
+    return Number.isSafeInteger(num) && num > 0 ? num : undefined;
+  }
+  return undefined;
+}
+
+function decodeHexJson(hex: string): JsonRecord | null {
+  if (hex.length === 0 || hex.length % 2 !== 0 || !hexStringPattern.test(hex)) return null;
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  try {
+    return parseJsonObject(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+function parseGroupCard(contact: JsonRecord, rawContact: string | undefined): LightAppGroupCard | undefined {
+  let groupCode: number | undefined;
+  let mqqapiUrl: string | undefined;
+  let shareUrl = normalizeJumpUrl(readString(contact, 'legacyUrl'));
+  let authKey: string | undefined;
+
+  const rawJumpUrl = readString(contact, 'jumpUrl');
+  if (rawJumpUrl) {
+    try {
+      const parsed = new URL(rawJumpUrl);
+      const host = parsed.hostname.toLowerCase();
+      const path = parsed.pathname.replace(/\/+$/, '').toLowerCase();
+      if (parsed.protocol === 'mqqapi:' && host === 'card' && path === '/show_pslcard') {
+        const cardType = parsed.searchParams.get('card_type')?.toLowerCase();
+        if (!cardType || cardType === 'group') {
+          const uin = parsePositiveInt(parsed.searchParams.get('uin'));
+          if (uin !== undefined) {
+            groupCode = uin;
+            // Preserve the raw jumpUrl string so unencoded `+` characters inside `authSig` are never mangled.
+            mqqapiUrl = rawJumpUrl;
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed jumpUrl.
+    }
+  }
+
+  const rawPcJumpUrl = readString(contact, 'pcJumpUrl');
+  if (rawPcJumpUrl) {
+    try {
+      const parsed = new URL(rawPcJumpUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol === 'ntqq:' && host === 'arkjump' && !shareUrl) {
+        shareUrl = normalizeJumpUrl(parsed.searchParams.get('url') ?? undefined);
+      } else if (parsed.protocol === 'tencent:' && host === 'groupwpa') {
+        const param = parsed.searchParams.get('param');
+        const decoded = param ? decodeHexJson(param) : null;
+        if (decoded) {
+          groupCode ??= parsePositiveInt(decoded.groupUin ?? decoded.groupCode ?? decoded.group_code);
+          authKey ??= readString(decoded, 'authKey');
+        }
+      }
+    } catch {
+      // Ignore malformed pcJumpUrl.
+    }
+  }
+
+  if (groupCode === undefined && shareUrl) {
+    try {
+      const parsed = new URL(shareUrl);
+      groupCode = parsePositiveInt(parsed.searchParams.get('group_code') ?? parsed.searchParams.get('groupCode'));
+    } catch {
+      // Ignore malformed shareUrl.
+    }
+  }
+
+  if (groupCode === undefined) return undefined;
+
+  const qrUrl =
+    shareUrl ??
+    mqqapiUrl ??
+    `mqqapi://card/show_pslcard?src_type=internal&version=1&card_type=group&uin=${groupCode}${
+      authKey ? `&authSig=${encodeURIComponent(authKey)}` : ''
+    }`;
+  const intro = rawContact && rawContact !== defaultGroupCardContact ? rawContact : undefined;
+
+  return {
+    groupCode,
+    qrUrl,
+    ...(shareUrl ? { shareUrl } : {}),
+    ...(intro ? { intro } : {}),
+  };
 }
 
 function parseUrl(candidate: string): string | undefined {
@@ -245,6 +362,7 @@ function parseCard(appName: string, meta: JsonRecord): LightAppCardData | null {
       const rawAvatar = readString(contact, 'avatar');
       const image = normalizeImageUrl(isGroup && rawAvatar ? rawAvatar.replace('/100', '/') : rawAvatar);
       const url = normalizeJumpUrl(readString(contact, 'jumpUrl'));
+      const groupCard = isGroup && !url ? parseGroupCard(contact, rawContact) : undefined;
       return {
         kind: 'card',
         layout: 'compact',
@@ -255,6 +373,7 @@ function parseCard(appName: string, meta: JsonRecord): LightAppCardData | null {
         sourceName: tag ?? '名片',
         sourceKind: isGroup ? 'group' : 'user',
         ...(url ? { url } : {}),
+        ...(groupCard ? { groupCard } : {}),
       };
     }
 

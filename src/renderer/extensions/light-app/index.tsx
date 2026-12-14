@@ -1,13 +1,20 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
-import { parseLightApp } from '@acidify/cecilia-core/model/light-app';
+import { type LightAppCardData, type LightAppGroupCard, parseLightApp } from '@acidify/cecilia-core/model/light-app';
 
 import { LightAppCard } from '@/components/LightAppCard';
 import { standaloneVisualClasses } from '@/components/standalone-style';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
+import { GroupCardDialog } from './GroupCardDialog';
 
 export const lightAppEssentialExtension: RendererExtensionDefinition = {
   id: essentialExtensionIds.lightApp,
   activate(ctx) {
+    const openGroupCard = (card: LightAppCardData, groupCard: LightAppGroupCard) => {
+      ctx.overlays.open('group-card', ({ close }) => (
+        <GroupCardDialog ctx={ctx} card={card} groupCard={groupCard} onClose={close} />
+      ));
+    };
+
     ctx.messages.registerStandaloneRenderer({
       id: 'light-app-standalone',
       segmentType: 'light-app',
@@ -20,6 +27,7 @@ export const lightAppEssentialExtension: RendererExtensionDefinition = {
         return (
           <LightAppCard
             card={card}
+            onOpenGroupCard={openGroupCard}
             onReply={actions.onReply}
             onForward={actions.onForward}
             onSelect={actions.onSelect}
@@ -41,6 +49,7 @@ export const lightAppEssentialExtension: RendererExtensionDefinition = {
         return (
           <LightAppCard
             card={card}
+            onOpenGroupCard={openGroupCard}
             onReply={actions.onReply}
             onForward={actions.onForward}
             onSelect={actions.onSelect}

@@ -1513,7 +1513,7 @@ function mockLightApp(at: number): Segment {
             contact: '桌面 IM 客户端开发讨论，提 bug 请带上日志',
             avatar: placeholderImage({ width: 400, height: 400, sticker: false, hue: 175 }),
             tag: '群名片',
-            jumpUrl: 'mqqapi://card/show_pslcard?src_type=internal&source=sharecard&uin=20001',
+            jumpUrl: 'mqqapi://card/show_pslcard?card_type=group&src_type=internal&source=sharecard&uin=20001',
           },
         },
       }),
