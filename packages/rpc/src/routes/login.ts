@@ -23,5 +23,7 @@ export function loginRoutes(client: ChatClient, account: AccountService) {
       await account.resetSession();
       void client.login();
     }),
+    /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the local quick-login relay. */
+    quickLoginCredentials: publicProcedure.mutation(() => client.getQuickLoginCredentials()),
   };
 }

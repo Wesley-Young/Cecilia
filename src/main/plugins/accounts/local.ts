@@ -1,4 +1,5 @@
 import type { AppErrorKind } from '@acidify/cecilia-core/errors';
+import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountSettings } from '@acidify/cecilia-core/model/settings';
 import {
   type AccountsState,
@@ -21,7 +22,7 @@ import type {
 import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';
-import { PortFileUploadTransport } from './port-upload.ts';
+import { callPortMutation, PortFileUploadTransport } from './port-upload.ts';
 import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
 
 import { join } from 'node:path';
@@ -445,6 +446,18 @@ export class LocalAccountBackend implements AccountRunner {
     const { port1, port2 } = new MessageChannelMain();
     this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
     return new PortFileUploadTransport(port2);
+  }
+
+  fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {
+    if (!this.child) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
+    }
+    const { port1, port2 } = new MessageChannelMain();
+    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    return callPortMutation<QuickLoginCredentials>(port2, 'login.quickLoginCredentials', undefined, {
+      signal,
+      fallbackErrorMessage: '无法获取快捷登录凭据',
+    });
   }
 
   /** Gives the window a port to the account, now and after every restart or switch, until the window is destroyed. */

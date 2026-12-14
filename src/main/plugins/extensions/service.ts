@@ -1745,6 +1745,11 @@ export class ExtensionHostService {
           await this.secrets.delete(legacyKey).catch(() => undefined);
         },
       },
+      account: {
+        ...base.account,
+        isMock: this.accounts.getBackendState().mock,
+        fetchQuickLoginCredentials: (signal) => this.accounts.fetchQuickLoginCredentials(signal),
+      },
     };
   }
 

@@ -1,5 +1,6 @@
 import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
 import type { AlertDismiss, MessageAlert } from '@acidify/cecilia-core/model/alert';
+import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import type { Http2ConnectionState } from '@acidify/cecilia-rpc/h2-client';
 import { serviceToken } from '@fraqjs/kernel';
@@ -91,6 +92,7 @@ export interface AccountRunner extends AccountsSession {
     onProgress?: FileUploadProgressCallback,
   ): Promise<{ fileId: string }>;
   openFileUploadTransport(): FileUploadTransport | undefined;
+  fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
   onSystemResume(sleepMs?: number): void;
   dispose(): Promise<void>;
 }
@@ -135,6 +137,9 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
 
   /** Opens a dedicated chunked upload transport to the active account backend, or undefined when unavailable. */
   abstract openFileUploadTransport(): FileUploadTransport | undefined;
+
+  /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey from the active account backend. */
+  abstract fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
 
   /** Notifies the active backend that the host machine resumed from system sleep. */
   abstract onSystemResume(sleepMs?: number): void;

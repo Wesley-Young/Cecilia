@@ -13,7 +13,7 @@ import type {
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
-import type { LoginState } from '#core/model/login.ts';
+import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -247,4 +247,7 @@ export abstract class ChatClient {
 
   /** Stickers inside one owned market face package (`getMarketFaces`). */
   abstract getMarketFaces(emojiPackageId: number, fetchKeys?: boolean): Promise<MarketFace[]>;
+
+  /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */
+  abstract getQuickLoginCredentials(): Promise<QuickLoginCredentials>;
 }

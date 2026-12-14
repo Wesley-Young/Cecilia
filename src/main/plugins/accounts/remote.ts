@@ -1,3 +1,4 @@
+import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import {
   type ControlAccountIdPayload,
@@ -294,6 +295,25 @@ export class RemoteAccountBackend implements AccountRunner {
   openFileUploadTransport(): FileUploadTransport | undefined {
     if (this.stopping) return undefined;
     return new Http2FileUploadTransport(this.client);
+  }
+
+  async fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {
+    if (this.stopping) {
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号连接已断开' });
+    }
+    try {
+      const response = await this.client.call('mutation', 'login.quickLoginCredentials', undefined, signal);
+      if (response.ok) return response.data as QuickLoginCredentials;
+      const shape = response.error as { message?: unknown; data?: { code?: unknown } } | undefined;
+      if (shape?.data?.code === 'NOT_FOUND') {
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '远端服务版本暂不支持网页快捷登录' });
+      }
+      const message =
+        typeof shape?.message === 'string' && shape.message ? shape.message : '无法从远端服务获取快捷登录凭据';
+      throw new TRPCError({ code: 'BAD_GATEWAY', message });
+    } catch (error) {
+      throw toControlError(error);
+    }
   }
 
   async dispose(): Promise<void> {

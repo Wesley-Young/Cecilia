@@ -55,6 +55,7 @@ const extensionIcons: Partial<Record<string, LucideIcon>> = {
   [bundledExtensionIds.autoPangu]: SeparatorVertical,
   [bundledExtensionIds.imageSummary]: Captions,
   [bundledExtensionIds.qmPreview]: QrCode,
+  [bundledExtensionIds.quickLogin]: KeyRound,
 };
 
 const permissionMeta = {
