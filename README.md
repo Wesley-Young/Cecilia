@@ -8,7 +8,7 @@
 
 Built on [@acidify/core](https://github.com/LagrangeDev/acidify) and :electron:
 
-[QQ 群](https://qm.qq.com/q/C04kPQzayk) | [Telegram](https://t.me/WeavingStar)
+[QQ 群](https://qm.qq.com/q/RCcGH6JMEW) | [Telegram](https://t.me/WeavingStar)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/preview-dark.webp" />
