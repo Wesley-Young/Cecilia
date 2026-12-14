@@ -1112,11 +1112,22 @@ function Editor({
     const parts = readContent(editor);
     const quoted = replyTo;
     const reply = quoted?.seq;
-    // Undo does not bring a sent message back.
-    editor.update(() => $getRoot().clear().append($createParagraphNode()), {
-      discrete: true,
-      onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
-    });
+    // Undo does not bring a sent message back. Move any active selection into the new paragraph so clearing the root
+    // does not leave it anchored on the root node (where `insertNodes` would wrap pasted/inserted content in a second
+    // paragraph before this empty one).
+    editor.update(
+      () => {
+        const root = $getRoot();
+        const selection = $getSelection();
+        const paragraph = $createParagraphNode();
+        root.clear().append(paragraph);
+        if (selection !== null) paragraph.select();
+      },
+      {
+        discrete: true,
+        onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
+      },
+    );
     replyToRef.current = undefined;
     onCancelReply();
     onDraftChangeRef.current?.(undefined);
