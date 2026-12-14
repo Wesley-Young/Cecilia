@@ -318,6 +318,7 @@ export interface UpdaterSession {
   onStateChange(listener: (state: UpdateState | null) => void): () => void;
   checkForUpdates(silent?: boolean): Promise<UpdateState>;
   downloadUpdate(): Promise<UpdateState>;
+  cancelDownload(): Promise<UpdateState>;
   installAndRestart(): Promise<UpdateState>;
 }
 
@@ -690,6 +691,7 @@ export function createShellRouter(
       ),
       check: t.procedure.mutation(() => updater.checkForUpdates(false)),
       download: t.procedure.mutation(() => updater.downloadUpdate()),
+      cancelDownload: t.procedure.mutation(() => updater.cancelDownload()),
       installAndRestart: t.procedure.mutation(() => updater.installAndRestart()),
     },
     clipboard: {

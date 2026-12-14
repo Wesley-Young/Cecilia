@@ -45,6 +45,11 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
     onSuccess: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
     onError: (error) => toast.danger(errorMessage(error)),
   });
+  const cancelDownload = useMutation({
+    ...shell.updater.cancelDownload.mutationOptions(),
+    onSuccess: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
   const installAndRestart = useMutation({
     ...shell.updater.installAndRestart.mutationOptions(),
     onSuccess: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
@@ -52,7 +57,7 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
   });
 
   const state = update.data;
-  const busy = check.isPending || download.isPending || installAndRestart.isPending;
+  const busy = check.isPending || download.isPending || cancelDownload.isPending || installAndRestart.isPending;
 
   const retryError = (stage: 'check' | 'download' | 'apply') => {
     if (stage === 'download') download.mutate();
@@ -126,7 +131,19 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
             下载更新
           </Button>
         ) : state?.kind === 'downloading' ? (
-          <span className="shrink-0 font-mono text-muted text-xs tabular-nums">{state.progress}%</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="font-mono text-muted text-xs tabular-nums">{state.progress}%</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={cancelDownload.isPending}
+              isPending={cancelDownload.isPending}
+              onPress={() => cancelDownload.mutate()}
+              className="shrink-0"
+            >
+              取消
+            </Button>
+          </div>
         ) : state?.kind === 'ready' ? (
           <Button
             size="sm"

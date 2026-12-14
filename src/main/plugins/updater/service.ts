@@ -255,6 +255,8 @@ export class UpdaterService {
   private readonly listeners = new Set<(state: UpdateState | null) => void>();
   private state: UpdateState;
   private pending: PendingUpdate | null = null;
+  private downloadController: AbortController | undefined;
+  private activeDownload: Promise<UpdateState> | undefined;
   private lastAllowPrerelease: boolean;
   private lastAutoCheck: boolean;
   private initialTimer: ReturnType<typeof setTimeout> | undefined;
@@ -373,53 +375,89 @@ export class UpdaterService {
   }
 
   async downloadUpdate(): Promise<UpdateState> {
-    if (!this.backend || this.disposed) return this.getState();
+    const backend = this.backend;
+    if (!backend || this.disposed) return this.getState();
     if (this.state.kind === 'downloading' || this.state.kind === 'ready') return this.getState();
     const target = this.pending;
     if (!target) return this.getState();
 
-    this.setState({ kind: 'downloading', version: target.version, progress: 0, stage: 'downloading' });
-    let lastPercent = 0;
-    let lastStage: DownloadStage = 'downloading';
-    let lastEmitAt = Date.now();
+    const controller = new AbortController();
+    this.downloadController = controller;
+    const signal = AbortSignal.any([this.abortController.signal, controller.signal]);
 
+    const run = (async (): Promise<UpdateState> => {
+      this.setState({ kind: 'downloading', version: target.version, progress: 0, stage: 'downloading' });
+      let lastPercent = 0;
+      let lastStage: DownloadStage = 'downloading';
+      let lastEmitAt = Date.now();
+
+      try {
+        const ready = await backend.download(
+          target,
+          (rawPercent, stage) => {
+            if (this.disposed || controller.signal.aborted) return;
+            const percent = Math.max(0, Math.min(100, Math.round(rawPercent)));
+            const now = Date.now();
+            const stageChanged = stage !== lastStage;
+            if (!stageChanged && percent === lastPercent) return;
+            if (
+              !stageChanged &&
+              percent !== 100 &&
+              percent - lastPercent < 2 &&
+              now - lastEmitAt < progressEmitIntervalMs
+            ) {
+              return;
+            }
+            lastPercent = percent;
+            lastStage = stage;
+            lastEmitAt = now;
+            this.setState({ kind: 'downloading', version: target.version, progress: percent, stage });
+          },
+          signal,
+        );
+        if (this.disposed) return this.getState();
+        this.pending = ready;
+        this.setState({
+          kind: 'ready',
+          version: ready.version,
+          notesMarkdown: ready.notesMarkdown,
+          releaseUrl: ready.releaseUrl,
+        });
+      } catch (error) {
+        if (this.disposed) return this.getState();
+        if (controller.signal.aborted) {
+          this.setState({
+            kind: 'available',
+            version: target.version,
+            size: target.size,
+            isDelta: target.isDelta,
+            notesMarkdown: target.notesMarkdown,
+            releaseUrl: target.releaseUrl,
+          });
+          return this.getState();
+        }
+        if (isAbortError(error, this.abortController.signal)) return this.getState();
+        this.logger.warn('Update download failed', error);
+        this.setState({ kind: 'error', stage: 'download', message: formatUpdateError('download', error) });
+      } finally {
+        if (this.downloadController === controller) this.downloadController = undefined;
+      }
+      return this.getState();
+    })();
+
+    this.activeDownload = run;
     try {
-      const ready = await this.backend.download(
-        target,
-        (rawPercent, stage) => {
-          if (this.disposed) return;
-          const percent = Math.max(0, Math.min(100, Math.round(rawPercent)));
-          const now = Date.now();
-          const stageChanged = stage !== lastStage;
-          if (!stageChanged && percent === lastPercent) return;
-          if (
-            !stageChanged &&
-            percent !== 100 &&
-            percent - lastPercent < 2 &&
-            now - lastEmitAt < progressEmitIntervalMs
-          ) {
-            return;
-          }
-          lastPercent = percent;
-          lastStage = stage;
-          lastEmitAt = now;
-          this.setState({ kind: 'downloading', version: target.version, progress: percent, stage });
-        },
-        this.abortController.signal,
-      );
-      if (this.disposed) return this.getState();
-      this.pending = ready;
-      this.setState({
-        kind: 'ready',
-        version: ready.version,
-        notesMarkdown: ready.notesMarkdown,
-        releaseUrl: ready.releaseUrl,
-      });
-    } catch (error) {
-      if (this.disposed || isAbortError(error, this.abortController.signal)) return this.getState();
-      this.logger.warn('Update download failed', error);
-      this.setState({ kind: 'error', stage: 'download', message: formatUpdateError('download', error) });
+      return await run;
+    } finally {
+      if (this.activeDownload === run) this.activeDownload = undefined;
     }
+  }
+
+  async cancelDownload(): Promise<UpdateState> {
+    if (!this.backend || this.disposed) return this.getState();
+    if (this.state.kind !== 'downloading' || !this.downloadController) return this.getState();
+    this.downloadController.abort();
+    await this.activeDownload?.catch(() => undefined);
     return this.getState();
   }
 
