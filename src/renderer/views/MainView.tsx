@@ -42,6 +42,8 @@ import MessageList, {
   type UnreadTarget,
 } from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
+import QzonePane from '@/components/QzonePane';
+import QzoneSidebar from '@/components/QzoneSidebar';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
@@ -62,7 +64,9 @@ import {
   setMemberPanelOpen,
   useComposerMessageFlow,
   useMemberPanelOpen,
+  useShowQzoneInNavBar,
 } from '@/lib/preferences';
+import { registerQzoneOpener, setQzoneAccount } from '@/lib/qzone';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 import { useWindowTitle } from '@/lib/window-title';
@@ -716,7 +720,7 @@ function isWindowFocused(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
-const builtinTabOrder: Record<BuiltinSidebarTab, number> = { chats: 0, contacts: 1, settings: 2 };
+const builtinTabOrder: Record<BuiltinSidebarTab, number> = { chats: 0, contacts: 1, qzone: 2, settings: 3 };
 
 export default function MainView({
   state,
@@ -728,13 +732,14 @@ export default function MainView({
   initialChat?: Peer;
 }) {
   const navViews = useNavViews();
+  const showQzoneInNavBar = useShowQzoneInNavBar();
   const [tabState, setTabState] = useState<{ tab: SidebarTab; direction: -1 | 0 | 1 }>({ tab: 'chats', direction: 0 });
   const { tab, direction: tabDirection } = tabState;
   const tabIndexOf = useCallback(
     (id: SidebarTab) => {
       if (id in builtinTabOrder) return builtinTabOrder[id as BuiltinSidebarTab];
       const extIndex = navViews.findIndex((entry) => navViewTabId(entry) === id);
-      return extIndex === -1 ? 99 : 3 + extIndex;
+      return extIndex === -1 ? 99 : 4 + extIndex;
     },
     [navViews],
   );
@@ -748,6 +753,11 @@ export default function MainView({
     [tabIndexOf],
   );
   const activeNavView = navViews.find((entry) => navViewTabId(entry) === tab);
+  useEffect(() => registerQzoneOpener(() => setTab('qzone')), [setTab]);
+  const selfUin = state.kind === 'online' ? state.self.uin : null;
+  useEffect(() => {
+    setQzoneAccount(selfUin);
+  }, [selfUin]);
   useEffect(() => {
     if (!(tab in builtinTabOrder) && !activeNavView) {
       setTabState({ tab: 'chats', direction: -1 });
@@ -1010,6 +1020,8 @@ export default function MainView({
               onSelect={setSelectedContact}
               onOpenChat={openChat}
             />
+          ) : tab === 'qzone' ? (
+            <QzoneSidebar />
           ) : tab === 'settings' ? (
             <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
           ) : activeNavView ? (
@@ -1024,6 +1036,7 @@ export default function MainView({
         </div>
         <SidebarTabs
           active={tab}
+          showQzone={showQzoneInNavBar}
           extraViews={navViews}
           unreadCount={unreadCount}
           hasUpdate={hasUpdate}
@@ -1039,12 +1052,14 @@ export default function MainView({
         {activeNavView ? (
           <ExtensionErrorBoundary extensionId={activeNavView.extensionId}>
             <section className="flex min-w-0 flex-1 flex-col bg-background">
-              <div className="app-drag h-14 shrink-0 border-separator border-b px-5 flex items-center">
+              <div className="app-drag flex h-14 shrink-0 items-center border-separator border-b px-5">
                 <h2 className="font-semibold text-base">{activeNavView.view.title}</h2>
               </div>
               <div className="min-h-0 flex-1 overflow-auto">{activeNavView.view.renderMain()}</div>
             </section>
           </ExtensionErrorBoundary>
+        ) : tab === 'qzone' ? (
+          <QzonePane />
         ) : tab === 'settings' ? (
           <SettingsPane
             section={settingsSection}

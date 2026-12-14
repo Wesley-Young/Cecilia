@@ -13,6 +13,7 @@ import {
   BellRing,
   Cake,
   Check,
+  Compass,
   Copy,
   Crown,
   Heart,
@@ -29,6 +30,7 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useStat
 import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fullDate, messageTime, muteRemaining, muteUntilTime, roleLabels } from '@/lib/format';
+import { openQzoneView } from '@/lib/qzone';
 import { core, queryClient } from '@/lib/rpc';
 
 /** Profiles change rarely; one this old is fetched again the next time a card opens. */
@@ -376,9 +378,10 @@ export function AccountLevel({ level }: { level: number }) {
   );
 }
 
-export function FriendCard({ uin, name }: { uin: number; name: string }) {
+export function FriendCard({ uin, name, onDone }: { uin: number; name: string; onDone?: () => void }) {
   const friend = useFriend(uin).data ?? undefined;
   const profile = useProfile(uin);
+  const displayName = friend ? friendName(friend) : name;
   const location = locationOf(profile.data);
   const level = profile.data?.level ?? 0;
   const loading = profile.isPending;
@@ -386,7 +389,7 @@ export function FriendCard({ uin, name }: { uin: number; name: string }) {
     <>
       <CardHeader
         peer={{ scene: 'friend', uin }}
-        name={friend ? friendName(friend) : name}
+        name={displayName}
         subtitle={friend?.remark && friend.nickname !== friend.remark ? friend.nickname : undefined}
         copyLabel="复制 QQ 号"
       />
@@ -410,6 +413,22 @@ export function FriendCard({ uin, name }: { uin: number; name: string }) {
         {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
         {friend?.category && <Field label="分组">{friend.category}</Field>}
       </Fields>
+      {onDone && !isRobotUin(uin) && (
+        <div className="flex gap-1 border-separator border-t p-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="flex-1"
+            onPress={() => {
+              onDone();
+              openQzoneView({ kind: 'user', uin, name: displayName });
+            }}
+          >
+            <Compass className="size-4" aria-hidden="true" />
+            查看空间
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -458,10 +477,12 @@ interface MemberCardProps {
   onMention: (() => void) | undefined;
   /** Opens the chat with the member; absent when they are not a friend. */
   onOpenChat: (() => void) | undefined;
+  /** Opens the member's Qzone space; absent when unavailable or not a friend. */
+  onOpenSpace?: (() => void) | undefined;
 }
 
 /** A group member: their place in the group first, then their public profile. */
-export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpenChat }: MemberCardProps) {
+export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpenChat, onOpenSpace }: MemberCardProps) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const member = members.data?.find((candidate) => candidate.uin === uin);
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000));
@@ -524,7 +545,7 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
         {member && member.joinedAt > 0 && <Field label="入群时间">{fullDate(member.joinedAt)}</Field>}
         {member && member.lastSpokeAt > 0 && <Field label="最后发言">{messageTime(member.lastSpokeAt)}</Field>}
       </Fields>
-      {(onMention || onOpenChat) && (
+      {(onMention || onOpenChat || onOpenSpace) && (
         <div className="flex gap-1 border-separator border-t p-1.5">
           {onMention && (
             <Button variant="ghost" size="sm" className="flex-1" onPress={onMention}>
@@ -536,6 +557,12 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
             <Button variant="ghost" size="sm" className="flex-1" onPress={onOpenChat}>
               <MessageCircle className="size-4" />
               发消息
+            </Button>
+          )}
+          {onOpenSpace && (
+            <Button variant="ghost" size="sm" className="flex-1" onPress={onOpenSpace}>
+              <Compass className="size-4" aria-hidden="true" />
+              查看空间
             </Button>
           )}
         </div>

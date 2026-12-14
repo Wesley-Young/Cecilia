@@ -54,6 +54,7 @@ import {
   type PinnedPeers,
   type RecallReceipt,
   type SendResult,
+  type WebAuthBundle,
 } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
@@ -1619,6 +1620,31 @@ export class AcidifyClient extends ChatClient {
 
   async getMarketFaces(emojiPackageId: number, fetchKeys = true): Promise<MarketFace[]> {
     return (await this.online().faces.fetchMarketFaces(emojiPackageId, fetchKeys)).map(toMarketFace);
+  }
+
+  async getWebAuth(domain: string): Promise<WebAuthBundle> {
+    const client = this.online();
+    try {
+      const [entries, gTk] = await Promise.all([
+        client.web.getCookies(domain),
+        client.web.getCsrfTokenByDomain(domain),
+      ]);
+      const cookies = new Map<string, string>();
+      for (const entry of entries) {
+        cookies.set(entry.key, entry.value);
+      }
+      const pSkey = cookies.get('p_skey') ?? '';
+      const skey = cookies.get('skey') ?? '';
+      const uin = Number(client.uin);
+      if (!pSkey) {
+        throw new AppError('bad_gateway', `无法获取 ${domain} 的网页登录态`);
+      }
+      return { uin, skey, pSkey, gTk };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch web credentials for ${domain}`, error);
+      throw new AppError('bad_gateway', `无法获取 ${domain} 的网页登录态`);
+    }
   }
 
   private setState(state: LoginState) {

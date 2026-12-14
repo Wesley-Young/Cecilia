@@ -101,6 +101,14 @@
       "cecilia-source": "./src/mock/index.ts",
       "default": "./src/mock/index.ts"
     },
+    "./qzone": {
+      "cecilia-source": "./src/qzone/index.ts",
+      "default": "./src/qzone/index.ts"
+    },
+    "./qzone/service": {
+      "cecilia-source": "./src/qzone/service.ts",
+      "default": "./src/qzone/service.ts"
+    },
     "./secrets": {
       "cecilia-source": "./src/secrets/index.ts",
       "default": "./src/secrets/index.ts"

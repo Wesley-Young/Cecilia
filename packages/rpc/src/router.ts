@@ -5,6 +5,7 @@ import type { ContactService } from '@acidify/cecilia-core/contacts/service';
 import type { ChatContext } from '@acidify/cecilia-core/context';
 import type { ConversationService } from '@acidify/cecilia-core/conversations/service';
 import type { FaceService } from '@acidify/cecilia-core/faces/service';
+import type { QzoneService } from '@acidify/cecilia-core/qzone/service';
 import type { SyncService } from '@acidify/cecilia-core/sync/service';
 import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server';
 
@@ -15,6 +16,7 @@ import { faceRoutes } from './routes/faces.ts';
 import { loginRoutes } from './routes/login.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { messageRoutes } from './routes/messages.ts';
+import { qzoneRoutes } from './routes/qzone.ts';
 import { settingRoutes } from './routes/settings.ts';
 import { syncRoutes } from './routes/sync.ts';
 import { updateRoutes } from './routes/updates.ts';
@@ -30,6 +32,7 @@ export interface RouterServices {
   conversations: ConversationService;
   faces: FaceService;
   sync: SyncService;
+  qzone: QzoneService;
   account: AccountService;
 }
 
@@ -43,6 +46,7 @@ export function createCoreRouter(services: RouterServices) {
     messages: messageRoutes(services.store),
     media: mediaRoutes(services.store, services.client),
     faces: faceRoutes(services.faces),
+    qzone: qzoneRoutes(services.qzone),
     settings: settingRoutes(services.account),
     ...updateRoutes(services.ctx),
   });

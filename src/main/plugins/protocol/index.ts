@@ -21,6 +21,7 @@ import { createCustomFaceHandler } from './custom-faces.ts';
 import { createExtensionHandler } from './extensions.ts';
 import { createFaceHandler } from './faces.ts';
 import { createImageHandler } from './images.ts';
+import { createQzoneMediaHandler } from './qzone-media.ts';
 import {
   appearancePath,
   appHost,
@@ -30,6 +31,7 @@ import {
   extensionsPrefix,
   facesPrefix,
   imagesPrefix,
+  qzoneMediaPath,
   rpcEndpoint,
   stagedPrefix,
   videoPrefix,
@@ -58,6 +60,7 @@ export const ProtocolPlugin = definePlugin({
   },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
+    const qzoneMedia = createQzoneMediaHandler(ctx.logger);
     const router = createShellRouter(
       options.info,
       ctx.window,
@@ -72,6 +75,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.appearance,
       ctx.storage,
       ctx.shortcuts,
+      qzoneMedia.read,
     );
     const serveFace = createFaceHandler(options.facesDir, facesPrefix);
     const serveAvatar = createAvatarHandler((peer, size, ifNoneMatch) =>
@@ -109,6 +113,7 @@ export const ProtocolPlugin = definePlugin({
       if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
       if (url.pathname.startsWith(videoPrefix)) return serveVideo(request, url);
       if (url.pathname.startsWith(stagedPrefix)) return serveStaged(request, url);
+      if (url.pathname === qzoneMediaPath) return qzoneMedia.handle(request, url);
       if (url.pathname.startsWith(extensionsPrefix)) return serveExtension(request, url);
       return serveAsset(request, url);
     });

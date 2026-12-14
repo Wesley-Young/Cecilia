@@ -1,14 +1,14 @@
-import { MessagesSquare, Settings, Users } from 'lucide-react';
+import { Compass, MessagesSquare, Settings, Users } from 'lucide-react';
 import { type KeyboardEvent, useRef } from 'react';
 
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import type { RegisteredNavView } from '@/lib/extensions/registry';
 
-export type BuiltinSidebarTab = 'chats' | 'contacts' | 'settings';
+export type BuiltinSidebarTab = 'chats' | 'contacts' | 'qzone' | 'settings';
 export type SidebarTab = BuiltinSidebarTab | (string & {});
 
-const builtinTabs: readonly BuiltinSidebarTab[] = ['chats', 'contacts', 'settings'];
-export const tabLabels = { chats: '会话', contacts: '联系人', settings: '设置' } satisfies Record<
+const builtinTabs: readonly BuiltinSidebarTab[] = ['chats', 'contacts', 'qzone', 'settings'];
+export const tabLabels = { chats: '会话', contacts: '联系人', qzone: '空间', settings: '设置' } satisfies Record<
   BuiltinSidebarTab,
   string
 >;
@@ -16,11 +16,14 @@ export const tabLabels = { chats: '会话', contacts: '联系人', settings: '�
 const tabIcons = {
   chats: MessagesSquare,
   contacts: Users,
+  qzone: Compass,
   settings: Settings,
 } satisfies Record<BuiltinSidebarTab, typeof MessagesSquare>;
 
 interface Props {
   active: SidebarTab;
+  /** Whether the built-in Qzone tab is shown in the navigation bar. */
+  showQzone?: boolean;
   /** Extension-contributed top-level navigation views rendered alongside the built-in tabs. */
   extraViews?: readonly RegisteredNavView[];
   /** Total unread messages across non-muted conversations, shown on the chats tab icon. */
@@ -39,6 +42,7 @@ export function navViewTabId(view: Pick<RegisteredNavView, 'extensionId' | 'id'>
 /** Telegram-style bottom tab bar at the foot of the sidebar to switch between main views. */
 export default function SidebarTabs({
   active,
+  showQzone = true,
   extraViews = [],
   unreadCount = 0,
   hasUpdate = false,
@@ -47,8 +51,9 @@ export default function SidebarTabs({
 }: Props) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const unreadIncreases = useIncreaseCount(unreadCount);
-  const allTabIds: SidebarTab[] = [...builtinTabs, ...extraViews.map((entry) => navViewTabId(entry))];
-  const activeIndex = Math.max(0, allTabIds.indexOf(active));
+  const visibleBuiltinTabs = showQzone ? builtinTabs : builtinTabs.filter((id) => id !== 'qzone');
+  const allTabIds: SidebarTab[] = [...visibleBuiltinTabs, ...extraViews.map((entry) => navViewTabId(entry))];
+  const activeIndex = allTabIds.indexOf(active);
   const tabCount = allTabIds.length;
 
   const move = (next: SidebarTab) => {
@@ -61,7 +66,8 @@ export default function SidebarTabs({
     if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       const offset = event.key === 'ArrowRight' ? 1 : -1;
-      const next = allTabIds[(index + offset + tabCount) % tabCount];
+      const base = index === -1 ? (offset > 0 ? -1 : 0) : index;
+      const next = allTabIds[(base + offset + tabCount) % tabCount];
       if (next) move(next);
     } else if (event.key === 'Home') {
       event.preventDefault();
@@ -83,15 +89,17 @@ export default function SidebarTabs({
       className="relative grid shrink-0 gap-1 border-separator border-t px-3 py-1.5"
     >
       {/* One highlight slides under the selected tab, a column (plus the gap) per step. */}
-      <span
-        aria-hidden="true"
-        style={{
-          translate: `calc(${activeIndex} * (100% + 0.25rem)) 0`,
-          width: `calc((100% - 1.5rem - ${(tabCount - 1) * 0.25}rem) / ${tabCount})`,
-        }}
-        className="pointer-events-none absolute inset-y-1.5 left-3 rounded-xl bg-accent-soft transition-[translate,width] duration-280 ease-spring-gentle motion-reduce:transition-none"
-      />
-      {builtinTabs.map((id) => {
+      {activeIndex >= 0 && (
+        <span
+          aria-hidden="true"
+          style={{
+            translate: `calc(${activeIndex} * (100% + 0.25rem)) 0`,
+            width: `calc((100% - 1.5rem - ${(tabCount - 1) * 0.25}rem) / ${tabCount})`,
+          }}
+          className="pointer-events-none absolute inset-y-1.5 left-3 rounded-xl bg-accent-soft transition-[translate,width] duration-280 ease-spring-gentle motion-reduce:transition-none"
+        />
+      )}
+      {visibleBuiltinTabs.map((id) => {
         const selected = id === active;
         const Icon = tabIcons[id];
         const badge = id === 'chats' ? unreadCount : 0;

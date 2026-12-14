@@ -24,13 +24,13 @@ import { faceAdvInput, faceBaseInput, useAnimatedFace, useFaceDetail } from '@/l
 import { useMediaQuery } from '@/lib/media';
 import { shell } from '@/lib/rpc';
 
-const inlineSizeClass = {
+export const inlineFaceSizeClass = {
   sm: 'mx-px inline-block size-4 align-[-3px]',
   md: 'mx-px inline-block size-[18px] align-[-4px]',
   lg: 'mx-px inline-block size-[22px] align-[-5px]',
 } satisfies Record<'sm' | 'md' | 'lg', string>;
 
-export type InlineFaceSize = keyof typeof inlineSizeClass;
+export type InlineFaceSize = keyof typeof inlineFaceSizeClass;
 
 /** Default square size for super faces without explicit `aniStickerWidth` / `aniStickerHeight`. */
 const superFaceSize = 120;
@@ -414,7 +414,7 @@ function NormalFaceView({
   const { detail, src, loading, markBroken, ref } = useAnimatedFace(faceId, mode === 'animated');
   const resolvedSummary = detail && (!summary || summary === '[表情]') ? faceSummary(detail) : summary;
 
-  const boxClass = inlineSizeClass[size];
+  const boxClass = inlineFaceSizeClass[size];
   const faceAttrs = { [faceIdAttr]: faceId, [faceSummaryAttr]: resolvedSummary };
   if (loading) {
     return (

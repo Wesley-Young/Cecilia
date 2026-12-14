@@ -7,6 +7,7 @@ import {
   type LogoutOptions,
   type PinnedPeers,
   type SendResult,
+  type WebAuthBundle,
 } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
@@ -3882,6 +3883,20 @@ export class MockClient extends ChatClient {
       ms + Math.random() * jitter,
     );
     this.timers.add(timer);
+  }
+
+  override get isMock(): boolean {
+    return true;
+  }
+
+  async getWebAuth(_domain: string): Promise<WebAuthBundle> {
+    this.ensureOnline();
+    return {
+      uin: self.uin,
+      skey: '@mockSkey00',
+      pSkey: 'mock-p-skey',
+      gTk: 5381,
+    };
   }
 
   private setState(state: LoginState) {

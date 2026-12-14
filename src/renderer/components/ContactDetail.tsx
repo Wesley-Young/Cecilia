@@ -11,7 +11,18 @@ import {
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Chip, Dropdown, Input, Label, Skeleton, Spinner, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronRight, Heart, Megaphone, MessageCircle, Pencil, Users, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Heart,
+  Megaphone,
+  MessageCircle,
+  Pencil,
+  Users,
+  X,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import type { Selection } from 'react-aria-components';
 
@@ -20,6 +31,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import { AccountLevel, CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
 import { friendCategories } from '@/lib/contacts';
 import { fullDate } from '@/lib/format';
+import { openQzoneView } from '@/lib/qzone';
 import { core, errorMessage } from '@/lib/rpc';
 
 function EmptyDetail() {
@@ -295,11 +307,17 @@ function FriendDetail({
             </div>
           </div>
 
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" onPress={() => onOpenChat({ scene: 'friend', uin: friend.uin })}>
               <MessageCircle className="size-4" />
               发消息
             </Button>
+            {!isRobotUin(friend.uin) && (
+              <Button variant="secondary" onPress={() => openQzoneView({ kind: 'user', uin: friend.uin, name })}>
+                <Compass className="size-4" />
+                查看空间
+              </Button>
+            )}
           </div>
 
           {bio && (

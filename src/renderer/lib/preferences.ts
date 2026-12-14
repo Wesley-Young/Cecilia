@@ -566,3 +566,42 @@ export function resetComposerToolbarLayout(registered?: readonly ComposerToolbar
 export function useComposerToolbarLayout(): ComposerToolbarLayout {
   return useSyncExternalStore(subscribeComposerToolbar, () => currentComposerToolbarLayout);
 }
+
+const showQzoneInNavBarStorageKey = 'cecilia:show-qzone-in-navbar';
+const showQzoneInNavBarListeners = new Set<() => void>();
+
+function readShowQzoneInNavBar(): boolean {
+  try {
+    const raw = localStorage.getItem(showQzoneInNavBarStorageKey);
+    if (raw === '0' || raw === 'false') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+let currentShowQzoneInNavBar: boolean = readShowQzoneInNavBar();
+
+function subscribeShowQzoneInNavBar(listener: () => void): () => void {
+  showQzoneInNavBarListeners.add(listener);
+  return () => {
+    showQzoneInNavBarListeners.delete(listener);
+  };
+}
+
+/** Updates whether the built-in Qzone entry is shown in the sidebar navigation bar, persisted in localStorage. */
+export function setShowQzoneInNavBar(next: boolean): void {
+  if (next === currentShowQzoneInNavBar) return;
+  currentShowQzoneInNavBar = next;
+  try {
+    localStorage.setItem(showQzoneInNavBarStorageKey, next ? '1' : '0');
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of showQzoneInNavBarListeners) listener();
+}
+
+/** Whether the built-in Qzone entry is shown in the sidebar navigation bar. */
+export function useShowQzoneInNavBar(): boolean {
+  return useSyncExternalStore(subscribeShowQzoneInNavBar, () => currentShowQzoneInNavBar);
+}
