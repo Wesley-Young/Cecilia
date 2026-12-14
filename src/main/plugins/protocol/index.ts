@@ -20,6 +20,7 @@ import { createAvatarHandler } from './avatars.ts';
 import { createCustomFaceHandler } from './custom-faces.ts';
 import { createExtensionHandler } from './extensions.ts';
 import { createFaceHandler } from './faces.ts';
+import { createImageHandler } from './images.ts';
 import {
   appearancePath,
   appHost,
@@ -28,6 +29,7 @@ import {
   customFacesPrefix,
   extensionsPrefix,
   facesPrefix,
+  imagesPrefix,
   rpcEndpoint,
   stagedPrefix,
   videoPrefix,
@@ -76,6 +78,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.media.resolveAvatar(peer, size, ifNoneMatch),
     );
     const serveCustomFace = createCustomFaceHandler(options.profilesDir, customFacesPrefix);
+    const serveImage = createImageHandler((profileId, name) => ctx.media.readCachedImage(profileId, name));
     const serveVoice = createVoiceHandler(options.profilesDir, voicePrefix);
     const serveVideo = createVideoHandler(options.profilesDir, videoPrefix);
     const serveStaged = createStagedHandler((token) => ctx.media.takeStagedImage(token), stagedPrefix);
@@ -102,6 +105,7 @@ export const ProtocolPlugin = definePlugin({
       if (url.pathname.startsWith(facesPrefix)) return serveFace(request, url);
       if (url.pathname.startsWith(avatarsPrefix)) return serveAvatar(request, url);
       if (url.pathname.startsWith(customFacesPrefix)) return serveCustomFace(request, url);
+      if (url.pathname.startsWith(imagesPrefix)) return serveImage(request, url);
       if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
       if (url.pathname.startsWith(videoPrefix)) return serveVideo(request, url);
       if (url.pathname.startsWith(stagedPrefix)) return serveStaged(request, url);

@@ -59,7 +59,6 @@ import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import { InlineSummary } from '@/components/FaceView';
 import { $createImageNode, $isImageNode, ImageNode, imagesOf } from '@/components/ImageNode';
-import { imageUrlLifetime } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
@@ -80,6 +79,7 @@ import {
   useMenuItems,
 } from '@/lib/extensions/registry';
 import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
+import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
   type DroppedImage,
@@ -490,7 +490,7 @@ function canTakeKeystrokeFrom(active: Element | null, key: string): boolean {
   return true;
 }
 
-/** Downloads one image URL (data or remote) into a File, streaming byte progress and supporting abort. */
+/** Downloads one image URL (data, the app's own, or remote) into a File, streaming byte progress and supporting abort. */
 function downloadImageFile(
   src: string,
   options: { signal: AbortSignal; onProgress: (progress: ImageLoadProgress) => void },
@@ -506,6 +506,14 @@ function downloadImageFile(
       for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
       return new File([bytes], 'image', { type: match[1] || 'application/octet-stream' });
     })();
+  }
+  if (src.startsWith('/')) {
+    // Served by the app itself, as a cached chat image is: there is nothing to download or stage.
+    return fetch(src, { signal }).then(async (response) => {
+      if (!response.ok) throw new Error('图片已不存在');
+      const blob = await response.blob();
+      return new File([blob], 'image', { type: blob.type });
+    });
   }
   return new Promise<File>((resolve, reject) => {
     if (signal.aborted) {
@@ -574,7 +582,7 @@ function fetchImageUrl(fileId: string, options: { signal: AbortSignal; staleTime
     const onAbort = () => finish(() => reject(new DOMException('Aborted', 'AbortError')));
     const timer = setTimeout(() => finish(() => reject(new Error('获取图片超时'))), imageUrlTimeoutMs);
     signal.addEventListener('abort', onAbort, { once: true });
-    queryClient.fetchQuery({ ...core.media.imageUrl.queryOptions({ fileId }), staleTime }).then(
+    queryClient.fetchQuery({ ...chatImageOptions(fileId), staleTime }).then(
       (url) => finish(() => resolve(url)),
       (error) => finish(() => reject(error)),
     );

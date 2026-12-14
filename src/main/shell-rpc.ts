@@ -36,17 +36,20 @@ import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-cs
 import type { DownloadedFileEntry, DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
 import type { AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
+import type { CachedImage, CachedImageFile } from '#main/plugins/media/image-cache.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
 import {
   accentPresets,
   maxFaceCachePackages,
+  maxImageCacheMb,
   maxMessageFontSize,
   maxVideoCacheMb,
   maxVoiceCacheMb,
   maxZoom,
   minFaceCachePackages,
+  minImageCacheMb,
   minMessageFontSize,
   minVideoCacheMb,
   minVoiceCacheMb,
@@ -58,7 +61,8 @@ import {
   zoomStep,
 } from '#main/plugins/prefs/service.ts';
 import { parseAvatarPath } from '#main/plugins/protocol/avatars.ts';
-import { appOrigin, avatarsPrefix } from '#main/plugins/protocol/scheme.ts';
+import { parseImagePath } from '#main/plugins/protocol/images.ts';
+import { appOrigin, avatarsPrefix, imagesPrefix } from '#main/plugins/protocol/scheme.ts';
 import {
   type ClearableCacheCategoryId,
   type ClearCacheResult,
@@ -162,7 +166,8 @@ async function writeClipboardImage(image: Electron.NativeImage, html?: string) {
 }
 
 /**
- * Puts a picture the window shows on the clipboard: a data URL as it is, an https one downloaded first.
+ * Puts a picture the window shows on the clipboard: a data URL as it is, a cached one from its file, an https one
+ * downloaded first.
  * Electron's `nativeImage` only decodes PNG and JPEG; for other formats (GIF, WebP, etc.) this returns the
  * downloaded bytes as a data URL so the renderer can rasterize the first frame to PNG and call back.
  */
@@ -189,6 +194,12 @@ async function copyImage(src: string, media: MediaCacheSession, html?: string): 
     if (!avatar) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
     buffer = Buffer.from(avatar.data);
     headerMime = avatar.contentType;
+  } else if (src.startsWith(imagesPrefix)) {
+    const target = parseImagePath(src);
+    const image = target && (await media.readCachedImage(target.profileId, target.name));
+    if (!image) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片已不存在' });
+    buffer = image.data;
+    headerMime = image.mimeType;
   } else {
     let response: Response;
     try {
@@ -345,6 +356,9 @@ export interface MediaCacheSession {
   getFaceAdv(request: FaceAdvRequest): Promise<FaceAdvAsset>;
   getCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
   reloadCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
+  getImageCached(accountId: string, fileId: string): Promise<CachedImage | null>;
+  cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage>;
+  readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined>;
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null>;
@@ -612,6 +626,7 @@ export function createShellRouter(
               .optional(),
             cacheLimits: z
               .object({
+                imageMaxMb: z.number().int().min(minImageCacheMb).max(maxImageCacheMb),
                 videoMaxMb: z.number().int().min(minVideoCacheMb).max(maxVideoCacheMb),
                 voiceMaxMb: z.number().int().min(minVoiceCacheMb).max(maxVoiceCacheMb),
                 faceMaxPackages: z.number().int().min(minFaceCachePackages).max(maxFaceCachePackages),
@@ -680,7 +695,12 @@ export function createShellRouter(
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.
       copyImage: t.procedure
-        .input(z.object({ src: z.string().regex(/^(\/avatars\/|https:|data:image\/)/), html: z.string().optional() }))
+        .input(
+          z.object({
+            src: z.string().regex(/^(\/avatars\/|\/images\/|https:|data:image\/)/),
+            html: z.string().optional(),
+          }),
+        )
         .mutation(({ input }) => copyImage(input.src, media, input.html)),
     },
     media: {
@@ -703,6 +723,18 @@ export function createShellRouter(
       reloadCustomFace: t.procedure
         .input(z.object({ accountId: accountIdSchema, url: z.string().min(1) }))
         .mutation(({ input }) => media.reloadCustomFace(input.accountId, input.url)),
+      imageCached: t.procedure
+        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
+        .query(({ input }) => media.getImageCached(input.accountId, input.fileId)),
+      cacheImage: t.procedure
+        .input(
+          z.object({
+            accountId: accountIdSchema,
+            fileId: z.string().min(1),
+            url: z.string().regex(/^https?:\/\//),
+          }),
+        )
+        .mutation(({ input }) => media.cacheImage(input.accountId, input.fileId, input.url)),
       voiceCached: t.procedure
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
         .query(({ input }) => media.getVoiceCached(input.accountId, input.fileId)),

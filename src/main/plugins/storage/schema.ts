@@ -1,4 +1,5 @@
 export const clearableCacheCategoryIds = [
+  'images',
   'video',
   'voice',
   'custom-faces',
@@ -11,6 +12,7 @@ export const clearableCacheCategoryIds = [
 export type ClearableCacheCategoryId = (typeof clearableCacheCategoryIds)[number];
 
 export const cacheCategoryIds = [
+  'images',
   'video',
   'voice',
   'custom-faces',

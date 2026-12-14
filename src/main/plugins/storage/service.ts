@@ -180,8 +180,8 @@ export class StorageService {
     let otherFiles = 0;
     let otherAccountCount = 0;
     for (const usage of otherMediaList) {
-      const profileBytes = usage.video.bytes + usage.voice.bytes + usage.customFaces.bytes;
-      const profileFiles = usage.video.count + usage.voice.count + usage.customFaces.count;
+      const profileBytes = usage.images.bytes + usage.video.bytes + usage.voice.bytes + usage.customFaces.bytes;
+      const profileFiles = usage.images.count + usage.video.count + usage.voice.count + usage.customFaces.count;
       if (profileBytes > 0 || profileFiles > 0) {
         otherAccountCount += 1;
         otherBytes += profileBytes;
@@ -195,6 +195,12 @@ export class StorageService {
     const previewsCount = previewCaches.reduce((sum, item) => sum + item.count, 0);
 
     const categories: CacheCategoryStats[] = [
+      {
+        id: 'images',
+        bytes: activeMedia?.images.bytes ?? 0,
+        count: activeMedia?.images.count ?? 0,
+        scope: 'account',
+      },
       {
         id: 'video',
         bytes: activeMedia?.video.bytes ?? 0,
@@ -288,6 +294,9 @@ export class StorageService {
     const activeProfileId = before.activeProfileId;
     const tasks: Promise<void>[] = [];
 
+    if (targets.has('images') && activeProfileId) {
+      tasks.push(this.media.clearImages(activeProfileId));
+    }
     if (targets.has('video') && activeProfileId) {
       tasks.push(this.media.clearVideo(activeProfileId));
     }
@@ -345,17 +354,19 @@ export class StorageService {
   }
 
   private async scanProfileMedia(profileId: string): Promise<{
+    images: DirUsage;
     video: DirUsage;
     voice: DirUsage;
     customFaces: DirUsage;
   }> {
     const profileDir = join(this.options.profilesDir, profileId);
-    const [video, voice, customFaces] = await Promise.all([
+    const [images, video, voice, customFaces] = await Promise.all([
+      this.media.getImageCacheUsage(profileId),
       scanFlatDir(join(profileDir, 'video-cache')),
       scanFlatDir(join(profileDir, 'voice-cache')),
       scanFlatDir(join(profileDir, 'custom-faces'), isCachedCustomFaceFile),
     ]);
-    return { video, voice, customFaces };
+    return { images, video, voice, customFaces };
   }
 
   private async getWebCacheBytes(): Promise<number> {
