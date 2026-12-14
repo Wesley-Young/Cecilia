@@ -3,7 +3,7 @@ import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Chip, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink, ImageOff, Link2, Megaphone, Pin, RefreshCw, X } from 'lucide-react';
-import { type MouseEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { type ChatActions, ChatActionsContext, useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
@@ -20,7 +20,7 @@ import { core, errorMessage } from '@/lib/rpc';
 /** Announcement lists stay fresh briefly so reopening does not flash a spinner. */
 const listStaleTime = 30_000;
 
-function AnnouncementImage({ id, url }: { id: string; url: string }) {
+export function AnnouncementImage({ id, url }: { id: string; url: string }) {
   const openViewer = useImageViewer();
   const imageRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState<string>();
@@ -56,6 +56,7 @@ function AnnouncementImage({ id, url }: { id: string; url: string }) {
         src={url}
         alt="公告图片"
         draggable={false}
+        referrerPolicy="no-referrer"
         onLoad={() => setLoaded(url)}
         onError={() => setBroken(url)}
         className={`block max-h-56 max-w-full object-contain transition-opacity duration-200 ease-out ${ready ? 'opacity-100' : 'opacity-0'}`}
@@ -84,15 +85,23 @@ function AnnouncementCard({
   announcement,
   imageId,
   sender,
+  highlighted = false,
 }: {
   peer: Peer;
   announcement: GroupAnnouncement;
   imageId: string;
   sender: string;
+  highlighted?: boolean;
 }) {
   const openLink = useExternalLink();
+  const articleRef = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<{ at: MenuPosition; text: string; linkHref?: string }>();
   const linkAction = useLinkResolution(menu?.linkHref);
+
+  useEffect(() => {
+    if (!highlighted) return;
+    articleRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [highlighted]);
 
   const onContextMenu = (event: MouseEvent<HTMLParagraphElement>) => {
     event.preventDefault();
@@ -108,7 +117,12 @@ function AnnouncementCard({
   };
 
   return (
-    <article className="rounded-2xl border border-separator bg-surface px-4 py-3.5">
+    <article
+      ref={articleRef}
+      className={`rounded-2xl border bg-surface px-4 py-3.5 transition-shadow ${
+        highlighted ? 'border-focus/60 ring-2 ring-focus/30' : 'border-separator'
+      }`}
+    >
       <div className="flex min-w-0 items-center gap-2.5">
         {announcement.senderUin > 0 && (
           <PersonButton
@@ -212,7 +226,15 @@ function AnnouncementCard({
   );
 }
 
-function GroupAnnouncementsContent({ group, onClose }: { group: number; onClose: () => void }) {
+function GroupAnnouncementsContent({
+  group,
+  highlightId,
+  onClose,
+}: {
+  group: number;
+  highlightId?: string;
+  onClose: () => void;
+}) {
   const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
   const parentActions = useChatActions();
   const dialogActions = useMemo<ChatActions | undefined>(
@@ -297,6 +319,7 @@ function GroupAnnouncementsContent({ group, onClose }: { group: number; onClose:
                   announcement={item}
                   imageId={key}
                   sender={nameOf(item.senderUin)}
+                  highlighted={Boolean(highlightId && item.id === highlightId)}
                 />
               );
             })}
@@ -336,17 +359,18 @@ function GroupAnnouncementsContent({ group, onClose }: { group: number; onClose:
 
 interface Props {
   group: number;
+  highlightId?: string;
   isOpen: boolean;
   onClose: () => void;
 }
 
 /** Modal viewer for a group's published announcements, with pinned items first and zoomable attachment images. */
-export default function GroupAnnouncementsDialog({ group, isOpen, onClose }: Props) {
+export default function GroupAnnouncementsDialog({ group, highlightId, isOpen, onClose }: Props) {
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
       <Modal.Container size="lg" scroll="inside">
         <Modal.Dialog className="h-[min(80vh,600px)] overflow-hidden rounded-2xl bg-background p-0">
-          {isOpen && <GroupAnnouncementsContent group={group} onClose={onClose} />}
+          {isOpen && <GroupAnnouncementsContent group={group} highlightId={highlightId} onClose={onClose} />}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

@@ -44,10 +44,12 @@ function GroupAnnouncementCard({ conversation, onOpen }: { conversation: Convers
 export const groupAnnouncementsEssentialExtension: RendererExtensionDefinition = {
   id: essentialExtensionIds.groupAnnouncements,
   activate(ctx) {
-    const open = (groupUin: number) => {
+    const open = (groupUin: number, highlightId?: string) => {
       ctx.overlays.open(`announcements:${groupUin}`, ({ close }) => (
         <AnimatedChatOverlay close={close}>
-          {({ isOpen, onClose }) => <GroupAnnouncementsDialog group={groupUin} isOpen={isOpen} onClose={onClose} />}
+          {({ isOpen, onClose }) => (
+            <GroupAnnouncementsDialog group={groupUin} highlightId={highlightId} isOpen={isOpen} onClose={onClose} />
+          )}
         </AnimatedChatOverlay>
       ));
     };
@@ -55,9 +57,10 @@ export const groupAnnouncementsEssentialExtension: RendererExtensionDefinition =
     ctx.commands.register({
       id: 'group.announcements.open',
       title: '查看群公告',
-      run: (groupUin) => {
+      run: (groupUin, highlightId) => {
         const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
-        if (typeof uin === 'number') open(uin);
+        const targetId = typeof highlightId === 'string' && highlightId.trim() ? highlightId.trim() : undefined;
+        if (typeof uin === 'number') open(uin, targetId);
       },
     });
 

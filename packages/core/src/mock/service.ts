@@ -1455,8 +1455,12 @@ function mockLightAppIcon(hue: number, label: string): string {
   );
 }
 
+function encodeBase64Utf8(value: string): string {
+  return Buffer.from(value, 'utf-8').toString('base64');
+}
+
 function mockLightApp(at: number): Segment {
-  const variant = Math.floor(Math.abs(at) / 10) % 6;
+  const variant = Math.floor(Math.abs(at) / 10) % 7;
   if (variant === 0) {
     return {
       type: 'light-app',
@@ -1553,6 +1557,48 @@ function mockLightApp(at: number): Segment {
             tag: '邀请加群',
             tagIcon: mockLightAppIcon(260, '群'),
             jumpUrl: `mqqapi://group/invite_join?src_type=internal&version=1&groupcode=20099&msgseq=${seq}&groupname=${encodeURIComponent('Cecilia 体验群')}&senderuin=10001&receiveruin=${self.uin}`,
+          },
+        },
+      }),
+    };
+  }
+  if (variant === 5) {
+    const content =
+      '本周五晚上八点发版，请大家提前合并分支，有问题在群里说。\n\n发版前请完成以下检查：\n1. 跑一遍 pnpm typecheck && pnpm lint && pnpm build\n2. 确认深色模式与最小窗口下无布局错位\n3. 更新日志已补充完毕';
+    return {
+      type: 'light-app',
+      appName: 'com.tencent.mannounce',
+      payload: JSON.stringify({
+        app: 'com.tencent.mannounce',
+        view: 'main',
+        ver: '1.0.0.43',
+        prompt: '[群公告]本周五晚上八点发版，请大家提前合并分支，有问题在群里说。…',
+        config: {
+          ctime: Math.floor(Date.now() / 1000) - 3 * 3600,
+          forward: 0,
+        },
+        extra: {
+          app_type: 1,
+          appid: 1101236949,
+          uin: 10001,
+        },
+        meta: {
+          mannounce: {
+            cr: 1,
+            encode: 1,
+            fid: 'mock-announce-1',
+            gc: '20001',
+            pic: [
+              {
+                url: placeholderImage({ width: 1200, height: 675, sticker: false, hue: 215 }),
+                width: 1200,
+                height: 675,
+              },
+            ],
+            text: encodeBase64Utf8(content),
+            title: encodeBase64Utf8('群公告'),
+            tw: 1,
+            uin: '10001',
           },
         },
       }),

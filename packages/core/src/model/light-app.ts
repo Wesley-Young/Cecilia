@@ -48,16 +48,41 @@ export interface LightAppCardData {
   groupInvite?: LightAppGroupInvite;
 }
 
-export type ParsedLightApp = LightAppCardData;
+/** Attachment image embedded in a `com.tencent.mannounce` group announcement LightApp payload. */
+export interface LightAppAnnouncementImage {
+  url: string;
+  width?: number;
+  height?: number;
+}
+
+/** Normalized data for a `com.tencent.mannounce` group announcement LightApp card. */
+export interface LightAppGroupAnnouncementData {
+  kind: 'group-announcement';
+  appName: string;
+  title: string;
+  content: string;
+  groupCode?: number;
+  senderUin?: number;
+  announcementId?: string;
+  time?: number;
+  confirmRequired: boolean;
+  showTipWindow: boolean;
+  image?: LightAppAnnouncementImage;
+}
+
+export type ParsedLightApp = LightAppCardData | LightAppGroupAnnouncementData;
 
 type JsonRecord = Record<string, unknown>;
 
 const bareHostPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[:/?#].*)?$/i;
 const positiveIntPattern = /^\d{4,15}$/;
+const positiveNumberPattern = /^\d+$/;
 const positiveDecimalSeqPattern = /^\d+$/;
 const hexStringPattern = /^[0-9a-f]+$/i;
+const announcementImageKeyPattern = /^[a-z0-9_-]+$/i;
 const defaultGroupCardContact = '在这里，发现更多~';
 const quotedGroupNamePattern = /“([^”]+)”/;
+const announcementPromptPrefixPattern = /^\[群公告\]\s*/;
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -81,6 +106,118 @@ function parsePositiveInt(value: unknown): number | undefined {
     return Number.isSafeInteger(num) && num > 0 ? num : undefined;
   }
   return undefined;
+}
+
+function parsePositiveNumber(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!positiveNumberPattern.test(trimmed)) return undefined;
+    const num = Number(trimmed);
+    return Number.isSafeInteger(num) && num > 0 ? num : undefined;
+  }
+  return undefined;
+}
+
+function parseFlag(value: unknown): boolean {
+  return value === 1 || value === '1' || value === true;
+}
+
+function decodeBase64Utf8(raw: string): string | null {
+  const normalized = raw.replace(/\s+/g, '');
+  if (normalized.length === 0) return '';
+  try {
+    const binary = atob(normalized);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeAnnouncementImageUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const direct = normalizeImageUrl(raw);
+  if (direct) return direct;
+  if (announcementImageKeyPattern.test(raw)) {
+    return `https://gdynamic.qpic.cn/gdynamic/${raw}/0`;
+  }
+  return undefined;
+}
+
+function parseAnnouncementImage(rawPic: unknown): LightAppAnnouncementImage | undefined {
+  if (!Array.isArray(rawPic)) return undefined;
+  for (const item of rawPic) {
+    if (!isRecord(item)) continue;
+    const url = normalizeAnnouncementImageUrl(readString(item, 'url'));
+    if (!url) continue;
+    const width = parsePositiveNumber(item.width);
+    const height = parsePositiveNumber(item.height);
+    return {
+      url,
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+    };
+  }
+  return undefined;
+}
+
+function parseGroupAnnouncement(
+  appName: string,
+  root: JsonRecord,
+  meta: JsonRecord,
+): LightAppGroupAnnouncementData | null {
+  const mannounce = meta.mannounce;
+  if (!isRecord(mannounce)) return null;
+
+  const encoded = parseFlag(mannounce.encode);
+  const decodeField = (raw: string | undefined): string | undefined => {
+    if (raw === undefined) return undefined;
+    const decoded = encoded ? (decodeBase64Utf8(raw) ?? raw) : raw;
+    const trimmed = decoded.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  };
+
+  const title = decodeField(readString(mannounce, 'title')) ?? '群公告';
+  const rawText = typeof mannounce.text === 'string' ? mannounce.text : undefined;
+  const decodedText = rawText !== undefined ? (encoded ? (decodeBase64Utf8(rawText) ?? rawText) : rawText) : undefined;
+  const image = parseAnnouncementImage(mannounce.pic);
+
+  let content = decodedText?.replace(/\r\n?/g, '\n').trim() ?? '';
+  if (!content) {
+    const prompt = readString(root, 'prompt');
+    if (prompt) content = prompt.replace(announcementPromptPrefixPattern, '').trim();
+  }
+  if (image && content === '[图片]') {
+    content = '';
+  }
+  if (!content && !image) return null;
+
+  const groupCode = parsePositiveInt(mannounce.gc);
+  const extra = isRecord(root.extra) ? root.extra : undefined;
+  const senderUin = parsePositiveInt(mannounce.uin) ?? (extra ? parsePositiveInt(extra.uin) : undefined);
+  const announcementId = readString(mannounce, 'fid');
+  const config = isRecord(root.config) ? root.config : undefined;
+  const time = config ? parsePositiveNumber(config.ctime) : undefined;
+
+  return {
+    kind: 'group-announcement',
+    appName,
+    title,
+    content,
+    ...(groupCode !== undefined ? { groupCode } : {}),
+    ...(senderUin !== undefined ? { senderUin } : {}),
+    ...(announcementId ? { announcementId } : {}),
+    ...(time !== undefined ? { time } : {}),
+    confirmRequired: parseFlag(mannounce.cr),
+    showTipWindow: parseFlag(mannounce.tw),
+    ...(image ? { image } : {}),
+  };
 }
 
 function decodeHexJson(hex: string): JsonRecord | null {
@@ -441,13 +578,20 @@ function parseCard(appName: string, meta: JsonRecord): LightAppCardData | null {
   }
 }
 
+function parseRoot(root: JsonRecord, appName: string): ParsedLightApp | null {
+  if (!isRecord(root.meta)) return null;
+  const resolvedApp = readString(root, 'app') ?? appName;
+  if (!resolvedApp) return null;
+  if (resolvedApp === 'com.tencent.mannounce') {
+    return parseGroupAnnouncement(resolvedApp, root, root.meta);
+  }
+  return parseCard(resolvedApp, root.meta);
+}
+
 /** Parses a LightApp JSON payload into a normalized card model, or null when unsupported or malformed. */
 export function parseLightApp(appName: string, payload: string): ParsedLightApp | null {
   const root = parseJsonObject(payload);
-  if (!root || !isRecord(root.meta)) return null;
-  const resolvedApp = readString(root, 'app') ?? appName;
-  if (!resolvedApp) return null;
-  return parseCard(resolvedApp, root.meta);
+  return root ? parseRoot(root, appName) : null;
 }
 
 /** Human-readable one-line summary for a LightApp segment, preferring its protocol `prompt`. */
@@ -455,7 +599,11 @@ export function lightAppSummary(appName: string, payload: string): string {
   const root = parseJsonObject(payload);
   const prompt = root ? readString(root, 'prompt') : undefined;
   if (prompt) return prompt;
-  const parsed = root && isRecord(root.meta) ? parseCard(readString(root, 'app') ?? appName, root.meta) : null;
+  const parsed = root ? parseRoot(root, appName) : null;
+  if (parsed?.kind === 'group-announcement') {
+    const body = parsed.content.replace(/\s+/g, ' ').trim();
+    return body ? `[${parsed.title}] ${body}` : `[${parsed.title}]${parsed.image ? ' [图片]' : ''}`;
+  }
   if (parsed) return `[${parsed.sourceName}] ${parsed.title}`;
   return `[${appName || '小程序'}]`;
 }
