@@ -85,6 +85,10 @@ export default defineRendererPlugin({
       id: 'anti-recall-row',
       priority: 100,
       match: (message) => message.status === 'recalled',
+      rowKind: (message) => {
+        const parsed = readAntiRecallConfig(ctx.config.get());
+        return parsed.showInPlace && shouldInterceptRecall(message, parsed) ? 'bubble' : undefined;
+      },
       render: ({ message, renderDefault, renderBubble, resolveSenderName }) => (
         <RecalledRowWrapper
           ctx={ctx}

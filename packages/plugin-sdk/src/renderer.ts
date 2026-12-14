@@ -112,16 +112,34 @@ export interface ContentMarkdownSource {
 
 export type ContentInlineFaceSize = 'sm' | 'md' | 'lg';
 
+export type MessageRowKind = 'bubble' | 'notice';
+
+export type MessageRowBubbleActionOverrides = Partial<{
+  [K in keyof MessageActionHandlers]: MessageActionHandlers[K] | false;
+}>;
+
 export interface MessageRowBubbleOptions {
   /** Optional message override rendered inside Cecilia's chat bubble row. */
   message?: ChatMessage;
   /** Visually dim the bubble, avatar, and sender header while keeping beside-bubble status slots crisp. */
   dimmed?: boolean;
+  /** Optional override for whether the previous row visually joins this bubble (hides avatar and sender header). */
+  continued?: boolean;
+  /** Optional override for whether the next row visually joins this bubble (flattens the bottom corner). */
+  followed?: boolean;
+  /**
+   * Optional per-action overrides for built-in context menu items (`false` hides an action; a callback replaces it).
+   * Note: built-in `+1` and forward actions operate on the persisted message record by `message.id`.
+   */
+  actions?: MessageRowBubbleActionOverrides;
 }
 
 export interface MessageRowRenderContext {
   readonly message: ChatMessage;
   readonly outgoing: boolean;
+  readonly continued: boolean;
+  readonly followed: boolean;
+  readonly separated: boolean;
   readonly selecting: boolean;
   readonly recalling: boolean;
   readonly highlighted: boolean;
@@ -139,6 +157,12 @@ export interface MessageRowRendererContribution {
   id: string;
   priority?: number;
   match?: (message: ChatMessage) => boolean;
+  /**
+   * Optional synchronous layout hint consulted before rendering to compute bubble grouping (`continued` / `followed`),
+   * image gallery inclusion, and multi-select / marquee geometry. Return `'bubble'`, `'notice'`, or `undefined` to
+   * fall through to lower-priority renderers or Cecilia's default.
+   */
+  rowKind?: (message: ChatMessage) => MessageRowKind | undefined;
   render: (ctx: MessageRowRenderContext) => ReactNode;
 }
 
@@ -642,6 +666,8 @@ export interface RendererExtensionContext {
     onAfterSend(hook: AfterSendHook, options?: { priority?: number }): Disposable;
     registerInlineRule(rule: InlineTextRuleContribution): Disposable;
     registerRowRenderer(renderer: MessageRowRendererContribution): Disposable;
+    /** Notifies the message list to recompute row layout (`rowKind`, `continued`/`followed`, gallery) after local state changes. */
+    invalidateRows(): void;
     registerNoticeRenderer(renderer: NoticeRendererContribution): Disposable;
     registerStandaloneRenderer(renderer: StandaloneRendererContribution): Disposable;
     registerSegmentRenderer(renderer: SegmentRendererContribution): Disposable;

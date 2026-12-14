@@ -18,7 +18,21 @@ import { ContentBubble } from '@/components/SegmentView';
 import { standaloneVisualClasses } from '@/components/standalone-style';
 import { MessageRowContext, type MessageRowContextValue } from '@/lib/extensions/message-context';
 import { useMessageRowRenderers, useNoticeRenderers, useStandaloneRenderers } from '@/lib/extensions/registry';
-import type { MessageRowBubbleOptions, StandaloneRenderContext } from '@/lib/extensions/types';
+import type {
+  MessageActionHandlers,
+  MessageRowBubbleActionOverrides,
+  MessageRowBubbleOptions,
+  StandaloneRenderContext,
+} from '@/lib/extensions/types';
+
+export interface ResolvedMessageRowActions extends MessageActionHandlers {
+  onJumpToReply?: () => void;
+}
+
+export type ResolveMessageRowActions = (
+  message: ChatMessage,
+  options: { forceBubble: boolean },
+) => ResolvedMessageRowActions;
 
 interface Props {
   message: ChatMessage;
@@ -42,18 +56,8 @@ interface Props {
   entering: boolean;
   /** Recall request is currently in flight for this message. */
   recalling: boolean;
-  /** Scrolls to the quoted message; absent when it is not loaded or too far back. */
-  onJumpToReply: (() => void) | undefined;
-  /** Replies to this message; absent when it cannot be replied to. */
-  onReply: (() => void) | undefined;
-  /** Sends the same message again in a group chat (+1); absent when not allowed. */
-  onPlusOne: (() => void) | undefined;
-  /** Recalls this message; absent when the current user is not allowed to recall it. */
-  onRecall: (() => void) | undefined;
-  /** Resends this failed outgoing message; absent when offline or not failed. */
-  onRetry: (() => void) | undefined;
-  /** Deletes this failed outgoing message locally; absent when not failed. */
-  onDelete: (() => void) | undefined;
+  /** Resolves built-in bubble actions against the effective rendered message (supports row renderer overrides). */
+  resolveActions: ResolveMessageRowActions;
   /** Restores this recalled outgoing message into the composer; absent when not cached or not self-recalled. */
   onReedit: (() => void) | undefined;
   /** Whether multi-select mode is active in the message list. */
@@ -64,10 +68,6 @@ interface Props {
   selected?: boolean;
   /** Whether this message is currently swept by an active drag marquee box. */
   marqueeSelected?: boolean;
-  /** Opens the target picker to forward this single message; absent when not forwardable. */
-  onForward?: (() => void) | undefined;
-  /** Enters multi-select mode with this message selected. */
-  onSelect?: (() => void) | undefined;
   /** Toggles selection of this message while multi-select mode is active. */
   onToggleSelect?: ((shiftKey: boolean) => void) | undefined;
   /** Called when an inline link preview card grows so the list can stay pinned to the bottom. */
@@ -100,7 +100,9 @@ function ignoresRowReply(target: EventTarget | null): boolean {
 /** Rises into place; also used for the time separators above new messages. */
 export const enterClass = 'animate-message-enter motion-reduce:animate-none';
 
-function MessageBubbleRow(props: Props & { forceBubble?: boolean; dimmed?: boolean }) {
+function MessageBubbleRow(
+  props: Props & { forceBubble?: boolean; dimmed?: boolean; actionOverrides?: MessageRowBubbleActionOverrides },
+) {
   const {
     message,
     senderMember,
@@ -113,29 +115,38 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean; dimmed?: boole
     highlighted,
     entering,
     recalling,
-    onJumpToReply,
-    onReply,
-    onPlusOne,
-    onRecall,
-    onRetry,
-    onDelete,
+    resolveActions,
     onReedit,
     selecting = false,
     selectable = false,
     selected = false,
     marqueeSelected = false,
-    onForward,
-    onSelect,
     onToggleSelect,
     onPreviewResize,
     forceBubble = false,
     dimmed = false,
+    actionOverrides,
   } = props;
   const [failedMenuAt, setFailedMenuAt] = useState<MenuPosition>();
   const { outgoing } = message;
   const enter = entering ? enterClass : '';
   const recall = forceBubble ? undefined : recallNoticeParts(message, resolveSenderName);
   const notice = forceBubble || recall !== undefined ? undefined : noticeSegment(message);
+  const resolvedActions = resolveActions(message, { forceBubble });
+  const resolveAction = (key: keyof MessageActionHandlers): (() => void) | undefined => {
+    const override = actionOverrides?.[key];
+    if (override === false) return undefined;
+    return override ?? resolvedActions[key];
+  };
+  const onJumpToReply = resolvedActions.onJumpToReply;
+  const onReply = resolveAction('onReply');
+  const onPlusOne = resolveAction('onPlusOne');
+  const onForward = resolveAction('onForward');
+  const onSelect = resolveAction('onSelect');
+  const onRecall = resolveAction('onRecall');
+  const onRetry = resolveAction('onRetry');
+  const onDelete = resolveAction('onDelete');
+  const effectiveSenderMember = senderMember?.uin === message.sender.uin ? senderMember : undefined;
   const noticeRenderers = useNoticeRenderers(notice);
   const { cornerClassName, dimClassName: bubbleDim } = standaloneVisualClasses({
     outgoing,
@@ -226,7 +237,7 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean; dimmed?: boole
     );
   }
 
-  const senderName = senderMember ? memberName(senderMember) : message.sender.name;
+  const senderName = effectiveSenderMember ? memberName(effectiveSenderMember) : message.sender.name;
   const standalone = standaloneRenderers.length > 0 && standaloneCtx !== undefined;
   const showName = !continued && message.peer.scene === 'group';
   const onMouseDown = (event: MouseEvent) => {
@@ -324,7 +335,7 @@ function MessageBubbleRow(props: Props & { forceBubble?: boolean; dimmed?: boole
         <div className={`flex min-w-0 max-w-(--bubble-max-w) flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
           {showName && (
             <div className={`mb-1 flex max-w-full items-center gap-1 transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
-              {senderMember && <MemberBadge member={senderMember} className="max-w-36" />}
+              {effectiveSenderMember && <MemberBadge member={effectiveSenderMember} className="max-w-36" />}
               {isRobotUin(message.sender.uin) && <RobotIcon />}
               <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>
               <ExtensionSlot name="message.header.badges" props={{ message, outgoing }} />
@@ -469,7 +480,15 @@ export default function MessageBubble(props: Props) {
   }
   const renderDefaultRow = () => <MessageBubbleRow {...props} />;
   const renderBubble = (options?: MessageRowBubbleOptions) => (
-    <MessageBubbleRow {...props} message={options?.message ?? props.message} forceBubble dimmed={options?.dimmed} />
+    <MessageBubbleRow
+      {...props}
+      message={options?.message ?? props.message}
+      continued={options?.continued ?? props.continued}
+      followed={options?.followed ?? props.followed}
+      forceBubble
+      dimmed={options?.dimmed}
+      actionOverrides={options?.actions}
+    />
   );
   return composeRendererChain(
     rowRenderers,
@@ -477,6 +496,9 @@ export default function MessageBubble(props: Props) {
       entry.renderer.render({
         message: props.message,
         outgoing: props.message.outgoing,
+        continued: props.continued,
+        followed: props.followed,
+        separated: props.separated,
         selecting: props.selecting ?? false,
         recalling: props.recalling,
         highlighted: props.highlighted,

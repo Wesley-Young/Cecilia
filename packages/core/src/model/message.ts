@@ -5,6 +5,7 @@ import type { Peer } from './peer.ts';
 import type { MessageReaction } from './reaction.ts';
 import {
   isForwardableSegments,
+  isRepeatableSegments,
   isSingleForwardableSegments,
   type NoticeSegment,
   type NudgeSegment,
@@ -210,16 +211,39 @@ export function noticeSegment(message: ChatMessage): NoticeSegment | undefined {
   }
 }
 
+/**
+ * Whether a message carries locally preserved user content that can be reused to send a new message (e.g. `+1` or
+ * forwarding): either a normal sent message or a recalled message whose original segments remain locally, excluding
+ * server `[已删除]` placeholders and grey-tip notices.
+ */
+export function hasPreservedMessageContent(message: ChatMessage): boolean {
+  if (message.status === 'sent') {
+    return !isDeletedPlaceholder(message.sender.uin, message.segments) && noticeSegment(message) === undefined;
+  }
+  if (message.status === 'recalled') {
+    return (
+      message.sender.uin > 0 &&
+      message.segments.length > 0 &&
+      !isDeletedPlaceholder(message.sender.uin, message.segments) &&
+      noticeSegment(message) === undefined
+    );
+  }
+  return false;
+}
+
+/** Whether a chat message can be repeated (`+1`) in a group chat. */
+export function isRepeatableMessage(message: ChatMessage): boolean {
+  return hasPreservedMessageContent(message) && isRepeatableSegments(message.segments);
+}
+
 /** Whether a chat message can be included in a merged-forward bundle. */
 export function isForwardableMessage(message: ChatMessage): boolean {
-  if (message.seq === null || message.status !== 'sent') return false;
-  if (recallNoticeParts(message) !== undefined || noticeSegment(message) !== undefined) return false;
+  if (message.seq === null || !hasPreservedMessageContent(message)) return false;
   return isForwardableSegments(message.segments);
 }
 
 /** Whether a chat message can be forwarded as a single standalone message. */
 export function isSingleForwardableMessage(message: ChatMessage): boolean {
-  if (message.seq === null || message.status !== 'sent') return false;
-  if (recallNoticeParts(message) !== undefined || noticeSegment(message) !== undefined) return false;
+  if (message.seq === null || !hasPreservedMessageContent(message)) return false;
   return isSingleForwardableSegments(message.segments);
 }

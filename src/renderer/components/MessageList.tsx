@@ -2,13 +2,14 @@ import { type MemberRole, memberName } from '@acidify/cecilia-core/model/contact
 import {
   type ChatMessage,
   isForwardableMessage,
+  isRepeatableMessage,
   isSingleForwardableMessage,
   noticeSegment,
   nudgeSegment,
   recallNotice,
 } from '@acidify/cecilia-core/model/message';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
-import { isRepeatableSegments, summarize } from '@acidify/cecilia-core/model/segment';
+import { summarize } from '@acidify/cecilia-core/model/segment';
 import { Button, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Undo2, X } from 'lucide-react';
@@ -35,9 +36,11 @@ import {
   type GalleryItem,
   ImageViewerProvider,
 } from '@/components/ImageViewer';
-import MessageBubble, { enterClass } from '@/components/MessageBubble';
+import MessageBubble, { enterClass, type ResolveMessageRowActions } from '@/components/MessageBubble';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { historyAroundInput, historyInput } from '@/lib/cache';
+import { resolveMessageRowKind, useMessageRowLayoutVersion } from '@/lib/extensions/registry';
+import type { MessageRowKind } from '@/lib/extensions/types';
 import { messageTime } from '@/lib/format';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 
@@ -172,14 +175,14 @@ interface MessageRow {
   kind: 'message';
   key: string;
   message: ChatMessage;
+  /** Resolved row presentation (`bubble` vs `notice`) accounting for active row renderers. */
+  rowKind: MessageRowKind;
   /** The previous message is from the same sender. */
   continued: boolean;
   /** The next message is from the same sender. */
   followed: boolean;
   /** Directly follows a time separator, which already spaces it from what came before. */
   separated: boolean;
-  /** The quoted message's server seq, when the reply can attempt to jump to it. */
-  replySeq: number | undefined;
 }
 
 type Row = { kind: 'time'; key: string; time: number } | MessageRow;
@@ -228,20 +231,21 @@ function toRows(messages: ChatMessage[]): Row[] {
   for (const message of messages) {
     const gap = !previous || Math.abs(message.time - previous.message.time) > separatorGap;
     if (gap) rows.push({ kind: 'time', key: `time:${message.id}`, time: message.time });
+    const rowKind = resolveMessageRowKind(message);
     const continued =
-      !gap && previous?.message.sender.uin === message.sender.uin && !isNotice(previous.message) && !isNotice(message);
+      !gap &&
+      previous?.message.sender.uin === message.sender.uin &&
+      previous.rowKind === 'bubble' &&
+      rowKind === 'bubble';
     if (continued && previous) previous.followed = true;
-    const reply = message.segments.find((segment) => segment.type === 'reply');
-    const replySeq =
-      reply && reply.seq > 0 && (message.seq === null || reply.seq < message.seq) ? reply.seq : undefined;
     previous = {
       kind: 'message',
       key: `message:${message.id}`,
       message,
+      rowKind,
       continued,
       followed: false,
       separated: gap,
-      replySeq,
     };
     rows.push(previous);
   }
@@ -437,12 +441,7 @@ export default function MessageList({
     if (message.seq === null) return;
     startRecall(message.id, message.peer, message.seq);
   };
-  const canPlusOne = (message: ChatMessage) =>
-    online &&
-    peer.scene === 'group' &&
-    message.status === 'sent' &&
-    !isNotice(message) &&
-    isRepeatableSegments(message.segments);
+  const canPlusOne = (message: ChatMessage) => online && peer.scene === 'group' && isRepeatableMessage(message);
   const repeatMessage = (message: ChatMessage) => {
     repeat.mutate(
       { peer: message.peer, messageId: message.id },
@@ -512,18 +511,23 @@ export default function MessageList({
     () => (contextHistory.data?.pages ?? []).flatMap((page) => page.messages),
     [contextHistory.data],
   );
+  const rowLayoutVersion = useMessageRowLayoutVersion();
   const messages = inContextMode ? contextMessages : liveMessages;
-  // Drop selected messages that get recalled or otherwise become unforwardable while multi-select mode is open.
+  // Drop selected messages that turn into notices or otherwise become unforwardable while multi-select mode is open.
   useEffect(() => {
+    void rowLayoutVersion;
     if (!selecting || !selectedIds || selectedIds.size === 0 || !onPruneSelection) return;
     const invalid: number[] = [];
     for (const message of messages) {
-      if (selectedIds.has(message.id) && !isForwardableMessage(message)) {
+      if (
+        selectedIds.has(message.id) &&
+        (resolveMessageRowKind(message) !== 'bubble' || !isForwardableMessage(message))
+      ) {
         invalid.push(message.id);
       }
     }
     if (invalid.length > 0) onPruneSelection(invalid);
-  }, [messages, onPruneSelection, selectedIds, selecting]);
+  }, [messages, onPruneSelection, rowLayoutVersion, selectedIds, selecting]);
   // Release recalling markers only after the message turns into a recall grey-tip (or leaves the view) so a successful
   // recall never flashes back to full opacity between the RPC response and the `store/message` push.
   useEffect(() => {
@@ -562,7 +566,10 @@ export default function MessageList({
     schedule();
     return () => clearTimeout(timer);
   }, [nextRecallExpiry]);
-  const rows = useMemo(() => toRows(messages), [messages]);
+  const rows = useMemo(() => {
+    void rowLayoutVersion;
+    return toRows(messages);
+  }, [messages, rowLayoutVersion]);
   const listRows = useMemo<readonly ListRow[]>(() => (rows.length > 0 ? [...rows, bottomSpacerRow] : rows), [rows]);
   const { rowIndexBySeq, rowIndexById, oldestSeq, newestSeq } = useMemo(() => {
     const bySeq = new Map<number, number>();
@@ -580,15 +587,14 @@ export default function MessageList({
     }
     return { rowIndexBySeq: bySeq, rowIndexById: byId, oldestSeq: oldest, newestSeq: newest };
   }, [rows]);
-  const pictures = useMemo(
-    () =>
-      collectPictures(
-        messages.filter((message) => !isNotice(message)),
-        (message) => message.id,
-        (message) => message.segments,
-      ),
-    [messages],
-  );
+  const pictures = useMemo(() => {
+    void rowLayoutVersion;
+    return collectPictures(
+      messages.filter((message) => resolveMessageRowKind(message) === 'bubble'),
+      (message) => message.id,
+      (message) => message.segments,
+    );
+  }, [messages, rowLayoutVersion]);
   const fetchLiveOlder = history.fetchNextPage;
   const fetchContextOlder = contextHistory.fetchPreviousPage;
   const fetchContextNewer = contextHistory.fetchNextPage;
@@ -1412,11 +1418,9 @@ export default function MessageList({
   }, [eligibleUnreadTarget, jumpToSeq, jumpingUnread, onDismissUnread, online]);
 
   const jumpToReply = useCallback(
-    async (from: MessageRow, fromRowIndex: number) => {
-      const targetSeq = from.replySeq;
-      if (targetSeq === undefined) return;
+    async (fromMessage: ChatMessage, targetSeq: number, fromRowIndex: number) => {
       await jumpToSeq(targetSeq, {
-        origin: { seq: from.message.seq ?? 0, id: from.message.id },
+        origin: { seq: fromMessage.seq ?? 0, id: fromMessage.id },
         originRowIndex: fromRowIndex,
       });
     },
@@ -1531,7 +1535,13 @@ export default function MessageList({
     for (let index = 0; index < currentRows.length; index += 1) {
       const row = currentRows[index];
       if (row?.kind !== 'message') continue;
-      if (recallingIdsRef.current.has(row.message.id) || !isForwardableMessage(row.message)) continue;
+      if (
+        recallingIdsRef.current.has(row.message.id) ||
+        row.rowKind !== 'bubble' ||
+        !isForwardableMessage(row.message)
+      ) {
+        continue;
+      }
       const itemTop = handle.getItemOffset(index);
       const itemSize = handle.getItemSize(index);
       const contentInset = row.separated ? 0 : row.continued ? 4 : 16;
@@ -1948,9 +1958,60 @@ export default function MessageList({
                       ? (recentSent?.get(row.message.id) ?? undefined)
                       : undefined;
                     const recalling = recallingIds.has(row.message.id);
-                    const selectable = !recalling && isForwardableMessage(row.message);
-                    const singleForwardable = !recalling && isSingleForwardableMessage(row.message);
+                    const selectable = !recalling && row.rowKind === 'bubble' && isForwardableMessage(row.message);
                     const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
+                    const resolveActions: ResolveMessageRowActions = (effectiveMessage, { forceBubble }) => {
+                      const effectiveRecalling = recallingIds.has(effectiveMessage.id);
+                      const isBubbleRow = forceBubble || row.rowKind === 'bubble';
+                      const effectiveSelectable =
+                        !effectiveRecalling && row.rowKind === 'bubble' && isForwardableMessage(effectiveMessage);
+                      const effectiveSingleForwardable =
+                        !effectiveRecalling && isBubbleRow && isSingleForwardableMessage(effectiveMessage);
+                      const reply = effectiveMessage.segments.find((segment) => segment.type === 'reply');
+                      const replySeq =
+                        reply && reply.seq > 0 && (effectiveMessage.seq === null || reply.seq < effectiveMessage.seq)
+                          ? reply.seq
+                          : undefined;
+                      return {
+                        onJumpToReply:
+                          selecting || replySeq === undefined
+                            ? undefined
+                            : () => void jumpToReply(effectiveMessage, replySeq, rowIndex),
+                        onReply:
+                          !selecting && !effectiveRecalling && canReply(effectiveMessage)
+                            ? () => {
+                                const liveName = resolveSenderName?.(effectiveMessage.sender.uin);
+                                onReply(
+                                  liveName && liveName !== effectiveMessage.sender.name
+                                    ? { ...effectiveMessage, sender: { ...effectiveMessage.sender, name: liveName } }
+                                    : effectiveMessage,
+                                );
+                              }
+                            : undefined,
+                        onPlusOne:
+                          !selecting && !effectiveRecalling && isBubbleRow && canPlusOne(effectiveMessage)
+                            ? () => repeatMessage(effectiveMessage)
+                            : undefined,
+                        onForward:
+                          !selecting && online && effectiveSingleForwardable && onForwardSingle
+                            ? () => onForwardSingle(effectiveMessage)
+                            : undefined,
+                        onSelect:
+                          !selecting && online && effectiveSelectable && onStartSelect
+                            ? () => onStartSelect(effectiveMessage)
+                            : undefined,
+                        onRecall:
+                          !selecting && !effectiveRecalling && canRecall(effectiveMessage)
+                            ? () => recallMessage(effectiveMessage)
+                            : undefined,
+                        onRetry:
+                          !selecting && canRetry(effectiveMessage) ? () => retryMessage(effectiveMessage) : undefined,
+                        onDelete:
+                          !selecting && isFailedOutgoing(effectiveMessage)
+                            ? () => deleteFailedMessage(effectiveMessage)
+                            : undefined,
+                      };
+                    };
                     return (
                       <MessageBubble
                         key={row.key}
@@ -1969,50 +2030,10 @@ export default function MessageList({
                         selectable={selectable}
                         selected={selected}
                         marqueeSelected={marqueeActive && marqueeHitIds.has(row.message.id)}
-                        onForward={
-                          !selecting && online && singleForwardable && onForwardSingle
-                            ? () => onForwardSingle(row.message)
-                            : undefined
-                        }
-                        onSelect={
-                          !selecting && online && selectable && onStartSelect
-                            ? () => onStartSelect(row.message)
-                            : undefined
-                        }
+                        resolveActions={resolveActions}
                         onToggleSelect={
                           selecting && selectable && onToggleSelect
                             ? (shiftKey) => onToggleSelect(row.message, shiftKey, messages)
-                            : undefined
-                        }
-                        onJumpToReply={
-                          selecting || row.replySeq === undefined ? undefined : () => void jumpToReply(row, rowIndex)
-                        }
-                        onReply={
-                          !selecting && !recalling && canReply(row.message)
-                            ? () => {
-                                const liveName = resolveSenderName?.(row.message.sender.uin);
-                                onReply(
-                                  liveName && liveName !== row.message.sender.name
-                                    ? { ...row.message, sender: { ...row.message.sender, name: liveName } }
-                                    : row.message,
-                                );
-                              }
-                            : undefined
-                        }
-                        onPlusOne={
-                          !selecting && !recalling && canPlusOne(row.message)
-                            ? () => repeatMessage(row.message)
-                            : undefined
-                        }
-                        onRecall={
-                          !selecting && !recalling && canRecall(row.message)
-                            ? () => recallMessage(row.message)
-                            : undefined
-                        }
-                        onRetry={!selecting && canRetry(row.message) ? () => retryMessage(row.message) : undefined}
-                        onDelete={
-                          !selecting && isFailedOutgoing(row.message)
-                            ? () => deleteFailedMessage(row.message)
                             : undefined
                         }
                         onReedit={

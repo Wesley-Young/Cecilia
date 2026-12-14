@@ -54,7 +54,7 @@ import SidebarTabs, {
 import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
-import { executeCommand, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
+import { executeCommand, resolveMessageRowKind, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
 import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
 import {
@@ -198,7 +198,9 @@ const ChatPane = memo(function ChatPane({
             const [start, end] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
             for (let index = start; index <= end; index += 1) {
               const candidate = orderedMessages[index];
-              if (!candidate || !isForwardableMessage(candidate)) continue;
+              if (!candidate || resolveMessageRowKind(candidate) !== 'bubble' || !isForwardableMessage(candidate)) {
+                continue;
+              }
               if (next.has(candidate.id)) continue;
               if (next.size >= maxForwardMessages) {
                 capped = true;

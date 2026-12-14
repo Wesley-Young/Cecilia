@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import { type ChatMessage, noticeSegment, recallNotice } from '@acidify/cecilia-core/model/message';
 import type { NoticeSegment, Segment, VideoSegment } from '@acidify/cecilia-core/model/segment';
 import { useSyncExternalStore } from 'react';
 
@@ -26,6 +26,7 @@ import type {
   MenuContextMap,
   MenuItemContribution,
   MenuLocation,
+  MessageRowKind,
   MessageRowRendererContribution,
   NavViewContribution,
   NoticeRendererContribution,
@@ -879,8 +880,33 @@ export function registerMessageRowRenderer(extensionId: string, renderer: Messag
   };
 }
 
-export function useMessageRowRenderers(message: ChatMessage): readonly RegisteredMessageRowRenderer[] {
-  useSyncExternalStore(
+export function invalidateMessageRowLayout(): void {
+  notifyMessageRowRenderers();
+}
+
+export function hasMessageRowRenderer(extensionId: string): boolean {
+  return messageRowRenderers.some((entry) => entry.extensionId === extensionId);
+}
+
+export function defaultMessageRowKind(message: ChatMessage): MessageRowKind {
+  return recallNotice(message) !== undefined || noticeSegment(message) !== undefined ? 'notice' : 'bubble';
+}
+
+export function resolveMessageRowKind(message: ChatMessage): MessageRowKind {
+  for (const entry of messageRowRenderers) {
+    try {
+      if (entry.renderer.match && !entry.renderer.match(message)) continue;
+      const kind = entry.renderer.rowKind?.(message);
+      if (kind !== undefined) return kind;
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] row renderer "${entry.id}" rowKind failed`, error);
+    }
+  }
+  return defaultMessageRowKind(message);
+}
+
+export function useMessageRowLayoutVersion(): number {
+  return useSyncExternalStore(
     (listener) => {
       messageRowListeners.add(listener);
       return () => {
@@ -889,6 +915,10 @@ export function useMessageRowRenderers(message: ChatMessage): readonly Registere
     },
     () => messageRowVersion,
   );
+}
+
+export function useMessageRowRenderers(message: ChatMessage): readonly RegisteredMessageRowRenderer[] {
+  useMessageRowLayoutVersion();
   if (messageRowRenderers.length === 0) return [];
   const matched: RegisteredMessageRowRenderer[] = [];
   for (const entry of messageRowRenderers) {

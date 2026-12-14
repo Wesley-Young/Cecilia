@@ -21,6 +21,8 @@ import {
   closeOverlay,
   closeOverlaysForExtension,
   executeCommand,
+  hasMessageRowRenderer,
+  invalidateMessageRowLayout,
   openExternalLink,
   openMediaImage,
   openMediaVideo,
@@ -96,6 +98,7 @@ function notifyConfig(id: string, next: Record<string, unknown>) {
       }
     }
   }
+  if (hasMessageRowRenderer(id)) invalidateMessageRowLayout();
 }
 
 function setRendererError(id: string, message: string | undefined) {
@@ -498,6 +501,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       onAfterSend: (hook, options) => bag.add(registerAfterSend(id, hook, options?.priority ?? 0)),
       registerInlineRule: (rule) => bag.add(registerInlineRule(id, rule)),
       registerRowRenderer: (renderer) => bag.add(registerMessageRowRenderer(id, renderer)),
+      invalidateRows: () => invalidateMessageRowLayout(),
       registerNoticeRenderer: (renderer) => bag.add(registerNoticeRenderer(id, renderer)),
       registerStandaloneRenderer: (renderer) => bag.add(registerStandaloneRenderer(id, renderer)),
       registerSegmentRenderer: (renderer) => bag.add(registerSegmentRenderer(id, renderer)),

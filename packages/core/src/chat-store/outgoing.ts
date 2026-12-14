@@ -10,12 +10,12 @@ import {
   type ChatMessage,
   compareMessages,
   isForwardableMessage,
+  isRepeatableMessage,
   isSingleForwardableMessage,
 } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import {
   hasMarketFaceMetadata,
-  isRepeatableSegments,
   maxForwardMessages,
   maxForwardTargets,
   mergeAdjacentTextSegments,
@@ -189,7 +189,7 @@ export class OutgoingCoordinator {
     return message;
   }
 
-  /** Repeats a sent group message whose segments can all be sent again (optional reply, text, mentions, faces, images, and market faces). */
+  /** Repeats a group message whose locally preserved segments can all be sent again (optional reply, text, mentions, faces, images, and market faces). */
   async repeat(peer: Peer, messageId: number): Promise<ChatMessage> {
     if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息 +1');
     const self = this.client.self;
@@ -203,7 +203,7 @@ export class OutgoingCoordinator {
       .executeTakeFirst();
     if (!sourceRow) throw new AppError('not_found', '消息不存在');
     const source = toChatMessage(sourceRow);
-    if (source.status !== 'sent' || !isRepeatableSegments(source.segments)) {
+    if (!isRepeatableMessage(source)) {
       throw new AppError('bad_request', '该消息不支持 +1');
     }
 
