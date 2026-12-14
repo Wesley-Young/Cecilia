@@ -2,6 +2,30 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.19.0] - 2026-12-14
+
+### Features
+
+- Add group mute detection ([c964ad8](https://github.com/Wesley-Young/Cecilia/commit/c964ad8767419276c4971b417f916e06e2fc0592))
+- Implement desktop web quick-login bundled extension ([#38](https://github.com/Wesley-Young/Cecilia/issues/38)) ([b24bc04](https://github.com/Wesley-Young/Cecilia/commit/b24bc04b8d191b6250883e2c382f34671e16d4b7))
+- Implement Qzone view ([902db44](https://github.com/Wesley-Young/Cecilia/commit/902db448ea6194604a086b05dd20c4b93e9b10a1))
+- Implement displaying announcement cards ([f395f56](https://github.com/Wesley-Young/Cecilia/commit/f395f560bdfe43f133f5fb66e8725e0ad39a8285))
+
+### Bug Fixes
+
+- Fix the extra blank line after sending a message ([b391099](https://github.com/Wesley-Young/Cecilia/commit/b391099fd7027bfe819e1eb19537cbeb8e1a4196))
+- Fix scrolling in dialogs, fix [#37](https://github.com/Wesley-Young/Cecilia/issues/37) ([945799c](https://github.com/Wesley-Young/Cecilia/commit/945799caa5edff0ea03c1296b903eeb5dc846f23))
+- Group magic stickers in a single market face tab ([#40](https://github.com/Wesley-Young/Cecilia/issues/40)) ([4a5467b](https://github.com/Wesley-Young/Cecilia/commit/4a5467b47c1763dcc2eb43ef6126d1dc9f9e0049))
+- Put buttons in contact list into dropdown ([45c5631](https://github.com/Wesley-Young/Cecilia/commit/45c56310f0bc123da8841ced262590082fbb06b4))
+
+### Other Changes
+
+- Sync lock file ([f76798b](https://github.com/Wesley-Young/Cecilia/commit/f76798b3f4038d10b0bea2957aa84fb1aa9866df))
+- Bump acidify version to rc.89 ([ea7e361](https://github.com/Wesley-Young/Cecilia/commit/ea7e3615481db200c8820e82f342e2823831462f))
+- Setup release tooling ([e20b936](https://github.com/Wesley-Young/Cecilia/commit/e20b9360fa2a4307fc96822168bb9c6143d40628))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.18.0...v0.19.0
+
 ## [v0.18.0] - 2026-12-14
 
 ### Features
@@ -711,3 +735,4 @@ All notable changes to Cecilia are documented in this file.
 - Join consecutive bubbles from the same sender ([d2b6bda](https://github.com/Wesley-Young/Cecilia/commit/d2b6bda588c7eee4ddd75ba269eb750e26c034bc))
 - Merge ohmyswitch's conventions into AGENTS.md ([496680d](https://github.com/Wesley-Young/Cecilia/commit/496680d34826a1e3219582385ad5a253f1d723d2))
 - Store account settings in the database ([c78e5da](https://github.com/Wesley-Young/Cecilia/commit/c78e5da1904e68f894ee8d5392a5aa232b8369dd))
+- Rebuild as an Electron client on @acidify/core ([977a61e](https://github.com/Wesley-Young/Cecilia/commit/977a61ed2b733fba6e3dc5a3ab72eb13db5ca710))
