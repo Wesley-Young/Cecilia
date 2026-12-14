@@ -4,19 +4,15 @@ import { VelopackApp } from 'velopack';
 import { createShell } from './app.ts';
 import { applyUserDataPath, ensureLoopbackNoProxy, loadConfig } from './config.ts';
 import type { ShellContext } from './context.ts';
-import { logError, logExternal, logInfo, openLogFile, writeLog } from './logging.ts';
+import { logError, logInfo, openLogFile, writeLog } from './logging.ts';
 import { registerAppScheme } from './plugins/protocol/scheme.ts';
 import { WindowService } from './plugins/window/service.ts';
 
 // Handle Velopack install/update/uninstall startup hooks before acquiring locks or touching user data.
+// Do not attach `setLogger`: velopack's Node binding registers its callback logger at `LevelFilter::max()` (TRACE),
+// which makes `ureq` hex-dump every 16 bytes of downloaded update packages onto the Electron main thread.
 if (app.isPackaged) {
-  VelopackApp.build()
-    .setAutoApplyOnStartup(true)
-    .setLogger((level, message) => {
-      const mapped = level === 'trace' ? 'debug' : level;
-      logExternal(mapped, 'velopack', message);
-    })
-    .run();
+  VelopackApp.build().setAutoApplyOnStartup(true).run();
 }
 
 // Process-level lifecycle only: the single-instance lock, startup and shutdown. Everything else is a plugin.
