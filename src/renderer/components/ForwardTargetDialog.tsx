@@ -66,7 +66,7 @@ export default function ForwardTargetDialog({
     }
   }, [isOpen]);
 
-  const candidates = useMemo<Candidate[]>(() => {
+  const liveCandidates = useMemo<Candidate[]>(() => {
     const friendByUin = new Map((friendsQuery.data ?? []).map((friend) => [friend.uin, friend] as const));
     const groupByUin = new Map((groupsQuery.data ?? []).map((group) => [group.uin, group] as const));
     const seen = new Set<string>();
@@ -117,6 +117,24 @@ export default function ForwardTargetDialog({
     return list;
   }, [conversations, friendsQuery.data, groupsQuery.data]);
 
+  const [frozenCandidates, setFrozenCandidates] = useState<readonly Candidate[]>();
+  const queriesPending = friendsQuery.isPending || groupsQuery.isPending;
+  const queriesError = friendsQuery.error ?? groupsQuery.error;
+
+  // Freeze the list once loaded so messages arriving while the picker is open cannot reorder rows under the pointer.
+  useEffect(() => {
+    if (!isOpen) {
+      setFrozenCandidates(undefined);
+      return;
+    }
+    if (frozenCandidates !== undefined || queriesPending) return;
+    // Stay live when nothing loaded and the request failed, so retrying can fill the list in.
+    if (liveCandidates.length === 0 && queriesError) return;
+    setFrozenCandidates(liveCandidates);
+  }, [isOpen, frozenCandidates, queriesPending, queriesError, liveCandidates]);
+
+  const candidates = frozenCandidates ?? liveCandidates;
+
   const searchIndex = useMemo(
     () => new SearchIndex(candidates, (item) => ({ names: item.searchNames, number: item.peer.uin })),
     [candidates],
@@ -146,11 +164,8 @@ export default function ForwardTargetDialog({
   };
 
   const canSubmit = online && selected.length > 0 && !isSubmitting;
-  const loadingContacts = candidates.length === 0 && (friendsQuery.isPending || groupsQuery.isPending);
-  const contactsError =
-    candidates.length === 0 && (friendsQuery.isError || groupsQuery.isError)
-      ? (friendsQuery.error ?? groupsQuery.error)
-      : undefined;
+  const loadingContacts = candidates.length === 0 && queriesPending;
+  const contactsError = candidates.length === 0 && queriesError ? queriesError : undefined;
 
   const submit = () => {
     if (!canSubmit) return;
