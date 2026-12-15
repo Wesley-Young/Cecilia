@@ -30,13 +30,13 @@
     "@acidify/cecilia-core": "workspace:*",
     "@acidify/cecilia-plugin-sdk": "workspace:*",
     "@acidify/cecilia-rpc": "workspace:*",
-    "@acidify/core": "2.0.0-rc.90",
-    "@fraqjs/kernel": "1.1.1",
-    "commander": "^15.1.0"
+    "@acidify/core": "catalog:",
+    "@fraqjs/kernel": "catalog:",
+    "commander": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
-    "tsdown": "^0.23.8",
-    "typescript": "7.0.2"
+    "@types/node": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:"
   }
 }

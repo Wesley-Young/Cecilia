@@ -143,14 +143,14 @@
   },
   "dependencies": {
     "@acidify/cecilia-plugin-sdk": "workspace:*",
-    "@acidify/core": "2.0.0-rc.90",
-    "@fraqjs/kernel": "1.1.1",
-    "@fraqjs/plugin-kysely": "1.1.0",
-    "kysely": "0.29.8",
-    "mitt": "3.0.1"
+    "@acidify/core": "catalog:",
+    "@fraqjs/kernel": "catalog:",
+    "@fraqjs/plugin-kysely": "catalog:",
+    "kysely": "catalog:",
+    "mitt": "catalog:"
   },
   "peerDependencies": {
-    "silk-wasm": "^3.7.1"
+    "silk-wasm": "catalog:"
   },
   "peerDependenciesMeta": {
     "silk-wasm": {
@@ -158,8 +158,8 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
-    "silk-wasm": "^3.7.1",
-    "typescript": "7.0.2"
+    "@types/node": "catalog:",
+    "silk-wasm": "catalog:",
+    "typescript": "catalog:"
   }
 }

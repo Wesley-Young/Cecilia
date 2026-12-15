@@ -65,12 +65,12 @@
   "dependencies": {
     "@acidify/cecilia-core": "workspace:*",
     "@acidify/cecilia-plugin-sdk": "workspace:*",
-    "@fraqjs/kernel": "1.1.1",
-    "@trpc/server": "11.22.1",
-    "zod": "4.6.7"
+    "@fraqjs/kernel": "catalog:",
+    "@trpc/server": "catalog:",
+    "zod": "catalog:"
   },
   "peerDependencies": {
-    "@trpc/client": "11.22.1"
+    "@trpc/client": "catalog:"
   },
   "peerDependenciesMeta": {
     "@trpc/client": {
@@ -78,8 +78,8 @@
     }
   },
   "devDependencies": {
-    "@trpc/client": "11.22.1",
-    "@types/node": "^24.19.2",
-    "typescript": "7.0.2"
+    "@trpc/client": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
   }
 }
