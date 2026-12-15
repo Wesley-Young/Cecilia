@@ -1,4 +1,4 @@
-# Manual runs build artifacts only. Pushing a package.json version change to main builds, tags, and publishes a Release.
+# Manual runs build artifacts only. Pushing a package.json version change to main builds, tags, and publishes a Release (and publishes @acidify/cecilia-plugin-sdk to npm on stable releases).
 name: Build and release
 
 on:
@@ -128,6 +128,8 @@ jobs:
         run: pnpm typecheck
       - if: steps.version.outputs.should_build == 'true'
         run: pnpm lint
+      - if: steps.version.outputs.should_build == 'true'
+        run: pnpm build:sdk
       - if: steps.version.outputs.should_build == 'true'
         run: pnpm build:server
 
@@ -534,3 +536,42 @@ jobs:
       prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
       push: true
       smoke_test: false
+
+  publish-sdk:
+    if: needs.verify.outputs.should_release == 'true' && needs.verify.outputs.prerelease != 'true'
+    needs: [verify, build, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      # The pnpm version comes from `packageManager` in package.json.
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # pnpm/action-setup caches the store.
+          package-manager-cache: false
+      - name: Check if version is already published
+        id: check
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          published_version="$(npm view "@acidify/cecilia-plugin-sdk@${VERSION}" version 2>/dev/null || true)"
+          if [ "$published_version" = "$VERSION" ]; then
+            echo "@acidify/cecilia-plugin-sdk@${VERSION} is already published on npm; skipping."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.published != 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Publish @acidify/cecilia-plugin-sdk to npm
+        if: steps.check.outputs.published != 'true'
+        working-directory: packages/plugin-sdk
+        run: |
+          npm --version
+          npm publish --access public --provenance

@@ -3,6 +3,18 @@
   "version": "0.19.0",
   "description": "Official Plugin SDK and shared type contracts for Cecilia",
   "license": "GPL-3.0-only",
+  "homepage": "https://github.com/Wesley-Young/Cecilia#readme",
+  "bugs": {
+    "url": "https://github.com/Wesley-Young/Cecilia/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Wesley-Young/Cecilia.git",
+    "directory": "packages/plugin-sdk"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "sideEffects": false,
   "files": [
