@@ -7,9 +7,10 @@ import type {
   QzoneQuotedFeed,
 } from '@acidify/cecilia-core/model/qzone';
 import { qzoneAppLabel } from '@acidify/cecilia-core/model/qzone';
-import { Button, Chip } from '@heroui/react';
+import { Button, Chip, Popover } from '@heroui/react';
 import { ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable } from 'react-aria-components';
 
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type InlineFaceSize, inlineFaceSizeClass } from '@/components/FaceView';
@@ -20,6 +21,10 @@ import { messageTime, videoDuration } from '@/lib/format';
 import { qzoneMediaUrl } from '@/lib/qzone';
 
 const defaultVisibleComments = 4;
+/** Intentional dwell delay before opening the liker list on hover. */
+const hoverLikesOpenDelayMs = 200;
+/** Grace period when moving the pointer from the like summary into its hover popover. */
+const hoverLikesCloseDelayMs = 160;
 
 interface FeedCardProps {
   feed: QzoneFeed;
@@ -467,6 +472,167 @@ function CommentRow({
   );
 }
 
+function LikeSummary({
+  liked,
+  likeCount,
+  likePreview,
+  resolveName,
+  onOpenUserSpace,
+}: {
+  liked: boolean;
+  likeCount: number;
+  likePreview: QzoneFeed['likePreview'];
+  resolveName: (uin: number, fallback: string) => string;
+  onOpenUserSpace: (uin: number, name: string) => void;
+}) {
+  const [mode, setMode] = useState<'hover' | 'pinned' | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const openTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const cancelTimers = useCallback(() => {
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+  }, []);
+
+  useEffect(() => cancelTimers, [cancelTimers]);
+
+  const closeImmediately = useCallback(() => {
+    cancelTimers();
+    setMode(null);
+  }, [cancelTimers]);
+
+  const scheduleHoverOpen = () => {
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+    if (mode !== null || openTimerRef.current !== undefined) return;
+    openTimerRef.current = setTimeout(() => {
+      openTimerRef.current = undefined;
+      setMode((current) => current ?? 'hover');
+    }, hoverLikesOpenDelayMs);
+  };
+
+  const scheduleHoverClose = () => {
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = undefined;
+      setMode((current) => (current === 'hover' ? null : current));
+    }, hoverLikesCloseDelayMs);
+  };
+
+  const totalLikes = Math.max(likeCount, likePreview.length);
+  const resolvedLikes = useMemo(() => {
+    const seen = new Map<string, number>();
+    return likePreview.map((person) => {
+      const name = person.uin > 0 ? resolveName(person.uin, person.name) : person.name;
+      const base = person.uin > 0 ? String(person.uin) : `anon:${name}`;
+      const occurrence = seen.get(base) ?? 0;
+      seen.set(base, occurrence + 1);
+      return {
+        key: occurrence === 0 ? base : `${base}:${occurrence}`,
+        uin: person.uin,
+        name,
+      };
+    });
+  }, [likePreview, resolveName]);
+
+  if (resolvedLikes.length === 0) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Heart className={`size-3.5 shrink-0 ${liked ? 'fill-current text-danger' : ''}`} aria-hidden="true" />
+        <span className="tabular-nums">{totalLikes}</span>
+      </div>
+    );
+  }
+
+  const isOpen = mode !== null;
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={isOpen}
+        aria-haspopup="dialog"
+        aria-label={`共 ${totalLikes} 人赞过`}
+        onMouseEnter={scheduleHoverOpen}
+        onMouseLeave={scheduleHoverClose}
+        onClick={() => {
+          cancelTimers();
+          setMode((current) => (current === 'pinned' ? null : 'pinned'));
+        }}
+        className={`-mx-1.5 -my-0.5 flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus ${
+          isOpen ? 'bg-default-hover text-foreground' : 'text-muted'
+        }`}
+      >
+        <Heart className={`size-3.5 shrink-0 ${liked ? 'fill-current text-danger' : ''}`} aria-hidden="true" />
+        <span className="shrink-0 tabular-nums">{totalLikes}</span>
+      </button>
+
+      {isOpen && (
+        <Popover
+          isOpen
+          onOpenChange={(open) => {
+            if (!open) closeImmediately();
+          }}
+        >
+          <Pressable>
+            <span tabIndex={-1} aria-hidden="true" className="hidden" />
+          </Pressable>
+          <Popover.Content
+            triggerRef={triggerRef}
+            isNonModal={mode === 'hover'}
+            shouldCloseOnInteractOutside={(element) => !triggerRef.current?.contains(element)}
+            placement="top start"
+            offset={6}
+            className="app-no-drag w-60 rounded-xl"
+          >
+            <div
+              role="dialog"
+              aria-label="点赞列表"
+              onMouseEnter={() => {
+                clearTimeout(closeTimerRef.current);
+                closeTimerRef.current = undefined;
+              }}
+              onMouseLeave={scheduleHoverClose}
+              className="max-h-56 overflow-y-auto p-1.5 text-sm outline-none"
+            >
+              <ul className="space-y-0.5">
+                {resolvedLikes.map((person) => (
+                  <li key={person.key}>
+                    {person.uin > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeImmediately();
+                          onOpenUserSpace(person.uin, person.name);
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        <PeerAvatar peer={{ scene: 'friend', uin: person.uin }} name={person.name} size="xs" />
+                        <span className="min-w-0 flex-1 truncate text-[13px]">{person.name}</span>
+                      </button>
+                    ) : (
+                      <div className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground">
+                        <PeerAvatar peer={{ scene: 'friend', uin: 0 }} name={person.name} size="xs" />
+                        <span className="min-w-0 flex-1 truncate text-[13px]">{person.name}</span>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Popover.Content>
+        </Popover>
+      )}
+    </>
+  );
+}
+
 const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, onSelectGallery }: FeedCardProps) {
   const openLink = useExternalLink();
   const [expandedComments, setExpandedComments] = useState(false);
@@ -571,22 +737,13 @@ const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, on
         <footer className="flex flex-col gap-2 border-separator/70 border-t pt-2.5">
           <div className="flex flex-wrap items-center gap-3 text-muted text-xs">
             {(feed.likeCount > 0 || feed.likePreview.length > 0) && (
-              <div className="flex min-w-0 items-center gap-1.5">
-                <Heart
-                  className={`size-3.5 shrink-0 ${feed.liked ? 'fill-current text-danger' : ''}`}
-                  aria-hidden="true"
-                />
-                <span className="tabular-nums">{Math.max(feed.likeCount, feed.likePreview.length)}</span>
-                {feed.likePreview.length > 0 && (
-                  <span className="truncate text-muted">
-                    {feed.likePreview
-                      .slice(0, 4)
-                      .map((person) => resolveName(person.uin, person.name))
-                      .join('、')}
-                    {feed.likeCount > Math.min(feed.likePreview.length, 4) ? ' 等人' : ''}
-                  </span>
-                )}
-              </div>
+              <LikeSummary
+                liked={feed.liked}
+                likeCount={feed.likeCount}
+                likePreview={feed.likePreview}
+                resolveName={resolveName}
+                onOpenUserSpace={onOpenUserSpace}
+              />
             )}
             {(feed.commentCount > 0 || feed.comments.length > 0) && (
               <div className="flex items-center gap-1">

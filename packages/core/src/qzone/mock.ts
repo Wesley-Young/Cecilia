@@ -46,13 +46,16 @@ function buildMockFeeds(now: number): QzoneFeed[] {
         { type: 'image', url: photo3, thumbUrl: photo3, width: 960, height: 640 },
         { type: 'image', url: photo4, thumbUrl: photo4, width: 960, height: 640 },
       ],
-      likeCount: 14,
+      likeCount: 7,
       liked: true,
       likePreview: [
         { uin: 10000, name: 'Cecilia' },
         { uin: 10001, name: '劳伦斯' },
         { uin: 10003, name: 'Hazelita' },
         { uin: 10008, name: 'シフォン' },
+        { uin: 10002, name: 'Abel' },
+        { uin: 10004, name: 'Ras' },
+        { uin: 10007, name: '乙姬' },
       ],
       commentCount: 3,
       comments: [
