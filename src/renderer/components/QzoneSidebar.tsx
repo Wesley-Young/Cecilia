@@ -1,14 +1,16 @@
 import { type Friend, friendName, isRobotUin } from '@acidify/cecilia-core/model/contact';
-import { Input, SearchField } from '@heroui/react';
+import { Dropdown, Input, SearchField } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Compass, Heart, Search, Sparkles, User } from 'lucide-react';
-import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Compass, Heart, Search, Sparkles, Trash2, User } from 'lucide-react';
+import { type MouseEvent, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
 import {
   qzoneSectionNames,
   qzoneSections,
   qzoneTargetKey,
+  removeRecentQzoneSpace,
   selectQzoneSection,
   selectQzoneUser,
   useQzoneState,
@@ -42,6 +44,7 @@ export default function QzoneSidebar() {
   const friendsQuery = useQuery(core.contacts.friends.queryOptions());
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [indicator, setIndicator] = useState<IndicatorState>();
+  const [menuState, setMenuState] = useState<{ at: MenuPosition; uin: number } | undefined>();
   const activeKey = qzoneTargetKey(target);
 
   const humanFriends = useMemo(
@@ -93,6 +96,11 @@ export default function QzoneSidebar() {
 
   const bindRowRef = (key: string) => (element: HTMLButtonElement | null) => {
     refs.current[key] = element;
+  };
+
+  const openRecentMenu = (uin: number) => (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setMenuState({ at: { x: event.clientX, y: event.clientY }, uin });
   };
 
   return (
@@ -201,6 +209,7 @@ export default function QzoneSidebar() {
                         type="button"
                         aria-current={selected ? 'page' : undefined}
                         onClick={() => selectQzoneUser(item.uin, displayName, { promote: false })}
+                        onContextMenu={openRecentMenu(item.uin)}
                         className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
                           selected
                             ? 'font-medium text-accent-soft-foreground'
@@ -218,6 +227,18 @@ export default function QzoneSidebar() {
           </div>
         )}
       </div>
+
+      <ContextMenu at={menuState?.at} onClose={() => setMenuState(undefined)} reactions={false} className="min-w-36">
+        <Dropdown.Menu
+          aria-label="最近访问操作"
+          onAction={(key) => {
+            if (key === 'remove' && menuState) removeRecentQzoneSpace(menuState.uin);
+            setMenuState(undefined);
+          }}
+        >
+          <ContextMenuItem id="remove" variant="danger" icon={<Trash2 className="size-3.5" />} label="从最近访问移除" />
+        </Dropdown.Menu>
+      </ContextMenu>
     </div>
   );
 }

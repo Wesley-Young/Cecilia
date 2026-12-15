@@ -5,7 +5,7 @@ export type QzoneTarget =
   | { kind: 'friends' }
   | { kind: 'recommended' }
   | { kind: 'self' }
-  | { kind: 'user'; uin: number; name?: string | undefined }
+  | { kind: 'user'; uin: number; name?: string | undefined; promote?: boolean | undefined }
   | { kind: 'detail'; feed: QzoneFeed; focusComments?: boolean | undefined };
 
 export const qzoneSections = ['friends', 'recommended', 'self'] as const;
@@ -43,7 +43,7 @@ export interface QzoneState {
   canGoBack: boolean;
 }
 
-const maxRecentSpaces = 8;
+const maxRecentSpaces = 16;
 const maxHistoryEntries = 20;
 const recentStoragePrefix = 'cecilia:qzone-recent:';
 
@@ -118,7 +118,7 @@ function readRecentEntries(accountUin: number | null): StoredRecentSpace[] {
       const record = entry as Record<string, unknown>;
       const uin = typeof record.uin === 'number' && Number.isSafeInteger(record.uin) ? record.uin : 0;
       const name = typeof record.name === 'string' ? record.name.trim() : '';
-      if (uin <= 0 || seen.has(uin)) continue;
+      if (uin <= 0 || uin === accountUin || seen.has(uin)) continue;
       seen.add(uin);
       items.push({ uin, name: name || String(uin) });
       if (items.length >= maxRecentSpaces) break;
@@ -225,12 +225,12 @@ export function selectQzoneSection(kind: (typeof qzoneSections)[number]) {
   });
 }
 
-export function selectQzoneUser(uin: number, name?: string, options?: { promote?: boolean }) {
+export function recordRecentQzoneSpace(uin: number, name?: string, options?: { promote?: boolean }) {
+  if (uin <= 0 || (currentAccountUin !== null && uin === currentAccountUin)) return;
   const displayName = name?.trim() || String(uin);
   const promote = options?.promote ?? true;
   const visitedAt = ++visitClock;
   const existingIndex = recentEntries.findIndex((item) => item.uin === uin);
-  const prevEntries = recentEntries;
 
   let nextEntries: StoredRecentSpace[];
   if (existingIndex >= 0 && !promote) {
@@ -252,12 +252,50 @@ export function selectQzoneUser(uin: number, name?: string, options?: { promote?
   }
   recentEntries = nextEntries;
   writeRecentEntries(currentAccountUin, recentEntries);
+  setState({
+    ...state,
+    recentSpaces: toPublicRecentSpaces(recentEntries),
+  });
+}
 
-  const nextTarget: QzoneTarget = { kind: 'user', uin, name: displayName };
+export function removeRecentQzoneSpace(uin: number) {
+  if (!recentEntries.some((item) => item.uin === uin)) return;
+  recentEntries = recentEntries.filter((item) => item.uin !== uin);
+  writeRecentEntries(currentAccountUin, recentEntries);
+  setState({
+    ...state,
+    recentSpaces: toPublicRecentSpaces(recentEntries),
+  });
+}
+
+export function selectQzoneUser(uin: number, name?: string, options?: { promote?: boolean }) {
+  if (currentAccountUin !== null && uin === currentAccountUin) {
+    const selfTarget: QzoneTarget = { kind: 'self' };
+    const alreadySelf = sameTarget(state.target, selfTarget);
+    if (!alreadySelf) {
+      historyStack = [...historyStack, { target: state.target, scrollTop: getQzoneScrollTop(state.target) }].slice(
+        -maxHistoryEntries,
+      );
+    }
+    scrollPositions.set(qzoneTargetKey(selfTarget), 0);
+    setState({
+      ...state,
+      target: selfTarget,
+      navigationSeq: state.navigationSeq + 1,
+      restoreScrollTop: 0,
+      transition: alreadySelf ? 'none' : 'forward',
+      canGoBack: historyStack.length > 0,
+    });
+    return;
+  }
+
+  const displayName = name?.trim() || String(uin);
+  const promote = options?.promote ?? true;
+  const nextTarget: QzoneTarget = { kind: 'user', uin, name: displayName, promote };
   const transition: QzoneTransition = sameTarget(state.target, nextTarget)
     ? 'none'
     : !promote
-      ? verticalTransition(state.target, nextTarget, prevEntries)
+      ? verticalTransition(state.target, nextTarget, recentEntries)
       : 'forward';
   if (!sameTarget(state.target, nextTarget)) {
     historyStack = [...historyStack, { target: state.target, scrollTop: getQzoneScrollTop(state.target) }].slice(
@@ -266,8 +304,8 @@ export function selectQzoneUser(uin: number, name?: string, options?: { promote?
   }
   scrollPositions.set(qzoneTargetKey(nextTarget), 0);
   setState({
+    ...state,
     target: nextTarget,
-    recentSpaces: toPublicRecentSpaces(recentEntries),
     navigationSeq: state.navigationSeq + 1,
     restoreScrollTop: 0,
     transition,

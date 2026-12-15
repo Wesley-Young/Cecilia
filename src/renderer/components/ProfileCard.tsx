@@ -13,6 +13,7 @@ import {
   BellRing,
   Cake,
   Check,
+  ChevronRight,
   Compass,
   Copy,
   Crown,
@@ -378,6 +379,33 @@ export function AccountLevel({ level }: { level: number }) {
   );
 }
 
+/** Clickable Qzone entry in the profile area; structured as a block so previews can be placed underneath later. */
+function SpaceSection({ onPress }: { onPress: () => void }) {
+  return (
+    <div className="border-separator border-t p-1.5">
+      <button
+        type="button"
+        onClick={onPress}
+        className="group flex w-full cursor-pointer flex-col gap-2 rounded-xl px-2.5 py-1.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        <span className="flex w-full items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-foreground">
+            <Compass
+              className="size-4 shrink-0 text-muted transition-colors group-hover:text-foreground"
+              aria-hidden="true"
+            />
+            <span>QQ 空间</span>
+          </span>
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+          />
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export function FriendCard({ uin, name, onDone }: { uin: number; name: string; onDone?: () => void }) {
   const friend = useFriend(uin).data ?? undefined;
   const profile = useProfile(uin);
@@ -414,20 +442,12 @@ export function FriendCard({ uin, name, onDone }: { uin: number; name: string; o
         {friend?.category && <Field label="分组">{friend.category}</Field>}
       </Fields>
       {onDone && !isRobotUin(uin) && (
-        <div className="flex gap-1 border-separator border-t p-1.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="flex-1"
-            onPress={() => {
-              onDone();
-              openQzoneView({ kind: 'user', uin, name: displayName });
-            }}
-          >
-            <Compass className="size-4" aria-hidden="true" />
-            查看空间
-          </Button>
-        </div>
+        <SpaceSection
+          onPress={() => {
+            onDone();
+            openQzoneView({ kind: 'user', uin, name: displayName });
+          }}
+        />
       )}
     </>
   );
@@ -545,7 +565,8 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
         {member && member.joinedAt > 0 && <Field label="入群时间">{fullDate(member.joinedAt)}</Field>}
         {member && member.lastSpokeAt > 0 && <Field label="最后发言">{messageTime(member.lastSpokeAt)}</Field>}
       </Fields>
-      {(onMention || onOpenChat || onOpenSpace) && (
+      {onOpenSpace && <SpaceSection onPress={onOpenSpace} />}
+      {(onMention || onOpenChat) && (
         <div className="flex gap-1 border-separator border-t p-1.5">
           {onMention && (
             <Button variant="ghost" size="sm" className="flex-1" onPress={onMention}>
@@ -557,12 +578,6 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
             <Button variant="ghost" size="sm" className="flex-1" onPress={onOpenChat}>
               <MessageCircle className="size-4" />
               发消息
-            </Button>
-          )}
-          {onOpenSpace && (
-            <Button variant="ghost" size="sm" className="flex-1" onPress={onOpenSpace}>
-              <Compass className="size-4" aria-hidden="true" />
-              查看空间
             </Button>
           )}
         </div>

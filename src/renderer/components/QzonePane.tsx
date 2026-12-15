@@ -18,6 +18,8 @@ import {
   type QzoneTransition,
   qzoneSectionNames,
   qzoneTargetKey,
+  recordRecentQzoneSpace,
+  removeRecentQzoneSpace,
   saveQzoneScrollTop,
   selectQzoneFeed,
   selectQzoneUser,
@@ -74,7 +76,7 @@ function FeedSkeleton() {
 }
 
 export default function QzonePane() {
-  const { target, navigationSeq, restoreScrollTop, transition, canGoBack } = useQzoneState();
+  const { target, recentSpaces, navigationSeq, restoreScrollTop, transition, canGoBack } = useQzoneState();
   const targetKey = qzoneTargetKey(target);
   const initialSeqRef = useRef(navigationSeq);
   const activeTransition: QzoneTransition = navigationSeq === initialSeqRef.current ? 'none' : transition;
@@ -211,6 +213,21 @@ export default function QzonePane() {
       ? resolveName(target.uin, target.name ?? String(target.uin))
       : qzoneSectionNames[target.kind];
 
+  // Record a user's space into "最近访问" only after it loads successfully so restricted or failed spaces don't pollute it.
+  const recordedVisitRef = useRef<{ seq: number; uin: number; name: string } | null>(null);
+  useEffect(() => {
+    if (target.kind !== 'user' || !activeQuery.isSuccess) return;
+    const prev = recordedVisitRef.current;
+    if (prev && prev.seq === navigationSeq && prev.uin === target.uin && prev.name === headerTitle) return;
+    const alreadyRecordedThisVisit = Boolean(prev && prev.seq === navigationSeq && prev.uin === target.uin);
+    recordedVisitRef.current = { seq: navigationSeq, uin: target.uin, name: headerTitle };
+    recordRecentQzoneSpace(target.uin, headerTitle, {
+      promote: alreadyRecordedThisVisit ? false : target.promote,
+    });
+  }, [activeQuery.isSuccess, headerTitle, navigationSeq, target]);
+
+  const isTargetInRecent = target.kind === 'user' && recentSpaces.some((item) => item.uin === target.uin);
+
   const isRefreshing = isDetail ? detailQuery.isFetching : activeQuery.isFetching;
 
   const handleRefresh = useCallback(() => {
@@ -346,9 +363,16 @@ export default function QzonePane() {
             ) : activeQuery.isError && feeds.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
                 <p className="max-w-sm text-danger text-sm">{errorMessage(activeQuery.error)}</p>
-                <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
-                  重试
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
+                    重试
+                  </Button>
+                  {isTargetInRecent && target.kind === 'user' && (
+                    <Button size="sm" variant="ghost" onPress={() => removeRecentQzoneSpace(target.uin)}>
+                      从最近访问移除
+                    </Button>
+                  )}
+                </div>
               </div>
             ) : feeds.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
