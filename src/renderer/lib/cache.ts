@@ -241,6 +241,15 @@ function applyMessage(message: ChatMessage) {
       return { ...data, pages };
     },
   );
+  if (message.seq !== null && (message.status === 'sent' || message.status === 'recalled')) {
+    void queryClient.invalidateQueries({
+      queryKey: core.messages.search.pathKey(),
+      predicate: (query) => {
+        const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+        return !meta?.input?.peer || samePeer(meta.input.peer, message.peer);
+      },
+    });
+  }
 }
 
 function applyMessageDeleted(peer: Peer, id: number) {
@@ -393,6 +402,13 @@ export function applyUpdate(update: ChatUpdate) {
       };
       void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey(), predicate: matchesPeer });
       void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey(), predicate: matchesPeer });
+      void queryClient.invalidateQueries({
+        queryKey: core.messages.search.pathKey(),
+        predicate: (query) => {
+          const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+          return !meta?.input?.peer || peerKeys.has(peerKey(meta.input.peer));
+        },
+      });
       break;
     }
     case 'message-deleted':

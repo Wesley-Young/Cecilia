@@ -1,4 +1,5 @@
 import type { ChatStore } from '@acidify/cecilia-core/chat-store/service';
+import { maxSearchQueryLength } from '@acidify/cecilia-core/model/search';
 import {
   imageFormats,
   maxForwardMessages,
@@ -92,6 +93,28 @@ export function messageRoutes(store: ChatStore) {
         }
         return store.historyAround(input.peer, input.seq);
       }),
+    search: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput.optional(),
+          query: z.string().max(maxSearchQueryLength),
+          cursor: z
+            .object({
+              time: z.number().int(),
+              id: z.number().int().positive(),
+            })
+            .nullish(),
+          limit: z.number().int().min(1).max(50).default(30),
+        }),
+      )
+      .query(({ input }) =>
+        store.searchMessages({
+          peer: input.peer,
+          query: input.query,
+          cursor: input.cursor ?? undefined,
+          limit: input.limit,
+        }),
+      ),
     send: publicProcedure
       .input(
         z.object({

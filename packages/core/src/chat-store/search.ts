@@ -1,0 +1,635 @@
+import type { KyselyService } from '@fraqjs/plugin-kysely';
+import { sql } from 'kysely';
+
+import type { ChatClient } from '#core/client/service.ts';
+import type { ContactService } from '#core/contacts/service.ts';
+import type { ChatContext } from '#core/context.ts';
+import { foldTraditionalChinese } from '#core/model/cjk-fold.ts';
+import { lightAppSummary, parseLightApp } from '#core/model/light-app.ts';
+import { markdownSummary } from '#core/model/markdown.ts';
+import { isDeletedPlaceholder } from '#core/model/message.ts';
+import type { Peer, Scene } from '#core/model/peer.ts';
+import {
+  type MessageSearchCursor,
+  type MessageSearchHit,
+  type MessageSearchPage,
+  maxSearchQueryLength,
+  maxSearchQueryTerms,
+} from '#core/model/search.ts';
+import { defaultImageSummary, type Segment, visibleSegments } from '#core/model/segment.ts';
+import type { MessageRow } from './schema.ts';
+
+/** Bump whenever the tokenization or segment extraction rules change to trigger an automatic background rebuild. */
+export const searchIndexVersion = 1;
+
+/** Default page size for message search results. */
+export const defaultSearchPageSize = 30;
+/** Hard cap on rows returned per search request. */
+export const maxSearchPageSize = 50;
+
+/** Number of messages indexed per transaction during background backfill so the event loop stays responsive. */
+const backfillBatchSize = 200;
+/** Pause between backfill batches (ms) so protocol heartbeats and live RPC calls are never starved. */
+const backfillYieldMs = 16;
+/** Maximum characters extracted per message for FTS indexing. */
+const maxIndexedTextLength = 10_000;
+/** Maximum non-CJK sub-tokens joined into one phrase expression per search term. */
+const maxSubTokensPerTerm = 16;
+/** Maximum identifier parts split for camelCase/letter-digit expansion on one token. */
+const maxIdentifierParts = 12;
+/** Digit run length bounds eligible for arbitrary-substring suffix indexing (QQ/phone/order numbers). */
+const minSuffixDigitLength = 4;
+const maxSuffixDigitLength = 20;
+/** Hard cap on derived extra tokens appended per message so pathological numeric lists never bloat FTS5. */
+const maxExtraTokensPerMessage = 256;
+
+const cjkCharPattern = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const wordRunPattern = /[\p{L}\p{N}]+/gu;
+const identifierPartPattern = /[\p{Lu}]+(?=\p{Lu}\p{Ll})|[\p{Lu}]?\p{Ll}+|\p{Lu}+|\p{N}+/gu;
+const suffixDigitsPattern = /^\d+$/;
+const ignoredImageSummaries = new Set([defaultImageSummary('normal'), defaultImageSummary('sticker')]);
+const ignoredMarketFaceSummaries = new Set(['[商城表情]', '[动画表情]', '[表情]']);
+const genericBracketOnlyPattern = /^\[[^\s[\]]+\]$/;
+
+const unreachable = (value: never): never => {
+  throw new Error(`Unhandled segment ${JSON.stringify(value)}`);
+};
+
+/** Atomic alphanumeric FTS5 token for a conversation (`f12345` / `g67890`), avoiding separators under `unicode61`. */
+export function searchPeerToken(peer: Peer): string {
+  return `${peer.scene === 'group' ? 'g' : 'f'}${peer.uin}`;
+}
+
+function extractLightAppText(appName: string, payload: string): string {
+  const parsed = parseLightApp(appName, payload);
+  if (parsed?.kind === 'group-announcement') {
+    return [parsed.title, parsed.content].filter(Boolean).join(' ');
+  }
+  if (parsed) {
+    const parts: string[] = [parsed.title];
+    if (parsed.description && parsed.description !== parsed.title) parts.push(parsed.description);
+    if (parsed.sourceName && parsed.sourceName !== parsed.title) parts.push(parsed.sourceName);
+    return parts.join(' ');
+  }
+  const fallback = lightAppSummary(appName, payload);
+  return genericBracketOnlyPattern.test(fallback) ? '' : fallback;
+}
+
+function extractSegmentText(segment: Segment): string {
+  switch (segment.type) {
+    case 'text':
+      return segment.text;
+    case 'mention':
+      return segment.name;
+    case 'markdown': {
+      const text = markdownSummary(segment.content);
+      return text === '[Markdown]' ? '' : text;
+    }
+    case 'file':
+      return segment.name;
+    case 'forward':
+      return [segment.title, ...segment.preview].filter(Boolean).join(' ');
+    case 'light-app':
+      return extractLightAppText(segment.appName, segment.payload);
+    case 'image': {
+      const summary = segment.summary.trim();
+      return summary && !ignoredImageSummaries.has(summary) ? summary : '';
+    }
+    case 'market-face': {
+      const summary = segment.summary.trim();
+      return summary && !ignoredMarketFaceSummaries.has(summary) ? summary : '';
+    }
+    case 'reply':
+    case 'face':
+    case 'record':
+    case 'video':
+    case 'unknown':
+    case 'nudge':
+    case 'group-member-increase':
+    case 'group-mute':
+    case 'group-whole-mute':
+    case 'group-essence':
+      return '';
+    default:
+      return unreachable(segment);
+  }
+}
+
+/**
+ * Extracts human-searchable plain text from a message's segments, omitting quoted replies, grey-tip notices,
+ * server `[已删除]` placeholders, and default media/emoji placeholder brackets.
+ */
+export function extractSearchableText(senderUin: number, segments: readonly Segment[]): string {
+  if (isDeletedPlaceholder(senderUin, segments)) return '';
+  const shown = visibleSegments(segments);
+  const parts: string[] = [];
+  for (const segment of shown) {
+    const piece = extractSegmentText(segment);
+    if (piece) parts.push(piece);
+  }
+  const normalized = parts.join(' ').replace(/\s+/g, ' ').trim();
+  return normalized.length > maxIndexedTextLength ? normalized.slice(0, maxIndexedTextLength) : normalized;
+}
+
+/**
+ * Collects derived sub-tokens for one alphanumeric token:
+ * - CamelCase / acronym / letter-digit suffix joins (`ChatSearchPanel` -> `SearchPanel`, `Panel`; `v2` -> `2`;
+ *   `XMLHttpRequest` -> `HttpRequest`, `Request`) so mid-identifier words and numbers match via prefix queries.
+ * - Digit suffixes (`13800138888` -> `3800138888`, ..., `8888`, `888`) for 4..20 digit runs so tail/middle digit
+ *   substrings of length >= 3 match via standard `unicode61` prefix queries.
+ */
+function collectNonCjkExtras(nonCjkRun: string, extras: Set<string>): void {
+  if (extras.size >= maxExtraTokensPerMessage) return;
+  const addExtra = (value: string) => {
+    if (!value || extras.size >= maxExtraTokensPerMessage) return;
+    extras.add(value.toLowerCase());
+  };
+  const addDigitSuffixes = (digits: string) => {
+    if (digits.length < minSuffixDigitLength || digits.length > maxSuffixDigitLength) return;
+    if (!suffixDigitsPattern.test(digits)) return;
+    for (let i = 1; i <= digits.length - 3; i++) {
+      addExtra(digits.slice(i));
+    }
+  };
+
+  for (const match of nonCjkRun.matchAll(wordRunPattern)) {
+    if (extras.size >= maxExtraTokensPerMessage) break;
+    const token = match[0];
+    if (!token) continue;
+    const parts = Array.from(token.matchAll(identifierPartPattern), (item) => item[0]);
+    if (parts.length >= 2 && parts.length <= maxIdentifierParts) {
+      for (let i = 1; i < parts.length; i++) {
+        addExtra(parts.slice(i).join(''));
+      }
+      for (const part of parts) addDigitSuffixes(part);
+    } else {
+      addDigitSuffixes(token);
+    }
+  }
+}
+
+/**
+ * Prepares text for SQLite FTS5 `unicode61`:
+ * - Normalizes NFKC and folds Traditional Chinese to Simplified (1-to-1) for cross-script recall.
+ * - Expands CJK runs into overlapping bigrams plus a trailing unigram (`吃火锅` -> `吃火 火锅 锅`) so 1-char prefix,
+ *   2-char exact, and 3+-char phrase queries all hit the inverted index.
+ * - Keeps non-CJK runs in original positional order for phrase matching, and appends camelCase/letter-digit splits
+ *   plus 4..20 digit suffixes at the tail so mid-identifier and tail-number queries also match.
+ */
+export function tokenizeForFts(text: string): string {
+  const normalized = foldTraditionalChinese(text.normalize('NFKC'));
+  if (!normalized) return '';
+  const chars = Array.from(normalized);
+  const out: string[] = [];
+  const extras = new Set<string>();
+  const cjkRun: string[] = [];
+  let nonCjkRun = '';
+
+  const flushCjk = () => {
+    if (cjkRun.length === 0) return;
+    if (cjkRun.length === 1) {
+      out.push(cjkRun[0] ?? '');
+    } else {
+      for (let i = 0; i < cjkRun.length - 1; i++) {
+        out.push(`${cjkRun[i]}${cjkRun[i + 1]}`);
+      }
+      out.push(cjkRun[cjkRun.length - 1] ?? '');
+    }
+    cjkRun.length = 0;
+  };
+
+  const flushNonCjk = () => {
+    const trimmed = nonCjkRun.trim();
+    if (trimmed) {
+      out.push(trimmed);
+      collectNonCjkExtras(trimmed, extras);
+    }
+    nonCjkRun = '';
+  };
+
+  for (const char of chars) {
+    if (cjkCharPattern.test(char)) {
+      flushNonCjk();
+      cjkRun.push(char);
+    } else {
+      flushCjk();
+      nonCjkRun += char;
+    }
+  }
+  flushCjk();
+  flushNonCjk();
+
+  if (extras.size > 0) {
+    for (const extra of extras) out.push(extra);
+  }
+  return out.join(' ');
+}
+
+function quoteFtsToken(token: string): string {
+  return `"${token.replaceAll('"', '""')}"`;
+}
+
+/**
+ * Compiles raw user input into a safe FTS5 `MATCH` expression. Returns `null` when the input contains no searchable
+ * tokens (blank or punctuation-only).
+ */
+export function compileFtsQuery(rawQuery: string, peer?: Peer): string | null {
+  const normalized = foldTraditionalChinese(rawQuery.slice(0, maxSearchQueryLength).normalize('NFKC')).trim();
+  if (!normalized) return null;
+
+  const rawTerms = normalized.split(/\s+/).filter(Boolean).slice(0, maxSearchQueryTerms);
+  const clauses: string[] = [];
+
+  for (const rawTerm of rawTerms) {
+    const chars = Array.from(rawTerm);
+    const subClauses: string[] = [];
+    const cjkRun: string[] = [];
+    let nonCjkRun = '';
+
+    const flushCjk = () => {
+      if (cjkRun.length === 0) return;
+      if (cjkRun.length === 1) {
+        subClauses.push(`${quoteFtsToken(cjkRun[0] ?? '')}*`);
+      } else {
+        const bigrams: string[] = [];
+        for (let i = 0; i < cjkRun.length - 1; i++) {
+          bigrams.push(`${cjkRun[i]}${cjkRun[i + 1]}`);
+        }
+        subClauses.push(quoteFtsToken(bigrams.join(' ')));
+      }
+      cjkRun.length = 0;
+    };
+
+    const flushNonCjk = () => {
+      if (!nonCjkRun) return;
+      const tokens: string[] = [];
+      for (const match of nonCjkRun.matchAll(wordRunPattern)) {
+        if (match[0]) tokens.push(match[0]);
+        if (tokens.length >= maxSubTokensPerTerm) break;
+      }
+      nonCjkRun = '';
+      if (tokens.length === 0) return;
+      if (tokens.length === 1) {
+        subClauses.push(`${quoteFtsToken(tokens[0] ?? '')}*`);
+      } else {
+        const prefixPhrase = tokens
+          .map((token, index) => (index === tokens.length - 1 ? `${quoteFtsToken(token)}*` : quoteFtsToken(token)))
+          .join(' + ');
+        subClauses.push(`(${prefixPhrase})`);
+      }
+    };
+
+    for (const char of chars) {
+      if (cjkCharPattern.test(char)) {
+        flushNonCjk();
+        cjkRun.push(char);
+      } else {
+        flushCjk();
+        nonCjkRun += char;
+      }
+    }
+    flushCjk();
+    flushNonCjk();
+
+    if (subClauses.length === 1) {
+      clauses.push(subClauses[0] ?? '');
+    } else if (subClauses.length > 1) {
+      clauses.push(`(${subClauses.join(' AND ')})`);
+    }
+  }
+
+  if (clauses.length === 0) return null;
+  const contentClause = `content:(${clauses.join(' AND ')})`;
+  return peer ? `peer_key:${searchPeerToken(peer)} AND ${contentClause}` : contentClause;
+}
+
+type SqlExecutor = KyselyService['db'];
+
+type IndexableRow = Pick<MessageRow, 'id' | 'scene' | 'peer_uin' | 'seq' | 'sender_uin' | 'segments' | 'status'>;
+
+interface SearchHitRow {
+  id: number;
+  scene: Scene;
+  peer_uin: number;
+  seq: number;
+  time: number;
+  sender_uin: number;
+  sender_name: string;
+  segments: string;
+  outgoing: number;
+}
+
+export interface SearchMessagesOptions {
+  peer?: Peer;
+  query: string;
+  cursor?: MessageSearchCursor;
+  limit?: number;
+}
+
+function isFtsCorruptionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = 'errcode' in error ? (error as { errcode?: unknown }).errcode : undefined;
+  if (typeof code === 'number' && (code === 11 || (code & 0xff) === 11)) return true;
+  return /malformed|corrupt|fts5: missing row/i.test(error.message);
+}
+
+/**
+ * Maintains and queries the SQLite FTS5 full-text index (`cecilia_messages_fts`) over locally persisted sent messages.
+ * New and updated messages are synced inline on write; historical messages created before the index existed (or after a
+ * version bump) are backfilled incrementally newest-first without blocking the event loop.
+ */
+export class MessageSearchIndex {
+  private readonly ctx: ChatContext;
+  private readonly kysely: KyselyService;
+  private readonly client: ChatClient;
+  private readonly contacts: ContactService;
+  private indexing = false;
+  private disposed = false;
+  private recoveredOnce = false;
+  private backfillTimer: ReturnType<typeof setTimeout> | undefined;
+  private wakeBackfill: (() => void) | undefined;
+  private backfillPromise: Promise<void> | undefined;
+
+  constructor(ctx: ChatContext, kysely: KyselyService, client: ChatClient, contacts: ContactService) {
+    this.ctx = ctx;
+    this.kysely = kysely;
+    this.client = client;
+    this.contacts = contacts;
+  }
+
+  private get db() {
+    return this.kysely.db;
+  }
+
+  get isIndexing(): boolean {
+    return this.indexing;
+  }
+
+  /** Upserts or removes one message row in `cecilia_messages_fts` according to its current status and segments. */
+  async syncRow(row: IndexableRow, executor: SqlExecutor = this.db): Promise<void> {
+    await sql`delete from cecilia_messages_fts where rowid = ${row.id}`.execute(executor);
+    if (row.status !== 'sent' || row.seq === null) return;
+    let segments: Segment[];
+    try {
+      segments = JSON.parse(row.segments) as Segment[];
+    } catch {
+      return;
+    }
+    const text = extractSearchableText(row.sender_uin, segments);
+    if (!text) return;
+    const tokenized = tokenizeForFts(text);
+    if (!tokenized) return;
+    const peerToken = searchPeerToken({ scene: row.scene, uin: row.peer_uin });
+    await sql`
+      insert into cecilia_messages_fts (rowid, content, peer_key)
+      values (${row.id}, ${tokenized}, ${peerToken})
+    `.execute(executor);
+  }
+
+  /** Removes a single message row from `cecilia_messages_fts` (no-op if not present). */
+  async removeRow(id: number, executor: SqlExecutor = this.db): Promise<void> {
+    await sql`delete from cecilia_messages_fts where rowid = ${id}`.execute(executor);
+  }
+
+  /** Starts non-blocking, crash-resumable background backfill of existing messages (newest first). */
+  startBackfill(): void {
+    if (this.disposed || this.backfillPromise) return;
+    let shouldRequeue = false;
+    const promise = this.runBackfill()
+      .catch(async (error: unknown) => {
+        if (this.disposed) return;
+        if (isFtsCorruptionError(error) && !this.recoveredOnce) {
+          this.recoveredOnce = true;
+          this.ctx.logger.warn('Message search index appears corrupt during backfill; rebuilding from scratch', error);
+          shouldRequeue = await this.resetForRebuild();
+          return;
+        }
+        this.ctx.logger.warn('Message search index backfill failed', error);
+      })
+      .finally(() => {
+        if (this.backfillPromise === promise) {
+          this.indexing = false;
+          this.backfillPromise = undefined;
+          if (shouldRequeue && !this.disposed) this.startBackfill();
+        }
+      });
+    this.backfillPromise = promise;
+  }
+
+  private async resetState(executor: SqlExecutor): Promise<void> {
+    await sql`insert into cecilia_messages_fts(cecilia_messages_fts) values('delete-all')`.execute(executor);
+    await executor
+      .insertInto('cecilia_message_search_state')
+      .values({ id: 1, index_version: searchIndexVersion, cursor_id: null, completed: 0 })
+      .onConflict((conflict) =>
+        conflict.column('id').doUpdateSet({
+          index_version: searchIndexVersion,
+          cursor_id: null,
+          completed: 0,
+        }),
+      )
+      .execute();
+  }
+
+  private async resetForRebuild(): Promise<boolean> {
+    if (this.disposed) return false;
+    try {
+      await this.db.transaction().execute((trx) => this.resetState(trx));
+      return true;
+    } catch (resetError) {
+      if (!this.disposed) this.ctx.logger.warn('Cannot reset corrupt message search index', resetError);
+      return false;
+    }
+  }
+
+  private async runBackfill(): Promise<void> {
+    if (this.disposed) return;
+    let state = await this.db
+      .selectFrom('cecilia_message_search_state')
+      .selectAll()
+      .where('id', '=', 1)
+      .executeTakeFirst();
+
+    if (!state || state.index_version !== searchIndexVersion) {
+      await this.db.transaction().execute((trx) => this.resetState(trx));
+      state = { id: 1, index_version: searchIndexVersion, cursor_id: null, completed: 0 };
+    }
+
+    if (state.completed === 1) return;
+
+    this.indexing = true;
+    let cursorId = state.cursor_id;
+    let processed = 0;
+
+    while (!this.disposed) {
+      // Read the batch and write FTS rows + cursor checkpoint inside the same transaction so a concurrent recall or
+      // segment update can never race with a stale snapshot, and an abrupt exit always rolls back atomically.
+      const step = await this.db.transaction().execute(async (trx) => {
+        let query = trx
+          .selectFrom('cecilia_messages')
+          .select(['id', 'scene', 'peer_uin', 'seq', 'sender_uin', 'segments', 'status'])
+          .orderBy('id', 'desc')
+          .limit(backfillBatchSize);
+        if (cursorId !== null) query = query.where('id', '<', cursorId);
+        const batch = await query.execute();
+
+        if (batch.length === 0) {
+          await trx
+            .updateTable('cecilia_message_search_state')
+            .set({ cursor_id: 0, completed: 1 })
+            .where('id', '=', 1)
+            .execute();
+          return { count: 0, oldestId: 0, done: true };
+        }
+
+        for (const row of batch) {
+          await this.syncRow(row, trx);
+        }
+
+        const oldestId = batch.at(-1)?.id ?? 0;
+        const done = batch.length < backfillBatchSize;
+        await trx
+          .updateTable('cecilia_message_search_state')
+          .set({ cursor_id: done ? 0 : oldestId, completed: done ? 1 : 0 })
+          .where('id', '=', 1)
+          .execute();
+        return { count: batch.length, oldestId, done };
+      });
+
+      processed += step.count;
+      cursorId = step.oldestId;
+
+      if (step.done) {
+        await this.mergeIndex();
+        if (processed > 0) {
+          this.ctx.logger.info(`Finished message search backfill (${processed} message(s) scanned)`);
+        }
+        return;
+      }
+
+      if (this.disposed) return;
+      await this.yieldBackfill();
+    }
+  }
+
+  private async mergeIndex(): Promise<void> {
+    if (this.disposed) return;
+    try {
+      await sql`insert into cecilia_messages_fts(cecilia_messages_fts, rank) values('merge', -16)`.execute(this.db);
+    } catch (error) {
+      if (!this.disposed) this.ctx.logger.warn('Cannot merge message search index', error);
+    }
+  }
+
+  private yieldBackfill(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        this.backfillTimer = undefined;
+        this.wakeBackfill = undefined;
+        resolve();
+      };
+      this.wakeBackfill = done;
+      this.backfillTimer = setTimeout(done, backfillYieldMs);
+    });
+  }
+
+  /** Searches indexed sent messages in reverse chronological order (`time DESC, id DESC`). */
+  async search(options: SearchMessagesOptions): Promise<MessageSearchPage> {
+    const ftsMatch = compileFtsQuery(options.query, options.peer);
+    if (!ftsMatch) {
+      return { items: [], nextCursor: null, indexing: this.indexing };
+    }
+    const limit = Math.min(Math.max(1, Math.floor(options.limit ?? defaultSearchPageSize)), maxSearchPageSize);
+    const peerFilter = options.peer
+      ? sql`and m.scene = ${options.peer.scene} and m.peer_uin = ${options.peer.uin}`
+      : sql``;
+    const cursorFilter = options.cursor
+      ? sql`and (m.time < ${options.cursor.time} or (m.time = ${options.cursor.time} and m.id < ${options.cursor.id}))`
+      : sql``;
+
+    let result: { rows: SearchHitRow[] };
+    try {
+      result = await sql<SearchHitRow>`
+        select m.id, m.scene, m.peer_uin, m.seq, m.time, m.sender_uin, m.sender_name, m.segments, m.outgoing
+        from cecilia_messages_fts f
+        join cecilia_messages m on m.id = f.rowid
+        where cecilia_messages_fts match ${ftsMatch}
+          and m.status = 'sent'
+          and m.seq is not null
+          ${peerFilter}
+          ${cursorFilter}
+        order by m.time desc, m.id desc
+        limit ${limit + 1}
+      `.execute(this.db);
+    } catch (error) {
+      if (isFtsCorruptionError(error) && !this.recoveredOnce) {
+        this.recoveredOnce = true;
+        this.ctx.logger.warn('Message search index appears corrupt during query; rebuilding in background', error);
+        if (await this.resetForRebuild()) this.startBackfill();
+        return { items: [], nextCursor: null, indexing: true };
+      }
+      throw error;
+    }
+
+    const hasMore = result.rows.length > limit;
+    const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
+    const items = await this.hydrateHits(pageRows);
+    const last = pageRows.at(-1);
+    const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
+    return { items, nextCursor, indexing: this.indexing };
+  }
+
+  private async hydrateHits(rows: readonly SearchHitRow[]): Promise<MessageSearchHit[]> {
+    if (rows.length === 0) return [];
+    const self = this.client.self;
+    const groupMemberNames = new Map<string, string | undefined>();
+    const resolveName = async (peer: Peer, senderUin: number, outgoing: boolean): Promise<string | undefined> => {
+      if (senderUin <= 0) return undefined;
+      if (peer.scene === 'group') {
+        const cacheKey = `${peer.uin}:${senderUin}`;
+        if (!groupMemberNames.has(cacheKey)) {
+          groupMemberNames.set(cacheKey, await this.contacts.memberName(peer.uin, senderUin));
+        }
+        return groupMemberNames.get(cacheKey);
+      }
+      return outgoing ? self?.nickname : this.contacts.nameOf({ scene: 'friend', uin: senderUin });
+    };
+
+    const hits: MessageSearchHit[] = [];
+    for (const row of rows) {
+      const peer: Peer = { scene: row.scene, uin: row.peer_uin };
+      const outgoing = row.outgoing === 1;
+      let segments: Segment[];
+      try {
+        segments = JSON.parse(row.segments) as Segment[];
+      } catch {
+        continue;
+      }
+      const text = extractSearchableText(row.sender_uin, segments);
+      if (!text) continue;
+      const liveName = await resolveName(peer, row.sender_uin, outgoing);
+      hits.push({
+        id: row.id,
+        peer,
+        seq: row.seq,
+        time: row.time,
+        sender: { uin: row.sender_uin, name: liveName || row.sender_name || String(row.sender_uin) },
+        outgoing,
+        text,
+      });
+    }
+    return hits;
+  }
+
+  async dispose(): Promise<void> {
+    this.disposed = true;
+    this.indexing = false;
+    if (this.backfillTimer !== undefined) {
+      clearTimeout(this.backfillTimer);
+      this.backfillTimer = undefined;
+    }
+    this.wakeBackfill?.();
+    await this.backfillPromise;
+  }
+}

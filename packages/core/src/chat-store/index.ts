@@ -40,6 +40,7 @@ export const ChatStorePlugin = definePlugin({
   async start(ctx) {
     const store = ctx.resolve(ChatStore);
     await store.failInterrupted();
+    store.startSearchBackfill();
     store.images.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete the images of sent messages', error));
     store.files.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete leftover staged file uploads', error));
   },

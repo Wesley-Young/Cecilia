@@ -34,6 +34,7 @@ const actions = {
   'chat.nextUnread': { context: 'window', keys: [] },
   'chat.close': { context: 'window', keys: [] },
   'chat.bottom': { context: 'window', keys: ['Mod+End'], mac: ['Mod+ArrowDown'] },
+  'chat.search': { context: 'window', keys: ['Mod+Shift+KeyF'] },
   'chat.members': { context: 'window', keys: [] },
   'chat.exitSelection': { context: 'selection', keys: ['Escape'] },
   'nav.chats': { context: 'window', keys: ['Mod+Digit1'] },

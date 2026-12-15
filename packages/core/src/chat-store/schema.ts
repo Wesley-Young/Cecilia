@@ -41,10 +41,18 @@ export interface MessageReactionTable {
   sample_uins: string;
 }
 
+export interface MessageSearchStateTable {
+  id: number;
+  index_version: number;
+  cursor_id: number | null;
+  completed: number;
+}
+
 declare module '@fraqjs/plugin-kysely' {
   interface FraqDatabase {
     cecilia_messages: MessageTable;
     cecilia_message_reactions: MessageReactionTable;
+    cecilia_message_search_state: MessageSearchStateTable;
   }
 }
 
@@ -189,6 +197,34 @@ export const messageSchema: SchemaDefinition = {
     '007_drop_downloaded_files': {
       async up(db) {
         await db.schema.dropTable('cecilia_downloaded_files').ifExists().execute();
+      },
+    },
+    '008_message_search_fts': {
+      async up(db) {
+        await sql`
+          create virtual table cecilia_messages_fts using fts5(
+            content,
+            peer_key,
+            content='',
+            contentless_delete=1,
+            tokenize='unicode61 remove_diacritics 2',
+            prefix='1'
+          )
+        `.execute(db);
+        await sql`
+          create trigger cecilia_messages_fts_delete
+          after delete on cecilia_messages
+          begin
+            delete from cecilia_messages_fts where rowid = old.id;
+          end
+        `.execute(db);
+        await db.schema
+          .createTable('cecilia_message_search_state')
+          .addColumn('id', 'integer', (column) => column.primaryKey())
+          .addColumn('index_version', 'integer', (column) => column.notNull())
+          .addColumn('cursor_id', 'integer')
+          .addColumn('completed', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
       },
     },
   },

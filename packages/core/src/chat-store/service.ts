@@ -22,6 +22,7 @@ import {
 } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
+import type { MessageSearchPage } from '#core/model/search.ts';
 import {
   type GroupEssenceSegment,
   type GroupMemberIncreaseSegment,
@@ -41,6 +42,7 @@ import { OutgoingCoordinator } from './outgoing.ts';
 import { QuoteResolver } from './quotes.ts';
 import { ReactionCoordinator } from './reactions.ts';
 import { type MessageRow, toChatMessage } from './schema.ts';
+import { MessageSearchIndex, type SearchMessagesOptions } from './search.ts';
 
 /** The server returns at most this many messages per history request. */
 export const historyPageSize = 30;
@@ -95,6 +97,7 @@ export class ChatStore {
   private readonly faces: FaceService;
   private readonly quotes: QuoteResolver;
   private readonly reactions: ReactionCoordinator;
+  private readonly searchIndex: MessageSearchIndex;
   private readonly outgoing: OutgoingCoordinator;
 
   constructor(
@@ -119,11 +122,13 @@ export class ChatStore {
     });
     this.quotes = new QuoteResolver(ctx, kysely, client);
     this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
+    this.searchIndex = new MessageSearchIndex(ctx, kysely, client, contacts);
     this.outgoing = new OutgoingCoordinator(ctx, kysely, client, contacts, faces, this.images, this.reactions, {
       senderName: (peer, uin) => this.senderName(peer, uin),
       withSenderNames: (peer, messages) => this.withSenderNames(peer, messages),
       latestSeq: (peer) => this.latestSeq(peer),
       latestMessage: (peer) => this.latestMessage(peer),
+      syncSearchRow: (row) => this.searchIndex.syncRow(row),
     });
   }
 
@@ -161,6 +166,7 @@ export class ChatStore {
           .where('id', '=', existing.id)
           .returningAll()
           .executeTakeFirst();
+        if (updated) await this.searchIndex.syncRow(updated);
         if (updated && live) {
           const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(updated)]);
           const saved = hydrated ?? toChatMessage(updated);
@@ -225,6 +231,7 @@ export class ChatStore {
       .returningAll()
       .executeTakeFirst();
     if (!row) return undefined;
+    await this.searchIndex.syncRow(row);
     if (!live && peer.scene === 'group' && row.status !== 'recalled' && snapshotRev !== undefined) {
       await this.reactions.applySnapshot(peer.uin, message.seq, message.reactions, snapshotRev, false);
     }
@@ -310,6 +317,16 @@ export class ChatStore {
     return this.outgoing.failInterrupted();
   }
 
+  /** Starts incremental background FTS5 backfill for older persisted messages. */
+  startSearchBackfill(): void {
+    this.searchIndex.startBackfill();
+  }
+
+  /** Searches locally persisted sent messages via SQLite FTS5, newest first. */
+  searchMessages(options: SearchMessagesOptions): Promise<MessageSearchPage> {
+    return this.searchIndex.search(options);
+  }
+
   /** Loads the messages inside a forwarded bundle from the server. */
   forwarded(resId: string): Promise<ForwardedMessage[]> {
     return this.client.getForwardedMessages(resId);
@@ -371,6 +388,7 @@ export class ChatStore {
       .returningAll()
       .executeTakeFirst();
     if (!row) return;
+    await this.searchIndex.removeRow(row.id);
     if (peer.scene === 'group') await this.reactions.clearMessage(peer.uin, seq);
     const saved = toChatMessage(row);
     const [named] = await this.withSenderNames(peer, [saved]);
@@ -1060,7 +1078,8 @@ export class ChatStore {
     return rows.map(toChatMessage);
   }
 
-  dispose(): Promise<void> {
-    return this.files.dispose();
+  async dispose(): Promise<void> {
+    await this.searchIndex.dispose();
+    await this.files.dispose();
   }
 }

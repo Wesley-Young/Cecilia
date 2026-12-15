@@ -84,6 +84,7 @@ export interface LegacyToolboxMigrationInput {
 }
 
 export const essentialExtensionIds = {
+  chatSearch: 'cecilia.essential.chat-search',
   groupMembers: 'cecilia.essential.group-members',
   groupAnnouncements: 'cecilia.essential.group-announcements',
   groupEssence: 'cecilia.essential.group-essence',
@@ -117,6 +118,17 @@ export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundl
 export const defaultCustomImageSummary = '[发自我的 Cecilia]';
 
 export const essentialExtensionManifests: readonly ExtensionManifest[] = [
+  {
+    id: essentialExtensionIds.chatSearch,
+    name: '聊天记录搜索',
+    description: '在当前会话中全文搜索本地聊天记录并定位原消息',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
   {
     id: essentialExtensionIds.groupMembers,
     name: '群成员',

@@ -43,6 +43,7 @@ export interface MessageStoreAccess {
   withSenderNames(peer: Peer, messages: ChatMessage[]): Promise<ChatMessage[]>;
   latestSeq(peer: Peer): Promise<number>;
   latestMessage(peer: Peer): Promise<ChatMessage | undefined>;
+  syncSearchRow(row: MessageRow): Promise<void>;
 }
 
 function canRetrySegments(segments: readonly Segment[]): boolean {
@@ -724,6 +725,9 @@ export class OutgoingCoordinator {
       .returningAll()
       .executeTakeFirst();
     if (row) {
+      if (row.status === 'sent' && row.seq !== null) {
+        await this.messages.syncSearchRow(row);
+      }
       const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
       const saved = hydrated ?? toChatMessage(row);
       const [named] = await this.messages.withSenderNames(peer, [saved]);
