@@ -1,17 +1,19 @@
+import type { QzoneFeed } from '@acidify/cecilia-core/model/qzone';
 import { useSyncExternalStore } from 'react';
 
 export type QzoneTarget =
   | { kind: 'friends' }
   | { kind: 'recommended' }
   | { kind: 'self' }
-  | { kind: 'user'; uin: number; name?: string | undefined };
+  | { kind: 'user'; uin: number; name?: string | undefined }
+  | { kind: 'detail'; feed: QzoneFeed; focusComments?: boolean | undefined };
 
 export const qzoneSections = ['friends', 'recommended', 'self'] as const;
 export const qzoneSectionNames = {
   friends: '好友动态',
   recommended: '空友爱看',
   self: '我的空间',
-} satisfies Record<Exclude<QzoneTarget['kind'], 'user'>, string>;
+} satisfies Record<Exclude<QzoneTarget['kind'], 'user' | 'detail'>, string>;
 
 export interface RecentQzoneSpace {
   uin: number;
@@ -64,16 +66,20 @@ const listeners = new Set<() => void>();
 let qzoneOpener: (() => void) | undefined;
 
 export function qzoneTargetKey(target: QzoneTarget): string {
-  return target.kind === 'user' ? `user:${target.uin}` : target.kind;
+  if (target.kind === 'user') return `user:${target.uin}`;
+  if (target.kind === 'detail') return `detail:${target.feed.id}`;
+  return target.kind;
 }
 
 function sameTarget(a: QzoneTarget, b: QzoneTarget): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'user' && b.kind === 'user') return a.uin === b.uin;
+  if (a.kind === 'detail' && b.kind === 'detail') return a.feed.id === b.feed.id;
   return true;
 }
 
 function sidebarOrderIndex(target: QzoneTarget, entries: readonly StoredRecentSpace[]): number {
+  if (target.kind === 'detail') return -1;
   if (target.kind !== 'user') return qzoneSections.indexOf(target.kind);
   const index = entries.findIndex((item) => item.uin === target.uin);
   return index >= 0 ? qzoneSections.length + index : -1;
@@ -269,6 +275,29 @@ export function selectQzoneUser(uin: number, name?: string, options?: { promote?
   });
 }
 
+export function selectQzoneFeed(feed: QzoneFeed, options?: { focusComments?: boolean }) {
+  const nextTarget: QzoneTarget = {
+    kind: 'detail',
+    feed,
+    ...(options?.focusComments ? { focusComments: true } : {}),
+  };
+  const alreadyOpen = sameTarget(state.target, nextTarget);
+  if (!alreadyOpen) {
+    historyStack = [...historyStack, { target: state.target, scrollTop: getQzoneScrollTop(state.target) }].slice(
+      -maxHistoryEntries,
+    );
+  }
+  scrollPositions.set(qzoneTargetKey(nextTarget), 0);
+  setState({
+    ...state,
+    target: nextTarget,
+    navigationSeq: state.navigationSeq + 1,
+    restoreScrollTop: 0,
+    transition: alreadyOpen ? 'none' : 'forward',
+    canGoBack: historyStack.length > 0,
+  });
+}
+
 /** Navigates back to the previous Qzone view (falling back to friend timeline) and restores its saved scroll offset. */
 export function goBackQzone() {
   const previous = historyStack.at(-1);
@@ -299,6 +328,8 @@ export function goBackQzone() {
 export function openQzoneView(target?: QzoneTarget) {
   if (target?.kind === 'user') {
     selectQzoneUser(target.uin, target.name);
+  } else if (target?.kind === 'detail') {
+    selectQzoneFeed(target.feed, { focusComments: target.focusComments });
   } else if (target) {
     selectQzoneSection(target.kind);
   }

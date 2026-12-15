@@ -22,23 +22,55 @@ export type QzoneMediaItem =
       duration?: number | undefined;
     };
 
+/** Opaque protocol reference identifying a Qzone feed for detail, comment, and reply lookups. */
+export interface QzoneFeedRef {
+  feedId: string;
+  ugcId: string;
+  ufKey: string;
+  rawUnionId: string | null;
+  cellFeedTransfer: string | null;
+}
+
+/** Opaque protocol reference identifying a top-level comment for fetching its replies. */
+export interface QzoneCommentRef {
+  id: string;
+  author?: {
+    uin: number;
+    uid: string;
+    name: string;
+  };
+  time?: number | undefined;
+  clientKey?: string | undefined;
+}
+
 /** Comment or nested reply attached to a Qzone feed. */
 export interface QzoneComment {
   id: string;
   authorUin: number;
+  authorUid?: string | undefined;
   authorName: string;
   replyToUin?: number | undefined;
+  replyToUid?: string | undefined;
   replyToName?: string | undefined;
   time: number;
   content: QzoneInlineNode[];
+  /** Preview replies nested beneath a top-level comment (empty for replies themselves). */
+  replies: QzoneComment[];
+  /** Total number of replies under this comment (`>= replies.length`; `0` for replies). */
+  replyCount: number;
+  /** Protocol reference needed to load replies for this comment (present on top-level comments). */
+  ref?: QzoneCommentRef | undefined;
 }
 
 /** Original feed embedded when a post is a repost/forward. */
 export interface QzoneQuotedFeed {
   authorUin: number;
+  authorUid?: string | undefined;
   authorName: string;
+  time?: number | undefined;
   content: QzoneInlineNode[];
   media: QzoneMediaItem[];
+  ref?: QzoneFeedRef | undefined;
 }
 
 /** A normalized Qzone timeline entry. */
@@ -49,6 +81,7 @@ export interface QzoneFeed {
   appid: number;
   author: {
     uin: number;
+    uid?: string | undefined;
     name: string;
   };
   /** Unix timestamp in seconds (0 when unavailable). */
@@ -60,13 +93,15 @@ export interface QzoneFeed {
   quote?: QzoneQuotedFeed | undefined;
   likeCount: number;
   liked: boolean;
-  likePreview: { uin: number; name: string }[];
+  likePreview: { uin: number; uid?: string | undefined; name: string }[];
   commentCount: number;
   comments: QzoneComment[];
   /** Direct web URL for opening this feed or space in the system browser. */
   webUrl: string;
   /** Fallback description shown when a complex or unrecognized Qzone card cannot be fully rendered natively. */
   unsupportedSummary?: string | undefined;
+  /** Protocol reference used to load the full feed detail, comments, and replies. */
+  ref?: QzoneFeedRef | undefined;
 }
 
 /** A numeric target selects the corresponding user's space. */
@@ -81,6 +116,41 @@ export interface QzoneFeedCursor {
 export interface QzoneFeedPage {
   items: QzoneFeed[];
   nextCursor: QzoneFeedCursor | null;
+}
+
+/** Complete feed payload returned by `getQzoneFeedDetail`, plus the cursor for additional comments. */
+export interface QzoneFeedDetail {
+  feed: QzoneFeed | null;
+  nextAttachInfo: string | null;
+}
+
+/** One page of top-level comments returned by `getQzoneComments`. */
+export interface QzoneCommentPage {
+  totalCount: number;
+  comments: QzoneComment[];
+  nextAttachInfo: string | null;
+}
+
+/** One page of replies under a single comment returned by `getQzoneReplies`. */
+export interface QzoneReplyPage {
+  totalCount: number;
+  replies: QzoneComment[];
+  nextAttachInfo: string | null;
+}
+
+const invisibleNicknameChars = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u3164\u115F\u1160\u2800]/g;
+
+/** Returns a trimmed nickname, or `''` when the raw string is empty or consists only of whitespace/invisible fillers. */
+export function normalizeQzoneNickname(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  return trimmed.replace(invisibleNicknameChars, '').trim() ? trimmed : '';
+}
+
+/** Returns true when `ref` carries at least one protocol identifier usable with Qzone detail/comment APIs. */
+export function hasQzoneFeedRef(ref?: QzoneFeedRef | null): ref is QzoneFeedRef {
+  return Boolean(ref && (ref.rawUnionId || ref.feedId || ref.ugcId || ref.ufKey));
 }
 
 /** Availability snapshot for the Qzone module in the active account session. */

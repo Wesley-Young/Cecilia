@@ -17,7 +17,16 @@ import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
-import type { QzoneFeedCursor, QzoneFeedPage, QzoneFeedTarget } from '#core/model/qzone.ts';
+import type {
+  QzoneCommentPage,
+  QzoneCommentRef,
+  QzoneFeedCursor,
+  QzoneFeedDetail,
+  QzoneFeedPage,
+  QzoneFeedRef,
+  QzoneFeedTarget,
+  QzoneReplyPage,
+} from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
@@ -154,6 +163,7 @@ export abstract class ChatClient {
   /** Accepts or rejects a pending group invitation addressed to the signed-in account. */
   abstract setGroupInvitation(group: number, seq: string, accept: boolean): Promise<void>;
   abstract getUserProfile(uin: number): Promise<UserProfile>;
+  abstract getUserProfileByUid(uid: string): Promise<UserProfile>;
   /** An empty `card` clears it, so the member shows under their nickname. */
   abstract setMemberCard(group: number, uin: number, card: string): Promise<void>;
   /** An empty `title` clears the member's special title; QQ limits titles to 18 UTF-8 bytes. */
@@ -256,6 +266,14 @@ export abstract class ChatClient {
   abstract getMarketFaces(emojiPackageId: number, fetchKeys?: boolean): Promise<MarketFace[]>;
 
   abstract getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage>;
+  abstract getQzoneFeedDetail(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneFeedDetail>;
+  abstract getQzoneComments(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneCommentPage>;
+  abstract getQzoneReplies(
+    feed: QzoneFeedRef,
+    comment: QzoneCommentRef,
+    attachInfo?: string,
+    commentAttachInfo?: string,
+  ): Promise<QzoneReplyPage>;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */
   abstract getQuickLoginCredentials(): Promise<QuickLoginCredentials>;

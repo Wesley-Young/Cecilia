@@ -76,7 +76,16 @@ import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
-import type { QzoneFeedCursor, QzoneFeedPage, QzoneFeedTarget } from '#core/model/qzone.ts';
+import type {
+  QzoneCommentPage,
+  QzoneCommentRef,
+  QzoneFeedCursor,
+  QzoneFeedDetail,
+  QzoneFeedPage,
+  QzoneFeedRef,
+  QzoneFeedTarget,
+  QzoneReplyPage,
+} from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
@@ -95,6 +104,8 @@ import type { IdentityCache } from './identities.ts';
 import {
   fromGroupMsgMask,
   fromGroupRequestType,
+  fromQzoneCommentRef,
+  fromQzoneFeedRef,
   fromRecallReceipt,
   fromSyncCursor,
   toDataUrl,
@@ -120,7 +131,10 @@ import {
   toPeerFromModel,
   toPeerInput,
   toQrCodeState,
+  toQzoneCommentPage,
   toQzoneFeed,
+  toQzoneFeedDetail,
+  toQzoneReplyPage,
   toReactionUser,
   toRemoteMessage,
   toSyncFriendMessages,
@@ -1299,6 +1313,13 @@ export class AcidifyClient extends ChatClient {
     return toUserProfile(await this.online().contacts.fetchUserInfoByUin(BigInt(uin)));
   }
 
+  async getUserProfileByUid(uid: string): Promise<UserProfile> {
+    const info = await this.online().contacts.fetchUserInfoByUid(uid);
+    const profile = toUserProfile(info);
+    if (profile.uin > 0) this.identities.record(profile.uin, uid);
+    return profile;
+  }
+
   async setMemberCard(group: number, uin: number, card: string) {
     await this.online().groups.setMemberCard(BigInt(group), BigInt(uin), card);
   }
@@ -1627,6 +1648,20 @@ export class AcidifyClient extends ChatClient {
     return (await this.online().faces.fetchMarketFaces(emojiPackageId, fetchKeys)).map(toMarketFace);
   }
 
+  private qzoneError(error: unknown, fallback: string): AppError {
+    if (error instanceof AppError) return error;
+    const info = classifyError(error);
+    const reason = info.serviceMessage || fallback;
+    return new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`);
+  }
+
+  private qzoneIdentityHooks() {
+    return {
+      resolveUin: (uid: string) => this.identities.getUin(uid),
+      recordIdentity: (uin: number, uid: string) => this.identities.record(uin, uid),
+    };
+  }
+
   async getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage> {
     const { qzone } = this.online();
     try {
@@ -1635,16 +1670,55 @@ export class AcidifyClient extends ChatClient {
         : target === 'recommended'
           ? qzone.fetchPublicRecomFeeds(cursor)
           : qzone.fetchMainPageFeeds(BigInt(target), cursor));
+      const identities = this.qzoneIdentityHooks();
       return {
-        items: page.feeds.map(toQzoneFeed),
+        items: page.feeds.map((feed) => toQzoneFeed(feed, identities)),
         nextCursor: page.nextCursor
           ? { attachInfo: page.nextCursor.attachInfo, refreshId: page.nextCursor.refreshId ?? null }
           : null,
       };
     } catch (error) {
-      const info = classifyError(error);
-      const reason = info.serviceMessage || '加载 QQ 空间动态失败';
-      throw new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`);
+      throw this.qzoneError(error, '加载 QQ 空间动态失败');
+    }
+  }
+
+  async getQzoneFeedDetail(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneFeedDetail> {
+    const { qzone } = this.online();
+    try {
+      const detail = await qzone.fetchFeedDetail(fromQzoneFeedRef(feed), null, null, null, attachInfo ?? null);
+      return toQzoneFeedDetail(detail, this.qzoneIdentityHooks());
+    } catch (error) {
+      throw this.qzoneError(error, '加载动态详情失败');
+    }
+  }
+
+  async getQzoneComments(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneCommentPage> {
+    const { qzone } = this.online();
+    try {
+      const page = await qzone.fetchComments(fromQzoneFeedRef(feed), attachInfo ?? null);
+      return toQzoneCommentPage(page, this.qzoneIdentityHooks());
+    } catch (error) {
+      throw this.qzoneError(error, '加载评论失败');
+    }
+  }
+
+  async getQzoneReplies(
+    feed: QzoneFeedRef,
+    comment: QzoneCommentRef,
+    attachInfo?: string,
+    commentAttachInfo?: string,
+  ): Promise<QzoneReplyPage> {
+    const { qzone } = this.online();
+    try {
+      const page = await qzone.fetchReplies(
+        fromQzoneFeedRef(feed),
+        fromQzoneCommentRef(comment),
+        attachInfo ?? null,
+        commentAttachInfo ?? null,
+      );
+      return toQzoneReplyPage(page, this.qzoneIdentityHooks());
+    } catch (error) {
+      throw this.qzoneError(error, '加载回复失败');
     }
   }
 

@@ -1,14 +1,16 @@
 import { friendName } from '@acidify/cecilia-core/model/contact';
-import { type QzoneFeed, qzoneSpaceUrl } from '@acidify/cecilia-core/model/qzone';
+import { hasQzoneFeedRef, type QzoneFeed, type QzoneFeedRef, qzoneSpaceUrl } from '@acidify/cecilia-core/model/qzone';
 import { Button, Chip, Skeleton, Spinner } from '@heroui/react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Compass, ExternalLink, RefreshCw, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type GalleryItem, ImageViewerProvider } from '@/components/ImageViewer';
 import PeerAvatar from '@/components/PeerAvatar';
+import QzoneDetailView from '@/components/QzoneDetailView';
 import QzoneFeedCard from '@/components/QzoneFeedCard';
+import { QzoneDirectoryProvider } from '@/components/QzoneUserLabel';
 import { hasCustomWindowControls } from '@/lib/preferences';
 import {
   getQzoneScrollTop,
@@ -17,6 +19,7 @@ import {
   qzoneSectionNames,
   qzoneTargetKey,
   saveQzoneScrollTop,
+  selectQzoneFeed,
   selectQzoneUser,
   useQzoneState,
 } from '@/lib/qzone';
@@ -24,6 +27,14 @@ import { core, errorMessage } from '@/lib/rpc';
 
 const staleTimeMs = 2 * 60_000;
 const loadThreshold = 240;
+
+const placeholderFeedRef: QzoneFeedRef = {
+  feedId: '__placeholder__',
+  ugcId: '',
+  ufKey: '',
+  rawUnionId: null,
+  cellFeedTransfer: null,
+};
 
 const contentMotionClass = {
   none: '',
@@ -68,6 +79,7 @@ export default function QzonePane() {
   const initialSeqRef = useRef(navigationSeq);
   const activeTransition: QzoneTransition = navigationSeq === initialSeqRef.current ? 'none' : transition;
   const openLink = useExternalLink();
+  const queryClient = useQueryClient();
   const loginQuery = useQuery(core.login.state.queryOptions());
   const statusQuery = useQuery(core.qzone.status.queryOptions());
   const friendsQuery = useQuery(core.contacts.friends.queryOptions());
@@ -87,20 +99,32 @@ export default function QzonePane() {
   }, [friendsQuery.data, selfName, selfUin]);
 
   const resolveName = useCallback(
-    (uin: number, fallback: string) => friendNameMap.get(uin) ?? (fallback || String(uin)),
+    (uin: number, fallback: string) => friendNameMap.get(uin) ?? (fallback || (uin > 0 ? String(uin) : '空间用户')),
     [friendNameMap],
   );
 
+  const isDetail = target.kind === 'detail';
   const userTargetUin = target.kind === 'self' ? selfUin : target.kind === 'user' ? target.uin : null;
+
   const activeQuery = useInfiniteQuery({
     ...core.qzone.feeds.infiniteQueryOptions(
       { target: target.kind === 'recommended' ? 'recommended' : (userTargetUin ?? 'friends') },
       { getNextPageParam: (page) => page.nextCursor },
     ),
-    enabled: online,
+    enabled: online && !isDetail,
     staleTime: staleTimeMs,
     retry: false,
   });
+
+  const detailFeedRef = isDetail ? target.feed.ref : undefined;
+  const detailQuery = useQuery({
+    ...core.qzone.detail.queryOptions({ feed: detailFeedRef ?? placeholderFeedRef }),
+    enabled: online && isDetail && hasQzoneFeedRef(detailFeedRef),
+    staleTime: staleTimeMs,
+    retry: false,
+  });
+
+  const [detailRefreshNonce, setDetailRefreshNonce] = useState(0);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [galleryItems, setGalleryItems] = useState<readonly GalleryItem[]>([]);
@@ -121,24 +145,27 @@ export default function QzonePane() {
 
   const restoredSeqRef = useRef<number | null>(null);
   const initialMountRef = useRef(true);
+  const waitingForInitialContent = !isDetail && activeQuery.isPending;
+
   useLayoutEffect(() => {
     const element = scrollerRef.current;
     if (!element) return;
-    if (activeQuery.isPending) return;
+    if (waitingForInitialContent) return;
     if (restoredSeqRef.current === navigationSeq) return;
     const desiredScrollTop = initialMountRef.current ? getQzoneScrollTop(target) : restoreScrollTop;
     initialMountRef.current = false;
     element.scrollTop = desiredScrollTop;
     restoredSeqRef.current = navigationSeq;
-  }, [activeQuery.isPending, navigationSeq, restoreScrollTop, target]);
+  }, [navigationSeq, restoreScrollTop, target, waitingForInitialContent]);
 
   const maybeLoadMore = useCallback(() => {
+    if (isDetail) return;
     const element = scrollerRef.current;
     if (!element || !hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
     if (element.scrollHeight - element.scrollTop - element.clientHeight <= loadThreshold) {
       void fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
+  }, [fetchNextPage, hasNextPage, isDetail, isFetchNextPageError, isFetchingNextPage]);
 
   const handleScroll = useCallback(() => {
     const element = scrollerRef.current;
@@ -150,24 +177,65 @@ export default function QzonePane() {
   }, [maybeLoadMore, navigationSeq, target]);
 
   useEffect(() => {
-    if (online && restoredSeqRef.current === navigationSeq) maybeLoadMore();
-  }, [online, maybeLoadMore, navigationSeq]);
+    if (online && !isDetail && restoredSeqRef.current === navigationSeq) maybeLoadMore();
+  }, [isDetail, maybeLoadMore, navigationSeq, online]);
+
+  // Let Escape return from a post detail view when no overlay/dialog or text input has focus.
+  useEffect(() => {
+    if (!isDetail) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+      event.preventDefault();
+      goBackQzone();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDetail]);
 
   const isMock = statusQuery.data?.mode === 'mock';
-  const webUrl =
-    userTargetUin !== null
+  const resolvedDetailFeed = isDetail ? (detailQuery.data?.feed ?? target.feed) : null;
+  const webUrl = isDetail
+    ? (resolvedDetailFeed?.webUrl ?? null)
+    : userTargetUin !== null
       ? qzoneSpaceUrl(userTargetUin)
       : target.kind === 'friends' && selfUin
         ? `${qzoneSpaceUrl(selfUin)}/infocenter`
         : null;
 
-  const headerTitle =
-    target.kind === 'user'
+  const headerTitle = isDetail
+    ? '动态详情'
+    : target.kind === 'user'
       ? resolveName(target.uin, target.name ?? String(target.uin))
       : qzoneSectionNames[target.kind];
 
+  const isRefreshing = isDetail ? detailQuery.isFetching : activeQuery.isFetching;
+
+  const handleRefresh = useCallback(() => {
+    if (isDetail) {
+      if (hasQzoneFeedRef(detailFeedRef)) {
+        queryClient.removeQueries({
+          queryKey: core.qzone.comments.infiniteQueryKey({ feed: detailFeedRef }),
+        });
+        queryClient.removeQueries({
+          queryKey: core.qzone.replies.pathKey(),
+        });
+        setDetailRefreshNonce((n) => n + 1);
+        void detailQuery.refetch();
+      }
+      return;
+    }
+    void activeQuery.refetch();
+  }, [activeQuery, detailFeedRef, detailQuery, isDetail, queryClient]);
+
   const openUserSpace = useCallback((uin: number, name: string) => {
     selectQzoneUser(uin, name);
+  }, []);
+
+  const openFeedDetail = useCallback((feed: QzoneFeed, options?: { focusComments?: boolean }) => {
+    selectQzoneFeed(feed, options);
   }, []);
 
   return (
@@ -178,7 +246,7 @@ export default function QzonePane() {
         }`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          {(target.kind === 'user' || canGoBack) && (
+          {(target.kind === 'user' || isDetail || canGoBack) && (
             <Button
               size="sm"
               variant="ghost"
@@ -218,12 +286,12 @@ export default function QzonePane() {
             size="sm"
             variant="ghost"
             isIconOnly
-            aria-label="刷新动态"
-            isDisabled={!online || activeQuery.isFetching}
-            onPress={() => void activeQuery.refetch()}
+            aria-label={isDetail ? '刷新详情' : '刷新动态'}
+            isDisabled={!online || isRefreshing || (isDetail && !hasQzoneFeedRef(detailFeedRef))}
+            onPress={handleRefresh}
             className="size-8 text-muted hover:text-foreground"
           >
-            <RefreshCw className={`size-4 ${activeQuery.isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw className={`size-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
           </Button>
           {webUrl && (
             <Button
@@ -241,72 +309,96 @@ export default function QzonePane() {
       </header>
 
       <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto">
-        <div key={targetKey} className={`flex min-h-full flex-col ${contentMotionClass[activeTransition]}`}>
-          {!online ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
-              <WifiOff className="size-9 opacity-45" aria-hidden="true" />
-              <p className="text-sm">账号离线，上线后可浏览 QQ 空间动态</p>
-            </div>
-          ) : activeQuery.isPending || (isFetchingNextPage && !feeds.length) ? (
-            <div className="mx-auto flex w-full max-w-[660px] flex-col gap-3.5 px-4 py-4">
-              <FeedSkeleton />
-              <FeedSkeleton />
-              <FeedSkeleton />
-            </div>
-          ) : activeQuery.isError && feeds.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-              <p className="max-w-sm text-danger text-sm">{errorMessage(activeQuery.error)}</p>
-              <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
-                重试
-              </Button>
-            </div>
-          ) : feeds.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
-              <Compass className="size-9 opacity-40" aria-hidden="true" />
-              <p className="text-sm">暂无可展示的动态</p>
-              <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
-                刷新
-              </Button>
-            </div>
-          ) : (
-            <ImageViewerProvider items={galleryItems}>
-              <div className="mx-auto flex w-full max-w-[660px] flex-col gap-3.5 px-4 py-4 pb-8">
-                {activeQuery.isRefetchError && (
-                  <div className="flex items-center justify-center gap-2">
-                    <p className="text-danger text-sm">{errorMessage(activeQuery.error)}</p>
-                    <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
-                      重试
-                    </Button>
-                  </div>
-                )}
-                {feeds.map((feed) => (
-                  <QzoneFeedCard
-                    key={feed.id}
-                    feed={feed}
-                    resolveName={resolveName}
-                    onOpenUserSpace={openUserSpace}
-                    onSelectGallery={setGalleryItems}
-                  />
-                ))}
-
-                {isFetchingNextPage ? (
-                  <div className="flex justify-center py-2">
-                    <Spinner size="sm" />
-                  </div>
-                ) : isFetchNextPageError ? (
-                  <div className="flex flex-col items-center gap-2 py-2 text-center">
-                    <p className="text-danger text-xs">{errorMessage(activeQuery.error)}</p>
-                    <Button size="sm" variant="secondary" onPress={() => void fetchNextPage()}>
-                      重试
-                    </Button>
-                  </div>
-                ) : (
-                  !hasNextPage && <p className="pt-1 text-center text-muted text-xs">没有更多动态了</p>
-                )}
+        <QzoneDirectoryProvider friendNameMap={friendNameMap} online={online}>
+          <div key={targetKey} className={`flex min-h-full flex-col ${contentMotionClass[activeTransition]}`}>
+            {!online ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
+                <WifiOff className="size-9 opacity-45" aria-hidden="true" />
+                <p className="text-sm">账号离线，上线后可浏览 QQ 空间动态</p>
               </div>
-            </ImageViewerProvider>
-          )}
-        </div>
+            ) : isDetail ? (
+              <ImageViewerProvider items={galleryItems}>
+                <QzoneDetailView
+                  key={target.feed.id}
+                  initialFeed={target.feed}
+                  detail={detailQuery.data}
+                  isDetailPending={detailQuery.isPending && hasQzoneFeedRef(detailFeedRef)}
+                  isDetailError={detailQuery.isError}
+                  detailError={detailQuery.error}
+                  online={online}
+                  focusComments={target.focusComments}
+                  shouldRestoreScroll={restoreScrollTop > 0}
+                  refreshNonce={detailRefreshNonce}
+                  scrollerRef={scrollerRef}
+                  onRetryDetail={() => void detailQuery.refetch()}
+                  resolveName={resolveName}
+                  onOpenUserSpace={openUserSpace}
+                  onOpenDetail={openFeedDetail}
+                  onSelectGallery={setGalleryItems}
+                />
+              </ImageViewerProvider>
+            ) : activeQuery.isPending || (isFetchingNextPage && !feeds.length) ? (
+              <div className="mx-auto flex w-full max-w-[660px] flex-col gap-3.5 px-4 py-4">
+                <FeedSkeleton />
+                <FeedSkeleton />
+                <FeedSkeleton />
+              </div>
+            ) : activeQuery.isError && feeds.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+                <p className="max-w-sm text-danger text-sm">{errorMessage(activeQuery.error)}</p>
+                <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
+                  重试
+                </Button>
+              </div>
+            ) : feeds.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
+                <Compass className="size-9 opacity-40" aria-hidden="true" />
+                <p className="text-sm">暂无可展示的动态</p>
+                <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
+                  刷新
+                </Button>
+              </div>
+            ) : (
+              <ImageViewerProvider items={galleryItems}>
+                <div className="mx-auto flex w-full max-w-[660px] flex-col gap-3.5 px-4 py-4 pb-8">
+                  {activeQuery.isRefetchError && (
+                    <div className="flex items-center justify-center gap-2">
+                      <p className="text-danger text-sm">{errorMessage(activeQuery.error)}</p>
+                      <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
+                        重试
+                      </Button>
+                    </div>
+                  )}
+                  {feeds.map((feed) => (
+                    <QzoneFeedCard
+                      key={feed.id}
+                      feed={feed}
+                      resolveName={resolveName}
+                      onOpenUserSpace={openUserSpace}
+                      onOpenDetail={openFeedDetail}
+                      onSelectGallery={setGalleryItems}
+                    />
+                  ))}
+
+                  {isFetchingNextPage ? (
+                    <div className="flex justify-center py-2">
+                      <Spinner size="sm" />
+                    </div>
+                  ) : isFetchNextPageError ? (
+                    <div className="flex flex-col items-center gap-2 py-2 text-center">
+                      <p className="text-danger text-xs">{errorMessage(activeQuery.error)}</p>
+                      <Button size="sm" variant="secondary" onPress={() => void fetchNextPage()}>
+                        重试
+                      </Button>
+                    </div>
+                  ) : (
+                    !hasNextPage && <p className="pt-1 text-center text-muted text-xs">没有更多动态了</p>
+                  )}
+                </div>
+              </ImageViewerProvider>
+            )}
+          </div>
+        </QzoneDirectoryProvider>
       </div>
     </section>
   );

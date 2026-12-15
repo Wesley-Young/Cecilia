@@ -93,6 +93,9 @@ export class ContactService {
   private groupsRefreshStartedAt = 0;
   private friendsScheduled: ScheduledRefresh | undefined;
   private groupsScheduled: ScheduledRefresh | undefined;
+  private readonly pendingProfiles = new Map<string, Promise<UserProfile>>();
+  private activeProfileRequests = 0;
+  private readonly profileWaitQueue: (() => void)[] = [];
   private loaded = false;
   private refreshing: Promise<void> | undefined;
   private sessionGeneration = 0;
@@ -935,9 +938,40 @@ export class ContactService {
     return [...byId.values(), ...unnamed].sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || b.time - a.time);
   }
 
-  /** Fetched from the server each time; the friend list does not carry it. */
+  private async runThrottledProfile<T>(task: () => Promise<T>): Promise<T> {
+    if (this.activeProfileRequests >= 4) {
+      await new Promise<void>((resolve) => {
+        this.profileWaitQueue.push(resolve);
+      });
+    }
+    this.activeProfileRequests += 1;
+    try {
+      return await task();
+    } finally {
+      this.activeProfileRequests -= 1;
+      const next = this.profileWaitQueue.shift();
+      if (next) next();
+    }
+  }
+
+  private deduplicatedProfile(key: string, fetcher: () => Promise<UserProfile>): Promise<UserProfile> {
+    const existing = this.pendingProfiles.get(key);
+    if (existing) return existing;
+    const promise = this.runThrottledProfile(fetcher).finally(() => {
+      if (this.pendingProfiles.get(key) === promise) this.pendingProfiles.delete(key);
+    });
+    this.pendingProfiles.set(key, promise);
+    return promise;
+  }
+
+  /** Fetched from the server with in-flight deduplication and bounded concurrency. */
   profile(uin: number): Promise<UserProfile> {
-    return this.client.getUserProfile(uin);
+    return this.deduplicatedProfile(`uin:${uin}`, () => this.client.getUserProfile(uin));
+  }
+
+  /** Fetches a user's profile by UID when their numeric UIN is unavailable. */
+  profileByUid(uid: string): Promise<UserProfile> {
+    return this.deduplicatedProfile(`uid:${uid}`, () => this.client.getUserProfileByUid(uid));
   }
 
   /** Recent friend request notifications, newest first. */

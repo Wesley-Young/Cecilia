@@ -1,26 +1,30 @@
 import { faceSummary } from '@acidify/cecilia-core/model/face';
-import type {
-  QzoneComment,
-  QzoneFeed,
-  QzoneInlineNode,
-  QzoneMediaItem,
-  QzoneQuotedFeed,
+import {
+  hasQzoneFeedRef,
+  type QzoneComment,
+  type QzoneFeed,
+  type QzoneInlineNode,
+  type QzoneMediaItem,
+  type QzoneQuotedFeed,
+  qzoneAppLabel,
+  qzoneSpaceUrl,
 } from '@acidify/cecilia-core/model/qzone';
-import { qzoneAppLabel } from '@acidify/cecilia-core/model/qzone';
 import { Button, Chip, Popover } from '@heroui/react';
-import { ChevronDown, ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from 'react-aria-components';
 
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type InlineFaceSize, inlineFaceSizeClass } from '@/components/FaceView';
 import { type GalleryItem, useImageViewer } from '@/components/ImageViewer';
 import PeerAvatar from '@/components/PeerAvatar';
+import { QzoneUserLink, useQzoneUserDisplay } from '@/components/QzoneUserLabel';
 import { useAnimatedFace, useFaceDetailByEmCode } from '@/lib/faces';
 import { messageTime, videoDuration } from '@/lib/format';
 import { qzoneMediaUrl } from '@/lib/qzone';
 
 const defaultVisibleComments = 4;
+const defaultVisibleReplies = 2;
 /** Number of visible lines when a tall or long feed body is collapsed. */
 const collapsedFeedContentLines = 6;
 /** Collapse a feed body only when its full height exceeds this many lines, avoiding a toggle that saves <2 lines. */
@@ -47,7 +51,33 @@ interface FeedCardProps {
   feed: QzoneFeed;
   resolveName: (uin: number, fallback: string) => string;
   onOpenUserSpace: (uin: number, name: string) => void;
+  onOpenDetail: (feed: QzoneFeed, options?: { focusComments?: boolean }) => void;
   onSelectGallery: (items: readonly GalleryItem[]) => void;
+}
+
+/** Synthesizes a preview `QzoneFeed` from a quoted post so the detail view can open it immediately while loading. */
+export function buildQuotedFeedPreview(quote: QzoneQuotedFeed, fallbackWebUrl: string): QzoneFeed {
+  const tid = quote.ref?.ugcId || quote.ref?.feedId || '';
+  const idKey = quote.ref?.feedId || quote.ref?.ufKey || tid || `quote_${quote.authorUin}_${quote.time ?? 0}`;
+  return {
+    id: `${quote.authorUin}_${idKey}`,
+    tid,
+    appid: 311,
+    author: {
+      uin: quote.authorUin,
+      name: quote.authorName,
+    },
+    time: quote.time ?? 0,
+    content: quote.content,
+    media: quote.media,
+    likeCount: 0,
+    liked: false,
+    likePreview: [],
+    commentCount: 0,
+    comments: [],
+    webUrl: quote.authorUin > 0 ? qzoneSpaceUrl(quote.authorUin, tid || undefined) : fallbackWebUrl,
+    ...(quote.ref ? { ref: quote.ref } : {}),
+  };
 }
 
 function FallbackQzoneFace({
@@ -164,7 +194,7 @@ function InlineFace({
   return <FallbackQzoneFace code={code} url={url} label={label} size={size} />;
 }
 
-function InlineNodes({
+export function QzoneInlineNodes({
   nodes,
   resolveName,
   onOpenUserSpace,
@@ -370,7 +400,7 @@ function CollapsibleContent({
             clamped ? clampClass : ''
           }`}
         >
-          <InlineNodes nodes={nodes} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
+          <QzoneInlineNodes nodes={nodes} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
         </div>
       </div>
       {collapsible && (
@@ -442,7 +472,7 @@ function FeedImageTile({
   );
 }
 
-function MediaGrid({
+export function QzoneMediaGrid({
   galleryId,
   media,
   authorName,
@@ -540,48 +570,78 @@ function MediaGrid({
   );
 }
 
-function QuoteBlock({
+export function QzoneQuoteBlock({
   galleryId,
   quote,
   webUrl,
   resolveName,
   onOpenUserSpace,
+  onOpenDetail,
   onSelectGallery,
+  collapsible = true,
 }: {
   galleryId: string;
   quote: QzoneQuotedFeed;
   webUrl: string;
   resolveName: (uin: number, fallback: string) => string;
   onOpenUserSpace: (uin: number, name: string) => void;
+  onOpenDetail?: (feed: QzoneFeed, options?: { focusComments?: boolean }) => void;
   onSelectGallery: (items: readonly GalleryItem[]) => void;
+  collapsible?: boolean;
 }) {
-  const quoteAuthor = quote.authorUin > 0 ? resolveName(quote.authorUin, quote.authorName) : quote.authorName;
+  const quoteHeaderRef = useRef<HTMLDivElement>(null);
+  const { name: quoteAuthor, resolvedUin: quoteAuthorUin } = useQzoneUserDisplay({
+    uin: quote.authorUin,
+    uid: quote.authorUid,
+    fallbackName: quote.authorName,
+    observeRef: quoteHeaderRef,
+  });
+  const canOpenQuote = Boolean(onOpenDetail && hasQzoneFeedRef(quote.ref));
+
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-separator/70 bg-default/40 px-3.5 py-2.5">
-      <div className="flex items-center gap-1.5 text-muted text-xs">
-        <Repeat2 className="size-3.5 shrink-0" aria-hidden="true" />
-        {quote.authorUin > 0 ? (
-          <button
-            type="button"
-            onClick={() => onOpenUserSpace(quote.authorUin, quoteAuthor)}
-            className="cursor-pointer truncate font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+      <div ref={quoteHeaderRef} className="flex items-center justify-between gap-2 text-muted text-xs">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Repeat2 className="size-3.5 shrink-0" aria-hidden="true" />
+          {quoteAuthorUin > 0 ? (
+            <button
+              type="button"
+              onClick={() => onOpenUserSpace(quoteAuthorUin, quoteAuthor)}
+              className="cursor-pointer truncate font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              {quoteAuthor}
+            </button>
+          ) : (
+            <span className="truncate font-medium text-foreground">{quoteAuthor}</span>
+          )}
+        </div>
+        {canOpenQuote && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => onOpenDetail?.(buildQuotedFeedPreview(quote, webUrl))}
+            className="-mr-1.5 h-6 shrink-0 gap-0.5 px-1.5 text-muted text-xs hover:text-foreground"
           >
-            {quoteAuthor}
-          </button>
-        ) : (
-          <span className="truncate font-medium text-foreground">{quoteAuthor}</span>
+            <span>查看原动态</span>
+            <ChevronRight className="size-3.5" aria-hidden="true" />
+          </Button>
         )}
       </div>
-      {quote.content.length > 0 && (
-        <CollapsibleContent
-          nodes={quote.content}
-          clampLines={collapsedQuoteContentLines}
-          collapseThresholdLines={collapseQuoteContentThresholdLines}
-          resolveName={resolveName}
-          onOpenUserSpace={onOpenUserSpace}
-        />
-      )}
-      <MediaGrid
+      {quote.content.length > 0 &&
+        (collapsible ? (
+          <CollapsibleContent
+            nodes={quote.content}
+            clampLines={collapsedQuoteContentLines}
+            collapseThresholdLines={collapseQuoteContentThresholdLines}
+            resolveName={resolveName}
+            onOpenUserSpace={onOpenUserSpace}
+          />
+        ) : (
+          <div className="selectable w-full whitespace-pre-wrap break-words text-sm leading-relaxed">
+            <QzoneInlineNodes nodes={quote.content} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
+          </div>
+        ))}
+      <QzoneMediaGrid
         galleryId={galleryId}
         media={quote.media}
         authorName={quoteAuthor}
@@ -601,44 +661,34 @@ function CommentRow({
   resolveName: (uin: number, fallback: string) => string;
   onOpenUserSpace: (uin: number, name: string) => void;
 }) {
-  const author = comment.authorUin > 0 ? resolveName(comment.authorUin, comment.authorName) : comment.authorName;
-  const replyTo =
-    comment.replyToUin && comment.replyToName
-      ? resolveName(comment.replyToUin, comment.replyToName)
-      : comment.replyToName;
+  const hasReplyTo = Boolean(comment.replyToUin || comment.replyToUid || comment.replyToName);
 
   return (
     <div className="selectable break-words text-xs leading-relaxed">
-      {comment.authorUin > 0 ? (
-        <button
-          type="button"
-          onClick={() => onOpenUserSpace(comment.authorUin, author)}
-          className="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          {author}
-        </button>
-      ) : (
-        <span className="font-medium text-foreground">{author}</span>
-      )}
-      {replyTo && (
+      <QzoneUserLink
+        uin={comment.authorUin}
+        uid={comment.authorUid}
+        fallbackName={comment.authorName}
+        onOpenUserSpace={onOpenUserSpace}
+        buttonClassName="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+        textClassName="font-medium text-foreground"
+      />
+      {hasReplyTo && (
         <>
           <span className="mx-1 text-muted">回复</span>
-          {comment.replyToUin ? (
-            <button
-              type="button"
-              onClick={() => onOpenUserSpace(comment.replyToUin as number, replyTo)}
-              className="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-            >
-              {replyTo}
-            </button>
-          ) : (
-            <span className="font-medium text-foreground">{replyTo}</span>
-          )}
+          <QzoneUserLink
+            uin={comment.replyToUin ?? 0}
+            uid={comment.replyToUid}
+            fallbackName={comment.replyToName ?? ''}
+            onOpenUserSpace={onOpenUserSpace}
+            buttonClassName="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            textClassName="font-medium text-foreground"
+          />
         </>
       )}
       <span className="text-muted">：</span>
       <span className="text-foreground/90">
-        <InlineNodes
+        <QzoneInlineNodes
           nodes={comment.content}
           resolveName={resolveName}
           onOpenUserSpace={onOpenUserSpace}
@@ -649,17 +699,64 @@ function CommentRow({
   );
 }
 
+function LikePopoverRow({
+  uin,
+  uid,
+  fallbackName,
+  onClose,
+  onOpenUserSpace,
+}: {
+  uin: number;
+  uid?: string | undefined;
+  fallbackName: string;
+  onClose: () => void;
+  onOpenUserSpace: (uin: number, name: string) => void;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const { name, resolvedUin } = useQzoneUserDisplay({
+    uin,
+    uid,
+    fallbackName,
+    observeRef: ref,
+  });
+
+  if (resolvedUin > 0) {
+    return (
+      <button
+        ref={ref as RefObject<HTMLButtonElement | null>}
+        type="button"
+        onClick={() => {
+          onClose();
+          onOpenUserSpace(resolvedUin, name);
+        }}
+        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        <PeerAvatar peer={{ scene: 'friend', uin: resolvedUin }} name={name} size="xs" />
+        <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>
+      </button>
+    );
+  }
+
+  return (
+    <div
+      ref={ref as RefObject<HTMLDivElement | null>}
+      className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground"
+    >
+      <PeerAvatar peer={{ scene: 'friend', uin: 0 }} name={name} size="xs" />
+      <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>
+    </div>
+  );
+}
+
 function LikeSummary({
   liked,
   likeCount,
   likePreview,
-  resolveName,
   onOpenUserSpace,
 }: {
   liked: boolean;
   likeCount: number;
   likePreview: QzoneFeed['likePreview'];
-  resolveName: (uin: number, fallback: string) => string;
   onOpenUserSpace: (uin: number, name: string) => void;
 }) {
   const [mode, setMode] = useState<'hover' | 'pinned' | null>(null);
@@ -702,22 +799,22 @@ function LikeSummary({
   };
 
   const totalLikes = Math.max(likeCount, likePreview.length);
-  const resolvedLikes = useMemo(() => {
+  const likeEntries = useMemo(() => {
     const seen = new Map<string, number>();
     return likePreview.map((person) => {
-      const name = person.uin > 0 ? resolveName(person.uin, person.name) : person.name;
-      const base = person.uin > 0 ? String(person.uin) : `anon:${name}`;
+      const base = person.uin > 0 ? String(person.uin) : person.uid ? `uid:${person.uid}` : `anon:${person.name}`;
       const occurrence = seen.get(base) ?? 0;
       seen.set(base, occurrence + 1);
       return {
         key: occurrence === 0 ? base : `${base}:${occurrence}`,
         uin: person.uin,
-        name,
+        uid: person.uid,
+        name: person.name,
       };
     });
-  }, [likePreview, resolveName]);
+  }, [likePreview]);
 
-  if (resolvedLikes.length === 0) {
+  if (likeEntries.length === 0) {
     return (
       <div className="flex min-w-0 items-center gap-1.5">
         <Heart className={`size-3.5 shrink-0 ${liked ? 'fill-current text-danger' : ''}`} aria-hidden="true" />
@@ -779,26 +876,15 @@ function LikeSummary({
               className="max-h-56 overflow-y-auto p-1.5 text-sm outline-none"
             >
               <ul className="space-y-0.5">
-                {resolvedLikes.map((person) => (
+                {likeEntries.map((person) => (
                   <li key={person.key}>
-                    {person.uin > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closeImmediately();
-                          onOpenUserSpace(person.uin, person.name);
-                        }}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
-                      >
-                        <PeerAvatar peer={{ scene: 'friend', uin: person.uin }} name={person.name} size="xs" />
-                        <span className="min-w-0 flex-1 truncate text-[13px]">{person.name}</span>
-                      </button>
-                    ) : (
-                      <div className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground">
-                        <PeerAvatar peer={{ scene: 'friend', uin: 0 }} name={person.name} size="xs" />
-                        <span className="min-w-0 flex-1 truncate text-[13px]">{person.name}</span>
-                      </div>
-                    )}
+                    <LikePopoverRow
+                      uin={person.uin}
+                      uid={person.uid}
+                      fallbackName={person.name}
+                      onClose={closeImmediately}
+                      onOpenUserSpace={onOpenUserSpace}
+                    />
                   </li>
                 ))}
               </ul>
@@ -810,39 +896,59 @@ function LikeSummary({
   );
 }
 
-const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, onSelectGallery }: FeedCardProps) {
+const FeedCard = memo(function FeedCard({
+  feed,
+  resolveName,
+  onOpenUserSpace,
+  onOpenDetail,
+  onSelectGallery,
+}: FeedCardProps) {
   const openLink = useExternalLink();
   const [expandedComments, setExpandedComments] = useState(false);
+  const authorHeaderRef = useRef<HTMLDivElement>(null);
 
-  const authorName = feed.author.uin > 0 ? resolveName(feed.author.uin, feed.author.name) : feed.author.name;
+  const { name: authorName, resolvedUin: authorUin } = useQzoneUserDisplay({
+    uin: feed.author.uin,
+    uid: feed.author.uid,
+    fallbackName: feed.author.name,
+    observeRef: authorHeaderRef,
+  });
   const appLabel = qzoneAppLabel(feed.appid);
-  const visibleComments = expandedComments ? feed.comments : feed.comments.slice(0, defaultVisibleComments);
-  const hiddenCommentCount = Math.max(0, feed.comments.length - visibleComments.length);
+  const canOpenDetail = hasQzoneFeedRef(feed.ref);
+  const totalComments = Math.max(feed.commentCount, feed.comments.length);
+  const visibleComments =
+    !canOpenDetail && expandedComments ? feed.comments : feed.comments.slice(0, defaultVisibleComments);
+  const hiddenLocalCommentCount = Math.max(0, feed.comments.length - visibleComments.length);
+  const hasMoreRemoteComments = totalComments > visibleComments.length;
   const hasFooter =
-    feed.likeCount > 0 || feed.likePreview.length > 0 || feed.commentCount > 0 || feed.comments.length > 0;
+    canOpenDetail ||
+    feed.likeCount > 0 ||
+    feed.likePreview.length > 0 ||
+    feed.commentCount > 0 ||
+    feed.comments.length > 0;
 
   return (
     <article className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-4">
       <header className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {feed.author.uin > 0 ? (
+        <div ref={authorHeaderRef} className="flex min-w-0 items-center gap-3">
+          {authorUin > 0 ? (
             <button
               type="button"
               aria-label={`查看 ${authorName} 的空间`}
-              onClick={() => onOpenUserSpace(feed.author.uin, authorName)}
+              onClick={() => onOpenUserSpace(authorUin, authorName)}
               className="shrink-0 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
-              <PeerAvatar peer={{ scene: 'friend', uin: feed.author.uin }} name={authorName} size="sm" />
+              <PeerAvatar peer={{ scene: 'friend', uin: authorUin }} name={authorName} size="sm" />
             </button>
           ) : (
             <PeerAvatar peer={{ scene: 'friend', uin: 0 }} name={authorName} size="sm" />
           )}
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              {feed.author.uin > 0 ? (
+              {authorUin > 0 ? (
                 <button
                   type="button"
-                  onClick={() => onOpenUserSpace(feed.author.uin, authorName)}
+                  onClick={() => onOpenUserSpace(authorUin, authorName)}
                   className="max-w-full cursor-pointer truncate font-medium text-foreground text-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   {authorName}
@@ -889,7 +995,7 @@ const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, on
         />
       )}
 
-      <MediaGrid
+      <QzoneMediaGrid
         galleryId={feed.id}
         media={feed.media}
         authorName={authorName}
@@ -898,12 +1004,13 @@ const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, on
       />
 
       {feed.quote && (
-        <QuoteBlock
+        <QzoneQuoteBlock
           galleryId={`${feed.id}:quote`}
           quote={feed.quote}
           webUrl={feed.webUrl}
           resolveName={resolveName}
           onOpenUserSpace={onOpenUserSpace}
+          onOpenDetail={onOpenDetail}
           onSelectGallery={onSelectGallery}
         />
       )}
@@ -922,39 +1029,102 @@ const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, on
                 liked={feed.liked}
                 likeCount={feed.likeCount}
                 likePreview={feed.likePreview}
-                resolveName={resolveName}
                 onOpenUserSpace={onOpenUserSpace}
               />
             )}
-            {(feed.commentCount > 0 || feed.comments.length > 0) && (
-              <div className="flex items-center gap-1">
-                <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="tabular-nums">{Math.max(feed.commentCount, feed.comments.length)}</span>
-              </div>
+            {(feed.commentCount > 0 || feed.comments.length > 0) &&
+              (canOpenDetail ? (
+                <button
+                  type="button"
+                  aria-label={`查看 ${totalComments} 条评论`}
+                  onClick={() => onOpenDetail(feed, { focusComments: true })}
+                  className="-mx-1.5 -my-0.5 flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-muted outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">{totalComments}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1">
+                  <MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">{totalComments}</span>
+                </div>
+              ))}
+            {canOpenDetail && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => onOpenDetail(feed)}
+                className="ml-auto -mr-1.5 h-6 gap-0.5 px-2 text-muted text-xs hover:text-foreground"
+              >
+                <span>查看详情</span>
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </Button>
             )}
           </div>
 
           {visibleComments.length > 0 && (
-            <div className="flex flex-col gap-1.5 rounded-xl bg-default/40 px-3 py-2">
-              {visibleComments.map((comment) => (
-                <CommentRow
-                  key={comment.id}
-                  comment={comment}
-                  resolveName={resolveName}
-                  onOpenUserSpace={onOpenUserSpace}
-                />
-              ))}
-              {hiddenCommentCount > 0 && (
+            <div className="flex flex-col gap-2 rounded-xl bg-default/40 px-3 py-2.5">
+              {visibleComments.map((comment) => {
+                const shownReplies = comment.replies.slice(0, defaultVisibleReplies);
+                const hiddenReplies = Math.max(0, comment.replyCount - shownReplies.length);
+                return (
+                  <div key={comment.id} className="flex flex-col gap-1">
+                    <CommentRow comment={comment} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
+                    {(shownReplies.length > 0 || hiddenReplies > 0) && (
+                      <div className="ml-1 flex flex-col gap-1 border-separator/80 border-l-2 pl-2.5">
+                        {shownReplies.map((reply) => (
+                          <CommentRow
+                            key={reply.id}
+                            comment={reply}
+                            resolveName={resolveName}
+                            onOpenUserSpace={onOpenUserSpace}
+                          />
+                        ))}
+                        {hiddenReplies > 0 &&
+                          (canOpenDetail ? (
+                            <div>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onPress={() => onOpenDetail(feed, { focusComments: true })}
+                                className="-ml-1.5 h-5 px-1.5 text-muted text-xs hover:text-foreground"
+                              >
+                                查看全部 {comment.replyCount} 条回复
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-muted text-xs">共 {comment.replyCount} 条回复</span>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {canOpenDetail && hasMoreRemoteComments ? (
                 <div className="pt-0.5">
                   <Button
                     size="sm"
                     variant="ghost"
-                    onPress={() => setExpandedComments(true)}
-                    className="h-6 px-2 text-muted text-xs hover:text-foreground"
+                    onPress={() => onOpenDetail(feed, { focusComments: true })}
+                    className="-ml-2 h-6 px-2 text-muted text-xs hover:text-foreground"
                   >
-                    展开其余 {hiddenCommentCount} 条评论
+                    查看全部 {totalComments} 条评论
                   </Button>
                 </div>
+              ) : (
+                !canOpenDetail &&
+                hiddenLocalCommentCount > 0 && (
+                  <div className="pt-0.5">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => setExpandedComments(true)}
+                      className="-ml-2 h-6 px-2 text-muted text-xs hover:text-foreground"
+                    >
+                      展开其余 {hiddenLocalCommentCount} 条评论
+                    </Button>
+                  </div>
+                )
               )}
             </div>
           )}

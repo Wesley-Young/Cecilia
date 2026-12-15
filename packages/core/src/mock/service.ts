@@ -39,7 +39,16 @@ import type {
   RequestState,
 } from '#core/model/notification.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
-import type { QzoneFeedCursor, QzoneFeedPage, QzoneFeedTarget } from '#core/model/qzone.ts';
+import type {
+  QzoneCommentPage,
+  QzoneCommentRef,
+  QzoneFeedCursor,
+  QzoneFeedDetail,
+  QzoneFeedPage,
+  QzoneFeedRef,
+  QzoneFeedTarget,
+  QzoneReplyPage,
+} from '#core/model/qzone.ts';
 import {
   type MessageReaction,
   type ReactionUser,
@@ -62,7 +71,12 @@ import type {
   SyncFriendMessages,
   SyncGroupMessages,
 } from '#core/model/sync.ts';
-import { getMockQzonePage } from '#core/qzone/mock.ts';
+import {
+  getMockQzoneComments,
+  getMockQzoneFeedDetail,
+  getMockQzonePage,
+  getMockQzoneReplies,
+} from '#core/qzone/mock.ts';
 
 import { deflateSync } from 'node:zlib';
 
@@ -2400,6 +2414,25 @@ export class MockClient extends ChatClient {
     };
   }
 
+  async getUserProfileByUid(uid: string): Promise<UserProfile> {
+    const match = /^u_mock_(\d+)$/.exec(uid);
+    const uin = match ? Number(match[1]) : 0;
+    if (uin > 0) return this.getUserProfile(uin);
+    this.ensureOnline();
+    await delay(250);
+    return {
+      uin: 0,
+      nickname: '',
+      bio: '',
+      gender: 'unknown',
+      age: 0,
+      qid: '',
+      level: 0,
+      country: '',
+      city: '',
+    };
+  }
+
   async setMemberCard(group: number, uin: number, card: string) {
     this.ensureOnline();
     await delay(300);
@@ -3947,6 +3980,26 @@ export class MockClient extends ChatClient {
   async getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage> {
     this.ensureOnline();
     return getMockQzonePage(target, cursor?.attachInfo);
+  }
+
+  async getQzoneFeedDetail(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneFeedDetail> {
+    this.ensureOnline();
+    return getMockQzoneFeedDetail(feed, attachInfo);
+  }
+
+  async getQzoneComments(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneCommentPage> {
+    this.ensureOnline();
+    return getMockQzoneComments(feed, attachInfo);
+  }
+
+  async getQzoneReplies(
+    feed: QzoneFeedRef,
+    comment: QzoneCommentRef,
+    attachInfo?: string,
+    _commentAttachInfo?: string,
+  ): Promise<QzoneReplyPage> {
+    this.ensureOnline();
+    return getMockQzoneReplies(feed, comment, attachInfo);
   }
 
   getQuickLoginCredentials(): Promise<QuickLoginCredentials> {
