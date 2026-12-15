@@ -14,6 +14,7 @@ import {
   getQzoneScrollTop,
   goBackQzone,
   type QzoneTransition,
+  qzoneSectionNames,
   qzoneTargetKey,
   saveQzoneScrollTop,
   selectQzoneUser,
@@ -91,35 +92,18 @@ export default function QzonePane() {
   );
 
   const userTargetUin = target.kind === 'self' ? selfUin : target.kind === 'user' ? target.uin : null;
-  const isFriendTimeline = target.kind === 'friends';
-
-  const friendFeeds = useInfiniteQuery({
-    ...core.qzone.friendFeeds.infiniteQueryOptions(
-      { count: 15 },
-      {
-        getNextPageParam: (page) => (page.hasMore ? (page.nextCursor ?? undefined) : undefined),
-      },
+  const activeQuery = useInfiniteQuery({
+    ...core.qzone.feeds.infiniteQueryOptions(
+      { target: target.kind === 'recommended' ? 'recommended' : (userTargetUin ?? 'friends') },
+      { getNextPageParam: (page) => page.nextCursor },
     ),
-    enabled: online && isFriendTimeline,
-    staleTime: staleTimeMs,
-    retry: false,
-  });
-
-  const userFeeds = useInfiniteQuery({
-    ...core.qzone.userFeeds.infiniteQueryOptions(
-      { uin: userTargetUin ?? 1, count: 15 },
-      {
-        getNextPageParam: (page) => (page.hasMore ? (page.nextCursor ?? undefined) : undefined),
-      },
-    ),
-    enabled: online && !isFriendTimeline && userTargetUin !== null,
+    enabled: online,
     staleTime: staleTimeMs,
     retry: false,
   });
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [galleryItems, setGalleryItems] = useState<readonly GalleryItem[]>([]);
-  const activeQuery = isFriendTimeline ? friendFeeds : userFeeds;
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = activeQuery;
 
   const feeds = useMemo(() => {
@@ -166,24 +150,21 @@ export default function QzonePane() {
   }, [maybeLoadMore, navigationSeq, target]);
 
   useEffect(() => {
-    if (feeds.length > 0 && restoredSeqRef.current === navigationSeq) maybeLoadMore();
-  }, [feeds.length, maybeLoadMore, navigationSeq]);
+    if (online && restoredSeqRef.current === navigationSeq) maybeLoadMore();
+  }, [online, maybeLoadMore, navigationSeq]);
 
-  const degraded = activeQuery.data?.pages.some((page) => page.degraded) ?? false;
   const isMock = statusQuery.data?.mode === 'mock';
   const webUrl =
     userTargetUin !== null
       ? qzoneSpaceUrl(userTargetUin)
-      : selfUin !== null
-        ? qzoneSpaceUrl(selfUin)
-        : 'https://user.qzone.qq.com/';
+      : target.kind === 'friends' && selfUin
+        ? `${qzoneSpaceUrl(selfUin)}/infocenter`
+        : null;
 
   const headerTitle =
-    target.kind === 'friends'
-      ? '好友动态'
-      : target.kind === 'self'
-        ? '我的空间'
-        : resolveName(target.uin, target.name ?? String(target.uin));
+    target.kind === 'user'
+      ? resolveName(target.uin, target.name ?? String(target.uin))
+      : qzoneSectionNames[target.kind];
 
   const openUserSpace = useCallback((uin: number, name: string) => {
     selectQzoneUser(uin, name);
@@ -230,11 +211,6 @@ export default function QzonePane() {
               演示数据
             </Chip>
           )}
-          {degraded && (
-            <Chip size="sm" variant="soft" color="warning" className="app-no-drag shrink-0">
-              降级接口
-            </Chip>
-          )}
         </div>
 
         <div className="app-no-drag flex shrink-0 items-center gap-1">
@@ -249,15 +225,18 @@ export default function QzonePane() {
           >
             <RefreshCw className={`size-4 ${activeQuery.isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => openLink?.(webUrl)}
-            className="h-8 gap-1.5 px-2.5 text-muted text-xs hover:text-foreground"
-          >
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">在浏览器打开</span>
-          </Button>
+          {webUrl && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => openLink?.(webUrl)}
+              aria-label="在浏览器打开"
+              className="h-8 gap-1.5 px-2.5 text-muted text-xs hover:text-foreground"
+            >
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+              <span className="hidden lg:inline">在浏览器打开</span>
+            </Button>
+          )}
         </div>
       </header>
 
@@ -268,7 +247,7 @@ export default function QzonePane() {
               <WifiOff className="size-9 opacity-45" aria-hidden="true" />
               <p className="text-sm">账号离线，上线后可浏览 QQ 空间动态</p>
             </div>
-          ) : activeQuery.isPending ? (
+          ) : activeQuery.isPending || (isFetchingNextPage && !feeds.length) ? (
             <div className="mx-auto flex w-full max-w-[660px] flex-col gap-3.5 px-4 py-4">
               <FeedSkeleton />
               <FeedSkeleton />
@@ -277,31 +256,29 @@ export default function QzonePane() {
           ) : activeQuery.isError && feeds.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
               <p className="max-w-sm text-danger text-sm">{errorMessage(activeQuery.error)}</p>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
-                  重试
-                </Button>
-                <Button size="sm" variant="ghost" onPress={() => openLink?.(webUrl)}>
-                  在浏览器查看
-                </Button>
-              </div>
+              <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
+                重试
+              </Button>
             </div>
           ) : feeds.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-muted">
               <Compass className="size-9 opacity-40" aria-hidden="true" />
               <p className="text-sm">暂无可展示的动态</p>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
-                  刷新
-                </Button>
-                <Button size="sm" variant="ghost" onPress={() => openLink?.(webUrl)}>
-                  在浏览器查看
-                </Button>
-              </div>
+              <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
+                刷新
+              </Button>
             </div>
           ) : (
             <ImageViewerProvider items={galleryItems}>
               <div className="mx-auto flex w-full max-w-[660px] flex-col gap-3.5 px-4 py-4 pb-8">
+                {activeQuery.isRefetchError && (
+                  <div className="flex items-center justify-center gap-2">
+                    <p className="text-danger text-sm">{errorMessage(activeQuery.error)}</p>
+                    <Button size="sm" variant="secondary" onPress={() => void activeQuery.refetch()}>
+                      重试
+                    </Button>
+                  </div>
+                )}
                 {feeds.map((feed) => (
                   <QzoneFeedCard
                     key={feed.id}

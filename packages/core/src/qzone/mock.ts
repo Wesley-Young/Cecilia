@@ -1,6 +1,6 @@
 import { AppError } from '#core/errors.ts';
-import { type QzoneFeed, type QzoneFeedPage, qzoneSpaceUrl } from '#core/model/qzone.ts';
-import { decodeCursor, encodeCursor, parseInlineNodes } from './parser.ts';
+import { type QzoneFeed, type QzoneFeedPage, type QzoneFeedTarget, qzoneSpaceUrl } from '#core/model/qzone.ts';
+import { parseInlineNodes } from './inline.ts';
 
 function svgCardDataUrl(title: string, subtitle: string, from: string, to: string, width = 960, height = 640): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -80,13 +80,6 @@ function buildMockFeeds(now: number): QzoneFeed[] {
           content: parseInlineNodes('咖啡馆那张的构图也很舒服。'),
         },
       ],
-      interaction: {
-        unikey: qzoneSpaceUrl(10006, 'mock_01'),
-        curkey: qzoneSpaceUrl(10006, 'mock_01'),
-        topicId: '10006_mock_01__1',
-        appid: 311,
-        abstime: now - 18 * 60,
-      },
       webUrl: qzoneSpaceUrl(10006, 'mock_01'),
     },
     {
@@ -116,13 +109,6 @@ function buildMockFeeds(now: number): QzoneFeed[] {
           content: parseInlineNodes('终于不用重启续命了，好耶'),
         },
       ],
-      interaction: {
-        unikey: qzoneSpaceUrl(10001, 'mock_02'),
-        curkey: qzoneSpaceUrl(10001, 'mock_02'),
-        topicId: '10001_mock_02__1',
-        appid: 311,
-        abstime: now - 2 * hour,
-      },
       webUrl: qzoneSpaceUrl(10001, 'mock_02'),
     },
     {
@@ -213,23 +199,25 @@ function buildMockFeeds(now: number): QzoneFeed[] {
 const pageSize = 4;
 
 /** Serves deterministic mock Qzone pages for `pnpm dev:mock` UI verification. */
-export function getMockQzonePage(options: { targetUin?: number; cursor?: string }): QzoneFeedPage {
+export function getMockQzonePage(target: QzoneFeedTarget, cursor?: string): QzoneFeedPage {
   // Simulate a permission-restricted friend space (Abel / 10002) for error-state UX verification.
-  if (options.targetUin === 10002) {
+  if (target === 10002) {
     throw new AppError('precondition_failed', '对方空间设置了访问权限，无法查看');
   }
   const now = Math.floor(Date.now() / 1000);
   const all = buildMockFeeds(now);
-  const filtered = options.targetUin !== undefined ? all.filter((item) => item.author.uin === options.targetUin) : all;
-  const decoded = decodeCursor(options.cursor);
-  const page = decoded?.k === 'mock' ? decoded.p : 0;
-  const start = page * pageSize;
+  const filtered =
+    typeof target === 'number'
+      ? all.filter((item) => item.author.uin === target)
+      : target === 'recommended'
+        ? all.filter((item) => item.author.uin !== 10000).sort((a, b) => b.likeCount - a.likeCount)
+        : all;
+  const start = Number(cursor ?? 0);
+  if (!Number.isSafeInteger(start) || start < 0) throw new AppError('bad_request', '分页参数无效');
   const items = filtered.slice(start, start + pageSize);
   const hasMore = start + items.length < filtered.length;
   return {
     items,
-    nextCursor: hasMore ? encodeCursor({ k: 'mock', p: page + 1 }) : null,
-    hasMore,
-    source: 'mock',
+    nextCursor: hasMore ? { attachInfo: String(start + items.length), refreshId: null } : null,
   };
 }

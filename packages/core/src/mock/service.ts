@@ -7,7 +7,6 @@ import {
   type LogoutOptions,
   type PinnedPeers,
   type SendResult,
-  type WebAuthBundle,
 } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
@@ -40,6 +39,7 @@ import type {
   RequestState,
 } from '#core/model/notification.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
+import type { QzoneFeedCursor, QzoneFeedPage, QzoneFeedTarget } from '#core/model/qzone.ts';
 import {
   type MessageReaction,
   type ReactionUser,
@@ -62,6 +62,7 @@ import type {
   SyncFriendMessages,
   SyncGroupMessages,
 } from '#core/model/sync.ts';
+import { getMockQzonePage } from '#core/qzone/mock.ts';
 
 import { deflateSync } from 'node:zlib';
 
@@ -3915,14 +3916,9 @@ export class MockClient extends ChatClient {
     return true;
   }
 
-  async getWebAuth(_domain: string): Promise<WebAuthBundle> {
+  async getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage> {
     this.ensureOnline();
-    return {
-      uin: self.uin,
-      skey: '@mockSkey00',
-      pSkey: 'mock-p-skey',
-      gTk: 5381,
-    };
+    return getMockQzonePage(target, cursor?.attachInfo);
   }
 
   getQuickLoginCredentials(): Promise<QuickLoginCredentials> {
