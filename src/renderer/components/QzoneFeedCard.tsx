@@ -8,8 +8,8 @@ import type {
 } from '@acidify/cecilia-core/model/qzone';
 import { qzoneAppLabel } from '@acidify/cecilia-core/model/qzone';
 import { Button, Chip, Popover } from '@heroui/react';
-import { ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from 'react-aria-components';
 
 import { useExternalLink } from '@/components/ExternalLinkDialog';
@@ -21,10 +21,27 @@ import { messageTime, videoDuration } from '@/lib/format';
 import { qzoneMediaUrl } from '@/lib/qzone';
 
 const defaultVisibleComments = 4;
+/** Number of visible lines when a tall or long feed body is collapsed. */
+const collapsedFeedContentLines = 6;
+/** Collapse a feed body only when its full height exceeds this many lines, avoiding a toggle that saves <2 lines. */
+const collapseFeedContentThresholdLines = 8;
+/** Number of visible lines when a quoted feed body is collapsed. */
+const collapsedQuoteContentLines = 4;
+/** Collapse a quoted feed body only when its full height exceeds this many lines. */
+const collapseQuoteContentThresholdLines = 6;
+/** Fallback line height for `text-sm leading-relaxed` (14px * 1.625) if computed style is unavailable. */
+const fallbackContentLineHeightPx = 22.75;
+/** Safety fallback timeout matching `.collapsible-text` transition duration in `styles.css`. */
+const contentToggleFallbackMs = 320;
 /** Intentional dwell delay before opening the liker list on hover. */
 const hoverLikesOpenDelayMs = 200;
 /** Grace period when moving the pointer from the like summary into its hover popover. */
 const hoverLikesCloseDelayMs = 160;
+
+const contentClampClass = {
+  4: 'line-clamp-4',
+  6: 'line-clamp-6',
+} as const;
 
 interface FeedCardProps {
   feed: QzoneFeed;
@@ -221,6 +238,162 @@ function InlineNodes({
   );
 }
 
+function CollapsibleContent({
+  nodes,
+  clampLines,
+  collapseThresholdLines,
+  resolveName,
+  onOpenUserSpace,
+}: {
+  nodes: readonly QzoneInlineNode[];
+  clampLines: keyof typeof contentClampClass;
+  collapseThresholdLines: number;
+  resolveName: (uin: number, fallback: string) => string;
+  onOpenUserSpace: (uin: number, name: string) => void;
+}) {
+  const clipRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const lastWidthRef = useRef<number>(-1);
+  const animationTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [collapsible, setCollapsible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [animating, setAnimating] = useState(false);
+  const clampClass = contentClampClass[clampLines];
+
+  const finishAnimation = useCallback(() => {
+    clearTimeout(animationTimerRef.current);
+    animationTimerRef.current = undefined;
+    setAnimating(false);
+  }, []);
+
+  useEffect(
+    () => () => {
+      clearTimeout(animationTimerRef.current);
+      animationTimerRef.current = undefined;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (!animating && clipRef.current) {
+      clipRef.current.style.height = '';
+    }
+  }, [animating]);
+
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el || nodes.length === 0) return;
+
+    const measure = () => {
+      lastWidthRef.current = el.clientWidth;
+      const parsedLineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
+      const lineHeight =
+        Number.isFinite(parsedLineHeight) && parsedLineHeight > 0 ? parsedLineHeight : fallbackContentLineHeightPx;
+      const thresholdPx = lineHeight * collapseThresholdLines + 2;
+      const wasClamped = el.classList.contains(clampClass);
+      if (wasClamped) el.classList.remove(clampClass);
+      const fullHeight = el.scrollHeight;
+      if (wasClamped) el.classList.add(clampClass);
+      const exceeds = fullHeight > thresholdPx;
+      setCollapsible((current) => (current === exceeds ? current : exceeds));
+    };
+
+    measure();
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === lastWidthRef.current) return;
+      finishAnimation();
+      measure();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [clampClass, collapseThresholdLines, finishAnimation, nodes]);
+
+  const handleToggle = () => {
+    const nextExpanded = !expanded;
+    const clipEl = clipRef.current;
+    const contentEl = contentRef.current;
+    if (!clipEl || !contentEl || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finishAnimation();
+      setExpanded(nextExpanded);
+      return;
+    }
+
+    const startHeight = clipEl.getBoundingClientRect().height;
+    let targetHeight: number;
+    if (nextExpanded) {
+      contentEl.classList.remove(clampClass);
+      targetHeight = contentEl.scrollHeight;
+    } else {
+      contentEl.classList.add(clampClass);
+      targetHeight = contentEl.getBoundingClientRect().height;
+      contentEl.classList.remove(clampClass);
+    }
+
+    if (Math.abs(targetHeight - startHeight) < 1) {
+      finishAnimation();
+      setExpanded(nextExpanded);
+      return;
+    }
+
+    clearTimeout(animationTimerRef.current);
+    clipEl.style.transition = 'none';
+    clipEl.dataset.animating = 'true';
+    clipEl.dataset.expanded = String(nextExpanded);
+    clipEl.style.height = `${startHeight}px`;
+    void clipEl.offsetHeight;
+    clipEl.style.transition = '';
+    clipEl.style.height = `${targetHeight}px`;
+
+    setAnimating(true);
+    setExpanded(nextExpanded);
+    animationTimerRef.current = setTimeout(finishAnimation, contentToggleFallbackMs);
+  };
+
+  const clamped = collapsible && !expanded && !animating;
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div
+        ref={clipRef}
+        data-animating={animating ? 'true' : undefined}
+        data-expanded={expanded ? 'true' : 'false'}
+        onTransitionEnd={(event) => {
+          if (event.target === clipRef.current && event.propertyName === 'height') {
+            finishAnimation();
+          }
+        }}
+        className="collapsible-text w-full"
+      >
+        <div
+          ref={contentRef}
+          className={`selectable w-full whitespace-pre-wrap break-words text-sm leading-relaxed ${
+            clamped ? clampClass : ''
+          }`}
+        >
+          <InlineNodes nodes={nodes} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
+        </div>
+      </div>
+      {collapsible && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={expanded}
+          onPress={handleToggle}
+          className="-ml-2 h-6 gap-1 px-2 font-medium text-muted text-xs hover:text-foreground"
+        >
+          <span>{expanded ? '收起' : '展开全文'}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className={`size-3.5 shrink-0 transition-transform duration-200 ease-spring-gentle motion-reduce:transition-none ${
+              expanded ? 'rotate-180' : ''
+            }`}
+          />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function FeedImageTile({
   img,
   index,
@@ -400,9 +573,13 @@ function QuoteBlock({
         )}
       </div>
       {quote.content.length > 0 && (
-        <p className="selectable whitespace-pre-wrap break-words text-sm leading-relaxed">
-          <InlineNodes nodes={quote.content} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
-        </p>
+        <CollapsibleContent
+          nodes={quote.content}
+          clampLines={collapsedQuoteContentLines}
+          collapseThresholdLines={collapseQuoteContentThresholdLines}
+          resolveName={resolveName}
+          onOpenUserSpace={onOpenUserSpace}
+        />
       )}
       <MediaGrid
         galleryId={galleryId}
@@ -703,9 +880,13 @@ const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, on
       </header>
 
       {feed.content.length > 0 && (
-        <div className="selectable whitespace-pre-wrap break-words text-sm leading-relaxed">
-          <InlineNodes nodes={feed.content} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
-        </div>
+        <CollapsibleContent
+          nodes={feed.content}
+          clampLines={collapsedFeedContentLines}
+          collapseThresholdLines={collapseFeedContentThresholdLines}
+          resolveName={resolveName}
+          onOpenUserSpace={onOpenUserSpace}
+        />
       )}
 
       <MediaGrid

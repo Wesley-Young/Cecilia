@@ -743,6 +743,16 @@ body {
   overflow: hidden;
 }
 
+/* Smooth height transition for clamped long-form text toggling between preview and full height. */
+.collapsible-text[data-animating="true"] {
+  overflow: hidden;
+  transition: height 240ms var(--motion-spring-gentle);
+}
+
+.collapsible-text[data-animating="true"][data-expanded="false"] {
+  transition: height 160ms var(--motion-exit);
+}
+
 /*
  * HeroUI desktop overlay motion tuning: unify Modal, AlertDialog, Popover, Dropdown, and Tabs.Indicator around the
  * same springy desktop rhythm instead of HeroUI's heavier iOS-style scale-down modal entry.
@@ -940,6 +950,8 @@ body {
   .pill-toggle[data-hidden="true"],
   .collapsible-row,
   .collapsible-row[data-open="false"],
+  .collapsible-text[data-animating="true"],
+  .collapsible-text[data-animating="true"][data-expanded="false"],
   .tabs__indicator,
   .overlay-scrollbar,
   .overlay-scrollbar[data-visible="true"],
