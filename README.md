@@ -111,6 +111,22 @@ pnpm build        # 构建桌面客户端
 pnpm build:server # 构建独立无头服务端（out/server/index.mjs）
 ```
 
+## 插件开发
+
+Cecilia 提供基于 `@acidify/cecilia-plugin-sdk` 的外部插件系统，主要特性：
+
+- **界面与消息扩展**：自定义消息渲染、链接预览、输入框工具栏与触发菜单、消息收发钩子、右键菜单、命令面板与快捷键、聊天侧边栏和独立导航页，复用宿主 React 运行时与主题化 UI 组件。
+- **主进程与系统能力**：按最小权限声明接入桌面通知拦截、托盘与应用菜单、隔离存储与加密凭据、网络请求，以及主/渲染进程间插件 RPC。
+- **低门槛开发与分发**：支持纯 CSS 样式插件与声明式配置表单（`configSchema`）；内置 Vite 打包插件，支持开发者模式本地目录热重载与 `.zip` 拖放安装。
+
+详细的 API、清单规范与打包流程已整理为 Agent Skill（[`skills/cecilia-plugin-dev`](./skills/cecilia-plugin-dev)），安装后可直接让 AI 协助开发插件，也可直接作为参考文档阅读：
+
+```bash
+npx skills add Wesley-Young/Cecilia
+```
+
+完整示例见 [`examples`](./examples)。
+
 ## See Also
 
 - [Yogurt](https://acidify.ntqqrev.org/yogurt/start) - 基于 Kotlin Multiplatform 的 Milky 协议端框架，原生支持 Windows / macOS / Linux
