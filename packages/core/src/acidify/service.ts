@@ -54,7 +54,6 @@ import {
   type PinnedPeers,
   type RecallReceipt,
   type SendResult,
-  type WebAuthBundle,
 } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
@@ -77,6 +76,7 @@ import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
+import type { QzoneFeedCursor, QzoneFeedPage, QzoneFeedTarget } from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete } from '#core/model/settings.ts';
@@ -120,6 +120,7 @@ import {
   toPeerFromModel,
   toPeerInput,
   toQrCodeState,
+  toQzoneFeed,
   toReactionUser,
   toRemoteMessage,
   toSyncFriendMessages,
@@ -1622,28 +1623,24 @@ export class AcidifyClient extends ChatClient {
     return (await this.online().faces.fetchMarketFaces(emojiPackageId, fetchKeys)).map(toMarketFace);
   }
 
-  async getWebAuth(domain: string): Promise<WebAuthBundle> {
-    const client = this.online();
+  async getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage> {
+    const { qzone } = this.online();
     try {
-      const [entries, gTk] = await Promise.all([
-        client.web.getCookies(domain),
-        client.web.getCsrfTokenByDomain(domain),
-      ]);
-      const cookies = new Map<string, string>();
-      for (const entry of entries) {
-        cookies.set(entry.key, entry.value);
-      }
-      const pSkey = cookies.get('p_skey') ?? '';
-      const skey = cookies.get('skey') ?? '';
-      const uin = Number(client.uin);
-      if (!pSkey) {
-        throw new AppError('bad_gateway', `无法获取 ${domain} 的网页登录态`);
-      }
-      return { uin, skey, pSkey, gTk };
+      const page = await (target === 'friends'
+        ? qzone.fetchFriendFeeds(cursor)
+        : target === 'recommended'
+          ? qzone.fetchPublicRecomFeeds(cursor)
+          : qzone.fetchMainPageFeeds(BigInt(target), cursor));
+      return {
+        items: page.feeds.map(toQzoneFeed),
+        nextCursor: page.nextCursor
+          ? { attachInfo: page.nextCursor.attachInfo, refreshId: page.nextCursor.refreshId ?? null }
+          : null,
+      };
     } catch (error) {
-      if (error instanceof AppError) throw error;
-      this.ctx.logger.warn(`Cannot fetch web credentials for ${domain}`, error);
-      throw new AppError('bad_gateway', `无法获取 ${domain} 的网页登录态`);
+      const info = classifyError(error);
+      const reason = info.serviceMessage || '加载 QQ 空间动态失败';
+      throw new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`);
     }
   }
 

@@ -1,12 +1,21 @@
 import { type Friend, friendName, isRobotUin } from '@acidify/cecilia-core/model/contact';
 import { Input, SearchField } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Compass, Heart, Search, User } from 'lucide-react';
+import { Compass, Heart, Search, Sparkles, User } from 'lucide-react';
 import { useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import PeerAvatar from '@/components/PeerAvatar';
-import { qzoneTargetKey, selectQzoneFriends, selectQzoneSelf, selectQzoneUser, useQzoneState } from '@/lib/qzone';
+import {
+  qzoneSectionNames,
+  qzoneSections,
+  qzoneTargetKey,
+  selectQzoneSection,
+  selectQzoneUser,
+  useQzoneState,
+} from '@/lib/qzone';
 import { core } from '@/lib/rpc';
+
+const sectionIcons = { friends: Compass, recommended: Sparkles, self: User };
 
 function matchesFriend(friend: Friend, query: string): boolean {
   const lower = query.toLowerCase();
@@ -115,34 +124,26 @@ export default function QzoneSidebar() {
         )}
 
         <nav aria-label="QQ 空间视图" className="space-y-0.5 pb-2">
-          <button
-            ref={bindRowRef('friends')}
-            type="button"
-            aria-current={target.kind === 'friends' ? 'page' : undefined}
-            onClick={selectQzoneFriends}
-            className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-              target.kind === 'friends'
-                ? 'font-medium text-accent-soft-foreground'
-                : 'text-foreground hover:bg-default-hover'
-            }`}
-          >
-            <Compass className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">好友动态</span>
-          </button>
-          <button
-            ref={bindRowRef('self')}
-            type="button"
-            aria-current={target.kind === 'self' ? 'page' : undefined}
-            onClick={selectQzoneSelf}
-            className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-              target.kind === 'self'
-                ? 'font-medium text-accent-soft-foreground'
-                : 'text-foreground hover:bg-default-hover'
-            }`}
-          >
-            <User className="size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">我的空间</span>
-          </button>
+          {qzoneSections.map((kind) => {
+            const Icon = sectionIcons[kind];
+            return (
+              <button
+                key={kind}
+                ref={bindRowRef(kind)}
+                type="button"
+                aria-current={target.kind === kind ? 'page' : undefined}
+                onClick={() => selectQzoneSection(kind)}
+                className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+                  target.kind === kind
+                    ? 'font-medium text-accent-soft-foreground'
+                    : 'text-foreground hover:bg-default-hover'
+                }`}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{qzoneSectionNames[kind]}</span>
+              </button>
+            );
+          })}
         </nav>
 
         {(searching || recentSpaces.length > 0) && (

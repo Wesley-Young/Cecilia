@@ -7,9 +7,10 @@ import type {
   QzoneQuotedFeed,
 } from '@acidify/cecilia-core/model/qzone';
 import { qzoneAppLabel } from '@acidify/cecilia-core/model/qzone';
-import { Button, Chip } from '@heroui/react';
-import { ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { Button, Chip, Popover } from '@heroui/react';
+import { ChevronDown, ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Pressable } from 'react-aria-components';
 
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type InlineFaceSize, inlineFaceSizeClass } from '@/components/FaceView';
@@ -20,6 +21,27 @@ import { messageTime, videoDuration } from '@/lib/format';
 import { qzoneMediaUrl } from '@/lib/qzone';
 
 const defaultVisibleComments = 4;
+/** Number of visible lines when a tall or long feed body is collapsed. */
+const collapsedFeedContentLines = 6;
+/** Collapse a feed body only when its full height exceeds this many lines, avoiding a toggle that saves <2 lines. */
+const collapseFeedContentThresholdLines = 8;
+/** Number of visible lines when a quoted feed body is collapsed. */
+const collapsedQuoteContentLines = 4;
+/** Collapse a quoted feed body only when its full height exceeds this many lines. */
+const collapseQuoteContentThresholdLines = 6;
+/** Fallback line height for `text-sm leading-relaxed` (14px * 1.625) if computed style is unavailable. */
+const fallbackContentLineHeightPx = 22.75;
+/** Safety fallback timeout matching `.collapsible-text` transition duration in `styles.css`. */
+const contentToggleFallbackMs = 320;
+/** Intentional dwell delay before opening the liker list on hover. */
+const hoverLikesOpenDelayMs = 200;
+/** Grace period when moving the pointer from the like summary into its hover popover. */
+const hoverLikesCloseDelayMs = 160;
+
+const contentClampClass = {
+  4: 'line-clamp-4',
+  6: 'line-clamp-6',
+} as const;
 
 interface FeedCardProps {
   feed: QzoneFeed;
@@ -216,6 +238,162 @@ function InlineNodes({
   );
 }
 
+function CollapsibleContent({
+  nodes,
+  clampLines,
+  collapseThresholdLines,
+  resolveName,
+  onOpenUserSpace,
+}: {
+  nodes: readonly QzoneInlineNode[];
+  clampLines: keyof typeof contentClampClass;
+  collapseThresholdLines: number;
+  resolveName: (uin: number, fallback: string) => string;
+  onOpenUserSpace: (uin: number, name: string) => void;
+}) {
+  const clipRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const lastWidthRef = useRef<number>(-1);
+  const animationTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [collapsible, setCollapsible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [animating, setAnimating] = useState(false);
+  const clampClass = contentClampClass[clampLines];
+
+  const finishAnimation = useCallback(() => {
+    clearTimeout(animationTimerRef.current);
+    animationTimerRef.current = undefined;
+    setAnimating(false);
+  }, []);
+
+  useEffect(
+    () => () => {
+      clearTimeout(animationTimerRef.current);
+      animationTimerRef.current = undefined;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (!animating && clipRef.current) {
+      clipRef.current.style.height = '';
+    }
+  }, [animating]);
+
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el || nodes.length === 0) return;
+
+    const measure = () => {
+      lastWidthRef.current = el.clientWidth;
+      const parsedLineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
+      const lineHeight =
+        Number.isFinite(parsedLineHeight) && parsedLineHeight > 0 ? parsedLineHeight : fallbackContentLineHeightPx;
+      const thresholdPx = lineHeight * collapseThresholdLines + 2;
+      const wasClamped = el.classList.contains(clampClass);
+      if (wasClamped) el.classList.remove(clampClass);
+      const fullHeight = el.scrollHeight;
+      if (wasClamped) el.classList.add(clampClass);
+      const exceeds = fullHeight > thresholdPx;
+      setCollapsible((current) => (current === exceeds ? current : exceeds));
+    };
+
+    measure();
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === lastWidthRef.current) return;
+      finishAnimation();
+      measure();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [clampClass, collapseThresholdLines, finishAnimation, nodes]);
+
+  const handleToggle = () => {
+    const nextExpanded = !expanded;
+    const clipEl = clipRef.current;
+    const contentEl = contentRef.current;
+    if (!clipEl || !contentEl || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finishAnimation();
+      setExpanded(nextExpanded);
+      return;
+    }
+
+    const startHeight = clipEl.getBoundingClientRect().height;
+    let targetHeight: number;
+    if (nextExpanded) {
+      contentEl.classList.remove(clampClass);
+      targetHeight = contentEl.scrollHeight;
+    } else {
+      contentEl.classList.add(clampClass);
+      targetHeight = contentEl.getBoundingClientRect().height;
+      contentEl.classList.remove(clampClass);
+    }
+
+    if (Math.abs(targetHeight - startHeight) < 1) {
+      finishAnimation();
+      setExpanded(nextExpanded);
+      return;
+    }
+
+    clearTimeout(animationTimerRef.current);
+    clipEl.style.transition = 'none';
+    clipEl.dataset.animating = 'true';
+    clipEl.dataset.expanded = String(nextExpanded);
+    clipEl.style.height = `${startHeight}px`;
+    void clipEl.offsetHeight;
+    clipEl.style.transition = '';
+    clipEl.style.height = `${targetHeight}px`;
+
+    setAnimating(true);
+    setExpanded(nextExpanded);
+    animationTimerRef.current = setTimeout(finishAnimation, contentToggleFallbackMs);
+  };
+
+  const clamped = collapsible && !expanded && !animating;
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div
+        ref={clipRef}
+        data-animating={animating ? 'true' : undefined}
+        data-expanded={expanded ? 'true' : 'false'}
+        onTransitionEnd={(event) => {
+          if (event.target === clipRef.current && event.propertyName === 'height') {
+            finishAnimation();
+          }
+        }}
+        className="collapsible-text w-full"
+      >
+        <div
+          ref={contentRef}
+          className={`selectable w-full whitespace-pre-wrap break-words text-sm leading-relaxed ${
+            clamped ? clampClass : ''
+          }`}
+        >
+          <InlineNodes nodes={nodes} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
+        </div>
+      </div>
+      {collapsible && (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-expanded={expanded}
+          onPress={handleToggle}
+          className="-ml-2 h-6 gap-1 px-2 font-medium text-muted text-xs hover:text-foreground"
+        >
+          <span>{expanded ? '收起' : '展开全文'}</span>
+          <ChevronDown
+            aria-hidden="true"
+            className={`size-3.5 shrink-0 transition-transform duration-200 ease-spring-gentle motion-reduce:transition-none ${
+              expanded ? 'rotate-180' : ''
+            }`}
+          />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function FeedImageTile({
   img,
   index,
@@ -395,9 +573,13 @@ function QuoteBlock({
         )}
       </div>
       {quote.content.length > 0 && (
-        <p className="selectable whitespace-pre-wrap break-words text-sm leading-relaxed">
-          <InlineNodes nodes={quote.content} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
-        </p>
+        <CollapsibleContent
+          nodes={quote.content}
+          clampLines={collapsedQuoteContentLines}
+          collapseThresholdLines={collapseQuoteContentThresholdLines}
+          resolveName={resolveName}
+          onOpenUserSpace={onOpenUserSpace}
+        />
       )}
       <MediaGrid
         galleryId={galleryId}
@@ -464,6 +646,167 @@ function CommentRow({
         />
       </span>
     </div>
+  );
+}
+
+function LikeSummary({
+  liked,
+  likeCount,
+  likePreview,
+  resolveName,
+  onOpenUserSpace,
+}: {
+  liked: boolean;
+  likeCount: number;
+  likePreview: QzoneFeed['likePreview'];
+  resolveName: (uin: number, fallback: string) => string;
+  onOpenUserSpace: (uin: number, name: string) => void;
+}) {
+  const [mode, setMode] = useState<'hover' | 'pinned' | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const openTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const cancelTimers = useCallback(() => {
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+  }, []);
+
+  useEffect(() => cancelTimers, [cancelTimers]);
+
+  const closeImmediately = useCallback(() => {
+    cancelTimers();
+    setMode(null);
+  }, [cancelTimers]);
+
+  const scheduleHoverOpen = () => {
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = undefined;
+    if (mode !== null || openTimerRef.current !== undefined) return;
+    openTimerRef.current = setTimeout(() => {
+      openTimerRef.current = undefined;
+      setMode((current) => current ?? 'hover');
+    }, hoverLikesOpenDelayMs);
+  };
+
+  const scheduleHoverClose = () => {
+    clearTimeout(openTimerRef.current);
+    openTimerRef.current = undefined;
+    clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = undefined;
+      setMode((current) => (current === 'hover' ? null : current));
+    }, hoverLikesCloseDelayMs);
+  };
+
+  const totalLikes = Math.max(likeCount, likePreview.length);
+  const resolvedLikes = useMemo(() => {
+    const seen = new Map<string, number>();
+    return likePreview.map((person) => {
+      const name = person.uin > 0 ? resolveName(person.uin, person.name) : person.name;
+      const base = person.uin > 0 ? String(person.uin) : `anon:${name}`;
+      const occurrence = seen.get(base) ?? 0;
+      seen.set(base, occurrence + 1);
+      return {
+        key: occurrence === 0 ? base : `${base}:${occurrence}`,
+        uin: person.uin,
+        name,
+      };
+    });
+  }, [likePreview, resolveName]);
+
+  if (resolvedLikes.length === 0) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Heart className={`size-3.5 shrink-0 ${liked ? 'fill-current text-danger' : ''}`} aria-hidden="true" />
+        <span className="tabular-nums">{totalLikes}</span>
+      </div>
+    );
+  }
+
+  const isOpen = mode !== null;
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={isOpen}
+        aria-haspopup="dialog"
+        aria-label={`共 ${totalLikes} 人赞过`}
+        onMouseEnter={scheduleHoverOpen}
+        onMouseLeave={scheduleHoverClose}
+        onClick={() => {
+          cancelTimers();
+          setMode((current) => (current === 'pinned' ? null : 'pinned'));
+        }}
+        className={`-mx-1.5 -my-0.5 flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus ${
+          isOpen ? 'bg-default-hover text-foreground' : 'text-muted'
+        }`}
+      >
+        <Heart className={`size-3.5 shrink-0 ${liked ? 'fill-current text-danger' : ''}`} aria-hidden="true" />
+        <span className="shrink-0 tabular-nums">{totalLikes}</span>
+      </button>
+
+      {isOpen && (
+        <Popover
+          isOpen
+          onOpenChange={(open) => {
+            if (!open) closeImmediately();
+          }}
+        >
+          <Pressable>
+            <span tabIndex={-1} aria-hidden="true" className="hidden" />
+          </Pressable>
+          <Popover.Content
+            triggerRef={triggerRef}
+            isNonModal={mode === 'hover'}
+            shouldCloseOnInteractOutside={(element) => !triggerRef.current?.contains(element)}
+            placement="top start"
+            offset={6}
+            className="app-no-drag w-60 rounded-xl"
+          >
+            <div
+              role="dialog"
+              aria-label="点赞列表"
+              onMouseEnter={() => {
+                clearTimeout(closeTimerRef.current);
+                closeTimerRef.current = undefined;
+              }}
+              onMouseLeave={scheduleHoverClose}
+              className="max-h-56 overflow-y-auto p-1.5 text-sm outline-none"
+            >
+              <ul className="space-y-0.5">
+                {resolvedLikes.map((person) => (
+                  <li key={person.key}>
+                    {person.uin > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeImmediately();
+                          onOpenUserSpace(person.uin, person.name);
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        <PeerAvatar peer={{ scene: 'friend', uin: person.uin }} name={person.name} size="xs" />
+                        <span className="min-w-0 flex-1 truncate text-[13px]">{person.name}</span>
+                      </button>
+                    ) : (
+                      <div className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-foreground">
+                        <PeerAvatar peer={{ scene: 'friend', uin: 0 }} name={person.name} size="xs" />
+                        <span className="min-w-0 flex-1 truncate text-[13px]">{person.name}</span>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Popover.Content>
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -537,9 +880,13 @@ const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, on
       </header>
 
       {feed.content.length > 0 && (
-        <div className="selectable whitespace-pre-wrap break-words text-sm leading-relaxed">
-          <InlineNodes nodes={feed.content} resolveName={resolveName} onOpenUserSpace={onOpenUserSpace} />
-        </div>
+        <CollapsibleContent
+          nodes={feed.content}
+          clampLines={collapsedFeedContentLines}
+          collapseThresholdLines={collapseFeedContentThresholdLines}
+          resolveName={resolveName}
+          onOpenUserSpace={onOpenUserSpace}
+        />
       )}
 
       <MediaGrid
@@ -571,22 +918,13 @@ const FeedCard = memo(function FeedCard({ feed, resolveName, onOpenUserSpace, on
         <footer className="flex flex-col gap-2 border-separator/70 border-t pt-2.5">
           <div className="flex flex-wrap items-center gap-3 text-muted text-xs">
             {(feed.likeCount > 0 || feed.likePreview.length > 0) && (
-              <div className="flex min-w-0 items-center gap-1.5">
-                <Heart
-                  className={`size-3.5 shrink-0 ${feed.liked ? 'fill-current text-danger' : ''}`}
-                  aria-hidden="true"
-                />
-                <span className="tabular-nums">{Math.max(feed.likeCount, feed.likePreview.length)}</span>
-                {feed.likePreview.length > 0 && (
-                  <span className="truncate text-muted">
-                    {feed.likePreview
-                      .slice(0, 4)
-                      .map((person) => resolveName(person.uin, person.name))
-                      .join('、')}
-                    {feed.likeCount > Math.min(feed.likePreview.length, 4) ? ' 等人' : ''}
-                  </span>
-                )}
-              </div>
+              <LikeSummary
+                liked={feed.liked}
+                likeCount={feed.likeCount}
+                likePreview={feed.likePreview}
+                resolveName={resolveName}
+                onOpenUserSpace={onOpenUserSpace}
+              />
             )}
             {(feed.commentCount > 0 || feed.comments.length > 0) && (
               <div className="flex items-center gap-1">

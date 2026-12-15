@@ -41,16 +41,7 @@ export interface QzoneQuotedFeed {
   media: QzoneMediaItem[];
 }
 
-/** Opaque Qzone protocol identifiers preserved for future interactive operations (like, comment, delete). */
-export interface QzoneFeedInteraction {
-  unikey: string;
-  curkey: string;
-  topicId: string;
-  appid: number;
-  abstime: number;
-}
-
-/** Normalized Qzone feed item across `feeds3_html_more`, `feeds_html_act_all`, and `emotion_cgi_msglist_v6`. */
+/** A normalized Qzone timeline entry. */
 export interface QzoneFeed {
   /** Stable deduplication key within the timeline (e.g. `<uin>_<tid>`). */
   id: string;
@@ -72,23 +63,24 @@ export interface QzoneFeed {
   likePreview: { uin: number; name: string }[];
   commentCount: number;
   comments: QzoneComment[];
-  interaction?: QzoneFeedInteraction | undefined;
   /** Direct web URL for opening this feed or space in the system browser. */
   webUrl: string;
   /** Fallback description shown when a complex or unrecognized Qzone card cannot be fully rendered natively. */
   unsupportedSummary?: string | undefined;
 }
 
-export type QzoneFeedSource = 'feeds3' | 'feeds_act' | 'emotion_v6' | 'mock';
+/** A numeric target selects the corresponding user's space. */
+export type QzoneFeedTarget = 'friends' | 'recommended' | number;
+
+export interface QzoneFeedCursor {
+  attachInfo: string;
+  refreshId: string | null;
+}
 
 /** One page of Qzone feeds returned by `QzoneService`. */
 export interface QzoneFeedPage {
   items: QzoneFeed[];
-  nextCursor: string | null;
-  hasMore: boolean;
-  source: QzoneFeedSource;
-  /** True when the primary endpoint failed or was rate-limited and a fallback endpoint served this page. */
-  degraded?: boolean | undefined;
+  nextCursor: QzoneFeedCursor | null;
 }
 
 /** Availability snapshot for the Qzone module in the active account session. */

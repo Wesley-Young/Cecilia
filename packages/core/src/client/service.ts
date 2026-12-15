@@ -17,6 +17,7 @@ import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
+import type { QzoneFeedCursor, QzoneFeedPage, QzoneFeedTarget } from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
@@ -50,14 +51,6 @@ export interface RecallReceipt {
   clientSeq: number;
   random: number;
   time: number;
-}
-
-/** Domain-scoped web session credentials obtained from the IM protocol layer; never exposed over RPC or logs. */
-export interface WebAuthBundle {
-  uin: number;
-  skey: string;
-  pSkey: string;
-  gTk: number;
 }
 
 export type FaceDetailLookup = (faceId: string) => FaceDetail | null;
@@ -261,8 +254,7 @@ export abstract class ChatClient {
   /** Stickers inside one owned market face package (`getMarketFaces`). */
   abstract getMarketFaces(emojiPackageId: number, fetchKeys?: boolean): Promise<MarketFace[]>;
 
-  /** Domain-scoped web cookies and CSRF token (`g_tk`) for internal protocol services such as Qzone. */
-  abstract getWebAuth(domain: string): Promise<WebAuthBundle>;
+  abstract getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage>;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */
   abstract getQuickLoginCredentials(): Promise<QuickLoginCredentials>;

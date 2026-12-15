@@ -2,8 +2,16 @@ import { useSyncExternalStore } from 'react';
 
 export type QzoneTarget =
   | { kind: 'friends' }
+  | { kind: 'recommended' }
   | { kind: 'self' }
   | { kind: 'user'; uin: number; name?: string | undefined };
+
+export const qzoneSections = ['friends', 'recommended', 'self'] as const;
+export const qzoneSectionNames = {
+  friends: '好友动态',
+  recommended: '空友爱看',
+  self: '我的空间',
+} satisfies Record<Exclude<QzoneTarget['kind'], 'user'>, string>;
 
 export interface RecentQzoneSpace {
   uin: number;
@@ -56,9 +64,7 @@ const listeners = new Set<() => void>();
 let qzoneOpener: (() => void) | undefined;
 
 export function qzoneTargetKey(target: QzoneTarget): string {
-  if (target.kind === 'friends') return 'friends';
-  if (target.kind === 'self') return 'self';
-  return `user:${target.uin}`;
+  return target.kind === 'user' ? `user:${target.uin}` : target.kind;
 }
 
 function sameTarget(a: QzoneTarget, b: QzoneTarget): boolean {
@@ -68,10 +74,9 @@ function sameTarget(a: QzoneTarget, b: QzoneTarget): boolean {
 }
 
 function sidebarOrderIndex(target: QzoneTarget, entries: readonly StoredRecentSpace[]): number {
-  if (target.kind === 'friends') return 0;
-  if (target.kind === 'self') return 1;
+  if (target.kind !== 'user') return qzoneSections.indexOf(target.kind);
   const index = entries.findIndex((item) => item.uin === target.uin);
-  return index >= 0 ? 2 + index : -1;
+  return index >= 0 ? qzoneSections.length + index : -1;
 }
 
 function verticalTransition(
@@ -199,23 +204,8 @@ export function setQzoneAccount(accountUin: number | null): void {
   });
 }
 
-export function selectQzoneFriends() {
-  const next: QzoneTarget = { kind: 'friends' };
-  const restoreScrollTop = sameTarget(state.target, next) ? 0 : getQzoneScrollTop(next);
-  const transition = verticalTransition(state.target, next, recentEntries);
-  historyStack = [];
-  setState({
-    ...state,
-    target: next,
-    navigationSeq: state.navigationSeq + 1,
-    restoreScrollTop,
-    transition,
-    canGoBack: false,
-  });
-}
-
-export function selectQzoneSelf() {
-  const next: QzoneTarget = { kind: 'self' };
+export function selectQzoneSection(kind: (typeof qzoneSections)[number]) {
+  const next = { kind };
   const restoreScrollTop = sameTarget(state.target, next) ? 0 : getQzoneScrollTop(next);
   const transition = verticalTransition(state.target, next, recentEntries);
   historyStack = [];
@@ -307,12 +297,10 @@ export function goBackQzone() {
 }
 
 export function openQzoneView(target?: QzoneTarget) {
-  if (target?.kind === 'friends') {
-    selectQzoneFriends();
-  } else if (target?.kind === 'self') {
-    selectQzoneSelf();
-  } else if (target?.kind === 'user') {
+  if (target?.kind === 'user') {
     selectQzoneUser(target.uin, target.name);
+  } else if (target) {
+    selectQzoneSection(target.kind);
   }
   qzoneOpener?.();
 }

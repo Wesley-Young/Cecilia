@@ -9,10 +9,6 @@ export const QzonePlugin = definePlugin({
   },
   provides: [QzoneService],
   apply(ctx) {
-    const qzone = new QzoneService(ctx, ctx.client);
-    ctx.provide(QzoneService, qzone);
-    ctx.on('client/login', (state) => {
-      if (state.kind !== 'online') qzone.clearCache();
-    });
+    ctx.provide(QzoneService, new QzoneService(ctx.client));
   },
 });

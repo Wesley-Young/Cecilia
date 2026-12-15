@@ -10,6 +10,7 @@ import {
   type MarketFaceTabType as AcidifyMarketFaceTabType,
   type OnlineDevice as AcidifyOnlineDevice,
   type Peer as AcidifyPeer,
+  type QzoneFeed as AcidifyQzoneFeed,
   type RequestState as AcidifyRequestState,
   type SyncCursor as AcidifySyncCursor,
   type SyncFriendMessages as AcidifySyncFriendMessages,
@@ -69,6 +70,9 @@ import {
   type ProtocolEventFriendNudge,
   type ProtocolEventGroupNudge,
   type QrCodeStatus,
+  type QzoneContentPart,
+  type QzoneMedia,
+  type QzoneUser,
   type SyncCursorInput,
   type UserGender,
   type UserInfo,
@@ -105,6 +109,7 @@ import type {
   RequestState,
 } from '#core/model/notification.ts';
 import type { Peer, Scene } from '#core/model/peer.ts';
+import { type QzoneFeed, type QzoneInlineNode, type QzoneMediaItem, qzoneSpaceUrl } from '#core/model/qzone.ts';
 import { type MessageReaction, type ReactionUser, reactionKey } from '#core/model/reaction.ts';
 import {
   defaultImageSummary,
@@ -123,7 +128,10 @@ import type {
   SyncGroupMessages,
   SyncGroupNode,
 } from '#core/model/sync.ts';
+import { parseInlineNodes } from '#core/qzone/inline.ts';
 import { fromBytesMediaSource } from './spi.ts';
+
+import { createHash } from 'node:crypto';
 
 // The only module that maps acidify's Kotlin/JS objects; everything past `core/acidify/` sees plain data.
 
@@ -826,6 +834,102 @@ export function toMarketFace(face: AcidifyMarketFace): MarketFace {
     height: face.height,
     isApng: face.isApng,
     url: normalizeRemoteImageUrl(face.url),
+  };
+}
+
+function qzoneUser(user: QzoneUser) {
+  const uin = Number(user.uin);
+  return { uin, name: user.nickname || (uin ? String(uin) : '空间用户') };
+}
+
+function qzoneContent(parts: QzoneContentPart[]): QzoneInlineNode[] {
+  return parts.flatMap<QzoneInlineNode>((part) => {
+    const name = part.name || part.content;
+    if (part.uin > 0n && name) {
+      return [{ type: 'mention', uin: Number(part.uin), name: name.replace(/^@/, '') }];
+    }
+    const url = normalizeRemoteImageUrl(part.url);
+    if (url) return [{ type: 'link', url, label: part.content || name || url }];
+    return parseInlineNodes(part.content || name);
+  });
+}
+
+function qzoneMedia(items: QzoneMedia[]): QzoneMediaItem[] {
+  return items.flatMap<QzoneMediaItem>((item) => {
+    const images = item.images
+      .map((image) => ({ url: normalizeRemoteImageUrl(image.url), width: image.width, height: image.height }))
+      .filter((image) => image.url)
+      .sort((a, b) => a.width * a.height - b.width * b.height);
+    const full = images.at(-1);
+    if (!full) return [];
+    if (item.isVideo) {
+      return [
+        {
+          type: 'video',
+          coverUrl: full.url,
+          url: normalizeRemoteImageUrl(item.videoUrl),
+          duration: Number(item.duration),
+        },
+      ];
+    }
+    const thumb = images.find((image) => image.width >= 320) ?? full;
+    return [{ type: 'image', ...full, thumbUrl: thumb.url }];
+  });
+}
+
+function qzoneBody(feed: AcidifyQzoneFeed) {
+  const { uin: authorUin, name: authorName } = qzoneUser(feed.author);
+  return {
+    authorUin,
+    authorName,
+    content: qzoneContent(feed.summary.length ? feed.summary : feed.title),
+    media: qzoneMedia(feed.media),
+  };
+}
+
+export function toQzoneFeed(feed: AcidifyQzoneFeed): QzoneFeed {
+  const { authorUin: uin, authorName: name, content, media } = qzoneBody(feed);
+  const quote = feed.origin ? qzoneBody(feed.origin) : undefined;
+  const tid = feed.ugcId || feed.feedId;
+  const time = Number(feed.time);
+  const key =
+    feed.feedId ||
+    feed.ufKey ||
+    tid ||
+    createHash('sha256')
+      .update(JSON.stringify([time, content, media, quote]))
+      .digest('hex');
+  const comments = feed.comments.flatMap((comment, index) =>
+    [comment, ...comment.replies].map((entry, i) => {
+      const author = qzoneUser(entry.author);
+      const reply = entry.replyTo ?? (i ? comment.author : null);
+      return {
+        id: `${comment.id || index}:${entry.id || i}`,
+        authorUin: author.uin,
+        authorName: author.name,
+        replyToUin: reply ? Number(reply.uin) : undefined,
+        replyToName: reply ? qzoneUser(reply).name : undefined,
+        time: Number(entry.time),
+        content: qzoneContent(entry.content),
+      };
+    }),
+  );
+  return {
+    id: `${uin}_${key}`,
+    tid,
+    appid: feed.appId,
+    author: { uin, name },
+    time,
+    content,
+    media,
+    quote,
+    liked: feed.liked,
+    likeCount: feed.likeCount,
+    likePreview: feed.likes.map(qzoneUser),
+    commentCount: feed.commentCount,
+    comments,
+    webUrl: uin ? qzoneSpaceUrl(uin, feed.appId === 311 ? tid : undefined) : 'https://user.qzone.qq.com/',
+    unsupportedSummary: !content.length && !media.length && !quote ? '请在浏览器中查看这条动态' : undefined,
   };
 }
 
