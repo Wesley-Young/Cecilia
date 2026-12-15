@@ -39,7 +39,7 @@
     "release": "bumpp"
   },
   "dependencies": {
-    "@acidify/core": "2.0.0-rc.89",
+    "@acidify/core": "2.0.0-rc.90",
     "silk-wasm": "^3.7.1"
   },
   "devDependencies": {
