@@ -303,7 +303,7 @@ export const locationOf = (profile: UserProfile | undefined) =>
   profile && [profile.country, profile.city].filter(Boolean).join(' ');
 
 /** A row of chips under the header; hidden when it holds none. */
-function Badges({ children }: { children: ReactNode }) {
+export function Badges({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap gap-1.5 px-4 pb-3 empty:hidden">{children}</div>;
 }
 

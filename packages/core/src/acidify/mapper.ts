@@ -562,6 +562,7 @@ export function toGroup(group: GroupInfo): Group {
     description: unescapeHtmlEntities(group.description),
     announcement: group.announcementPreview,
     msgMask: toGroupMsgMask(group.msgMask),
+    wholeMuted: group.isWholeMuted,
   };
 }
 

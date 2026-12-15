@@ -1167,6 +1167,10 @@ export class AcidifyClient extends ChatClient {
     return (await this.online().groups.fetchGroups()).map(toGroup);
   }
 
+  async getGroupWholeMute(group: number): Promise<boolean> {
+    return this.online().groups.fetchWholeMute(BigInt(group));
+  }
+
   async getGroupMembers(group: number): Promise<GroupMember[]> {
     return (await this.online().groups.fetchMembers(BigInt(group))).map(toGroupMember);
   }

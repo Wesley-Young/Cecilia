@@ -143,7 +143,7 @@
   },
   "dependencies": {
     "@acidify/cecilia-plugin-sdk": "workspace:*",
-    "@acidify/core": "2.0.0-rc.89",
+    "@acidify/core": "2.0.0-rc.90",
     "@fraqjs/kernel": "1.1.1",
     "@fraqjs/plugin-kysely": "1.1.0",
     "kysely": "0.29.8",

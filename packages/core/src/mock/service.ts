@@ -559,6 +559,7 @@ const groups: Group[] = [
     description: '桌面 IM 客户端开发讨论，提 bug 请带上日志。',
     announcement: '本周五晚上八点发版，请大家提前合并分支，有问题在群里说。',
     msgMask: 'notify',
+    wholeMuted: false,
   },
   {
     uin: 20005,
@@ -570,6 +571,7 @@ const groups: Group[] = [
     description: '主题配色、图标规范与交互细节走查。',
     announcement: '',
     msgMask: 'notify',
+    wholeMuted: false,
   },
   {
     uin: 20002,
@@ -581,6 +583,7 @@ const groups: Group[] = [
     description: '',
     announcement: '',
     msgMask: 'receive',
+    wholeMuted: false,
   },
   {
     uin: 20006,
@@ -592,6 +595,7 @@ const groups: Group[] = [
     description: '周末扫街、日落机位分享与修图交流。',
     announcement: '',
     msgMask: 'notify',
+    wholeMuted: false,
   },
   {
     uin: 20003,
@@ -603,6 +607,7 @@ const groups: Group[] = [
     description: '前端框架、构建工具和日常踩坑交流。',
     announcement: '',
     msgMask: 'assistant',
+    wholeMuted: false,
   },
   {
     uin: 20004,
@@ -614,6 +619,7 @@ const groups: Group[] = [
     description: '同城数码与外设闲置流转。',
     announcement: '',
     msgMask: 'assistant',
+    wholeMuted: false,
   },
   {
     uin: 20007,
@@ -625,6 +631,7 @@ const groups: Group[] = [
     description: '校友会活动与周边通知。',
     announcement: '',
     msgMask: 'shield',
+    wholeMuted: false,
   },
 ];
 
@@ -2152,6 +2159,11 @@ export class MockClient extends ChatClient {
     return this.groupList.map((group) => ({ ...group }));
   }
 
+  async getGroupWholeMute(group: number): Promise<boolean> {
+    this.ensureOnline();
+    return this.groupList.find((candidate) => candidate.uin === group)?.wholeMuted ?? false;
+  }
+
   private groupMembersOf(group: number): GroupMember[] {
     let list = this.membersByGroup.get(group);
     if (!list) {
@@ -2162,9 +2174,14 @@ export class MockClient extends ChatClient {
           entry.uin === 10006
             ? { ...entry, mutedUntil: initialMutedUntil, specialConcerned }
             : { ...entry, specialConcerned };
-        if (group !== 20002) return base;
-        if (base.uin === self.uin) return { ...base, role: 'owner', title: '群主大人' };
-        if (base.uin === 10001) return { ...base, role: 'admin' };
+        if (group === 20002) {
+          if (base.uin === self.uin) return { ...base, role: 'owner', title: '群主大人' };
+          if (base.uin === 10001) return { ...base, role: 'admin' };
+          return base;
+        }
+        if (group !== 20001 && base.uin === self.uin) {
+          return { ...base, role: 'member' };
+        }
         return base;
       });
       this.membersByGroup.set(group, list);
@@ -2355,6 +2372,7 @@ export class MockClient extends ChatClient {
         description: '通过群邀请加入的模拟群聊',
         announcement: '',
         msgMask: 'notify',
+        wholeMuted: false,
       });
     }
   }
@@ -2708,6 +2726,16 @@ export class MockClient extends ChatClient {
         this.ctx.emit('client/group-mute', { group, userUin, operatorUin, duration });
       });
     };
+    const emitWholeMute = (delayMs: number, isMute: boolean) => {
+      emit(delayMs, () => {
+        const index = this.groupList.findIndex((candidate) => candidate.uin === group);
+        const target = this.groupList[index];
+        if (target) {
+          this.groupList[index] = { ...target, wholeMuted: isMute };
+        }
+        this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute });
+      });
+    };
 
     switch (command) {
       case '/join':
@@ -2726,10 +2754,10 @@ export class MockClient extends ChatClient {
         emitMute(200, self.uin, 60);
         return true;
       case '/whole-mute':
-        emit(200, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: true }));
+        emitWholeMute(200, true);
         return true;
       case '/whole-unmute':
-        emit(200, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: false }));
+        emitWholeMute(200, false);
         return true;
       case '/essence':
         emit(200, () => this.ctx.emit('client/group-essence', { group, seq, operatorUin, isSet: true }));
@@ -2743,8 +2771,8 @@ export class MockClient extends ChatClient {
         emitMute(500, targetUin, 600);
         emitMute(650, self.uin, 93_600);
         emitMute(800, targetUin, 0);
-        emit(950, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: true }));
-        emit(1100, () => this.ctx.emit('client/group-whole-mute', { group, operatorUin, isMute: false }));
+        emitWholeMute(950, true);
+        emitWholeMute(1100, false);
         emit(1250, () => this.ctx.emit('client/group-essence', { group, seq, operatorUin, isSet: true }));
         emit(1400, () =>
           this.ctx.emit('client/group-essence', {

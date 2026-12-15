@@ -45,7 +45,8 @@ export const ContactsPlugin = definePlugin({
       contacts.applyGroupMute(group, userUin, duration);
       void contacts.ensurePeer({ scene: 'group', uin: group });
     });
-    ctx.on('client/group-whole-mute', ({ group }) => {
+    ctx.on('client/group-whole-mute', ({ group, isMute }) => {
+      contacts.applyGroupWholeMute(group, isMute);
       void contacts.ensurePeer({ scene: 'group', uin: group });
     });
     ctx.on('client/group-essence', ({ group }) => {

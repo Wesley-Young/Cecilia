@@ -1,11 +1,11 @@
 import { type Conversation, groupName, isRobotUin } from '@acidify/cecilia-core/model/contact';
-import { Button, Popover } from '@heroui/react';
+import { Button, Chip, Popover } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Compass } from 'lucide-react';
+import { ChevronDown, ChevronRight, Compass, MicOff } from 'lucide-react';
 import { useRef } from 'react';
 
 import { ExtensionSlot } from '@/components/ExtensionSlot';
-import { About, CardHeader, Field, Fields, FriendCard, useProfilePopover } from '@/components/ProfileCard';
+import { About, Badges, CardHeader, Field, Fields, FriendCard, useProfilePopover } from '@/components/ProfileCard';
 import { fullDate } from '@/lib/format';
 import { openQzoneView } from '@/lib/qzone';
 import { core } from '@/lib/rpc';
@@ -26,6 +26,14 @@ function GroupCard(props: {
   return (
     <>
       <CardHeader peer={{ scene: 'group', uin }} name={title} subtitle={groupTitle} copyLabel="复制群号" />
+      <Badges>
+        {group?.wholeMuted && (
+          <Chip size="sm" variant="soft" color="warning" className="gap-1">
+            <MicOff className="size-3" aria-hidden="true" />
+            全员禁言中
+          </Chip>
+        )}
+      </Badges>
       {group?.description && <About text={group.description} />}
       <ExtensionSlot name="chat.title.card-body" props={{ conversation, closePopover, openSidePanel }} />
       <Fields>

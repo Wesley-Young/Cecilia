@@ -366,14 +366,29 @@ export class ContactService {
     });
     this.memberFetches.set(group, entry);
     try {
-      const members = await this.client.getGroupMembers(group);
+      const [members, wholeMuted] = await Promise.all([
+        this.client.getGroupMembers(group),
+        this.client.getGroupWholeMute(group).catch((error) => {
+          this.ctx.logger.warn(`Cannot fetch whole mute state of group ${group}`, error);
+          return undefined;
+        }),
+      ]);
       if (this.memberFetches.get(group) !== entry) {
         return [...(this.members.get(group)?.values() ?? members)];
       }
       this.members.set(group, new Map(members.map((member) => [member.uin, member])));
       const currentGroup = this.groups.get(group);
-      if (currentGroup && currentGroup.memberCount !== members.length) {
-        const nextGroup: Group = { ...currentGroup, memberCount: members.length };
+      const nextWholeMuted = wholeMuted ?? currentGroup?.wholeMuted;
+      if (
+        currentGroup &&
+        (currentGroup.memberCount !== members.length ||
+          (nextWholeMuted !== undefined && currentGroup.wholeMuted !== nextWholeMuted))
+      ) {
+        const nextGroup: Group = {
+          ...currentGroup,
+          memberCount: members.length,
+          wholeMuted: nextWholeMuted ?? currentGroup.wholeMuted,
+        };
         this.groups.set(group, nextGroup);
         this.ctx.emit('contacts/group', nextGroup);
       }
@@ -808,6 +823,19 @@ export class ContactService {
     }
     if (current.name === name) return;
     const next: Group = { ...current, name };
+    this.groups.set(group, next);
+    this.ctx.emit('contacts/group', next);
+  }
+
+  /** Updates a group's whole-mute flag after a server push. */
+  applyGroupWholeMute(group: number, wholeMuted: boolean) {
+    const current = this.groups.get(group);
+    if (!current) {
+      void this.ensureGroup(group);
+      return;
+    }
+    if (current.wholeMuted === wholeMuted) return;
+    const next: Group = { ...current, wholeMuted };
     this.groups.set(group, next);
     this.ctx.emit('contacts/group', next);
   }

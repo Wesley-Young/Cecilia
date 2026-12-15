@@ -320,6 +320,10 @@ const ChatPane = memo(function ChatPane({
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
+  const groupInfo = useQuery({
+    ...core.contacts.group.queryOptions({ uin: peer.uin }),
+    enabled: group,
+  });
   const groupMembers = useQuery({
     ...core.contacts.members.queryOptions({ group: peer.uin }),
     enabled: group,
@@ -328,9 +332,16 @@ const ChatPane = memo(function ChatPane({
     group && selfUin !== null ? groupMembers.data?.find((member) => member.uin === selfUin) : undefined;
   const selfMutedUntil = online && selfMember ? selfMember.mutedUntil : 0;
   const selfMuteRemaining = useMuteRemainingSeconds(selfMutedUntil);
-  const selfMuted = selfMuteRemaining > 0;
-  const selfMuteNotice = selfMuted ? muteComposerNotice(selfMuteRemaining) : undefined;
-  const selfMuteTooltip = selfMuted ? `至 ${muteUntilTime(selfMutedUntil)} 解禁` : undefined;
+  const selfIndividuallyMuted = selfMuteRemaining > 0;
+  const selfWholeMuted = online && Boolean(groupInfo.data?.wholeMuted) && selfMember?.role === 'member';
+  const selfMuted = selfWholeMuted || selfIndividuallyMuted;
+  const selfMuteNotice = selfWholeMuted
+    ? '全员禁言中'
+    : selfIndividuallyMuted
+      ? muteComposerNotice(selfMuteRemaining)
+      : undefined;
+  const selfMuteTooltip =
+    !selfWholeMuted && selfIndividuallyMuted ? `至 ${muteUntilTime(selfMutedUntil)} 解禁` : undefined;
   const canCompose = online && !selfMuted;
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
   useKeybindingAction('chat.members', group ? () => void executeCommand('group.members.toggle') : undefined);

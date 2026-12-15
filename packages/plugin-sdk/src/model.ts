@@ -85,6 +85,8 @@ export interface Group {
   /** The start of the latest announcement; empty when there is none. */
   announcement: string;
   msgMask: GroupMsgMask;
+  /** Whether whole-group mute (全员禁言) is currently active. */
+  wholeMuted: boolean;
 }
 
 export type MemberRole = 'owner' | 'admin' | 'member';

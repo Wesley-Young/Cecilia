@@ -19,6 +19,7 @@ import {
   Heart,
   Megaphone,
   MessageCircle,
+  MicOff,
   Pencil,
   Users,
   X,
@@ -373,6 +374,14 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
                 <span className="selectable font-mono">{group.uin}</span>
                 <CopyButton text={String(group.uin)} label="复制群号" />
               </span>
+              {group.wholeMuted && (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  <Chip size="sm" variant="soft" color="warning" className="gap-1">
+                    <MicOff className="size-3" aria-hidden="true" />
+                    全员禁言中
+                  </Chip>
+                </div>
+              )}
             </div>
           </div>
 

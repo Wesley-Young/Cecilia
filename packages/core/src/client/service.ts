@@ -125,6 +125,7 @@ export abstract class ChatClient {
   abstract deleteFriendCategory(categoryId: number): Promise<void>;
   abstract reorderFriendCategories(categoryIds: number[]): Promise<void>;
   abstract getGroups(): Promise<Group[]>;
+  abstract getGroupWholeMute(group: number): Promise<boolean>;
   abstract getGroupMembers(group: number): Promise<GroupMember[]>;
   abstract getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]>;
   /** Recent friend request notifications, newest first. */
