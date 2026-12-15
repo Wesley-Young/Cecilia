@@ -522,6 +522,35 @@ export function toFriendCategory(category: AcidifyFriendCategory): FriendCategor
   };
 }
 
+const htmlEntities = new Map<string, string>([
+  ['nbsp', ' '],
+  ['lt', '<'],
+  ['gt', '>'],
+  ['amp', '&'],
+  ['quot', '"'],
+  ['apos', "'"],
+]);
+
+const htmlEntityPattern = /&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi;
+
+/** Decodes HTML entities returned in QQ group descriptions without double-unescaping. */
+function unescapeHtmlEntities(text: string): string {
+  if (!text.includes('&')) return text;
+  return text.replace(
+    htmlEntityPattern,
+    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (named) {
+        return htmlEntities.get(named.toLowerCase()) ?? match;
+      }
+      const code = hex ? Number.parseInt(hex, 16) : Number.parseInt(dec ?? '', 10);
+      if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+        return match;
+      }
+      return code === 0xa0 ? ' ' : String.fromCodePoint(code);
+    },
+  );
+}
+
 export function toGroup(group: GroupInfo): Group {
   return {
     uin: Number(group.uin),
@@ -530,7 +559,7 @@ export function toGroup(group: GroupInfo): Group {
     memberCount: group.memberCount,
     capacity: group.capacity,
     createdAt: Number(group.createdAt),
-    description: group.description,
+    description: unescapeHtmlEntities(group.description),
     announcement: group.announcementPreview,
     msgMask: toGroupMsgMask(group.msgMask),
   };
