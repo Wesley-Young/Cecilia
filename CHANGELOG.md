@@ -2,6 +2,28 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.19.1] - 2026-12-15
+
+### Features
+
+- Implement mute all detection, align package version ([0e7f463](https://github.com/Wesley-Young/Cecilia/commit/0e7f463c6d280156d0d4065920279006d3897873))
+
+### Bug Fixes
+
+- Unescape group description ([ecc2e3f](https://github.com/Wesley-Young/Cecilia/commit/ecc2e3f98ee90628dd9b72ba437a732b374ca642))
+
+### Improvements & Refactors
+
+- Use SSO-based Qzone backend; refine rendering ([#41](https://github.com/Wesley-Young/Cecilia/issues/41)) ([c93ac1e](https://github.com/Wesley-Young/Cecilia/commit/c93ac1ecb1abdd4bb78603e089606fc62ba98e23))
+
+### Other Changes
+
+- Use pnpm version catalog ([28ec6d7](https://github.com/Wesley-Young/Cecilia/commit/28ec6d763652361484db3ef1d802d87d13aae942))
+- Add trusted publish workflow ([976e6ff](https://github.com/Wesley-Young/Cecilia/commit/976e6ff2ddc1c724a69b980b57e691215c314df9))
+- Add plugin development instructions ([e98acd2](https://github.com/Wesley-Young/Cecilia/commit/e98acd253ccf6d4798ecb410c51903d51e8fc4ae))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.19.0...v0.19.1
+
 ## [v0.19.0] - 2026-12-14
 
 ### Features
@@ -15,13 +37,17 @@ All notable changes to Cecilia are documented in this file.
 
 - Fix the extra blank line after sending a message ([b391099](https://github.com/Wesley-Young/Cecilia/commit/b391099fd7027bfe819e1eb19537cbeb8e1a4196))
 - Fix scrolling in dialogs, fix [#37](https://github.com/Wesley-Young/Cecilia/issues/37) ([945799c](https://github.com/Wesley-Young/Cecilia/commit/945799caa5edff0ea03c1296b903eeb5dc846f23))
-- Group magic stickers in a single market face tab ([#40](https://github.com/Wesley-Young/Cecilia/issues/40)) ([4a5467b](https://github.com/Wesley-Young/Cecilia/commit/4a5467b47c1763dcc2eb43ef6126d1dc9f9e0049))
-- Put buttons in contact list into dropdown ([45c5631](https://github.com/Wesley-Young/Cecilia/commit/45c56310f0bc123da8841ced262590082fbb06b4))
+
+### Improvements & Refactors
+
+- Use "Cecilia Feedback" QQ group ([bb20c4a](https://github.com/Wesley-Young/Cecilia/commit/bb20c4ab9d306af88bceb83d10ed659169387b7b))
 
 ### Other Changes
 
 - Sync lock file ([f76798b](https://github.com/Wesley-Young/Cecilia/commit/f76798b3f4038d10b0bea2957aa84fb1aa9866df))
+- Group magic stickers in a single market face tab ([#40](https://github.com/Wesley-Young/Cecilia/issues/40)) ([4a5467b](https://github.com/Wesley-Young/Cecilia/commit/4a5467b47c1763dcc2eb43ef6126d1dc9f9e0049))
 - Bump acidify version to rc.89 ([ea7e361](https://github.com/Wesley-Young/Cecilia/commit/ea7e3615481db200c8820e82f342e2823831462f))
+- Put buttons in contact list into dropdown ([45c5631](https://github.com/Wesley-Young/Cecilia/commit/45c56310f0bc123da8841ced262590082fbb06b4))
 - Setup release tooling ([e20b936](https://github.com/Wesley-Young/Cecilia/commit/e20b9360fa2a4307fc96822168bb9c6143d40628))
 
 **Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.18.0...v0.19.0
