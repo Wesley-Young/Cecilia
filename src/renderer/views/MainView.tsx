@@ -133,7 +133,6 @@ function useMuteRemainingSeconds(mutedUntil: number): number {
 
 interface ChatPaneProps {
   conversation: Conversation;
-  conversations: readonly Conversation[];
   online: boolean;
   selfUin: number | null;
   windowFocused: boolean;
@@ -161,7 +160,6 @@ function pickMentionTarget(
 
 const ChatPane = memo(function ChatPane({
   conversation,
-  conversations,
   online,
   selfUin,
   windowFocused,
@@ -794,7 +792,6 @@ const ChatPane = memo(function ChatPane({
           isOpen={forwardModal !== undefined}
           online={online}
           heading={lastForwardHeadingRef.current}
-          conversations={conversations}
           isSubmitting={forwardMerged.isPending || forwardSingle.isPending}
           onClose={() => setForwardModal(undefined)}
           onConfirm={handleConfirmForward}
@@ -1171,7 +1168,6 @@ export default function MainView({
           <ChatPane
             key={peerKey(current.peer)}
             conversation={current}
-            conversations={conversations}
             online={state.kind === 'online'}
             selfUin={selfUin}
             windowFocused={windowFocused}

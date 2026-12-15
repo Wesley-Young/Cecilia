@@ -4,11 +4,11 @@ import { maxForwardTargets } from '@acidify/cecilia-core/model/segment';
 import { Button, Modal, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import PeerAvatar from '@/components/PeerAvatar';
 import { compareNames } from '@/lib/collate';
-import { core, errorMessage } from '@/lib/rpc';
+import { core, errorMessage, queryClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
 export interface ForwardTargetPeer {
@@ -34,45 +34,49 @@ interface Props {
   isOpen: boolean;
   online: boolean;
   heading: string;
-  conversations: readonly Conversation[];
   isSubmitting: boolean;
   onClose: () => void;
   onConfirm: (targets: readonly ForwardTargetPeer[]) => void;
+}
+
+function snapshotConversations(): readonly Conversation[] {
+  return queryClient.getQueryData(core.conversations.list.queryKey()) ?? [];
 }
 
 /**
  * Target conversation picker for single and merged forwarding. Lists recent chats first, followed by friends and
  * groups, with pinyin and number search via `SearchIndex` and multi-target selection up to `maxForwardTargets`.
  */
-export default function ForwardTargetDialog({
-  isOpen,
-  online,
-  heading,
-  conversations,
-  isSubmitting,
-  onClose,
-  onConfirm,
-}: Props) {
+export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitting, onClose, onConfirm }: Props) {
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  // Snapshot recent conversations on open so incoming messages cannot reorder rows under the pointer, while keeping
+  // the last snapshot intact during the modal's exit transition.
+  const [recentConversations, setRecentConversations] = useState<readonly Conversation[] | undefined>(() =>
+    isOpen ? snapshotConversations() : undefined,
+  );
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<readonly ForwardTargetPeer[]>([]);
+
+  if (isOpen !== prevIsOpen) {
+    setPrevIsOpen(isOpen);
+    if (isOpen) {
+      setRecentConversations(snapshotConversations());
+      setQuery('');
+      setSelected([]);
+    }
+  }
 
   const friendsQuery = useQuery({ ...core.contacts.friends.queryOptions(), enabled: isOpen });
   const groupsQuery = useQuery({ ...core.contacts.groups.queryOptions(), enabled: isOpen });
 
-  useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelected([]);
-    }
-  }, [isOpen]);
-
-  const liveCandidates = useMemo<Candidate[]>(() => {
+  const candidates = useMemo<Candidate[]>(() => {
+    if (recentConversations === undefined) return [];
     const friendByUin = new Map((friendsQuery.data ?? []).map((friend) => [friend.uin, friend] as const));
     const groupByUin = new Map((groupsQuery.data ?? []).map((group) => [group.uin, group] as const));
     const seen = new Set<string>();
     const list: Candidate[] = [];
 
-    for (const conv of conversations) {
+    for (const conv of recentConversations) {
       const key = peerKey(conv.peer);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -115,25 +119,10 @@ export default function ForwardTargetDialog({
     }
 
     return list;
-  }, [conversations, friendsQuery.data, groupsQuery.data]);
+  }, [recentConversations, friendsQuery.data, groupsQuery.data]);
 
-  const [frozenCandidates, setFrozenCandidates] = useState<readonly Candidate[]>();
   const queriesPending = friendsQuery.isPending || groupsQuery.isPending;
   const queriesError = friendsQuery.error ?? groupsQuery.error;
-
-  // Freeze the list once loaded so messages arriving while the picker is open cannot reorder rows under the pointer.
-  useEffect(() => {
-    if (!isOpen) {
-      setFrozenCandidates(undefined);
-      return;
-    }
-    if (frozenCandidates !== undefined || queriesPending) return;
-    // Stay live when nothing loaded and the request failed, so retrying can fill the list in.
-    if (liveCandidates.length === 0 && queriesError) return;
-    setFrozenCandidates(liveCandidates);
-  }, [isOpen, frozenCandidates, queriesPending, queriesError, liveCandidates]);
-
-  const candidates = frozenCandidates ?? liveCandidates;
 
   const searchIndex = useMemo(
     () => new SearchIndex(candidates, (item) => ({ names: item.searchNames, number: item.peer.uin })),
