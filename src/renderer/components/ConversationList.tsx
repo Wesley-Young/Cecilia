@@ -62,6 +62,14 @@ const shieldedEntryKey = 'shielded';
 /** Estimated row height (button + 2px vertical gap) so `VList` scrolls to off-screen indices accurately. */
 const rowHeightHint = 64;
 
+/** Search result buckets in priority order; lower sorts first so active conversations always outrank unstarted contacts. */
+const SearchTier = {
+  Main: 0,
+  Assistant: 1,
+  Shielded: 2,
+  Contact: 3,
+} as const;
+
 type FolderKind = 'assistant' | 'shielded';
 
 function sameOrder(a: readonly string[], b: readonly string[]) {
@@ -1000,15 +1008,21 @@ export default function ConversationList({
   const index = useMemo(() => {
     if (!searching) return undefined;
     return new SearchIndex(searchPool, (entry) => {
-      if (entry.kind === 'assistant') return { names: ['群助手'] };
-      if (entry.kind === 'shielded') return { names: ['已屏蔽的群', '屏蔽'] };
-      if (entry.kind === 'contact') return { names: entry.names, number: entry.peer.uin };
+      if (entry.kind === 'assistant') return { names: ['群助手'], tier: SearchTier.Main };
+      if (entry.kind === 'shielded') return { names: ['已屏蔽的群', '屏蔽'], tier: SearchTier.Main };
+      if (entry.kind === 'contact') return { names: entry.names, number: entry.peer.uin, tier: SearchTier.Contact };
       const { conversation } = entry;
+      const tier = isFoldedInAssistant(conversation)
+        ? SearchTier.Assistant
+        : isFoldedInShielded(conversation)
+          ? SearchTier.Shielded
+          : SearchTier.Main;
       if (conversation.peer.scene === 'group') {
         const group = groupsByUin.get(conversation.peer.uin);
         return {
           names: group ? [...new Set([conversation.name, group.remark, group.name])] : [conversation.name],
           number: conversation.peer.uin,
+          tier,
         };
       }
       const friend = friendsByUin.get(conversation.peer.uin);
@@ -1017,6 +1031,7 @@ export default function ConversationList({
           ? [...new Set([conversation.name, friend.remark, friend.nickname, friend.qid])]
           : [conversation.name],
         number: conversation.peer.uin,
+        tier,
       };
     });
   }, [searching, searchPool, friendsByUin, groupsByUin]);

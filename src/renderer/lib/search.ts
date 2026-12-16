@@ -6,6 +6,11 @@ export interface SearchFields {
   names: readonly string[];
   /** The QQ number or group number; absent for entries without one, such as 全体成员. */
   number?: number;
+  /**
+   * Optional priority bucket (lower sorts first, defaults to `0`). Evaluated before match rank so primary entries
+   * stay ahead of secondary ones regardless of match position.
+   */
+  tier?: number;
 }
 
 /** How well an entry matches; lower is better. */
@@ -95,6 +100,7 @@ interface Entry<T> {
   names: readonly PreparedName[];
   /** Empty without a number. */
   number: string;
+  tier: number;
 }
 
 /**
@@ -106,8 +112,13 @@ export class SearchIndex<T> {
 
   constructor(items: readonly T[], fields: (item: T) => SearchFields) {
     this.entries = items.map((item) => {
-      const { names, number } = fields(item);
-      return { item, names: names.filter(Boolean).map(prepare), number: number === undefined ? '' : String(number) };
+      const { names, number, tier = 0 } = fields(item);
+      return {
+        item,
+        names: names.filter(Boolean).map(prepare),
+        number: number === undefined ? '' : String(number),
+        tier,
+      };
     });
   }
 
@@ -125,7 +136,7 @@ export class SearchIndex<T> {
     return best;
   }
 
-  /** The items matching `query`, best first and otherwise in their original order; all of them for a blank query. */
+  /** The items matching `query`, ordered by tier, then best match, and otherwise in their original order; all of them for a blank query. */
   search(query: string): T[] {
     const needle = query.trim().toLowerCase();
     if (!needle) return this.entries.map((entry) => entry.item);
@@ -134,9 +145,9 @@ export class SearchIndex<T> {
     return this.entries
       .flatMap((entry) => {
         const rank = this.rank(entry, needle, spelled);
-        return rank === undefined ? [] : [{ item: entry.item, rank }];
+        return rank === undefined ? [] : [{ item: entry.item, tier: entry.tier, rank }];
       })
-      .sort((a, b) => a.rank - b.rank)
+      .sort((a, b) => a.tier - b.tier || a.rank - b.rank)
       .map((match) => match.item);
   }
 }
