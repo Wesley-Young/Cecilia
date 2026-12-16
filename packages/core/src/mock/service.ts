@@ -1273,6 +1273,13 @@ function mockFile(at: number): Segment {
 
 const mockRecordDurations = [3, 8, 18, 42] as const;
 
+const mockVoiceTranscripts = [
+  '刚看了一下，深浅色和主题色下表现都挺正常的。',
+  '行，那我待会儿把打包好的版本传上去。',
+  '收到，等会儿开会的时候顺便过一下这个细节。',
+  '声音听着没问题，音量也刚好。',
+] as const;
+
 function mockRecord(at: number): Segment {
   const index = Math.floor(Math.abs(at) / 10) % mockRecordDurations.length;
   const duration = mockRecordDurations[index] ?? 8;
@@ -3285,6 +3292,23 @@ export class MockClient extends ChatClient {
     const variant = Number(rawVariant) || 0;
     const silk = await synthesizeMockSilk(duration, variant);
     return `data:audio/silk;base64,${Buffer.from(silk.buffer, silk.byteOffset, silk.byteLength).toString('base64')}`;
+  }
+
+  async transcribeVoice(peer: Peer, seq: number): Promise<string> {
+    this.ensureOnline();
+    const [message] = await this.getHistory(peer, 1, seq);
+    const records = message?.seq === seq ? message.segments.filter((segment) => segment.type === 'record') : [];
+    const [record] = records;
+    if (records.length !== 1 || !record) {
+      throw new AppError('not_found', '找不到这条语音消息');
+    }
+    await delay(500);
+    if (record.fileId.includes('fail')) {
+      throw new AppError('bad_gateway', '模拟的语音转文字失败');
+    }
+    const rawVariant = Number(record.fileId.split(':')[2]);
+    const index = Number.isFinite(rawVariant) ? Math.abs(rawVariant) : seq;
+    return mockVoiceTranscripts[index % mockVoiceTranscripts.length] ?? mockVoiceTranscripts[0];
   }
 
   async getFileUrl(target: FileDownloadTarget): Promise<string> {

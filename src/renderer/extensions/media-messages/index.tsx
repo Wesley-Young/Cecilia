@@ -1,11 +1,24 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 
 import { isSuperFace, SuperFaceView } from '@/components/FaceView';
 import { pictureItemId } from '@/components/ImageViewer';
 import { isPicture, PictureView, VideoView } from '@/components/SegmentView';
 import { standaloneVisualClasses } from '@/components/standalone-style';
-import { VoiceMessage } from '@/components/VoiceMessage';
+import { VoiceMessage, type VoiceTranscribeTarget } from '@/components/VoiceMessage';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
+
+function voiceTranscribeTarget(
+  message: ChatMessage | undefined,
+  inForward?: boolean,
+): VoiceTranscribeTarget | undefined {
+  if (!message || inForward || message.status !== 'sent' || !message.seq || message.seq <= 0) return undefined;
+  let records = 0;
+  for (const segment of message.segments) {
+    if (segment.type === 'record') records += 1;
+  }
+  return records === 1 ? { peer: message.peer, seq: message.seq } : undefined;
+}
 
 export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
   id: essentialExtensionIds.mediaMessages,
@@ -80,7 +93,7 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerStandaloneRenderer({
       id: 'record-standalone',
       segmentType: 'record',
-      render: ({ segment, messageKey, outgoing, grouped, status, recalling, inForward, actions }) => {
+      render: ({ message, segment, messageKey, outgoing, grouped, status, recalling, inForward, actions }) => {
         if (segment.type !== 'record') return null;
         const { cardClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         const playbackId = inForward ? `voice:forward:${messageKey}:0` : `voice:${messageKey}:0`;
@@ -92,6 +105,7 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
             segment={segment}
             playbackId={playbackId}
             outgoing={outgoing}
+            transcribeTarget={voiceTranscribeTarget(message, inForward)}
             onReply={actions.onReply}
             onForward={actions.onForward}
             onSelect={actions.onSelect}
@@ -123,10 +137,16 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerSegmentRenderer({
       id: 'record-inline',
       segmentType: 'record',
-      render: ({ segment, playbackId, outgoing }) => {
+      render: ({ message, segment, playbackId, outgoing }) => {
         if (segment.type !== 'record') return null;
         return (
-          <VoiceMessage segment={segment} playbackId={playbackId ?? segment.fileId} outgoing={outgoing} embedded />
+          <VoiceMessage
+            segment={segment}
+            playbackId={playbackId ?? segment.fileId}
+            outgoing={outgoing}
+            transcribeTarget={voiceTranscribeTarget(message)}
+            embedded
+          />
         );
       },
     });

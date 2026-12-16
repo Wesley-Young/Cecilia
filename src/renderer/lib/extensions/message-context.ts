@@ -6,6 +6,8 @@ import { filterSlotEntries, useSlotEntries } from './registry';
 /** Message-level context supplied by `MessageBubble` so context menus and floating headers stay decoupled from features. */
 export interface MessageRowContextValue {
   message: ChatMessage;
+  /** Called when dynamic content inside this row grows so the message list can keep it visible. */
+  onContentResize?: (element?: HTMLElement | null) => void;
 }
 
 export const MessageRowContext = createContext<MessageRowContextValue | undefined>(undefined);

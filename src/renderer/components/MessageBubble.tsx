@@ -70,8 +70,8 @@ interface Props {
   marqueeSelected?: boolean;
   /** Toggles selection of this message while multi-select mode is active. */
   onToggleSelect?: ((shiftKey: boolean) => void) | undefined;
-  /** Called when an inline link preview card grows so the list can stay pinned to the bottom. */
-  onPreviewResize?: () => void;
+  /** Called when dynamic content in this row (link preview or voice transcript) grows so the list stays scrolled cleanly. */
+  onPreviewResize?: (element?: HTMLElement | null) => void;
 }
 
 const interactiveTargetSelector = 'button, a, [role="button"], [role="slider"]';
@@ -183,8 +183,8 @@ function MessageBubbleRow(
       : undefined;
   const standaloneRenderers = useStandaloneRenderers(standaloneCtx?.segment, standaloneCtx);
   const rowContext = useMemo<MessageRowContextValue | undefined>(
-    () => (selecting ? undefined : { message }),
-    [selecting, message],
+    () => (selecting ? undefined : { message, onContentResize: onPreviewResize }),
+    [selecting, message, onPreviewResize],
   );
 
   if (recall !== undefined) {

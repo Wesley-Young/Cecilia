@@ -1,15 +1,22 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
-import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
-import { Forward, ListChecks, Pause, Play, Quote, Undo2 } from 'lucide-react';
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, useRef, useState } from 'react';
+import { Button, Dropdown, Separator, Spinner, toast } from '@heroui/react';
+import { skipToken, useQuery } from '@tanstack/react-query';
+import { Captions, ChevronUp, Copy, Forward, ListChecks, Pause, Play, Quote, Undo2 } from 'lucide-react';
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
+import { useHasMessageMenuHeader, useMessageRowContext } from '@/lib/extensions/message-context';
 import { voiceDuration } from '@/lib/format';
-import { errorMessage } from '@/lib/rpc';
+import { core, errorMessage } from '@/lib/rpc';
 import { seekVoicePlayback, toggleVoicePlayback, useVoicePlayback } from '@/lib/voice-player';
 
 export type RecordSegment = Extract<Segment, { type: 'record' }>;
+
+export interface VoiceTranscribeTarget {
+  peer: Peer;
+  seq: number;
+}
 
 /** Width scales from half max at 1s to full max at 10s+, keeping short voices compact and long ones bounded. */
 const maxBubbleWidth = 208;
@@ -37,6 +44,7 @@ export function VoiceMessage({
   playbackId,
   outgoing = false,
   embedded = false,
+  transcribeTarget,
   onReply,
   onForward,
   onSelect,
@@ -49,6 +57,8 @@ export function VoiceMessage({
   outgoing?: boolean;
   /** True when rendered inside an existing `ContentBubble` alongside a reply quote or other segments. */
   embedded?: boolean;
+  /** Target message for on-demand speech-to-text; absent for unsent, forwarded, or multi-record messages. */
+  transcribeTarget?: VoiceTranscribeTarget;
   onReply?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
@@ -57,9 +67,42 @@ export function VoiceMessage({
 }) {
   const playback = useVoicePlayback();
   const hasMenuHeader = useHasMessageMenuHeader();
+  const onContentResize = useMessageRowContext()?.onContentResize;
+  const onContentResizeRef = useRef(onContentResize);
+  onContentResizeRef.current = onContentResize;
   const trackRef = useRef<HTMLDivElement>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
   const [dragRatio, setDragRatio] = useState<number | null>(null);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const transcript = useQuery(
+    core.media.transcribeVoice.queryOptions(transcribeTarget ?? skipToken, {
+      enabled: false,
+      retry: false,
+    }),
+  );
+  const [collapsed, setCollapsed] = useState(false);
+  const hasTranscript = transcript.isSuccess || transcript.isError || transcript.isFetching;
+  const expanded = !collapsed && hasTranscript;
+  const transcriptLabel = expanded ? '收起文字' : transcript.isSuccess ? '显示文字' : '转文字';
+  const toggleTranscript = () => {
+    setCollapsed(expanded);
+    if (!expanded && !transcript.isSuccess && !transcript.isFetching) void transcript.refetch();
+  };
+
+  useEffect(() => {
+    if (!expanded) return;
+    const element = transcriptRef.current;
+    if (!element || !onContentResizeRef.current) return;
+    let lastHeight = element.getBoundingClientRect().height;
+    if (lastHeight > 1) onContentResizeRef.current(element);
+    const observer = new ResizeObserver((observed) => {
+      const nextHeight = observed[0]?.contentRect.height ?? element.getBoundingClientRect().height;
+      if (nextHeight > lastHeight + 0.5) onContentResizeRef.current?.(element);
+      lastHeight = nextHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [expanded]);
 
   const isActive = playback.activeId === playbackId;
   const status = isActive ? playback.status : 'idle';
@@ -144,7 +187,8 @@ export function VoiceMessage({
     }
   };
 
-  const hasItems = Boolean(onReply || onForward || onSelect || onRecall);
+  const hasPrimary = Boolean(transcribeTarget || onReply || onForward || onSelect);
+  const hasItems = Boolean(hasPrimary || onRecall);
   const hasMenu = !embedded && (hasItems || hasMenuHeader);
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -175,7 +219,6 @@ export function VoiceMessage({
     <div
       onClick={playing ? undefined : handleToggle}
       onDoubleClick={(event) => event.stopPropagation()}
-      onContextMenu={onContextMenu}
       style={{ width: bubbleWidth(segment.duration) }}
       className={`group/voice flex max-w-full items-center gap-1.5 select-none ${playing ? '' : 'cursor-pointer'} ${
         embedded
@@ -240,35 +283,116 @@ export function VoiceMessage({
     </div>
   );
 
-  if (!hasMenu) return body;
+  if (!transcribeTarget && !hasMenu) return body;
+
+  const transcriptText = transcript.data?.trim() ?? '';
+  const transcriptStateKey = transcript.isFetching ? 'loading' : transcript.isError ? 'error' : 'ready';
 
   return (
-    <>
-      {body}
-      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-        {hasItems && (
-          <Dropdown.Menu
-            aria-label="语音操作"
-            autoFocus="first"
-            className="gap-0.5"
-            onAction={(key) => {
-              setMenuAt(undefined);
-              if (key === 'reply') onReply?.();
-              if (key === 'forward') onForward?.();
-              if (key === 'select') onSelect?.();
-              if (key === 'recall') onRecall?.();
-            }}
+    <div
+      onContextMenu={onContextMenu}
+      className={`flex min-w-0 max-w-full flex-col ${embedded ? '' : outgoing ? 'items-end' : 'items-start'}`}
+    >
+      <div className={`flex max-w-full items-center gap-1 ${!embedded && outgoing ? 'flex-row-reverse' : ''}`}>
+        {body}
+        {transcribeTarget && (
+          <Button
+            isIconOnly
+            variant="ghost"
+            size="sm"
+            aria-label={transcriptLabel}
+            aria-expanded={expanded}
+            onPress={toggleTranscript}
+            className={`size-7 shrink-0 rounded-full ${
+              embedded ? 'text-current/80 hover:bg-current/12 hover:text-current' : 'text-muted hover:text-foreground'
+            }`}
           >
-            {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
-            {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
-            {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
-            {(onReply || onForward || onSelect) && onRecall && <Separator />}
-            {onRecall && (
-              <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
-            )}
-          </Dropdown.Menu>
+            {expanded ? <ChevronUp className="size-4" /> : <Captions className="size-4" />}
+          </Button>
         )}
-      </ContextMenu>
-    </>
+      </div>
+      {transcribeTarget && (
+        <div
+          ref={transcriptRef}
+          inert={!expanded}
+          data-open={expanded}
+          className={`collapsible-row max-w-full ${embedded ? 'w-full' : ''}`}
+        >
+          <div className="collapsible-row__inner">
+            {hasTranscript && (
+              <div className={embedded ? 'pt-1.5' : 'pt-1 pb-0.5'}>
+                <div
+                  aria-live="polite"
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  className={
+                    embedded
+                      ? 'w-full border-current/15 border-t pt-1.5 text-message leading-(--bubble-line)'
+                      : 'max-w-full rounded-(--bubble-radius) bg-bubble-in px-(--bubble-pad-x) py-(--bubble-pad-y) text-bubble-in-foreground text-message leading-(--bubble-line) shadow-xs'
+                  }
+                >
+                  <div key={transcriptStateKey} className="motion-safe:animate-fade-in">
+                    {transcript.isFetching ? (
+                      <span className={`flex items-center gap-2 text-sm ${embedded ? 'opacity-75' : 'text-muted'}`}>
+                        <Spinner size="sm" color={embedded ? 'current' : undefined} />
+                        正在转文字
+                      </span>
+                    ) : transcript.isError ? (
+                      <div
+                        className={`flex flex-wrap items-center gap-2 text-sm ${embedded && outgoing ? 'text-current' : 'text-danger'}`}
+                      >
+                        <span>{errorMessage(transcript.error)}</span>
+                        <Button size="sm" variant="secondary" onPress={() => void transcript.refetch()}>
+                          重试
+                        </Button>
+                      </div>
+                    ) : transcriptText ? (
+                      <span className="selectable whitespace-pre-wrap wrap-anywhere">{transcriptText}</span>
+                    ) : (
+                      <span className={`text-sm ${embedded ? 'opacity-75' : 'text-muted'}`}>未识别到文字</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {hasMenu && (
+        <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+          {hasItems && (
+            <Dropdown.Menu
+              aria-label="语音操作"
+              autoFocus="first"
+              className="gap-0.5"
+              onAction={(key) => {
+                setMenuAt(undefined);
+                if (key === 'transcribe') toggleTranscript();
+                if (key === 'copy' && transcriptText) {
+                  navigator.clipboard.writeText(transcriptText).catch(() => toast.danger('复制失败'));
+                }
+                if (key === 'reply') onReply?.();
+                if (key === 'forward') onForward?.();
+                if (key === 'select') onSelect?.();
+                if (key === 'recall') onRecall?.();
+              }}
+            >
+              {transcribeTarget && (
+                <ContextMenuItem id="transcribe" icon={<Captions className="size-3.5" />} label={transcriptLabel} />
+              )}
+              {expanded && transcriptText && (
+                <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制文字" />
+              )}
+              {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
+              {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
+              {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
+              {hasPrimary && onRecall && <Separator />}
+              {onRecall && (
+                <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+              )}
+            </Dropdown.Menu>
+          )}
+        </ContextMenu>
+      )}
+    </div>
   );
 }

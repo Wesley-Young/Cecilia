@@ -235,6 +235,9 @@ export abstract class ChatClient {
   /** A temporary download URL for a voice (`record`) segment's `fileId`; it expires after a while. */
   abstract getRecordUrl(fileId: string): Promise<string>;
 
+  /** Transcribes a voice (`record`) message in a friend or group chat to text on demand. */
+  abstract transcribeVoice(peer: Peer, seq: number): Promise<string>;
+
   /** A temporary download URL for a file segment; it expires after a while. */
   abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
 

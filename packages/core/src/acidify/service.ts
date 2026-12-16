@@ -36,6 +36,7 @@ import {
   ProtocolEventPinChanged,
   ProtocolEventReadReceipt,
   ProtocolEventSessionUpdated,
+  ProtocolEventVoiceTranscribed,
   QrCodePollResultConfirmed,
   QrCodePollResultPending,
   QrCodeStatus,
@@ -43,6 +44,7 @@ import {
   TicketRenewalResultRejected,
   TicketRenewalResultSuccess,
   TicketRenewalResultUnusualDevice,
+  type VoiceTranscriptionRequestResult,
 } from '@acidify/core';
 
 import {
@@ -252,6 +254,17 @@ interface ClientOptionsConfig {
   appInfo: BundledAppInfo;
 }
 
+const voiceTranscriptionTimeoutMs = 30_000;
+
+interface PendingVoiceTranscription {
+  requestId: bigint;
+  fileId: string | undefined;
+  settled: boolean;
+  timer: NodeJS.Timeout | undefined;
+  resolve: (text: string) => void;
+  reject: (error: AppError) => void;
+}
+
 /** One single-use protocol client and the coroutine scope it runs in; torn down on logout, offline, or settings change. */
 interface Connection {
   client: AcidifyProtocolClient;
@@ -260,6 +273,8 @@ interface Connection {
   unsubscribeEvents: () => void;
   abortController: AbortController;
   terminalDisconnect?: DisconnectNotice;
+  pendingTranscriptions: Set<PendingVoiceTranscription>;
+  recentTranscriptions: Map<string, { text: string; at: number }>;
 }
 
 export interface AcidifyOptions {
@@ -281,6 +296,7 @@ export class AcidifyClient extends ChatClient {
   private retries = 0;
   private retryTimer: NodeJS.Timeout | undefined;
   private lastDisconnectNoticeAt = 0;
+  private transcriptionRequestSeq = Math.floor(Math.random() * 0x7fff_0000);
   private disposed = false;
   private faceDetailLookup: FaceDetailLookup | undefined;
   private readonly ctx: ChatContext;
@@ -413,6 +429,8 @@ export class AcidifyClient extends ChatClient {
       uin: config.uin,
       unsubscribeEvents: () => {},
       abortController,
+      pendingTranscriptions: new Set(),
+      recentTranscriptions: new Map(),
     };
 
     connection.unsubscribeEvents = client.onEvent((event) => {
@@ -710,6 +728,49 @@ export class AcidifyClient extends ChatClient {
     if (event instanceof ProtocolEventGroupNudge) {
       const self = this.self;
       if (self) this.ctx.emit('client/nudge', toGroupNudgeEvent(event, self.uin));
+      return;
+    }
+
+    if (event instanceof ProtocolEventVoiceTranscribed) {
+      this.handleVoiceTranscribed(connection, event);
+    }
+  }
+
+  private nextTranscriptionRequestId(): bigint {
+    this.transcriptionRequestSeq = (this.transcriptionRequestSeq % 0x7fff_fffe) + 1;
+    return BigInt(this.transcriptionRequestSeq);
+  }
+
+  private pruneRecentTranscriptions(connection: Connection, now: number): void {
+    for (const [fileId, entry] of connection.recentTranscriptions) {
+      if (now - entry.at > voiceTranscriptionTimeoutMs) connection.recentTranscriptions.delete(fileId);
+    }
+  }
+
+  private takeRecentTranscription(connection: Connection, fileId: string): string | undefined {
+    const now = Date.now();
+    this.pruneRecentTranscriptions(connection, now);
+    const entry = connection.recentTranscriptions.get(fileId);
+    if (!entry) return undefined;
+    connection.recentTranscriptions.delete(fileId);
+    return entry.text;
+  }
+
+  private handleVoiceTranscribed(connection: Connection, event: ProtocolEventVoiceTranscribed): void {
+    const text = event.text.trim();
+    let matched = false;
+    for (const pending of [...connection.pendingTranscriptions]) {
+      const sameRequest = event.requestId > 0n && pending.requestId === event.requestId;
+      const sameFile = event.fileId !== '' && pending.fileId === event.fileId;
+      if (sameRequest || sameFile) {
+        pending.resolve(text);
+        matched = true;
+      }
+    }
+    if (!matched && event.fileId) {
+      const now = Date.now();
+      this.pruneRecentTranscriptions(connection, now);
+      connection.recentTranscriptions.set(event.fileId, { text, at: now });
     }
   }
 
@@ -718,6 +779,12 @@ export class AcidifyClient extends ChatClient {
     if (this.connection === connection) this.connection = undefined;
     connection.abortController.abort();
     connection.unsubscribeEvents();
+    const disconnectError = new AppError('precondition_failed', '连接已断开');
+    for (const pending of [...connection.pendingTranscriptions]) {
+      pending.reject(disconnectError);
+    }
+    connection.pendingTranscriptions.clear();
+    connection.recentTranscriptions.clear();
     try {
       if (sendOffline && connection.client.connectionState instanceof ConnectionStateOnline) {
         await connection.client.auth.offline();
@@ -1103,10 +1170,14 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
+  private onlineConnection(): Connection {
+    const connection = this.connection;
+    if (!connection || this.state.kind !== 'online') throw new AppError('precondition_failed', '尚未登录');
+    return connection;
+  }
+
   private online(): AcidifyProtocolClient {
-    const client = this.connection?.client;
-    if (!client || this.state.kind !== 'online') throw new AppError('precondition_failed', '尚未登录');
-    return client;
+    return this.onlineConnection().client;
   }
 
   async getFriends(): Promise<Friend[]> {
@@ -1491,6 +1562,83 @@ export class AcidifyClient extends ChatClient {
 
   async getRecordUrl(fileId: string): Promise<string> {
     return this.online().media.getRecordDownloadUrl(fileId, RecordFormat.ORIGINAL_SILK);
+  }
+
+  async transcribeVoice(peer: Peer, seq: number): Promise<string> {
+    const connection = this.onlineConnection();
+    const requestId = this.nextTranscriptionRequestId();
+    let resolvePending!: (text: string) => void;
+    let rejectPending!: (error: AppError) => void;
+    const waitPromise = new Promise<string>((resolve, reject) => {
+      resolvePending = resolve;
+      rejectPending = reject;
+    });
+    // Avoid unhandled rejection if the connection drops while requestVoiceTranscription is still awaiting.
+    waitPromise.catch(() => {});
+
+    const pending: PendingVoiceTranscription = {
+      requestId,
+      fileId: undefined,
+      settled: false,
+      timer: undefined,
+      resolve: (text) => {
+        if (pending.settled) return;
+        pending.settled = true;
+        clearTimeout(pending.timer);
+        connection.pendingTranscriptions.delete(pending);
+        resolvePending(text);
+      },
+      reject: (error) => {
+        if (pending.settled) return;
+        pending.settled = true;
+        clearTimeout(pending.timer);
+        connection.pendingTranscriptions.delete(pending);
+        rejectPending(error);
+      },
+    };
+    connection.pendingTranscriptions.add(pending);
+
+    let result: VoiceTranscriptionRequestResult;
+    try {
+      result = await connection.client.messages.requestVoiceTranscription(toPeerInput(peer), BigInt(seq), requestId);
+    } catch (error) {
+      pending.settled = true;
+      clearTimeout(pending.timer);
+      connection.pendingTranscriptions.delete(pending);
+      if (error instanceof AppError) throw error;
+      const { code } = classifyError(error);
+      this.ctx.logger.warn(`Cannot transcribe voice ${peer.scene}:${peer.uin}#${seq}`, error);
+      throw new AppError('bad_gateway', code == null ? '语音转文字失败' : `语音转文字失败（${code}）`, {
+        cause: error,
+      });
+    }
+
+    if (result.text != null) {
+      const text = result.text.trim();
+      pending.resolve(text);
+      return text;
+    }
+
+    if (pending.settled) return waitPromise;
+
+    if (this.connection !== connection || this.disposed) {
+      const error = new AppError('precondition_failed', '连接已断开');
+      pending.reject(error);
+      throw error;
+    }
+
+    const recent = this.takeRecentTranscription(connection, result.fileId);
+    if (recent !== undefined) {
+      pending.resolve(recent);
+      return recent;
+    }
+
+    pending.fileId = result.fileId;
+    pending.timer = setTimeout(() => {
+      pending.reject(new AppError('bad_gateway', '语音转文字超时，请稍后重试'));
+    }, voiceTranscriptionTimeoutMs);
+
+    return waitPromise;
   }
 
   async getFileUrl(target: FileDownloadTarget): Promise<string> {

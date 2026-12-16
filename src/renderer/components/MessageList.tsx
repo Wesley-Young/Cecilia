@@ -714,6 +714,7 @@ export default function MessageList({
         marqueeDragRef.current = null;
       }
       if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
+      if (revealContentRaf.current !== undefined) cancelAnimationFrame(revealContentRaf.current);
       if (pinBottomRaf.current !== undefined) cancelAnimationFrame(pinBottomRaf.current);
       if (mentionJumpRaf.current !== undefined) cancelAnimationFrame(mentionJumpRaf.current);
     },
@@ -731,6 +732,9 @@ export default function MessageList({
     pageCount > previous.current.pages &&
     first !== previous.current.first;
 
+  const revealContentRaf = useRef<number>(undefined);
+  const revealContentTarget = useRef<HTMLElement | null>(null);
+
   // Pins the tail again on the next rendered frame, once rows that changed height have been laid out.
   const pinBottomNextFrame = useCallback(() => {
     if (!atBottom.current || !atLiveTailRef.current || pinBottomRaf.current !== undefined) return;
@@ -740,6 +744,54 @@ export default function MessageList({
       list.current?.scrollToIndex(listRowsCountRef.current - 1, { align: 'end' });
     });
   }, []);
+
+  // Keeps newly expanded inline content (such as link previews or voice transcripts) visible above the floating composer.
+  const revealContentGrowth = useCallback(
+    (element?: HTMLElement | null) => {
+      if (!element) {
+        pinBottomNextFrame();
+        return;
+      }
+      revealContentTarget.current = element;
+      if (revealContentRaf.current !== undefined) return;
+      let tries = 0;
+      const sync = () => {
+        revealContentRaf.current = undefined;
+        const target = revealContentTarget.current;
+        if (!target?.isConnected) {
+          revealContentTarget.current = null;
+          return;
+        }
+        const viewport = viewportRef.current;
+        const handle = list.current;
+        if (!viewport || !handle) {
+          revealContentTarget.current = null;
+          return;
+        }
+        if (atBottom.current && atLiveTailRef.current) {
+          if (listRowsCountRef.current > 0) {
+            handle.scrollToIndex(listRowsCountRef.current - 1, { align: 'end' });
+          }
+          const remaining = handle.scrollSize - (handle.scrollOffset + handle.viewportSize);
+          if (remaining > 1 && tries < 2) {
+            tries += 1;
+            revealContentRaf.current = requestAnimationFrame(sync);
+            return;
+          }
+          revealContentTarget.current = null;
+          return;
+        }
+        const visibleBottom = viewport.getBoundingClientRect().bottom - bottomInsetRef.current - bottomGap;
+        const overflow = target.getBoundingClientRect().bottom - visibleBottom;
+        if (overflow > 1) {
+          handle.scrollBy(overflow);
+        }
+        revealContentTarget.current = null;
+      };
+      revealContentRaf.current = requestAnimationFrame(sync);
+    },
+    [pinBottomNextFrame],
+  );
 
   // Rows that arrive after the first page rise into place and, unless the reader scrolled up, keep the view at the end.
   // An incoming message can sort before an unsent outgoing one (whose seq is still null), leaving `last` unchanged
@@ -2045,7 +2097,7 @@ export default function MessageList({
                             ? () => onReedit(resolveReeditDraft(reeditDraft))
                             : undefined
                         }
-                        onPreviewResize={pinBottomNextFrame}
+                        onPreviewResize={revealContentGrowth}
                       />
                     );
                   })()
