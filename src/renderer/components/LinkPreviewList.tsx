@@ -27,8 +27,8 @@ export function LinkPreviewList({
   selecting?: boolean;
   recalling?: boolean;
   resolveSenderName?: (uin: number) => string | undefined;
-  /** Called when a preview card changes height so a pinned message list can stay at the bottom. */
-  onResize?: () => void;
+  /** Called when a preview card or reaction bar grows so the message list can keep it scrolled into view. */
+  onResize?: (element?: HTMLElement | null) => void;
   className?: string;
 }) {
   const entries = useSlotEntries('message.below');
@@ -43,8 +43,8 @@ export function LinkPreviewList({
     if (!element || !onResizeRef.current) return;
     let lastHeight = element.getBoundingClientRect().height;
     const observer = new ResizeObserver((observed) => {
-      const nextHeight = observed[0]?.contentRect.height ?? 0;
-      if (nextHeight > lastHeight + 1) onResizeRef.current?.();
+      const nextHeight = observed[0]?.contentRect.height ?? element.getBoundingClientRect().height;
+      if (nextHeight > lastHeight + 0.5) onResizeRef.current?.(element);
       lastHeight = nextHeight;
     });
     observer.observe(element);
@@ -56,7 +56,9 @@ export function LinkPreviewList({
   return (
     <div
       ref={containerRef}
-      className={`mt-1.5 flex max-w-full flex-col gap-1.5 empty:hidden ${outgoing ? 'items-end' : 'items-start'} ${className}`}
+      className={`flex max-w-full flex-col empty:hidden [&>:not(.collapsible-row)]:mt-1.5 ${
+        outgoing ? 'items-end' : 'items-start'
+      } ${className}`}
     >
       <ExtensionSlot
         name="message.below"
@@ -68,7 +70,7 @@ export function LinkPreviewList({
           selecting,
           recalling,
           resolveSenderName,
-          onResize,
+          onResize: onResize ? () => onResize(containerRef.current) : undefined,
         }}
       />
     </div>

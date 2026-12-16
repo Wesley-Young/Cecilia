@@ -688,6 +688,8 @@ interface Props {
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
   onToggle: (code: string, type: number, isAdd: boolean) => void;
   onOpenPicker: () => void;
+  /** True when the bar just appeared from 0 reactions, so initial pills pop in instead of sitting static. */
+  animateInitial?: boolean;
   className?: string;
 }
 
@@ -702,6 +704,7 @@ export default function ReactionBar({
   resolveSenderName,
   onToggle,
   onOpenPicker,
+  animateInitial = false,
   className = '',
 }: Props) {
   const labelOf = (reaction: MessageReaction): string => {
@@ -712,7 +715,9 @@ export default function ReactionBar({
     return `表情 #${reaction.code}`;
   };
   // Pills already there when the message comes into view stay put; only ones added afterwards pop in.
-  const [initialKeys] = useState(() => new Set(reactions.map((reaction) => reactionKey(reaction.code, reaction.type))));
+  const [initialKeys] = useState(
+    () => new Set(animateInitial ? [] : reactions.map((reaction) => reactionKey(reaction.code, reaction.type))),
+  );
 
   return (
     <div className={`flex flex-wrap items-center gap-1 ${outgoing ? 'justify-end' : 'justify-start'} ${className}`}>
@@ -739,7 +744,9 @@ export default function ReactionBar({
             event.stopPropagation();
             onOpenPicker();
           }}
-          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-default/55 text-muted ring-1 ring-inset ring-separator outline-none press-scale hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+          className={`inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-default/55 text-muted ring-1 ring-inset ring-separator outline-none press-scale hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus ${
+            animateInitial ? 'motion-safe:animate-pop' : ''
+          }`}
         >
           <SmilePlus className="size-3.5" />
         </button>

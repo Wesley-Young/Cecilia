@@ -670,9 +670,6 @@ export default function MessageList({
   const loaded = activeQuery.data !== undefined;
   /** The rows of the last render; undefined until the first page of the current view has loaded. */
   const known = useRef<Set<string>>(undefined);
-  /** Reaction count of each message on the previous render, to detect 0 -> 1+ transitions that grow a row. */
-  const reactionCounts = useRef<Map<number, number>>(undefined);
-  const revealRaf = useRef<number>(undefined);
   const pinBottomRaf = useRef<number>(undefined);
   const [entering, setEntering] = useState<ReadonlySet<string>>(new Set());
   const enterTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -713,7 +710,6 @@ export default function MessageList({
         if (marqueeDragRef.current.rafId !== undefined) cancelAnimationFrame(marqueeDragRef.current.rafId);
         marqueeDragRef.current = null;
       }
-      if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
       if (revealContentRaf.current !== undefined) cancelAnimationFrame(revealContentRaf.current);
       if (pinBottomRaf.current !== undefined) cancelAnimationFrame(pinBottomRaf.current);
       if (mentionJumpRaf.current !== undefined) cancelAnimationFrame(mentionJumpRaf.current);
@@ -802,7 +798,6 @@ export default function MessageList({
     previous.current = { listKey, pages: pageCount, first, last };
     if (switched) {
       known.current = undefined;
-      reactionCounts.current = undefined;
       lastOffset.current = 0;
       setEntering(new Set());
     }
@@ -836,30 +831,6 @@ export default function MessageList({
       }
     }
 
-    const prevReactions = reactionCounts.current;
-    const nextReactions = new Map<number, number>();
-    const grewReactions: Array<{ index: number; beforeSize: number }> = [];
-    const handle = list.current;
-    const viewportTop = handle?.scrollOffset ?? 0;
-    const viewportBottom = viewportTop + Math.max(0, (handle?.viewportSize ?? 0) - bottomInset);
-    for (const [index, row] of rows.entries()) {
-      if (row.kind !== 'message') continue;
-      const count = row.message.reactions.length;
-      nextReactions.set(row.message.id, count);
-      const prevCount = prevReactions?.get(row.message.id);
-      if (prevCount === undefined || !handle) continue;
-      // Reveal newly appeared reaction bars (0 -> 1+) for visible rows, and wrapped reaction rows when pinned at bottom.
-      const firstReaction = prevCount === 0 && count > 0;
-      const moreAtBottom = atBottom.current && count > prevCount;
-      if (!firstReaction && !moreAtBottom) continue;
-      const beforeSize = handle.getItemSize(index);
-      const itemTop = handle.getItemOffset(index);
-      const visible = itemTop + beforeSize > viewportTop && itemTop < viewportBottom;
-      if (visible || atBottom.current) {
-        grewReactions.push({ index, beforeSize });
-      }
-    }
-    reactionCounts.current = nextReactions;
     if (shift) return;
 
     // Appending a newer historical page in context mode is pagination, not a live message arrival.
@@ -895,43 +866,8 @@ export default function MessageList({
       // covered window renders no frames and measures nothing, so that scroll settles on estimated heights; the
       // frame that comes with the window being shown again takes the view to the real end.
       pinBottomNextFrame();
-      return;
-    }
-
-    // When a message gains its first reaction row, wait for virtua's ResizeObserver to measure the new height and
-    // scroll the list up by that exact height so the reaction pills below reveal smoothly.
-    if (grewReactions.length > 0) {
-      const wasAtBottom = atBottom.current;
-      const tailIndex = listRows.length - 1;
-      if (revealRaf.current !== undefined) cancelAnimationFrame(revealRaf.current);
-      let tries = 0;
-      const reveal = () => {
-        revealRaf.current = undefined;
-        const current = list.current;
-        if (!current) return;
-        let delta = 0;
-        for (const target of grewReactions) {
-          const afterSize = current.getItemSize(target.index);
-          if (afterSize > target.beforeSize) delta += afterSize - target.beforeSize;
-        }
-        if (delta > 0) {
-          if (wasAtBottom) {
-            atBottom.current = true;
-            current.scrollToIndex(tailIndex, { align: 'end' });
-          } else {
-            current.scrollBy(delta);
-          }
-          return;
-        }
-        if (tries < 3) {
-          tries += 1;
-          revealRaf.current = requestAnimationFrame(reveal);
-        }
-      };
-      revealRaf.current = requestAnimationFrame(reveal);
     }
   }, [
-    bottomInset,
     centerOffset,
     contextHasNewer,
     first,
