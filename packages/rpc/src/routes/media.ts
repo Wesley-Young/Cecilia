@@ -26,6 +26,9 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
     recordUrl: publicProcedure
       .input(z.object({ fileId: z.string().min(1) }))
       .query(({ input }) => client.getRecordUrl(input.fileId)),
+    transcribeVoice: publicProcedure
+      .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
+      .query(({ input }) => client.transcribeVoice(input.peer, input.seq)),
     fileUrl: publicProcedure
       .input(
         z.object({

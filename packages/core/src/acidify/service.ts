@@ -1493,6 +1493,21 @@ export class AcidifyClient extends ChatClient {
     return this.online().media.getRecordDownloadUrl(fileId, RecordFormat.ORIGINAL_SILK);
   }
 
+  async transcribeVoice(peer: Peer, seq: number): Promise<string> {
+    const { messages } = this.online();
+    if (!('transcribeVoice' in messages) || typeof messages.transcribeVoice !== 'function') {
+      throw new AppError('precondition_failed', '当前协议库不支持语音转文字，请升级协议库');
+    }
+    try {
+      return await messages.transcribeVoice(toPeerInput(peer), BigInt(seq));
+    } catch (error) {
+      const { code } = classifyError(error);
+      throw new AppError('bad_gateway', code == null ? '语音转文字失败' : `语音转文字失败（${code}）`, {
+        cause: error,
+      });
+    }
+  }
+
   async getFileUrl(target: FileDownloadTarget): Promise<string> {
     const client = this.online();
     const validUrl = (raw: string): string | null => {

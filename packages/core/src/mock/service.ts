@@ -3275,6 +3275,15 @@ export class MockClient extends ChatClient {
     return `data:video/webm;base64,${Buffer.from(webm.buffer, webm.byteOffset, webm.byteLength).toString('base64')}`;
   }
 
+  async transcribeVoice(peer: Peer, seq: number): Promise<string> {
+    const [message] = await this.getHistory(peer, 1, seq);
+    if (message?.seq !== seq || !message.segments.some((segment) => segment.type === 'record')) {
+      throw new AppError('not_found', '找不到这条语音消息');
+    }
+    await delay(600);
+    return '我刚听了一遍，声音很清楚。你那边听起来怎么样？';
+  }
+
   async getRecordUrl(fileId: string): Promise<string> {
     this.ensureOnline();
     await delay(250);
