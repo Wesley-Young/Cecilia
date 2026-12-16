@@ -1,6 +1,6 @@
 {
   "name": "@acidify/velopack-ts",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "Minimal pure-TypeScript Velopack update client with fast zstd delta patching",
   "private": true,
   "license": "GPL-3.0-only",

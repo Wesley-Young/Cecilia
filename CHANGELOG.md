@@ -2,6 +2,21 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.20.1] - 2026-12-16
+
+### Features
+
+- Implement adding custom face ([ca71a2c](https://github.com/Wesley-Young/Cecilia/commit/ca71a2c1e0d6be69d8f66a0c5bc3bbf6c318ef36))
+- Implement reaction bar animation ([b31b6a8](https://github.com/Wesley-Young/Cecilia/commit/b31b6a8d1880e03b35c032dad300bc0f4ba91969))
+- Add on-demand transcription to voice messages ([34a713e](https://github.com/Wesley-Young/Cecilia/commit/34a713e11817bff5ce9ad61f487c76c33fbd7b73))
+
+### Other Changes
+
+- Put active conversation at tier 0 ([0af9dfd](https://github.com/Wesley-Young/Cecilia/commit/0af9dfde37aba62ffeca1e83a244897a3952751e))
+- Put reply body and time into single line ([9be3399](https://github.com/Wesley-Young/Cecilia/commit/9be33995dd0fe4f715b380ecb706b00d25885576))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.20.0...v0.20.1
+
 ## [v0.20.0] - 2026-12-16
 
 ### Features
