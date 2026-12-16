@@ -71,40 +71,45 @@ function ReplyRow({
   const hasReplyTo = Boolean(reply.replyToUin || reply.replyToUid || reply.replyToName);
 
   return (
-    <div className="flex flex-col gap-0.5 text-xs leading-relaxed">
-      <div className="selectable break-words">
-        <QzoneUserLink
-          uin={reply.authorUin}
-          uid={reply.authorUid}
-          fallbackName={reply.authorName}
-          onOpenUserSpace={onOpenUserSpace}
-          buttonClassName="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-          textClassName="font-medium text-foreground"
-        />
-        {hasReplyTo && (
-          <>
-            <span className="mx-1 text-muted">回复</span>
-            <QzoneUserLink
-              uin={reply.replyToUin ?? 0}
-              uid={reply.replyToUid}
-              fallbackName={reply.replyToName ?? ''}
-              onOpenUserSpace={onOpenUserSpace}
-              buttonClassName="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-              textClassName="font-medium text-foreground"
-            />
-          </>
-        )}
-        <span className="text-muted">：</span>
-        <span className="text-foreground/90">
-          <QzoneInlineNodes
-            nodes={reply.content}
-            resolveName={resolveName}
+    <div className="selectable break-words text-xs leading-relaxed">
+      <QzoneUserLink
+        uin={reply.authorUin}
+        uid={reply.authorUid}
+        fallbackName={reply.authorName}
+        onOpenUserSpace={onOpenUserSpace}
+        buttonClassName="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+        textClassName="font-medium text-foreground"
+      />
+      {hasReplyTo && (
+        <>
+          <span className="mx-1 text-muted">回复</span>
+          <QzoneUserLink
+            uin={reply.replyToUin ?? 0}
+            uid={reply.replyToUid}
+            fallbackName={reply.replyToName ?? ''}
             onOpenUserSpace={onOpenUserSpace}
-            faceSize="sm"
+            buttonClassName="cursor-pointer font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            textClassName="font-medium text-foreground"
           />
-        </span>
-      </div>
-      {reply.time > 0 && <time className="text-[11px] text-muted tabular-nums">{messageTime(reply.time)}</time>}
+        </>
+      )}
+      <span className="text-muted">：</span>
+      <span className={reply.time > 0 ? 'mr-2 text-foreground/90' : 'text-foreground/90'}>
+        <QzoneInlineNodes
+          nodes={reply.content}
+          resolveName={resolveName}
+          onOpenUserSpace={onOpenUserSpace}
+          faceSize="sm"
+        />
+      </span>
+      {reply.time > 0 && (
+        <>
+          <wbr />
+          <time className="inline-block select-none whitespace-nowrap text-[11px] text-muted tabular-nums">
+            {messageTime(reply.time)}
+          </time>
+        </>
+      )}
     </div>
   );
 }
