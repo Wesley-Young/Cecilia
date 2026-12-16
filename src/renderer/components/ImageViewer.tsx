@@ -2,7 +2,7 @@ import { chordOf } from '@acidify/cecilia-core/model/keybinding';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { Button, Dropdown, Modal, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, FoldVertical, ImageOff, LocateFixed, UnfoldVertical, X } from 'lucide-react';
+import { Copy, FoldVertical, Heart, ImageOff, LocateFixed, UnfoldVertical, X } from 'lucide-react';
 import {
   createContext,
   type MouseEvent,
@@ -25,10 +25,11 @@ import {
 } from '@/components/ImageProgressRing';
 import { copyImage } from '@/lib/clipboard';
 import { extractGalleryImages, registerImageViewerOpener } from '@/lib/extensions/registry';
+import { customFaceSourceOf } from '@/lib/faces';
 import { fileSize } from '@/lib/format';
 import { chatImageOptions, retryChatImage, useChatImageProgress } from '@/lib/image-cache';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
-import { errorMessage } from '@/lib/rpc';
+import { core, errorMessage } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
 
@@ -466,6 +467,14 @@ function Stage({
   const imageRef = useRef<HTMLImageElement>(null);
   const queryClient = useQueryClient();
   const copy = useMutation({ mutationFn: copyImage });
+  const loginState = useQuery(core.login.state.queryOptions());
+  const addCustomFace = useMutation(
+    core.faces.customAdd.mutationOptions({
+      onSuccess: (result) => toast(result.alreadyExists ? '已在收藏表情中' : '已添加到收藏表情'),
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const favoriteSource = loginState.data?.kind === 'online' ? customFaceSourceOf(item.segment) : undefined;
 
   const imageFileId = item.segment.type === 'image' ? item.segment.fileId : undefined;
   const imageQuery = useQuery({
@@ -855,10 +864,14 @@ function Stage({
           aria-label="图片操作"
           autoFocus="first"
           className="gap-0.5"
+          disabledKeys={addCustomFace.isPending ? ['favorite'] : undefined}
           onAction={(key) => {
             if (key === 'copy') {
               closeMenu();
               copyPicture();
+            } else if (key === 'favorite' && favoriteSource) {
+              closeMenu();
+              addCustomFace.mutate(favoriteSource);
             } else if (key === 'jump' && onJumpToMessage) {
               setMenuState(undefined);
               onJumpToMessage();
@@ -868,6 +881,9 @@ function Stage({
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
           {onJumpToMessage && (
             <ContextMenuItem id="jump" icon={<LocateFixed className="size-3.5" />} label="跳转到原消息" />
+          )}
+          {ready && favoriteSource && (
+            <ContextMenuItem id="favorite" icon={<Heart className="size-3.5" />} label="存表情" />
           )}
         </Dropdown.Menu>
       </ContextMenu>

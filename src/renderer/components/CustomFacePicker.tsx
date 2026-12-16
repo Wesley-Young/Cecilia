@@ -1,9 +1,20 @@
 import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '@acidify/cecilia-core/model/face';
-import { Button, Popover, Spinner, toast } from '@heroui/react';
+import { extractMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
+import { Button, Dropdown, Popover, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Heart, ImageOff, RefreshCw, Sparkles, Sticker } from 'lucide-react';
-import { type KeyboardEvent, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useMediaQuery } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
@@ -170,12 +181,16 @@ function MarketFaceCell({
   face,
   observe,
   reducedMotion,
+  menuActive = false,
   onPick,
+  onOpenMenu,
 }: {
   face: MarketFace;
   observe: ObserveVisibility;
   reducedMotion: boolean;
+  menuActive?: boolean;
   onPick: (face: MarketFace) => void;
+  onOpenMenu?: (face: MarketFace, at: MenuPosition) => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
@@ -211,6 +226,15 @@ function MarketFaceCell({
     onPick(face);
   };
 
+  const onContextMenu = onOpenMenu
+    ? (event: MouseEvent<HTMLButtonElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.focus();
+        onOpenMenu(face, { x: event.clientX, y: event.clientY });
+      }
+    : undefined;
+
   return (
     <button
       ref={buttonRef}
@@ -221,9 +245,10 @@ function MarketFaceCell({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       className={`flex w-full min-w-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg p-1 outline-none face-pop hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus ${
-        canSend ? '' : 'opacity-50'
-      }`}
+        menuActive ? 'ring-2 ring-focus' : ''
+      } ${canSend ? '' : 'opacity-50'}`}
     >
       <span className="flex size-12 items-center justify-center">
         {broken ? (
@@ -250,12 +275,16 @@ function MagicPackageCells({
   pkg,
   observe,
   reducedMotion,
+  activeMenuEmojiId,
   onPick,
+  onOpenMenu,
 }: {
   pkg: MarketFacePackage;
   observe: ObserveVisibility;
   reducedMotion: boolean;
+  activeMenuEmojiId?: string;
   onPick: (face: MarketFace) => void;
+  onOpenMenu?: (face: MarketFace, at: MenuPosition) => void;
 }) {
   // Each magic sticker has its own package. Only request details for packages near the viewport.
   const [visible, setVisible] = useState(false);
@@ -290,7 +319,15 @@ function MagicPackageCells({
     );
   }
   return query.data.map((face) => (
-    <MarketFaceCell key={face.emojiId} face={face} observe={observe} reducedMotion={reducedMotion} onPick={onPick} />
+    <MarketFaceCell
+      key={face.emojiId}
+      face={face}
+      observe={observe}
+      reducedMotion={reducedMotion}
+      menuActive={activeMenuEmojiId === face.emojiId}
+      onPick={onPick}
+      onOpenMenu={onOpenMenu}
+    />
   ));
 }
 
@@ -378,11 +415,15 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const [tabList, setTabList] = useState<HTMLDivElement | null>(null);
   const [refreshGeneration, setRefreshGeneration] = useState(0);
+  const [marketMenu, setMarketMenu] = useState<{ emojiId: string; at: MenuPosition }>();
   const tabRefs = useRef(new Map<CategoryKey, HTMLButtonElement>());
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
   useEffect(() => {
-    if (disabled && open) setOpen(false);
+    if (disabled && open) {
+      setMarketMenu(undefined);
+      setOpen(false);
+    }
   }, [disabled, open]);
 
   useEffect(() => {
@@ -403,10 +444,18 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   }, [open, tabList]);
 
   const observe = useVisibilityObserver(open, scrollRoot);
+  const loginState = useQuery(core.login.state.queryOptions());
+  const online = loginState.data?.kind === 'online';
   const accountsQuery = useQuery(shell.accounts.state.queryOptions());
   const accountId = accountsQuery.data?.activeId ?? null;
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
   const marketPackagesQuery = useQuery(core.faces.marketPackages.queryOptions(undefined, { enabled: open }));
+  const addCustomFace = useMutation(
+    core.faces.customAdd.mutationOptions({
+      onSuccess: (result) => toast(result.alreadyExists ? '已在收藏表情中' : '已添加到收藏表情'),
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
   const { packages, magic } = useMemo(() => {
     const packages: MarketFacePackage[] = [];
     const magic: MarketFacePackage[] = [];
@@ -456,6 +505,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   }, [packages, magic]);
 
   const selectCategory = (next: CategoryKey, focusTab = false) => {
+    setMarketMenu(undefined);
     setSelectedCategory(next);
     if (scrollRoot) scrollRoot.scrollTop = 0;
     const button = tabRefs.current.get(next);
@@ -499,194 +549,234 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   const refreshError = refresh?.error ?? marketPackagesRefresh.error;
 
   const pickCustom = (picked: PickedCustomFace) => {
+    setMarketMenu(undefined);
     setOpen(false);
     onSelectCustom(picked);
   };
 
   const pickMarket = (face: MarketFace) => {
+    setMarketMenu(undefined);
     setOpen(false);
     onSelectMarket(face);
   };
+
+  const openMarketMenu = online
+    ? (face: MarketFace, at: MenuPosition) => {
+        const emojiId = extractMarketFaceEmojiId(face);
+        if (!emojiId) return;
+        setMarketMenu({ emojiId, at });
+      }
+    : undefined;
 
   const columns = activeCategory === 'custom' ? customColumns : marketColumns;
   const heading = activePackage ? packageTitle(activePackage) : activeCategory === 'magic' ? '魔法表情' : '收藏表情';
 
   return (
-    <Popover isOpen={open} onOpenChange={setOpen}>
-      <Button
-        variant="ghost"
-        size="sm"
-        isIconOnly
-        isDisabled={disabled}
-        aria-label="表情包"
-        className={`size-8 rounded-full ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
+    <>
+      <Popover
+        isOpen={open}
+        onOpenChange={(next) => {
+          if (!next && marketMenu) return;
+          if (!next) setMarketMenu(undefined);
+          setOpen(next);
+        }}
       >
-        <Sticker className="size-4" />
-      </Button>
-      <Popover.Content placement={placement} offset={10} className="app-no-drag w-80">
-        <Popover.Dialog aria-label="表情包" className="flex h-[min(20rem,calc(100vh-15rem))] flex-col p-0 text-sm">
-          <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2 pb-1">
-            <span title={heading} className="min-w-0 truncate font-medium text-muted text-xs">
-              {heading}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              isIconOnly
-              isDisabled={isRefreshing}
-              aria-label={`刷新${heading}`}
-              onPress={refreshActive}
-              className="size-6 shrink-0 rounded-md text-muted hover:text-foreground"
+        <Button
+          variant="ghost"
+          size="sm"
+          isIconOnly
+          isDisabled={disabled}
+          aria-label="表情包"
+          className={`size-8 rounded-full ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
+        >
+          <Sticker className="size-4" />
+        </Button>
+        <Popover.Content placement={placement} offset={10} className="app-no-drag w-80">
+          <Popover.Dialog aria-label="表情包" className="flex h-[min(20rem,calc(100vh-15rem))] flex-col p-0 text-sm">
+            <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-2 pb-1">
+              <span title={heading} className="min-w-0 truncate font-medium text-muted text-xs">
+                {heading}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                isDisabled={isRefreshing}
+                aria-label={`刷新${heading}`}
+                onPress={refreshActive}
+                className="size-6 shrink-0 rounded-md text-muted hover:text-foreground"
+              >
+                <RefreshCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              </Button>
+            </div>
+            {refreshError && <p className="shrink-0 px-3 pb-1 text-danger text-xs">{errorMessage(refreshError)}</p>}
+            <div
+              ref={setScrollRoot}
+              role="tabpanel"
+              aria-label={heading}
+              onKeyDown={(event) => {
+                if (scrollRoot) moveGridFocus(event, scrollRoot, columns);
+              }}
+              className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
             >
-              <RefreshCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-            </Button>
-          </div>
-          {refreshError && <p className="shrink-0 px-3 pb-1 text-danger text-xs">{errorMessage(refreshError)}</p>}
-          <div
-            ref={setScrollRoot}
-            role="tabpanel"
-            aria-label={heading}
-            onKeyDown={(event) => {
-              if (scrollRoot) moveGridFocus(event, scrollRoot, columns);
-            }}
-            className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
-          >
-            <div key={String(activeCategory)} className="h-full motion-safe:animate-fade-in">
-              {activeCategory === 'magic' ? (
-                <div className="grid grid-cols-4 gap-1">
-                  {magic.map((pkg) => (
-                    <MagicPackageCells
-                      key={pkg.emojiPackageId}
-                      pkg={pkg}
-                      observe={observe}
-                      reducedMotion={reducedMotion}
-                      onPick={pickMarket}
-                    />
-                  ))}
-                </div>
-              ) : activePackage ? (
-                marketFacesQuery.isPending ? (
-                  <div className="flex h-full items-center justify-center">
-                    <Spinner size="sm" aria-label="正在加载表情包" />
+              <div key={String(activeCategory)} className="h-full motion-safe:animate-fade-in">
+                {activeCategory === 'magic' ? (
+                  <div className="grid grid-cols-4 gap-1">
+                    {magic.map((pkg) => (
+                      <MagicPackageCells
+                        key={pkg.emojiPackageId}
+                        pkg={pkg}
+                        observe={observe}
+                        reducedMotion={reducedMotion}
+                        activeMenuEmojiId={marketMenu?.emojiId}
+                        onPick={pickMarket}
+                        onOpenMenu={openMarketMenu}
+                      />
+                    ))}
                   </div>
-                ) : marketFacesQuery.isError ? (
+                ) : activePackage ? (
+                  marketFacesQuery.isPending ? (
+                    <div className="flex h-full items-center justify-center">
+                      <Spinner size="sm" aria-label="正在加载表情包" />
+                    </div>
+                  ) : marketFacesQuery.isError ? (
+                    <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
+                      <p className="text-danger text-xs">{errorMessage(marketFacesQuery.error)}</p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => void marketFacesQuery.refetch()}
+                        isPending={marketFacesQuery.isFetching}
+                      >
+                        重试
+                      </Button>
+                    </div>
+                  ) : marketFaces.length === 0 ? (
+                    <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
+                      该表情包暂无可用表情
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-4 gap-1">
+                      {marketFaces.map((face) => (
+                        <MarketFaceCell
+                          key={`${face.emojiPackageId}:${face.emojiId}`}
+                          face={face}
+                          observe={observe}
+                          reducedMotion={reducedMotion}
+                          menuActive={marketMenu?.emojiId === face.emojiId}
+                          onPick={pickMarket}
+                          onOpenMenu={openMarketMenu}
+                        />
+                      ))}
+                    </div>
+                  )
+                ) : customListQuery.isPending ? (
+                  <div className="flex h-full items-center justify-center">
+                    <Spinner size="sm" aria-label="正在加载收藏表情" />
+                  </div>
+                ) : customListQuery.isError ? (
                   <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                    <p className="text-danger text-xs">{errorMessage(marketFacesQuery.error)}</p>
+                    <p className="text-danger text-xs">{errorMessage(customListQuery.error)}</p>
                     <Button
                       variant="secondary"
                       size="sm"
-                      onPress={() => void marketFacesQuery.refetch()}
-                      isPending={marketFacesQuery.isFetching}
+                      onPress={() => void customListQuery.refetch()}
+                      isPending={customListQuery.isFetching}
                     >
                       重试
                     </Button>
                   </div>
-                ) : marketFaces.length === 0 ? (
+                ) : urls.length === 0 ? (
                   <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
-                    该表情包暂无可用表情
+                    还没有收藏的表情包
                   </div>
                 ) : (
-                  <div className="grid grid-cols-4 gap-1">
-                    {marketFaces.map((face) => (
-                      <MarketFaceCell
-                        key={`${face.emojiPackageId}:${face.emojiId}`}
-                        face={face}
+                  <div className="grid grid-cols-5 gap-1">
+                    {urls.map((url, index) => (
+                      <CustomFaceCell
+                        key={url}
+                        accountId={accountId}
+                        url={url}
+                        index={index}
+                        refreshGeneration={refreshGeneration}
                         observe={observe}
-                        reducedMotion={reducedMotion}
-                        onPick={pickMarket}
+                        onPick={pickCustom}
                       />
                     ))}
                   </div>
-                )
-              ) : customListQuery.isPending ? (
-                <div className="flex h-full items-center justify-center">
-                  <Spinner size="sm" aria-label="正在加载收藏表情" />
-                </div>
-              ) : customListQuery.isError ? (
-                <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                  <p className="text-danger text-xs">{errorMessage(customListQuery.error)}</p>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => void customListQuery.refetch()}
-                    isPending={customListQuery.isFetching}
+                )}
+              </div>
+            </div>
+            <div className="shrink-0 border-separator border-t px-2 py-1.5">
+              <div
+                ref={setTabList}
+                role="tablist"
+                aria-label="表情包分类"
+                data-scrollbar="none"
+                onKeyDown={onTabListKeyDown}
+                className="flex items-center gap-1 overflow-x-auto"
+              >
+                <CategoryTab
+                  pkg="custom"
+                  selected={activeCategory === 'custom'}
+                  tabRef={setTabRef('custom')}
+                  onSelect={() => selectCategory('custom')}
+                />
+                {packages.map((pkg) => (
+                  <CategoryTab
+                    key={pkg.emojiPackageId}
+                    pkg={pkg}
+                    selected={activeCategory === pkg.emojiPackageId}
+                    tabRef={setTabRef(pkg.emojiPackageId)}
+                    onSelect={() => selectCategory(pkg.emojiPackageId)}
+                  />
+                ))}
+                {magic.length > 0 && (
+                  <CategoryTab
+                    pkg="magic"
+                    selected={activeCategory === 'magic'}
+                    tabRef={setTabRef('magic')}
+                    onSelect={() => selectCategory('magic')}
+                  />
+                )}
+                {marketPackagesQuery.isPending && (
+                  <span className="flex size-8 shrink-0 items-center justify-center">
+                    <Spinner size="sm" aria-label="正在加载市场表情包" className="size-3.5" />
+                  </span>
+                )}
+                {marketPackagesQuery.isError && (
+                  <button
+                    type="button"
+                    title="加载市场表情包失败，点击重试"
+                    aria-label="重新加载市场表情包"
+                    onClick={() => void marketPackagesQuery.refetch()}
+                    className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-danger outline-none transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus"
                   >
-                    重试
-                  </Button>
-                </div>
-              ) : urls.length === 0 ? (
-                <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
-                  还没有收藏的表情包
-                </div>
-              ) : (
-                <div className="grid grid-cols-5 gap-1">
-                  {urls.map((url, index) => (
-                    <CustomFaceCell
-                      key={url}
-                      accountId={accountId}
-                      url={url}
-                      index={index}
-                      refreshGeneration={refreshGeneration}
-                      observe={observe}
-                      onPick={pickCustom}
-                    />
-                  ))}
-                </div>
-              )}
+                    <RefreshCw className={`size-3.5 ${marketPackagesQuery.isFetching ? 'animate-spin' : ''}`} />
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="shrink-0 border-separator border-t px-2 py-1.5">
-            <div
-              ref={setTabList}
-              role="tablist"
-              aria-label="表情包分类"
-              data-scrollbar="none"
-              onKeyDown={onTabListKeyDown}
-              className="flex items-center gap-1 overflow-x-auto"
-            >
-              <CategoryTab
-                pkg="custom"
-                selected={activeCategory === 'custom'}
-                tabRef={setTabRef('custom')}
-                onSelect={() => selectCategory('custom')}
-              />
-              {packages.map((pkg) => (
-                <CategoryTab
-                  key={pkg.emojiPackageId}
-                  pkg={pkg}
-                  selected={activeCategory === pkg.emojiPackageId}
-                  tabRef={setTabRef(pkg.emojiPackageId)}
-                  onSelect={() => selectCategory(pkg.emojiPackageId)}
-                />
-              ))}
-              {magic.length > 0 && (
-                <CategoryTab
-                  pkg="magic"
-                  selected={activeCategory === 'magic'}
-                  tabRef={setTabRef('magic')}
-                  onSelect={() => selectCategory('magic')}
-                />
-              )}
-              {marketPackagesQuery.isPending && (
-                <span className="flex size-8 shrink-0 items-center justify-center">
-                  <Spinner size="sm" aria-label="正在加载市场表情包" className="size-3.5" />
-                </span>
-              )}
-              {marketPackagesQuery.isError && (
-                <button
-                  type="button"
-                  title="加载市场表情包失败，点击重试"
-                  aria-label="重新加载市场表情包"
-                  onClick={() => void marketPackagesQuery.refetch()}
-                  className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-danger outline-none transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  <RefreshCw className={`size-3.5 ${marketPackagesQuery.isFetching ? 'animate-spin' : ''}`} />
-                </button>
-              )}
-            </div>
-          </div>
-        </Popover.Dialog>
-      </Popover.Content>
-    </Popover>
+          </Popover.Dialog>
+        </Popover.Content>
+      </Popover>
+      <ContextMenu at={open ? marketMenu?.at : undefined} reactions={false} onClose={() => setMarketMenu(undefined)}>
+        <Dropdown.Menu
+          aria-label="市场表情操作"
+          autoFocus="first"
+          className="gap-0.5"
+          disabledKeys={addCustomFace.isPending ? ['favorite'] : undefined}
+          onAction={(key) => {
+            const target = marketMenu;
+            setMarketMenu(undefined);
+            if (key === 'favorite' && target) {
+              addCustomFace.mutate({ type: 'market-face', emojiId: target.emojiId });
+            }
+          }}
+        >
+          <ContextMenuItem id="favorite" icon={<Heart className="size-3.5" />} label="存表情" />
+        </Dropdown.Menu>
+      </ContextMenu>
+    </>
   );
 }

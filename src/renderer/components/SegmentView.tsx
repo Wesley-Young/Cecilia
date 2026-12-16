@@ -14,6 +14,7 @@ import {
   Download,
   ExternalLink,
   Forward,
+  Heart,
   ImageOff,
   Link2,
   ListChecks,
@@ -60,6 +61,7 @@ import {
   useSegmentRenderers,
 } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
+import { customFaceSourceOf } from '@/lib/faces';
 import { videoDuration } from '@/lib/format';
 import {
   type ChatImageProgress,
@@ -177,6 +179,8 @@ function Picture(props: {
   className: string;
   onOpen?: () => void;
   onReload?: () => void;
+  onFavorite?: () => void;
+  favoriting?: boolean;
   onReply?: () => void;
   onPlusOne?: () => void;
   onForward?: () => void;
@@ -196,6 +200,8 @@ function Picture(props: {
     className,
     onOpen,
     onReload,
+    onFavorite,
+    favoriting = false,
     onReply,
     onPlusOne,
     onForward,
@@ -259,9 +265,11 @@ function Picture(props: {
           aria-label="图片操作"
           autoFocus="first"
           className="gap-0.5"
+          disabledKeys={favoriting ? ['favorite'] : undefined}
           onAction={(key) => {
             setMenuAt(undefined);
             if (key === 'copy') copyPicture();
+            if (key === 'favorite') onFavorite?.();
             if (key === 'reply') onReply?.();
             if (key === 'plus-one') onPlusOne?.();
             if (key === 'forward') onForward?.();
@@ -279,6 +287,9 @@ function Picture(props: {
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+          {ready && onFavorite && (
+            <ContextMenuItem id="favorite" icon={<Heart className="size-3.5" />} label="存表情" />
+          )}
           {hasPrimary && hasDanger && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
@@ -411,6 +422,8 @@ function ImageView({
   segment,
   className,
   onOpen,
+  onFavorite,
+  favoriting,
   onReply,
   onPlusOne,
   onForward,
@@ -422,6 +435,8 @@ function ImageView({
   segment: Extract<Segment, { type: 'image' }>;
   className: string;
   onOpen?: () => void;
+  onFavorite?: () => void;
+  favoriting?: boolean;
   onReply?: () => void;
   onPlusOne?: () => void;
   onForward?: () => void;
@@ -447,6 +462,8 @@ function ImageView({
       onReload={() => {
         void retryChatImage(segment.fileId);
       }}
+      onFavorite={onFavorite}
+      favoriting={favoriting}
       onReply={onReply}
       onPlusOne={onPlusOne}
       onForward={onForward}
@@ -484,6 +501,15 @@ export function PictureView({
   onDelete?: () => void;
 }) {
   const openViewer = useImageViewer();
+  const loginState = useQuery(core.login.state.queryOptions());
+  const addCustomFace = useMutation(
+    core.faces.customAdd.mutationOptions({
+      onSuccess: (result) => toast(result.alreadyExists ? '已在收藏表情中' : '已添加到收藏表情'),
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const favoriteSource = loginState.data?.kind === 'online' ? customFaceSourceOf(segment) : undefined;
+  const onFavorite = favoriteSource ? () => addCustomFace.mutate(favoriteSource) : undefined;
   const onOpen = openViewer ? () => openViewer({ id: id ?? '', segment }) : undefined;
   if (segment.type === 'image') {
     return (
@@ -491,6 +517,8 @@ export function PictureView({
         segment={segment}
         className={className}
         onOpen={onOpen}
+        onFavorite={onFavorite}
+        favoriting={addCustomFace.isPending}
         onReply={onReply}
         onPlusOne={onPlusOne}
         onForward={onForward}
@@ -511,6 +539,8 @@ export function PictureView({
       alt={segment.summary}
       className={className}
       onOpen={onOpen}
+      onFavorite={onFavorite}
+      favoriting={addCustomFace.isPending}
       onReply={onReply}
       onPlusOne={onPlusOne}
       onForward={onForward}

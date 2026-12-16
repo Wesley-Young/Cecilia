@@ -45,7 +45,7 @@ export function createCoreRouter(services: RouterServices) {
     contacts: contactRoutes(services.contacts),
     messages: messageRoutes(services.store),
     media: mediaRoutes(services.store, services.client),
-    faces: faceRoutes(services.faces),
+    faces: faceRoutes(services.faces, services.store),
     qzone: qzoneRoutes(services.qzone),
     settings: settingRoutes(services.account),
     ...updateRoutes(services.ctx),

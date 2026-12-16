@@ -114,14 +114,12 @@ export class ImageTransfer {
     return `data:${mimeTypes[format as ImageFormat]};base64,${data.toString('base64')}`;
   }
 
-  /** Resolves a stored image segment (local or remote) back into raw bytes for `+1` repeat or failed-message retry. */
-  async readForOutgoing(
-    segment: Extract<Segment, { type: 'image' }>,
-  ): Promise<Extract<OutgoingSegment, { type: 'image' }>> {
-    let data: Uint8Array | undefined;
+  /** Resolves a stored image `fileId` (local or remote) into raw raster image bytes and its sniffed format. */
+  async readBytes(fileId: string): Promise<{ data: Uint8Array; format: ImageFormat }> {
+    let data: Uint8Array;
     let fallbackFormat: ImageFormat | undefined;
-    if (segment.fileId.startsWith(localImage)) {
-      const name = segment.fileId.slice(localImage.length);
+    if (fileId.startsWith(localImage)) {
+      const name = fileId.slice(localImage.length);
       const ext = extname(name).slice(1);
       if (basename(name) !== name || !(ext in mimeTypes)) throw new AppError('bad_request', '无效的图片');
       let buffer: Buffer;
@@ -130,15 +128,25 @@ export class ImageTransfer {
       } catch {
         throw new AppError('not_found', '图片已不存在');
       }
+      if (buffer.byteLength === 0) throw new AppError('bad_request', '无效的图片');
       if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
       data = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
       fallbackFormat = ext as ImageFormat;
     } else {
-      const src = await this.client.getUploadableImageUrl(segment.fileId);
+      const src = await this.client.getUploadableImageUrl(fileId);
       data = await this.fetchBytes(src);
     }
+    if (data.byteLength === 0) throw new AppError('bad_request', '无效的图片');
     const format = sniffImageFormat(data) ?? fallbackFormat;
     if (!format) throw new AppError('bad_request', '不支持这种图片格式');
+    return { data, format };
+  }
+
+  /** Resolves a stored image segment (local or remote) back into raw bytes for `+1` repeat or failed-message retry. */
+  async readForOutgoing(
+    segment: Extract<Segment, { type: 'image' }>,
+  ): Promise<Extract<OutgoingSegment, { type: 'image' }>> {
+    const { data, format } = await this.readBytes(segment.fileId);
     return {
       type: 'image',
       data,

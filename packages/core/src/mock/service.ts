@@ -27,7 +27,13 @@ import {
   utf8ByteLength,
 } from '#core/model/contact.ts';
 import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
-import { type FaceDetail, faceSummary, type MarketFace, type MarketFacePackage } from '#core/model/face.ts';
+import {
+  type AddCustomFaceResult,
+  type FaceDetail,
+  faceSummary,
+  type MarketFace,
+  type MarketFacePackage,
+} from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
@@ -58,8 +64,10 @@ import {
 } from '#core/model/reaction.ts';
 import {
   defaultImageSummary,
+  type ImageFormat,
   type OutgoingSegment,
   type Segment,
+  sniffImageFormat,
   summarize,
   toLocalSegments,
 } from '#core/model/segment.ts';
@@ -78,6 +86,7 @@ import {
   getMockQzoneReplies,
 } from '#core/qzone/mock.ts';
 
+import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 
 const self: SelfInfo = { uin: 10000, nickname: 'Cecilia' };
@@ -983,6 +992,22 @@ let cachedMockCustomFaces: string[] | undefined;
 function getMockCustomFaces(): string[] {
   cachedMockCustomFaces ??= mockCustomFacePalette.map((color, index) => synthesizeMockStickerPng(color, index));
   return cachedMockCustomFaces;
+}
+
+const mockImageMimeTypes = {
+  png: 'image/png',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  tiff: 'image/tiff',
+} satisfies Record<ImageFormat, string>;
+
+function synthesizeMockMarketFacePng(emojiId: string): string {
+  const seed = Number.parseInt(emojiId.slice(-8), 16);
+  const index = Number.isNaN(seed) ? 0 : Math.abs(seed);
+  const hue = (index * 83) % 360;
+  return synthesizeMockStickerPng(hslToRgb(hue, 0.72, 0.72), index);
 }
 
 const mockMarketFacePackageSpecs: readonly {
@@ -2060,6 +2085,7 @@ export class MockClient extends ChatClient {
   private readonly friendNotificationsFiltered: FriendNotification[];
   private readonly groupNotificationsNormal: GroupNotification[];
   private readonly groupNotificationsFiltered: GroupNotification[];
+  private readonly customFaces: string[] = [...getMockCustomFaces()];
   private readonly ctx: ChatContext;
 
   constructor(ctx: ChatContext, options: MockOptions = {}) {
@@ -3886,7 +3912,26 @@ export class MockClient extends ChatClient {
   async getCustomFaceUrls(): Promise<string[]> {
     this.ensureOnline();
     await delay(200);
-    return getMockCustomFaces();
+    return [...this.customFaces];
+  }
+
+  async addCustomFace(data: Uint8Array): Promise<AddCustomFaceResult> {
+    this.ensureOnline();
+    await delay(240);
+    const format = sniffImageFormat(data);
+    if (!format) throw new AppError('bad_request', '不支持这种图片格式');
+    const md5 = createHash('md5').update(data).digest('hex');
+    const resId = `mock_${md5}`;
+    const dataUrl = `data:${mockImageMimeTypes[format]};base64,${Buffer.from(data).toString('base64')}`;
+    if (this.customFaces.includes(dataUrl)) {
+      return { resId, alreadyExists: true };
+    }
+    this.customFaces.push(dataUrl);
+    return { resId, alreadyExists: false };
+  }
+
+  override getUploadableMarketFaceUrls(emojiId: string): string[] {
+    return [synthesizeMockMarketFacePng(emojiId)];
   }
 
   async getMarketFacePackages(): Promise<MarketFacePackage[]> {

@@ -65,6 +65,12 @@ export interface CustomFaceAsset {
   format: ImageFormat;
 }
 
+/** Result of adding an image to the account's favorited custom faces. */
+export interface AddCustomFaceResult {
+  resId: string;
+  alreadyExists: boolean;
+}
+
 /** Category of an owned QQ market face package reported by the server. */
 export type MarketFaceTabType = 'normal' | 'magic' | 'small' | 'h5-magic' | 'official' | 'unknown';
 

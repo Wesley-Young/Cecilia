@@ -308,9 +308,31 @@ export function defaultImageSummary(subType: ImageSubType = 'normal'): string {
 /** Maximum combined text length allowed in one outgoing message. */
 export const maxMessageTextLength = 5000;
 
+const marketFaceEmojiIdPattern = /^[0-9a-f]+$/i;
+const marketFaceUrlPattern =
+  /^https?:\/\/gxh\.vip\.qq\.com\/club\/item\/parcel\/item\/[0-9a-f]{2}\/([0-9a-f]+)\/(?:raw300\.gif|200x200\.png)(?:[?#].*)?$/i;
+
+/** Whether `value` is a valid even-length hex market face `emojiId`. */
+export function isMarketFaceEmojiId(value: string): boolean {
+  return value.length >= 2 && value.length <= 128 && value.length % 2 === 0 && marketFaceEmojiIdPattern.test(value);
+}
+
 /** Canonical CDN image URL for a market face identified by its hex `emojiId`. */
 export function marketFaceUrl(emojiId: string): string {
   return `https://gxh.vip.qq.com/club/item/parcel/item/${emojiId.slice(0, 2)}/${emojiId}/raw300.gif`;
+}
+
+/** Static PNG fallback CDN URL for a market face identified by its hex `emojiId`. */
+export function marketFaceStaticUrl(emojiId: string): string {
+  return `https://gxh.vip.qq.com/club/item/parcel/item/${emojiId.slice(0, 2)}/${emojiId}/200x200.png`;
+}
+
+/** Extracts a valid hex `emojiId` from a market face object or its canonical CDN URL (for legacy stored rows). */
+export function extractMarketFaceEmojiId(face: { emojiId?: string; url?: string }): string | undefined {
+  const direct = face.emojiId?.trim();
+  if (direct && isMarketFaceEmojiId(direct)) return direct;
+  const matched = face.url ? marketFaceUrlPattern.exec(face.url.trim())?.[1] : undefined;
+  return matched && isMarketFaceEmojiId(matched) ? matched : undefined;
 }
 
 /** Whether a market-face segment carries the protocol metadata required to send it again. */
@@ -319,9 +341,7 @@ export function hasMarketFaceMetadata(
 ): segment is MarketFaceSegment & { emojiId: string; emojiPackageId: number; key: string } {
   return (
     typeof segment.emojiId === 'string' &&
-    segment.emojiId.length > 0 &&
-    segment.emojiId.length % 2 === 0 &&
-    /^[0-9a-f]+$/i.test(segment.emojiId) &&
+    isMarketFaceEmojiId(segment.emojiId) &&
     typeof segment.emojiPackageId === 'number' &&
     Number.isInteger(segment.emojiPackageId) &&
     segment.emojiPackageId > 0 &&

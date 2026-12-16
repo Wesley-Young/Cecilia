@@ -3,6 +3,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import {
+  type AddCustomFaceResult,
   type FaceDetail,
   faceSummary,
   isOnDemandFaceId,
@@ -224,6 +225,16 @@ export class FaceService {
   /** Refreshes favorited custom face URLs from the server. */
   refreshCustom(throwOnError = true): Promise<string[]> {
     return this.custom.refresh(throwOnError);
+  }
+
+  /** Uploads raw image bytes to the account's favorited custom faces and refreshes the cached list. */
+  addCustomFace(data: Uint8Array): Promise<AddCustomFaceResult> {
+    return this.custom.add(data);
+  }
+
+  /** Downloads a market face by its hex `emojiId` and adds it to the account's favorited custom faces. */
+  addMarketFaceToCustom(emojiId: string): Promise<AddCustomFaceResult> {
+    return this.custom.addMarketFace(emojiId);
   }
 
   /** Known owned market face packages for this account. */

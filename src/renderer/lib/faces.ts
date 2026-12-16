@@ -1,10 +1,11 @@
 import { type FaceDetail, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
+import { extractMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { useInViewport, useWindowActive } from './animation.ts';
 import { useMediaQuery } from './media.ts';
-import { core, shell } from './rpc.ts';
+import { type CoreInputs, core, shell } from './rpc.ts';
 
 const catalogIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
 const catalogEmCodeIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
@@ -118,6 +119,25 @@ export function faceAdvInput(detail: FaceDetail | undefined) {
     qSid: detail?.qSid ?? '',
     url: detail?.advUrl ?? '',
   };
+}
+
+export type CustomFaceSource = CoreInputs['faces']['customAdd'];
+
+/** Builds the `faces.customAdd` payload for a chat image or market face, or undefined when unsupported. */
+export function customFaceSourceOf(
+  target:
+    | { type: 'image'; fileId: string }
+    | { type: 'market-face'; emojiId?: string; url?: string }
+    | { type: 'url'; url: string },
+): CustomFaceSource | undefined {
+  if (target.type === 'image') {
+    return target.fileId ? { type: 'image', fileId: target.fileId } : undefined;
+  }
+  if (target.type === 'market-face') {
+    const emojiId = extractMarketFaceEmojiId(target);
+    return emojiId ? { type: 'market-face', emojiId } : undefined;
+  }
+  return undefined;
 }
 
 /**

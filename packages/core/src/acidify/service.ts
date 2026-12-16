@@ -72,7 +72,7 @@ import {
   utf8ByteLength,
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { AddCustomFaceResult, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -144,9 +144,17 @@ import {
   toUinList,
   toUserProfile,
 } from './mapper.ts';
-import { createFaceDetailProvider, createIdentityResolver, createLogCallback, createStreamMediaSource } from './spi.ts';
+import {
+  createFaceDetailProvider,
+  createIdentityResolver,
+  createLogCallback,
+  createStreamMediaSource,
+  toInt8Array,
+} from './spi.ts';
 
 const sessionKey = 'session';
+/** `ImgStore.BDHExpressionRoam` error code returned when the image is already in the account's favorite faces. */
+const customFaceAlreadyExistsCode = -400005;
 /** Poll interval for QR code state queries (1s). */
 const qrQueryIntervalMs = 1_000;
 /** Delays between reconnect attempts after going offline; the last one repeats. */
@@ -1786,6 +1794,23 @@ export class AcidifyClient extends ChatClient {
 
   async getCustomFaceUrls(): Promise<string[]> {
     return (await this.online().faces.fetchCustomFaces()).map((face) => face.url).filter(Boolean);
+  }
+
+  async addCustomFace(data: Uint8Array): Promise<AddCustomFaceResult> {
+    const client = this.online();
+    try {
+      const result = await client.faces.addCustomFaceByData(toInt8Array(data));
+      return { resId: result.resId, alreadyExists: result.alreadyExists };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      const info = classifyError(error);
+      if (info.kind === 'service_internal' && info.code === customFaceAlreadyExistsCode) {
+        return { resId: '', alreadyExists: true };
+      }
+      this.ctx.logger.warn('Cannot add custom face', error);
+      const reason = info.serviceMessage || '添加收藏表情失败';
+      throw new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`, { cause: error });
+    }
   }
 
   async getMarketFacePackages(): Promise<MarketFacePackage[]> {

@@ -2,7 +2,7 @@ packages:
   - "packages/*"
   - "examples/*"
 catalog:
-  "@acidify/core": "2.0.0-rc.94"
+  "@acidify/core": "2.0.0-rc.95"
   "@fraqjs/kernel": "1.1.1"
   "@fraqjs/plugin-kysely": "1.1.0"
   "@trpc/client": "11.22.1"

@@ -11,7 +11,7 @@ import type {
   UserProfile,
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { AddCustomFaceResult, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -28,7 +28,7 @@ import type {
   QzoneReplyPage,
 } from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
-import type { OutgoingSegment } from '#core/model/segment.ts';
+import { marketFaceStaticUrl, marketFaceUrl, type OutgoingSegment } from '#core/model/segment.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
 import type {
   FriendSyncRange,
@@ -261,6 +261,14 @@ export abstract class ChatClient {
 
   /** Remote URLs of the account's favorited custom faces (`getCustomFaceUrl`). */
   abstract getCustomFaceUrls(): Promise<string[]>;
+
+  /** Uploads image bytes to the account's favorited custom faces (`ImgStore.BDHExpressionRoam`). */
+  abstract addCustomFace(data: Uint8Array): Promise<AddCustomFaceResult>;
+
+  /** Downloadable raster image URLs (in preference order) for adding a market face to favorited custom faces. */
+  getUploadableMarketFaceUrls(emojiId: string): string[] {
+    return [marketFaceUrl(emojiId), marketFaceStaticUrl(emojiId)];
+  }
 
   /** Owned market face packages for this account (`getMarketFacePackages`). */
   abstract getMarketFacePackages(): Promise<MarketFacePackage[]>;
