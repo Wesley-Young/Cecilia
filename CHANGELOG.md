@@ -2,25 +2,42 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.20.0] - 2026-12-16
+
+### Features
+
+- Implement feed detail and comment view ([1fe3788](https://github.com/Wesley-Young/Cecilia/commit/1fe3788b3fd025f8f15b0a4b5c69b57694f8ced4))
+- Implement chat search ([7d6fb47](https://github.com/Wesley-Young/Cecilia/commit/7d6fb47b7a53bc6ab0428601c22c6635fbf6751d))
+
+### Improvements & Refactors
+
+- Refine ux about qzone ([bff8cd6](https://github.com/Wesley-Young/Cecilia/commit/bff8cd6a4459c94e26e873ea453d146ad38e2595))
+
+### Other Changes
+
+- Bump acidify version to rc.93 ([19185cc](https://github.com/Wesley-Young/Cecilia/commit/19185ccb32880848fa53294ef1142b233840d0f5))
+- Bump acidify version to rc.92 ([84d2b53](https://github.com/Wesley-Young/Cecilia/commit/84d2b5332a2659bc6b797a31b5b2ffbc918449dd))
+- Query candidates on opening the dialog ([c94d6f8](https://github.com/Wesley-Young/Cecilia/commit/c94d6f84c5ff6018ced1c9560cf5e865cecee73a))
+- Freeze the forward target list while its picker is open ([#42](https://github.com/Wesley-Young/Cecilia/issues/42)) ([b8c013d](https://github.com/Wesley-Young/Cecilia/commit/b8c013dfe4fe160b85a0a1c6b61f3a638a4c12d9))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.19.1...v0.20.0
+
 ## [v0.19.1] - 2026-12-15
 
 ### Features
 
 - Implement mute all detection, align package version ([0e7f463](https://github.com/Wesley-Young/Cecilia/commit/0e7f463c6d280156d0d4065920279006d3897873))
-
-### Bug Fixes
-
-- Unescape group description ([ecc2e3f](https://github.com/Wesley-Young/Cecilia/commit/ecc2e3f98ee90628dd9b72ba437a732b374ca642))
+- Add trusted publish workflow ([976e6ff](https://github.com/Wesley-Young/Cecilia/commit/976e6ff2ddc1c724a69b980b57e691215c314df9))
+- Add plugin development instructions ([e98acd2](https://github.com/Wesley-Young/Cecilia/commit/e98acd253ccf6d4798ecb410c51903d51e8fc4ae))
 
 ### Improvements & Refactors
 
+- Use pnpm version catalog ([28ec6d7](https://github.com/Wesley-Young/Cecilia/commit/28ec6d763652361484db3ef1d802d87d13aae942))
 - Use SSO-based Qzone backend; refine rendering ([#41](https://github.com/Wesley-Young/Cecilia/issues/41)) ([c93ac1e](https://github.com/Wesley-Young/Cecilia/commit/c93ac1ecb1abdd4bb78603e089606fc62ba98e23))
 
 ### Other Changes
 
-- Use pnpm version catalog ([28ec6d7](https://github.com/Wesley-Young/Cecilia/commit/28ec6d763652361484db3ef1d802d87d13aae942))
-- Add trusted publish workflow ([976e6ff](https://github.com/Wesley-Young/Cecilia/commit/976e6ff2ddc1c724a69b980b57e691215c314df9))
-- Add plugin development instructions ([e98acd2](https://github.com/Wesley-Young/Cecilia/commit/e98acd253ccf6d4798ecb410c51903d51e8fc4ae))
+- Unescape group description ([ecc2e3f](https://github.com/Wesley-Young/Cecilia/commit/ecc2e3f98ee90628dd9b72ba437a732b374ca642))
 
 **Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.19.0...v0.19.1
 

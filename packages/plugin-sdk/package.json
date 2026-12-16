@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-plugin-sdk",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "Official Plugin SDK and shared type contracts for Cecilia",
   "license": "GPL-3.0-only",
   "homepage": "https://github.com/Wesley-Young/Cecilia#readme",
