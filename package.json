@@ -36,7 +36,7 @@
     "format": "biome check --write .",
     "changelog": "git-cliff --output CHANGELOG.md",
     "changelog:preview": "git-cliff --unreleased",
-    "release": "bumpp"
+    "release": "bumpp --no-push"
   },
   "dependencies": {
     "@acidify/core": "catalog:",
