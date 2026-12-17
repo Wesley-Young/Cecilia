@@ -83,7 +83,7 @@ const stickerScale = 3 / 4;
 /** Very long or wide images are cropped to at most this ratio between their long and short sides. */
 const maxAspect = 3;
 /** Market faces are square. */
-const marketFaceSize = 120;
+const marketFaceSize = 180;
 /** Videos without known dimensions default to a 16:9 preview box. */
 const defaultVideoSize = { width: imageBox, height: Math.round((imageBox * 9) / 16) };
 /** Minimum short side so the centered play icon and duration badge never clip on tiny videos. */
