@@ -2,6 +2,8 @@
 @import "@heroui/styles";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant motion-safe (:where(:root[data-motion="full"]) &);
+@custom-variant motion-reduce (:where(:root[data-motion="reduce"]) &);
 
 @theme inline {
   --font-sans: var(--font-ui);
@@ -560,12 +562,20 @@ body {
   -webkit-app-region: no-drag;
   user-select: none;
   touch-action: none;
+
+  @variant motion-reduce {
+    transition: none;
+  }
 }
 
 .overlay-scrollbar[data-visible="true"] {
   pointer-events: auto;
   opacity: 1;
   transition: opacity 100ms ease-out;
+
+  @variant motion-reduce {
+    transition: none;
+  }
 }
 
 @starting-style {
@@ -581,6 +591,10 @@ body {
   background-color: var(--overlay-scrollbar);
   transition: background-color 120ms ease-out;
   will-change: transform;
+
+  @variant motion-reduce {
+    transition: none;
+  }
 }
 
 .overlay-scrollbar[data-axis="y"] > .overlay-scrollbar__thumb {
@@ -627,7 +641,7 @@ body {
     transition-timing-function: ease-out;
   }
 
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: color, background-color, border-color;
 
     &:active {
@@ -642,33 +656,23 @@ body {
   transition-duration: 140ms;
   transition-timing-function: ease-out;
 
-  & > :first-child {
-    transition-property: scale, translate;
-    transition-duration: 220ms;
-    transition-timing-function: var(--motion-spring);
-  }
-
-  &:hover > :first-child {
-    scale: 1.14;
-    translate: 0 -1px;
-  }
-
-  &:active > :first-child {
-    scale: 0.9;
-    translate: 0 0;
-    transition-duration: 80ms;
-    transition-timing-function: ease-out;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-safe {
     & > :first-child {
-      transition: none;
+      transition-property: scale, translate;
+      transition-duration: 220ms;
+      transition-timing-function: var(--motion-spring);
     }
 
-    &:hover > :first-child,
+    &:hover > :first-child {
+      scale: 1.14;
+      translate: 0 -1px;
+    }
+
     &:active > :first-child {
-      scale: none;
-      translate: none;
+      scale: 0.9;
+      translate: 0 0;
+      transition-duration: 80ms;
+      transition-timing-function: ease-out;
     }
   }
 }
@@ -941,7 +945,7 @@ body {
     visibility 0s 150ms;
 }
 
-@media (prefers-reduced-motion: reduce) {
+:root[data-motion="reduce"] {
   .dock-bar,
   .dock-bar[data-hidden="true"],
   .pop-toggle,
@@ -952,11 +956,19 @@ body {
   .collapsible-row[data-open="false"],
   .collapsible-text[data-animating="true"],
   .collapsible-text[data-animating="true"][data-expanded="false"],
-  .tabs__indicator,
-  .overlay-scrollbar,
-  .overlay-scrollbar[data-visible="true"],
-  .overlay-scrollbar__thumb {
+  .tabs__indicator {
     transition: none;
+  }
+
+  /* HeroUI applies `motion-reduce:` inside pseudo-elements, which CSS nesting drops when flattened. */
+  .checkbox__control::before,
+  .radio__indicator:empty::before,
+  .slider .slider__thumb::after {
+    transition: none;
+  }
+
+  .slider .slider__thumb[data-dragging="true"]::after {
+    scale: 1;
   }
 
   .modal__backdrop[data-entering="true"],

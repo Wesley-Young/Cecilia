@@ -14,6 +14,9 @@ import { dirname } from 'node:path';
 /** Window and page color scheme: follow OS, force light, or force dark. */
 export type ColorMode = 'system' | 'light' | 'dark';
 
+/** Interface motion preference: follow OS, force full animations, or reduce motion. */
+export type MotionMode = 'system' | 'full' | 'reduce';
+
 /** Proxy routing strategy shared by updates, Sign API requests, and GitHub link previews. */
 export type ProxyMode = 'system' | 'direct' | 'custom';
 
@@ -239,6 +242,10 @@ function isColorMode(value: unknown): value is ColorMode {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
+function isMotionMode(value: unknown): value is MotionMode {
+  return value === 'system' || value === 'full' || value === 'reduce';
+}
+
 function isProxyMode(value: unknown): value is ProxyMode {
   return value === 'system' || value === 'direct' || value === 'custom';
 }
@@ -284,6 +291,8 @@ export function normalizeProxyUrl(raw: string): string | null {
 export interface ShellPrefs {
   /** Window and page color scheme: follow OS, force light, or force dark. */
   colorMode: ColorMode;
+  /** Interface motion preference: follow OS, force full animations, or reduce motion. */
+  motionMode: MotionMode;
   /**
    * Interface zoom in percent. `null` until one is saved, so the window can adopt the zoom Chromium kept for versions
    * that zoomed by shortcut only.
@@ -330,6 +339,7 @@ export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notificat
 
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
+  motionMode: 'system',
   zoom: null,
   keybindings: {},
   showTrayIcon: true,
@@ -357,6 +367,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
   const rawBackendMode = isBackendMode(record.backendMode) ? record.backendMode : defaults.backendMode;
   return {
     colorMode: isColorMode(record.colorMode) ? record.colorMode : defaults.colorMode,
+    motionMode: isMotionMode(record.motionMode) ? record.motionMode : defaults.motionMode,
     zoom: isZoom(record.zoom) ? record.zoom : defaults.zoom,
     keybindings: normalizeKeybindingOverrides(record.keybindings),
     showTrayIcon: typeof record.showTrayIcon === 'boolean' ? record.showTrayIcon : defaults.showTrayIcon,
@@ -435,6 +446,7 @@ export class ShellPrefsStore {
     const nextBackendMode = requestedBackend === 'remote' && !nextRemoteUrl ? 'local' : requestedBackend;
     const next: ShellPrefs = {
       colorMode: patch.colorMode ?? this.current.colorMode,
+      motionMode: patch.motionMode ?? this.current.motionMode,
       zoom: patch.zoom ?? this.current.zoom,
       // Replaced as a whole, so that leaving an action out restores its default keys.
       keybindings:
@@ -456,6 +468,7 @@ export class ShellPrefsStore {
     };
     if (
       next.colorMode === this.current.colorMode &&
+      next.motionMode === this.current.motionMode &&
       next.zoom === this.current.zoom &&
       sameKeybindingOverrides(next.keybindings, this.current.keybindings) &&
       next.showTrayIcon === this.current.showTrayIcon &&

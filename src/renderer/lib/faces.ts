@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { useInViewport, useWindowActive } from './animation.ts';
-import { useMediaQuery } from './media.ts';
+import { useReducedMotion } from './media.ts';
 import { type CoreInputs, core, shell } from './rpc.ts';
 
 const catalogIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
@@ -145,7 +145,7 @@ export function customFaceSourceOf(
  * element is in the viewport of an active window (unless `animated` is false or reduced motion is preferred).
  */
 export function useAnimatedFace(faceId: number, animated = true) {
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reducedMotion = useReducedMotion();
   const animate = animated && !reducedMotion;
   const windowActive = useWindowActive(animate);
   const [inViewport, viewportRef] = useInViewport(animate);

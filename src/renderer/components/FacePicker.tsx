@@ -15,7 +15,7 @@ import {
 
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
 import { faceAdvInput, faceBaseInput, findFaceDetail, useFaceDetail } from '@/lib/faces';
-import { useMediaQuery } from '@/lib/media';
+import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -241,7 +241,7 @@ function SuperFaceCell({
   onPick: (item: FaceItem, keepOpen: boolean) => void;
 }) {
   const { faceId } = item;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reducedMotion = useReducedMotion();
   const { elementRef, src, loading, isBroken, markBroken } = useLazyFacePreview(faceId, true, observe);
   const [hovered, setHovered] = useState(false);
   const [brokenLottieUrl, setBrokenLottieUrl] = useState<string | null>(null);

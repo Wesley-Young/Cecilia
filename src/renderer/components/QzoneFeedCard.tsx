@@ -21,6 +21,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import { QzoneUserLink, useQzoneUserDisplay } from '@/components/QzoneUserLabel';
 import { useAnimatedFace, useFaceDetailByEmCode } from '@/lib/faces';
 import { messageTime, videoDuration } from '@/lib/format';
+import { getReducedMotion } from '@/lib/media';
 import { qzoneMediaUrl } from '@/lib/qzone';
 
 const defaultVisibleComments = 4;
@@ -342,7 +343,7 @@ function CollapsibleContent({
     const nextExpanded = !expanded;
     const clipEl = clipRef.current;
     const contentEl = contentRef.current;
-    if (!clipEl || !contentEl || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!clipEl || !contentEl || getReducedMotion()) {
       finishAnimation();
       setExpanded(nextExpanded);
       return;

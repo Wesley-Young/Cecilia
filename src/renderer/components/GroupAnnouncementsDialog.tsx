@@ -15,6 +15,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { useLinkResolution } from '@/lib/extensions/registry';
 import { messageTime } from '@/lib/format';
+import { getReducedMotion } from '@/lib/media';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** Announcement lists stay fresh briefly so reopening does not flash a spinner. */
@@ -100,7 +101,7 @@ function AnnouncementCard({
 
   useEffect(() => {
     if (!highlighted) return;
-    articleRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    articleRef.current?.scrollIntoView({ block: 'center', behavior: getReducedMotion() ? 'instant' : 'smooth' });
   }, [highlighted]);
 
   const onContextMenu = (event: MouseEvent<HTMLParagraphElement>) => {

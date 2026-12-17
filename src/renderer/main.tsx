@@ -15,10 +15,12 @@ import {
 import { installRendererExtensionSdk } from '@/lib/extensions/sdk';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { migrateLegacySendShortcut } from '@/lib/keybindings';
+import { syncMotion } from '@/lib/media';
 import { queryClient } from '@/lib/rpc';
 import { syncTheme } from '@/lib/theme';
 
 syncTheme();
+syncMotion();
 migrateLegacySendShortcut();
 installRendererExtensionSdk(extensionUiBridge);
 registerEssentialRendererExtensions(essentialRendererExtensions);

@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 
+import { useReducedMotion } from '@/lib/media';
+
 export type LogoSize = 'sm' | 'md' | 'lg' | 'xl';
 
 const sizeClasses = {
@@ -36,9 +38,13 @@ function InteractiveLogo({ size, label, className }: { size: LogoSize; label: st
   const id = useId();
   const svgRef = useRef<SVGSVGElement>(null);
   const eyesRef = useRef<SVGGElement>(null);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reducedMotion) {
+      eyesRef.current?.removeAttribute('transform');
+      return;
+    }
 
     let targetX = 0;
     let targetY = 0;
@@ -107,7 +113,7 @@ function InteractiveLogo({ size, label, className }: { size: LogoSize; label: st
       window.removeEventListener('blur', reset);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [reducedMotion]);
 
   const hairId = `${id}-hair`;
   const skinId = `${id}-skin`;

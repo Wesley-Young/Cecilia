@@ -640,6 +640,7 @@ export function createShellRouter(
         .input(
           z.object({
             colorMode: z.enum(['system', 'light', 'dark']).optional(),
+            motionMode: z.enum(['system', 'full', 'reduce']).optional(),
             zoom: z.number().int().min(minZoom).max(maxZoom).multipleOf(zoomStep).optional(),
             keybindings: z
               .partialRecord(z.enum(keybindingActions), z.array(z.string().max(48)).max(maxChordsPerAction))
