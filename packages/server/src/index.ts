@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
 import { h2ProtocolVersion } from '@acidify/cecilia-rpc/h2-protocol';
 import { Command, InvalidArgumentError } from 'commander';
 
@@ -93,9 +94,7 @@ async function run(options: CliOptions) {
     daemon
       .stop()
       .catch((error: unknown) => {
-        process.stderr.write(
-          `Shutdown failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-        );
+        process.stderr.write(`Shutdown failed: ${formatAccountError(error)}\n`);
       })
       .finally(() => process.exit(0));
   };
@@ -159,9 +158,7 @@ program
     try {
       await run(options);
     } catch (error) {
-      process.stderr.write(
-        `Cecilia daemon failed to start: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-      );
+      process.stderr.write(`Cecilia daemon failed to start: ${formatAccountError(error)}\n`);
       process.exit(1);
     }
   });

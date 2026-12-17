@@ -1,4 +1,5 @@
 import { bundledAppInfoOptions } from '@acidify/cecilia-core/acidify/app-info';
+import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
 import { createAccount } from '@acidify/cecilia-core/app';
 import type { ChatContext } from '@acidify/cecilia-core/context';
 import type { AccountConfig, AccountSettings } from '@acidify/cecilia-core/model/settings';
@@ -45,7 +46,6 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import * as http2 from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { inspect } from 'node:util';
 
 const controlKeepaliveMs = 25_000;
 
@@ -91,9 +91,7 @@ function isAuthorized(headers: http2.IncomingHttpHeaders, expectedDigest: Buffer
   return timingSafeEqual(sha256(token), expectedDigest);
 }
 
-function formatError(error: unknown): string {
-  return error instanceof Error ? (error.stack ?? error.message) : inspect(error, { depth: 4, breakLength: Infinity });
-}
+const formatError = formatAccountError;
 
 function createServerLogger(logsDir: string): { logger: Logger; writeKernelLog: (msg: LogMessage) => void } {
   const logFile = join(logsDir, 'server.log');

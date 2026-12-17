@@ -4,6 +4,7 @@ import type { Logger } from '@fraqjs/kernel';
 import type { FaceDetailLookup } from '#core/client/service.ts';
 import type { IdentityCache } from './identities.ts';
 import { fromFaceDetail } from './mapper.ts';
+import { remapAcidifyStack } from './sourcemap.ts';
 
 export const toInt8Array = (data: Uint8Array): Int8Array =>
   new Int8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -146,6 +147,7 @@ export function createLogCallback(
 ): (level: string, tag: string, message: string, throwable: string | null | undefined) => void {
   return (level, tag, message, throwable) => {
     const line = `[${tag}] ${message}`;
+    const detail = throwable ? remapAcidifyStack(throwable.trimEnd()) : undefined;
     switch (level.toUpperCase()) {
       case 'VERBOSE':
       case 'DEBUG':
@@ -155,10 +157,10 @@ export function createLogCallback(
         logger.info(line);
         break;
       case 'WARN':
-        logger.warn(line, throwable ?? undefined);
+        logger.warn(line, detail);
         break;
       case 'ERROR':
-        logger.error(line, throwable ?? undefined);
+        logger.error(line, detail);
         break;
       default:
         logger.info(line);

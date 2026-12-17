@@ -1,4 +1,5 @@
 import { bundledAppInfoOptions } from '@acidify/cecilia-core/acidify/app-info';
+import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
 import { createAccount } from '@acidify/cecilia-core/app';
 import { ChatStore } from '@acidify/cecilia-core/chat-store/service';
 import { ChatClient } from '@acidify/cecilia-core/client';
@@ -16,15 +17,13 @@ import { HostSecrets } from './secrets/service.ts';
 
 import { createReadStream, mkdirSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { inspect } from 'node:util';
 
 // Process-level lifecycle of an account: wait for `init`, start the context, hand RPC ports to it, stop on request.
 // Everything else is a plugin.
 
 const parent = process.parentPort;
 const post = (message: AccountMessage) => parent.postMessage(message);
-const describe = (value: unknown) =>
-  value instanceof Error ? (value.stack ?? value.message) : inspect(value, { depth: 4, breakLength: Infinity });
+const describe = formatAccountError;
 
 const secrets = new HostSecrets();
 let rpc: PortRpcServer<{ logger: Logger }> | undefined;

@@ -49,6 +49,10 @@
       "cecilia-source": "./src/acidify/app-info.ts",
       "default": "./src/acidify/app-info.ts"
     },
+    "./acidify/sourcemap": {
+      "cecilia-source": "./src/acidify/sourcemap.ts",
+      "default": "./src/acidify/sourcemap.ts"
+    },
     "./chat-store": {
       "cecilia-source": "./src/chat-store/index.ts",
       "default": "./src/chat-store/index.ts"

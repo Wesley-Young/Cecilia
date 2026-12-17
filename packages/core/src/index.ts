@@ -2,6 +2,7 @@ export { AccountPlugin } from './account/index.ts';
 export { AccountService } from './account/service.ts';
 export { bundledAppInfoOptions } from './acidify/app-info.ts';
 export { AcidifyPlugin } from './acidify/index.ts';
+export { formatAccountError, remapAcidifyStack } from './acidify/sourcemap.ts';
 export { createAccount } from './app.ts';
 export { type BeginFileUploadInput, maxUploadChunkSize } from './chat-store/files.ts';
 export { ChatStorePlugin } from './chat-store/index.ts';

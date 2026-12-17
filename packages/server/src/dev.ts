@@ -1,3 +1,5 @@
+import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
+
 import manifest from '../../../package.json' with { type: 'json' };
 import { CeciliaDaemon } from './daemon.ts';
 
@@ -59,9 +61,7 @@ function shutdown() {
   daemon
     .stop()
     .catch((error: unknown) => {
-      process.stderr.write(
-        `Shutdown failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-      );
+      process.stderr.write(`Shutdown failed: ${formatAccountError(error)}\n`);
     })
     .finally(() => process.exit(0));
 }
@@ -77,8 +77,6 @@ daemon
     }
   })
   .catch((error: unknown) => {
-    process.stderr.write(
-      `Cecilia daemon failed to start: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`,
-    );
+    process.stderr.write(`Cecilia daemon failed to start: ${formatAccountError(error)}\n`);
     process.exit(1);
   });
