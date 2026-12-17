@@ -71,9 +71,11 @@ import RemoveAccountDialog from '@/components/RemoveAccountDialog';
 import { ReplyQuote } from '@/components/SegmentView';
 import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
+import { buildNavModules } from '@/components/SidebarTabs';
 import StorageSection from '@/components/StorageSection';
 import UpdateCard from '@/components/UpdateCard';
 import WindowTitleCard from '@/components/WindowTitleCard';
+import { useNavViews } from '@/lib/extensions/registry';
 import { useKeybindings } from '@/lib/keybindings';
 import {
   composerMessageFlowLabels,
@@ -82,20 +84,23 @@ import {
   isComposerMessageFlow,
   isMac,
   isSidebarHeaderMode,
+  maxPinnedNavModules,
   setComposerMessageFlow,
   setConfirmExternalLinks,
   setFocusComposerOnOpen,
-  setShowQzoneInNavBar,
+  setShowMoreInNavBar,
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
   setTypeToFocusComposer,
   setUpToReeditEnabled,
   sidebarHeaderModeLabels,
   sidebarHeaderModes,
+  togglePinnedNavModule,
   useComposerMessageFlow,
   useConfirmExternalLinks,
   useFocusComposerOnOpen,
-  useShowQzoneInNavBar,
+  usePinnedNavModules,
+  useShowMoreInNavBar,
   useSidebarHeaderMode,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
@@ -347,7 +352,12 @@ function NetworkProxyCard() {
 
 function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
   const sidebarHeader = useSidebarHeaderMode();
-  const showQzoneInNavBar = useShowQzoneInNavBar();
+  const navViews = useNavViews();
+  const navModules = buildNavModules(navViews);
+  const pinnedNavModules = usePinnedNavModules();
+  const showMoreInNavBar = useShowMoreInNavBar();
+  const validModuleIds = navModules.map((module) => module.id);
+  const activePinnedCount = pinnedNavModules.filter((id) => validModuleIds.includes(id)).length;
   const info = useQuery(shell.system.info.queryOptions());
   const prefs = useQuery(shell.prefs.get.queryOptions());
   const updatePrefs = useMutation({
@@ -454,15 +464,48 @@ function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
         </RadioGroup>
       </div>
 
-      <div className="rounded-2xl border border-separator bg-surface p-5">
-        <Switch isSelected={showQzoneInNavBar} onChange={setShowQzoneInNavBar} className="w-full">
+      <div className="flex flex-col gap-3.5 rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={showMoreInNavBar} onChange={setShowMoreInNavBar} className="w-full">
           <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-semibold text-sm">在导航栏显示「空间」按钮</Label>
+            <Label className="font-semibold text-sm">在导航栏显示「更多」按钮</Label>
             <Switch.Control>
               <Switch.Thumb />
             </Switch.Control>
           </Switch.Content>
         </Switch>
+        <Separator />
+        <div className="flex flex-col gap-0.5">
+          <span className="font-semibold text-sm">导航栏固定项</span>
+          <span className="text-muted text-xs">最多固定 {maxPinnedNavModules} 个到导航栏</span>
+        </div>
+        <div className="flex flex-col gap-3">
+          {navModules.map((module) => {
+            const pinned = pinnedNavModules.includes(module.id);
+            const atLimit = !pinned && activePinnedCount >= maxPinnedNavModules;
+            return (
+              <Switch
+                key={module.id}
+                isSelected={pinned}
+                isDisabled={atLimit}
+                onChange={() => {
+                  const result = togglePinnedNavModule(module.id, validModuleIds);
+                  if (!result.ok) toast(`最多固定 ${maxPinnedNavModules} 个到导航栏`);
+                }}
+                className="w-full"
+              >
+                <Switch.Content className="flex w-full items-center justify-between gap-4">
+                  <Label className="flex items-center gap-2 font-medium text-sm">
+                    <span className="inline-flex text-muted [&_svg]:size-4">{module.icon}</span>
+                    {module.title}
+                  </Label>
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                </Switch.Content>
+              </Switch>
+            );
+          })}
+        </div>
       </div>
 
       <WindowTitleCard values={titleValues} />

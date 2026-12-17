@@ -1,6 +1,22 @@
 import { serviceToken } from '@fraqjs/kernel';
 
 import type {
+  CollectionContent,
+  CollectionCreateResult,
+  CollectionCustomGroupList,
+  CollectionDeleteResult,
+  CollectionEditResult,
+  CollectionFileDownloadInfo,
+  CollectionFileInfo,
+  CollectionFullItem,
+  CollectionGroupMappingPage,
+  CollectionItem,
+  CollectionListOptions,
+  CollectionPage,
+  CollectionUserInfo,
+  CreateTextCollectionInput,
+} from '#core/model/collection.ts';
+import type {
   Friend,
   FriendCategory,
   Group,
@@ -285,6 +301,24 @@ export abstract class ChatClient {
     attachInfo?: string,
     commentAttachInfo?: string,
   ): Promise<QzoneReplyPage>;
+
+  abstract getCollectionUserInfo(): Promise<CollectionUserInfo>;
+  abstract getCollectionCustomGroups(
+    modifyGroupIdTime?: number,
+    modifyGroupTime?: number,
+  ): Promise<CollectionCustomGroupList>;
+  abstract getCollectionGroupMappings(startTime?: number, count?: number): Promise<CollectionGroupMappingPage>;
+  abstract getCollectionItems(options?: CollectionListOptions): Promise<CollectionPage>;
+  abstract getCollectionContents(cids: string[]): Promise<CollectionContent[]>;
+  abstract getCollectionFullItems(cids: string[]): Promise<CollectionFullItem[]>;
+  abstract applyCollectionFileDownload(
+    cid: string,
+    fileInfo: CollectionFileInfo,
+    options?: { needThumb?: boolean; thumbSize?: number },
+  ): Promise<CollectionFileDownloadInfo>;
+  abstract createTextCollection(input: CreateTextCollectionInput): Promise<CollectionCreateResult>;
+  abstract editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult>;
+  abstract deleteCollectionItems(cids: string[]): Promise<CollectionDeleteResult>;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */
   abstract getQuickLoginCredentials(): Promise<QuickLoginCredentials>;

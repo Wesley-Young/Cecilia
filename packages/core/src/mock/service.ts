@@ -8,8 +8,25 @@ import {
   type PinnedPeers,
   type SendResult,
 } from '#core/client/service.ts';
+import { MockCollectionStore } from '#core/collections/mock.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
+import type {
+  CollectionContent,
+  CollectionCreateResult,
+  CollectionCustomGroupList,
+  CollectionDeleteResult,
+  CollectionEditResult,
+  CollectionFileDownloadInfo,
+  CollectionFileInfo,
+  CollectionFullItem,
+  CollectionGroupMappingPage,
+  CollectionItem,
+  CollectionListOptions,
+  CollectionPage,
+  CollectionUserInfo,
+  CreateTextCollectionInput,
+} from '#core/model/collection.ts';
 import {
   canMuteMember,
   type Friend,
@@ -2086,6 +2103,7 @@ export class MockClient extends ChatClient {
   private readonly groupNotificationsNormal: GroupNotification[];
   private readonly groupNotificationsFiltered: GroupNotification[];
   private readonly customFaces: string[] = [...getMockCustomFaces()];
+  private readonly collectionStore = new MockCollectionStore(self.uin);
   private readonly ctx: ChatContext;
 
   constructor(ctx: ChatContext, options: MockOptions = {}) {
@@ -4069,6 +4087,56 @@ export class MockClient extends ChatClient {
   ): Promise<QzoneReplyPage> {
     this.ensureOnline();
     return getMockQzoneReplies(feed, comment, attachInfo);
+  }
+
+  async getCollectionUserInfo(): Promise<CollectionUserInfo> {
+    this.ensureOnline();
+    return this.collectionStore.userInfo();
+  }
+
+  async getCollectionCustomGroups(): Promise<CollectionCustomGroupList> {
+    this.ensureOnline();
+    return this.collectionStore.customGroups();
+  }
+
+  async getCollectionGroupMappings(): Promise<CollectionGroupMappingPage> {
+    this.ensureOnline();
+    return this.collectionStore.groupMappings();
+  }
+
+  async getCollectionItems(options?: CollectionListOptions): Promise<CollectionPage> {
+    this.ensureOnline();
+    return this.collectionStore.list(options);
+  }
+
+  async getCollectionContents(cids: string[]): Promise<CollectionContent[]> {
+    this.ensureOnline();
+    return this.collectionStore.contents(cids);
+  }
+
+  async getCollectionFullItems(cids: string[]): Promise<CollectionFullItem[]> {
+    this.ensureOnline();
+    return this.collectionStore.fullItems(cids);
+  }
+
+  async applyCollectionFileDownload(cid: string, fileInfo: CollectionFileInfo): Promise<CollectionFileDownloadInfo> {
+    this.ensureOnline();
+    return this.collectionStore.applyFileDownload(cid, fileInfo);
+  }
+
+  async createTextCollection(input: CreateTextCollectionInput): Promise<CollectionCreateResult> {
+    this.ensureOnline();
+    return this.collectionStore.createText(input);
+  }
+
+  async editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult> {
+    this.ensureOnline();
+    return this.collectionStore.editItem(item, content);
+  }
+
+  async deleteCollectionItems(cids: string[]): Promise<CollectionDeleteResult> {
+    this.ensureOnline();
+    return this.collectionStore.deleteItems(cids);
   }
 
   getQuickLoginCredentials(): Promise<QuickLoginCredentials> {

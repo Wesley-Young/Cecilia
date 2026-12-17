@@ -33,7 +33,12 @@ import type {
 } from '#main/plugins/accounts/service.ts';
 import { isThemeChoice, themeSummaries } from '#main/plugins/appearance/themes.ts';
 import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-css/service.ts';
-import type { DownloadedFileEntry, DownloadUpdate, LocalDownloadRequest } from '#main/plugins/downloads/service.ts';
+import type {
+  CollectionDownloadRequest,
+  DownloadedFileEntry,
+  DownloadUpdate,
+  LocalDownloadRequest,
+} from '#main/plugins/downloads/service.ts';
 import type { AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
 import type { CachedImage, CachedImageFile, ImageCacheProgressUpdate } from '#main/plugins/media/image-cache.ts';
@@ -61,9 +66,16 @@ import {
   zoomStep,
 } from '#main/plugins/prefs/service.ts';
 import { parseAvatarPath } from '#main/plugins/protocol/avatars.ts';
+import type { CachedCollectionMedia } from '#main/plugins/protocol/collection-media.ts';
 import { parseImagePath } from '#main/plugins/protocol/images.ts';
 import type { CachedQzoneMedia } from '#main/plugins/protocol/qzone-media.ts';
-import { appOrigin, avatarsPrefix, imagesPrefix, qzoneMediaPath } from '#main/plugins/protocol/scheme.ts';
+import {
+  appOrigin,
+  avatarsPrefix,
+  collectionMediaPath,
+  imagesPrefix,
+  qzoneMediaPath,
+} from '#main/plugins/protocol/scheme.ts';
 import {
   type ClearableCacheCategoryId,
   type ClearCacheResult,
@@ -176,6 +188,7 @@ async function copyImage(
   src: string,
   media: MediaCacheSession,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
+  readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
   html?: string,
 ): Promise<CopyImageResult> {
   if (src.startsWith('data:')) {
@@ -214,6 +227,17 @@ async function copyImage(
       throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的图片地址' });
     }
     const entry = await readQzoneMedia(parsed);
+    if (!entry) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
+    buffer = Buffer.from(entry.data);
+    headerMime = entry.mimeType;
+  } else if (src.startsWith(`${collectionMediaPath}?`)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(src, appOrigin);
+    } catch {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的图片地址' });
+    }
+    const entry = await readCollectionMedia(parsed);
     if (!entry) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
     buffer = Buffer.from(entry.data);
     headerMime = entry.mimeType;
@@ -394,6 +418,7 @@ export interface DownloadsSession {
   list(accountId: string): Promise<Record<string, FileDownloadState>>;
   listEntries(accountId: string): Promise<DownloadedFileEntry[]>;
   start(request: LocalDownloadRequest): Promise<{ path: string; fileName: string }>;
+  startCollection(request: CollectionDownloadRequest): Promise<{ path: string; fileName: string }>;
   forget(accountId: string, peer: Peer, fileId: string): Promise<void>;
   trash(accountId: string, key: string): Promise<void>;
   reveal(targetPath: string): Promise<void>;
@@ -528,6 +553,7 @@ export function createShellRouter(
   storage: StorageSession,
   shortcuts: GlobalShortcutSession,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
+  readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
 ) {
   return t.router({
     system: {
@@ -725,7 +751,7 @@ export function createShellRouter(
             html: z.string().optional(),
           }),
         )
-        .mutation(({ input }) => copyImage(input.src, media, readQzoneMedia, input.html)),
+        .mutation(({ input }) => copyImage(input.src, media, readQzoneMedia, readCollectionMedia, input.html)),
     },
     media: {
       faceBase: t.procedure
@@ -809,6 +835,19 @@ export function createShellRouter(
           }),
         )
         .mutation(({ input }) => downloads.start(input)),
+      startCollection: t.procedure
+        .input(
+          z.object({
+            accountId: accountIdSchema,
+            cid: z.string().min(1).max(256),
+            fileId: z.string().min(1).max(512),
+            name: z.string().min(1).max(512),
+            size: z.number().nonnegative(),
+            url: z.string().min(1),
+            cookie: z.string().max(4096).optional(),
+          }),
+        )
+        .mutation(({ input }) => downloads.startCollection(input)),
       forget: t.procedure
         .input(z.object({ accountId: accountIdSchema, peer: peerInput, fileId: z.string().min(1) }))
         .mutation(({ input }) => downloads.forget(input.accountId, input.peer, input.fileId)),

@@ -1,6 +1,7 @@
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { autoPanguRendererExtension } from './auto-pangu';
 import { chatSearchEssentialExtension } from './chat-search';
+import { collectionsEssentialExtension } from './collections';
 import { composerCustomFaceEssentialExtension } from './composer-custom-face';
 import { composerFaceEssentialExtension } from './composer-face';
 import { composerFileEssentialExtension } from './composer-file';
@@ -23,6 +24,7 @@ import { reactionsEssentialExtension } from './reactions';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
 export const essentialRendererExtensions: readonly RendererExtensionDefinition[] = [
+  collectionsEssentialExtension,
   chatSearchEssentialExtension,
   groupMembersEssentialExtension,
   groupAnnouncementsEssentialExtension,

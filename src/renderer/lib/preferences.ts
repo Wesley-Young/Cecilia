@@ -567,12 +567,99 @@ export function useComposerToolbarLayout(): ComposerToolbarLayout {
   return useSyncExternalStore(subscribeComposerToolbar, () => currentComposerToolbarLayout);
 }
 
-const showQzoneInNavBarStorageKey = 'cecilia:show-qzone-in-navbar';
-const showQzoneInNavBarListeners = new Set<() => void>();
+export const maxPinnedNavModules = 2;
 
-function readShowQzoneInNavBar(): boolean {
+const pinnedNavModulesStorageKey = 'cecilia:pinned-nav-modules';
+const legacyShowQzoneInNavBarStorageKey = 'cecilia:show-qzone-in-navbar';
+const pinnedNavModulesListeners = new Set<() => void>();
+
+function normalizePinnedNavModules(raw: readonly string[]): readonly string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of raw) {
+    const trimmed = id.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+    if (result.length >= maxPinnedNavModules) break;
+  }
+  return result;
+}
+
+function readPinnedNavModules(): readonly string[] {
   try {
-    const raw = localStorage.getItem(showQzoneInNavBarStorageKey);
+    const raw = localStorage.getItem(pinnedNavModulesStorageKey);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        return normalizePinnedNavModules(parsed.filter((item): item is string => typeof item === 'string'));
+      }
+    }
+    const legacyQzone = localStorage.getItem(legacyShowQzoneInNavBarStorageKey);
+    if (legacyQzone === '0' || legacyQzone === 'false') return [];
+    return ['qzone'];
+  } catch {
+    return ['qzone'];
+  }
+}
+
+let currentPinnedNavModules: readonly string[] = readPinnedNavModules();
+
+function subscribePinnedNavModules(listener: () => void): () => void {
+  pinnedNavModulesListeners.add(listener);
+  return () => {
+    pinnedNavModulesListeners.delete(listener);
+  };
+}
+
+/** Replaces the pinned module IDs in the sidebar navigation bar (at most `maxPinnedNavModules`). */
+export function setPinnedNavModules(next: readonly string[]): void {
+  const normalized = normalizePinnedNavModules(next);
+  if (
+    normalized.length === currentPinnedNavModules.length &&
+    normalized.every((id, index) => id === currentPinnedNavModules[index])
+  ) {
+    return;
+  }
+  currentPinnedNavModules = normalized;
+  try {
+    localStorage.setItem(pinnedNavModulesStorageKey, JSON.stringify(normalized));
+  } catch {
+    // Keep the in-memory value when storage is unavailable.
+  }
+  for (const listener of pinnedNavModulesListeners) listener();
+}
+
+/** Toggles whether a module is pinned to the sidebar navigation bar, respecting `maxPinnedNavModules`. */
+export function togglePinnedNavModule(
+  id: string,
+  validIds?: readonly string[],
+): { ok: true; pinned: boolean } | { ok: false; reason: 'limit' } {
+  const existing = validIds
+    ? currentPinnedNavModules.filter((entry) => validIds.includes(entry))
+    : [...currentPinnedNavModules];
+  if (existing.includes(id)) {
+    setPinnedNavModules(existing.filter((entry) => entry !== id));
+    return { ok: true, pinned: false };
+  }
+  if (existing.length >= maxPinnedNavModules) {
+    return { ok: false, reason: 'limit' };
+  }
+  setPinnedNavModules([...existing, id]);
+  return { ok: true, pinned: true };
+}
+
+/** Module IDs currently pinned between Contacts and More/Settings in the sidebar navigation bar. */
+export function usePinnedNavModules(): readonly string[] {
+  return useSyncExternalStore(subscribePinnedNavModules, () => currentPinnedNavModules);
+}
+
+const showMoreInNavBarStorageKey = 'cecilia:show-more-in-navbar';
+const showMoreInNavBarListeners = new Set<() => void>();
+
+function readShowMoreInNavBar(): boolean {
+  try {
+    const raw = localStorage.getItem(showMoreInNavBarStorageKey);
     if (raw === '0' || raw === 'false') return false;
     return true;
   } catch {
@@ -580,28 +667,28 @@ function readShowQzoneInNavBar(): boolean {
   }
 }
 
-let currentShowQzoneInNavBar: boolean = readShowQzoneInNavBar();
+let currentShowMoreInNavBar: boolean = readShowMoreInNavBar();
 
-function subscribeShowQzoneInNavBar(listener: () => void): () => void {
-  showQzoneInNavBarListeners.add(listener);
+function subscribeShowMoreInNavBar(listener: () => void): () => void {
+  showMoreInNavBarListeners.add(listener);
   return () => {
-    showQzoneInNavBarListeners.delete(listener);
+    showMoreInNavBarListeners.delete(listener);
   };
 }
 
-/** Updates whether the built-in Qzone entry is shown in the sidebar navigation bar, persisted in localStorage. */
-export function setShowQzoneInNavBar(next: boolean): void {
-  if (next === currentShowQzoneInNavBar) return;
-  currentShowQzoneInNavBar = next;
+/** Updates whether the overflow "More" button is shown in the sidebar navigation bar, persisted in localStorage. */
+export function setShowMoreInNavBar(next: boolean): void {
+  if (next === currentShowMoreInNavBar) return;
+  currentShowMoreInNavBar = next;
   try {
-    localStorage.setItem(showQzoneInNavBarStorageKey, next ? '1' : '0');
+    localStorage.setItem(showMoreInNavBarStorageKey, next ? '1' : '0');
   } catch {
     // Keep the in-memory value when storage is unavailable.
   }
-  for (const listener of showQzoneInNavBarListeners) listener();
+  for (const listener of showMoreInNavBarListeners) listener();
 }
 
-/** Whether the built-in Qzone entry is shown in the sidebar navigation bar. */
-export function useShowQzoneInNavBar(): boolean {
-  return useSyncExternalStore(subscribeShowQzoneInNavBar, () => currentShowQzoneInNavBar);
+/** Whether the overflow "More" button is shown in the sidebar navigation bar when unpinned modules exist. */
+export function useShowMoreInNavBar(): boolean {
+  return useSyncExternalStore(subscribeShowMoreInNavBar, () => currentShowMoreInNavBar);
 }

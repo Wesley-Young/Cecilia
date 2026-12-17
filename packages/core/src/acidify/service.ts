@@ -60,6 +60,23 @@ import {
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
+  type CollectionContent,
+  type CollectionCreateResult,
+  type CollectionCustomGroupList,
+  type CollectionDeleteResult,
+  type CollectionEditResult,
+  type CollectionFileDownloadInfo,
+  type CollectionFileInfo,
+  type CollectionFullItem,
+  type CollectionGroupMappingPage,
+  type CollectionItem,
+  type CollectionListOptions,
+  type CollectionPage,
+  type CollectionUserInfo,
+  type CreateTextCollectionInput,
+  collectionKindToRawType,
+} from '#core/model/collection.ts';
+import {
   type Friend,
   type FriendCategory,
   type Group,
@@ -104,12 +121,26 @@ import type { SettingsStore } from '#core/settings/service.ts';
 import { bundledAppInfo } from './app-info.ts';
 import type { IdentityCache } from './identities.ts';
 import {
+  fromCollectionContent,
+  fromCollectionFileInfo,
+  fromCollectionItem,
+  fromCollectionOrder,
   fromGroupMsgMask,
   fromGroupRequestType,
   fromQzoneCommentRef,
   fromQzoneFeedRef,
   fromRecallReceipt,
   fromSyncCursor,
+  toCollectionContent,
+  toCollectionCreateResult,
+  toCollectionCustomGroupList,
+  toCollectionDeleteResult,
+  toCollectionEditResult,
+  toCollectionFileDownloadInfo,
+  toCollectionFullItem,
+  toCollectionGroupMappingPage,
+  toCollectionPage,
+  toCollectionUserInfo,
   toDataUrl,
   toDisconnectNotice,
   toFaceDetail,
@@ -1892,6 +1923,135 @@ export class AcidifyClient extends ChatClient {
       return toQzoneReplyPage(page, this.qzoneIdentityHooks());
     } catch (error) {
       throw this.qzoneError(error, '加载回复失败');
+    }
+  }
+
+  private collectionError(error: unknown, fallback: string): AppError {
+    if (error instanceof AppError) return error;
+    const info = classifyError(error);
+    const reason = info.serviceMessage || fallback;
+    return new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`, { cause: error });
+  }
+
+  async getCollectionUserInfo(): Promise<CollectionUserInfo> {
+    const { collections } = this.online();
+    try {
+      return toCollectionUserInfo(await collections.fetchUserInfo());
+    } catch (error) {
+      throw this.collectionError(error, '获取收藏空间信息失败');
+    }
+  }
+
+  async getCollectionCustomGroups(
+    modifyGroupIdTime?: number,
+    modifyGroupTime?: number,
+  ): Promise<CollectionCustomGroupList> {
+    const { collections } = this.online();
+    try {
+      return toCollectionCustomGroupList(
+        await collections.fetchCustomGroups(modifyGroupIdTime ?? null, modifyGroupTime ?? null),
+      );
+    } catch (error) {
+      throw this.collectionError(error, '加载收藏分组失败');
+    }
+  }
+
+  async getCollectionGroupMappings(startTime?: number, count?: number): Promise<CollectionGroupMappingPage> {
+    const { collections } = this.online();
+    try {
+      return toCollectionGroupMappingPage(await collections.fetchItemGroupMappings(startTime ?? null, count ?? null));
+    } catch (error) {
+      throw this.collectionError(error, '加载收藏分组关联失败');
+    }
+  }
+
+  async getCollectionItems(options?: CollectionListOptions): Promise<CollectionPage> {
+    const { collections } = this.online();
+    try {
+      const startTime = options?.startTime === undefined ? null : BigInt(Math.trunc(options.startTime));
+      const count = options?.count ?? 30;
+      const orderType = fromCollectionOrder(options?.order);
+      const rawType = options?.type ? collectionKindToRawType[options.type] : 0;
+      const category = options?.category ?? 0;
+      const page = await collections.fetchItems(startTime, count, orderType, rawType, category, null);
+      return toCollectionPage(page);
+    } catch (error) {
+      throw this.collectionError(error, '加载 QQ 收藏列表失败');
+    }
+  }
+
+  async getCollectionContents(cids: string[]): Promise<CollectionContent[]> {
+    const { collections } = this.online();
+    try {
+      const contents = await collections.fetchContents(cids);
+      return contents.map(toCollectionContent);
+    } catch (error) {
+      throw this.collectionError(error, '加载收藏正文失败');
+    }
+  }
+
+  async getCollectionFullItems(cids: string[]): Promise<CollectionFullItem[]> {
+    const { collections } = this.online();
+    try {
+      const items = await collections.fetchFullItems(cids);
+      return items.map(toCollectionFullItem);
+    } catch (error) {
+      throw this.collectionError(error, '加载收藏详情失败');
+    }
+  }
+
+  async applyCollectionFileDownload(
+    cid: string,
+    fileInfo: CollectionFileInfo,
+    options?: { needThumb?: boolean; thumbSize?: number },
+  ): Promise<CollectionFileDownloadInfo> {
+    const { collections } = this.online();
+    try {
+      const info = await collections.applyFileDownload(
+        cid,
+        fromCollectionFileInfo(fileInfo),
+        options?.needThumb ?? false,
+        options?.thumbSize ?? 0,
+      );
+      return toCollectionFileDownloadInfo(info);
+    } catch (error) {
+      throw this.collectionError(error, '获取收藏文件下载地址失败');
+    }
+  }
+
+  async createTextCollection(input: CreateTextCollectionInput): Promise<CollectionCreateResult> {
+    const { collections } = this.online();
+    try {
+      const result = await collections.createTextItem(
+        input.text,
+        input.title ?? '',
+        input.customGroupId ?? 0,
+        input.needShareUrl ?? false,
+        null,
+      );
+      return toCollectionCreateResult(result);
+    } catch (error) {
+      throw this.collectionError(error, '创建收藏失败');
+    }
+  }
+
+  async editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult> {
+    const { collections } = this.online();
+    try {
+      const result = await collections.editItem(fromCollectionItem(item), fromCollectionContent(content), null);
+      return toCollectionEditResult(result);
+    } catch (error) {
+      throw this.collectionError(error, '编辑收藏失败');
+    }
+  }
+
+  async deleteCollectionItems(cids: string[]): Promise<CollectionDeleteResult> {
+    const { collections } = this.online();
+    try {
+      const result = await collections.deleteItems(cids);
+      return toCollectionDeleteResult(result);
+    } catch (error) {
+      throw this.collectionError(error, '删除收藏失败');
     }
   }
 

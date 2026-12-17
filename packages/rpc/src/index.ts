@@ -1,6 +1,7 @@
 import { AccountService } from '@acidify/cecilia-core/account/service';
 import { ChatStore } from '@acidify/cecilia-core/chat-store/service';
 import { ChatClient } from '@acidify/cecilia-core/client';
+import { CollectionService } from '@acidify/cecilia-core/collections/service';
 import { ContactService } from '@acidify/cecilia-core/contacts/service';
 import { definePlugin } from '@acidify/cecilia-core/context';
 import { ConversationService } from '@acidify/cecilia-core/conversations/service';
@@ -21,6 +22,7 @@ export const RpcPlugin = definePlugin({
     faces: FaceService,
     sync: SyncService,
     qzone: QzoneService,
+    collections: CollectionService,
     account: AccountService,
   },
   provides: [CoreRpc],
@@ -34,6 +36,7 @@ export const RpcPlugin = definePlugin({
       faces: ctx.faces,
       sync: ctx.sync,
       qzone: ctx.qzone,
+      collections: ctx.collections,
       account: ctx.account,
     });
     ctx.provide(CoreRpc, new CoreRpc(router, ctx.logger));

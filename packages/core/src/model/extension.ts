@@ -100,6 +100,7 @@ export const essentialExtensionIds = {
   mediaMessages: 'cecilia.essential.media-messages',
   forwardMessages: 'cecilia.essential.forward-messages',
   fileMessages: 'cecilia.essential.file-messages',
+  collections: 'cecilia.essential.collections',
 } as const;
 
 export type EssentialExtensionId = (typeof essentialExtensionIds)[keyof typeof essentialExtensionIds];
@@ -118,6 +119,17 @@ export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundl
 export const defaultCustomImageSummary = '[发自我的 Cecilia]';
 
 export const essentialExtensionManifests: readonly ExtensionManifest[] = [
+  {
+    id: essentialExtensionIds.collections,
+    name: 'QQ 收藏',
+    description: '在聊天中快捷收藏消息，并通过命令面板直达 QQ 收藏与空间',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
   {
     id: essentialExtensionIds.chatSearch,
     name: '聊天记录搜索',

@@ -3,6 +3,7 @@ import { KyselyPlugin } from '@fraqjs/plugin-kysely';
 import { AccountPlugin } from '#core/account/index.ts';
 import { AcidifyPlugin } from '#core/acidify/index.ts';
 import { ChatStorePlugin } from '#core/chat-store/index.ts';
+import { CollectionsPlugin } from '#core/collections/index.ts';
 import { ContactsPlugin } from '#core/contacts/index.ts';
 import { ChatContext } from '#core/context.ts';
 import { ConversationsPlugin } from '#core/conversations/index.ts';
@@ -58,6 +59,7 @@ export function createAccount(
   ctx.install(ConversationsPlugin);
   ctx.install(SyncPlugin);
   ctx.install(QzonePlugin);
+  ctx.install(CollectionsPlugin);
   ctx.install(AccountPlugin);
   return ctx;
 }

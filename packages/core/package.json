@@ -69,6 +69,14 @@
       "cecilia-source": "./src/client/service.ts",
       "default": "./src/client/service.ts"
     },
+    "./collections": {
+      "cecilia-source": "./src/collections/index.ts",
+      "default": "./src/collections/index.ts"
+    },
+    "./collections/service": {
+      "cecilia-source": "./src/collections/service.ts",
+      "default": "./src/collections/service.ts"
+    },
     "./contacts": {
       "cecilia-source": "./src/contacts/index.ts",
       "default": "./src/contacts/index.ts"

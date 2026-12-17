@@ -118,6 +118,21 @@ export interface LocalDownloadRequest {
   name: string;
   size: number;
   url: string;
+  cookie?: string | undefined;
+}
+
+export interface CollectionDownloadRequest {
+  accountId: string;
+  cid: string;
+  fileId: string;
+  name: string;
+  size: number;
+  url: string;
+  cookie?: string | undefined;
+}
+
+export function collectionDownloadKey(cid: string, fileId: string): string {
+  return `collection:${cid}:${fileId}`;
 }
 
 export interface DownloadUpdate {
@@ -385,8 +400,40 @@ export class DownloadService {
 
   /** Downloads a file from `request.url` directly into `downloadsDir`, emitting progress and persisting its path. */
   start(request: LocalDownloadRequest): Promise<{ path: string; fileName: string }> {
-    const profileId = assertProfileId(request.accountId);
-    const key = fileDownloadKey(request.peer, request.fileId);
+    return this.startByKey(
+      request.accountId,
+      fileDownloadKey(request.peer, request.fileId),
+      request.fileId,
+      request.name,
+      request.size,
+      request.url,
+      request.cookie,
+    );
+  }
+
+  /** Downloads a QQ Collection attachment into `downloadsDir`, forwarding its download cookie when present. */
+  startCollection(request: CollectionDownloadRequest): Promise<{ path: string; fileName: string }> {
+    return this.startByKey(
+      request.accountId,
+      collectionDownloadKey(request.cid, request.fileId),
+      request.fileId,
+      request.name,
+      request.size,
+      request.url,
+      request.cookie,
+    );
+  }
+
+  private startByKey(
+    accountId: string,
+    key: string,
+    fileId: string,
+    name: string,
+    size: number,
+    url: string,
+    cookie?: string,
+  ): Promise<{ path: string; fileName: string }> {
+    const profileId = assertProfileId(accountId);
     const compoundKey = this.activeKey(profileId, key);
     const existing = this.activeDownloads.get(compoundKey);
     if (existing) return existing.promise;
@@ -395,7 +442,7 @@ export class DownloadService {
     const initial: Extract<FileDownloadState, { status: 'downloading' }> = {
       status: 'downloading',
       received: 0,
-      total: Math.max(0, request.size),
+      total: Math.max(0, size),
     };
     const active: ActiveDownload = {
       promise: Promise.resolve({ path: '', fileName: '' }),
@@ -405,7 +452,12 @@ export class DownloadService {
     this.activeDownloads.set(compoundKey, active);
     this.emit({ accountId: profileId, key, state: initial });
 
-    const promise = this.runDownload({ ...request, accountId: profileId }, key, compoundKey, active);
+    const promise = this.runDownload(
+      { accountId: profileId, fileId, name, size, url, cookie },
+      key,
+      compoundKey,
+      active,
+    );
     active.promise = promise;
     return promise;
   }
@@ -419,7 +471,14 @@ export class DownloadService {
   }
 
   private async runDownload(
-    request: LocalDownloadRequest,
+    request: {
+      accountId: string;
+      fileId: string;
+      name: string;
+      size: number;
+      url: string;
+      cookie?: string | undefined;
+    },
     key: string,
     compoundKey: string,
     active: ActiveDownload,
@@ -471,8 +530,13 @@ export class DownloadService {
         }
 
         let response: Response;
+        const headers: Record<string, string> = {};
+        if (request.cookie) headers.cookie = request.cookie;
         try {
-          response = await fetch(parsed.href, { signal: active.controller.signal });
+          response = await fetch(parsed.href, {
+            signal: active.controller.signal,
+            ...(request.cookie ? { headers } : {}),
+          });
         } catch {
           throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件下载失败，请检查网络连接' });
         }

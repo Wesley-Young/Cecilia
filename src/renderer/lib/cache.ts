@@ -81,6 +81,7 @@ export function resetAccountCache() {
   queryClient.removeQueries({ queryKey: core.media.pathKey() });
   queryClient.removeQueries({ queryKey: chatImageKey });
   queryClient.removeQueries({ queryKey: core.faces.pathKey() });
+  queryClient.removeQueries({ queryKey: core.collections.pathKey() });
   void queryClient.resetQueries({ queryKey: core.login.pathKey() });
   void queryClient.resetQueries({ queryKey: core.sync.pathKey() });
   void queryClient.resetQueries({ queryKey: core.conversations.pathKey() });

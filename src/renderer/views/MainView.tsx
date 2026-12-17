@@ -13,12 +13,14 @@ import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { Forward, Upload } from 'lucide-react';
+import { Bookmark, Forward, Upload } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
 import ChatTitle from '@/components/ChatTitle';
+import CollectionsPane from '@/components/CollectionsPane';
+import CollectionsSidebar from '@/components/CollectionsSidebar';
 import { CommandPalette } from '@/components/CommandPalette';
 import Composer, {
   type ComposerDraft,
@@ -49,6 +51,7 @@ import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
 import SidebarTabs, {
   type BuiltinSidebarTab,
+  buildNavModules,
   navViewTabId,
   type SidebarTab,
   tabLabels,
@@ -56,6 +59,12 @@ import SidebarTabs, {
 import { chatSearchPanelId } from '@/extensions/chat-search';
 import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
+import {
+  formatMessagesForCollection,
+  invalidateCollectionsQueries,
+  registerCollectionsOpener,
+  setCollectionsAccount,
+} from '@/lib/collections';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
 import { executeCommand, resolveMessageRowKind, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
 import { muteComposerNotice, muteUntilTime } from '@/lib/format';
@@ -64,9 +73,11 @@ import { useKeybindingAction } from '@/lib/keybindings';
 import {
   hasCustomWindowControls,
   setMemberPanelOpen,
+  togglePinnedNavModule,
   useComposerMessageFlow,
   useMemberPanelOpen,
-  useShowQzoneInNavBar,
+  usePinnedNavModules,
+  useShowMoreInNavBar,
 } from '@/lib/preferences';
 import { registerQzoneOpener, setQzoneAccount } from '@/lib/qzone';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
@@ -176,6 +187,15 @@ const ChatPane = memo(function ChatPane({
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
+  const collectSelected = useMutation({
+    ...core.collections.createText.mutationOptions(),
+    onSuccess: (result) => {
+      invalidateCollectionsQueries(result.cid);
+      exitSelect();
+      toast('已添加到收藏');
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
   const composerMessageFlow = useComposerMessageFlow();
   const sidePanels = useChatSidePanels();
   const membersOpen = useMemberPanelOpen();
@@ -423,6 +443,27 @@ const ChatPane = memo(function ChatPane({
       mutate({ peer });
     }
   }, [atAllSeq, atMeSeq, mutate, peer, replyMeSeq, unread, windowFocused]);
+  const handleCollectSelected = useCallback(() => {
+    if (!online || selectedIds.size === 0 || collectSelected.isPending) return;
+    const cached = queryClient.getQueryData(core.messages.history.infiniteQueryKey(historyInput({ scene, uin })));
+    const picked: ChatMessage[] = [];
+    const seen = new Set<number>();
+    for (const page of cached?.pages ?? []) {
+      for (const msg of page.messages) {
+        if (!selectedIds.has(msg.id) || seen.has(msg.id)) continue;
+        seen.add(msg.id);
+        picked.push(msg);
+      }
+    }
+    if (picked.length === 0) {
+      toast.danger('未能读取所选消息内容');
+      return;
+    }
+    picked.sort((a, b) => a.time - b.time || a.id - b.id);
+    const payload = formatMessagesForCollection(conversation.name, picked);
+    collectSelected.mutate(payload);
+  }, [collectSelected, conversation.name, online, scene, selectedIds, uin]);
+
   const handleSend = useCallback(() => {
     dismissUnread();
     messageList.current?.jumpToBottom();
@@ -748,6 +789,16 @@ const ChatPane = memo(function ChatPane({
                     取消
                   </Button>
                   <Button
+                    variant="secondary"
+                    size="sm"
+                    isDisabled={!online || selectedIds.size === 0 || collectSelected.isPending}
+                    isPending={collectSelected.isPending}
+                    onPress={handleCollectSelected}
+                  >
+                    <Bookmark className="size-4" aria-hidden="true" />
+                    收藏
+                  </Button>
+                  <Button
                     variant="primary"
                     size="sm"
                     isDisabled={!online || selectedIds.size === 0}
@@ -805,7 +856,13 @@ function isWindowFocused(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
-const builtinTabOrder: Record<BuiltinSidebarTab, number> = { chats: 0, contacts: 1, qzone: 2, settings: 3 };
+const builtinTabOrder: Record<BuiltinSidebarTab, number> = {
+  chats: 0,
+  contacts: 1,
+  qzone: 2,
+  collections: 3,
+  settings: 98,
+};
 
 export default function MainView({
   state,
@@ -817,7 +874,14 @@ export default function MainView({
   initialChat?: Peer;
 }) {
   const navViews = useNavViews();
-  const showQzoneInNavBar = useShowQzoneInNavBar();
+  const navModules = useMemo(() => buildNavModules(navViews), [navViews]);
+  const validModuleIds = useMemo(() => navModules.map((module) => module.id), [navModules]);
+  const pinnedNavModules = usePinnedNavModules();
+  const showMoreInNavBar = useShowMoreInNavBar();
+  const handleTogglePin = useCallback(
+    (moduleId: string) => togglePinnedNavModule(moduleId, validModuleIds),
+    [validModuleIds],
+  );
   const [tabState, setTabState] = useState<{ tab: SidebarTab; direction: -1 | 0 | 1 }>({ tab: 'chats', direction: 0 });
   const { tab, direction: tabDirection } = tabState;
   const tabIndexOf = useCallback(
@@ -839,9 +903,11 @@ export default function MainView({
   );
   const activeNavView = navViews.find((entry) => navViewTabId(entry) === tab);
   useEffect(() => registerQzoneOpener(() => setTab('qzone')), [setTab]);
+  useEffect(() => registerCollectionsOpener(() => setTab('collections')), [setTab]);
   const selfUin = state.kind === 'online' ? state.self.uin : null;
   useEffect(() => {
     setQzoneAccount(selfUin);
+    setCollectionsAccount(selfUin);
   }, [selfUin]);
   useEffect(() => {
     if (!(tab in builtinTabOrder) && !activeNavView) {
@@ -1107,6 +1173,8 @@ export default function MainView({
             />
           ) : tab === 'qzone' ? (
             <QzoneSidebar />
+          ) : tab === 'collections' ? (
+            <CollectionsSidebar />
           ) : tab === 'settings' ? (
             <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
           ) : activeNavView ? (
@@ -1121,11 +1189,13 @@ export default function MainView({
         </div>
         <SidebarTabs
           active={tab}
-          showQzone={showQzoneInNavBar}
-          extraViews={navViews}
+          modules={navModules}
+          pinnedModuleIds={pinnedNavModules}
+          showMoreButton={showMoreInNavBar}
           unreadCount={unreadCount}
           hasUpdate={hasUpdate}
           onChange={setTab}
+          onTogglePin={handleTogglePin}
           onChatsReclick={locateUnread}
         />
       </aside>
@@ -1145,6 +1215,8 @@ export default function MainView({
           </ExtensionErrorBoundary>
         ) : tab === 'qzone' ? (
           <QzonePane />
+        ) : tab === 'collections' ? (
+          <CollectionsPane />
         ) : tab === 'settings' ? (
           <SettingsPane
             section={settingsSection}
