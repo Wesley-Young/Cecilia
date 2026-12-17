@@ -15,6 +15,7 @@ import {
 } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { useMediaQuery } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
@@ -450,12 +451,8 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   const accountId = accountsQuery.data?.activeId ?? null;
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: open }));
   const marketPackagesQuery = useQuery(core.faces.marketPackages.queryOptions(undefined, { enabled: open }));
-  const addCustomFace = useMutation(
-    core.faces.customAdd.mutationOptions({
-      onSuccess: (result) => toast(result.alreadyExists ? '已在收藏表情中' : '已添加到收藏表情'),
-      onError: (error) => toast.danger(errorMessage(error)),
-    }),
-  );
+  const marketFavoriteSource = marketMenu ? ({ type: 'market-face', emojiId: marketMenu.emojiId } as const) : undefined;
+  const addCustomFace = useAddCustomFace(marketFavoriteSource);
   const { packages, magic } = useMemo(() => {
     const packages: MarketFacePackage[] = [];
     const magic: MarketFacePackage[] = [];

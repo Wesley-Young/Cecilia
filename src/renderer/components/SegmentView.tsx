@@ -37,6 +37,7 @@ import { ImageProgressRing, imageProgressLabel, useDelayedVisible } from '@/comp
 import { isPicture, type PictureSegment, pictureItemId, useImageViewer } from '@/components/ImageViewer';
 import { LinkedText } from '@/components/LinkedText';
 import type { MarkdownSource } from '@/components/MarkdownView';
+import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { useVideoViewer } from '@/components/VideoViewer';
 import {
   type ClipboardPart,
@@ -502,13 +503,8 @@ export function PictureView({
 }) {
   const openViewer = useImageViewer();
   const loginState = useQuery(core.login.state.queryOptions());
-  const addCustomFace = useMutation(
-    core.faces.customAdd.mutationOptions({
-      onSuccess: (result) => toast(result.alreadyExists ? '已在收藏表情中' : '已添加到收藏表情'),
-      onError: (error) => toast.danger(errorMessage(error)),
-    }),
-  );
   const favoriteSource = loginState.data?.kind === 'online' ? customFaceSourceOf(segment) : undefined;
+  const addCustomFace = useAddCustomFace(favoriteSource);
   const onFavorite = favoriteSource ? () => addCustomFace.mutate(favoriteSource) : undefined;
   const onOpen = openViewer ? () => openViewer({ id: id ?? '', segment }) : undefined;
   if (segment.type === 'image') {

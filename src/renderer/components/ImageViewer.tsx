@@ -23,6 +23,7 @@ import {
   imageProgressPercent,
   useDelayedVisible,
 } from '@/components/ImageProgressRing';
+import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { copyImage } from '@/lib/clipboard';
 import { extractGalleryImages, registerImageViewerOpener } from '@/lib/extensions/registry';
 import { customFaceSourceOf } from '@/lib/faces';
@@ -468,13 +469,8 @@ function Stage({
   const queryClient = useQueryClient();
   const copy = useMutation({ mutationFn: copyImage });
   const loginState = useQuery(core.login.state.queryOptions());
-  const addCustomFace = useMutation(
-    core.faces.customAdd.mutationOptions({
-      onSuccess: (result) => toast(result.alreadyExists ? '已在收藏表情中' : '已添加到收藏表情'),
-      onError: (error) => toast.danger(errorMessage(error)),
-    }),
-  );
   const favoriteSource = loginState.data?.kind === 'online' ? customFaceSourceOf(item.segment) : undefined;
+  const addCustomFace = useAddCustomFace(favoriteSource);
 
   const imageFileId = item.segment.type === 'image' ? item.segment.fileId : undefined;
   const imageQuery = useQuery({
