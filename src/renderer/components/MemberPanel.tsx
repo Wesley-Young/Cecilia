@@ -9,7 +9,7 @@ import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { muteRemaining, roleLabels } from '@/lib/format';
-import { memberRoles, sortMembers } from '@/lib/members';
+import { friendRemarksByUin, memberRoles, memberSearchFields, sortMembers } from '@/lib/members';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -82,6 +82,7 @@ interface Props {
 
 function MemberPanelContent({ group, isOpen }: Props) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
+  const friends = useQuery(core.contacts.friends.queryOptions());
   const online = useQuery(core.login.state.queryOptions()).data?.kind === 'online';
   const refreshMembers = useMutation({
     ...core.contacts.refreshMembers.mutationOptions(),
@@ -107,12 +108,14 @@ function MemberPanelContent({ group, isOpen }: Props) {
   // that match equally well keep the listing order.
   const searching = query.trim() !== '';
   const sorted = useMemo(() => members.data && sortMembers(members.data), [members.data]);
+  const friendRemarks = useMemo(
+    () => (searching ? friendRemarksByUin(friends.data) : undefined),
+    [searching, friends.data],
+  );
   const index = useMemo(
     () =>
-      searching && sorted
-        ? new SearchIndex(sorted, (member) => ({ names: [member.card, member.nickname], number: member.uin }))
-        : undefined,
-    [searching, sorted],
+      searching && sorted ? new SearchIndex(sorted, (member) => memberSearchFields(member, friendRemarks)) : undefined,
+    [searching, sorted, friendRemarks],
   );
   const rows = useMemo(() => (sorted ? toRows(sorted, index, query) : []), [sorted, index, query]);
 

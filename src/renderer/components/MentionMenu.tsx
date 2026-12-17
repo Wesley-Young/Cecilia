@@ -9,7 +9,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react
 import { RobotIcon } from '@/components/MemberBadge';
 import { $createMentionNode } from '@/components/MentionNode';
 import PeerAvatar from '@/components/PeerAvatar';
-import { sortMembers } from '@/lib/members';
+import { friendRemarksByUin, memberSearchFields, sortMembers } from '@/lib/members';
 import { core } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -115,6 +115,7 @@ interface Props {
 export default function MentionMenu({ group, active }: Props) {
   const [editor] = useLexicalComposerContext();
   const members = useQuery(core.contacts.members.queryOptions({ group }));
+  const friends = useQuery(core.contacts.friends.queryOptions());
   const login = useQuery(core.login.state.queryOptions());
   const self = login.data?.kind === 'online' ? login.data.self.uin : undefined;
   const [query, setQuery] = useState<string | null>(null);
@@ -122,6 +123,7 @@ export default function MentionMenu({ group, active }: Props) {
   const clearQuery = useCallback(() => setQuery(null), []);
 
   const open = query !== null;
+  const friendRemarks = useMemo(() => (open ? friendRemarksByUin(friends.data) : undefined), [open, friends.data]);
   const index = useMemo(() => {
     if (!open) return undefined;
     const list = members.data ?? [];
@@ -132,11 +134,9 @@ export default function MentionMenu({ group, active }: Props) {
       ...sortMembers(list).map((member) => ({ kind: 'member', member }) as const),
     ];
     return new SearchIndex(targets, (target) =>
-      target.kind === 'everyone'
-        ? { names: ['全体成员'] }
-        : { names: [target.member.card, target.member.nickname], number: target.member.uin },
+      target.kind === 'everyone' ? { names: ['全体成员'] } : memberSearchFields(target.member, friendRemarks),
     );
-  }, [open, members.data, self]);
+  }, [open, members.data, self, friendRemarks]);
   const options = useMemo(
     () =>
       query === null || !index
