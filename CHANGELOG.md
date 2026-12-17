@@ -2,6 +2,27 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.21.0] - 2026-12-17
+
+### Features
+
+- Enable reply segment to exist in constructed forwards ([caef8c9](https://github.com/Wesley-Young/Cecilia/commit/caef8c9814c9c00e3c85d2a6a2e2f920dc0341f2))
+- Show sourcemap in error logs ([2c7a3e0](https://github.com/Wesley-Young/Cecilia/commit/2c7a3e052245ee7a4b13d1d4248a29cda3291f09))
+- Implement collection viewer ([5f53b24](https://github.com/Wesley-Young/Cecilia/commit/5f53b24fb2d24b370fe9cbab1d0b9072739836da))
+- Show toast on addCustomFace requested ([bf77439](https://github.com/Wesley-Young/Cecilia/commit/bf7743968b74fd7ea52fc25b5287c820cfd4e0a5))
+- Display market face in 180 px ([2f34209](https://github.com/Wesley-Young/Cecilia/commit/2f34209683e6ece69df0e96c69878ac91de26284))
+
+### Improvements & Refactors
+
+- Make proxy configurable at login view ([17b36a0](https://github.com/Wesley-Young/Cecilia/commit/17b36a0472e6392316a58499bb8c4a56348ca985))
+- Use interactive logo at about page ([afa6e3f](https://github.com/Wesley-Young/Cecilia/commit/afa6e3fac9c4d4d3eb8218ae6920c61be9921b9c))
+
+### Other Changes
+
+- Search for friend remarks in groups ([9c434e2](https://github.com/Wesley-Young/Cecilia/commit/9c434e23cf2374865e1c6cf87533176ee9dce4a7))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.20.1...v0.21.0
+
 ## [v0.20.1] - 2026-12-16
 
 ### Features
