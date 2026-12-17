@@ -141,6 +141,7 @@ function LoginBody({
   profileKey: string;
 }) {
   const accounts = useQuery(shell.accounts.state.queryOptions());
+  const prefs = useQuery(shell.prefs.get.queryOptions());
   const settings = useQuery(core.settings.get.queryOptions());
   const start = useMutation(core.login.start.mutationOptions());
   const reset = useMutation(core.login.reset.mutationOptions());
@@ -220,22 +221,24 @@ function LoginBody({
         <h1 className="font-semibold text-xl">账号设置</h1>
       </>
     );
-    body = settings.data ? (
-      <div className="flex w-full flex-col items-center gap-4">
-        <SettingsForm
-          settings={settings.data}
-          onSaved={() => setMode('login')}
-          onCancel={state.kind === 'unconfigured' ? undefined : () => setMode('login')}
-        />
-        {state.kind === 'unconfigured' && profiles.length > 0 && (
-          <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
-            切换账号
-          </Button>
-        )}
-      </div>
-    ) : (
-      <Spinner />
-    );
+    body =
+      settings.data && prefs.data ? (
+        <div className="flex w-full flex-col items-center gap-4">
+          <SettingsForm
+            settings={settings.data}
+            proxy={{ mode: prefs.data.proxyMode, url: prefs.data.proxyUrl }}
+            onSaved={() => setMode('login')}
+            onCancel={state.kind === 'unconfigured' ? undefined : () => setMode('login')}
+          />
+          {state.kind === 'unconfigured' && profiles.length > 0 && (
+            <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
+              切换账号
+            </Button>
+          )}
+        </div>
+      ) : (
+        <Spinner />
+      );
   } else if (effectiveMode === 'accounts') {
     heading = (
       <>
