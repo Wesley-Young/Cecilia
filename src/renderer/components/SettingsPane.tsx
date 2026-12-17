@@ -1585,7 +1585,7 @@ function AboutSection() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-separator bg-surface px-6 py-7 text-center">
-        <AppLogo size="xl" className="shadow-md" />
+        <AppLogo size="xl" trackPointer className="shadow-md" />
         <div className="flex flex-col items-center gap-1">
           <div className="flex items-center gap-2">
             <h3 className="font-semibold text-xl">{name}</h3>
