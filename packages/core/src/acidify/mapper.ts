@@ -95,6 +95,7 @@ import {
   MessageScene,
   type OutgoingSegmentForwardNodeInput,
   type OutgoingSegmentInput,
+  type OutgoingSegmentReplyQuoteInput,
   type Pair,
   PeerFriend,
   PeerGroup,
@@ -280,7 +281,21 @@ export function toOutgoingSegments(segments: readonly OutgoingSegment[]): Outgoi
           isLarge: segment.isLarge ?? false,
         };
       case 'reply':
-        return { type: 'reply', sequence: BigInt(segment.seq) };
+        return {
+          type: 'reply',
+          sequence: BigInt(segment.seq),
+          ...(segment.quote
+            ? {
+                quote: {
+                  ...(segment.quote.senderUin != null ? { senderUin: BigInt(segment.quote.senderUin) } : {}),
+                  senderName: segment.quote.senderName ?? null,
+                  senderUid: segment.quote.senderUid ?? null,
+                  ...(segment.quote.timestamp != null ? { timestamp: BigInt(segment.quote.timestamp) } : {}),
+                  ...(segment.quote.segments ? { segments: toOutgoingSegments(segment.quote.segments) } : {}),
+                } satisfies OutgoingSegmentReplyQuoteInput,
+              }
+            : {}),
+        };
       case 'image': {
         const subType = segment.subType ?? 'normal';
         const summary = segment.summary?.trim() || defaultImageSummary(subType);
@@ -336,6 +351,7 @@ export function toOutgoingSegments(segments: readonly OutgoingSegment[]): Outgoi
               senderUid: node.senderUid ?? null,
               avatarUrl: node.avatarUrl ?? null,
               sourceGroupUin: node.sourceGroupUin != null ? BigInt(node.sourceGroupUin) : null,
+              sequence: node.sequence != null ? BigInt(node.sequence) : null,
             }),
           ),
         };

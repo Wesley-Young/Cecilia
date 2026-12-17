@@ -125,7 +125,7 @@ export class ChatStore {
     this.searchIndex = new MessageSearchIndex(ctx, kysely, client, contacts);
     this.outgoing = new OutgoingCoordinator(ctx, kysely, client, contacts, faces, this.images, this.reactions, {
       senderName: (peer, uin) => this.senderName(peer, uin),
-      withSenderNames: (peer, messages) => this.withSenderNames(peer, messages),
+      withSenderNames: (peer, messages, options) => this.withSenderNames(peer, messages, options),
       latestSeq: (peer) => this.latestSeq(peer),
       latestMessage: (peer) => this.latestMessage(peer),
       syncSearchRow: (row) => this.searchIndex.syncRow(row),

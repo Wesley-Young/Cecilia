@@ -2583,7 +2583,20 @@ export class MockClient extends ChatClient {
     const echoed = segments.flatMap((segment): Segment[] => {
       switch (segment.type) {
         case 'reply':
-          return inForward ? [] : [this.quote(peer, segment.seq)];
+          if (inForward) {
+            if (!segment.quote) return [];
+            return [
+              {
+                type: 'reply',
+                seq: Math.max(0, Math.trunc(segment.seq)),
+                senderUin: segment.quote.senderUin ?? 0,
+                senderName: segment.quote.senderName ?? null,
+                time: segment.quote.timestamp ?? 0,
+                segments: this.materializeOutgoingSegments(peer, segment.quote.segments ?? [], true).segments,
+              },
+            ];
+          }
+          return [this.quote(peer, segment.seq)];
         case 'mention':
           if (inForward) {
             const label = segment.name.startsWith('@') ? segment.name : `@${segment.name}`;
@@ -2659,7 +2672,7 @@ export class MockClient extends ChatClient {
           const resId = `mock-forward-sent-${++this.forwardCounter}`;
           if (!inForward && rootForwardResId === undefined) rootForwardResId = resId;
           const items: ForwardedMessage[] = segment.nodes.map((node, index) => ({
-            seq: index + 1,
+            seq: node.sequence != null && node.sequence > 0 ? node.sequence : index + 1,
             senderName: node.senderName,
             avatarUrl: node.avatarUrl ?? '',
             time: node.timestamp,

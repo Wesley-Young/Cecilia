@@ -388,7 +388,7 @@ export function isRepeatableSegments(segments: readonly Segment[]): boolean {
 
 /**
  * Whether a message's segments can be selected for merged forwarding. File messages and grey-tip notices are excluded;
- * replies are stripped when building the bundle, so at least one other content segment must be present.
+ * at least one non-reply content segment must be present.
  */
 export function isForwardableSegments(segments: readonly Segment[]): boolean {
   if (segments.length === 0) return false;
@@ -476,6 +476,20 @@ export function isSingleForwardableSegments(segments: readonly Segment[]): boole
   return hasContent;
 }
 
+/** Self-contained snapshot of a quoted message attached to an outgoing `reply` inside a merged-forward node. */
+export interface OutgoingReplyQuote {
+  /** Quoted sender's QQ uin when known, or `0`. */
+  senderUin?: number;
+  /** Quoted sender's display name when known. */
+  senderName?: string;
+  /** Quoted sender's UID when known. */
+  senderUid?: string;
+  /** Unix time in seconds. */
+  timestamp?: number;
+  /** Quoted message body segments. */
+  segments?: OutgoingSegment[];
+}
+
 /** One message node inside an outgoing merged-forward bundle. */
 export interface OutgoingForwardNode {
   /** Sender's QQ uin when known, or `0` for re-forwarded / anonymous nodes. */
@@ -489,6 +503,8 @@ export interface OutgoingForwardNode {
   avatarUrl?: string;
   /** Source group UIN when forwarding from a group chat, helping UID lookup across sessions. */
   sourceGroupUin?: number;
+  /** Original message sequence when known, preserving in-bundle reply jumps. */
+  sequence?: number;
   segments: OutgoingSegment[];
 }
 
@@ -505,7 +521,7 @@ export interface OutgoingForwardSegment {
 /** A segment the client can send. */
 export type OutgoingSegment =
   | OutgoingContentSegment
-  | { type: 'reply'; seq: number }
+  | { type: 'reply'; seq: number; quote?: OutgoingReplyQuote }
   | { type: 'record'; data: Uint8Array; duration: number }
   | {
       type: 'video';

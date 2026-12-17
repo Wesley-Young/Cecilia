@@ -40,7 +40,11 @@ import { randomInt } from 'node:crypto';
 /** Narrow read/enrichment callbacks provided by `ChatStore` so `OutgoingCoordinator` stays acyclic. */
 export interface MessageStoreAccess {
   senderName(peer: Peer, uin: number): Promise<string | undefined>;
-  withSenderNames(peer: Peer, messages: ChatMessage[]): Promise<ChatMessage[]>;
+  withSenderNames(
+    peer: Peer,
+    messages: ChatMessage[],
+    options?: { resolveRemoteQuotes?: boolean },
+  ): Promise<ChatMessage[]>;
   latestSeq(peer: Peer): Promise<number>;
   latestMessage(peer: Peer): Promise<ChatMessage | undefined>;
   syncSearchRow(row: MessageRow): Promise<void>;
@@ -287,13 +291,15 @@ export class OutgoingCoordinator {
       throw new AppError('not_found', '部分所选消息已不存在');
     }
 
-    const namedSources = await this.messages.withSenderNames(sourcePeer, sourceRows.map(toChatMessage));
+    const namedSources = await this.messages.withSenderNames(sourcePeer, sourceRows.map(toChatMessage), {
+      resolveRemoteQuotes: true,
+    });
     const ordered = namedSources.toSorted(compareMessages);
     if (ordered.some((message) => !isForwardableMessage(message))) {
       throw new AppError('bad_request', '所选消息包含不支持合并转发的内容');
     }
 
-    const prepared = prepareForwardSource(sourcePeer, ordered, this.contacts, self.nickname);
+    const prepared = prepareForwardSource(sourcePeer, ordered, this.contacts, self.uin, self.nickname);
     const { meta } = prepared;
     const localForward: Segment = {
       type: 'forward',
