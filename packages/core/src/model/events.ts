@@ -1,4 +1,4 @@
-import type { AlertDismiss, MessageAlert } from './alert.ts';
+import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from './alert.ts';
 import type { Conversation, Friend, FriendCategory, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
 import type { LoginState } from './login.ts';
 import type {
@@ -10,8 +10,11 @@ import type {
   NudgeEvent,
   RemoteMessage,
 } from './message.ts';
+import type { NotificationUnreadCounts } from './notification.ts';
 import type { Peer } from './peer.ts';
 import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
+
+export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' | 'invitation';
 
 /**
  * Every event on a ChatContext. `client/*` come from the ChatClient, as the server reports them; `contacts/*` and
@@ -29,7 +32,7 @@ export type ChatEvents = {
   'client/friend-special-care': { uin: number; specialCare: boolean };
   'client/friend-categories-changed': undefined;
   'client/friend-request': undefined;
-  'client/group-notification': undefined;
+  'client/group-notification': { kind: GroupNotificationPushKind };
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
   'client/group-title': { group: number; uin: number; title: string };
   'client/group-member-increase': GroupMemberIncreaseEvent;
@@ -60,6 +63,12 @@ export type ChatEvents = {
   'contacts/friend-notifications': undefined;
   /** Group notifications changed on the server. */
   'contacts/group-notifications': undefined;
+  /** Unread counts of unseen actionable friend/group requests changed. */
+  'contacts/notification-unread': NotificationUnreadCounts;
+  /** A live incoming friend or group request qualified for a desktop OS notification. */
+  'contacts/alert': RequestAlert;
+  /** Delivered desktop notifications for a request scene should be dismissed. */
+  'contacts/alert-dismiss': RequestAlertDismiss;
   'store/message': ChatMessage;
   /** Non-live messages landed in SQLite via RegisterProxy info sync or gap-fill; cached histories for these peers are stale. */
   'store/messages-synced': { peers: Peer[] };

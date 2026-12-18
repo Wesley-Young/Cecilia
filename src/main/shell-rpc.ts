@@ -12,7 +12,7 @@ import {
 } from '@acidify/cecilia-core/model/extension';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '@acidify/cecilia-core/model/face';
 import { keybindingActions, maxChordsPerAction } from '@acidify/cecilia-core/model/keybinding';
-import type { Peer } from '@acidify/cecilia-core/model/peer';
+import type { Peer, Scene } from '@acidify/cecilia-core/model/peer';
 import {
   type FileDownloadState,
   type ImageFormat,
@@ -289,8 +289,11 @@ export interface SystemAccentState {
 export interface WindowSession {
   getRestoredChat(): Peer | null;
   setActiveChat(peer: Peer | null, viewing?: boolean): void;
+  setViewingNotifications(scene: Scene | null): void;
   /** Emits a peer when the user clicks an OS notification to open that conversation, or `null` on dispose. */
   onOpenChat(listener: (peer: Peer | null) => void): () => void;
+  /** Emits a scene when the user clicks an OS request notification to open friend/group notifications, or `null` on dispose. */
+  onOpenNotifications(listener: (scene: Scene | null) => void): () => void;
   getState(): WindowState;
   /** Emits the latest state whenever it changes, or `null` when the service disposes. */
   onStateChange(listener: (state: WindowState | null) => void): () => void;
@@ -725,8 +728,14 @@ export function createShellRouter(
       setActiveChat: t.procedure
         .input(z.object({ peer: peerInput.nullable(), viewing: z.boolean().optional() }))
         .mutation(({ input }) => window.setActiveChat(input.peer, input.viewing)),
+      setViewingNotifications: t.procedure
+        .input(z.object({ scene: z.enum(['friend', 'group']).nullable() }))
+        .mutation(({ input }) => window.setViewingNotifications(input.scene)),
       openChatEvents: t.procedure.subscription(({ signal }) =>
         listenEvents<Peer>((listener) => window.onOpenChat(listener), signal),
+      ),
+      openNotificationsEvents: t.procedure.subscription(({ signal }) =>
+        listenEvents<Scene>((listener) => window.onOpenNotifications(listener), signal),
       ),
       state: t.procedure.query(() => window.getState()),
       stateUpdates: t.procedure.subscription(({ signal }) =>

@@ -1,17 +1,22 @@
 import { ChatClient } from '#core/client/service.ts';
 import { definePlugin } from '#core/context.ts';
+import { SettingsStore } from '#core/settings/service.ts';
 import { ContactService } from './service.ts';
 
 export const ContactsPlugin = definePlugin({
   name: 'contacts',
-  inject: { client: ChatClient },
+  inject: { client: ChatClient, settings: SettingsStore },
   provides: [ContactService],
   apply(ctx) {
-    const contacts = new ContactService(ctx, ctx.client);
+    const contacts = new ContactService(ctx, ctx.client, ctx.settings);
     ctx.provide(ContactService, contacts);
     ctx.on('client/login', async (state) => {
-      if (state.kind === 'online') await contacts.refresh();
-      else if (state.kind === 'idle') contacts.clear();
+      if (state.kind === 'online') {
+        await contacts.refresh();
+        void contacts.syncNotificationUnread();
+      } else if (state.kind === 'idle') {
+        contacts.clear();
+      }
     });
     ctx.on('client/message', (message) => {
       contacts.applyMessageSender(message);
@@ -29,8 +34,8 @@ export const ContactsPlugin = definePlugin({
     ctx.on('client/friend-dnd', ({ uin, doNotDisturb }) => contacts.applyFriendDoNotDisturb(uin, doNotDisturb));
     ctx.on('client/friend-special-care', ({ uin, specialCare }) => contacts.applyFriendSpecialCare(uin, specialCare));
     ctx.on('client/friend-categories-changed', () => contacts.applyFriendCategoriesChanged());
-    ctx.on('client/friend-request', () => ctx.emit('contacts/friend-notifications', undefined));
-    ctx.on('client/group-notification', () => ctx.emit('contacts/group-notifications', undefined));
+    ctx.on('client/friend-request', () => contacts.onFriendRequestPush());
+    ctx.on('client/group-notification', ({ kind }) => contacts.onGroupNotificationPush(kind));
     ctx.on('client/group-admin', ({ group, uin, role }) => {
       contacts.applyGroupAdmin(group, uin, role);
       ctx.emit('contacts/group-notifications', undefined);

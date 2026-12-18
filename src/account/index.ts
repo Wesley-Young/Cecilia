@@ -93,6 +93,12 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
     onDismiss: (dismiss) => {
       if (!stopping) post({ type: 'alert-dismiss', dismiss });
     },
+    onRequestAlert: (alert) => {
+      if (!stopping) post({ type: 'request-alert', alert });
+    },
+    onRequestDismiss: (dismiss) => {
+      if (!stopping) post({ type: 'request-alert-dismiss', dismiss });
+    },
   });
   if (stopping) return;
   post({ type: 'ready', appInfoOptions: bundledAppInfoOptions() });

@@ -619,12 +619,18 @@ export class AcidifyClient extends ChatClient {
       return;
     }
 
-    if (
-      event instanceof ProtocolEventGroupJoinRequestPush ||
-      event instanceof ProtocolEventGroupInvitedJoinRequestPush ||
-      event instanceof ProtocolEventGroupInvitationPush
-    ) {
-      this.ctx.emit('client/group-notification', undefined);
+    if (event instanceof ProtocolEventGroupJoinRequestPush) {
+      this.ctx.emit('client/group-notification', { kind: 'join-request' });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupInvitedJoinRequestPush) {
+      this.ctx.emit('client/group-notification', { kind: 'invited-join-request' });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupInvitationPush) {
+      this.ctx.emit('client/group-notification', { kind: 'invitation' });
       return;
     }
 

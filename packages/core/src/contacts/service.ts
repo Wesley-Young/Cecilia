@@ -3,6 +3,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
+import type { RequestAlert } from '#core/model/alert.ts';
 import {
   canMuteMember,
   type Friend,
@@ -29,9 +30,22 @@ import {
   type UserProfile,
   utf8ByteLength,
 } from '#core/model/contact.ts';
+import type { GroupNotificationPushKind } from '#core/model/events.ts';
 import type { RemoteMessage } from '#core/model/message.ts';
-import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
-import type { Peer } from '#core/model/peer.ts';
+import {
+  compareDecimalSeq,
+  type FriendNotification,
+  friendRequestIdentity,
+  type GroupNotification,
+  type GroupNotificationPage,
+  type GroupRequestType,
+  isActionableFriendRequest,
+  isActionableGroupRequest,
+  type NotificationReadCursor,
+  type NotificationUnreadCounts,
+} from '#core/model/notification.ts';
+import type { Peer, Scene } from '#core/model/peer.ts';
+import type { SettingsStore } from '#core/settings/service.ts';
 
 /** A member list is fetched again for an unknown member at most this often. */
 const memberRefreshInterval = 60_000;
@@ -41,6 +55,89 @@ const contactRefreshMinGap = 5_000;
 const missingPeerCooldown = 5 * 60_000;
 /** Contacts older than this are silently refreshed in the background when the user returns to them. */
 const contactStaleInterval = 10 * 60_000;
+/** Debounce delay after a live request push so burst pushes coalesce and server lists catch up. */
+const notificationPushDebounceMs = 350;
+/** Maximum time to wait for a stranger's profile lookup before falling back to their QQ number in a desktop alert. */
+const alertProfileTimeoutMs = 1_500;
+/** Page size used when checking regular group notifications for unread counts and live request alerts. */
+const groupNotificationUnreadScanCount = 30;
+/** Page size used when checking regular friend notifications for unread counts and live request alerts. */
+const friendNotificationUnreadScanLimit = 80;
+
+type NotificationReconcileMode = 'count-only' | 'seed-alerted' | 'emit-alerts';
+
+function friendAlertId(item: FriendNotification): string {
+  return `${item.initiatorUid}:${item.time}`;
+}
+
+function groupAlertId(item: GroupNotification): string {
+  return `${item.groupUin}:${item.seq}`;
+}
+
+function isFriendNotificationUnseen(item: FriendNotification, cursor: NotificationReadCursor): boolean {
+  if (cursor.friendSeenTime === null) return false;
+  if (item.time > cursor.friendSeenTime) return true;
+  if (item.time === cursor.friendSeenTime) {
+    return !cursor.friendSeenKeys.includes(friendRequestIdentity(item));
+  }
+  return false;
+}
+
+function isGroupNotificationUnseen(item: GroupNotification, cursor: NotificationReadCursor): boolean {
+  if (cursor.groupSeenSeq === null) return false;
+  return compareDecimalSeq(item.seq, cursor.groupSeenSeq) > 0;
+}
+
+function advanceFriendWatermark(
+  items: readonly FriendNotification[],
+  prev: NotificationReadCursor,
+): NotificationReadCursor {
+  let maxTime = 0;
+  for (const item of items) {
+    if (item.time > maxTime) maxTime = item.time;
+  }
+  const keysAtMaxTime = [
+    ...new Set(items.filter((item) => item.time === maxTime).map((item) => friendRequestIdentity(item))),
+  ];
+  if (prev.friendSeenTime === null) {
+    return { ...prev, friendSeenTime: maxTime, friendSeenKeys: keysAtMaxTime };
+  }
+  if (maxTime > prev.friendSeenTime) {
+    return { ...prev, friendSeenTime: maxTime, friendSeenKeys: keysAtMaxTime };
+  }
+  if (maxTime === prev.friendSeenTime) {
+    const merged = [...new Set([...prev.friendSeenKeys, ...keysAtMaxTime])];
+    if (merged.length === prev.friendSeenKeys.length) return prev;
+    return { ...prev, friendSeenKeys: merged };
+  }
+  return prev;
+}
+
+function advanceGroupWatermark(
+  items: readonly GroupNotification[],
+  prev: NotificationReadCursor,
+): NotificationReadCursor {
+  let maxSeq = '0';
+  for (const item of items) {
+    if (compareDecimalSeq(item.seq, maxSeq) > 0) maxSeq = item.seq;
+  }
+  if (prev.groupSeenSeq === null) {
+    return { ...prev, groupSeenSeq: maxSeq };
+  }
+  if (compareDecimalSeq(maxSeq, prev.groupSeenSeq) > 0) {
+    return { ...prev, groupSeenSeq: maxSeq };
+  }
+  return prev;
+}
+
+function sameReadCursor(a: NotificationReadCursor, b: NotificationReadCursor): boolean {
+  return (
+    a.friendSeenTime === b.friendSeenTime &&
+    a.groupSeenSeq === b.groupSeenSeq &&
+    a.friendSeenKeys.length === b.friendSeenKeys.length &&
+    a.friendSeenKeys.every((key, index) => key === b.friendSeenKeys[index])
+  );
+}
 
 interface MemberFetch {
   at: number;
@@ -99,12 +196,27 @@ export class ContactService {
   private loaded = false;
   private refreshing: Promise<void> | undefined;
   private sessionGeneration = 0;
+  private notificationCursor: NotificationReadCursor | undefined;
+  private notificationCursorLoading: Promise<NotificationReadCursor> | undefined;
+  private notificationUnread: NotificationUnreadCounts = { friend: 0, group: 0 };
+  private latestRegularFriends: FriendNotification[] | undefined;
+  private latestRegularGroups: GroupNotification[] | undefined;
+  private readonly alertedFriendIds = new Set<string>();
+  private readonly alertedGroupIds = new Set<string>();
+  private friendNotificationTimer: NodeJS.Timeout | undefined;
+  private groupNotificationTimer: NodeJS.Timeout | undefined;
+  private friendAlertPending = false;
+  private groupAlertPending = false;
+  private friendNotificationSync: Promise<void> | undefined;
+  private groupNotificationSync: Promise<void> | undefined;
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
+  private readonly settings: SettingsStore;
 
-  constructor(ctx: ChatContext, client: ChatClient) {
+  constructor(ctx: ChatContext, client: ChatClient, settings: SettingsStore) {
     this.ctx = ctx;
     this.client = client;
+    this.settings = settings;
   }
 
   private normalizeCategories(rawCategories: readonly FriendCategory[]): FriendCategory[] {
@@ -245,6 +357,24 @@ export class ContactService {
     this.missingGroups = new Map();
     this.loaded = false;
     this.refreshing = undefined;
+    clearTimeout(this.friendNotificationTimer);
+    clearTimeout(this.groupNotificationTimer);
+    this.friendNotificationTimer = undefined;
+    this.groupNotificationTimer = undefined;
+    this.friendAlertPending = false;
+    this.groupAlertPending = false;
+    this.friendNotificationSync = undefined;
+    this.groupNotificationSync = undefined;
+    this.notificationCursor = undefined;
+    this.notificationCursorLoading = undefined;
+    this.latestRegularFriends = undefined;
+    this.latestRegularGroups = undefined;
+    this.alertedFriendIds.clear();
+    this.alertedGroupIds.clear();
+    if (this.notificationUnread.friend !== 0 || this.notificationUnread.group !== 0) {
+      this.notificationUnread = { friend: 0, group: 0 };
+      this.ctx.emit('contacts/notification-unread', { ...this.notificationUnread });
+    }
   }
 
   dispose() {
@@ -874,6 +1004,8 @@ export class ContactService {
     this.ctx.emit('contacts/group', nextGroup);
     // acidify has already updated its internal memberCache before emitting GroupMemberIncreaseEvent.
     if (this.memberFetches.has(group)) await this.fetchMembers(group);
+    // Another admin may have approved a pending join request; refresh the badge quietly if any group requests are unread.
+    if (this.notificationUnread.group > 0) this.scheduleGroupNotificationSync(false);
   }
 
   /** Removes a leaving member (or the group itself if this account left) and updates the member count. */
@@ -974,10 +1106,312 @@ export class ContactService {
     return this.deduplicatedProfile(`uid:${uid}`, () => this.client.getUserProfileByUid(uid));
   }
 
+  /** Current unread counts of unseen actionable friend and group requests. */
+  notificationUnreadCounts(): NotificationUnreadCounts {
+    return { ...this.notificationUnread };
+  }
+
+  private async ensureNotificationCursor(): Promise<NotificationReadCursor> {
+    if (this.notificationCursor) return this.notificationCursor;
+    if (this.notificationCursorLoading) return this.notificationCursorLoading;
+    const generation = this.sessionGeneration;
+    const task = this.settings.loadNotificationReadCursor().then((loaded) => {
+      if (this.sessionGeneration === generation) this.notificationCursor = loaded;
+      return loaded;
+    });
+    this.notificationCursorLoading = task;
+    try {
+      return await task;
+    } finally {
+      if (this.notificationCursorLoading === task) this.notificationCursorLoading = undefined;
+    }
+  }
+
+  private setNotificationUnread(scene: Scene, count: number) {
+    const normalized = Math.max(0, count);
+    if (this.notificationUnread[scene] === normalized) return;
+    this.notificationUnread = { ...this.notificationUnread, [scene]: normalized };
+    this.ctx.emit('contacts/notification-unread', { ...this.notificationUnread });
+    if (normalized === 0) {
+      this.ctx.emit('contacts/alert-dismiss', { scene });
+    }
+  }
+
+  private async persistNotificationCursor(next: NotificationReadCursor, generation: number) {
+    if (this.sessionGeneration !== generation) return;
+    this.notificationCursor = next;
+    try {
+      await this.settings.saveNotificationReadCursor(next);
+    } catch (error) {
+      this.ctx.logger.warn('Cannot save notification read cursor', error);
+    }
+  }
+
+  private async resolveNotificationUserName(uin: number): Promise<string> {
+    if (uin <= 0) return '未知用户';
+    if (this.client.self?.uin === uin) return this.client.self.nickname || String(uin);
+    const friend = this.friends.get(uin);
+    if (friend) return friendName(friend);
+    const fallback = this.fallbackFriendNames.get(uin);
+    if (fallback) return fallback;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const profile = await Promise.race([
+        this.profile(uin),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), alertProfileTimeoutMs);
+        }),
+      ]);
+      const nickname = profile?.nickname.trim();
+      return nickname || String(uin);
+    } catch {
+      return String(uin);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async reconcileFriendNotifications(
+    items: readonly FriendNotification[],
+    mode: NotificationReconcileMode,
+    generation: number,
+  ): Promise<void> {
+    const cursor = await this.ensureNotificationCursor();
+    if (this.sessionGeneration !== generation) return;
+    this.latestRegularFriends = [...items];
+
+    if (cursor.friendSeenTime === null) {
+      const seeded = advanceFriendWatermark(items, cursor);
+      if (!sameReadCursor(seeded, cursor)) await this.persistNotificationCursor(seeded, generation);
+      if (this.sessionGeneration === generation) this.setNotificationUnread('friend', 0);
+      return;
+    }
+
+    const selfUin = this.client.self?.uin;
+    const unseen = items.filter(
+      (item) => isActionableFriendRequest(item, selfUin) && isFriendNotificationUnseen(item, cursor),
+    );
+    this.setNotificationUnread('friend', unseen.length);
+
+    if (mode === 'count-only') return;
+    if (mode === 'seed-alerted') {
+      for (const item of unseen) this.alertedFriendIds.add(friendAlertId(item));
+      return;
+    }
+
+    // Emit alerts oldest-first so burst notifications preserve arrival order.
+    const fresh = unseen.filter((item) => !this.alertedFriendIds.has(friendAlertId(item))).toReversed();
+    for (const item of fresh) this.alertedFriendIds.add(friendAlertId(item));
+    for (const item of fresh) {
+      const initiatorName = await this.resolveNotificationUserName(item.initiatorUin);
+      if (this.sessionGeneration !== generation) return;
+      // Re-check in case the user opened Friend Notifications while resolving the applicant's profile.
+      if (this.notificationCursor && !isFriendNotificationUnseen(item, this.notificationCursor)) continue;
+      const alert: RequestAlert = {
+        kind: 'friend-request',
+        scene: 'friend',
+        id: friendAlertId(item),
+        avatarPeer: { scene: 'friend', uin: item.initiatorUin },
+        initiatorName,
+        ...(item.comment ? { comment: item.comment } : {}),
+        ...(item.via ? { via: item.via } : {}),
+      };
+      this.ctx.emit('contacts/alert', alert);
+    }
+  }
+
+  private async reconcileGroupNotifications(
+    items: readonly GroupNotification[],
+    mode: NotificationReconcileMode,
+    generation: number,
+  ): Promise<void> {
+    const cursor = await this.ensureNotificationCursor();
+    if (this.sessionGeneration !== generation) return;
+    this.latestRegularGroups = [...items];
+
+    if (cursor.groupSeenSeq === null) {
+      const seeded = advanceGroupWatermark(items, cursor);
+      if (!sameReadCursor(seeded, cursor)) await this.persistNotificationCursor(seeded, generation);
+      if (this.sessionGeneration === generation) this.setNotificationUnread('group', 0);
+      return;
+    }
+
+    const selfUin = this.client.self?.uin;
+    const unseen = items.filter(
+      (item) => isActionableGroupRequest(item, selfUin) && isGroupNotificationUnseen(item, cursor),
+    );
+    this.setNotificationUnread('group', unseen.length);
+
+    if (mode === 'count-only') return;
+    if (mode === 'seed-alerted') {
+      for (const item of unseen) this.alertedGroupIds.add(groupAlertId(item));
+      return;
+    }
+
+    const fresh = unseen.filter((item) => !this.alertedGroupIds.has(groupAlertId(item))).toReversed();
+    for (const item of fresh) this.alertedGroupIds.add(groupAlertId(item));
+    for (const item of fresh) {
+      if (!isActionableGroupRequest(item, selfUin)) continue;
+      const group = this.groups.get(item.groupUin);
+      const resolvedGroupName = group ? groupName(group) : `群 ${item.groupUin}`;
+      if (item.type === 'join-request') {
+        const initiatorName = await this.resolveNotificationUserName(item.initiatorUin);
+        if (this.sessionGeneration !== generation) return;
+        if (this.notificationCursor && !isGroupNotificationUnseen(item, this.notificationCursor)) continue;
+        const alert: RequestAlert = {
+          kind: 'group-join-request',
+          scene: 'group',
+          id: groupAlertId(item),
+          avatarPeer: { scene: 'group', uin: item.groupUin },
+          initiatorName,
+          groupName: resolvedGroupName,
+          ...(item.comment ? { comment: item.comment } : {}),
+        };
+        this.ctx.emit('contacts/alert', alert);
+      } else {
+        const [initiatorName, targetName] = await Promise.all([
+          this.resolveNotificationUserName(item.initiatorUin),
+          this.resolveNotificationUserName(item.targetUin),
+        ]);
+        if (this.sessionGeneration !== generation) return;
+        if (this.notificationCursor && !isGroupNotificationUnseen(item, this.notificationCursor)) continue;
+        const alert: RequestAlert = {
+          kind: 'group-invited-join-request',
+          scene: 'group',
+          id: groupAlertId(item),
+          avatarPeer: { scene: 'group', uin: item.groupUin },
+          initiatorName,
+          targetName,
+          groupName: resolvedGroupName,
+        };
+        this.ctx.emit('contacts/alert', alert);
+      }
+    }
+  }
+
+  /** Background post-login sync to compute offline unread request counts without firing a storm of OS alerts. */
+  async syncNotificationUnread(): Promise<void> {
+    if (this.client.loginState.kind !== 'online') return;
+    await Promise.all([this.runFriendNotificationSync('seed-alerted'), this.runGroupNotificationSync('seed-alerted')]);
+  }
+
+  /** Handles a live friend-request server push: invalidates lists and schedules an authoritative unread/alert sync. */
+  onFriendRequestPush() {
+    this.ctx.emit('contacts/friend-notifications', undefined);
+    this.scheduleFriendNotificationSync(true);
+  }
+
+  /** Handles a live group notification push: invalidates lists and schedules an unread/alert sync for join requests. */
+  onGroupNotificationPush(kind: GroupNotificationPushKind) {
+    this.ctx.emit('contacts/group-notifications', undefined);
+    // Self-invitations are not currently listed in GroupNotification pages; avoid alerting for an unlisted item.
+    if (kind === 'invitation') return;
+    this.scheduleGroupNotificationSync(true);
+  }
+
+  private scheduleFriendNotificationSync(emitAlerts: boolean) {
+    if (emitAlerts) this.friendAlertPending = true;
+    if (this.friendNotificationTimer !== undefined) return;
+    const generation = this.sessionGeneration;
+    this.friendNotificationTimer = setTimeout(() => {
+      this.friendNotificationTimer = undefined;
+      const shouldAlert = this.friendAlertPending;
+      this.friendAlertPending = false;
+      if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') return;
+      void this.runFriendNotificationSync(shouldAlert ? 'emit-alerts' : 'count-only');
+    }, notificationPushDebounceMs);
+  }
+
+  private scheduleGroupNotificationSync(emitAlerts: boolean) {
+    if (emitAlerts) this.groupAlertPending = true;
+    if (this.groupNotificationTimer !== undefined) return;
+    const generation = this.sessionGeneration;
+    this.groupNotificationTimer = setTimeout(() => {
+      this.groupNotificationTimer = undefined;
+      const shouldAlert = this.groupAlertPending;
+      this.groupAlertPending = false;
+      if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') return;
+      void this.runGroupNotificationSync(shouldAlert ? 'emit-alerts' : 'count-only');
+    }, notificationPushDebounceMs);
+  }
+
+  private runFriendNotificationSync(mode: NotificationReconcileMode): Promise<void> {
+    const generation = this.sessionGeneration;
+    const run = async () => {
+      if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') return;
+      try {
+        const items = (await this.client.getFriendRequests(false, friendNotificationUnreadScanLimit)).toSorted(
+          (a, b) => b.time - a.time,
+        );
+        if (this.sessionGeneration !== generation) return;
+        await this.reconcileFriendNotifications(items, mode, generation);
+      } catch (error) {
+        this.ctx.logger.warn('Cannot sync friend notification unread count', error);
+      }
+    };
+    const next = (this.friendNotificationSync ?? Promise.resolve()).then(run);
+    this.friendNotificationSync = next;
+    return next.finally(() => {
+      if (this.friendNotificationSync === next) this.friendNotificationSync = undefined;
+    });
+  }
+
+  private runGroupNotificationSync(mode: NotificationReconcileMode): Promise<void> {
+    const generation = this.sessionGeneration;
+    const run = async () => {
+      if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') return;
+      try {
+        const page = await this.client.getGroupNotifications(undefined, false, groupNotificationUnreadScanCount);
+        if (this.sessionGeneration !== generation) return;
+        await this.reconcileGroupNotifications(page.notifications, mode, generation);
+      } catch (error) {
+        this.ctx.logger.warn('Cannot sync group notification unread count', error);
+      }
+    };
+    const next = (this.groupNotificationSync ?? Promise.resolve()).then(run);
+    this.groupNotificationSync = next;
+    return next.finally(() => {
+      if (this.groupNotificationSync === next) this.groupNotificationSync = undefined;
+    });
+  }
+
+  /** Advances the read watermark for `scene` to the newest loaded regular notification and clears its unread badge. */
+  async markNotificationsRead(scene: Scene): Promise<NotificationUnreadCounts> {
+    const generation = this.sessionGeneration;
+    const cursor = await this.ensureNotificationCursor();
+    if (this.sessionGeneration !== generation) return this.notificationUnreadCounts();
+
+    let nextCursor: NotificationReadCursor;
+    if (scene === 'friend') {
+      const items = this.latestRegularFriends;
+      if (items === undefined) return this.notificationUnreadCounts();
+      nextCursor = advanceFriendWatermark(items, cursor);
+      for (const item of items) this.alertedFriendIds.add(friendAlertId(item));
+    } else {
+      const items = this.latestRegularGroups;
+      if (items === undefined) return this.notificationUnreadCounts();
+      nextCursor = advanceGroupWatermark(items, cursor);
+      for (const item of items) this.alertedGroupIds.add(groupAlertId(item));
+    }
+
+    if (!sameReadCursor(nextCursor, cursor)) {
+      await this.persistNotificationCursor(nextCursor, generation);
+    }
+    if (this.sessionGeneration === generation) {
+      this.setNotificationUnread(scene, 0);
+      this.ctx.emit('contacts/alert-dismiss', { scene });
+    }
+    return this.notificationUnreadCounts();
+  }
+
   /** Recent friend request notifications, newest first. */
   async friendNotifications(isFiltered = false, limit = 80): Promise<FriendNotification[]> {
-    const items = await this.client.getFriendRequests(isFiltered, limit);
-    return items.toSorted((a, b) => b.time - a.time);
+    const generation = this.sessionGeneration;
+    const items = (await this.client.getFriendRequests(isFiltered, limit)).toSorted((a, b) => b.time - a.time);
+    if (!isFiltered && this.sessionGeneration === generation) {
+      await this.reconcileFriendNotifications(items, 'count-only', generation);
+    }
+    return items;
   }
 
   /**
@@ -996,6 +1430,7 @@ export class ContactService {
     }
     await this.client.setFriendRequest(initiatorUid, accept, isFiltered);
     this.ctx.emit('contacts/friend-notifications', undefined);
+    if (!isFiltered) this.scheduleFriendNotificationSync(false);
     if (!accept) return {};
 
     const result: HandleFriendRequestResult = {};
@@ -1197,8 +1632,13 @@ export class ContactService {
   }
 
   /** One page of group notifications starting from `startSequence` (the latest when omitted). */
-  groupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
-    return this.client.getGroupNotifications(startSequence, isFiltered, count);
+  async groupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
+    const generation = this.sessionGeneration;
+    const page = await this.client.getGroupNotifications(startSequence, isFiltered, count);
+    if (!isFiltered && startSequence === undefined && this.sessionGeneration === generation) {
+      await this.reconcileGroupNotifications(page.notifications, 'count-only', generation);
+    }
+    return page;
   }
 
   /** Accepts or rejects a pending group join or invited-join request and invalidates cached notification pages. */
@@ -1212,6 +1652,7 @@ export class ContactService {
   ): Promise<void> {
     await this.client.setGroupRequest(group, seq, type, accept, isFiltered, reason);
     this.ctx.emit('contacts/group-notifications', undefined);
+    if (!isFiltered) this.scheduleGroupNotificationSync(false);
   }
 
   /** Accepts or rejects a pending group invitation and refreshes the group list when accepted. */

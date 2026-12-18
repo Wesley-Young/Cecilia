@@ -369,6 +369,14 @@ export class LocalAccountBackend implements AccountRunner {
         if (this.child !== child) return;
         this.emitAlert({ kind: 'dismiss', profileId, dismiss: message.dismiss });
         break;
+      case 'request-alert':
+        if (this.child !== child) return;
+        this.emitAlert({ kind: 'show-request', profileId, alert: message.alert });
+        break;
+      case 'request-alert-dismiss':
+        if (this.child !== child) return;
+        this.emitAlert({ kind: 'dismiss-request', profileId, dismiss: message.dismiss });
+        break;
       case 'secret': {
         const reply = (result: { value?: string | undefined; error?: string }) =>
           child.postMessage({ type: 'secret-result', id: message.id, ...result } satisfies HostMessage);

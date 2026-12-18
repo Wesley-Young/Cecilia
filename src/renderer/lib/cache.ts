@@ -363,6 +363,7 @@ export function applyUpdate(update: ChatUpdate) {
       // Coming online may bring conversations and history the store did not have.
       if (update.state.kind === 'online') {
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
+        void queryClient.invalidateQueries({ queryKey: core.contacts.notificationUnread.queryKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
@@ -505,6 +506,9 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'group-notifications':
       void queryClient.invalidateQueries({ queryKey: core.contacts.groupNotifications.pathKey() });
+      break;
+    case 'notification-unread':
+      queryClient.setQueryData(core.contacts.notificationUnread.queryKey(), update.unread);
       break;
     case 'faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.catalog.queryKey() });

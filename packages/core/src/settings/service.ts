@@ -2,6 +2,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import type { KyselyService } from '@fraqjs/plugin-kysely';
 
 import { defaultAppInfo } from '#core/acidify/app-info.ts';
+import type { NotificationReadCursor } from '#core/model/notification.ts';
 import type { AccountSettings } from '#core/model/settings.ts';
 import type { SyncCursor } from '#core/model/sync.ts';
 // Declares the table on FraqDatabase; without it, programs that reach this file only through types lose it.
@@ -107,6 +108,45 @@ export class SettingsStore {
     await this.kysely.db
       .insertInto('cecilia_settings')
       .values({ key: 'syncCursor', value: serialized })
+      .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: serialized }))
+      .execute();
+  }
+
+  async loadNotificationReadCursor(): Promise<NotificationReadCursor> {
+    const empty: NotificationReadCursor = { friendSeenTime: null, friendSeenKeys: [], groupSeenSeq: null };
+    const row = await this.kysely.db
+      .selectFrom('cecilia_settings')
+      .select('value')
+      .where('key', '=', 'notificationReadCursor')
+      .executeTakeFirst();
+    if (!row) return empty;
+    try {
+      const parsed = JSON.parse(row.value) as Partial<NotificationReadCursor> | null;
+      if (!parsed || typeof parsed !== 'object') return empty;
+      const friendSeenTime =
+        typeof parsed.friendSeenTime === 'number' &&
+        Number.isFinite(parsed.friendSeenTime) &&
+        parsed.friendSeenTime >= 0
+          ? parsed.friendSeenTime
+          : null;
+      const friendSeenKeys = Array.isArray(parsed.friendSeenKeys)
+        ? parsed.friendSeenKeys
+            .filter((item): item is string => typeof item === 'string' && item.length > 0)
+            .slice(0, 100)
+        : [];
+      const groupSeenSeq =
+        typeof parsed.groupSeenSeq === 'string' && /^\d+$/.test(parsed.groupSeenSeq) ? parsed.groupSeenSeq : null;
+      return { friendSeenTime, friendSeenKeys, groupSeenSeq };
+    } catch {
+      return empty;
+    }
+  }
+
+  async saveNotificationReadCursor(cursor: NotificationReadCursor): Promise<void> {
+    const serialized = JSON.stringify(cursor);
+    await this.kysely.db
+      .insertInto('cecilia_settings')
+      .values({ key: 'notificationReadCursor', value: serialized })
       .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: serialized }))
       .execute();
   }

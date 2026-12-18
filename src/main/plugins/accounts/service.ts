@@ -1,5 +1,5 @@
 import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
-import type { AlertDismiss, MessageAlert } from '@acidify/cecilia-core/model/alert';
+import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import type { Http2ConnectionState } from '@acidify/cecilia-rpc/h2-client';
@@ -76,7 +76,9 @@ export interface FileUploadTransport {
 /** Desktop alert signal forwarded from the active account backend to the main process. */
 export type AccountAlertEvent =
   | { kind: 'show'; profileId: string | null; alert: MessageAlert }
-  | { kind: 'dismiss'; profileId: string | null; dismiss: AlertDismiss };
+  | { kind: 'dismiss'; profileId: string | null; dismiss: AlertDismiss }
+  | { kind: 'show-request'; profileId: string | null; alert: RequestAlert }
+  | { kind: 'dismiss-request'; profileId: string | null; dismiss: RequestAlertDismiss };
 
 /** Concrete local or remote backend runner managed internally by `AccountManager`. */
 export interface AccountRunner extends AccountsSession {

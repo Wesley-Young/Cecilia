@@ -1,5 +1,5 @@
-import type { AlertMentionKind, MessageAlert } from '@acidify/cecilia-core/model/alert';
-import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
+import type { AlertMentionKind, MessageAlert, RequestAlert } from '@acidify/cecilia-core/model/alert';
+import { type Peer, peerKey, type Scene } from '@acidify/cecilia-core/model/peer';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { Notification, type NotificationConstructorOptions } from 'electron';
 
@@ -43,6 +43,24 @@ function notificationIdOf(peer: Peer, seq: number): string {
   return `${groupIdOf(peer)}-${seq}`;
 }
 
+/** Short, Windows-WinRT-safe group identifier for friend/group request notifications. */
+function requestGroupIdOf(scene: Scene): string {
+  return scene === 'friend' ? 'req-f' : 'req-g';
+}
+
+/** Burst coalescing key for request notifications (per scene for friends, per group for group requests). */
+function requestBurstKeyOf(alert: RequestAlert): string {
+  return alert.scene === 'friend' ? 'req-f' : `req-g-${alert.avatarPeer.uin}`;
+}
+
+function sanitizeOptionalComment(raw: string | undefined): string {
+  if (!raw) return '';
+  const collapsed = raw.replace(/\s+/g, ' ').trim();
+  if (!collapsed) return '';
+  const chars = Array.from(collapsed);
+  return chars.length > maxBodyChars ? `${chars.slice(0, maxBodyChars).join('')}…` : collapsed;
+}
+
 /**
  * Escapes markup in a Linux notification body. Electron hands the body to the freedesktop notification server verbatim,
  * and servers advertising `body-markup` (GNOME, KDE, dunst, mako, …) parse it, so a bare `&` or `<` would otherwise
@@ -63,6 +81,13 @@ interface PendingBurst {
   timer: NodeJS.Timeout;
   profileId: string | null;
   latest: MessageAlert;
+  count: number;
+}
+
+interface PendingRequestBurst {
+  timer: NodeJS.Timeout;
+  profileId: string | null;
+  latest: RequestAlert;
   count: number;
 }
 
@@ -87,14 +112,19 @@ export class NotificationService {
 
   /** Strong references to active notifications per peer/seq so click handlers survive GC and Windows can close them. */
   private readonly active = new Map<string, Map<number, Notification>>();
+  private readonly activeRequests = new Map<Scene, Map<string, Notification>>();
   private readonly bursts = new Map<string, PendingBurst>();
+  private readonly requestBursts = new Map<string, PendingRequestBurst>();
   private readonly lastNormalShownAt = new Map<string, number>();
+  private readonly lastRequestShownAt = new Map<string, number>();
   private readonly lastSoundAt = new Map<string, number>();
   /** Timestamp of the most recent alert sound in any conversation. */
   private lastGlobalSoundAt = 0;
   private readonly peerDismissGen = new Map<string, number>();
+  private readonly requestDismissGen = new Map<Scene, number>();
   /** Tracks `${peerKey}:${seq}` currently awaiting avatar resolution so mid-flight recalls cancel delivery. */
   private readonly inFlight = new Set<string>();
+  private requestNotificationSeq = 0;
   private generation = 0;
   private lastActiveProfileId: string | null = null;
   private disposed = false;
@@ -103,6 +133,7 @@ export class NotificationService {
   private offAccounts: (() => void) | undefined;
   private offStatus: (() => void) | undefined;
   private offFocusChat: (() => void) | undefined;
+  private offFocusNotifications: (() => void) | undefined;
   private offPrefs: (() => void) | undefined;
 
   constructor(
@@ -134,6 +165,7 @@ export class NotificationService {
       if (status.login === 'logged-out') this.dismissAll();
     });
     this.offFocusChat = this.window.onFocusChat((peer) => this.dismiss(peer));
+    this.offFocusNotifications = this.window.onFocusNotifications((scene) => this.dismissRequests(scene));
     this.offPrefs = this.prefs.onChange((prefs) => {
       if (!prefs.notifications.enabled) this.dismissAll();
     });
@@ -143,6 +175,14 @@ export class NotificationService {
     if (this.disposed || !supportedPlatform) return;
     if (event.kind === 'dismiss') {
       this.dismiss(event.dismiss.peer, event.dismiss.seq);
+      return;
+    }
+    if (event.kind === 'dismiss-request') {
+      this.dismissRequests(event.dismiss.scene);
+      return;
+    }
+    if (event.kind === 'show-request') {
+      this.enqueueRequestAlert(event.profileId, event.alert);
       return;
     }
     this.enqueueAlert(event.profileId, event.alert);
@@ -316,6 +356,203 @@ export class NotificationService {
     return { title, body, silent };
   }
 
+  private enqueueRequestAlert(profileId: string | null, alert: RequestAlert) {
+    if (!Notification.isSupported()) return;
+    if (!this.prefs.get().notifications.enabled) return;
+    if (this.window.isViewingNotifications(alert.scene)) return;
+
+    const burstKey = requestBurstKeyOf(alert);
+    const existing = this.requestBursts.get(burstKey);
+    if (existing) {
+      existing.profileId = profileId;
+      existing.latest = alert;
+      existing.count += 1;
+      return;
+    }
+
+    const now = Date.now();
+    const lastShown = this.lastRequestShownAt.get(burstKey) ?? 0;
+    if (now - lastShown < burstWindowMs) {
+      const timer = setTimeout(() => {
+        const pending = this.requestBursts.get(burstKey);
+        if (!pending) return;
+        this.requestBursts.delete(burstKey);
+        this.lastRequestShownAt.set(burstKey, Date.now());
+        void this.dispatchRequest(pending.profileId, pending.latest, pending.count);
+      }, burstWindowMs);
+      this.requestBursts.set(burstKey, { timer, profileId, latest: alert, count: 1 });
+      return;
+    }
+
+    this.lastRequestShownAt.set(burstKey, now);
+    void this.dispatchRequest(profileId, alert, 1);
+  }
+
+  private async dispatchRequest(profileId: string | null, alert: RequestAlert, count: number) {
+    const generation = this.generation;
+    const dismissGen = this.requestDismissGen.get(alert.scene) ?? 0;
+
+    let icon: string | undefined;
+    if (process.platform !== 'darwin' && alert.avatarPeer.uin > 0) {
+      icon = await this.avatars.resolve(alert.avatarPeer);
+      if (
+        this.disposed ||
+        generation !== this.generation ||
+        (this.requestDismissGen.get(alert.scene) ?? 0) !== dismissGen ||
+        !Notification.isSupported()
+      ) {
+        return;
+      }
+    }
+
+    const { notifications: prefs } = this.prefs.get();
+    if (!prefs.enabled || this.window.isViewingNotifications(alert.scene)) return;
+
+    const burstKey = requestBurstKeyOf(alert);
+    const now = Date.now();
+    const lastSound = this.lastSoundAt.get(burstKey) ?? 0;
+    const playSound =
+      prefs.sound &&
+      !this.window.isFocused() &&
+      now - lastSound >= normalSoundCooldownMs &&
+      now - this.lastGlobalSoundAt >= globalNormalSoundCooldownMs;
+    if (playSound) {
+      this.lastSoundAt.set(burstKey, now);
+      this.lastGlobalSoundAt = now;
+    }
+
+    const content = this.buildRequestContent(alert, count, prefs.showPreview, !playSound);
+    this.requestNotificationSeq += 1;
+    const notificationId = `${requestGroupIdOf(alert.scene)}-${this.requestNotificationSeq}`;
+    const options: NotificationConstructorOptions = {
+      id: notificationId,
+      groupId: requestGroupIdOf(alert.scene),
+      title: content.title,
+      body: process.platform === 'linux' ? escapeBodyMarkup(content.body) : content.body,
+      silent: content.silent,
+      ...(icon !== undefined ? { icon } : {}),
+    };
+    const notification = new Notification(options);
+
+    const sceneMap = this.ensureRequestMap(alert.scene);
+    sceneMap.set(notificationId, notification);
+    while (sceneMap.size > maxActivePerPeer) {
+      const oldestId = sceneMap.keys().next().value;
+      if (oldestId === undefined) break;
+      sceneMap.delete(oldestId);
+    }
+
+    const removeRef = () => {
+      const map = this.activeRequests.get(alert.scene);
+      if (map?.get(notificationId) === notification) {
+        map.delete(notificationId);
+        if (map.size === 0) this.activeRequests.delete(alert.scene);
+      }
+    };
+
+    notification.on('click', () => {
+      removeRef();
+      if (profileId !== null && this.accounts.getAccountsState().activeId !== profileId) return;
+      this.dismissRequests(alert.scene);
+      this.window.openNotifications(alert.scene);
+    });
+    notification.on('close', removeRef);
+    notification.on('failed', (_event, error) => {
+      removeRef();
+      this.logger.warn(`Failed to show desktop request notification (${alert.kind}): ${error}`);
+    });
+
+    notification.show();
+    this.window.flashAttention();
+  }
+
+  private buildRequestContent(
+    alert: RequestAlert,
+    count: number,
+    showPreview: boolean,
+    silent: boolean,
+  ): { title: string; body: string; silent: boolean } {
+    if (!showPreview) {
+      if (alert.scene === 'friend') {
+        return {
+          title: '好友通知',
+          body: count > 1 ? `收到 ${count} 条新的好友申请` : '收到一条新的好友申请',
+          silent,
+        };
+      }
+      return {
+        title: '群通知',
+        body: count > 1 ? `收到 ${count} 条新的入群申请` : '收到一条新的入群申请',
+        silent,
+      };
+    }
+
+    const comment = sanitizeOptionalComment(alert.comment);
+    if (alert.kind === 'friend-request') {
+      return {
+        title: count > 1 ? '好友通知' : '新的好友申请',
+        body:
+          count > 1
+            ? `${alert.initiatorName} 等 ${count} 人请求添加你为好友`
+            : comment
+              ? `${alert.initiatorName}：${comment}`
+              : `${alert.initiatorName} 请求添加你为好友`,
+        silent,
+      };
+    }
+
+    const title = alert.groupName || '群通知';
+    if (alert.kind === 'group-join-request') {
+      return {
+        title,
+        body:
+          count > 1
+            ? `${alert.initiatorName} 等 ${count} 人申请加入该群`
+            : comment
+              ? `${alert.initiatorName} 申请加入：${comment}`
+              : `${alert.initiatorName} 申请加入该群`,
+        silent,
+      };
+    }
+
+    return {
+      title,
+      body:
+        count > 1
+          ? `收到 ${count} 条新的入群申请`
+          : `${alert.initiatorName} 邀请 ${alert.targetName ?? '新成员'} 加入该群`,
+      silent,
+    };
+  }
+
+  private ensureRequestMap(scene: Scene): Map<string, Notification> {
+    let map = this.activeRequests.get(scene);
+    if (!map) {
+      map = new Map();
+      this.activeRequests.set(scene, map);
+    }
+    return map;
+  }
+
+  /** Dismisses pending bursts and delivered desktop notifications for one request scene (`friend` or `group`). */
+  dismissRequests(scene: Scene) {
+    this.requestDismissGen.set(scene, (this.requestDismissGen.get(scene) ?? 0) + 1);
+    for (const [key, pending] of this.requestBursts) {
+      if (pending.latest.scene === scene) {
+        clearTimeout(pending.timer);
+        this.requestBursts.delete(key);
+      }
+    }
+    const map = this.activeRequests.get(scene);
+    if (map) {
+      this.activeRequests.delete(scene);
+      for (const notification of map.values()) notification.close();
+    }
+    if (process.platform === 'darwin') {
+      Notification.removeGroup(requestGroupIdOf(scene));
+    }
+  }
+
   private ensurePeerMap(key: string): Map<number, Notification> {
     let map = this.active.get(key);
     if (!map) {
@@ -371,15 +608,23 @@ export class NotificationService {
     this.generation += 1;
     for (const pending of this.bursts.values()) clearTimeout(pending.timer);
     this.bursts.clear();
+    for (const pending of this.requestBursts.values()) clearTimeout(pending.timer);
+    this.requestBursts.clear();
     this.lastNormalShownAt.clear();
+    this.lastRequestShownAt.clear();
     this.lastSoundAt.clear();
     this.lastGlobalSoundAt = 0;
     this.peerDismissGen.clear();
+    this.requestDismissGen.clear();
     this.inFlight.clear();
     for (const map of this.active.values()) {
       for (const notification of map.values()) notification.close();
     }
     this.active.clear();
+    for (const map of this.activeRequests.values()) {
+      for (const notification of map.values()) notification.close();
+    }
+    this.activeRequests.clear();
     if (process.platform === 'darwin') {
       Notification.removeAll();
     }
@@ -400,6 +645,8 @@ export class NotificationService {
     this.offStatus = undefined;
     this.offFocusChat?.();
     this.offFocusChat = undefined;
+    this.offFocusNotifications?.();
+    this.offFocusNotifications = undefined;
     this.offPrefs?.();
     this.offPrefs = undefined;
     this.dismissAll();

@@ -355,12 +355,16 @@ function FriendNotificationRow({
 function FriendNotificationsBody({
   isFiltered,
   online,
+  windowFocused,
+  unreadCount,
   friends,
   resolve,
   onSyncHeader,
 }: {
   isFiltered: boolean;
   online: boolean;
+  windowFocused: boolean;
+  unreadCount: number;
   friends: readonly Friend[];
   resolve: ResolveContext;
   onSyncHeader: (state: { isFetching: boolean; refreshing: boolean; refetch: () => void }) => void;
@@ -374,6 +378,24 @@ function FriendNotificationsBody({
     ),
   );
   const rejectMutation = useMutation(core.contacts.handleFriendRequest.mutationOptions());
+  const { mutate: markNotificationsRead } = useMutation(core.contacts.markNotificationsRead.mutationOptions());
+  const lastMarkedAtRef = useRef(0);
+
+  useEffect(() => {
+    if (isFiltered || !online || !windowFocused || !query.isSuccess || query.isFetching) return;
+    if (unreadCount <= 0 && lastMarkedAtRef.current === query.dataUpdatedAt) return;
+    lastMarkedAtRef.current = query.dataUpdatedAt;
+    markNotificationsRead({ scene: 'friend' });
+  }, [
+    isFiltered,
+    markNotificationsRead,
+    online,
+    query.dataUpdatedAt,
+    query.isFetching,
+    query.isSuccess,
+    unreadCount,
+    windowFocused,
+  ]);
 
   const refreshing = query.isFetching && !query.isPending;
   const { refetch } = query;
@@ -710,6 +732,8 @@ type GroupRow = { kind: 'item'; key: string; item: GroupNotification } | { kind:
 function GroupNotificationsBody({
   isFiltered,
   online,
+  windowFocused,
+  unreadCount,
   groups,
   resolve,
   onSelectGroup,
@@ -717,6 +741,8 @@ function GroupNotificationsBody({
 }: {
   isFiltered: boolean;
   online: boolean;
+  windowFocused: boolean;
+  unreadCount: number;
   groups: ReadonlyMap<number, Group>;
   resolve: ResolveContext;
   onSelectGroup: (groupUin: number) => void;
@@ -734,6 +760,33 @@ function GroupNotificationsBody({
     ),
   );
   const handleMutation = useMutation(core.contacts.handleGroupRequest.mutationOptions());
+  const { mutate: markNotificationsRead } = useMutation(core.contacts.markNotificationsRead.mutationOptions());
+  const lastMarkedAtRef = useRef(0);
+
+  useEffect(() => {
+    if (
+      isFiltered ||
+      !online ||
+      !windowFocused ||
+      !query.isSuccess ||
+      (query.isFetching && !query.isFetchingNextPage)
+    ) {
+      return;
+    }
+    if (unreadCount <= 0 && lastMarkedAtRef.current === query.dataUpdatedAt) return;
+    lastMarkedAtRef.current = query.dataUpdatedAt;
+    markNotificationsRead({ scene: 'group' });
+  }, [
+    isFiltered,
+    markNotificationsRead,
+    online,
+    query.dataUpdatedAt,
+    query.isFetching,
+    query.isFetchingNextPage,
+    query.isSuccess,
+    unreadCount,
+    windowFocused,
+  ]);
 
   const onHandle = (key: string, item: HandleableGroupNotification, accept: boolean) => {
     setPendingAction({ key, accept });
@@ -897,11 +950,13 @@ function GroupNotificationsBody({
 interface Props {
   scene: Scene;
   online: boolean;
+  windowFocused: boolean;
+  unreadCount: number;
   onSelectGroup: (groupUin: number) => void;
 }
 
 /** Right-hand detail pane for viewing friend notifications (latest 80) and paginated group notifications. */
-export default function NotificationsPane({ scene, online, onSelectGroup }: Props) {
+export default function NotificationsPane({ scene, online, windowFocused, unreadCount, onSelectGroup }: Props) {
   const [isFiltered, setIsFiltered] = useState(false);
   const [headerState, setHeaderState] = useState<{
     isFetching: boolean;
@@ -967,6 +1022,8 @@ export default function NotificationsPane({ scene, online, onSelectGroup }: Prop
           <FriendNotificationsBody
             isFiltered={isFiltered}
             online={online}
+            windowFocused={windowFocused}
+            unreadCount={unreadCount}
             friends={friends.data ?? []}
             resolve={resolve}
             onSyncHeader={setHeaderState}
@@ -975,6 +1032,8 @@ export default function NotificationsPane({ scene, online, onSelectGroup }: Prop
           <GroupNotificationsBody
             isFiltered={isFiltered}
             online={online}
+            windowFocused={windowFocused}
+            unreadCount={unreadCount}
             groups={groupMap}
             resolve={resolve}
             onSelectGroup={onSelectGroup}

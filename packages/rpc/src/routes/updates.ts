@@ -2,6 +2,7 @@ import type { ChatContext } from '@acidify/cecilia-core/context';
 import type { Conversation, Friend, FriendCategory, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import type { NotificationUnreadCounts } from '@acidify/cecilia-core/model/notification';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { MessageReaction } from '@acidify/cecilia-core/model/reaction';
 
@@ -47,6 +48,8 @@ export type ChatUpdate =
   | { type: 'friend-notifications' }
   /** Group notifications changed; cached notification pages should refresh. */
   | { type: 'group-notifications' }
+  /** Unread counts of unseen actionable friend/group requests changed. */
+  | { type: 'notification-unread'; unread: NotificationUnreadCounts }
   /** The system face catalog was refreshed; face asset queries should re-resolve. */
   | { type: 'faces' }
   /** The account's favorited custom face list was refreshed or cleared. */
@@ -76,6 +79,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('contacts/member-removed', ({ group, uin }) => push({ type: 'member-removed', group, uin })),
     ctx.on('contacts/friend-notifications', () => push({ type: 'friend-notifications' })),
     ctx.on('contacts/group-notifications', () => push({ type: 'group-notifications' })),
+    ctx.on('contacts/notification-unread', (unread) => push({ type: 'notification-unread', unread })),
     ctx.on('faces/updated', () => push({ type: 'faces' })),
     ctx.on('faces/custom-updated', () => push({ type: 'custom-faces' })),
     ctx.on('faces/market-packages-updated', () => push({ type: 'market-faces' })),

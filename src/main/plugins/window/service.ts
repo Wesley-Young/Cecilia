@@ -1,4 +1,4 @@
-import { type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
+import { type Peer, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
 import { serviceToken } from '@fraqjs/kernel';
 import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
@@ -32,11 +32,17 @@ export class WindowService {
   private restoredChat: Peer | null = null;
   /** The conversation currently visible on screen (only when the Chats tab is active), used to suppress alerts. */
   private viewingChat: Peer | null = null;
+  /** The contact notification pane currently visible on screen (only when Contacts -> Notifications is active). */
+  private viewingNotifications: Scene | null = null;
   /** Conversation requested by clicking an OS notification while no renderer listener was attached yet. */
   private pendingOpenChat: Peer | null = null;
+  /** Notification scene requested by clicking an OS request notification before any renderer listener attached. */
+  private pendingOpenNotifications: Scene | null = null;
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
   private readonly openChatListeners = new Set<(peer: Peer | null) => void>();
+  private readonly openNotificationsListeners = new Set<(scene: Scene | null) => void>();
   private readonly focusChatListeners = new Set<(peer: Peer) => void>();
+  private readonly focusNotificationsListeners = new Set<(scene: Scene) => void>();
   private lastMaximized = false;
   private quitting = false;
   private lastActiveProfileId: string | null = null;
@@ -82,7 +88,9 @@ export class WindowService {
       this.activeChat = null;
       this.restoredChat = null;
       this.viewingChat = null;
+      this.viewingNotifications = null;
       this.pendingOpenChat = null;
+      this.pendingOpenNotifications = null;
     });
     this.applyColorMode(this.prefs.get().colorMode);
     this.offPrefs = this.prefs.onChange((prefs) => {
@@ -248,8 +256,58 @@ export class WindowService {
     };
   }
 
+  /** Tracks which contact notification pane (friend/group) is currently visible in the window. */
+  setViewingNotifications(scene: Scene | null) {
+    this.viewingNotifications = scene;
+    if (scene !== null && this.isFocused()) {
+      this.emitFocusNotifications(scene);
+    }
+  }
+
+  /** Whether the user is actively viewing the regular notifications pane for `scene` in a focused main window. */
+  isViewingNotifications(scene: Scene): boolean {
+    return this.viewingNotifications === scene && this.isFocused();
+  }
+
+  /** Subscribes to the user focusing or switching into a visible contact notifications pane. */
+  onFocusNotifications(listener: (scene: Scene) => void): () => void {
+    this.focusNotificationsListeners.add(listener);
+    return () => {
+      this.focusNotificationsListeners.delete(listener);
+    };
+  }
+
+  /** Streams notification-driven navigation requests to open the friend or group notifications pane. */
+  onOpenNotifications(listener: (scene: Scene | null) => void): () => void {
+    this.openNotificationsListeners.add(listener);
+    if (this.pendingOpenNotifications !== null) {
+      const target = this.pendingOpenNotifications;
+      this.pendingOpenNotifications = null;
+      queueMicrotask(() => {
+        if (this.openNotificationsListeners.has(listener)) listener(target);
+      });
+    }
+    return () => {
+      this.openNotificationsListeners.delete(listener);
+    };
+  }
+
+  /** Brings the main window forward and opens the friend or group notifications pane. */
+  openNotifications(scene: Scene) {
+    this.pendingOpenChat = null;
+    if (this.openNotificationsListeners.size > 0) {
+      this.pendingOpenNotifications = null;
+      this.show();
+      for (const listener of this.openNotificationsListeners) listener(scene);
+      return;
+    }
+    this.pendingOpenNotifications = scene;
+    this.show();
+  }
+
   /** Brings the main window forward and navigates to `peer` (recreating the window if closed on macOS). */
   openChat(peer: Peer) {
+    this.pendingOpenNotifications = null;
     if (this.openChatListeners.size > 0) {
       this.pendingOpenChat = null;
       this.show();
@@ -270,6 +328,10 @@ export class WindowService {
 
   private emitFocusChat(peer: Peer) {
     for (const listener of this.focusChatListeners) listener(peer);
+  }
+
+  private emitFocusNotifications(scene: Scene) {
+    for (const listener of this.focusNotificationsListeners) listener(scene);
   }
 
   getState(): WindowState {
@@ -353,6 +415,7 @@ export class WindowService {
       this.window.once('closed', () => {
         this.window = undefined;
         this.viewingChat = null;
+        this.viewingNotifications = null;
         this.resetInsertedCss();
         this.syncState();
         if (process.platform === 'darwin') {
@@ -422,6 +485,7 @@ export class WindowService {
     window.on('focus', () => {
       if (process.platform === 'win32' || process.platform === 'linux') window.flashFrame(false);
       if (this.viewingChat !== null) this.emitFocusChat(this.viewingChat);
+      if (this.viewingNotifications !== null) this.emitFocusNotifications(this.viewingNotifications);
     });
 
     // Only app:// pages load inside the window; http(s) links open in the system browser.
@@ -492,7 +556,10 @@ export class WindowService {
     this.stateListeners.clear();
     for (const listener of this.openChatListeners) listener(null);
     this.openChatListeners.clear();
+    for (const listener of this.openNotificationsListeners) listener(null);
+    this.openNotificationsListeners.clear();
     this.focusChatListeners.clear();
+    this.focusNotificationsListeners.clear();
     this.window?.destroy();
   }
 }

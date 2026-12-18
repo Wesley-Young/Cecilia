@@ -2,7 +2,7 @@
 // does not go through here: each window gets its own MessagePort, handed over with a `connect` message.
 
 import type { AppErrorKind } from '@acidify/cecilia-core/errors';
-import type { AlertDismiss, MessageAlert } from '@acidify/cecilia-core/model/alert';
+import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { AccountConfig, AppInfoOption } from '@acidify/cecilia-core/model/settings';
 import type { AccountLoginState, AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
@@ -60,6 +60,8 @@ export type AccountMessage =
   | { type: 'status'; status: AccountStatus }
   | { type: 'alert'; alert: MessageAlert }
   | { type: 'alert-dismiss'; dismiss: AlertDismiss }
+  | { type: 'request-alert'; alert: RequestAlert }
+  | { type: 'request-alert-dismiss'; dismiss: RequestAlertDismiss }
   | ({ type: 'secret'; id: number } & SecretOperation)
   | { type: 'upload-local-file-progress'; id: number; uploaded: number; total: number }
   | { type: 'upload-local-file-result'; id: number; fileId?: string; error?: LocalFileUploadError }

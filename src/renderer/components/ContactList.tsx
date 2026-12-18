@@ -8,6 +8,7 @@ import {
   isServerCategoryId,
   sortFriendCategories,
 } from '@acidify/cecilia-core/model/contact';
+import type { NotificationUnreadCounts } from '@acidify/cecilia-core/model/notification';
 import { type Peer, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
 import { Button, Dropdown, SearchField, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -18,6 +19,7 @@ import { VList } from 'virtua';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import FriendCategoriesDialog from '@/components/FriendCategoriesDialog';
 import PeerAvatar from '@/components/PeerAvatar';
+import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { compareNames } from '@/lib/collate';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
@@ -162,14 +164,61 @@ function buildFriendRows(
   return rows;
 }
 
+function NotificationEntryButton({
+  label,
+  icon: Icon,
+  active,
+  unread,
+  onClick,
+}: {
+  label: string;
+  icon: typeof UserPlus;
+  active: boolean;
+  unread: number;
+  onClick: () => void;
+}) {
+  const unreadIncreases = useIncreaseCount(unread);
+  const badgeText = unread > 99 ? '99+' : String(unread);
+  return (
+    <button
+      type="button"
+      aria-current={active ? 'page' : undefined}
+      aria-label={unread > 0 ? `${label}，${unread} 条未读` : label}
+      onClick={onClick}
+      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+        active ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-default-hover'
+      }`}
+    >
+      <Icon className={`size-4 shrink-0 ${active ? '' : 'text-muted'}`} aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {unread > 0 && (
+        <span
+          key={unreadIncreases}
+          aria-hidden="true"
+          className={`min-w-5 ${unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''} shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
+            active ? 'bg-accent-foreground/20 text-accent-foreground' : 'bg-accent text-accent-foreground'
+          }`}
+        >
+          {badgeText}
+        </span>
+      )}
+      <ChevronRight
+        className={`size-3.5 shrink-0 ${active ? 'opacity-80' : 'text-muted opacity-60'}`}
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
 interface Props {
   online: boolean;
   selected: ContactSelection | undefined;
+  notificationUnread?: NotificationUnreadCounts;
   onSelect: (selection: ContactSelection) => void;
   onOpenChat: (peer: Peer) => void;
 }
 
-export default function ContactList({ online, selected, onSelect, onOpenChat }: Props) {
+export default function ContactList({ online, selected, notificationUnread, onSelect, onOpenChat }: Props) {
   const [kind, setKind] = useState<Scene>(() => (selected?.kind === 'peer' ? selected.peer.scene : 'friend'));
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set([specialCareCategoryId, 0]));
@@ -348,27 +397,16 @@ export default function ContactList({ online, selected, onSelect, onOpenChat }: 
       ) : (
         <>
           <div className="shrink-0 space-y-0.5 px-3 pb-1.5">
-            {notificationEntries.map(({ scene, label, icon: Icon }) => {
-              const active = selected?.kind === 'notifications' && selected.scene === scene;
-              return (
-                <button
-                  key={scene}
-                  type="button"
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => onSelect({ kind: 'notifications', scene })}
-                  className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-                    active ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-default-hover'
-                  }`}
-                >
-                  <Icon className={`size-4 shrink-0 ${active ? '' : 'text-muted'}`} aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{label}</span>
-                  <ChevronRight
-                    className={`size-3.5 shrink-0 ${active ? 'opacity-80' : 'text-muted opacity-60'}`}
-                    aria-hidden="true"
-                  />
-                </button>
-              );
-            })}
+            {notificationEntries.map(({ scene, label, icon }) => (
+              <NotificationEntryButton
+                key={scene}
+                label={label}
+                icon={icon}
+                active={selected?.kind === 'notifications' && selected.scene === scene}
+                unread={notificationUnread?.[scene] ?? 0}
+                onClick={() => onSelect({ kind: 'notifications', scene })}
+              />
+            ))}
           </div>
           <Tabs
             selectedKey={kind}

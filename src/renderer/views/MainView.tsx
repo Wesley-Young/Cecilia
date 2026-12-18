@@ -8,7 +8,7 @@ import {
 } from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
-import { type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
+import { type Peer, peerKey, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
 import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -1010,6 +1010,15 @@ export default function MainView({
   useEffect(() => {
     syncActiveChat({ peer: selectedChat ?? null, viewing: tab === 'chats' });
   }, [selectedChat, syncActiveChat, tab]);
+  const viewingNotificationScene =
+    tab === 'contacts' && selectedContact?.kind === 'notifications' ? selectedContact.scene : null;
+  const { mutate: syncViewingNotifications } = useMutation(shell.window.setViewingNotifications.mutationOptions());
+  useEffect(() => {
+    syncViewingNotifications({ scene: viewingNotificationScene });
+    return () => {
+      if (viewingNotificationScene !== null) syncViewingNotifications({ scene: null });
+    };
+  }, [syncViewingNotifications, viewingNotificationScene]);
   const { mutate: refreshContactsIfStale } = useMutation(core.contacts.refresh.mutationOptions());
   const lastFocusContactCheck = useRef(0);
   const online = state.kind === 'online';
@@ -1042,6 +1051,13 @@ export default function MainView({
       setTab('chats');
     },
     [setTab, switchChat],
+  );
+  const openNotifications = useCallback(
+    (scene: Scene) => {
+      setSelectedContact({ kind: 'notifications', scene });
+      setTab('contacts');
+    },
+    [setTab],
   );
   const sidebar = useRef<HTMLElement>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -1084,6 +1100,7 @@ export default function MainView({
   );
   useRegisterPeerOpener(openChat);
   useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
+  useSubscription(shell.window.openNotificationsEvents.subscriptionOptions(undefined, { onData: openNotifications }));
   useEffect(() => subscribeForwardFailure(({ targetName }) => toast.danger(`转发给 ${targetName} 失败`)), []);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const listed = activeChat && conversations.find((conversation) => samePeer(conversation.peer, activeChat));
@@ -1104,6 +1121,15 @@ export default function MainView({
   const unlistedShielded = group ? isGroupShielded(group) : false;
   const updateState = useQuery(shell.updater.state.queryOptions()).data;
   const hasUpdate = updateState?.kind === 'available' || updateState?.kind === 'ready';
+  const notificationUnreadQuery = useQuery({
+    ...core.contacts.notificationUnread.queryOptions(),
+    enabled: online,
+  });
+  const notificationUnread = useMemo(
+    () => (online && notificationUnreadQuery.data ? notificationUnreadQuery.data : { friend: 0, group: 0 }),
+    [online, notificationUnreadQuery.data],
+  );
+  const contactUnreadCount = notificationUnread.friend + notificationUnread.group;
   const unreadCount = useMemo(
     () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
     [conversations],
@@ -1168,6 +1194,7 @@ export default function MainView({
             <ContactList
               online={online}
               selected={selectedContact}
+              notificationUnread={notificationUnread}
               onSelect={setSelectedContact}
               onOpenChat={openChat}
             />
@@ -1193,6 +1220,7 @@ export default function MainView({
           pinnedModuleIds={pinnedNavModules}
           showMoreButton={showMoreInNavBar}
           unreadCount={unreadCount}
+          contactUnreadCount={contactUnreadCount}
           hasUpdate={hasUpdate}
           onChange={setTab}
           onTogglePin={handleTogglePin}
@@ -1230,6 +1258,8 @@ export default function MainView({
               key={selectedContact.scene}
               scene={selectedContact.scene}
               online={state.kind === 'online'}
+              windowFocused={windowFocused}
+              unreadCount={notificationUnread[selectedContact.scene]}
               onSelectGroup={selectGroupContact}
             />
           ) : (

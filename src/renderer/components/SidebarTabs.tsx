@@ -51,6 +51,8 @@ interface Props {
   showMoreButton?: boolean;
   /** Total unread messages across non-muted conversations, shown on the chats tab icon. */
   unreadCount?: number;
+  /** Total unread friend and group requests, shown on the contacts tab icon. */
+  contactUnreadCount?: number;
   /** Whether a newer Cecilia version is available or ready to install. */
   hasUpdate?: boolean;
   onChange: (tab: SidebarTab) => void;
@@ -72,6 +74,7 @@ export default function SidebarTabs({
   pinnedModuleIds,
   showMoreButton = true,
   unreadCount = 0,
+  contactUnreadCount = 0,
   hasUpdate = false,
   onChange,
   onTogglePin,
@@ -79,6 +82,7 @@ export default function SidebarTabs({
 }: Props) {
   const refs = useRef<Record<string, HTMLElement | null>>({});
   const unreadIncreases = useIncreaseCount(unreadCount);
+  const contactUnreadIncreases = useIncreaseCount(contactUnreadCount);
   const [moreOpen, setMoreOpen] = useState(false);
   const [pinMenu, setPinMenu] = useState<{ at: MenuPosition; module: SidebarNavModule } | undefined>();
 
@@ -103,7 +107,6 @@ export default function SidebarTabs({
   const activeSlot = activeUnpinned ? moreSlotId : active;
   const activeIndex = slots.indexOf(activeSlot);
   const tabCount = slots.length;
-  const badgeText = unreadCount > 99 ? '99+' : String(unreadCount);
 
   const moveFocus = (nextSlot: string) => {
     refs.current[nextSlot]?.focus();
@@ -151,7 +154,9 @@ export default function SidebarTabs({
   const renderCoreButton = (id: 'chats' | 'contacts' | 'settings') => {
     const selected = id === active;
     const Icon = id === 'chats' ? MessagesSquare : id === 'contacts' ? Users : Settings;
-    const badge = id === 'chats' ? unreadCount : 0;
+    const badge = id === 'chats' ? unreadCount : id === 'contacts' ? contactUnreadCount : 0;
+    const badgeIncreases = id === 'chats' ? unreadIncreases : id === 'contacts' ? contactUnreadIncreases : 0;
+    const badgeText = badge > 99 ? '99+' : String(badge);
     const showUpdateDot = id === 'settings' && hasUpdate;
     const canReclick = id === 'chats' && selected && onChatsReclick !== undefined;
 
@@ -187,9 +192,9 @@ export default function SidebarTabs({
           <Icon className="size-5" aria-hidden="true" />
           {badge > 0 && (
             <span
-              key={unreadIncreases}
+              key={badgeIncreases}
               aria-hidden="true"
-              className={`pointer-events-none absolute -top-1.5 left-3 ${unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''} min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums`}
+              className={`pointer-events-none absolute -top-1.5 left-3 ${badgeIncreases > 0 ? 'motion-safe:animate-pop' : ''} min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums`}
             >
               {badgeText}
             </span>

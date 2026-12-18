@@ -3,7 +3,7 @@ import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
 import { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
-import type { AlertDismiss, MessageAlert } from '#core/model/alert.ts';
+import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '#core/model/alert.ts';
 import type { LoginState } from '#core/model/login.ts';
 import { peerKey } from '#core/model/peer.ts';
 
@@ -84,20 +84,26 @@ export async function trackAccountStatus(
 }
 
 /**
- * Forwards live desktop alert and dismissal events emitted by `ConversationService` to the host control plane.
- * Shared by the Electron `utilityProcess` runner and the standalone HTTP/2 daemon.
+ * Forwards live desktop alert and dismissal events emitted by `ConversationService` and `ContactService` to the host
+ * control plane. Shared by the Electron `utilityProcess` runner and the standalone HTTP/2 daemon.
  */
 export function trackAccountAlerts(
   ctx: ChatContext,
   handlers: {
     onAlert: (alert: MessageAlert) => void;
     onDismiss: (dismiss: AlertDismiss) => void;
+    onRequestAlert?: (alert: RequestAlert) => void;
+    onRequestDismiss?: (dismiss: RequestAlertDismiss) => void;
   },
 ): () => void {
   const offAlert = ctx.on('store/alert', (alert) => handlers.onAlert(alert));
   const offDismiss = ctx.on('store/alert-dismiss', (dismiss) => handlers.onDismiss(dismiss));
+  const offRequestAlert = ctx.on('contacts/alert', (alert) => handlers.onRequestAlert?.(alert));
+  const offRequestDismiss = ctx.on('contacts/alert-dismiss', (dismiss) => handlers.onRequestDismiss?.(dismiss));
   return () => {
     offAlert();
     offDismiss();
+    offRequestAlert();
+    offRequestDismiss();
   };
 }

@@ -69,6 +69,12 @@ export function contactRoutes(contacts: ContactService) {
     announcements: publicProcedure
       .input(z.object({ group: uin }))
       .query(({ input }) => contacts.announcementsOf(input.group)),
+    /** Unread counts of unseen actionable friend and group requests. */
+    notificationUnread: publicProcedure.query(() => contacts.notificationUnreadCounts()),
+    /** Marks regular friend or group notifications as seen up to the latest loaded entry. */
+    markNotificationsRead: publicProcedure
+      .input(z.object({ scene: z.enum(['friend', 'group']) }))
+      .mutation(({ input }) => contacts.markNotificationsRead(input.scene)),
     friendNotifications: publicProcedure
       .input(
         z

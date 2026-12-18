@@ -392,6 +392,16 @@ export class RemoteAccountBackend implements AccountRunner {
           listener({ kind: 'dismiss', profileId: this.accountsState.activeId, dismiss: frame.dismiss });
         }
         break;
+      case 'request-alert':
+        for (const listener of this.alertListeners) {
+          listener({ kind: 'show-request', profileId: this.accountsState.activeId, alert: frame.alert });
+        }
+        break;
+      case 'request-alert-dismiss':
+        for (const listener of this.alertListeners) {
+          listener({ kind: 'dismiss-request', profileId: this.accountsState.activeId, dismiss: frame.dismiss });
+        }
+        break;
       case 'ping':
         break;
     }
