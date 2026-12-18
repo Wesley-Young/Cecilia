@@ -50,8 +50,10 @@ import {
   maxFaceCachePackages,
   maxImageCacheMb,
   maxMessageFontSize,
+  maxPinnedNavModules,
   maxVideoCacheMb,
   maxVoiceCacheMb,
+  maxWindowTitleTemplateLength,
   maxZoom,
   minFaceCachePackages,
   minImageCacheMb,
@@ -680,6 +682,29 @@ export function createShellRouter(
                 videoMaxMb: z.number().int().min(minVideoCacheMb).max(maxVideoCacheMb),
                 voiceMaxMb: z.number().int().min(minVoiceCacheMb).max(maxVoiceCacheMb),
                 faceMaxPackages: z.number().int().min(minFaceCachePackages).max(maxFaceCachePackages),
+              })
+              .partial()
+              .optional(),
+            ui: z
+              .object({
+                sidebarHeader: z.enum(['account', 'brand']),
+                composerMessageFlow: z.enum(['passthrough', 'clip']),
+                windowTitle: z.string().max(maxWindowTitleTemplateLength),
+                slashFaceMenu: z.boolean(),
+                confirmExternalLinks: z.boolean(),
+                focusComposerOnOpen: z.boolean(),
+                typeToFocusComposer: z.boolean(),
+                assistantPinned: z.boolean(),
+                memberPanelOpen: z.boolean(),
+                upToReedit: z.boolean(),
+                composerButtons: z.object({
+                  left: z.array(z.string().min(1).max(128)).max(64),
+                  right: z.array(z.string().min(1).max(128)).max(64),
+                  hidden: z.array(z.string().min(1).max(128)).max(64),
+                  showSend: z.boolean(),
+                }),
+                pinnedNavModules: z.array(z.string().max(128)).max(maxPinnedNavModules),
+                showMoreInNavBar: z.boolean(),
               })
               .partial()
               .optional(),

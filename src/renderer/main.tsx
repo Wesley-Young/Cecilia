@@ -16,11 +16,11 @@ import { installRendererExtensionSdk } from '@/lib/extensions/sdk';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { migrateLegacySendShortcut } from '@/lib/keybindings';
 import { syncMotion } from '@/lib/media';
-import { queryClient } from '@/lib/rpc';
+import { migrateLegacyUiPrefs } from '@/lib/preferences';
+import { queryClient, shell } from '@/lib/rpc';
 import { syncTheme } from '@/lib/theme';
 
 syncTheme();
-syncMotion();
 migrateLegacySendShortcut();
 installRendererExtensionSdk(extensionUiBridge);
 registerEssentialRendererExtensions(essentialRendererExtensions);
@@ -36,13 +36,21 @@ if (import.meta.hot) {
   });
 }
 
-const root = document.getElementById('root');
-if (!root) throw new Error('Missing root element');
+async function bootstrap() {
+  await queryClient.prefetchQuery({ ...shell.prefs.get.queryOptions(), retry: false });
+  await migrateLegacyUiPrefs();
+  syncMotion();
 
-createRoot(root).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+  const root = document.getElementById('root');
+  if (!root) throw new Error('Missing root element');
+
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}
+
+void bootstrap();

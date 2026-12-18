@@ -17,28 +17,15 @@ export function isMotionMode(value: string): value is MotionMode {
   return (motionModes as readonly string[]).includes(value);
 }
 
-const motionHintStorageKey = 'cecilia:motion-mode';
+const legacyMotionHintStorageKey = 'cecilia:motion-mode';
 
-function readMotionHint(): MotionMode {
+function clearLegacyMotionHint(): void {
   try {
-    const raw = localStorage.getItem(motionHintStorageKey);
-    if (raw !== null && isMotionMode(raw)) return raw;
+    localStorage.removeItem(legacyMotionHintStorageKey);
   } catch {
-    // Ignore storage read failures in restricted environments.
-  }
-  return 'system';
-}
-
-function writeMotionHint(mode: MotionMode): void {
-  try {
-    if (mode === 'system') localStorage.removeItem(motionHintStorageKey);
-    else localStorage.setItem(motionHintStorageKey, mode);
-  } catch {
-    // Ignore storage write failures in restricted environments.
+    // Ignore storage removal failures in restricted environments.
   }
 }
-
-let cachedHint: MotionMode | undefined;
 
 const listeners = new Set<() => void>();
 
@@ -57,20 +44,14 @@ export function useReducedMotion(): boolean {
 
 /** Share one preference observer and one OS listener across all animated faces and views. */
 export function syncMotion(): void {
+  clearLegacyMotionHint();
   const system = window.matchMedia('(prefers-reduced-motion: reduce)');
   const motion = new QueryObserver(queryClient, {
     ...shell.prefs.get.queryOptions(),
     select: (prefs) => prefs.motionMode,
   });
   const apply = () => {
-    const saved = motion.getCurrentResult().data;
-    if (saved !== undefined && saved !== cachedHint) {
-      cachedHint = saved;
-      writeMotionHint(saved);
-    } else if (cachedHint === undefined) {
-      cachedHint = readMotionHint();
-    }
-    const mode = saved ?? cachedHint;
+    const mode = motion.getCurrentResult().data ?? 'system';
     const resolved = mode === 'system' ? (system.matches ? 'reduce' : 'full') : mode;
     const { dataset } = document.documentElement;
     if (dataset.motion === resolved) return;

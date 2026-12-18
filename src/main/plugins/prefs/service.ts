@@ -7,9 +7,33 @@ import { type Logger, serviceToken } from '@fraqjs/kernel';
 
 import { tintedBackground } from '#main/plugins/appearance/colors.ts';
 import { customTheme, defaultTheme, isThemeChoice, tintedTheme } from '#main/plugins/appearance/themes.ts';
+import {
+  type ComposerMessageFlow,
+  type ComposerToolbarLayout,
+  cloneUiPrefs,
+  defaultUiPrefs,
+  maxPinnedNavModules,
+  maxWindowTitleTemplateLength,
+  mergeUiPrefs,
+  type SidebarHeaderMode,
+  sameUiPrefs,
+  type UiPrefs,
+  type UiPrefsPatch,
+} from './ui.ts';
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+
+export {
+  type ComposerMessageFlow,
+  type ComposerToolbarLayout,
+  maxPinnedNavModules,
+  maxWindowTitleTemplateLength,
+  type SidebarHeaderMode,
+  type UiPrefs,
+  type UiPrefsPatch,
+};
 
 /** Window and page color scheme: follow OS, force light, or force dark. */
 export type ColorMode = 'system' | 'light' | 'dark';
@@ -328,13 +352,16 @@ export interface ShellPrefs {
   notifications: NotificationPrefs;
   /** Configurable local media cache limits. */
   cacheLimits: CacheLimitPrefs;
+  /** Renderer UI and interaction preferences. */
+  ui: UiPrefs;
 }
 
 /** A partial update; nested preference objects may name only the fields that change. */
-export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notifications' | 'cacheLimits'>> & {
+export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notifications' | 'cacheLimits' | 'ui'>> & {
   appearance?: Partial<AppearancePrefs>;
   notifications?: Partial<NotificationPrefs>;
   cacheLimits?: Partial<CacheLimitPrefs>;
+  ui?: UiPrefsPatch;
 };
 
 const defaultPrefs: ShellPrefs = {
@@ -356,10 +383,20 @@ const defaultPrefs: ShellPrefs = {
   appearance: defaultAppearance,
   notifications: defaultNotifications,
   cacheLimits: defaultCacheLimits,
+  ui: defaultUiPrefs,
 };
 
 function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
-  if (!raw || typeof raw !== 'object') return { ...defaults };
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...defaults,
+      appearance: { ...defaults.appearance },
+      notifications: { ...defaults.notifications },
+      cacheLimits: { ...defaults.cacheLimits },
+      keybindings: { ...defaults.keybindings },
+      ui: cloneUiPrefs(defaults.ui),
+    };
+  }
   const record = raw as Record<string, unknown>;
   const normalizedProxy = typeof record.proxyUrl === 'string' ? normalizeProxyUrl(record.proxyUrl) : null;
   const rawMode = isProxyMode(record.proxyMode) ? record.proxyMode : defaults.proxyMode;
@@ -386,6 +423,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     appearance: mergeAppearance(defaults.appearance, record.appearance),
     notifications: mergeNotifications(defaults.notifications, record.notifications),
     cacheLimits: mergeCacheLimits(defaults.cacheLimits, record.cacheLimits),
+    ui: mergeUiPrefs(defaults.ui, record.ui),
   };
 }
 
@@ -425,6 +463,7 @@ export class ShellPrefsStore {
       notifications: { ...this.current.notifications },
       cacheLimits: { ...this.current.cacheLimits },
       keybindings: { ...this.current.keybindings },
+      ui: cloneUiPrefs(this.current.ui),
     };
   }
 
@@ -465,6 +504,7 @@ export class ShellPrefsStore {
       appearance: mergeAppearance(this.current.appearance, patch.appearance),
       notifications: mergeNotifications(this.current.notifications, patch.notifications),
       cacheLimits: mergeCacheLimits(this.current.cacheLimits, patch.cacheLimits),
+      ui: mergeUiPrefs(this.current.ui, patch.ui),
     };
     if (
       next.colorMode === this.current.colorMode &&
@@ -484,17 +524,22 @@ export class ShellPrefsStore {
       next.remoteInsecure === this.current.remoteInsecure &&
       sameAppearance(next.appearance, this.current.appearance) &&
       sameNotifications(next.notifications, this.current.notifications) &&
-      sameCacheLimits(next.cacheLimits, this.current.cacheLimits)
+      sameCacheLimits(next.cacheLimits, this.current.cacheLimits) &&
+      sameUiPrefs(next.ui, this.current.ui)
     ) {
       return this.get();
     }
     this.current = next;
     for (const listener of this.listeners) listener(this.get());
     this.pendingWrite = this.pendingWrite.then(async () => {
+      const dir = dirname(this.file);
+      const tmpPath = join(dir, `.${basename(this.file)}.${randomBytes(6).toString('hex')}.tmp`);
       try {
-        await mkdir(dirname(this.file), { recursive: true });
-        await writeFile(this.file, `${JSON.stringify(this.current, null, 2)}\n`, 'utf8');
+        await mkdir(dir, { recursive: true });
+        await writeFile(tmpPath, `${JSON.stringify(this.current, null, 2)}\n`, 'utf8');
+        await rename(tmpPath, this.file);
       } catch (error) {
+        await rm(tmpPath, { force: true }).catch(() => undefined);
         this.logger.warn('Failed to save shell preferences', error);
       }
     });
@@ -515,6 +560,13 @@ async function loadPrefs(file: string, defaults: ShellPrefs, logger: Logger): Pr
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       logger.warn('Failed to read shell preferences; using defaults', error);
     }
-    return { ...defaults };
+    return {
+      ...defaults,
+      appearance: { ...defaults.appearance },
+      notifications: { ...defaults.notifications },
+      cacheLimits: { ...defaults.cacheLimits },
+      keybindings: { ...defaults.keybindings },
+      ui: cloneUiPrefs(defaults.ui),
+    };
   }
 }

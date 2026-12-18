@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useQuery } from '@tanstack/react-query';
+
+import { queryClient, type ShellInputs, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
 
 /** Whether the window is running on macOS, where Command replaces Control in shortcuts. */
 export const isMac = navigator.userAgent.includes('Macintosh');
@@ -6,8 +8,12 @@ export const isMac = navigator.userAgent.includes('Macintosh');
 /** Whether the window renders custom top-right caption buttons instead of native macOS traffic lights. */
 export const hasCustomWindowControls = !isMac;
 
+type ShellPrefsOutput = ShellOutputs['prefs']['get'];
+type UiPrefs = ShellPrefsOutput['ui'];
+type UiPrefsPatch = NonNullable<ShellInputs['prefs']['update']['ui']>;
+
 /** What the top-left sidebar header displays while online: the signed-in account or the Cecilia logo. */
-export type SidebarHeaderMode = 'account' | 'brand';
+export type SidebarHeaderMode = UiPrefs['sidebarHeader'];
 
 export const sidebarHeaderModes: readonly SidebarHeaderMode[] = ['account', 'brand'];
 
@@ -16,52 +22,12 @@ export const sidebarHeaderModeLabels = {
   brand: 'Cecilia Logo',
 } satisfies Record<SidebarHeaderMode, string>;
 
-const sidebarHeaderStorageKey = 'cecilia:sidebar-header';
-const defaultSidebarHeaderMode: SidebarHeaderMode = 'account';
-
-const sidebarHeaderListeners = new Set<() => void>();
-
 export function isSidebarHeaderMode(value: string): value is SidebarHeaderMode {
   return value === 'account' || value === 'brand';
 }
 
-function readSidebarHeaderMode(): SidebarHeaderMode {
-  try {
-    const raw = localStorage.getItem(sidebarHeaderStorageKey);
-    return raw !== null && isSidebarHeaderMode(raw) ? raw : defaultSidebarHeaderMode;
-  } catch {
-    return defaultSidebarHeaderMode;
-  }
-}
-
-let currentSidebarHeaderMode: SidebarHeaderMode = readSidebarHeaderMode();
-
-function subscribeSidebarHeader(listener: () => void): () => void {
-  sidebarHeaderListeners.add(listener);
-  return () => {
-    sidebarHeaderListeners.delete(listener);
-  };
-}
-
-/** Updates the sidebar header display mode and persists it in localStorage. */
-export function setSidebarHeaderMode(next: SidebarHeaderMode): void {
-  if (next === currentSidebarHeaderMode) return;
-  currentSidebarHeaderMode = next;
-  try {
-    localStorage.setItem(sidebarHeaderStorageKey, next);
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of sidebarHeaderListeners) listener();
-}
-
-/** Current sidebar header display mode, following changes across components. */
-export function useSidebarHeaderMode(): SidebarHeaderMode {
-  return useSyncExternalStore(subscribeSidebarHeader, () => currentSidebarHeaderMode);
-}
-
 /** Whether scrolled messages pass beneath the floating composer or disappear inside its top edge. */
-export type ComposerMessageFlow = 'passthrough' | 'clip';
+export type ComposerMessageFlow = UiPrefs['composerMessageFlow'];
 
 export const composerMessageFlows: readonly ComposerMessageFlow[] = ['passthrough', 'clip'];
 
@@ -70,289 +36,13 @@ export const composerMessageFlowLabels = {
   clip: '消失在输入框中',
 } satisfies Record<ComposerMessageFlow, string>;
 
-const composerMessageFlowStorageKey = 'cecilia:composer-message-flow';
-const defaultComposerMessageFlow: ComposerMessageFlow = 'passthrough';
-
-const composerMessageFlowListeners = new Set<() => void>();
-
 export function isComposerMessageFlow(value: string): value is ComposerMessageFlow {
   return value === 'passthrough' || value === 'clip';
-}
-
-function readComposerMessageFlow(): ComposerMessageFlow {
-  try {
-    const raw = localStorage.getItem(composerMessageFlowStorageKey);
-    return raw !== null && isComposerMessageFlow(raw) ? raw : defaultComposerMessageFlow;
-  } catch {
-    return defaultComposerMessageFlow;
-  }
-}
-
-let currentComposerMessageFlow: ComposerMessageFlow = readComposerMessageFlow();
-
-function subscribeComposerMessageFlow(listener: () => void): () => void {
-  composerMessageFlowListeners.add(listener);
-  return () => {
-    composerMessageFlowListeners.delete(listener);
-  };
-}
-
-/** Updates how scrolled messages behave behind the floating composer, persisted in localStorage. */
-export function setComposerMessageFlow(next: ComposerMessageFlow): void {
-  if (next === currentComposerMessageFlow) return;
-  currentComposerMessageFlow = next;
-  try {
-    localStorage.setItem(composerMessageFlowStorageKey, next);
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of composerMessageFlowListeners) listener();
-}
-
-/** How scrolled messages behave behind the floating composer, following changes across components. */
-export function useComposerMessageFlow(): ComposerMessageFlow {
-  return useSyncExternalStore(subscribeComposerMessageFlow, () => currentComposerMessageFlow);
 }
 
 /** The window title template the app starts with: its name alone. `@/lib/window-title` defines the syntax. */
 export const defaultWindowTitleTemplate = '{app}';
 export const maxWindowTitleTemplateLength = 200;
-
-const windowTitleStorageKey = 'cecilia:window-title';
-
-const windowTitleListeners = new Set<() => void>();
-
-function readWindowTitleTemplate(): string {
-  try {
-    const raw = localStorage.getItem(windowTitleStorageKey);
-    return raw !== null && raw.length <= maxWindowTitleTemplateLength ? raw : defaultWindowTitleTemplate;
-  } catch {
-    return defaultWindowTitleTemplate;
-  }
-}
-
-let currentWindowTitleTemplate: string = readWindowTitleTemplate();
-
-function subscribeWindowTitle(listener: () => void): () => void {
-  windowTitleListeners.add(listener);
-  return () => {
-    windowTitleListeners.delete(listener);
-  };
-}
-
-/** Updates the window title template and persists it in localStorage. */
-export function setWindowTitleTemplate(next: string): void {
-  if (next === currentWindowTitleTemplate) return;
-  currentWindowTitleTemplate = next;
-  try {
-    localStorage.setItem(windowTitleStorageKey, next);
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of windowTitleListeners) listener();
-}
-
-/** Current window title template, following changes across components. */
-export function useWindowTitleTemplate(): string {
-  return useSyncExternalStore(subscribeWindowTitle, () => currentWindowTitleTemplate);
-}
-
-const slashFaceMenuStorageKey = 'cecilia:slash-face-menu';
-const defaultSlashFaceMenu = false;
-
-const slashFaceMenuListeners = new Set<() => void>();
-
-function readSlashFaceMenu(): boolean {
-  try {
-    const raw = localStorage.getItem(slashFaceMenuStorageKey);
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    return defaultSlashFaceMenu;
-  } catch {
-    return defaultSlashFaceMenu;
-  }
-}
-
-let currentSlashFaceMenu: boolean = readSlashFaceMenu();
-
-function subscribeSlashFaceMenu(listener: () => void): () => void {
-  slashFaceMenuListeners.add(listener);
-  return () => {
-    slashFaceMenuListeners.delete(listener);
-  };
-}
-
-/** Toggles typing `/` in the composer to open an inline face typeahead menu, persisted in localStorage. */
-export function setSlashFaceMenuEnabled(next: boolean): void {
-  if (next === currentSlashFaceMenu) return;
-  currentSlashFaceMenu = next;
-  try {
-    localStorage.setItem(slashFaceMenuStorageKey, String(next));
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of slashFaceMenuListeners) listener();
-}
-
-/** Whether typing `/` in the composer opens the inline face menu (disabled by default). */
-export function useSlashFaceMenuEnabled(): boolean {
-  return useSyncExternalStore(subscribeSlashFaceMenu, () => currentSlashFaceMenu);
-}
-
-const confirmExternalLinksStorageKey = 'cecilia:confirm-external-links';
-const defaultConfirmExternalLinks = true;
-
-const confirmExternalLinksListeners = new Set<() => void>();
-
-function readConfirmExternalLinks(): boolean {
-  try {
-    const raw = localStorage.getItem(confirmExternalLinksStorageKey);
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    return defaultConfirmExternalLinks;
-  } catch {
-    return defaultConfirmExternalLinks;
-  }
-}
-
-let currentConfirmExternalLinks: boolean = readConfirmExternalLinks();
-
-function subscribeConfirmExternalLinks(listener: () => void): () => void {
-  confirmExternalLinksListeners.add(listener);
-  return () => {
-    confirmExternalLinksListeners.delete(listener);
-  };
-}
-
-/** Reads whether clicking an external link in a message bubble asks for confirmation first. */
-export function getConfirmExternalLinks(): boolean {
-  return currentConfirmExternalLinks;
-}
-
-/** Updates whether clicking an external link in a message bubble prompts before opening, persisted in localStorage. */
-export function setConfirmExternalLinks(next: boolean): void {
-  if (next === currentConfirmExternalLinks) return;
-  currentConfirmExternalLinks = next;
-  try {
-    localStorage.setItem(confirmExternalLinksStorageKey, String(next));
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of confirmExternalLinksListeners) listener();
-}
-
-/** Whether clicking an external link in a message bubble shows a risk confirmation dialog (enabled by default). */
-export function useConfirmExternalLinks(): boolean {
-  return useSyncExternalStore(subscribeConfirmExternalLinks, () => currentConfirmExternalLinks);
-}
-
-/** A boolean preference persisted in localStorage, with a hook that follows changes across components. */
-function booleanPreference(storageKey: string, fallback: boolean) {
-  const listeners = new Set<() => void>();
-  let current = fallback;
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (raw === 'true') current = true;
-    else if (raw === 'false') current = false;
-  } catch {
-    // Use the default when storage is unavailable.
-  }
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
-  return {
-    get: () => current,
-    set(next: boolean) {
-      if (next === current) return;
-      current = next;
-      try {
-        localStorage.setItem(storageKey, String(next));
-      } catch {
-        // Keep the in-memory value when storage is unavailable.
-      }
-      for (const listener of listeners) listener();
-    },
-    use: () => useSyncExternalStore(subscribe, () => current),
-  };
-}
-
-const focusComposerOnOpen = booleanPreference('cecilia:focus-composer-on-open', true);
-const typeToFocusComposer = booleanPreference('cecilia:type-to-focus-composer', true);
-const assistantPinned = booleanPreference('cecilia:assistant-pinned', false);
-const memberPanelOpen = booleanPreference('cecilia:member-panel-open', true);
-
-const upToReeditStorageKey = 'cecilia:up-to-reedit';
-const legacyToolboxStorageKey = 'cecilia:toolbox';
-const defaultUpToReedit = false;
-const upToReeditListeners = new Set<() => void>();
-
-function readUpToReedit(): boolean {
-  try {
-    const raw = localStorage.getItem(upToReeditStorageKey);
-    if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    // Preserve the choice from earlier versions where this option lived in Toolbox.
-    const legacyRaw = localStorage.getItem(legacyToolboxStorageKey);
-    if (legacyRaw) {
-      const parsed: unknown = JSON.parse(legacyRaw);
-      if (parsed && typeof parsed === 'object') {
-        const value = (parsed as Record<string, unknown>)['up-to-reedit'];
-        if (typeof value === 'boolean') return value;
-      }
-    }
-  } catch {
-    // Fall back to the default when storage is unavailable or corrupted.
-  }
-  return defaultUpToReedit;
-}
-
-let currentUpToReedit: boolean = readUpToReedit();
-
-function subscribeUpToReedit(listener: () => void): () => void {
-  upToReeditListeners.add(listener);
-  return () => {
-    upToReeditListeners.delete(listener);
-  };
-}
-
-/** Updates whether pressing the reedit shortcut in an empty composer recalls and edits the previous message. */
-export function setUpToReeditEnabled(next: boolean): void {
-  if (next === currentUpToReedit) return;
-  currentUpToReedit = next;
-  try {
-    localStorage.setItem(upToReeditStorageKey, String(next));
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of upToReeditListeners) listener();
-}
-
-/** Whether pressing the reedit shortcut in an empty composer recalls and edits the previous message (off by default). */
-export function useUpToReeditEnabled(): boolean {
-  return useSyncExternalStore(subscribeUpToReedit, () => currentUpToReedit);
-}
-
-/** Updates whether opening a conversation puts the caret in its composer. */
-export const setFocusComposerOnOpen = focusComposerOnOpen.set;
-/** Whether opening a conversation puts the caret in its composer (enabled by default). */
-export const useFocusComposerOnOpen = focusComposerOnOpen.use;
-/** Updates whether typing while nothing editable has focus moves the keystroke into the composer. */
-export const setTypeToFocusComposer = typeToFocusComposer.set;
-/** Whether typing while nothing editable has focus moves the keystroke into the composer (enabled by default). */
-export const useTypeToFocusComposer = typeToFocusComposer.use;
-/** Updates whether the group assistant entry is pinned. */
-export const setAssistantPinned = assistantPinned.set;
-/** Whether the group assistant entry is pinned; QQ only syncs pins of friends and groups, so this stays local. */
-export const useAssistantPinned = assistantPinned.use;
-/** Reads whether the right-side group member column is expanded. */
-export const getMemberPanelOpen = memberPanelOpen.get;
-/** Updates whether the right-side group member column is expanded. */
-export const setMemberPanelOpen = memberPanelOpen.set;
-/** Whether the right-side group member column is expanded (enabled by default). */
-export const useMemberPanelOpen = memberPanelOpen.use;
 
 /** Movable tool button ID (built-in or extension-contributed) arranged on either side of the composer toolbar or hidden. */
 export type ComposerToolButton = string;
@@ -377,7 +67,6 @@ export interface ComposerToolbarLayout {
 }
 
 const legacyBuiltInToolIds = ['file', 'face', 'superFace', 'customFace'] as const;
-const composerButtonsStorageKey = 'cecilia:composer-buttons';
 
 export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
   left: ['file'],
@@ -386,8 +75,241 @@ export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
   showSend: true,
 };
 
+export const maxPinnedNavModules = 2;
+
+const defaultUiPrefs: UiPrefs = {
+  sidebarHeader: 'account',
+  composerMessageFlow: 'passthrough',
+  windowTitle: defaultWindowTitleTemplate,
+  slashFaceMenu: false,
+  confirmExternalLinks: true,
+  focusComposerOnOpen: true,
+  typeToFocusComposer: true,
+  assistantPinned: false,
+  memberPanelOpen: true,
+  upToReedit: false,
+  composerButtons: {
+    left: [...defaultComposerToolbarLayout.left],
+    right: [...defaultComposerToolbarLayout.right],
+    hidden: [...defaultComposerToolbarLayout.hidden],
+    showSend: defaultComposerToolbarLayout.showSend,
+  },
+  pinnedNavModules: ['qzone'],
+  showMoreInNavBar: true,
+};
+
+const prefsKey = shell.prefs.get.queryKey();
+
+function getUiPrefs(): UiPrefs {
+  return queryClient.getQueryData(prefsKey)?.ui ?? defaultUiPrefs;
+}
+
+interface Waiter {
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}
+
+let pendingPatch: UiPrefsPatch | null = null;
+let waiters: Waiter[] = [];
+let saving = false;
+
+/**
+ * Optimistically applies a UI preference patch and persists it to `shell-prefs.json` via the main process. Rapid
+ * updates while a save is in flight are coalesced so only the latest state is written.
+ */
+function updateUiPrefs(patch: UiPrefsPatch): Promise<void> {
+  queryClient.setQueryData(prefsKey, (prev) => (prev ? { ...prev, ui: { ...prev.ui, ...patch } } : prev));
+  pendingPatch = { ...pendingPatch, ...patch };
+  const done = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
+  if (!saving) void saveUiPrefs();
+  return done;
+}
+
+function saveUiPrefsFireAndForget(patch: UiPrefsPatch): void {
+  updateUiPrefs(patch).catch(() => {
+    // Reverted by query invalidation inside `saveUiPrefs`.
+  });
+}
+
+async function saveUiPrefs(): Promise<void> {
+  saving = true;
+  while (pendingPatch) {
+    const patch = pendingPatch;
+    const batch = waiters;
+    pendingPatch = null;
+    waiters = [];
+    try {
+      const next = await shellClient.prefs.update.mutate({ ui: patch });
+      // A newer change already shows optimistically; its own save brings the final state.
+      if (!pendingPatch) queryClient.setQueryData(prefsKey, next);
+      for (const waiter of batch) waiter.resolve();
+    } catch (error) {
+      void queryClient.invalidateQueries({ queryKey: prefsKey });
+      for (const waiter of batch) waiter.reject(error);
+    }
+  }
+  saving = false;
+}
+
+const selectSidebarHeader = (prefs: ShellPrefsOutput) => prefs.ui.sidebarHeader;
+const selectComposerMessageFlow = (prefs: ShellPrefsOutput) => prefs.ui.composerMessageFlow;
+const selectWindowTitle = (prefs: ShellPrefsOutput) => prefs.ui.windowTitle;
+const selectSlashFaceMenu = (prefs: ShellPrefsOutput) => prefs.ui.slashFaceMenu;
+const selectConfirmExternalLinks = (prefs: ShellPrefsOutput) => prefs.ui.confirmExternalLinks;
+const selectFocusComposerOnOpen = (prefs: ShellPrefsOutput) => prefs.ui.focusComposerOnOpen;
+const selectTypeToFocusComposer = (prefs: ShellPrefsOutput) => prefs.ui.typeToFocusComposer;
+const selectAssistantPinned = (prefs: ShellPrefsOutput) => prefs.ui.assistantPinned;
+const selectMemberPanelOpen = (prefs: ShellPrefsOutput) => prefs.ui.memberPanelOpen;
+const selectUpToReedit = (prefs: ShellPrefsOutput) => prefs.ui.upToReedit;
+const selectComposerButtons = (prefs: ShellPrefsOutput) => prefs.ui.composerButtons;
+const selectPinnedNavModules = (prefs: ShellPrefsOutput) => prefs.ui.pinnedNavModules;
+const selectShowMoreInNavBar = (prefs: ShellPrefsOutput) => prefs.ui.showMoreInNavBar;
+
+/** Updates the sidebar header display mode and persists it in `shell-prefs.json`. */
+export function setSidebarHeaderMode(next: SidebarHeaderMode): void {
+  if (next === getUiPrefs().sidebarHeader) return;
+  saveUiPrefsFireAndForget({ sidebarHeader: next });
+}
+
+/** Current sidebar header display mode, following changes across components. */
+export function useSidebarHeaderMode(): SidebarHeaderMode {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectSidebarHeader }).data ?? defaultUiPrefs.sidebarHeader
+  );
+}
+
+/** Updates how scrolled messages behave behind the floating composer, persisted in `shell-prefs.json`. */
+export function setComposerMessageFlow(next: ComposerMessageFlow): void {
+  if (next === getUiPrefs().composerMessageFlow) return;
+  saveUiPrefsFireAndForget({ composerMessageFlow: next });
+}
+
+/** How scrolled messages behave behind the floating composer, following changes across components. */
+export function useComposerMessageFlow(): ComposerMessageFlow {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectComposerMessageFlow }).data ??
+    defaultUiPrefs.composerMessageFlow
+  );
+}
+
+/** Updates the window title template and persists it in `shell-prefs.json`. */
+export function setWindowTitleTemplate(next: string): void {
+  const clamped = next.length > maxWindowTitleTemplateLength ? next.slice(0, maxWindowTitleTemplateLength) : next;
+  if (clamped === getUiPrefs().windowTitle) return;
+  saveUiPrefsFireAndForget({ windowTitle: clamped });
+}
+
+/** Current window title template, following changes across components. */
+export function useWindowTitleTemplate(): string {
+  return useQuery({ ...shell.prefs.get.queryOptions(), select: selectWindowTitle }).data ?? defaultUiPrefs.windowTitle;
+}
+
+/** Toggles typing `/` in the composer to open an inline face typeahead menu, persisted in `shell-prefs.json`. */
+export function setSlashFaceMenuEnabled(next: boolean): void {
+  if (next === getUiPrefs().slashFaceMenu) return;
+  saveUiPrefsFireAndForget({ slashFaceMenu: next });
+}
+
+/** Whether typing `/` in the composer opens the inline face menu (disabled by default). */
+export function useSlashFaceMenuEnabled(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectSlashFaceMenu }).data ?? defaultUiPrefs.slashFaceMenu
+  );
+}
+
+/** Reads whether clicking an external link in a message bubble asks for confirmation first. */
+export function getConfirmExternalLinks(): boolean {
+  return getUiPrefs().confirmExternalLinks;
+}
+
+/** Updates whether clicking an external link in a message bubble prompts before opening, persisted in `shell-prefs.json`. */
+export function setConfirmExternalLinks(next: boolean): void {
+  if (next === getUiPrefs().confirmExternalLinks) return;
+  saveUiPrefsFireAndForget({ confirmExternalLinks: next });
+}
+
+/** Whether clicking an external link in a message bubble shows a risk confirmation dialog (enabled by default). */
+export function useConfirmExternalLinks(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectConfirmExternalLinks }).data ??
+    defaultUiPrefs.confirmExternalLinks
+  );
+}
+
+/** Updates whether opening a conversation puts the caret in its composer. */
+export function setFocusComposerOnOpen(next: boolean): void {
+  if (next === getUiPrefs().focusComposerOnOpen) return;
+  saveUiPrefsFireAndForget({ focusComposerOnOpen: next });
+}
+
+/** Whether opening a conversation puts the caret in its composer (enabled by default). */
+export function useFocusComposerOnOpen(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectFocusComposerOnOpen }).data ??
+    defaultUiPrefs.focusComposerOnOpen
+  );
+}
+
+/** Updates whether typing while nothing editable has focus moves the keystroke into the composer. */
+export function setTypeToFocusComposer(next: boolean): void {
+  if (next === getUiPrefs().typeToFocusComposer) return;
+  saveUiPrefsFireAndForget({ typeToFocusComposer: next });
+}
+
+/** Whether typing while nothing editable has focus moves the keystroke into the composer (enabled by default). */
+export function useTypeToFocusComposer(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectTypeToFocusComposer }).data ??
+    defaultUiPrefs.typeToFocusComposer
+  );
+}
+
+/** Updates whether the group assistant entry is pinned. */
+export function setAssistantPinned(next: boolean): void {
+  if (next === getUiPrefs().assistantPinned) return;
+  saveUiPrefsFireAndForget({ assistantPinned: next });
+}
+
+/** Whether the group assistant entry is pinned; QQ only syncs pins of friends and groups, so this stays local. */
+export function useAssistantPinned(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectAssistantPinned }).data ??
+    defaultUiPrefs.assistantPinned
+  );
+}
+
+/** Reads whether the right-side group member column is expanded. */
+export function getMemberPanelOpen(): boolean {
+  return getUiPrefs().memberPanelOpen;
+}
+
+/** Updates whether the right-side group member column is expanded. */
+export function setMemberPanelOpen(next: boolean): void {
+  if (next === getUiPrefs().memberPanelOpen) return;
+  saveUiPrefsFireAndForget({ memberPanelOpen: next });
+}
+
+/** Whether the right-side group member column is expanded (enabled by default). */
+export function useMemberPanelOpen(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectMemberPanelOpen }).data ??
+    defaultUiPrefs.memberPanelOpen
+  );
+}
+
+/** Updates whether pressing the reedit shortcut in an empty composer recalls and edits the previous message. */
+export function setUpToReeditEnabled(next: boolean): void {
+  if (next === getUiPrefs().upToReedit) return;
+  saveUiPrefsFireAndForget({ upToReedit: next });
+}
+
+/** Whether pressing the reedit shortcut in an empty composer recalls and edits the previous message (off by default). */
+export function useUpToReeditEnabled(): boolean {
+  return useQuery({ ...shell.prefs.get.queryOptions(), select: selectUpToReedit }).data ?? defaultUiPrefs.upToReedit;
+}
+
 function isValidToolButtonId(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value !== 'send';
+  return typeof value === 'string' && value.length > 0 && value.length <= 128 && value !== 'send';
 }
 
 function normalizeComposerToolbarLayout(raw: {
@@ -395,7 +317,7 @@ function normalizeComposerToolbarLayout(raw: {
   right?: readonly unknown[];
   hidden?: readonly unknown[];
   showSend?: unknown;
-}): ComposerToolbarLayout {
+}): UiPrefs['composerButtons'] {
   const seen = new Set<string>();
   const left: string[] = [];
   const right: string[] = [];
@@ -512,49 +434,11 @@ export function isDefaultComposerToolbarLayout(
   return sameComposerToolbarLayout(resolved, expected);
 }
 
-const composerToolbarListeners = new Set<() => void>();
-
-function readComposerToolbarLayout(): ComposerToolbarLayout {
-  try {
-    const raw = localStorage.getItem(composerButtonsStorageKey);
-    if (!raw) return defaultComposerToolbarLayout;
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== 'object' || parsed === null) return defaultComposerToolbarLayout;
-    const record = parsed as Record<string, unknown>;
-    if (!Array.isArray(record.left) && !Array.isArray(record.right) && typeof record.showSend !== 'boolean') {
-      return defaultComposerToolbarLayout;
-    }
-    return normalizeComposerToolbarLayout({
-      left: Array.isArray(record.left) ? record.left : defaultComposerToolbarLayout.left,
-      right: Array.isArray(record.right) ? record.right : defaultComposerToolbarLayout.right,
-      ...(Array.isArray(record.hidden) ? { hidden: record.hidden } : {}),
-      showSend: record.showSend,
-    });
-  } catch {
-    return defaultComposerToolbarLayout;
-  }
-}
-
-let currentComposerToolbarLayout: ComposerToolbarLayout = readComposerToolbarLayout();
-
-function subscribeComposerToolbar(listener: () => void): () => void {
-  composerToolbarListeners.add(listener);
-  return () => {
-    composerToolbarListeners.delete(listener);
-  };
-}
-
-/** Updates the composer bottom toolbar layout and persists it in localStorage. */
+/** Updates the composer bottom toolbar layout and persists it in `shell-prefs.json`. */
 export function setComposerToolbarLayout(next: ComposerToolbarLayout): void {
   const normalized = normalizeComposerToolbarLayout(next);
-  if (sameComposerToolbarLayout(currentComposerToolbarLayout, normalized)) return;
-  currentComposerToolbarLayout = normalized;
-  try {
-    localStorage.setItem(composerButtonsStorageKey, JSON.stringify(normalized));
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of composerToolbarListeners) listener();
+  if (sameComposerToolbarLayout(getUiPrefs().composerButtons, normalized)) return;
+  saveUiPrefsFireAndForget({ composerButtons: normalized });
 }
 
 /** Restores the composer bottom toolbar to the default arrangement for `registered` buttons. */
@@ -564,21 +448,18 @@ export function resetComposerToolbarLayout(registered?: readonly ComposerToolbar
 
 /** Current arrangement of buttons in the composer's bottom toolbar. */
 export function useComposerToolbarLayout(): ComposerToolbarLayout {
-  return useSyncExternalStore(subscribeComposerToolbar, () => currentComposerToolbarLayout);
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectComposerButtons }).data ??
+    defaultUiPrefs.composerButtons
+  );
 }
 
-export const maxPinnedNavModules = 2;
-
-const pinnedNavModulesStorageKey = 'cecilia:pinned-nav-modules';
-const legacyShowQzoneInNavBarStorageKey = 'cecilia:show-qzone-in-navbar';
-const pinnedNavModulesListeners = new Set<() => void>();
-
-function normalizePinnedNavModules(raw: readonly string[]): readonly string[] {
+function normalizePinnedNavModules(raw: readonly string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const id of raw) {
     const trimmed = id.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
+    if (!trimmed || trimmed.length > 128 || seen.has(trimmed)) continue;
     seen.add(trimmed);
     result.push(trimmed);
     if (result.length >= maxPinnedNavModules) break;
@@ -586,48 +467,11 @@ function normalizePinnedNavModules(raw: readonly string[]): readonly string[] {
   return result;
 }
 
-function readPinnedNavModules(): readonly string[] {
-  try {
-    const raw = localStorage.getItem(pinnedNavModulesStorageKey);
-    if (raw !== null) {
-      const parsed = JSON.parse(raw) as unknown;
-      if (Array.isArray(parsed)) {
-        return normalizePinnedNavModules(parsed.filter((item): item is string => typeof item === 'string'));
-      }
-    }
-    const legacyQzone = localStorage.getItem(legacyShowQzoneInNavBarStorageKey);
-    if (legacyQzone === '0' || legacyQzone === 'false') return [];
-    return ['qzone'];
-  } catch {
-    return ['qzone'];
-  }
-}
-
-let currentPinnedNavModules: readonly string[] = readPinnedNavModules();
-
-function subscribePinnedNavModules(listener: () => void): () => void {
-  pinnedNavModulesListeners.add(listener);
-  return () => {
-    pinnedNavModulesListeners.delete(listener);
-  };
-}
-
 /** Replaces the pinned module IDs in the sidebar navigation bar (at most `maxPinnedNavModules`). */
 export function setPinnedNavModules(next: readonly string[]): void {
   const normalized = normalizePinnedNavModules(next);
-  if (
-    normalized.length === currentPinnedNavModules.length &&
-    normalized.every((id, index) => id === currentPinnedNavModules[index])
-  ) {
-    return;
-  }
-  currentPinnedNavModules = normalized;
-  try {
-    localStorage.setItem(pinnedNavModulesStorageKey, JSON.stringify(normalized));
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of pinnedNavModulesListeners) listener();
+  if (sameStringArray(getUiPrefs().pinnedNavModules, normalized)) return;
+  saveUiPrefsFireAndForget({ pinnedNavModules: normalized });
 }
 
 /** Toggles whether a module is pinned to the sidebar navigation bar, respecting `maxPinnedNavModules`. */
@@ -635,9 +479,8 @@ export function togglePinnedNavModule(
   id: string,
   validIds?: readonly string[],
 ): { ok: true; pinned: boolean } | { ok: false; reason: 'limit' } {
-  const existing = validIds
-    ? currentPinnedNavModules.filter((entry) => validIds.includes(entry))
-    : [...currentPinnedNavModules];
+  const current = getUiPrefs().pinnedNavModules;
+  const existing = validIds ? current.filter((entry) => validIds.includes(entry)) : [...current];
   if (existing.includes(id)) {
     setPinnedNavModules(existing.filter((entry) => entry !== id));
     return { ok: true, pinned: false };
@@ -651,44 +494,193 @@ export function togglePinnedNavModule(
 
 /** Module IDs currently pinned between Contacts and More/Settings in the sidebar navigation bar. */
 export function usePinnedNavModules(): readonly string[] {
-  return useSyncExternalStore(subscribePinnedNavModules, () => currentPinnedNavModules);
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectPinnedNavModules }).data ??
+    defaultUiPrefs.pinnedNavModules
+  );
 }
 
-const showMoreInNavBarStorageKey = 'cecilia:show-more-in-navbar';
-const showMoreInNavBarListeners = new Set<() => void>();
-
-function readShowMoreInNavBar(): boolean {
-  try {
-    const raw = localStorage.getItem(showMoreInNavBarStorageKey);
-    if (raw === '0' || raw === 'false') return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
-let currentShowMoreInNavBar: boolean = readShowMoreInNavBar();
-
-function subscribeShowMoreInNavBar(listener: () => void): () => void {
-  showMoreInNavBarListeners.add(listener);
-  return () => {
-    showMoreInNavBarListeners.delete(listener);
-  };
-}
-
-/** Updates whether the overflow "More" button is shown in the sidebar navigation bar, persisted in localStorage. */
+/** Updates whether the overflow "More" button is shown in the sidebar navigation bar, persisted in `shell-prefs.json`. */
 export function setShowMoreInNavBar(next: boolean): void {
-  if (next === currentShowMoreInNavBar) return;
-  currentShowMoreInNavBar = next;
-  try {
-    localStorage.setItem(showMoreInNavBarStorageKey, next ? '1' : '0');
-  } catch {
-    // Keep the in-memory value when storage is unavailable.
-  }
-  for (const listener of showMoreInNavBarListeners) listener();
+  if (next === getUiPrefs().showMoreInNavBar) return;
+  saveUiPrefsFireAndForget({ showMoreInNavBar: next });
 }
 
 /** Whether the overflow "More" button is shown in the sidebar navigation bar when unpinned modules exist. */
 export function useShowMoreInNavBar(): boolean {
-  return useSyncExternalStore(subscribeShowMoreInNavBar, () => currentShowMoreInNavBar);
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectShowMoreInNavBar }).data ??
+    defaultUiPrefs.showMoreInNavBar
+  );
+}
+
+/** Where earlier versions kept UI preferences in this page's localStorage. */
+const legacyKeys = {
+  sidebarHeader: 'cecilia:sidebar-header',
+  composerMessageFlow: 'cecilia:composer-message-flow',
+  windowTitle: 'cecilia:window-title',
+  slashFaceMenu: 'cecilia:slash-face-menu',
+  confirmExternalLinks: 'cecilia:confirm-external-links',
+  focusComposerOnOpen: 'cecilia:focus-composer-on-open',
+  typeToFocusComposer: 'cecilia:type-to-focus-composer',
+  assistantPinned: 'cecilia:assistant-pinned',
+  memberPanelOpen: 'cecilia:member-panel-open',
+  upToReedit: 'cecilia:up-to-reedit',
+  composerButtons: 'cecilia:composer-buttons',
+  pinnedNavModules: 'cecilia:pinned-nav-modules',
+  legacyShowQzoneInNavBar: 'cecilia:show-qzone-in-navbar',
+  showMoreInNavBar: 'cecilia:show-more-in-navbar',
+} as const;
+
+const legacyToolboxStorageKey = 'cecilia:toolbox';
+
+function parseLegacyBoolean(raw: string | null): boolean | undefined {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return undefined;
+}
+
+function readLegacyToolboxUpToReedit(): { found: boolean; value: boolean | undefined } {
+  try {
+    const raw = localStorage.getItem(legacyToolboxStorageKey);
+    if (!raw) return { found: false, value: undefined };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { found: false, value: undefined };
+    const record = parsed as Record<string, unknown>;
+    if (!('up-to-reedit' in record)) return { found: false, value: undefined };
+    return {
+      found: true,
+      value: typeof record['up-to-reedit'] === 'boolean' ? record['up-to-reedit'] : undefined,
+    };
+  } catch {
+    return { found: false, value: undefined };
+  }
+}
+
+function stripLegacyToolboxUpToReedit(): void {
+  try {
+    const raw = localStorage.getItem(legacyToolboxStorageKey);
+    if (!raw) return;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+    const record = { ...(parsed as Record<string, unknown>) };
+    if (!('up-to-reedit' in record)) return;
+    delete record['up-to-reedit'];
+    localStorage.setItem(legacyToolboxStorageKey, JSON.stringify(record));
+  } catch {
+    // Ignore storage write failures.
+  }
+}
+
+function readLegacyUiPrefs(): { hasLegacy: boolean; hasToolboxUpToReedit: boolean; patch: UiPrefsPatch } {
+  const hasDirectKey = Object.values(legacyKeys).some((key) => localStorage.getItem(key) !== null);
+  const toolboxUpToReedit = readLegacyToolboxUpToReedit();
+  if (!hasDirectKey && !toolboxUpToReedit.found) {
+    return { hasLegacy: false, hasToolboxUpToReedit: false, patch: {} };
+  }
+
+  const patch: UiPrefsPatch = {};
+
+  const sidebarHeader = localStorage.getItem(legacyKeys.sidebarHeader);
+  if (sidebarHeader !== null && isSidebarHeaderMode(sidebarHeader)) patch.sidebarHeader = sidebarHeader;
+
+  const flow = localStorage.getItem(legacyKeys.composerMessageFlow);
+  if (flow !== null && isComposerMessageFlow(flow)) patch.composerMessageFlow = flow;
+
+  const windowTitle = localStorage.getItem(legacyKeys.windowTitle);
+  if (windowTitle !== null && windowTitle.length <= maxWindowTitleTemplateLength) patch.windowTitle = windowTitle;
+
+  const slashFaceMenu = parseLegacyBoolean(localStorage.getItem(legacyKeys.slashFaceMenu));
+  if (slashFaceMenu !== undefined) patch.slashFaceMenu = slashFaceMenu;
+
+  const confirmExternalLinks = parseLegacyBoolean(localStorage.getItem(legacyKeys.confirmExternalLinks));
+  if (confirmExternalLinks !== undefined) patch.confirmExternalLinks = confirmExternalLinks;
+
+  const focusComposerOnOpen = parseLegacyBoolean(localStorage.getItem(legacyKeys.focusComposerOnOpen));
+  if (focusComposerOnOpen !== undefined) patch.focusComposerOnOpen = focusComposerOnOpen;
+
+  const typeToFocusComposer = parseLegacyBoolean(localStorage.getItem(legacyKeys.typeToFocusComposer));
+  if (typeToFocusComposer !== undefined) patch.typeToFocusComposer = typeToFocusComposer;
+
+  const assistantPinned = parseLegacyBoolean(localStorage.getItem(legacyKeys.assistantPinned));
+  if (assistantPinned !== undefined) patch.assistantPinned = assistantPinned;
+
+  const memberPanelOpen = parseLegacyBoolean(localStorage.getItem(legacyKeys.memberPanelOpen));
+  if (memberPanelOpen !== undefined) patch.memberPanelOpen = memberPanelOpen;
+
+  const upToReedit = parseLegacyBoolean(localStorage.getItem(legacyKeys.upToReedit)) ?? toolboxUpToReedit.value;
+  if (upToReedit !== undefined) patch.upToReedit = upToReedit;
+
+  const composerButtonsRaw = localStorage.getItem(legacyKeys.composerButtons);
+  if (composerButtonsRaw) {
+    try {
+      const parsed: unknown = JSON.parse(composerButtonsRaw);
+      if (parsed && typeof parsed === 'object') {
+        const record = parsed as Record<string, unknown>;
+        if (Array.isArray(record.left) || Array.isArray(record.right) || typeof record.showSend === 'boolean') {
+          patch.composerButtons = normalizeComposerToolbarLayout({
+            left: Array.isArray(record.left) ? record.left : defaultComposerToolbarLayout.left,
+            right: Array.isArray(record.right) ? record.right : defaultComposerToolbarLayout.right,
+            ...(Array.isArray(record.hidden) ? { hidden: record.hidden } : {}),
+            showSend: record.showSend,
+          });
+        }
+      }
+    } catch {
+      // Ignore malformed legacy composer layout.
+    }
+  }
+
+  const pinnedRaw = localStorage.getItem(legacyKeys.pinnedNavModules);
+  if (pinnedRaw !== null) {
+    try {
+      const parsed: unknown = JSON.parse(pinnedRaw);
+      if (Array.isArray(parsed)) {
+        patch.pinnedNavModules = normalizePinnedNavModules(
+          parsed.filter((item): item is string => typeof item === 'string'),
+        );
+      }
+    } catch {
+      // Ignore malformed legacy pinned modules.
+    }
+  } else {
+    const legacyQzone = localStorage.getItem(legacyKeys.legacyShowQzoneInNavBar);
+    if (legacyQzone === '0' || legacyQzone === 'false') patch.pinnedNavModules = [];
+    else if (legacyQzone === '1' || legacyQzone === 'true') patch.pinnedNavModules = ['qzone'];
+  }
+
+  const showMoreRaw = localStorage.getItem(legacyKeys.showMoreInNavBar);
+  if (showMoreRaw === '0' || showMoreRaw === 'false') patch.showMoreInNavBar = false;
+  else if (showMoreRaw === '1' || showMoreRaw === 'true') patch.showMoreInNavBar = true;
+
+  return { hasLegacy: true, hasToolboxUpToReedit: toolboxUpToReedit.found, patch };
+}
+
+/** Moves UI preferences saved by earlier versions in localStorage into `shell-prefs.json` once, then clears them. */
+export async function migrateLegacyUiPrefs(): Promise<void> {
+  let legacy: { hasLegacy: boolean; hasToolboxUpToReedit: boolean; patch: UiPrefsPatch };
+  try {
+    legacy = readLegacyUiPrefs();
+  } catch {
+    return;
+  }
+  if (!legacy.hasLegacy) return;
+  const forget = () => {
+    try {
+      for (const key of Object.values(legacyKeys)) localStorage.removeItem(key);
+      if (legacy.hasToolboxUpToReedit) stripLegacyToolboxUpToReedit();
+    } catch {
+      // Ignore storage write failures.
+    }
+  };
+  if (Object.keys(legacy.patch).length === 0) {
+    forget();
+    return;
+  }
+  try {
+    await updateUiPrefs(legacy.patch);
+    forget();
+  } catch {
+    // Keep the legacy keys and try again on the next start.
+  }
 }
