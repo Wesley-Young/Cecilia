@@ -7,6 +7,7 @@ import {
   type MarketFaceTabType,
   marketFacePackageCoverUrl,
 } from '#core/model/face.ts';
+import { isMarketFaceEmojiId } from '#core/model/segment.ts';
 
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -59,6 +60,10 @@ export class MarketFaceCache {
   private packageList: MarketFacePackage[] = [];
   private readonly facesByPackage = new Map<number, MarketFace[]>();
   private readonly inFlightFaces = new Map<number, Promise<MarketFace[]>>();
+  private readonly namesByPackage = new Map<number, Map<string, string>>();
+  private readonly inFlightNames = new Map<number, Promise<Map<string, string>>>();
+  private readonly keyByFace = new Map<string, string>();
+  private readonly inFlightKeys = new Map<string, Promise<string | null>>();
   private refreshingPackages: Promise<MarketFacePackage[]> | undefined;
   private syncedPackagesThisSession = false;
 
@@ -123,8 +128,64 @@ export class MarketFaceCache {
     return [...(await pending)];
   }
 
+  /** Resolves `emojiId (lowercase) -> official name` for a market face package without fetching send keys. */
+  async faceNames(emojiPackageId: number): Promise<Map<string, string>> {
+    const cachedNames = this.namesByPackage.get(emojiPackageId);
+    if (cachedNames) return cachedNames;
+
+    const cachedFaces = this.facesByPackage.get(emojiPackageId);
+    if (cachedFaces) {
+      const names = this.indexFaceNames(emojiPackageId, cachedFaces);
+      return names;
+    }
+
+    let pending = this.inFlightNames.get(emojiPackageId);
+    if (!pending) {
+      pending = this.fetchPackageFaceNames(emojiPackageId).finally(() => {
+        this.inFlightNames.delete(emojiPackageId);
+      });
+      this.inFlightNames.set(emojiPackageId, pending);
+    }
+    return pending;
+  }
+
+  /** Resolves the protocol send key for one market face, reusing cached package faces/keys before querying the server. */
+  async resolveFaceKey(emojiPackageId: number, emojiId: string): Promise<string | null> {
+    if (!Number.isInteger(emojiPackageId) || emojiPackageId <= 0) {
+      throw new AppError('bad_request', '无效的市场表情包');
+    }
+    const normalized = emojiId.trim();
+    if (!isMarketFaceEmojiId(normalized)) {
+      throw new AppError('bad_request', '无效的市场表情');
+    }
+
+    const lower = normalized.toLowerCase();
+    const cachedFaces = this.facesByPackage.get(emojiPackageId);
+    const matched = cachedFaces?.find((face) => face.emojiId.toLowerCase() === lower);
+    if (matched?.key) return matched.key;
+
+    const cacheKey = `${emojiPackageId}:${lower}`;
+    const cachedKey = this.keyByFace.get(cacheKey);
+    if (cachedKey) return cachedKey;
+
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
+    }
+
+    let pending = this.inFlightKeys.get(cacheKey);
+    if (!pending) {
+      pending = this.fetchSingleKey(emojiPackageId, normalized, cacheKey).finally(() => {
+        this.inFlightKeys.delete(cacheKey);
+      });
+      this.inFlightKeys.set(cacheKey, pending);
+    }
+    return pending;
+  }
+
   dispose() {
     this.inFlightFaces.clear();
+    this.inFlightNames.clear();
+    this.inFlightKeys.clear();
   }
 
   private setPackages(raw: readonly MarketFacePackage[]) {
@@ -189,6 +250,47 @@ export class MarketFaceCache {
       throw new AppError('bad_gateway', '获取市场表情包详情失败');
     }
     this.facesByPackage.set(emojiPackageId, list);
+    this.indexFaceNames(emojiPackageId, list);
+    for (const face of list) {
+      if (face.emojiId && face.key) {
+        this.keyByFace.set(`${emojiPackageId}:${face.emojiId.toLowerCase()}`, face.key);
+      }
+    }
     return list;
+  }
+
+  private indexFaceNames(emojiPackageId: number, list: readonly MarketFace[]): Map<string, string> {
+    const names = new Map<string, string>();
+    for (const face of list) {
+      const id = face.emojiId.trim().toLowerCase();
+      const name = face.name.trim();
+      if (id && name) names.set(id, name);
+    }
+    this.namesByPackage.set(emojiPackageId, names);
+    return names;
+  }
+
+  private async fetchPackageFaceNames(emojiPackageId: number): Promise<Map<string, string>> {
+    if (this.client.loginState.kind !== 'online') return new Map();
+    try {
+      const list = await this.client.getMarketFaces(emojiPackageId, false);
+      return this.indexFaceNames(emojiPackageId, list);
+    } catch (error) {
+      this.ctx.logger.warn(`Cannot fetch market face names for package ${emojiPackageId}`, error);
+      return new Map();
+    }
+  }
+
+  private async fetchSingleKey(emojiPackageId: number, emojiId: string, cacheKey: string): Promise<string | null> {
+    if (this.client.loginState.kind !== 'online') return null;
+    try {
+      const keys = await this.client.getMarketFaceKeys(emojiPackageId, [emojiId]);
+      const key = keys[0]?.trim() || null;
+      if (key) this.keyByFace.set(cacheKey, key);
+      return key;
+    } catch (error) {
+      this.ctx.logger.warn(`Cannot fetch market face key for ${emojiPackageId}:${emojiId}`, error);
+      return null;
+    }
   }
 }

@@ -1,4 +1,10 @@
-import { type CustomFaceAsset, type FaceDetail, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
+import {
+  type CustomFace,
+  type CustomFaceAsset,
+  type FaceDetail,
+  isOnDemandFaceId,
+  marketFaceSummary,
+} from '@acidify/cecilia-core/model/face';
 import { extractMarketFaceEmojiId, type ImageFormat, maxImageSize } from '@acidify/cecilia-core/model/segment';
 import { useQuery } from '@tanstack/react-query';
 import { useState, useSyncExternalStore } from 'react';
@@ -217,6 +223,61 @@ export async function loadCustomFaceImage(url: string, preloaded?: CustomFaceAss
   bitmap.close();
   const data = new Uint8Array(await blob.arrayBuffer());
   return { blob, data, format: asset.format, width, height, asset };
+}
+
+export interface ResolvedCustomFaceSendPayload {
+  content: CoreInputs['messages']['send']['content'];
+  source: 'custom-face' | 'market-face';
+}
+
+/**
+ * Builds the outgoing message payload for a favorited custom face. Favorited market faces resolve their send key
+ * and send natively as `market-face` segments, falling back to a sticker image if the key cannot be resolved.
+ */
+export async function resolveCustomFaceSendPayload(
+  face: CustomFace,
+  preloaded?: CustomFaceAsset,
+): Promise<ResolvedCustomFaceSendPayload> {
+  if (face.isMarketFace && face.emojiPackageId && face.emojiPackageId > 0 && face.emojiId) {
+    try {
+      const key = await queryClient.fetchQuery(
+        core.faces.marketFaceKey.queryOptions(
+          { emojiPackageId: face.emojiPackageId, emojiId: face.emojiId },
+          { staleTime: 10 * 60_000 },
+        ),
+      );
+      if (key) {
+        return {
+          content: [
+            {
+              type: 'market-face',
+              emojiId: face.emojiId,
+              emojiPackageId: face.emojiPackageId,
+              key,
+              summary: marketFaceSummary({ name: face.marketName ?? '' }),
+            },
+          ],
+          source: 'market-face',
+        };
+      }
+    } catch {
+      // Fall back to sending the cached sticker image when the market face key is unavailable.
+    }
+  }
+  const { data, format, width, height } = await loadCustomFaceImage(face.url, preloaded);
+  return {
+    content: [
+      {
+        type: 'image',
+        data,
+        format,
+        width,
+        height,
+        subType: 'sticker',
+      },
+    ],
+    source: 'custom-face',
+  };
 }
 
 /** Builds the `faces.customAdd` payload for a chat image or market face, or undefined when unsupported. */

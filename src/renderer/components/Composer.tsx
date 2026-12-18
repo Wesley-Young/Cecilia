@@ -81,7 +81,7 @@ import {
   useMenuItems,
 } from '@/lib/extensions/registry';
 import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
-import { loadCustomFaceImage, recordRecentCustomFace } from '@/lib/faces';
+import { loadCustomFaceImage, recordRecentCustomFace, resolveCustomFaceSendPayload } from '@/lib/faces';
 import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
@@ -1251,13 +1251,13 @@ function Editor({
 
   /** Clears the short query text and sends a suggested favorited custom face immediately. */
   const sendSuggestedCustomFace = useCallback(
-    async ({ url, resId, asset }: PickedCustomFace) => {
+    async ({ face, asset }: PickedCustomFace) => {
       if (disabled) return;
       setPasteError(undefined);
       try {
-        const { data, format, width, height } = await loadCustomFaceImage(url, asset);
+        const { content, source } = await resolveCustomFaceSendPayload(face, asset);
         if (unmounted.current) return;
-        recordRecentCustomFace(resId);
+        recordRecentCustomFace(face.resId);
         editor.update(
           () => {
             const root = $getRoot();
@@ -1272,19 +1272,7 @@ function Editor({
           },
         );
         onDraftChangeRef.current?.(undefined);
-        await sendExternalContent(
-          [
-            {
-              type: 'image',
-              data,
-              format,
-              width,
-              height,
-              subType: 'sticker',
-            },
-          ],
-          { source: 'custom-face' },
-        );
+        await sendExternalContent(content, { source });
       } catch (error) {
         if (!unmounted.current) setPasteError(errorMessage(error));
       }
@@ -1294,13 +1282,13 @@ function Editor({
 
   /** Replaces the short query text with an inline sticker image node so the user can keep composing. */
   const insertSuggestedCustomFace = useCallback(
-    async ({ url, resId, asset }: PickedCustomFace) => {
+    async ({ face, asset }: PickedCustomFace) => {
       if (disabled) return;
       setPasteError(undefined);
       try {
-        const { blob, format, width, height } = await loadCustomFaceImage(url, asset);
+        const { blob, format, width, height } = await loadCustomFaceImage(face.url, asset);
         if (unmounted.current) return;
-        recordRecentCustomFace(resId);
+        recordRecentCustomFace(face.resId);
         const image: PastedImage = { file: blob, format, width, height, subType: 'sticker' };
         editor.update(
           () => {

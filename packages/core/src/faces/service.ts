@@ -52,8 +52,8 @@ export class FaceService {
     this.ctx = ctx;
     this.client = client;
     this.catalogDir = catalogDir;
-    this.custom = new CustomFaceIndex(ctx, client, customFacesDir);
     this.market = new MarketFaceCache(ctx, client, marketFacesDir);
+    this.custom = new CustomFaceIndex(ctx, client, customFacesDir, (packageId) => this.market.faceNames(packageId));
   }
 
   /** Loads persisted system face catalog, on-demand extras, custom face index, and market face packages before login. */
@@ -261,6 +261,11 @@ export class FaceService {
   /** Stickers (including keys needed to send) inside one owned market face package. */
   marketFaces(emojiPackageId: number, forceRefresh = false): Promise<MarketFace[]> {
     return this.market.faces(emojiPackageId, forceRefresh);
+  }
+
+  /** Resolves the protocol send key for a single market face (used when sending favorited market faces natively). */
+  marketFaceKey(emojiPackageId: number, emojiId: string): Promise<string | null> {
+    return this.market.resolveFaceKey(emojiPackageId, emojiId);
   }
 
   dispose() {

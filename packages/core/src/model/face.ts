@@ -71,6 +71,8 @@ export interface CustomFace {
   isMarketFace: boolean;
   emojiPackageId: number | null;
   emojiId: string | null;
+  /** Official market face name resolved from its package metadata when `isMarketFace` is true. */
+  marketName?: string;
 }
 
 /** Locally cached image asset for one favorited custom face (sticker). */

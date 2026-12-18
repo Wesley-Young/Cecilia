@@ -11,9 +11,10 @@ import {
   Spinner,
   Tabs,
   TextField,
+  ToggleButton,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Check, ImageOff, Pencil, RefreshCw, Sticker, Trash2, X } from 'lucide-react';
+import { Check, ImageOff, Pencil, RefreshCw, Sticker, Store, Trash2, X } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
@@ -239,6 +240,7 @@ function CustomFaceManageRow({
   onDelete: (face: CustomFace) => void;
 }) {
   const desc = face.desc.trim();
+  const marketName = face.isMarketFace ? (face.marketName?.trim() ?? '') : '';
   const canManage = online && Boolean(face.resId);
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -310,26 +312,35 @@ function CustomFaceManageRow({
         </form>
       ) : (
         <>
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
             {canManage ? (
               <button
                 type="button"
                 title={desc || '点击添加备注'}
                 aria-label={desc ? `修改备注：${desc}` : '添加备注'}
                 onClick={() => onStartEdit(face)}
-                className="group flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
+                className="flex max-w-full cursor-pointer items-center rounded-lg px-2 py-0.5 text-left outline-none transition-colors hover:bg-default focus-visible:ring-2 focus-visible:ring-focus"
               >
-                <span className={`min-w-0 truncate text-sm ${desc ? 'text-foreground' : 'text-muted'}`}>
+                <span className={`min-w-0 truncate text-sm leading-5 ${desc ? 'text-foreground' : 'text-muted/75'}`}>
                   {desc || '无备注'}
                 </span>
               </button>
             ) : (
               <p
                 title={desc || undefined}
-                className={`truncate px-2 text-sm ${desc ? 'text-foreground' : 'text-muted'}`}
+                className={`max-w-full truncate px-2 py-0.5 text-sm leading-5 ${desc ? 'text-foreground' : 'text-muted/75'}`}
               >
                 {desc || '无备注'}
               </p>
+            )}
+            {face.isMarketFace && (
+              <div
+                title={marketName ? `市场表情：${marketName}` : '市场表情'}
+                className="flex max-w-full items-center gap-1 px-2 text-muted text-xs leading-4"
+              >
+                <Store className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+                <span className="min-w-0 truncate">{marketName || '市场表情'}</span>
+              </div>
             )}
           </div>
 
@@ -373,6 +384,7 @@ function CustomFaceManageContent({
   onClose: () => void;
 }) {
   const [filter, setFilter] = useState<FilterMode>('all');
+  const [marketOnly, setMarketOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [editingResId, setEditingResId] = useState<string | null>(null);
@@ -423,31 +435,53 @@ function CustomFaceManageContent({
 
   // Reverse so newly added favorites appear at the top, matching CustomFacePicker.
   const allFaces = useMemo(() => [...(customListQuery.data ?? [])].reverse(), [customListQuery.data]);
-  const remarkedCount = useMemo(() => allFaces.filter((face) => face.desc.trim().length > 0).length, [allFaces]);
-  const unremarkedCount = allFaces.length - remarkedCount;
+  const marketCount = useMemo(() => allFaces.filter((face) => face.isMarketFace).length, [allFaces]);
+  const scopedFaces = useMemo(
+    () => (marketOnly ? allFaces.filter((face) => face.isMarketFace) : allFaces),
+    [allFaces, marketOnly],
+  );
+  const remarkedCount = useMemo(() => scopedFaces.filter((face) => face.desc.trim().length > 0).length, [scopedFaces]);
+  const unremarkedCount = scopedFaces.length - remarkedCount;
 
   const filterCounts = {
-    all: allFaces.length,
+    all: scopedFaces.length,
     remarked: remarkedCount,
     unremarked: unremarkedCount,
   } satisfies Record<FilterMode, number>;
 
   const filterFaces = useMemo(() => {
-    if (filter === 'remarked') return allFaces.filter((face) => face.desc.trim().length > 0);
-    if (filter === 'unremarked') return allFaces.filter((face) => face.desc.trim().length === 0);
-    return allFaces;
-  }, [allFaces, filter]);
+    if (filter === 'remarked') return scopedFaces.filter((face) => face.desc.trim().length > 0);
+    if (filter === 'unremarked') return scopedFaces.filter((face) => face.desc.trim().length === 0);
+    return scopedFaces;
+  }, [scopedFaces, filter]);
 
   const searchIndex = useMemo(() => {
-    const remarked = filterFaces.filter((face) => face.desc.trim().length > 0);
-    if (remarked.length === 0) return undefined;
-    return new SearchIndex(remarked, (face) => ({ names: customFaceSearchNames(face.desc) }));
+    const entries: Array<{ face: CustomFace; names: readonly string[]; tier: number }> = [];
+    for (const face of filterFaces) {
+      const descNames = customFaceSearchNames(face.desc);
+      if (descNames.length > 0) entries.push({ face, names: descNames, tier: 0 });
+      if (face.isMarketFace && face.marketName) {
+        const marketNames = customFaceSearchNames(face.marketName);
+        if (marketNames.length > 0) entries.push({ face, names: marketNames, tier: 1 });
+      }
+    }
+    if (entries.length === 0) return undefined;
+    return new SearchIndex(entries, (entry) => ({ names: entry.names, tier: entry.tier }));
   }, [filterFaces]);
 
   const trimmedQuery = query.trim();
   const visibleFaces = useMemo(() => {
     if (!trimmedQuery) return filterFaces;
-    return searchIndex ? searchIndex.search(trimmedQuery) : [];
+    if (!searchIndex) return [];
+    const seen = new Set<string>();
+    const results: CustomFace[] = [];
+    for (const entry of searchIndex.search(trimmedQuery)) {
+      const key = entry.face.resId || entry.face.url;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push(entry.face);
+    }
+    return results;
   }, [filterFaces, searchIndex, trimmedQuery]);
 
   const manageableVisibleFaces = useMemo(() => visibleFaces.filter((face) => Boolean(face.resId)), [visibleFaces]);
@@ -505,12 +539,18 @@ function CustomFaceManageContent({
   };
 
   const emptyMessage = trimmedQuery
-    ? '没有匹配该备注的收藏表情'
-    : filter === 'remarked'
-      ? '还没有设置备注的收藏表情'
-      : filter === 'unremarked'
-        ? '所有收藏表情都已设置备注'
-        : '还没有收藏的表情包';
+    ? '没有匹配的收藏表情'
+    : marketOnly
+      ? filter === 'remarked'
+        ? '没有设置备注的市场表情'
+        : filter === 'unremarked'
+          ? '所有市场表情都已设置备注'
+          : '收藏中还没有市场表情'
+      : filter === 'remarked'
+        ? '还没有设置备注的收藏表情'
+        : filter === 'unremarked'
+          ? '所有收藏表情都已设置备注'
+          : '还没有收藏的表情包';
 
   return (
     <>
@@ -534,47 +574,61 @@ function CustomFaceManageContent({
         </div>
       </header>
 
-      <div className="flex shrink-0 items-center gap-2 border-separator border-b bg-surface/50 px-3.5 py-2.5">
-        <Tabs
-          selectedKey={filter}
-          onSelectionChange={(key) => {
-            setFilter(key as FilterMode);
-            if (!saveDesc.isPending) {
-              saveDesc.reset();
-              setEditingResId(null);
-              setDraftDesc('');
-            }
-          }}
-          className="shrink-0 gap-0"
-        >
-          <Tabs.ListContainer>
-            <Tabs.List aria-label="备注筛选">
-              {(['all', 'remarked', 'unremarked'] as const).map((mode) => (
-                <Tabs.Tab key={mode} id={mode} className="h-7 w-auto shrink-0 whitespace-nowrap px-2.5 text-xs">
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
-                    <span>{filterLabels[mode]}</span>
-                    <span className="text-muted">{filterCounts[mode]}</span>
-                  </span>
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
-          </Tabs.ListContainer>
-        </Tabs>
-
-        <SearchField
-          variant="secondary"
-          aria-label="搜索表情备注"
-          value={query}
-          onChange={setQuery}
-          className="min-w-0 flex-1"
-        >
+      <div className="flex shrink-0 flex-col gap-2 border-separator border-b bg-surface/50 px-3.5 py-2.5">
+        <SearchField variant="secondary" aria-label="搜索收藏表情" value={query} onChange={setQuery} className="w-full">
           <SearchField.Group>
             <SearchField.SearchIcon />
             <SearchField.Input placeholder="搜索备注" autoFocus />
             <SearchField.ClearButton />
           </SearchField.Group>
         </SearchField>
+
+        <div className="flex items-center justify-between gap-2">
+          <Tabs
+            selectedKey={filter}
+            onSelectionChange={(key) => {
+              setFilter(key as FilterMode);
+              if (!saveDesc.isPending) {
+                saveDesc.reset();
+                setEditingResId(null);
+                setDraftDesc('');
+              }
+            }}
+            className="shrink-0 gap-0"
+          >
+            <Tabs.ListContainer>
+              <Tabs.List aria-label="备注筛选">
+                {(['all', 'remarked', 'unremarked'] as const).map((mode) => (
+                  <Tabs.Tab key={mode} id={mode} className="h-7 w-auto shrink-0 whitespace-nowrap px-2.5 text-xs">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                      <span>{filterLabels[mode]}</span>
+                      <span className="text-muted">{filterCounts[mode]}</span>
+                    </span>
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
+
+          <ToggleButton
+            size="sm"
+            isSelected={marketOnly}
+            onChange={(next) => {
+              setMarketOnly(next);
+              if (!saveDesc.isPending) {
+                saveDesc.reset();
+                setEditingResId(null);
+                setDraftDesc('');
+              }
+            }}
+            className="h-9 shrink-0 gap-1.5 px-3 text-xs tabular-nums"
+          >
+            <Store className="size-3.5" aria-hidden="true" />
+            <span>市场表情</span>
+            <span className={marketOnly ? 'opacity-80' : 'text-muted'}>{marketCount}</span>
+          </ToggleButton>
+        </div>
       </div>
 
       {customRefresh.isError && (
@@ -604,13 +658,14 @@ function CustomFaceManageContent({
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
             <Sticker aria-hidden="true" className="size-8 text-muted/40" />
             <p className="text-muted text-sm">{emptyMessage}</p>
-            {(trimmedQuery || filter !== 'all') && (
+            {(trimmedQuery || filter !== 'all' || marketOnly) && (
               <Button
                 variant="secondary"
                 size="sm"
                 onPress={() => {
                   setQuery('');
                   setFilter('all');
+                  setMarketOnly(false);
                 }}
               >
                 查看全部

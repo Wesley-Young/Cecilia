@@ -1911,6 +1911,11 @@ export class AcidifyClient extends ChatClient {
     return (await this.online().faces.fetchMarketFaces(emojiPackageId, fetchKeys)).map(toMarketFace);
   }
 
+  async getMarketFaceKeys(emojiPackageId: number, emojiIds: string[]): Promise<string[]> {
+    if (emojiIds.length === 0) return [];
+    return this.online().faces.fetchMarketFaceKeys(emojiPackageId, emojiIds);
+  }
+
   private qzoneError(error: unknown, fallback: string): AppError {
     if (error instanceof AppError) return error;
     const info = classifyError(error);

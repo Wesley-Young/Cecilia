@@ -8,6 +8,10 @@ import { publicProcedure } from '../procedures.ts';
 
 const faceDetailInput = z.object({ faceId: z.number().int().min(0) });
 const marketPackageInput = z.object({ emojiPackageId: z.number().int().positive() });
+const marketFaceKeyInput = z.object({
+  emojiPackageId: z.number().int().positive(),
+  emojiId: z.string().trim().refine(isMarketFaceEmojiId, '无效的市场表情'),
+});
 const customAddInput = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('image'),
@@ -54,5 +58,8 @@ export function faceRoutes(faces: FaceService, store: ChatStore) {
     marketFacesRefresh: publicProcedure
       .input(marketPackageInput)
       .mutation(({ input }) => faces.marketFaces(input.emojiPackageId, true)),
+    marketFaceKey: publicProcedure
+      .input(marketFaceKeyInput)
+      .query(({ input }) => faces.marketFaceKey(input.emojiPackageId, input.emojiId)),
   };
 }

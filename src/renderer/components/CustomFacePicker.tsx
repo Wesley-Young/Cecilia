@@ -81,8 +81,7 @@ function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null)
 }
 
 export interface PickedCustomFace {
-  url: string;
-  resId?: string;
+  face: CustomFace;
   asset?: CustomFaceAsset;
 }
 
@@ -162,7 +161,7 @@ function CustomFaceCell({
       if (accountId) reload.mutate({ accountId, url });
       return;
     }
-    onPick({ url, resId: face.resId || undefined, asset });
+    onPick({ face, asset });
   };
 
   const onContextMenu =

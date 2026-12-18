@@ -75,7 +75,7 @@ function SuggestTile({
   onInsert: (picked: PickedCustomFace) => void;
 }) {
   const { url } = face;
-  const desc = face.desc.trim();
+  const label = face.desc.trim() || (face.isMarketFace ? (face.marketName?.trim() ?? '') : '');
   const [brokenSrc, setBrokenSrc] = useState<string>();
   const [attempt, setAttempt] = useState(0);
 
@@ -105,7 +105,7 @@ function SuggestTile({
       if (accountId) reload.mutate({ accountId, url });
       return;
     }
-    const picked: PickedCustomFace = { url, resId: face.resId || undefined, asset };
+    const picked: PickedCustomFace = { face, asset };
     if (insert) onInsert(picked);
     else onSend(picked);
   };
@@ -125,8 +125,8 @@ function SuggestTile({
     <button
       type="button"
       data-suggest-tile
-      title={desc || undefined}
-      aria-label={broken ? '重新加载表情' : desc ? `发送收藏表情：${desc}` : '发送收藏表情'}
+      title={label || undefined}
+      aria-label={broken ? '重新加载表情' : label ? `发送收藏表情：${label}` : '发送收藏表情'}
       // Keeps focus in the editor on pointer click so focus tracking does not hide the strip prematurely.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
@@ -194,15 +194,18 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: online }));
   const recentIds = useRecentCustomFaces();
 
-  // Order recently used stickers first, then newest favorites, indexing only entries that have a remark.
+  // Order recently used stickers first, then newest favorites.
+  // User remarks rank in tier 0; official market face names rank lower in tier 1.
   const index = useMemo(() => {
     const raw = customListQuery.data;
     if (!raw || raw.length === 0) return undefined;
-    const remarked = [...raw].reverse().filter((face) => face.desc.trim().length > 0);
-    if (remarked.length === 0) return undefined;
-    let ordered = remarked;
+    const candidates = [...raw]
+      .reverse()
+      .filter((face) => face.desc.trim().length > 0 || (face.isMarketFace && Boolean(face.marketName?.trim())));
+    if (candidates.length === 0) return undefined;
+    let ordered = candidates;
     if (recentIds.length > 0) {
-      const byResId = new Map(remarked.map((face) => [face.resId, face]));
+      const byResId = new Map(candidates.map((face) => [face.resId, face]));
       const recents: CustomFace[] = [];
       const seen = new Set<string>();
       for (const id of recentIds) {
@@ -212,9 +215,19 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
           seen.add(face.resId);
         }
       }
-      ordered = [...recents, ...remarked.filter((face) => !seen.has(face.resId))];
+      ordered = [...recents, ...candidates.filter((face) => !seen.has(face.resId))];
     }
-    return new SearchIndex(ordered, (face) => ({ names: customFaceSearchNames(face.desc) }));
+    const entries: Array<{ face: CustomFace; names: readonly string[]; tier: number }> = [];
+    for (const face of ordered) {
+      const descNames = customFaceSearchNames(face.desc);
+      if (descNames.length > 0) entries.push({ face, names: descNames, tier: 0 });
+      if (face.isMarketFace && face.marketName) {
+        const marketNames = customFaceSearchNames(face.marketName);
+        if (marketNames.length > 0) entries.push({ face, names: marketNames, tier: 1 });
+      }
+    }
+    if (entries.length === 0) return undefined;
+    return new SearchIndex(entries, (entry) => ({ names: entry.names, tier: entry.tier }));
   }, [customListQuery.data, recentIds]);
 
   const syncRawQuery = useCallback(() => {
@@ -323,7 +336,16 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
   const suppressed = suppressedRefs.some((ref) => ref.current);
   const suggestions = useMemo(() => {
     if (!focused || !query || query === dismissedQuery || suppressed || !index) return [];
-    return index.search(query).slice(0, maxSuggestions);
+    const seen = new Set<string>();
+    const results: CustomFace[] = [];
+    for (const entry of index.search(query)) {
+      const key = entry.face.resId || entry.face.url;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push(entry.face);
+      if (results.length >= maxSuggestions) break;
+    }
+    return results;
   }, [dismissedQuery, focused, index, query, suppressed]);
 
   const visible = suggestions.length > 0;

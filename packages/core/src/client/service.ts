@@ -298,6 +298,9 @@ export abstract class ChatClient {
   /** Stickers inside one owned market face package (`getMarketFaces`). */
   abstract getMarketFaces(emojiPackageId: number, fetchKeys?: boolean): Promise<MarketFace[]>;
 
+  /** Send keys for specific market faces inside `emojiPackageId` (`BQMallSvc.TabOpReq`). */
+  abstract getMarketFaceKeys(emojiPackageId: number, emojiIds: string[]): Promise<string[]>;
+
   abstract getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage>;
   abstract getQzoneFeedDetail(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneFeedDetail>;
   abstract getQzoneComments(feed: QzoneFeedRef, attachInfo?: string): Promise<QzoneCommentPage>;

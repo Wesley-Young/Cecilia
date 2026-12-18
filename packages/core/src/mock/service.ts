@@ -1023,19 +1023,44 @@ const mockCustomFaceDescs: readonly string[] = [
 
 let cachedMockCustomFaces: CustomFace[] | undefined;
 function getMockCustomFaces(): CustomFace[] {
-  cachedMockCustomFaces ??= mockCustomFacePalette.map((color, index) => {
-    const url = synthesizeMockStickerPng(color, index);
-    const md5 = createHash('md5').update(url).digest('hex');
-    return {
-      url,
-      resId: `mock_custom_${index + 1}_${md5}`,
-      md5,
-      desc: mockCustomFaceDescs[index] ?? '',
-      isMarketFace: false,
-      emojiPackageId: null,
-      emojiId: null,
-    };
-  });
+  if (!cachedMockCustomFaces) {
+    const normalFaces: CustomFace[] = mockCustomFacePalette.map((color, index) => {
+      const url = synthesizeMockStickerPng(color, index);
+      const md5 = createHash('md5').update(url).digest('hex');
+      return {
+        url,
+        resId: `mock_custom_${index + 1}_${md5}`,
+        md5,
+        desc: mockCustomFaceDescs[index] ?? '',
+        isMarketFace: false,
+        emojiPackageId: null,
+        emojiId: null,
+      };
+    });
+    const marketSpecs: readonly { emojiPackageId: number; itemIndex: number; desc: string }[] = [
+      { emojiPackageId: 10001, itemIndex: 0, desc: '' },
+      { emojiPackageId: 10001, itemIndex: 1, desc: '猫猫贴贴' },
+      { emojiPackageId: 10002, itemIndex: 3, desc: '' },
+    ];
+    const marketFaces: CustomFace[] = marketSpecs.flatMap(({ emojiPackageId, itemIndex, desc }) => {
+      const face = buildMockMarketFaces(emojiPackageId, false)[itemIndex];
+      if (!face) return [];
+      const url = synthesizeMockMarketFacePng(face.emojiId);
+      const md5 = createHash('md5').update(url).digest('hex');
+      return [
+        {
+          url,
+          resId: `${self.uin}_0_0_1_${md5}_${emojiPackageId}_${face.emojiId}`,
+          md5,
+          desc,
+          isMarketFace: true,
+          emojiPackageId,
+          emojiId: face.emojiId,
+        },
+      ];
+    });
+    cachedMockCustomFaces = [...normalFaces, ...marketFaces];
+  }
   return cachedMockCustomFaces.map((face) => ({ ...face }));
 }
 
@@ -4030,6 +4055,14 @@ export class MockClient extends ChatClient {
     this.ensureOnline();
     await delay(180);
     return buildMockMarketFaces(emojiPackageId, fetchKeys);
+  }
+
+  async getMarketFaceKeys(emojiPackageId: number, emojiIds: string[]): Promise<string[]> {
+    this.ensureOnline();
+    await delay(100);
+    const faces = buildMockMarketFaces(emojiPackageId, true);
+    const keyById = new Map(faces.map((face) => [face.emojiId.toLowerCase(), face.key]));
+    return emojiIds.map((id) => keyById.get(id.toLowerCase()) ?? '');
   }
 
   /** Some group chatter now and then, so there is something to receive. */

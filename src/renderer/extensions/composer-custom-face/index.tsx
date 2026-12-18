@@ -4,7 +4,7 @@ import { Sticker } from 'lucide-react';
 
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import type { ComposerToolbarContext, RendererExtensionDefinition } from '@/lib/extensions/types';
-import { loadCustomFaceImage, recordRecentCustomFace } from '@/lib/faces';
+import { recordRecentCustomFace, resolveCustomFaceSendPayload } from '@/lib/faces';
 import { errorMessage } from '@/lib/rpc';
 
 function CustomFaceButton({ disabled, placement, sendContent, setError, focus }: ComposerToolbarContext) {
@@ -28,28 +28,14 @@ function CustomFaceButton({ disabled, placement, sendContent, setError, focus }:
     );
   };
 
-  const sendCustomFace = async ({ url, resId, asset: preloaded }: PickedCustomFace) => {
+  const sendCustomFace = async ({ face, asset: preloaded }: PickedCustomFace) => {
     if (disabled) return;
     setError(undefined);
     focus();
     try {
-      const { data, format, width, height } = await loadCustomFaceImage(url, preloaded);
-      recordRecentCustomFace(resId);
-      await sendContent(
-        [
-          {
-            type: 'image',
-            data,
-            format,
-            width,
-            height,
-            subType: 'sticker',
-          },
-        ],
-        {
-          source: 'custom-face',
-        },
-      );
+      const { content, source } = await resolveCustomFaceSendPayload(face, preloaded);
+      recordRecentCustomFace(face.resId);
+      await sendContent(content, { source });
     } catch (error) {
       setError(errorMessage(error));
     }

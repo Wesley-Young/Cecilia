@@ -11,6 +11,8 @@ import { join } from 'node:path';
 const indexFile = 'index.json';
 /** Maximum idle time waiting for response headers or incoming bytes while downloading a market face image. */
 const imageDownloadTimeoutMs = 20_000;
+/** Maximum concurrent public package metadata requests when enriching favorited market face names. */
+const maxMarketNameFetchConcurrency = 4;
 
 function isSupportedUrl(raw: string): boolean {
   if (raw.startsWith('data:image/')) return true;
@@ -38,6 +40,9 @@ function parseCachedCustomFace(raw: unknown): CustomFace | null {
         ? candidate.emojiPackageId
         : null,
     emojiId: typeof candidate.emojiId === 'string' && candidate.emojiId ? candidate.emojiId : null,
+    ...(typeof candidate.marketName === 'string' && candidate.marketName.trim()
+      ? { marketName: candidate.marketName.trim() }
+      : {}),
   };
 }
 
@@ -50,16 +55,23 @@ export class CustomFaceIndex {
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
   private readonly cacheDir: string | null;
+  private readonly resolveMarketFaceNames?: (emojiPackageId: number) => Promise<Map<string, string>>;
 
   private items: CustomFace[] = [];
   private refreshing: Promise<CustomFace[]> | undefined;
   private persistChain: Promise<void> = Promise.resolve();
   private syncedThisSession = false;
 
-  constructor(ctx: ChatContext, client: ChatClient, cacheDir: string | null) {
+  constructor(
+    ctx: ChatContext,
+    client: ChatClient,
+    cacheDir: string | null,
+    resolveMarketFaceNames?: (emojiPackageId: number) => Promise<Map<string, string>>,
+  ) {
     this.ctx = ctx;
     this.client = client;
     this.cacheDir = cacheDir;
+    this.resolveMarketFaceNames = resolveMarketFaceNames;
   }
 
   /** Loads the last persisted custom face catalog from disk so cached stickers resolve before login finishes. */
@@ -335,11 +347,51 @@ export class CustomFaceIndex {
       return this.snapshot();
     }
 
+    await this.enrichMarketNames(remote);
+
     this.setItems(remote);
     this.syncedThisSession = true;
 
     await this.persist();
     this.ctx.emit('faces/custom-updated', undefined);
     return this.snapshot();
+  }
+
+  private async enrichMarketNames(faces: CustomFace[]): Promise<void> {
+    const cachedByResId = new Map<string, string>();
+    for (const item of this.items) {
+      if (item.resId && item.marketName) cachedByResId.set(item.resId, item.marketName);
+    }
+
+    const packageIds = new Set<number>();
+    for (const face of faces) {
+      if (face.isMarketFace && face.emojiPackageId && face.emojiPackageId > 0 && face.emojiId) {
+        packageIds.add(face.emojiPackageId);
+      }
+    }
+    if (packageIds.size === 0 || !this.resolveMarketFaceNames) return;
+
+    const namesByPackage = new Map<number, Map<string, string>>();
+    const queue = [...packageIds];
+    const workerCount = Math.min(maxMarketNameFetchConcurrency, queue.length);
+    const resolveNames = this.resolveMarketFaceNames;
+
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (queue.length > 0) {
+          const packageId = queue.shift();
+          if (packageId === undefined) return;
+          const names = await resolveNames(packageId).catch(() => new Map<string, string>());
+          namesByPackage.set(packageId, names);
+        }
+      }),
+    );
+
+    for (const face of faces) {
+      if (!face.isMarketFace || !face.emojiPackageId || !face.emojiId) continue;
+      const official = namesByPackage.get(face.emojiPackageId)?.get(face.emojiId.trim().toLowerCase());
+      const resolved = official || (face.resId ? cachedByResId.get(face.resId) : undefined);
+      if (resolved) face.marketName = resolved;
+    }
   }
 }
