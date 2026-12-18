@@ -1,5 +1,5 @@
 import { type GroupMember, maxMemberTitleBytes, utf8ByteLength } from '@acidify/cecilia-core/model/contact';
-import { Button, Description, FieldError, Input, Modal, TextField, toast } from '@heroui/react';
+import { Button, Description, FieldError, Input, Modal, TextField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 
@@ -27,15 +27,7 @@ export default function EditTitleDialog({ group, member, onClose }: Props) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (tooLong) return;
-    save.mutate(
-      { group, uin: member.uin, title: trimmed },
-      {
-        onSuccess: () => {
-          toast(trimmed ? '已授予群头衔' : '已清除群头衔');
-          onClose();
-        },
-      },
-    );
+    save.mutate({ group, uin: member.uin, title: trimmed }, { onSuccess: onClose });
   };
 
   return (

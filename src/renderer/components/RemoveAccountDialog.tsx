@@ -1,4 +1,4 @@
-import { AlertDialog, Button, toast } from '@heroui/react';
+import { AlertDialog, Button } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 
 import { errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
@@ -16,7 +16,6 @@ export default function RemoveAccountDialog({ profile, onClose }: Props) {
     ...shell.accounts.remove.mutationOptions(),
     onSuccess: (next) => {
       queryClient.setQueryData(shell.accounts.state.queryKey(), next);
-      toast('已删除账号');
       onClose();
     },
   });

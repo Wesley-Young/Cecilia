@@ -30,7 +30,6 @@ export default function CollectionEditorDialog({ editor, groups, online, onClose
     ...core.collections.createText.mutationOptions(),
     onSuccess: (result) => {
       invalidateCollectionsQueries(result.cid);
-      toast('已新建收藏');
       onSaved?.(result.cid);
       onClose();
     },
@@ -41,7 +40,6 @@ export default function CollectionEditorDialog({ editor, groups, online, onClose
     ...core.collections.updateText.mutationOptions(),
     onSuccess: () => {
       invalidateCollectionsQueries(editor?.cid);
-      toast('收藏已更新');
       onSaved?.(editor?.cid);
       onClose();
     },

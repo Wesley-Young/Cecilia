@@ -1,5 +1,5 @@
 import type { SettingsView } from '@acidify/cecilia-core/model/settings';
-import { Button, FieldError, Input, Label, ListBox, Select, TextField, toast } from '@heroui/react';
+import { Button, FieldError, Input, Label, ListBox, Select, TextField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 
@@ -39,7 +39,6 @@ export default function AddAccountForm({
     ...shell.accounts.add.mutationOptions(),
     onSuccess: (next) => {
       queryClient.setQueryData(shell.accounts.state.queryKey(), next);
-      toast('已添加账号');
       onAdded?.();
     },
   });

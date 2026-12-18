@@ -98,7 +98,6 @@ export default function NetworkProxyCard() {
           queryClient.setQueryData(shell.prefs.get.queryKey(), next);
           setEditingCustom(false);
           setProxyDraft(undefined);
-          toast('网络代理已保存');
         },
       },
     );

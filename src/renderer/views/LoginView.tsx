@@ -109,7 +109,6 @@ function ClearCredentialsDialog({
                   { clearCredentials: true },
                   {
                     onSuccess: () => {
-                      toast('已清除登录凭据');
                       onCleared();
                       onClose();
                     },
@@ -149,7 +148,6 @@ function LoginBody({
     ...shell.accounts.switch.mutationOptions(),
     onSuccess: (next) => {
       queryClient.setQueryData(shell.accounts.state.queryKey(), next);
-      toast('已切换账号');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });

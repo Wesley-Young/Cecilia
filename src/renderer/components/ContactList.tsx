@@ -229,9 +229,6 @@ export default function ContactList({ online, selected, notificationUnread, onSe
   const groups = useQuery(core.contacts.groups.queryOptions());
   const manualRefresh = useMutation({
     ...core.contacts.refresh.mutationOptions(),
-    onSuccess: (refreshed) => {
-      if (refreshed) toast('联系人已刷新');
-    },
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const { mutate: refreshIfStale } = useMutation(core.contacts.refresh.mutationOptions());

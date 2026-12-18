@@ -23,7 +23,6 @@ export default function AccountList({ profiles, activeId, onSwitched, className 
     ...shell.accounts.switch.mutationOptions(),
     onSuccess: (next) => {
       queryClient.setQueryData(shell.accounts.state.queryKey(), next);
-      toast('已切换账号');
       onSwitched?.();
     },
     onError: (error) => toast.danger(errorMessage(error)),

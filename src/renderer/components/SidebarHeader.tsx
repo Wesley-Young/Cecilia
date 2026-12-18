@@ -33,7 +33,6 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
     ...shell.accounts.switch.mutationOptions(),
     onSuccess: (next) => {
       queryClient.setQueryData(shell.accounts.state.queryKey(), next);
-      toast('已切换账号');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });

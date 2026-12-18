@@ -105,7 +105,6 @@ function FriendCategoriesContent({ online, onClose, onMutatingChange }: ContentP
       setDraftIds(null);
       setEditingId(null);
       setDeletingId(null);
-      toast('好友分组已刷新');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
@@ -114,7 +113,6 @@ function FriendCategoriesContent({ online, onClose, onMutatingChange }: ContentP
     ...core.contacts.createFriendCategory.mutationOptions(),
     onSuccess: () => {
       setNewName('');
-      toast('已新建分组');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
@@ -124,7 +122,6 @@ function FriendCategoriesContent({ online, onClose, onMutatingChange }: ContentP
     onSuccess: () => {
       setEditingId(null);
       setEditingName('');
-      toast('分组名称已更新');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
@@ -133,7 +130,6 @@ function FriendCategoriesContent({ online, onClose, onMutatingChange }: ContentP
     ...core.contacts.deleteFriendCategory.mutationOptions(),
     onSuccess: () => {
       setDeletingId(null);
-      toast('分组已删除');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
@@ -142,7 +138,6 @@ function FriendCategoriesContent({ online, onClose, onMutatingChange }: ContentP
     ...core.contacts.reorderFriendCategories.mutationOptions(),
     onSuccess: () => {
       setDraftIds(null);
-      toast('分组顺序已保存');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });

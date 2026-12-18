@@ -31,6 +31,9 @@ const pageSize = 30;
 /** Start loading the next page when the bottom is within this many pixels. */
 const loadThreshold = 320;
 
+/** Tracks the currently visible `(group, folderId)` inside an open `GroupFilesDialog` so completion toasts fire only in the background. */
+let activeGroupFilesView: { group: number; folderId: string } | null = null;
+
 type EntryRow = { kind: 'folder'; key: string; folder: GroupFolder } | { kind: 'file'; key: string; file: GroupFile };
 
 type ListRow = EntryRow | { kind: 'footer'; key: 'footer' };
@@ -278,6 +281,14 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   const current = path.at(-1) ?? rootCrumb;
   const canGoBack = path.length > 1;
 
+  useEffect(() => {
+    const view = { group, folderId: current.folderId };
+    activeGroupFilesView = view;
+    return () => {
+      if (activeGroupFilesView === view) activeGroupFilesView = null;
+    };
+  }, [group, current.folderId]);
+
   const login = useQuery(core.login.state.queryOptions());
   const online = login.data?.kind === 'online';
 
@@ -512,6 +523,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
       },
     });
     if (!result.started || result.aborted || result.succeeded === 0) return;
+    if (activeGroupFilesView?.group === group && activeGroupFilesView.folderId === folderId) return;
     const destination = folderId === '/' ? '' : ` 到 ${folderName}`;
     if (result.succeeded === 1) toast(`已上传 ${result.lastSuccessName}${destination}`);
     else toast(`已上传 ${result.succeeded} 个文件${destination}`);

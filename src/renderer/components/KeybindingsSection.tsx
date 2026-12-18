@@ -253,7 +253,7 @@ export default function KeybindingsSection() {
                 onPress={() => {
                   setResetOpen(false);
                   setProblem(undefined);
-                  save.mutate({ keybindings: {} }, { onSuccess: () => toast('已恢复默认快捷键') });
+                  save.mutate({ keybindings: {} });
                 }}
               >
                 恢复默认

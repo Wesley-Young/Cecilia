@@ -11,7 +11,6 @@ import {
   Spinner,
   Tabs,
   TextField,
-  toast,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, ImageOff, Pencil, RefreshCw, Sticker, Trash2, X } from 'lucide-react';
@@ -69,7 +68,6 @@ export function DeleteCustomFaceDialog({
     core.faces.customDelete.mutationOptions({
       onSuccess: (next, variables) => {
         queryClient.setQueryData(core.faces.customList.queryKey(), next);
-        toast(variables.resIds.length === 1 ? '已删除收藏表情' : `已删除 ${variables.resIds.length} 张收藏表情`);
         onDeleted?.(variables.resIds);
         onClose();
       },

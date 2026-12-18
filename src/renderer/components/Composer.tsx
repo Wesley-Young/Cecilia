@@ -1335,6 +1335,8 @@ function Editor({
       },
     });
     if (!result.started || result.aborted) return;
+    const activePeer = getActiveChatSession()?.peer;
+    if (activePeer && peerKey(activePeer) === peerKey(peer)) return;
     if (result.succeeded === 1) {
       toast(`已发送 ${result.lastSuccessName}`);
     } else if (result.succeeded > 1) {

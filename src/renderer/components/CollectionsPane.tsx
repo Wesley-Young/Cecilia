@@ -478,7 +478,6 @@ export default function CollectionsPane() {
       setDeleteTarget(null);
       if (deletedCid && selectedItem?.cid === deletedCid) closeCollectionDetail();
       invalidateCollectionsQueries(deletedCid);
-      toast('已删除收藏');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });

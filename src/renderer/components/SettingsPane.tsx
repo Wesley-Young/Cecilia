@@ -597,7 +597,6 @@ function AppearanceSection() {
     save({ uiFont: trimmedDraft })
       .then(() => {
         setEditedFont(undefined);
-        toast(trimmedDraft ? '界面字体已更新' : '已恢复默认字体');
       })
       .catch(() => {});
   };
@@ -607,7 +606,6 @@ function AppearanceSection() {
     save({ uiFont: '' })
       .then(() => {
         setEditedFont(undefined);
-        toast('已恢复默认字体');
       })
       .catch(() => {});
   };
@@ -1141,7 +1139,6 @@ function CustomCssCard() {
       syncState(next);
       if (next.pendingRevertAt === null) {
         setDraft(undefined);
-        toast(next.css.trim() === '' ? '已清空自定义 CSS' : '自定义 CSS 已更新');
       }
     },
     onError: (error) => toast.danger(errorMessage(error)),
@@ -1151,7 +1148,6 @@ function CustomCssCard() {
     ...shell.customCss.setEnabled.mutationOptions(),
     onSuccess: (next) => {
       syncState(next);
-      if (!next.enabled) toast('已停用自定义 CSS');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
@@ -1161,7 +1157,6 @@ function CustomCssCard() {
     onSuccess: (next) => {
       syncState(next);
       setDraft(undefined);
-      toast('自定义 CSS 已保存');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
@@ -1170,7 +1165,6 @@ function CustomCssCard() {
     ...shell.customCss.revert.mutationOptions(),
     onSuccess: (next) => {
       syncState(next);
-      toast('已撤销自定义 CSS 更改');
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });

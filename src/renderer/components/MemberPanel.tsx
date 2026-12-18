@@ -86,7 +86,6 @@ function MemberPanelContent({ group, isOpen }: Props) {
   const online = useQuery(core.login.state.queryOptions()).data?.kind === 'online';
   const refreshMembers = useMutation({
     ...core.contacts.refreshMembers.mutationOptions(),
-    onSuccess: () => toast('群成员已刷新'),
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const [query, setQuery] = useState('');

@@ -83,7 +83,6 @@ function RemarkRow({ friend, online }: { friend: Friend; online: boolean }) {
       {
         onSuccess: () => {
           setEditing(false);
-          toast(nextRemark ? '备注已更新' : '备注已清除');
         },
         onError: (error) => toast.danger(errorMessage(error)),
       },
@@ -206,7 +205,6 @@ function CategoryRow({
     setCategory.mutate(
       { uin: friend.uin, categoryId: nextId },
       {
-        onSuccess: () => toast('分组已更新'),
         onError: (error) => toast.danger(errorMessage(error)),
       },
     );

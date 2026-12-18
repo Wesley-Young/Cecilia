@@ -68,8 +68,6 @@ export default function AcceptFriendDialog({ request, name: initialName, friends
             toast.danger('已同意好友申请，但设置备注失败');
           } else if (result?.categoryFailed) {
             toast.danger('已同意好友申请，但设置分组失败');
-          } else {
-            toast('已同意好友申请');
           }
           onClose();
         },

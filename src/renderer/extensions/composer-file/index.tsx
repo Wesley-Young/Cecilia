@@ -1,7 +1,9 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { peerKey } from '@acidify/cecilia-core/model/peer';
 import { Button, Spinner, toast } from '@heroui/react';
 import { Paperclip } from 'lucide-react';
 
+import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import type { ComposerToolbarContext, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { errorMessage, shellClient } from '@/lib/rpc';
 import { hasPeerUpload, startUploadBatch, uploadPickedFile, usePeerUpload } from '@/lib/upload';
@@ -54,6 +56,8 @@ function FileUploadButton({ peer, disabled, notifySent }: ComposerToolbarContext
       },
     });
     if (!result.started || result.aborted) return;
+    const activePeer = getActiveChatSession()?.peer;
+    if (activePeer && peerKey(activePeer) === peerKey(targetPeer)) return;
     if (result.succeeded === 1) {
       toast(`已发送 ${result.lastSuccessName}`);
     } else if (result.succeeded > 1) {

@@ -408,9 +408,6 @@ function FriendNotificationsBody({
     rejectMutation.mutate(
       { initiatorUid: item.initiatorUid, accept: false, isFiltered: item.isFiltered },
       {
-        onSuccess: () => {
-          toast('已拒绝好友申请');
-        },
         onError: (error) => {
           toast.danger(errorMessage(error));
         },
@@ -793,9 +790,6 @@ function GroupNotificationsBody({
     handleMutation.mutate(
       { group: item.groupUin, seq: item.seq, type: item.type, accept, isFiltered: item.isFiltered },
       {
-        onSuccess: () => {
-          toast(accept ? '已同意入群申请' : '已拒绝入群申请');
-        },
         onError: (error) => {
           toast.danger(errorMessage(error));
         },

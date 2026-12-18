@@ -141,9 +141,7 @@ export default function SidebarTabs({
     const result = onTogglePin(module.id);
     if (!result.ok) {
       toast(`最多固定 ${maxPinnedNavModules} 个到导航栏`);
-      return;
     }
-    toast(result.pinned ? `已将「${module.title}」固定到导航栏` : `已取消固定「${module.title}」`);
   };
 
   const openPinnedContextMenu = (module: SidebarNavModule) => (event: MouseEvent<HTMLButtonElement>) => {

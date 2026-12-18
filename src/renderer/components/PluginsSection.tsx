@@ -738,12 +738,9 @@ export default function PluginsSection() {
   const confirmInstall = useMutation(
     shell.extensions.confirmInstall.mutationOptions({
       onSuccess: (result) => {
-        const wasDevLink = pendingInstall?.mode === 'dev-link';
         queryClient.setQueryData(shell.extensions.state.queryKey(), result.state);
         syncExtensionsState(result.state);
-        const installed = result.state.items.find((entry) => entry.manifest.id === result.installedId);
         setPendingInstall(undefined);
-        toast(`${wasDevLink ? '已链接开发插件' : '已安装'}「${installed?.manifest.name ?? result.installedId}」`);
       },
     }),
   );
@@ -790,11 +787,9 @@ export default function PluginsSection() {
   const uninstall = useMutation(
     shell.extensions.uninstall.mutationOptions({
       onSuccess: (next) => {
-        const wasDevLink = uninstallingItem?.devLink === true;
         queryClient.setQueryData(shell.extensions.state.queryKey(), next);
         syncExtensionsState(next);
         setUninstallingItem(undefined);
-        toast(wasDevLink ? '已移除开发链接' : '已卸载插件');
       },
     }),
   );
