@@ -89,6 +89,7 @@ import {
   maxPinnedNavModules,
   setComposerMessageFlow,
   setConfirmExternalLinks,
+  setCustomFaceSuggestEnabled,
   setFocusComposerOnOpen,
   setShowMoreInNavBar,
   setSidebarHeaderMode,
@@ -100,6 +101,7 @@ import {
   togglePinnedNavModule,
   useComposerMessageFlow,
   useConfirmExternalLinks,
+  useCustomFaceSuggestEnabled,
   useFocusComposerOnOpen,
   usePinnedNavModules,
   useShowMoreInNavBar,
@@ -375,6 +377,7 @@ function ChatSection() {
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
   const slashFaceMenu = useSlashFaceMenuEnabled();
+  const customFaceSuggest = useCustomFaceSuggestEnabled();
   const upToReedit = useUpToReeditEnabled();
   const composerMessageFlow = useComposerMessageFlow();
   const confirmExternalLinks = useConfirmExternalLinks();
@@ -414,6 +417,15 @@ function ChatSection() {
             </Switch.Control>
           </Switch.Content>
           <Description className="ps-0">输入 / 后按名称或拼音搜索表情</Description>
+        </Switch>
+        <Switch isSelected={customFaceSuggest} onChange={setCustomFaceSuggestEnabled} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-medium text-sm">收藏表情联想</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">输入简短文字时，按备注推荐收藏表情</Description>
         </Switch>
         <Switch isSelected={upToReedit} onChange={setUpToReeditEnabled} className="w-full">
           <Switch.Content className="flex w-full items-center justify-between gap-4">

@@ -1,11 +1,11 @@
-import { type FaceDetail, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
-import { extractMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
+import { type CustomFaceAsset, type FaceDetail, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
+import { extractMarketFaceEmojiId, type ImageFormat, maxImageSize } from '@acidify/cecilia-core/model/segment';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 
 import { useInViewport, useWindowActive } from './animation.ts';
 import { useReducedMotion } from './media.ts';
-import { type CoreInputs, core, shell } from './rpc.ts';
+import { type CoreInputs, core, queryClient, shell, shellClient } from './rpc.ts';
 
 const catalogIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
 const catalogEmCodeIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
@@ -122,6 +122,102 @@ export function faceAdvInput(detail: FaceDetail | undefined) {
 }
 
 export type CustomFaceSource = CoreInputs['faces']['customAdd'];
+
+const recentCustomFacesKey = 'cecilia:recent-custom-faces';
+const maxRecentCustomFaces = 32;
+const recentCustomFaceListeners = new Set<() => void>();
+
+function readRecentCustomFaces(): readonly string[] {
+  try {
+    const raw = localStorage.getItem(recentCustomFacesKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const ids: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string' && item && !ids.includes(item)) {
+        ids.push(item);
+        if (ids.length >= maxRecentCustomFaces) break;
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+let recentCustomFaces: readonly string[] = readRecentCustomFaces();
+
+function subscribeRecentCustomFaces(listener: () => void): () => void {
+  recentCustomFaceListeners.add(listener);
+  return () => {
+    recentCustomFaceListeners.delete(listener);
+  };
+}
+
+/** Records a recently sent/inserted favorited custom face `resId` so suggestions rank it ahead of ties. */
+export function recordRecentCustomFace(resId: string | undefined): void {
+  const normalized = resId?.trim();
+  if (!normalized) return;
+  const next = [normalized, ...recentCustomFaces.filter((id) => id !== normalized)].slice(0, maxRecentCustomFaces);
+  recentCustomFaces = next;
+  try {
+    localStorage.setItem(recentCustomFacesKey, JSON.stringify(next));
+  } catch {
+    // Keep the in-memory list when storage is unavailable.
+  }
+  for (const listener of recentCustomFaceListeners) listener();
+}
+
+/** Subscribes to recently used favorited custom face `resId`s, newest first. */
+export function useRecentCustomFaces(): readonly string[] {
+  return useSyncExternalStore(subscribeRecentCustomFaces, () => recentCustomFaces);
+}
+
+const remarkTokenSeparator = /[\s,，、/;；|]+/;
+
+/** Splits a custom face remark into searchable aliases (full remark plus individual tokens when separated). */
+export function customFaceSearchNames(desc: string): readonly string[] {
+  const trimmed = desc.trim();
+  if (!trimmed) return [];
+  const tokens = trimmed.split(remarkTokenSeparator).filter(Boolean);
+  if (tokens.length <= 1) return [trimmed];
+  return [...new Set([trimmed, ...tokens])];
+}
+
+export interface LoadedCustomFaceImage {
+  blob: Blob;
+  data: Uint8Array;
+  format: ImageFormat;
+  width: number;
+  height: number;
+  asset: CustomFaceAsset;
+}
+
+/** Loads a cached favorited custom face image and decodes its dimensions so it can be sent or inserted into the composer. */
+export async function loadCustomFaceImage(url: string, preloaded?: CustomFaceAsset): Promise<LoadedCustomFaceImage> {
+  const accountId =
+    queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId ??
+    (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
+  if (!accountId) throw new Error('尚未选择账号');
+
+  let asset = preloaded ?? (await queryClient.fetchQuery(shell.media.customFace.queryOptions({ accountId, url })));
+  let response = await fetch(asset.src);
+  if (!response.ok) {
+    asset = await shellClient.media.reloadCustomFace.mutate({ accountId, url });
+    queryClient.setQueryData(shell.media.customFace.queryKey({ accountId, url }), asset);
+    response = await fetch(`${asset.src}?r=${Date.now()}`);
+  }
+  if (!response.ok) throw new Error('无法读取表情包缓存');
+
+  const blob = await response.blob();
+  if (blob.size > maxImageSize) throw new Error('图片不能超过 30 MB');
+  const bitmap = await createImageBitmap(blob);
+  const { width, height } = bitmap;
+  bitmap.close();
+  const data = new Uint8Array(await blob.arrayBuffer());
+  return { blob, data, format: asset.format, width, height, asset };
+}
 
 /** Builds the `faces.customAdd` payload for a chat image or market face, or undefined when unsupported. */
 export function customFaceSourceOf(

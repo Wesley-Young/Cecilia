@@ -19,6 +19,7 @@ export interface UiPrefs {
   composerMessageFlow: ComposerMessageFlow;
   windowTitle: string;
   slashFaceMenu: boolean;
+  customFaceSuggest: boolean;
   confirmExternalLinks: boolean;
   focusComposerOnOpen: boolean;
   typeToFocusComposer: boolean;
@@ -48,6 +49,7 @@ export const defaultUiPrefs: UiPrefs = {
   composerMessageFlow: 'passthrough',
   windowTitle: defaultWindowTitleTemplate,
   slashFaceMenu: false,
+  customFaceSuggest: true,
   confirmExternalLinks: true,
   focusComposerOnOpen: true,
   typeToFocusComposer: true,
@@ -153,6 +155,8 @@ export function mergeUiPrefs(base: UiPrefs, raw: unknown): UiPrefs {
       : base.composerMessageFlow,
     windowTitle,
     slashFaceMenu: typeof record.slashFaceMenu === 'boolean' ? record.slashFaceMenu : base.slashFaceMenu,
+    customFaceSuggest:
+      typeof record.customFaceSuggest === 'boolean' ? record.customFaceSuggest : base.customFaceSuggest,
     confirmExternalLinks:
       typeof record.confirmExternalLinks === 'boolean' ? record.confirmExternalLinks : base.confirmExternalLinks,
     focusComposerOnOpen:
@@ -193,6 +197,7 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
     a.composerMessageFlow === b.composerMessageFlow &&
     a.windowTitle === b.windowTitle &&
     a.slashFaceMenu === b.slashFaceMenu &&
+    a.customFaceSuggest === b.customFaceSuggest &&
     a.confirmExternalLinks === b.confirmExternalLinks &&
     a.focusComposerOnOpen === b.focusComposerOnOpen &&
     a.typeToFocusComposer === b.typeToFocusComposer &&

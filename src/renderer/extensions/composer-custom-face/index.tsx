@@ -1,11 +1,11 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { type MarketFace, marketFaceSummary } from '@acidify/cecilia-core/model/face';
-import { maxImageSize } from '@acidify/cecilia-core/model/segment';
 import { Sticker } from 'lucide-react';
 
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import type { ComposerToolbarContext, RendererExtensionDefinition } from '@/lib/extensions/types';
-import { errorMessage, queryClient, shell, shellClient } from '@/lib/rpc';
+import { loadCustomFaceImage, recordRecentCustomFace } from '@/lib/faces';
+import { errorMessage } from '@/lib/rpc';
 
 function CustomFaceButton({ disabled, placement, sendContent, setError, focus }: ComposerToolbarContext) {
   const sendMarketFace = (face: MarketFace) => {
@@ -28,38 +28,19 @@ function CustomFaceButton({ disabled, placement, sendContent, setError, focus }:
     );
   };
 
-  const sendCustomFace = async ({ url, asset: preloaded }: PickedCustomFace) => {
+  const sendCustomFace = async ({ url, resId, asset: preloaded }: PickedCustomFace) => {
     if (disabled) return;
     setError(undefined);
     focus();
     try {
-      const accountId =
-        queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId ??
-        (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
-      if (!accountId) throw new Error('尚未选择账号');
-      let asset = preloaded ?? (await queryClient.fetchQuery(shell.media.customFace.queryOptions({ accountId, url })));
-      let response = await fetch(asset.src);
-      if (!response.ok) {
-        asset = await shellClient.media.reloadCustomFace.mutate({ accountId, url });
-        queryClient.setQueryData(shell.media.customFace.queryKey({ accountId, url }), asset);
-        response = await fetch(`${asset.src}?r=${Date.now()}`);
-      }
-      if (!response.ok) throw new Error('无法读取表情包缓存');
-      const blob = await response.blob();
-      if (blob.size > maxImageSize) {
-        setError('图片不能超过 30 MB');
-        return;
-      }
-      const bitmap = await createImageBitmap(blob);
-      const { width, height } = bitmap;
-      bitmap.close();
-      const data = new Uint8Array(await blob.arrayBuffer());
+      const { data, format, width, height } = await loadCustomFaceImage(url, preloaded);
+      recordRecentCustomFace(resId);
       await sendContent(
         [
           {
             type: 'image',
             data,
-            format: asset.format,
+            format,
             width,
             height,
             subType: 'sticker',

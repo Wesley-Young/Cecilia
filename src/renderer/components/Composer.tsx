@@ -52,6 +52,8 @@ import {
 } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import type { PickedCustomFace } from '@/components/CustomFacePicker';
+import CustomFaceSuggestStrip from '@/components/CustomFaceSuggestStrip';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import ExtensionTriggerMenu from '@/components/ExtensionTriggerMenu';
@@ -79,6 +81,7 @@ import {
   useMenuItems,
 } from '@/lib/extensions/registry';
 import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
+import { loadCustomFaceImage, recordRecentCustomFace } from '@/lib/faces';
 import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
@@ -95,6 +98,7 @@ import {
   isMac,
   resolveComposerToolbarLayout,
   useComposerToolbarLayout,
+  useCustomFaceSuggestEnabled,
   useFocusComposerOnOpen,
   useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
@@ -656,6 +660,7 @@ function Editor({
   const send = useMutation(core.messages.send.mutationOptions());
   const bindings = useKeybindings();
   const slashFaceMenu = useSlashFaceMenuEnabled();
+  const customFaceSuggest = useCustomFaceSuggestEnabled();
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
   const toolbar = useComposerToolbarLayout();
@@ -678,6 +683,7 @@ function Editor({
   const mentioning = useRef(false);
   const pickingFace = useRef(false);
   const pickingTrigger = useRef(false);
+  const typeaheadMenuRefs = useMemo(() => [mentioning, pickingFace, pickingTrigger], []);
   const [composerMenu, setComposerMenu] = useState<{ at: MenuPosition; selectedText?: string; draftText: string }>();
   const composerMenuItems = useMenuItems(
     'menu.composer',
@@ -1243,6 +1249,77 @@ function Editor({
     [disabled, focusEditorLater, onCancelReply, onRecordSent, onSend, peer, replyTo, send],
   );
 
+  /** Clears the short query text and sends a suggested favorited custom face immediately. */
+  const sendSuggestedCustomFace = useCallback(
+    async ({ url, resId, asset }: PickedCustomFace) => {
+      if (disabled) return;
+      setPasteError(undefined);
+      try {
+        const { data, format, width, height } = await loadCustomFaceImage(url, asset);
+        if (unmounted.current) return;
+        recordRecentCustomFace(resId);
+        editor.update(
+          () => {
+            const root = $getRoot();
+            const selection = $getSelection();
+            const paragraph = $createParagraphNode();
+            root.clear().append(paragraph);
+            if (selection !== null) paragraph.select();
+          },
+          {
+            discrete: true,
+            onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
+          },
+        );
+        onDraftChangeRef.current?.(undefined);
+        await sendExternalContent(
+          [
+            {
+              type: 'image',
+              data,
+              format,
+              width,
+              height,
+              subType: 'sticker',
+            },
+          ],
+          { source: 'custom-face' },
+        );
+      } catch (error) {
+        if (!unmounted.current) setPasteError(errorMessage(error));
+      }
+    },
+    [disabled, editor, sendExternalContent],
+  );
+
+  /** Replaces the short query text with an inline sticker image node so the user can keep composing. */
+  const insertSuggestedCustomFace = useCallback(
+    async ({ url, resId, asset }: PickedCustomFace) => {
+      if (disabled) return;
+      setPasteError(undefined);
+      try {
+        const { blob, format, width, height } = await loadCustomFaceImage(url, asset);
+        if (unmounted.current) return;
+        recordRecentCustomFace(resId);
+        const image: PastedImage = { file: blob, format, width, height, subType: 'sticker' };
+        editor.update(
+          () => {
+            const root = $getRoot();
+            const paragraph = $createParagraphNode();
+            paragraph.append($createImageNode(store.add(image)));
+            root.clear().append(paragraph);
+            paragraph.selectEnd();
+          },
+          { discrete: true },
+        );
+        focusEditorLater();
+      } catch (error) {
+        if (!unmounted.current) setPasteError(errorMessage(error));
+      }
+    },
+    [disabled, editor, focusEditorLater, store],
+  );
+
   /** Sequentially uploads a batch of files in the shared upload store so progress survives conversation switches. */
   const runFileUploads = async (items: readonly UploadBatchItem[], initialPhase: UploadProgress['phase']) => {
     const result = await startUploadBatch({
@@ -1691,6 +1768,14 @@ function Editor({
         {!disabled && peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
         {!disabled && slashFaceMenu && <FaceMenu active={pickingFace} />}
         {!disabled && <ExtensionTriggerMenu peer={peer} active={pickingTrigger} />}
+        {!disabled && customFaceSuggest && (
+          <CustomFaceSuggestStrip
+            suppressedRefs={typeaheadMenuRefs}
+            hasReply={Boolean(replyTo)}
+            onSend={sendSuggestedCustomFace}
+            onInsert={insertSuggestedCustomFace}
+          />
+        )}
       </div>
       <ContextMenu at={composerMenu?.at} onClose={() => setComposerMenu(undefined)} reactions={false}>
         <Dropdown.Menu

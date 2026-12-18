@@ -4,6 +4,7 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import {
   type AddCustomFaceResult,
+  type CustomFace,
   type FaceDetail,
   faceSummary,
   isOnDemandFaceId,
@@ -217,13 +218,13 @@ export class FaceService {
     return detail ? faceSummary(detail) : '[表情]';
   }
 
-  /** Known favorited custom face URLs for this account. */
-  customList(): Promise<string[]> {
+  /** Known favorited custom face entries for this account. */
+  customList(): Promise<CustomFace[]> {
     return this.custom.list();
   }
 
-  /** Refreshes favorited custom face URLs from the server. */
-  refreshCustom(throwOnError = true): Promise<string[]> {
+  /** Refreshes favorited custom faces (including remarks) from the server. */
+  refreshCustom(throwOnError = true): Promise<CustomFace[]> {
     return this.custom.refresh(throwOnError);
   }
 
@@ -235,6 +236,16 @@ export class FaceService {
   /** Downloads a market face by its hex `emojiId` and adds it to the account's favorited custom faces. */
   addMarketFaceToCustom(emojiId: string): Promise<AddCustomFaceResult> {
     return this.custom.addMarketFace(emojiId);
+  }
+
+  /** Updates or clears (when `desc` is empty) the remark on one favorited custom face. */
+  updateCustomFaceDesc(resId: string, desc: string, md5?: string): Promise<CustomFace[]> {
+    return this.custom.updateDesc(resId, desc, md5);
+  }
+
+  /** Removes one or more favorited custom faces from the account. */
+  deleteCustomFaces(resIds: readonly string[]): Promise<CustomFace[]> {
+    return this.custom.remove(resIds);
   }
 
   /** Known owned market face packages for this account. */

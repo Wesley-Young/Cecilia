@@ -46,6 +46,7 @@ import {
 import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
 import {
   type AddCustomFaceResult,
+  type CustomFace,
   type FaceDetail,
   faceSummary,
   type MarketFace,
@@ -1005,10 +1006,37 @@ const mockCustomFacePalette: readonly (readonly [number, number, number])[] = [
   [165, 232, 243],
 ];
 
-let cachedMockCustomFaces: string[] | undefined;
-function getMockCustomFaces(): string[] {
-  cachedMockCustomFaces ??= mockCustomFacePalette.map((color, index) => synthesizeMockStickerPng(color, index));
-  return cachedMockCustomFaces;
+const mockCustomFaceDescs: readonly string[] = [
+  '收到',
+  '猫猫叹气',
+  '',
+  '好的',
+  '加油',
+  '',
+  '哈哈',
+  '',
+  '摸鱼',
+  '谢谢老板',
+  '',
+  '晚安',
+];
+
+let cachedMockCustomFaces: CustomFace[] | undefined;
+function getMockCustomFaces(): CustomFace[] {
+  cachedMockCustomFaces ??= mockCustomFacePalette.map((color, index) => {
+    const url = synthesizeMockStickerPng(color, index);
+    const md5 = createHash('md5').update(url).digest('hex');
+    return {
+      url,
+      resId: `mock_custom_${index + 1}_${md5}`,
+      md5,
+      desc: mockCustomFaceDescs[index] ?? '',
+      isMarketFace: false,
+      emojiPackageId: null,
+      emojiId: null,
+    };
+  });
+  return cachedMockCustomFaces.map((face) => ({ ...face }));
 }
 
 const mockImageMimeTypes = {
@@ -2102,7 +2130,7 @@ export class MockClient extends ChatClient {
   private readonly friendNotificationsFiltered: FriendNotification[];
   private readonly groupNotificationsNormal: GroupNotification[];
   private readonly groupNotificationsFiltered: GroupNotification[];
-  private readonly customFaces: string[] = [...getMockCustomFaces()];
+  private readonly customFaces: CustomFace[] = getMockCustomFaces();
   private readonly collectionStore = new MockCollectionStore(self.uin);
   private readonly ctx: ChatContext;
 
@@ -3940,10 +3968,10 @@ export class MockClient extends ChatClient {
     return mockFaceDetails.find((detail) => detail.qSid === faceId) ?? null;
   }
 
-  async getCustomFaceUrls(): Promise<string[]> {
+  async getCustomFaces(): Promise<CustomFace[]> {
     this.ensureOnline();
     await delay(200);
-    return [...this.customFaces];
+    return this.customFaces.map((face) => ({ ...face }));
   }
 
   async addCustomFace(data: Uint8Array): Promise<AddCustomFaceResult> {
@@ -3954,11 +3982,38 @@ export class MockClient extends ChatClient {
     const md5 = createHash('md5').update(data).digest('hex');
     const resId = `mock_${md5}`;
     const dataUrl = `data:${mockImageMimeTypes[format]};base64,${Buffer.from(data).toString('base64')}`;
-    if (this.customFaces.includes(dataUrl)) {
-      return { resId, alreadyExists: true };
+    const existing = this.customFaces.find((face) => face.resId === resId || face.url === dataUrl);
+    if (existing) {
+      return { resId: existing.resId, alreadyExists: true };
     }
-    this.customFaces.push(dataUrl);
+    this.customFaces.push({
+      url: dataUrl,
+      resId,
+      md5,
+      desc: '',
+      isMarketFace: false,
+      emojiPackageId: null,
+      emojiId: null,
+    });
     return { resId, alreadyExists: false };
+  }
+
+  async setCustomFaceDesc(resId: string, desc: string): Promise<void> {
+    this.ensureOnline();
+    await delay(140);
+    const target = this.customFaces.find((face) => face.resId === resId);
+    if (!target) throw new AppError('not_found', '收藏表情不存在');
+    target.desc = desc;
+  }
+
+  async deleteCustomFaces(resIds: string[]): Promise<void> {
+    this.ensureOnline();
+    await delay(160);
+    const toDelete = new Set(resIds);
+    for (let i = this.customFaces.length - 1; i >= 0; i--) {
+      const face = this.customFaces[i];
+      if (face && toDelete.has(face.resId)) this.customFaces.splice(i, 1);
+    }
   }
 
   override getUploadableMarketFaceUrls(emojiId: string): string[] {

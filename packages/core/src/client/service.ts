@@ -27,7 +27,7 @@ import type {
   UserProfile,
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { AddCustomFaceResult, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -275,11 +275,17 @@ export abstract class ChatClient {
   /** Metadata for a single system face by ID (`getFaceDetail`), used for legacy/hidden faces absent from the panel catalog. */
   abstract getFaceDetail(faceId: string): Promise<FaceDetail | null>;
 
-  /** Remote URLs of the account's favorited custom faces (`getCustomFaceUrl`). */
-  abstract getCustomFaceUrls(): Promise<string[]>;
+  /** Account's favorited custom faces, including server-side remarks (`fetchCustomFaces` + `fetchCustomFaceDescs`). */
+  abstract getCustomFaces(): Promise<CustomFace[]>;
 
   /** Uploads image bytes to the account's favorited custom faces (`ImgStore.BDHExpressionRoam`). */
   abstract addCustomFace(data: Uint8Array): Promise<AddCustomFaceResult>;
+
+  /** Updates or clears (when `desc` is empty) the remark on one favorited custom face (`0x902e_1`). */
+  abstract setCustomFaceDesc(resId: string, desc: string, md5?: string): Promise<void>;
+
+  /** Removes one or more favorited custom faces from the account (`Faceroam.OpReq`). */
+  abstract deleteCustomFaces(resIds: string[]): Promise<void>;
 
   /** Downloadable raster image URLs (in preference order) for adding a market face to favorited custom faces. */
   getUploadableMarketFaceUrls(emojiId: string): string[] {

@@ -680,6 +680,7 @@ export function createShellRouter(
                 composerMessageFlow: z.enum(['passthrough', 'clip']),
                 windowTitle: z.string().max(maxWindowTitleTemplateLength),
                 slashFaceMenu: z.boolean(),
+                customFaceSuggest: z.boolean(),
                 confirmExternalLinks: z.boolean(),
                 focusComposerOnOpen: z.boolean(),
                 typeToFocusComposer: z.boolean(),

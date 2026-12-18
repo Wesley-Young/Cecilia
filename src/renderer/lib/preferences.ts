@@ -80,6 +80,7 @@ const defaultUiPrefs: UiPrefs = {
   composerMessageFlow: 'passthrough',
   windowTitle: defaultWindowTitleTemplate,
   slashFaceMenu: false,
+  customFaceSuggest: true,
   confirmExternalLinks: true,
   focusComposerOnOpen: true,
   typeToFocusComposer: true,
@@ -153,6 +154,7 @@ const selectSidebarHeader = (prefs: ShellPrefsOutput) => prefs.ui.sidebarHeader;
 const selectComposerMessageFlow = (prefs: ShellPrefsOutput) => prefs.ui.composerMessageFlow;
 const selectWindowTitle = (prefs: ShellPrefsOutput) => prefs.ui.windowTitle;
 const selectSlashFaceMenu = (prefs: ShellPrefsOutput) => prefs.ui.slashFaceMenu;
+const selectCustomFaceSuggest = (prefs: ShellPrefsOutput) => prefs.ui.customFaceSuggest;
 const selectConfirmExternalLinks = (prefs: ShellPrefsOutput) => prefs.ui.confirmExternalLinks;
 const selectFocusComposerOnOpen = (prefs: ShellPrefsOutput) => prefs.ui.focusComposerOnOpen;
 const selectTypeToFocusComposer = (prefs: ShellPrefsOutput) => prefs.ui.typeToFocusComposer;
@@ -212,6 +214,20 @@ export function setSlashFaceMenuEnabled(next: boolean): void {
 export function useSlashFaceMenuEnabled(): boolean {
   return (
     useQuery({ ...shell.prefs.get.queryOptions(), select: selectSlashFaceMenu }).data ?? defaultUiPrefs.slashFaceMenu
+  );
+}
+
+/** Toggles suggesting favorited custom faces by remark above the composer, persisted in `shell-prefs.json`. */
+export function setCustomFaceSuggestEnabled(next: boolean): void {
+  if (next === getUiPrefs().customFaceSuggest) return;
+  saveUiPrefsFireAndForget({ customFaceSuggest: next });
+}
+
+/** Whether typing short matching text shows a favorited custom face suggestion strip above the composer. */
+export function useCustomFaceSuggestEnabled(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectCustomFaceSuggest }).data ??
+    defaultUiPrefs.customFaceSuggest
   );
 }
 

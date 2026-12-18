@@ -1,9 +1,16 @@
-import type { CustomFaceAsset, MarketFace, MarketFacePackage } from '@acidify/cecilia-core/model/face';
-import { extractMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
-import { Button, Dropdown, Popover, Spinner, toast } from '@heroui/react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { Heart, ImageOff, RefreshCw, Sparkles, Sticker } from 'lucide-react';
 import {
+  type CustomFace,
+  type CustomFaceAsset,
+  type MarketFace,
+  type MarketFacePackage,
+  maxCustomFaceDescLength,
+} from '@acidify/cecilia-core/model/face';
+import { extractMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
+import { Button, Dropdown, FieldError, Input, Modal, Popover, Spinner, TextField, toast } from '@heroui/react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Heart, ImageOff, Pencil, RefreshCw, SlidersHorizontal, Sparkles, Sticker, Trash2 } from 'lucide-react';
+import {
+  type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
   useCallback,
@@ -15,6 +22,7 @@ import {
 } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import CustomFaceManageDialog, { CustomFacePreview, DeleteCustomFaceDialog } from '@/components/CustomFaceManageDialog';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
@@ -74,24 +82,31 @@ function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null)
 
 export interface PickedCustomFace {
   url: string;
+  resId?: string;
   asset?: CustomFaceAsset;
 }
 
 function CustomFaceCell({
   accountId,
-  url,
+  face,
   index,
   refreshGeneration,
   observe,
+  menuActive = false,
   onPick,
+  onOpenMenu,
 }: {
   accountId: string | null;
-  url: string;
+  face: CustomFace;
   index: number;
   refreshGeneration: number;
   observe: ObserveVisibility;
+  menuActive?: boolean;
   onPick: (picked: PickedCustomFace) => void;
+  onOpenMenu?: (face: CustomFace, at: MenuPosition) => void;
 }) {
+  const { url } = face;
+  const desc = face.desc.trim();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(
     () =>
@@ -147,17 +162,31 @@ function CustomFaceCell({
       if (accountId) reload.mutate({ accountId, url });
       return;
     }
-    onPick({ url, asset });
+    onPick({ url, resId: face.resId || undefined, asset });
   };
+
+  const onContextMenu =
+    onOpenMenu && face.resId
+      ? (event: MouseEvent<HTMLButtonElement>) => {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.focus();
+          onOpenMenu(face, { x: event.clientX, y: event.clientY });
+        }
+      : undefined;
 
   return (
     <button
       ref={buttonRef}
       type="button"
       data-sticker-cell
-      aria-label={broken ? '重新加载表情' : `发送收藏表情 ${index + 1}`}
+      title={desc || undefined}
+      aria-label={broken ? '重新加载表情' : desc ? `发送 ${desc}` : `发送收藏表情 ${index + 1}`}
       onClick={onClick}
-      className="flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg p-1 outline-none face-pop hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+      onContextMenu={onContextMenu}
+      className={`flex aspect-square w-full cursor-pointer items-center justify-center rounded-lg p-1 outline-none face-pop hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus ${
+        menuActive ? 'ring-2 ring-focus' : ''
+      }`}
     >
       {broken ? (
         <ImageOff aria-hidden="true" className="size-5 text-muted/60" />
@@ -175,6 +204,81 @@ function CustomFaceCell({
         />
       ) : null}
     </button>
+  );
+}
+
+/** Modal dialog for editing or clearing a favorited custom face's remark. */
+function EditCustomFaceDescDialog({
+  accountId,
+  face,
+  onClose,
+}: {
+  accountId: string | null;
+  face: CustomFace;
+  onClose: () => void;
+}) {
+  const [desc, setDesc] = useState(face.desc);
+  const save = useMutation(
+    core.faces.customUpdateDesc.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(core.faces.customList.queryKey(), next);
+        onClose();
+      },
+    }),
+  );
+
+  const close = () => {
+    if (save.isPending) return;
+    onClose();
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (save.isPending) return;
+    save.mutate({ resId: face.resId, desc: desc.trim(), md5: face.md5 || undefined });
+  };
+
+  return (
+    <Modal.Backdrop
+      isOpen
+      onOpenChange={(open) => !open && close()}
+      isDismissable={!save.isPending}
+      isKeyboardDismissDisabled={save.isPending}
+      className="app-no-drag"
+    >
+      <Modal.Container>
+        <Modal.Dialog className="w-80">
+          <form onSubmit={submit} noValidate>
+            <Modal.Header>
+              <Modal.Heading>{face.desc.trim() ? '修改表情备注' : '添加表情备注'}</Modal.Heading>
+            </Modal.Header>
+            <Modal.Body className="flex items-start gap-3">
+              <CustomFacePreview accountId={accountId} url={face.url} />
+              <TextField
+                variant="secondary"
+                aria-label="表情备注"
+                value={desc}
+                onChange={setDesc}
+                maxLength={maxCustomFaceDescLength}
+                isInvalid={save.isError}
+                className="min-w-0 flex-1"
+              >
+                <Input placeholder="留空则清除备注" autoFocus />
+                <FieldError>{save.error ? errorMessage(save.error) : undefined}</FieldError>
+              </TextField>
+            </Modal.Body>
+            <Modal.Footer>
+              <Button variant="secondary" onPress={close} isDisabled={save.isPending}>
+                取消
+              </Button>
+              <Button type="submit" variant="primary" isPending={save.isPending}>
+                保存
+              </Button>
+            </Modal.Footer>
+          </form>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   );
 }
 
@@ -417,12 +521,19 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   const [tabList, setTabList] = useState<HTMLDivElement | null>(null);
   const [refreshGeneration, setRefreshGeneration] = useState(0);
   const [marketMenu, setMarketMenu] = useState<{ emojiId: string; at: MenuPosition }>();
+  const [customMenu, setCustomMenu] = useState<{ face: CustomFace; at: MenuPosition }>();
+  const [editingFace, setEditingFace] = useState<CustomFace>();
+  const [deletingFaces, setDeletingFaces] = useState<readonly CustomFace[]>();
+  const [manageOpen, setManageOpen] = useState(false);
   const tabRefs = useRef(new Map<CategoryKey, HTMLButtonElement>());
   const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (disabled && open) {
       setMarketMenu(undefined);
+      setCustomMenu(undefined);
+      setEditingFace(undefined);
+      setDeletingFaces(undefined);
       setOpen(false);
     }
   }, [disabled, open]);
@@ -480,7 +591,10 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
 
   const customRefresh = useMutation(
     core.faces.customRefresh.mutationOptions({
-      onSuccess: () => setRefreshGeneration((count) => count + 1),
+      onSuccess: (next) => {
+        queryClient.setQueryData(core.faces.customList.queryKey(), next);
+        setRefreshGeneration((count) => count + 1);
+      },
     }),
   );
   const marketPackagesRefresh = useMutation(core.faces.marketPackagesRefresh.mutationOptions());
@@ -493,7 +607,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   );
 
   // The server lists older favorites first, so reverse to show newly added stickers at the top.
-  const urls = useMemo(() => [...(customListQuery.data ?? [])].reverse(), [customListQuery.data]);
+  const customFaces = useMemo(() => [...(customListQuery.data ?? [])].reverse(), [customListQuery.data]);
   const marketFaces = marketFacesQuery.data ?? [];
   const categoryKeys = useMemo<readonly CategoryKey[]>(() => {
     const keys: CategoryKey[] = ['custom', ...packages.map((pkg) => pkg.emojiPackageId)];
@@ -503,6 +617,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
 
   const selectCategory = (next: CategoryKey, focusTab = false) => {
     setMarketMenu(undefined);
+    setCustomMenu(undefined);
     setSelectedCategory(next);
     if (scrollRoot) scrollRoot.scrollTop = 0;
     const button = tabRefs.current.get(next);
@@ -547,12 +662,14 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
 
   const pickCustom = (picked: PickedCustomFace) => {
     setMarketMenu(undefined);
+    setCustomMenu(undefined);
     setOpen(false);
     onSelectCustom(picked);
   };
 
   const pickMarket = (face: MarketFace) => {
     setMarketMenu(undefined);
+    setCustomMenu(undefined);
     setOpen(false);
     onSelectMarket(face);
   };
@@ -561,7 +678,16 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
     ? (face: MarketFace, at: MenuPosition) => {
         const emojiId = extractMarketFaceEmojiId(face);
         if (!emojiId) return;
+        setCustomMenu(undefined);
         setMarketMenu({ emojiId, at });
+      }
+    : undefined;
+
+  const openCustomMenu = online
+    ? (face: CustomFace, at: MenuPosition) => {
+        if (!face.resId) return;
+        setMarketMenu(undefined);
+        setCustomMenu({ face, at });
       }
     : undefined;
 
@@ -573,8 +699,11 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
       <Popover
         isOpen={open}
         onOpenChange={(next) => {
-          if (!next && marketMenu) return;
-          if (!next) setMarketMenu(undefined);
+          if (!next && (marketMenu || customMenu || editingFace || deletingFaces)) return;
+          if (!next) {
+            setMarketMenu(undefined);
+            setCustomMenu(undefined);
+          }
           setOpen(next);
         }}
       >
@@ -594,17 +723,36 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
               <span title={heading} className="min-w-0 truncate font-medium text-muted text-xs">
                 {heading}
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                isDisabled={isRefreshing}
-                aria-label={`刷新${heading}`}
-                onPress={refreshActive}
-                className="size-6 shrink-0 rounded-md text-muted hover:text-foreground"
-              >
-                <RefreshCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              </Button>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {activeCategory === 'custom' && customFaces.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    isIconOnly
+                    aria-label="管理收藏表情"
+                    onPress={() => {
+                      setCustomMenu(undefined);
+                      setMarketMenu(undefined);
+                      setOpen(false);
+                      setManageOpen(true);
+                    }}
+                    className="size-6 shrink-0 rounded-md text-muted hover:text-foreground"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  isDisabled={isRefreshing}
+                  aria-label={`刷新${heading}`}
+                  onPress={refreshActive}
+                  className="size-6 shrink-0 rounded-md text-muted hover:text-foreground"
+                >
+                  <RefreshCw className={`size-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                </Button>
+              </div>
             </div>
             {refreshError && <p className="shrink-0 px-3 pb-1 text-danger text-xs">{errorMessage(refreshError)}</p>}
             <div
@@ -683,21 +831,23 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
                       重试
                     </Button>
                   </div>
-                ) : urls.length === 0 ? (
+                ) : customFaces.length === 0 ? (
                   <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
                     还没有收藏的表情包
                   </div>
                 ) : (
                   <div className="grid grid-cols-5 gap-1">
-                    {urls.map((url, index) => (
+                    {customFaces.map((face, index) => (
                       <CustomFaceCell
-                        key={url}
+                        key={face.resId || face.url}
                         accountId={accountId}
-                        url={url}
+                        face={face}
                         index={index}
                         refreshGeneration={refreshGeneration}
                         observe={observe}
+                        menuActive={customMenu?.face.resId === face.resId}
                         onPick={pickCustom}
+                        onOpenMenu={openCustomMenu}
                       />
                     ))}
                   </div>
@@ -774,6 +924,43 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
           <ContextMenuItem id="favorite" icon={<Heart className="size-3.5" />} label="存表情" />
         </Dropdown.Menu>
       </ContextMenu>
+      <ContextMenu at={open ? customMenu?.at : undefined} reactions={false} onClose={() => setCustomMenu(undefined)}>
+        <Dropdown.Menu
+          aria-label="收藏表情操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(key) => {
+            const target = customMenu?.face;
+            setCustomMenu(undefined);
+            if (!target) return;
+            if (key === 'edit-desc') setEditingFace(target);
+            else if (key === 'delete') setDeletingFaces([target]);
+          }}
+        >
+          <ContextMenuItem
+            id="edit-desc"
+            icon={<Pencil className="size-3.5" />}
+            label={customMenu?.face.desc.trim() ? '修改备注' : '添加备注'}
+          />
+          <ContextMenuItem id="delete" variant="danger" icon={<Trash2 className="size-3.5" />} label="删除收藏" />
+        </Dropdown.Menu>
+      </ContextMenu>
+      {editingFace && (
+        <EditCustomFaceDescDialog
+          key={editingFace.resId}
+          accountId={accountId}
+          face={editingFace}
+          onClose={() => setEditingFace(undefined)}
+        />
+      )}
+      {deletingFaces && deletingFaces.length > 0 && (
+        <DeleteCustomFaceDialog
+          accountId={accountId}
+          faces={deletingFaces}
+          onClose={() => setDeletingFaces(undefined)}
+        />
+      )}
+      <CustomFaceManageDialog isOpen={manageOpen} onClose={() => setManageOpen(false)} />
     </>
   );
 }

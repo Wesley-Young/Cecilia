@@ -58,6 +58,21 @@ export interface FaceAdvAsset {
   lottieVariants: Record<string, string>;
 }
 
+/** Maximum character length for a favorited custom face remark (`desc`). */
+export const maxCustomFaceDescLength = 64;
+
+/** One favorited custom face (sticker) entry for an account. */
+export interface CustomFace {
+  url: string;
+  resId: string;
+  md5: string;
+  /** Personal remark / description assigned to this favorite sticker, or `""` when unset. */
+  desc: string;
+  isMarketFace: boolean;
+  emojiPackageId: number | null;
+  emojiId: string | null;
+}
+
 /** Locally cached image asset for one favorited custom face (sticker). */
 export interface CustomFaceAsset {
   /** URL path served by the app protocol (`/custom-faces/<profileId>/<hash>.<ext>`). */

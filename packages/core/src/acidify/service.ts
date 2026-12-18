@@ -89,7 +89,7 @@ import {
   utf8ByteLength,
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { AddCustomFaceResult, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -141,6 +141,7 @@ import {
   toCollectionGroupMappingPage,
   toCollectionPage,
   toCollectionUserInfo,
+  toCustomFace,
   toDataUrl,
   toDisconnectNotice,
   toFaceDetail,
@@ -333,6 +334,7 @@ export class AcidifyClient extends ChatClient {
   private loggingIn: Promise<void> | undefined;
   private generation = 0;
   private retries = 0;
+  private readonly lastCustomFaceDescs = new Map<string, string>();
   private retryTimer: NodeJS.Timeout | undefined;
   private lastDisconnectNoticeAt = 0;
   private transcriptionRequestSeq = Math.floor(Math.random() * 0x7fff_0000);
@@ -1829,8 +1831,30 @@ export class AcidifyClient extends ChatClient {
     return detail ? toFaceDetail(detail) : null;
   }
 
-  async getCustomFaceUrls(): Promise<string[]> {
-    return (await this.online().faces.fetchCustomFaces()).map((face) => face.url).filter(Boolean);
+  async getCustomFaces(): Promise<CustomFace[]> {
+    const client = this.online();
+    const faces = (await client.faces.fetchCustomFaces(false)).map(toCustomFace).filter((face) => Boolean(face.url));
+    const resIds = faces.map((face) => face.resId).filter(Boolean);
+    if (resIds.length === 0) return faces;
+    try {
+      const entries = await client.faces.fetchCustomFaceDescs(resIds);
+      const descByResId = new Map<string, string>();
+      for (const entry of entries) {
+        if (entry.key) descByResId.set(entry.key, entry.value);
+      }
+      this.lastCustomFaceDescs.clear();
+      for (const face of faces) {
+        const desc = descByResId.get(face.resId) ?? '';
+        face.desc = desc;
+        if (face.resId) this.lastCustomFaceDescs.set(face.resId, desc);
+      }
+    } catch (error) {
+      this.ctx.logger.warn('Cannot fetch custom face descriptions', error);
+      for (const face of faces) {
+        if (face.resId) face.desc = this.lastCustomFaceDescs.get(face.resId) ?? '';
+      }
+    }
+    return faces;
   }
 
   async addCustomFace(data: Uint8Array): Promise<AddCustomFaceResult> {
@@ -1846,6 +1870,35 @@ export class AcidifyClient extends ChatClient {
       }
       this.ctx.logger.warn('Cannot add custom face', error);
       const reason = info.serviceMessage || '添加收藏表情失败';
+      throw new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`, { cause: error });
+    }
+  }
+
+  async setCustomFaceDesc(resId: string, desc: string, md5?: string): Promise<void> {
+    const client = this.online();
+    try {
+      await client.faces.modifyCustomFaceDesc(resId, desc, md5 || null);
+      this.lastCustomFaceDescs.set(resId, desc);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      const info = classifyError(error);
+      this.ctx.logger.warn('Cannot modify custom face description', error);
+      const reason = info.serviceMessage || '修改表情备注失败';
+      throw new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`, { cause: error });
+    }
+  }
+
+  async deleteCustomFaces(resIds: string[]): Promise<void> {
+    if (resIds.length === 0) return;
+    const client = this.online();
+    try {
+      await client.faces.deleteCustomFaces(resIds);
+      for (const resId of resIds) this.lastCustomFaceDescs.delete(resId);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      const info = classifyError(error);
+      this.ctx.logger.warn('Cannot delete custom faces', error);
+      const reason = info.serviceMessage || '删除收藏表情失败';
       throw new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`, { cause: error });
     }
   }

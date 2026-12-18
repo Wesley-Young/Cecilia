@@ -1,7 +1,7 @@
 import type { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import type { AddCustomFaceResult } from '#core/model/face.ts';
+import { type AddCustomFaceResult, type CustomFace, maxCustomFaceDescLength } from '#core/model/face.ts';
 import { isMarketFaceEmojiId, maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 
 import { randomBytes } from 'node:crypto';
@@ -22,18 +22,38 @@ function isSupportedUrl(raw: string): boolean {
   }
 }
 
+function parseCachedCustomFace(raw: unknown): CustomFace | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Partial<CustomFace>;
+  if (typeof candidate.url !== 'string' || !isSupportedUrl(candidate.url)) return null;
+  if (typeof candidate.resId !== 'string' || !candidate.resId.trim()) return null;
+  return {
+    url: candidate.url,
+    resId: candidate.resId,
+    md5: typeof candidate.md5 === 'string' ? candidate.md5 : '',
+    desc: typeof candidate.desc === 'string' ? candidate.desc : '',
+    isMarketFace: candidate.isMarketFace === true,
+    emojiPackageId:
+      typeof candidate.emojiPackageId === 'number' && Number.isInteger(candidate.emojiPackageId)
+        ? candidate.emojiPackageId
+        : null,
+    emojiId: typeof candidate.emojiId === 'string' && candidate.emojiId ? candidate.emojiId : null,
+  };
+}
+
 /**
- * Per-account catalog of favorited custom face (sticker) URLs: persists the remote URL list in `index.json`
- * so the picker can display stickers before login finishes. Downloading and caching sticker image files is
- * handled locally by the client shell.
+ * Per-account catalog of favorited custom face (sticker) metadata: persists the remote entry list (URLs, `resId`,
+ * `md5`, and remarks) in `index.json` so the picker can display stickers before login finishes. Downloading and
+ * caching sticker image files is handled locally by the client shell.
  */
 export class CustomFaceIndex {
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
   private readonly cacheDir: string | null;
 
-  private urls: string[] = [];
-  private refreshing: Promise<string[]> | undefined;
+  private items: CustomFace[] = [];
+  private refreshing: Promise<CustomFace[]> | undefined;
+  private persistChain: Promise<void> = Promise.resolve();
   private syncedThisSession = false;
 
   constructor(ctx: ChatContext, client: ChatClient, cacheDir: string | null) {
@@ -42,7 +62,7 @@ export class CustomFaceIndex {
     this.cacheDir = cacheDir;
   }
 
-  /** Loads the last persisted custom face URL list from disk so cached stickers resolve before login finishes. */
+  /** Loads the last persisted custom face catalog from disk so cached stickers resolve before login finishes. */
   async loadCached() {
     if (!this.cacheDir) return;
     let raw: string;
@@ -54,22 +74,27 @@ export class CustomFaceIndex {
     try {
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return;
-      this.setUrls(parsed.filter((item): item is string => typeof item === 'string' && isSupportedUrl(item)));
+      const entries: CustomFace[] = [];
+      for (const item of parsed) {
+        const entry = parseCachedCustomFace(item);
+        if (entry) entries.push(entry);
+      }
+      this.setItems(entries);
     } catch (error) {
       this.ctx.logger.warn('Cannot read cached custom face index', error);
     }
   }
 
-  /** Returns known custom face URLs, syncing from the server once if the local index is empty while online. */
-  async list(): Promise<string[]> {
-    if (this.urls.length === 0 && !this.syncedThisSession && this.client.loginState.kind === 'online') {
+  /** Returns known custom face entries, syncing from the server once if the local index is empty while online. */
+  async list(): Promise<CustomFace[]> {
+    if (this.items.length === 0 && !this.syncedThisSession && this.client.loginState.kind === 'online') {
       await this.refresh(false);
     }
-    return [...this.urls];
+    return this.snapshot();
   }
 
-  /** Fetches the latest favorited custom face URLs from the server and persists the updated index. */
-  refresh(throwOnError = true): Promise<string[]> {
+  /** Fetches the latest favorited custom faces (including remarks) from the server and persists the updated index. */
+  refresh(throwOnError = true): Promise<CustomFace[]> {
     this.refreshing ??= this.doRefresh(throwOnError).finally(() => {
       this.refreshing = undefined;
     });
@@ -85,7 +110,7 @@ export class CustomFaceIndex {
     if (data.byteLength > maxImageSize) throw new AppError('bad_request', '图片不能超过 30 MB');
     if (!sniffImageFormat(data)) throw new AppError('bad_request', '不支持这种图片格式');
 
-    const knownBefore = this.syncedThisSession ? new Set(this.urls) : undefined;
+    const knownBefore = this.syncedThisSession ? this.snapshot() : undefined;
     const result = await this.client.addCustomFace(data);
     const refreshed = await this.refreshAfterAdd();
 
@@ -93,12 +118,13 @@ export class CustomFaceIndex {
     const existedBefore =
       knownBefore !== undefined &&
       Boolean(result.resId) &&
-      [...knownBefore].some((url) => url.includes(`/${result.resId}/`));
+      knownBefore.some((face) => face.resId === result.resId || face.url.includes(`/${result.resId}/`));
+    const knownUrls = knownBefore ? new Set(knownBefore.map((face) => face.url)) : undefined;
     const listUnchanged =
-      knownBefore !== undefined &&
+      knownUrls !== undefined &&
       refreshed !== undefined &&
-      refreshed.length === knownBefore.size &&
-      refreshed.every((url) => knownBefore.has(url));
+      refreshed.length === knownUrls.size &&
+      refreshed.every((face) => knownUrls.has(face.url));
 
     return {
       resId: result.resId,
@@ -136,18 +162,92 @@ export class CustomFaceIndex {
     return this.add(data);
   }
 
-  private setUrls(raw: readonly string[]) {
-    const unique: string[] = [];
-    const seen = new Set<string>();
-    for (const url of raw) {
-      if (!isSupportedUrl(url) || seen.has(url)) continue;
-      seen.add(url);
-      unique.push(url);
+  /** Updates or clears (when `desc` is empty) the remark on one favorited custom face. */
+  async updateDesc(resId: string, desc: string, md5?: string): Promise<CustomFace[]> {
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
     }
-    this.urls = unique;
+    const normalizedResId = resId.trim();
+    if (!normalizedResId) throw new AppError('bad_request', '无效的收藏表情');
+    const normalizedDesc = desc.trim();
+    if (normalizedDesc.length > maxCustomFaceDescLength) {
+      throw new AppError('bad_request', `备注不能超过 ${maxCustomFaceDescLength} 个字`);
+    }
+
+    const existing = this.items.find((face) => face.resId === normalizedResId);
+    const resolvedMd5 = md5?.trim() || existing?.md5 || undefined;
+    await this.client.setCustomFaceDesc(normalizedResId, normalizedDesc, resolvedMd5);
+
+    this.items = this.items.map((face) => (face.resId === normalizedResId ? { ...face, desc: normalizedDesc } : face));
+    await this.persist();
+    this.ctx.emit('faces/custom-updated', undefined);
+    return this.snapshot();
   }
 
-  private async refreshAfterAdd(): Promise<string[] | undefined> {
+  /** Removes one or more favorited custom faces from the account and updates the cached catalog. */
+  async remove(resIds: readonly string[]): Promise<CustomFace[]> {
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
+    }
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of resIds) {
+      const id = raw.trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      unique.push(id);
+    }
+    if (unique.length === 0) throw new AppError('bad_request', '请选择要删除的收藏表情');
+
+    await this.client.deleteCustomFaces(unique);
+
+    this.items = this.items.filter((face) => !seen.has(face.resId));
+    await this.persist();
+    this.ctx.emit('faces/custom-updated', undefined);
+    return this.snapshot();
+  }
+
+  private snapshot(): CustomFace[] {
+    return this.items.map((face) => ({ ...face }));
+  }
+
+  private setItems(raw: readonly CustomFace[]) {
+    const unique: CustomFace[] = [];
+    const seenResIds = new Set<string>();
+    const seenUrls = new Set<string>();
+    for (const face of raw) {
+      if (!isSupportedUrl(face.url)) continue;
+      if (face.resId) {
+        if (seenResIds.has(face.resId)) continue;
+        seenResIds.add(face.resId);
+      } else if (seenUrls.has(face.url)) {
+        continue;
+      }
+      seenUrls.add(face.url);
+      unique.push({ ...face });
+    }
+    this.items = unique;
+  }
+
+  private persist(): Promise<void> {
+    if (!this.cacheDir) return Promise.resolve();
+    const cacheDir = this.cacheDir;
+    const payload = JSON.stringify(this.items);
+    const task = this.persistChain.then(async () => {
+      try {
+        await mkdir(cacheDir, { recursive: true });
+        const tmp = join(cacheDir, `.${indexFile}.${randomBytes(6).toString('hex')}.tmp`);
+        await writeFile(tmp, payload);
+        await rename(tmp, join(cacheDir, indexFile));
+      } catch (error) {
+        this.ctx.logger.warn('Cannot persist custom face index to disk', error);
+      }
+    });
+    this.persistChain = task.catch(() => undefined);
+    return task;
+  }
+
+  private async refreshAfterAdd(): Promise<CustomFace[] | undefined> {
     if (this.refreshing) {
       await this.refreshing.catch(() => undefined);
     }
@@ -218,37 +318,28 @@ export class CustomFaceIndex {
     }
   }
 
-  private async doRefresh(throwOnError: boolean): Promise<string[]> {
+  private async doRefresh(throwOnError: boolean): Promise<CustomFace[]> {
     if (this.client.loginState.kind !== 'online') {
       if (throwOnError) throw new AppError('precondition_failed', '尚未登录');
-      return [...this.urls];
+      return this.snapshot();
     }
-    let remote: string[];
+    let remote: CustomFace[];
     try {
-      remote = await this.client.getCustomFaceUrls();
+      remote = await this.client.getCustomFaces();
     } catch (error) {
-      this.ctx.logger.warn('Cannot fetch custom face URLs from server', error);
+      this.ctx.logger.warn('Cannot fetch custom faces from server', error);
       if (throwOnError) {
         if (error instanceof AppError) throw error;
         throw new AppError('bad_gateway', '获取收藏表情失败');
       }
-      return [...this.urls];
+      return this.snapshot();
     }
 
-    this.setUrls(remote);
+    this.setItems(remote);
     this.syncedThisSession = true;
 
-    if (this.cacheDir) {
-      try {
-        await mkdir(this.cacheDir, { recursive: true });
-        const tmp = join(this.cacheDir, `.${indexFile}.${randomBytes(6).toString('hex')}.tmp`);
-        await writeFile(tmp, JSON.stringify(this.urls));
-        await rename(tmp, join(this.cacheDir, indexFile));
-      } catch (error) {
-        this.ctx.logger.warn('Cannot persist custom face index to disk', error);
-      }
-    }
+    await this.persist();
     this.ctx.emit('faces/custom-updated', undefined);
-    return [...this.urls];
+    return this.snapshot();
   }
 }

@@ -19,6 +19,7 @@ import {
   type CollectionRichMediaSection as AcidifyCollectionRichMediaSection,
   type CollectionSummary as AcidifyCollectionSummary,
   type CollectionUserInfo as AcidifyCollectionUserInfo,
+  type CustomFace as AcidifyCustomFace,
   type EssenceSegment as AcidifyEssenceSegment,
   type FaceDetail as AcidifyFaceDetail,
   type ForwardedMessage as AcidifyForwardedMessage,
@@ -152,6 +153,7 @@ import type {
 } from '#core/model/contact.ts';
 import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#core/model/essence.ts';
 import {
+  type CustomFace,
   type FaceDetail,
   type MarketFace,
   type MarketFacePackage,
@@ -883,6 +885,18 @@ export function toUserProfile(info: UserInfo): UserProfile {
     level: info.level,
     country: info.country,
     city: info.city,
+  };
+}
+
+export function toCustomFace(face: AcidifyCustomFace): CustomFace {
+  return {
+    url: normalizeRemoteImageUrl(face.url),
+    resId: face.resId,
+    md5: face.md5,
+    desc: face.desc,
+    isMarketFace: face.isMarketFace,
+    emojiPackageId: face.emojiPackageId ?? null,
+    emojiId: face.emojiId ?? null,
   };
 }
 

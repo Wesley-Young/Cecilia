@@ -1,5 +1,6 @@
 import type { ChatStore } from '@acidify/cecilia-core/chat-store/service';
 import type { FaceService } from '@acidify/cecilia-core/faces/service';
+import { maxCustomFaceDescLength } from '@acidify/cecilia-core/model/face';
 import { isMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
 import { z } from 'zod';
 
@@ -17,6 +18,14 @@ const customAddInput = z.discriminatedUnion('type', [
     emojiId: z.string().trim().refine(isMarketFaceEmojiId, '无效的市场表情'),
   }),
 ]);
+const customUpdateDescInput = z.object({
+  resId: z.string().trim().min(1, '无效的收藏表情'),
+  desc: z.string().trim().max(maxCustomFaceDescLength, `备注不能超过 ${maxCustomFaceDescLength} 个字`),
+  md5: z.string().optional(),
+});
+const customDeleteInput = z.object({
+  resIds: z.array(z.string().trim().min(1, '无效的收藏表情')).min(1, '请选择要删除的收藏表情'),
+});
 
 export function faceRoutes(faces: FaceService, store: ChatStore) {
   return {
@@ -31,6 +40,12 @@ export function faceRoutes(faces: FaceService, store: ChatStore) {
       }
       return faces.addMarketFaceToCustom(input.emojiId);
     }),
+    customUpdateDesc: publicProcedure
+      .input(customUpdateDescInput)
+      .mutation(({ input }) => faces.updateCustomFaceDesc(input.resId, input.desc, input.md5)),
+    customDelete: publicProcedure
+      .input(customDeleteInput)
+      .mutation(({ input }) => faces.deleteCustomFaces(input.resIds)),
     marketPackages: publicProcedure.query(() => faces.marketPackages()),
     marketPackagesRefresh: publicProcedure.mutation(() => faces.refreshMarketPackages(true)),
     marketFaces: publicProcedure
