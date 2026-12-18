@@ -42,6 +42,7 @@ import { historyAroundInput, historyInput } from '@/lib/cache';
 import { resolveMessageRowKind, useMessageRowLayoutVersion } from '@/lib/extensions/registry';
 import type { MessageRowKind } from '@/lib/extensions/types';
 import { messageTime } from '@/lib/format';
+import { getReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 
 /** A time separator appears when this much passes between two messages. */
@@ -824,7 +825,7 @@ export default function MessageList({
         list.current?.scrollToIndex(targetIndex, {
           align,
           offset: align === 'start' ? -unreadJumpTopOffset : centerOffset,
-          smooth: jump.smooth,
+          smooth: jump.smooth && !getReducedMotion(),
         });
         if (jump.highlight && targetRow?.kind === 'message') flashMessage(targetRow.message.id);
         return;
@@ -1121,7 +1122,7 @@ export default function MessageList({
     const tail = listRowsCountRef.current - 1;
     if (handle && tail >= 0) {
       const end = handle.findItemIndex(handle.scrollOffset + handle.viewportSize);
-      const smooth = tail - end <= smoothJumpThreshold;
+      const smooth = !getReducedMotion() && tail - end <= smoothJumpThreshold;
       handle.scrollToIndex(tail, { align: 'end', smooth });
     }
     onReachEnd();
@@ -1266,7 +1267,8 @@ export default function MessageList({
             ignoreBottomClearUntil.current = Date.now() + 400;
           }
           const center = originRowIndex ?? viewportCenterRow();
-          const smooth = center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
+          const smooth =
+            !getReducedMotion() && center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
           atBottom.current = false;
           list.current?.scrollToIndex(existingIndex, { align, offset: scrollOffsetForAlign, smooth });
           flashMessage(targetRow.message.id);
@@ -1381,7 +1383,8 @@ export default function MessageList({
       if (targetIndex === undefined) return undefined;
       return () => {
         const center = viewportCenterRow();
-        const smooth = center !== undefined && Math.abs(center - targetIndex) <= smoothJumpThreshold;
+        const smooth =
+          !getReducedMotion() && center !== undefined && Math.abs(center - targetIndex) <= smoothJumpThreshold;
         if (!isRowVisible(targetIndex)) atBottom.current = false;
         list.current?.scrollToIndex(targetIndex, { align: 'center', offset: centerOffset, smooth });
         flashMessage(messageId);
@@ -1432,7 +1435,8 @@ export default function MessageList({
       const targetRow = rowsRef.current[existingIndex];
       if (targetRow?.kind === 'message') {
         const center = viewportCenterRow();
-        const smooth = center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
+        const smooth =
+          !getReducedMotion() && center !== undefined && Math.abs(center - existingIndex) <= smoothJumpThreshold;
         ignoreBottomClearUntil.current = Date.now() + 400;
         list.current?.scrollToIndex(existingIndex, { align: 'center', offset: centerOffset, smooth });
         flashMessage(targetRow.message.id);

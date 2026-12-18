@@ -78,6 +78,7 @@ import UpdateCard from '@/components/UpdateCard';
 import WindowTitleCard from '@/components/WindowTitleCard';
 import { useNavViews } from '@/lib/extensions/registry';
 import { useKeybindings } from '@/lib/keybindings';
+import { isMotionMode, type MotionMode, motionModeLabels, motionModes } from '@/lib/media';
 import {
   composerMessageFlowLabels,
   composerMessageFlows,
@@ -488,6 +489,10 @@ function AppearanceSection() {
     updatePrefs.isPending && updatePrefs.variables?.colorMode
       ? updatePrefs.variables.colorMode
       : (prefs.data?.colorMode ?? 'system');
+  const motionMode: MotionMode =
+    updatePrefs.isPending && updatePrefs.variables?.motionMode
+      ? updatePrefs.variables.motionMode
+      : (prefs.data?.motionMode ?? 'system');
   const appearance = useAppearance();
   const systemAccent = useQuery(shell.system.accentColor.queryOptions()).data?.color ?? null;
   const accent = appearance?.accent ?? 'blue';
@@ -630,6 +635,38 @@ function AppearanceSection() {
               </ToggleButton>
             );
           })}
+        </ToggleButtonGroup>
+
+        <Separator className="my-5" />
+
+        <span id="motion-mode-label" className="font-semibold text-sm">
+          动态效果
+        </span>
+        <ToggleButtonGroup
+          aria-labelledby="motion-mode-label"
+          selectionMode="single"
+          disallowEmptySelection
+          fullWidth
+          isDisabled={prefs.data === undefined}
+          selectedKeys={[motionMode]}
+          onSelectionChange={(keys) => {
+            const [next] = keys;
+            if (typeof next === 'string' && isMotionMode(next) && next !== motionMode) {
+              updatePrefs.mutate({ motionMode: next });
+            }
+          }}
+          className="mt-4"
+        >
+          {motionModes.map((id, index) => (
+            <ToggleButton key={id} id={id}>
+              {index > 0 && (
+                <ToggleButtonGroup.Separator
+                  className={id === motionMode || motionModes[index - 1] === motionMode ? 'opacity-0' : undefined}
+                />
+              )}
+              {motionModeLabels[id]}
+            </ToggleButton>
+          ))}
         </ToggleButtonGroup>
 
         <Separator className="my-5" />

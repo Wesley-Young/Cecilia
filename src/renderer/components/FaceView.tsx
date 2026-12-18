@@ -21,7 +21,7 @@ import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from
 import { isIdentityTextTransform } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
 import { faceAdvInput, faceBaseInput, useAnimatedFace, useFaceDetail } from '@/lib/faces';
-import { useMediaQuery } from '@/lib/media';
+import { useReducedMotion } from '@/lib/media';
 import { shell } from '@/lib/rpc';
 
 export const inlineFaceSizeClass = {
@@ -166,7 +166,7 @@ export function SuperFaceView({
   onDelete,
 }: SuperFaceViewProps) {
   const { faceId, summary } = segment;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reducedMotion = useReducedMotion();
   const animate = !reducedMotion;
   const windowActive = useWindowActive(animate);
   const [inViewport, viewportRef] = useInViewport(animate);

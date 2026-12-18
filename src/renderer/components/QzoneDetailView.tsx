@@ -17,6 +17,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import { QzoneInlineNodes, QzoneMediaGrid, QzoneQuoteBlock } from '@/components/QzoneFeedCard';
 import { QzoneUserLink, useQzoneUserDisplay } from '@/components/QzoneUserLabel';
 import { messageTime } from '@/lib/format';
+import { getReducedMotion } from '@/lib/media';
 import { core, errorMessage } from '@/lib/rpc';
 
 const staleTimeMs = 2 * 60_000;
@@ -419,7 +420,7 @@ export default function QzoneDetailView({
     scrolledToCommentsRef.current = true;
     const target = commentsSectionRef.current;
     if (!target) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = getReducedMotion();
     target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
   }, [focusComments, shouldRestoreScroll]);
 

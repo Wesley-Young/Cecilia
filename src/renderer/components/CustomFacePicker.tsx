@@ -16,7 +16,7 @@ import {
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
-import { useMediaQuery } from '@/lib/media';
+import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const customColumns = 5;
@@ -418,7 +418,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
   const [refreshGeneration, setRefreshGeneration] = useState(0);
   const [marketMenu, setMarketMenu] = useState<{ emojiId: string; at: MenuPosition }>();
   const tabRefs = useRef(new Map<CategoryKey, HTMLButtonElement>());
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (disabled && open) {

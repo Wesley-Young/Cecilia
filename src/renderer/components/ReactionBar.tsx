@@ -34,6 +34,7 @@ import {
   useRecentReactions,
 } from '@/lib/emoji-reactions';
 import { useAnimatedFace, useFaceDetail } from '@/lib/faces';
+import { getReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 
 const numericId = /^\d+$/;
@@ -364,7 +365,7 @@ function ReactionPill({
   useLayoutEffect(() => {
     const grew = reaction.count > previousCount.current;
     previousCount.current = reaction.count;
-    if (!grew || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!grew || getReducedMotion()) return;
     pillRef.current?.animate([{ scale: 0.82 }, { scale: 1 }], {
       duration: 280,
       easing: 'cubic-bezier(0.22, 1.48, 0.36, 1)',

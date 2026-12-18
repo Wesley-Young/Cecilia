@@ -8,6 +8,7 @@ import ReactionBar, { QuickReactionStrip } from '@/components/ReactionBar';
 import ReactionPicker from '@/components/ReactionPicker';
 import { recordRecentReaction } from '@/lib/emoji-reactions';
 import type { RendererExtensionContext, RendererExtensionDefinition } from '@/lib/extensions/types';
+import { getReducedMotion } from '@/lib/media';
 import { errorMessage } from '@/lib/rpc';
 
 function canReactTo(message: ChatMessage, online: boolean): boolean {
@@ -55,7 +56,7 @@ function MessageReactionsSlot({
 
   useLayoutEffect(() => {
     if (!hasReactions || open) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (getReducedMotion()) {
       setOpen(true);
       return;
     }
@@ -69,7 +70,7 @@ function MessageReactionsSlot({
     if (hasReactions) return;
     if (pickerOpen) setPickerOpen(false);
     if (shownReactions.length === 0) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (getReducedMotion()) {
       setShownReactions([]);
       setBarGeneration((value) => value + 1);
       return;

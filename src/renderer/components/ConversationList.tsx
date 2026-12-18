@@ -37,7 +37,7 @@ import { useMenuItems } from '@/lib/extensions/registry';
 import { listTime } from '@/lib/format';
 import { carriesDraggedImage, carriesDroppableImage, type DroppedImage, readDroppedImage } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
-import { useMediaQuery } from '@/lib/media';
+import { useReducedMotion } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
@@ -728,7 +728,7 @@ export default function ConversationList({
   const lastLocated = useRef<string>(undefined);
   const [highlight, setHighlight] = useState<{ key: string; seq: number }>();
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reducedMotion = useReducedMotion();
 
   const [orderState, setOrderState] = useState<{ folder: FolderKind | undefined; keys: string[] }>(() => ({
     folder: viewingFolder,

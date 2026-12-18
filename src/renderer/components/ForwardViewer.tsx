@@ -14,6 +14,7 @@ import { ContentBubble } from '@/components/SegmentView';
 import { useStandaloneRenderers } from '@/lib/extensions/registry';
 import type { StandaloneRenderContext } from '@/lib/extensions/types';
 import { initial, messageTime } from '@/lib/format';
+import { getReducedMotion } from '@/lib/media';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** A time separator appears when this much passes between two forwarded messages. */
@@ -167,7 +168,7 @@ function ForwardBody({ resId, peer }: { resId: string; peer?: Peer }) {
       const offset =
         elementRect.height < container.clientHeight ? (container.clientHeight - elementRect.height) / 2 : 0;
       const top = Math.max(0, container.scrollTop + (elementRect.top - containerRect.top) - offset);
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reducedMotion = getReducedMotion();
       container.scrollTo({ top, behavior: reducedMotion ? 'auto' : 'smooth' });
       flashRow(targetKey);
     },
