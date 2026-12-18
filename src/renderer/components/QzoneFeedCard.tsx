@@ -9,7 +9,7 @@ import {
   qzoneAppLabel,
   qzoneSpaceUrl,
 } from '@acidify/cecilia-core/model/qzone';
-import { Button, Chip, Popover } from '@heroui/react';
+import { Button, Popover } from '@heroui/react';
 import { ChevronDown, ChevronRight, ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
 import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from 'react-aria-components';
@@ -957,14 +957,10 @@ const FeedCard = memo(function FeedCard({
               ) : (
                 <span className="truncate font-medium text-foreground text-sm">{authorName}</span>
               )}
-              {appLabel && (
-                <Chip size="sm" variant="soft" className="h-5 px-1.5 text-[11px]">
-                  {appLabel}
-                </Chip>
-              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-muted text-xs">
               {feed.time > 0 && <time className="tabular-nums">{messageTime(feed.time)}</time>}
+              {appLabel && <span className="shrink-0">{appLabel}</span>}
               {feed.device && (
                 <span className="inline-flex max-w-44 items-center gap-1 truncate">
                   <Smartphone className="size-3 shrink-0 opacity-75" aria-hidden="true" />

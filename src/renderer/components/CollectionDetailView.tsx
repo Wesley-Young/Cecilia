@@ -9,7 +9,7 @@ import {
   isEditableCollection,
   stripCollectionRawHtml,
 } from '@acidify/cecilia-core/model/collection';
-import { Button, Chip, Skeleton, toast } from '@heroui/react';
+import { Button, Skeleton, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink, Film, Folder, Forward, MapPin, Mic, Pencil, Trash2, User, Users } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
@@ -48,10 +48,10 @@ export function CollectionSourceMeta({ author }: { author: CollectionAuthor }) {
       )}
       {authorText && groupName && <span className="text-muted/75">来自</span>}
       {groupName && (
-        <Chip size="sm" variant="soft" color="default" className="h-5 max-w-48 gap-1 px-1.5 text-[11px]">
-          <Users className="size-3 shrink-0" aria-hidden="true" />
+        <span className="inline-flex max-w-48 items-center gap-1 text-muted">
+          <Users className="size-3 shrink-0 opacity-75" aria-hidden="true" />
           <span className="truncate">{groupName}</span>
-        </Chip>
+        </span>
       )}
     </div>
   );
@@ -193,13 +193,13 @@ export default function CollectionDetailView({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-muted text-xs">
             <CollectionSourceMeta author={item.author} />
             {groupName && (
-              <Chip size="sm" variant="soft" color="default" className="h-5 gap-1 px-1.5 text-[11px]">
-                <Folder className="size-3" aria-hidden="true" />
-                {groupName}
-              </Chip>
+              <span className="inline-flex max-w-44 items-center gap-1">
+                <Folder className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+                <span className="truncate">{groupName}</span>
+              </span>
             )}
           </div>
           {timeText && <span className="shrink-0 text-muted text-xs tabular-nums">{timeText}</span>}

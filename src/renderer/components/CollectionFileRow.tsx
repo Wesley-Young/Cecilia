@@ -1,5 +1,5 @@
 import type { CollectionFileInfo } from '@acidify/cecilia-core/model/collection';
-import { Button, Chip, Spinner, toast } from '@heroui/react';
+import { Button, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, FolderOpen } from 'lucide-react';
 
@@ -88,16 +88,7 @@ export default function CollectionFileRow({ cid, fileInfo, online, compact = fal
       <FileIcon name={fileInfo.name || 'file'} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium text-sm">{fileInfo.name || '未命名文件'}</p>
-        {(subtitle || saved) && (
-          <div className="mt-0.5 flex items-center gap-2 text-muted text-xs tabular-nums">
-            {subtitle && <span className="truncate">{subtitle}</span>}
-            {saved && (
-              <Chip size="sm" variant="soft" color="success" className="h-4.5 px-1.5 text-[10px]">
-                已下载
-              </Chip>
-            )}
-          </div>
-        )}
+        {subtitle && <p className="mt-0.5 truncate text-muted text-xs tabular-nums">{subtitle}</p>}
       </div>
       <Button
         size="sm"

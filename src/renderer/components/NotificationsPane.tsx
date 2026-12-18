@@ -9,7 +9,7 @@ import {
 import type { Scene } from '@acidify/cecilia-core/model/peer';
 import { Button, Chip, Popover, Spinner, Tabs, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { Bell, CircleHelp, RefreshCw, UserPlus } from 'lucide-react';
+import { ArrowUpRight, Bell, CircleHelp, RefreshCw, UserPlus } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
@@ -296,9 +296,10 @@ function FriendNotificationRow({
             </UserPopoverTrigger>
             <span className="selectable shrink-0 font-mono text-muted text-xs leading-4">{peerUin}</span>
             {isOutgoing && (
-              <Chip size="sm" variant="soft" className="shrink-0 px-1.5 text-[11px]">
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-muted text-xs leading-4">
+                <ArrowUpRight className="size-3 opacity-75" aria-hidden="true" />
                 我发起的
-              </Chip>
+              </span>
             )}
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {!canHandle && (

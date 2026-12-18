@@ -317,14 +317,10 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
             <span className="min-w-0 truncate font-mono text-muted text-xs">
               {data.owner}/{data.repo}
             </span>
-            <Chip
-              size="sm"
-              variant="soft"
-              className="h-5 shrink-0 gap-1 bg-github-draft px-2 font-mono text-[11px] text-github-draft-foreground leading-none"
-            >
+            <span className="inline-flex shrink-0 items-center gap-1 font-mono text-muted text-xs">
               <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
               <span>{data.shortSha}</span>
-            </Chip>
+            </span>
           </span>
           <span className="mt-1.5 line-clamp-2 block wrap-anywhere font-medium text-sm leading-snug">
             {data.subject}
@@ -347,14 +343,10 @@ function CardBody({ data }: { data: GitHubPreviewData }) {
               <span className="flex items-center gap-1.5">
                 <span className="truncate font-medium text-sm leading-snug">{data.name}</span>
                 {isOrg && (
-                  <Chip
-                    size="sm"
-                    variant="soft"
-                    className="h-5 shrink-0 gap-1 bg-github-draft px-1.5 text-[11px] text-muted leading-none"
-                  >
-                    <Building2 className="size-3 shrink-0" aria-hidden="true" />
+                  <span className="inline-flex shrink-0 items-center gap-1 text-muted text-xs">
+                    <Building2 className="size-3 shrink-0 opacity-75" aria-hidden="true" />
                     <span>组织</span>
-                  </Chip>
+                  </span>
                 )}
               </span>
               <span className="mt-0.5 block truncate font-mono text-muted text-xs">@{data.login}</span>

@@ -7,7 +7,7 @@ import {
   type QzoneFeedRef,
   qzoneAppLabel,
 } from '@acidify/cecilia-core/model/qzone';
-import { Button, Chip, Skeleton, Spinner } from '@heroui/react';
+import { Button, Skeleton, Spinner } from '@heroui/react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Heart, MessageSquare, Smartphone } from 'lucide-react';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -600,14 +600,10 @@ export default function QzoneDetailView({
               ) : (
                 <span className="truncate font-medium text-foreground text-sm">{authorName}</span>
               )}
-              {appLabel && (
-                <Chip size="sm" variant="soft" className="h-5 px-1.5 text-[11px]">
-                  {appLabel}
-                </Chip>
-              )}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-muted text-xs">
               {feed.time > 0 && <time className="tabular-nums">{messageTime(feed.time)}</time>}
+              {appLabel && <span className="shrink-0">{appLabel}</span>}
               {feed.device && (
                 <span className="inline-flex max-w-52 items-center gap-1 truncate">
                   <Smartphone className="size-3 shrink-0 opacity-75" aria-hidden="true" />
@@ -696,11 +692,7 @@ export default function QzoneDetailView({
           <div className="flex items-center gap-2">
             <MessageSquare className="size-4 text-muted" aria-hidden="true" />
             <h3 className="font-medium text-sm">评论</h3>
-            {totalComments > 0 && (
-              <Chip size="sm" variant="soft" className="h-5 px-1.5 text-[11px] tabular-nums">
-                {totalComments}
-              </Chip>
-            )}
+            {totalComments > 0 && <span className="text-muted text-xs tabular-nums">{totalComments}</span>}
           </div>
           {isDetailPending && <Spinner size="sm" />}
         </div>

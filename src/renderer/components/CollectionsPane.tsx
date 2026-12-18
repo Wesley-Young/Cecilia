@@ -5,7 +5,7 @@ import {
   extractCollectionPlainText,
   isEditableCollection,
 } from '@acidify/cecilia-core/model/collection';
-import { Button, Chip, Dropdown, Modal, Separator, Skeleton, Spinner, toast } from '@heroui/react';
+import { Button, Dropdown, Modal, Separator, Skeleton, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useIsFetching, useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -300,13 +300,13 @@ function CollectionCard({
 
       {hasFooter && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-muted text-xs">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <CollectionSourceMeta author={item.author} />
             {groupName && (
-              <Chip size="sm" variant="soft" color="default" className="h-5 gap-1 px-1.5 text-[11px]">
-                <Folder className="size-3" aria-hidden="true" />
-                {groupName}
-              </Chip>
+              <span className="inline-flex max-w-40 items-center gap-1">
+                <Folder className="size-3 shrink-0 opacity-75" aria-hidden="true" />
+                <span className="truncate">{groupName}</span>
+              </span>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -651,9 +651,7 @@ export default function CollectionsPane() {
             )}
             <h2 className="truncate font-semibold text-base">{heading}</h2>
             {!selectedItem && online && !listQuery.isPending && (
-              <Chip size="sm" variant="soft" color="default" className="tabular-nums">
-                {totalCount}
-              </Chip>
+              <span className="shrink-0 text-muted text-xs tabular-nums">{totalCount}</span>
             )}
           </div>
 

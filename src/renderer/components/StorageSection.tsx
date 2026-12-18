@@ -1,4 +1,4 @@
-import { Button, Chip, Spinner, ToggleButton, ToggleButtonGroup, toast } from '@heroui/react';
+import { Button, Spinner, ToggleButton, ToggleButtonGroup, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
@@ -164,13 +164,13 @@ function invalidateRendererCaches(cleared: readonly ClearableCategoryId[] | unde
 
 interface CategoryRowProps {
   item: CategoryStats;
-  badge?: string;
+  meta?: string;
   isPending?: boolean;
   isBusy?: boolean;
   onClear?: () => void;
 }
 
-function CategoryRow({ item, badge, isPending = false, isBusy = false, onClear }: CategoryRowProps) {
+function CategoryRow({ item, meta, isPending = false, isBusy = false, onClear }: CategoryRowProps) {
   const Icon = categoryIcons[item.id];
   const detail = categoryDetail(item);
   const empty = item.bytes <= 0 && (item.count === null || item.count <= 0);
@@ -185,15 +185,13 @@ function CategoryRow({ item, badge, isPending = false, isBusy = false, onClear }
           <Icon className="size-4" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium text-sm">{categoryLabels[item.id]}</span>
-            {badge && (
-              <Chip size="sm" variant="soft" className="h-5 shrink-0 px-2 text-[11px]">
-                {badge}
-              </Chip>
-            )}
-          </div>
-          {detail && <span className="truncate text-muted text-xs tabular-nums">{detail}</span>}
+          <span className="truncate font-medium text-sm">{categoryLabels[item.id]}</span>
+          {(meta || detail) && (
+            <span className="flex min-w-0 items-center gap-2 text-muted text-xs tabular-nums">
+              {meta && <span className="shrink-0">{meta}</span>}
+              {detail && <span className="truncate">{detail}</span>}
+            </span>
+          )}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
@@ -522,7 +520,7 @@ export default function StorageSection() {
         <div className="overflow-hidden rounded-2xl border border-separator bg-surface">
           <CategoryRow
             item={otherAccounts}
-            badge={data.otherAccountCount > 0 ? `${data.otherAccountCount} 个账号` : undefined}
+            meta={data.otherAccountCount > 0 ? `${data.otherAccountCount} 个账号` : undefined}
           />
         </div>
       )}
