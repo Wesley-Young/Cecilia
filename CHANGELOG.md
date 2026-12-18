@@ -2,6 +2,18 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.21.1] - 2026-12-18
+
+### Features
+
+- Add animation effect settings ([#44](https://github.com/Wesley-Young/Cecilia/issues/44)) ([0b84773](https://github.com/Wesley-Young/Cecilia/commit/0b84773b52c515c8b23087f669c08d1ce5d09f5c))
+
+### Improvements & Refactors
+
+- Move renderer preferences into JSON ([d571d28](https://github.com/Wesley-Young/Cecilia/commit/d571d2853d0a66960d6af9d9efd814f9a7be9ab3))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.21.0...v0.21.1
+
 ## [v0.21.0] - 2026-12-17
 
 ### Features
