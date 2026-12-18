@@ -518,6 +518,7 @@ const legacyKeys = {
   upToReedit: 'cecilia:up-to-reedit',
   composerButtons: 'cecilia:composer-buttons',
   pinnedNavModules: 'cecilia:pinned-nav-modules',
+  // Legacy key from before v0.21.0 (2026-12-17), replaced by `pinnedNavModules` when navbar pinning was generalized.
   legacyShowQzoneInNavBar: 'cecilia:show-qzone-in-navbar',
   showMoreInNavBar: 'cecilia:show-more-in-navbar',
 } as const;
@@ -611,7 +612,12 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch } {
   return { hasLegacy: true, patch };
 }
 
-/** Moves UI preferences saved by earlier versions in localStorage into `shell-prefs.json` once, then clears them. */
+/**
+ * Moves UI preferences saved by earlier versions in localStorage into `shell-prefs.json` once, then clears them.
+ *
+ * Migration introduced in v0.21.1 (2026-12-18): consolidates renderer UI preferences from Chromium localStorage
+ * into main-process `data/shell-prefs.json` (`ui`) so settings survive origin changes and back up cleanly with `data/`.
+ */
 export async function migrateLegacyUiPrefs(): Promise<void> {
   let legacy: { hasLegacy: boolean; patch: UiPrefsPatch };
   try {

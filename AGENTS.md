@@ -46,6 +46,7 @@
 - `ChatClient` 有两个实现：`acidify`（真实账号）和 `mock`（开发用），组装时二选一。
 - 事件只在 `ChatEvents` 中声明：`client/*` 是服务器报告的原始变化，`contacts/*` 和 `store/*` 是插件处理后的结果，界面只跟随后者。
 - 表结构在插件的 `apply` 中用 `kysely.schemas.register()` 注册，由 plugin-kysely 在 `start` 时迁移。改表结构时新增迁移，不改已有的迁移。
+- 除数据库迁移外，任何新增的数据或配置迁移逻辑都须在注释中注明引入原因、版本和日期，便于后续评估清理。
 - 用到某个模块的表时，`import type {} from` 声明这些表的文件（`declare module '@fraqjs/plugin-kysely'`），否则界面推导出的类型会丢失。
 
 ## RPC
