@@ -11,7 +11,7 @@ import { chordOf } from '@acidify/cecilia-core/model/keybinding';
 import { type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
 import { Avatar, Button, Chip, Dropdown, SearchField, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Bell, Check, CheckCheck, ChevronLeft, Inbox, MessageSquareOff, Pin, PinOff } from 'lucide-react';
+import { Bell, Check, CheckCheck, ChevronLeft, Inbox, MessageSquareOff, Pin, PinOff, UserX } from 'lucide-react';
 import {
   type DragEvent,
   type KeyboardEvent,
@@ -33,6 +33,7 @@ import { ExtensionSlot } from '@/components/ExtensionSlot';
 import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
+import { isFriendListReady } from '@/lib/contacts';
 import { useMenuItems } from '@/lib/extensions/registry';
 import { listTime } from '@/lib/format';
 import { carriesDraggedImage, carriesDroppableImage, type DroppedImage, readDroppedImage } from '@/lib/image-drop';
@@ -136,6 +137,7 @@ interface Props {
   ref?: Ref<ConversationListHandle>;
   conversations: Conversation[];
   online: boolean;
+  selfUin?: number | null;
   selected: Peer | undefined;
   /** Unsent draft previews keyed by `peerKey(peer)`. */
   draftPreviews?: ReadonlyMap<string, string>;
@@ -148,6 +150,7 @@ interface Props {
 const ConversationRow = memo(function ConversationRow({
   conversation,
   online,
+  readOnly,
   active,
   dropping,
   highlighted,
@@ -162,15 +165,16 @@ const ConversationRow = memo(function ConversationRow({
 }: {
   conversation: Conversation;
   online: boolean;
+  readOnly: boolean;
   active: boolean;
   dropping: boolean;
   highlighted: boolean;
   highlightSeq: number;
   draft: string | undefined;
   onSelect: (peer: Peer) => void;
-  onDragOver: (key: string, event: DragEvent<HTMLButtonElement>) => void;
+  onDragOver: (key: string, event: DragEvent<HTMLButtonElement>, disabled?: boolean) => void;
   onDragLeave: (key: string, event: DragEvent<HTMLButtonElement>) => void;
-  onDrop: (peer: Peer, event: DragEvent<HTMLButtonElement>) => void;
+  onDrop: (peer: Peer, event: DragEvent<HTMLButtonElement>, disabled?: boolean) => void;
   onTogglePin: (peer: Peer, pinned: boolean) => void;
   onSetMsgMask: (group: number, msgMask: GroupMsgMask) => void;
 }) {
@@ -178,8 +182,13 @@ const ConversationRow = memo(function ConversationRow({
   const mention = mentionPrefix(conversation);
   const unreadIncreases = useIncreaseCount(conversation.unread);
   const msgMask = conversation.peer.scene === 'group' ? msgMaskOf(conversation) : undefined;
+  const canTogglePin = !readOnly || conversation.pinned;
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const extMenuItems = useMenuItems('menu.conversation', menuAt ? { conversation, online } : undefined);
+  const hasMenu = canTogglePin || Boolean(msgMask) || extMenuItems.length > 0;
+  useEffect(() => {
+    if (menuAt && !hasMenu) setMenuAt(undefined);
+  }, [hasMenu, menuAt]);
   const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     setMenuAt({ x: event.clientX, y: event.clientY });
@@ -192,9 +201,9 @@ const ConversationRow = memo(function ConversationRow({
           type="button"
           onClick={() => onSelect(conversation.peer)}
           onContextMenu={onContextMenu}
-          onDragOver={(event) => onDragOver(key, event)}
+          onDragOver={(event) => onDragOver(key, event, readOnly)}
           onDragLeave={(event) => onDragLeave(key, event)}
-          onDrop={(event) => onDrop(conversation.peer, event)}
+          onDrop={(event) => onDrop(conversation.peer, event, readOnly)}
           className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
             active
               ? dropping
@@ -217,6 +226,9 @@ const ConversationRow = memo(function ConversationRow({
             <div className="flex items-center gap-2">
               <span className="truncate font-medium text-sm">{conversation.name}</span>
               <ExtensionSlot name="conversation.item.badges" props={{ conversation, active }} />
+              {readOnly && (
+                <UserX className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`} aria-label="已不是好友" />
+              )}
               {conversation.pinned && (
                 <Pin className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`} aria-label="已置顶" />
               )}
@@ -258,7 +270,7 @@ const ConversationRow = memo(function ConversationRow({
             </div>
           </div>
         </button>
-        {menuAt && (
+        {menuAt && hasMenu && (
           <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
             <Dropdown.Menu
               aria-label="会话操作"
@@ -270,11 +282,13 @@ const ConversationRow = memo(function ConversationRow({
                 extMenuItems.find((item) => item.key === action)?.run();
               }}
             >
-              <ContextMenuItem
-                id="toggle-pin"
-                icon={conversation.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-                label={conversation.pinned ? '取消置顶' : '置顶会话'}
-              />
+              {canTogglePin && (
+                <ContextMenuItem
+                  id="toggle-pin"
+                  icon={conversation.pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
+                  label={conversation.pinned ? '取消置顶' : '置顶会话'}
+                />
+              )}
               {msgMask && (
                 <ContextSubmenu id="msg-mask" icon={<Bell className="size-3.5" />} label="消息提醒">
                   <Dropdown.Menu
@@ -296,7 +310,7 @@ const ConversationRow = memo(function ConversationRow({
                   </Dropdown.Menu>
                 </ContextSubmenu>
               )}
-              {extMenuItems.length > 0 && <Separator />}
+              {(canTogglePin || Boolean(msgMask)) && extMenuItems.length > 0 && <Separator />}
               {extMenuItems.map((item) => (
                 <ContextMenuItem
                   key={item.key}
@@ -498,6 +512,7 @@ export default function ConversationList({
   ref,
   conversations,
   online,
+  selfUin,
   selected,
   draftPreviews,
   promoted,
@@ -688,12 +703,13 @@ export default function ConversationList({
     return { entryByKey: map, latestKeys: keys };
   }, [activeEntries]);
 
-  const friends = useQuery(core.contacts.friends.queryOptions());
+  const friends = useQuery({ ...core.contacts.friends.queryOptions(), enabled: online });
+  const friendsReady = isFriendListReady(online, friends.data, friends.isFetching);
   const friendsByUin = useMemo(
     () => new Map((friends.data ?? []).map((friend) => [friend.uin, friend])),
     [friends.data],
   );
-  const groups = useQuery(core.contacts.groups.queryOptions());
+  const groups = useQuery({ ...core.contacts.groups.queryOptions(), enabled: online });
   const groupsByUin = useMemo(() => new Map((groups.data ?? []).map((group) => [group.uin, group])), [groups.data]);
   const markAssistantRead = useMutation(
     core.conversations.markAssistantRead.mutationOptions({
@@ -1196,16 +1212,17 @@ export default function ConversationList({
     [onSelect],
   );
   const onRowDragOver = useCallback(
-    (key: string, event: DragEvent<HTMLButtonElement>) => {
+    (key: string, event: DragEvent<HTMLButtonElement>, disabled = false) => {
       if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
       if (!carriesDroppableImage(event.dataTransfer)) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = online ? 'copy' : 'none';
+      const droppable = online && !disabled;
+      event.dataTransfer.dropEffect = droppable ? 'copy' : 'none';
       if (!dragging.current) {
         dragging.current = true;
         cancelReorder();
       }
-      if (online) setDroppingKey((current) => (current === key ? current : key));
+      if (droppable) setDroppingKey((current) => (current === key ? current : key));
     },
     [cancelReorder, online],
   );
@@ -1214,12 +1231,12 @@ export default function ConversationList({
     setDroppingKey((current) => (current === key ? undefined : current));
   }, []);
   const handleDropImage = useCallback(
-    (peer: Peer, event: DragEvent<HTMLButtonElement>, isContact: boolean) => {
+    (peer: Peer, event: DragEvent<HTMLButtonElement>, isContact: boolean, disabled = false) => {
       if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
       if (!carriesDraggedImage(event.dataTransfer) && !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       endDrag();
-      if (!online) return;
+      if (!online || disabled) return;
       const result = readDroppedImage(event.dataTransfer);
       if (typeof result === 'string') {
         toast.danger(result);
@@ -1240,7 +1257,8 @@ export default function ConversationList({
     [endDrag, onDropImage, online],
   );
   const onConversationDrop = useCallback(
-    (peer: Peer, event: DragEvent<HTMLButtonElement>) => handleDropImage(peer, event, false),
+    (peer: Peer, event: DragEvent<HTMLButtonElement>, disabled = false) =>
+      handleDropImage(peer, event, false, disabled),
     [handleDropImage],
   );
   const onContactDrop = useCallback(
@@ -1362,6 +1380,11 @@ export default function ConversationList({
                 );
               }
               const { conversation } = entry;
+              const readOnly =
+                friendsReady &&
+                conversation.peer.scene === 'friend' &&
+                conversation.peer.uin !== selfUin &&
+                !friendsByUin.has(conversation.peer.uin);
               const active = selected !== undefined && samePeer(selected, conversation.peer);
               const highlighted = highlight?.key === entry.key;
               const draft = active ? undefined : draftPreviews?.get(entry.key);
@@ -1370,6 +1393,7 @@ export default function ConversationList({
                   key={entry.key}
                   conversation={conversation}
                   online={online}
+                  readOnly={readOnly}
                   active={active}
                   dropping={droppingKey === entry.key}
                   highlighted={highlighted}

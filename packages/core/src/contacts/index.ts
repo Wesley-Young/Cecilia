@@ -20,20 +20,26 @@ export const ContactsPlugin = definePlugin({
     });
     ctx.on('client/message', (message) => {
       contacts.applyMessageSender(message);
-      void contacts.ensurePeer(message.peer);
+      void contacts.ensurePeer(message.peer, { force: message.peer.scene === 'friend' });
     });
-    ctx.on('client/pin', ({ peer }) => {
-      void contacts.ensurePeer(peer);
+    ctx.on('client/pin', ({ peer, pinned }) => {
+      void contacts.ensurePeer(peer, { force: pinned && peer.scene === 'friend' });
     });
     ctx.on('client/nudge', ({ peer }) => {
-      void contacts.ensurePeer(peer);
+      void contacts.ensurePeer(peer, { force: peer.scene === 'friend' });
     });
     ctx.on('client/recall', ({ peer }) => {
-      void contacts.ensurePeer(peer);
+      void contacts.ensurePeer(peer, { force: peer.scene === 'friend' });
+    });
+    ctx.on('client/read', ({ peer, readSeq, readTime }) => {
+      if (peer.scene === 'friend' && (readSeq > 0 || readTime > 0)) {
+        void contacts.ensurePeer(peer, { force: true });
+      }
     });
     ctx.on('client/friend-dnd', ({ uin, doNotDisturb }) => contacts.applyFriendDoNotDisturb(uin, doNotDisturb));
     ctx.on('client/friend-special-care', ({ uin, specialCare }) => contacts.applyFriendSpecialCare(uin, specialCare));
     ctx.on('client/friend-categories-changed', () => contacts.applyFriendCategoriesChanged());
+    ctx.on('client/friend-deleted', ({ uin }) => contacts.applyFriendDeleted(uin));
     ctx.on('client/friend-request', () => contacts.onFriendRequestPush());
     ctx.on('client/group-notification', ({ kind }) => contacts.onGroupNotificationPush(kind));
     ctx.on('client/group-admin', ({ group, uin, role }) => {

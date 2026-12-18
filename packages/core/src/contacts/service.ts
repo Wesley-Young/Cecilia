@@ -410,6 +410,19 @@ export class ContactService {
     return this.friends.get(uin);
   }
 
+  /** Whether the contact list has finished its initial load for the current online session. */
+  get isLoaded(): boolean {
+    return this.loaded;
+  }
+
+  /** Whether a peer is known to be a deleted or non-friend user after the friend list has loaded. */
+  isDeletedFriend(peer: Peer): boolean {
+    if (peer.scene !== 'friend' || !this.loaded) return false;
+    const selfUin = this.client.self?.uin;
+    if (selfUin !== undefined && peer.uin === selfUin) return false;
+    return !this.friends.has(peer.uin);
+  }
+
   group(uin: number): Group | undefined {
     return this.groups.get(uin);
   }
@@ -594,26 +607,31 @@ export class ContactService {
   /**
    * Ensures an unknown conversation peer is refreshed from the server, with in-flight deduplication and cooldown.
    * Friends still absent after a refresh (e.g. deleted friends) fall back to a profile lookup for display naming.
+   * Pass `{ force: true }` for live friend-only server pushes so a re-added friend bypasses the missing-peer cooldown.
    */
-  ensurePeer(peer: Peer): Promise<void> {
+  ensurePeer(peer: Peer, options?: { force?: boolean }): Promise<void> {
     if (peer.uin <= 0) return Promise.resolve();
-    return peer.scene === 'friend' ? this.ensureFriend(peer.uin) : this.ensureGroup(peer.uin);
+    return peer.scene === 'friend' ? this.ensureFriend(peer.uin, options?.force === true) : this.ensureGroup(peer.uin);
   }
 
-  private ensureFriend(uin: number): Promise<void> {
+  private ensureFriend(uin: number, force = false): Promise<void> {
     if (this.friends.has(uin)) return Promise.resolve();
     if (this.client.loginState.kind !== 'online') return Promise.resolve();
     const existing = this.ensuringFriends.get(uin);
-    if (existing) return existing;
+    if (existing && !force) return existing;
     const generation = this.sessionGeneration;
     const task = (async () => {
+      if (existing) {
+        await existing;
+        if (!this.loaded || this.sessionGeneration !== generation || this.friends.has(uin)) return;
+      }
       if (!this.loaded) {
         if (!this.refreshing) return;
         await this.refreshing;
         if (!this.loaded || this.sessionGeneration !== generation || this.friends.has(uin)) return;
       }
       const missedAt = this.missingFriends.get(uin);
-      if (missedAt !== undefined && Date.now() - missedAt < missingPeerCooldown) {
+      if (!force && missedAt !== undefined && Date.now() - missedAt < missingPeerCooldown) {
         await this.ensureFallbackFriendName(uin);
         return;
       }
@@ -919,7 +937,7 @@ export class ContactService {
   applyFriendDoNotDisturb(uin: number, doNotDisturb: boolean) {
     const current = this.friends.get(uin);
     if (!current) {
-      void this.ensureFriend(uin);
+      void this.ensureFriend(uin, true);
       return;
     }
     if (current.doNotDisturb === doNotDisturb) return;
@@ -932,7 +950,7 @@ export class ContactService {
   applyFriendSpecialCare(uin: number, specialCare: boolean) {
     const current = this.friends.get(uin);
     if (!current) {
-      void this.ensureFriend(uin);
+      void this.ensureFriend(uin, true);
       return;
     }
     if (current.specialCare === specialCare) return;
@@ -945,6 +963,26 @@ export class ContactService {
   applyFriendCategoriesChanged() {
     if (!this.loaded || this.client.loginState.kind !== 'online') return;
     void this.scheduleFriendsRefresh();
+  }
+
+  /** Removes a deleted friend from the cached friend list while retaining their nickname for read-only history. */
+  applyFriendDeleted(uin: number) {
+    const removed = this.friends.get(uin);
+    const deleted = this.friends.delete(uin);
+    this.missingFriends.set(uin, Date.now());
+    const nickname = removed?.nickname.trim();
+    if (nickname) {
+      this.fallbackFriendNames.set(uin, nickname);
+      this.fallbackNameMisses.delete(uin);
+    }
+    if (deleted) {
+      this.ctx.emit('contacts/updated', {
+        friends: [...this.friends.values()],
+        groups: [...this.groups.values()],
+        scope: 'friends',
+      });
+    }
+    this.ctx.emit('contacts/friend-removed', { uin });
   }
 
   /** Updates a group's cached name after a group name change push. */
@@ -1176,9 +1214,32 @@ export class ContactService {
     mode: NotificationReconcileMode,
     generation: number,
   ): Promise<void> {
+    const previous = this.latestRegularFriends;
     const cursor = await this.ensureNotificationCursor();
     if (this.sessionGeneration !== generation) return;
     this.latestRegularFriends = [...items];
+
+    const selfUin = this.client.self?.uin;
+    if (previous !== undefined && this.loaded) {
+      const prevAccepted = new Map<string, number>();
+      for (const item of previous) {
+        if (item.state !== 'accepted') continue;
+        const key = friendRequestIdentity(item);
+        prevAccepted.set(key, Math.max(prevAccepted.get(key) ?? -1, item.time));
+      }
+      let needFriendRefresh = false;
+      for (const item of items) {
+        if (item.state !== 'accepted') continue;
+        const otherUin = selfUin !== undefined && item.initiatorUin === selfUin ? item.targetUin : item.initiatorUin;
+        if (otherUin <= 0 || this.friends.has(otherUin)) continue;
+        const key = friendRequestIdentity(item);
+        if ((prevAccepted.get(key) ?? -1) < item.time) {
+          this.missingFriends.delete(otherUin);
+          needFriendRefresh = true;
+        }
+      }
+      if (needFriendRefresh) void this.scheduleFriendsRefresh();
+    }
 
     if (cursor.friendSeenTime === null) {
       const seeded = advanceFriendWatermark(items, cursor);
@@ -1187,7 +1248,6 @@ export class ContactService {
       return;
     }
 
-    const selfUin = this.client.self?.uin;
     const unseen = items.filter(
       (item) => isActionableFriendRequest(item, selfUin) && isFriendNotificationUnseen(item, cursor),
     );
@@ -1437,6 +1497,7 @@ export class ContactService {
     const uin = options?.initiatorUin;
     const remark = options?.remark?.trim() ?? '';
     if (uin !== undefined && uin > 0) {
+      this.missingFriends.delete(uin);
       if (remark) {
         try {
           await this.client.setFriendRemark(uin, remark);
@@ -1455,7 +1516,7 @@ export class ContactService {
       }
     }
 
-    if (this.loaded) void this.refreshFriends(true);
+    if (this.loaded) await this.refreshFriends(true);
     return result;
   }
 

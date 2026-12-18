@@ -115,7 +115,7 @@ export class ChatStore {
     this.contacts = contacts;
     this.faces = faces;
     this.images = new ImageTransfer(ctx, kysely, client, mediaDir);
-    this.files = new FileUploadTransfer(ctx, client, uploadsDir, (peer, fileId) => {
+    this.files = new FileUploadTransfer(ctx, client, contacts, uploadsDir, (peer, fileId) => {
       this.syncUploadedFileMessage(peer, fileId).catch((error: unknown) =>
         this.ctx.logger.warn(`Cannot sync uploaded file message ${fileId} for ${peer.scene} ${peer.uin}`, error),
       );
@@ -397,6 +397,7 @@ export class ChatStore {
 
   /** Asks the server to recall a sent message, then marks the local copy recalled. */
   async recallMessage(peer: Peer, seq: number) {
+    if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法撤回消息');
     const row = await this.db
       .selectFrom('cecilia_messages')
       .select(['client_seq', 'random', 'time'])
@@ -590,6 +591,7 @@ export class ChatStore {
   async sendNudge(peer: Peer, targetUin: number): Promise<void> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
+    if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法戳一戳');
     if (peer.scene === 'friend' && targetUin !== peer.uin && targetUin !== self.uin) {
       throw new AppError('bad_request', '只能戳一戳当前好友或自己');
     }

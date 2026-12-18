@@ -31,6 +31,7 @@ export type ChatEvents = {
   'client/friend-dnd': { uin: number; doNotDisturb: boolean };
   'client/friend-special-care': { uin: number; specialCare: boolean };
   'client/friend-categories-changed': undefined;
+  'client/friend-deleted': { uin: number };
   'client/friend-request': undefined;
   'client/group-notification': { kind: GroupNotificationPushKind };
   'client/group-admin': { group: number; uin: number; role: Extract<MemberRole, 'admin' | 'member'> };
@@ -49,6 +50,8 @@ export type ChatEvents = {
   'contacts/categories': FriendCategory[];
   /** One friend's metadata changed (e.g. do-not-disturb, special care, remark, or category). */
   'contacts/friend': Friend;
+  /** One friend was deleted from the account's friend list. */
+  'contacts/friend-removed': { uin: number };
   /** One non-friend peer's fallback display name was resolved from their profile. */
   'contacts/peer-name': { peer: Peer; name: string };
   /** One group's metadata changed (name, member count, or message mask). */

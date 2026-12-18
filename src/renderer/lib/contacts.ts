@@ -17,6 +17,15 @@ export function resetKnownFriendCategories() {
   knownCategories.clear();
 }
 
+/** Whether a `contacts.friends` query holds an authoritative online friend list (excluding a stale offline `[]`). */
+export function isFriendListReady(
+  online: boolean,
+  friends: readonly Friend[] | undefined,
+  isFetching: boolean,
+): friends is readonly Friend[] {
+  return online && friends !== undefined && !(isFetching && friends.length === 0);
+}
+
 /**
  * Server friend categories in server display order (`sortId`), excluding synthetic categories like robots.
  * Falls back to categories inferred from the friend list before the server category list arrives.

@@ -65,6 +65,7 @@ import {
   registerCollectionsOpener,
   setCollectionsAccount,
 } from '@/lib/collections';
+import { isFriendListReady } from '@/lib/contacts';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
 import { executeCommand, resolveMessageRowKind, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
 import { muteComposerNotice, muteUntilTime } from '@/lib/format';
@@ -98,6 +99,8 @@ function prefetchPeer(peer: Peer) {
 
 /** Minimum gap between window-focus staleness checks so rapid app switching does not send redundant RPCs. */
 const focusContactCheckInterval = 60_000;
+/** Minimum gap between window-focus friend re-checks while viewing a read-only deleted-friend conversation. */
+const readOnlyFocusRefreshGap = 15_000;
 
 /** Maximum number of recently sent outgoing messages kept in memory for re-editing in one conversation. */
 const recentSentLimit = 10;
@@ -339,6 +342,15 @@ const ChatPane = memo(function ChatPane({
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
+  const friends = useQuery({
+    ...core.contacts.friends.queryOptions(),
+    enabled: online && !group,
+  });
+  const isDeletedFriend =
+    !group &&
+    peer.uin !== selfUin &&
+    isFriendListReady(online, friends.data, friends.isFetching) &&
+    !friends.data.some((friend) => friend.uin === peer.uin);
   const groupInfo = useQuery({
     ...core.contacts.group.queryOptions({ uin: peer.uin }),
     enabled: group,
@@ -361,7 +373,41 @@ const ChatPane = memo(function ChatPane({
       : undefined;
   const selfMuteTooltip =
     !selfWholeMuted && selfIndividuallyMuted ? `至 ${muteUntilTime(selfMutedUntil)} 解禁` : undefined;
-  const canCompose = online && !selfMuted;
+  const composerDisabledNotice = selfMuteNotice ?? (isDeletedFriend ? '已不是好友' : undefined);
+  const composerDisabledKind = selfMuted ? 'muted' : isDeletedFriend ? 'readonly' : undefined;
+  const canCompose = online && !selfMuted && !isDeletedFriend;
+  const refreshFriendStatus = useMutation(core.contacts.refresh.mutationOptions());
+  const { mutate: refreshFriendStatusMutate, isPending: refreshingFriendStatus } = refreshFriendStatus;
+  const lastReadOnlyRefreshRef = useRef(0);
+  const prevWindowFocusedRef = useRef(windowFocused);
+  useEffect(() => {
+    if (isDeletedFriend) setReplyTo(undefined);
+  }, [isDeletedFriend]);
+  useEffect(() => {
+    const becameFocused = windowFocused && !prevWindowFocusedRef.current;
+    prevWindowFocusedRef.current = windowFocused;
+    if (!becameFocused || !isDeletedFriend || !online) return;
+    const now = Date.now();
+    if (now - lastReadOnlyRefreshRef.current < readOnlyFocusRefreshGap) return;
+    lastReadOnlyRefreshRef.current = now;
+    refreshFriendStatusMutate({ scope: 'friends' });
+  }, [isDeletedFriend, online, refreshFriendStatusMutate, windowFocused]);
+  const handleRefreshReadOnly = useCallback(() => {
+    if (!online || refreshingFriendStatus) return;
+    lastReadOnlyRefreshRef.current = Date.now();
+    refreshFriendStatusMutate(
+      { scope: 'friends' },
+      {
+        onSuccess: async () => {
+          const updated = await queryClient.fetchQuery(core.contacts.friends.queryOptions());
+          if (!updated.some((friend) => friend.uin === uin)) {
+            toast('仍不是好友');
+          }
+        },
+        onError: (error) => toast.danger(errorMessage(error)),
+      },
+    );
+  }, [online, refreshFriendStatusMutate, refreshingFriendStatus, uin]);
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
   useKeybindingAction('chat.search', () => void executeCommand('chat.search.toggle'));
   useKeybindingAction('chat.members', group ? () => void executeCommand('group.members.toggle') : undefined);
@@ -550,10 +596,14 @@ const ChatPane = memo(function ChatPane({
     () => ({
       mention: (targetUin, name) => composer.current?.mention(targetUin, name),
       openChat: (targetUin) => onOpenChat({ scene: 'friend', uin: targetUin }),
-      nudge: online
-        ? (targetUin) =>
-            nudgeMutate({ peer: { scene, uin }, targetUin }, { onError: (error) => toast.danger(errorMessage(error)) })
-        : undefined,
+      nudge:
+        online && !isDeletedFriend
+          ? (targetUin) =>
+              nudgeMutate(
+                { peer: { scene, uin }, targetUin },
+                { onError: (error) => toast.danger(errorMessage(error)) },
+              )
+          : undefined,
       invokeBotCommand: ({ command, enter, reply, bot, message }) => {
         const mentionBot = scene === 'group' ? bot : undefined;
         if (enter) {
@@ -563,6 +613,10 @@ const ChatPane = memo(function ChatPane({
           }
           if (selfMuted) {
             toast.danger(selfMuteNotice ?? '禁言中');
+            return;
+          }
+          if (isDeletedFriend) {
+            toast.danger('已不是好友');
             return;
           }
           const targetPeer: Peer = { scene, uin };
@@ -597,6 +651,7 @@ const ChatPane = memo(function ChatPane({
     [
       canCompose,
       dismissUnread,
+      isDeletedFriend,
       nudgeMutate,
       onOpenChat,
       onSendMessage,
@@ -731,6 +786,7 @@ const ChatPane = memo(function ChatPane({
               onDismissUnread={dismissUnread}
               onReachEnd={onReachEnd}
               muted={selfMuted}
+              readOnly={isDeletedFriend}
               onReply={setReplyTo}
               onSend={handleSend}
               recentSent={recentSent}
@@ -750,8 +806,11 @@ const ChatPane = memo(function ChatPane({
               peerName={conversation.name}
               online={online}
               disabled={!canCompose}
-              disabledNotice={selfMuteNotice}
+              disabledNotice={composerDisabledNotice}
+              disabledReasonKind={composerDisabledKind}
               disabledTooltip={selfMuteTooltip}
+              onRefreshReadOnly={isDeletedFriend ? handleRefreshReadOnly : undefined}
+              refreshingReadOnly={refreshingFriendStatus}
               hidden={selecting}
               replyTo={replyTo}
               initialDraft={initialDraft}
@@ -1184,6 +1243,7 @@ export default function MainView({
               ref={conversationList}
               conversations={conversations}
               online={online}
+              selfUin={selfUin}
               selected={selectedChat}
               draftPreviews={draftPreviews}
               promoted={promoted}

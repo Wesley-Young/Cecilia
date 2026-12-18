@@ -1,4 +1,5 @@
 import type { ChatClient, FileUploadTarget } from '#core/client/service.ts';
+import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { Peer } from '#core/model/peer.ts';
@@ -43,6 +44,7 @@ interface UploadSession {
 export class FileUploadTransfer {
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
+  private readonly contacts: ContactService;
   private readonly uploadsDir: string;
   private readonly onUploaded: (peer: Peer, fileId: string) => void;
   private readonly sessions = new Map<string, UploadSession>();
@@ -50,17 +52,22 @@ export class FileUploadTransfer {
   constructor(
     ctx: ChatContext,
     client: ChatClient,
+    contacts: ContactService,
     uploadsDir: string,
     onUploaded: (peer: Peer, fileId: string) => void,
   ) {
     this.ctx = ctx;
     this.client = client;
+    this.contacts = contacts;
     this.uploadsDir = uploadsDir;
     this.onUploaded = onUploaded;
   }
 
   async begin(input: BeginFileUploadInput): Promise<{ uploadId: string }> {
     if (!this.client.self) throw new AppError('precondition_failed', '尚未登录');
+    if (this.contacts.isDeletedFriend(input.peer)) {
+      throw new AppError('precondition_failed', '已不是好友，无法发送文件');
+    }
     if (!this.uploadsDir) throw new AppError('precondition_failed', '尚未初始化账号目录');
     const fileName = input.fileName.trim();
     if (!fileName) throw new AppError('bad_request', '文件名不能为空');

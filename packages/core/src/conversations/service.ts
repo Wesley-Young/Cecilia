@@ -6,6 +6,7 @@ import type {} from '#core/chat-store/schema.ts';
 import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
+import { AppError } from '#core/errors.ts';
 import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
 import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
@@ -464,9 +465,12 @@ export class ConversationService {
         existing.unread > 0 || existing.at_me_seq > 0 || existing.reply_me_seq > 0 || existing.at_all_seq > 0;
       const nextReadSeq = Math.max(existing.read_seq, existing.last_seq);
       const nextReadTime = Math.max(existing.read_time, existing.last_seq_time);
+      const deletedFriend = this.contacts.isDeletedFriend(peer);
       const needsReport =
-        nextReadSeq > 0 && (existing.unread > 0 || nextReadSeq > existing.read_seq || existing.read_dirty === 1);
-      if (!hadUnreadOrMention && !needsReport) return undefined;
+        !deletedFriend &&
+        nextReadSeq > 0 &&
+        (existing.unread > 0 || nextReadSeq > existing.read_seq || existing.read_dirty === 1);
+      if (!hadUnreadOrMention && !needsReport && !(deletedFriend && existing.read_dirty === 1)) return undefined;
       await this.save({
         ...existing,
         unread: 0,
@@ -476,7 +480,7 @@ export class ConversationService {
         first_unread_seq: 0,
         read_seq: nextReadSeq,
         read_time: nextReadTime,
-        read_dirty: needsReport ? 1 : existing.read_dirty,
+        read_dirty: deletedFriend ? 0 : needsReport ? 1 : existing.read_dirty,
       });
       return { hadUnreadOrMention, needsReport };
     });
@@ -763,8 +767,44 @@ export class ConversationService {
     });
   }
 
+  /** Clears active interaction flags on a deleted friend's conversation while keeping it in the list for history. */
+  onFriendRemoved(uin: number) {
+    const peer: Peer = { scene: 'friend', uin };
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (!existing) return;
+      const name = this.contacts.nameOf(peer) || existing.name;
+      const hadUnread = existing.unread > 0;
+      if (
+        name === existing.name &&
+        existing.pinned === 0 &&
+        existing.muted === 0 &&
+        existing.unread === 0 &&
+        existing.first_unread_seq === 0 &&
+        existing.read_dirty === 0
+      ) {
+        return;
+      }
+      await this.save({
+        ...existing,
+        name,
+        pinned: 0,
+        muted: 0,
+        unread: 0,
+        first_unread_seq: 0,
+        read_dirty: 0,
+      });
+      if (hadUnread) {
+        this.ctx.emit('store/alert-dismiss', { peer });
+      }
+    });
+  }
+
   /** Pins or unpins a conversation on the server and updates local state. */
   async updatePinned(peer: Peer, pinned: boolean): Promise<void> {
+    if (pinned && this.contacts.isDeletedFriend(peer)) {
+      throw new AppError('precondition_failed', '已不是好友，无法置顶会话');
+    }
     await this.client.setPinned(peer, pinned);
     await this.setPinned(peer, pinned);
   }

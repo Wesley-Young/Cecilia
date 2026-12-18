@@ -139,6 +139,7 @@ export class OutgoingCoordinator {
   async send(peer: Peer, segments: OutgoingSegment[]): Promise<ChatMessage> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
+    if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法发送消息');
     // Friend MsgPush truncates `clientSeq` to 16 bits, so stay within uint16 (1..65535).
     const clientSeq = randomInt(1, 0x10000);
     const random = randomInt(1, 2 ** 31 - 1);
@@ -279,6 +280,9 @@ export class OutgoingCoordinator {
     if (uniqueTargets.length > maxForwardTargets) {
       throw new AppError('bad_request', `一次最多同时转发给 ${maxForwardTargets} 个会话`);
     }
+    if (uniqueTargets.some((target) => this.contacts.isDeletedFriend(target))) {
+      throw new AppError('precondition_failed', '已不是好友，无法转发消息');
+    }
 
     const sourceRows = await this.db
       .selectFrom('cecilia_messages')
@@ -380,6 +384,9 @@ export class OutgoingCoordinator {
     if (uniqueTargets.length > maxForwardTargets) {
       throw new AppError('bad_request', `一次最多同时转发给 ${maxForwardTargets} 个会话`);
     }
+    if (uniqueTargets.some((target) => this.contacts.isDeletedFriend(target))) {
+      throw new AppError('precondition_failed', '已不是好友，无法转发消息');
+    }
 
     const sourceRow = await this.db
       .selectFrom('cecilia_messages')
@@ -458,6 +465,7 @@ export class OutgoingCoordinator {
   async retry(peer: Peer, messageId: number): Promise<ChatMessage> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
+    if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法发送消息');
     const sourceRow = await this.db
       .selectFrom('cecilia_messages')
       .selectAll()

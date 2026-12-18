@@ -12,6 +12,7 @@ import {
   type ProtocolEvent,
   ProtocolEventDisconnected,
   ProtocolEventFriendCategoriesChanged,
+  ProtocolEventFriendDeleted,
   ProtocolEventFriendDoNotDisturbChanged,
   ProtocolEventFriendNudge,
   ProtocolEventFriendRequestReceived,
@@ -613,6 +614,14 @@ export class AcidifyClient extends ChatClient {
 
     if (event instanceof ProtocolEventFriendCategoriesChanged) {
       this.ctx.emit('client/friend-categories-changed', undefined);
+      return;
+    }
+
+    if (event instanceof ProtocolEventFriendDeleted) {
+      const uin = await this.resolveEventUin(connection, event.friendUin, event.friendUid);
+      if (uin && current()) {
+        this.ctx.emit('client/friend-deleted', { uin });
+      }
       return;
     }
 

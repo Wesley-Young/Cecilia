@@ -19,6 +19,7 @@ export const ConversationsPlugin = definePlugin({
     ctx.on('store/history-latest', (message) => conversations.syncHistory(message));
     ctx.on('contacts/updated', ({ scope }) => conversations.syncContacts(scope));
     ctx.on('contacts/friend', (friend) => conversations.syncContact({ scene: 'friend', uin: friend.uin }));
+    ctx.on('contacts/friend-removed', ({ uin }) => conversations.onFriendRemoved(uin));
     ctx.on('contacts/group', (group) => conversations.syncContact({ scene: 'group', uin: group.uin }));
     ctx.on('contacts/peer-name', ({ peer }) => conversations.syncContact(peer));
     ctx.on('client/pin', ({ peer, pinned }) => conversations.setPinned(peer, pinned));

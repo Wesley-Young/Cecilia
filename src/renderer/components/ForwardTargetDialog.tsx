@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react';
 
 import PeerAvatar from '@/components/PeerAvatar';
 import { compareNames } from '@/lib/collate';
+import { isFriendListReady } from '@/lib/contacts';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -66,8 +67,11 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
     }
   }
 
-  const friendsQuery = useQuery({ ...core.contacts.friends.queryOptions(), enabled: isOpen });
-  const groupsQuery = useQuery({ ...core.contacts.groups.queryOptions(), enabled: isOpen });
+  const login = useQuery(core.login.state.queryOptions());
+  const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
+  const friendsQuery = useQuery({ ...core.contacts.friends.queryOptions(), enabled: isOpen && online });
+  const groupsQuery = useQuery({ ...core.contacts.groups.queryOptions(), enabled: isOpen && online });
+  const friendsReady = isFriendListReady(online, friendsQuery.data, friendsQuery.isFetching);
 
   const candidates = useMemo<Candidate[]>(() => {
     if (recentConversations === undefined) return [];
@@ -82,6 +86,7 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
       seen.add(key);
       if (conv.peer.scene === 'friend') {
         const friend = friendByUin.get(conv.peer.uin);
+        if (friendsReady && !friend && conv.peer.uin !== selfUin) continue;
         const name = friend ? friendName(friend) : conv.name || String(conv.peer.uin);
         const searchNames = friend ? [friend.remark, friend.nickname, conv.name] : [conv.name];
         list.push({ key, peer: conv.peer, name, searchNames, section: 'recent' });
@@ -119,7 +124,7 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
     }
 
     return list;
-  }, [recentConversations, friendsQuery.data, groupsQuery.data]);
+  }, [recentConversations, friendsQuery.data, groupsQuery.data, friendsReady, selfUin]);
 
   const queriesPending = friendsQuery.isPending || groupsQuery.isPending;
   const queriesError = friendsQuery.error ?? groupsQuery.error;

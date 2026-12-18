@@ -37,7 +37,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { ArrowUp, MicOff, Quote, X } from 'lucide-react';
+import { ArrowUp, MicOff, Quote, RefreshCw, UserX, X } from 'lucide-react';
 import {
   type MouseEvent,
   type Ref,
@@ -449,10 +449,16 @@ interface Props {
   /** Account connection state for extension slots; defaults to `!disabled`. */
   online?: boolean;
   disabled: boolean;
-  /** Reason shown when disabled while online (e.g. muted in a group). */
+  /** Reason shown when disabled while online (e.g. muted in a group or deleted friend). */
   disabledNotice?: string;
+  /** Visual category of `disabledNotice`; defaults to `'muted'`. */
+  disabledReasonKind?: 'muted' | 'readonly';
   /** Hover tooltip paired with `disabledNotice` (e.g. exact unmute time). */
   disabledTooltip?: string;
+  /** Re-checks friend status for a read-only conversation (e.g. after re-adding on another device). */
+  onRefreshReadOnly?: () => void;
+  /** Whether `onRefreshReadOnly` is currently in flight. */
+  refreshingReadOnly?: boolean;
   /** Hides the floating composer (e.g. during message multi-select) while preserving its draft state. */
   hidden?: boolean;
   replyTo: ChatMessage | undefined;
@@ -644,7 +650,10 @@ function Editor({
   online,
   disabled,
   disabledNotice,
+  disabledReasonKind = 'muted',
   disabledTooltip,
+  onRefreshReadOnly,
+  refreshingReadOnly = false,
   hidden = false,
   replyTo,
   initialDraft,
@@ -1575,7 +1584,9 @@ function Editor({
     if (!unmounted.current) onSend?.();
   }, [onSend]);
   const hasRightTools = resolvedToolbar.right.length > 0;
-  const hasToolbar = resolvedToolbar.left.length > 0 || hasRightTools || resolvedToolbar.showSend;
+  const showRefreshReadOnly = disabled && disabledReasonKind === 'readonly' && onRefreshReadOnly !== undefined;
+  const hasToolbar =
+    resolvedToolbar.left.length > 0 || hasRightTools || resolvedToolbar.showSend || showRefreshReadOnly;
   const renderToolButton = (button: ComposerToolButton, side: ComposerToolbarSide) => {
     const entry = toolButtonMap.get(button);
     if (!entry) return null;
@@ -1698,9 +1709,13 @@ function Editor({
                   {...{ [clipboardPeerAttr]: peerKey(peer) }}
                   placeholder={
                     <p className="pointer-events-none absolute inset-x-4 top-2.5 flex items-center gap-1.5 text-muted text-sm leading-5.5 tabular-nums">
-                      {disabled && disabledNotice && (
-                        <MicOff className="size-3.5 shrink-0 text-warning-soft-foreground" aria-hidden="true" />
-                      )}
+                      {disabled &&
+                        disabledNotice &&
+                        (disabledReasonKind === 'readonly' ? (
+                          <UserX className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                        ) : (
+                          <MicOff className="size-3.5 shrink-0 text-warning-soft-foreground" aria-hidden="true" />
+                        ))}
                       <span className="truncate">{placeholder}</span>
                     </p>
                   }
@@ -1713,9 +1728,15 @@ function Editor({
             {disabled && disabledNotice && !isEmpty && (
               <p
                 title={disabledTooltip}
-                className="flex shrink-0 items-center gap-1.5 px-4 pb-1 text-warning-soft-foreground text-xs tabular-nums"
+                className={`flex shrink-0 items-center gap-1.5 px-4 pb-1 text-xs tabular-nums ${
+                  disabledReasonKind === 'readonly' ? 'text-muted' : 'text-warning-soft-foreground'
+                }`}
               >
-                <MicOff className="size-3.5 shrink-0" aria-hidden="true" />
+                {disabledReasonKind === 'readonly' ? (
+                  <UserX className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <MicOff className="size-3.5 shrink-0" aria-hidden="true" />
+                )}
                 <span className="truncate">{disabledNotice}</span>
               </p>
             )}
@@ -1726,6 +1747,21 @@ function Editor({
                   {resolvedToolbar.left.map((button) => renderToolButton(button, 'left'))}
                 </div>
                 <div className="flex items-center gap-0.5">
+                  {showRefreshReadOnly && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      isDisabled={refreshingReadOnly}
+                      onPress={onRefreshReadOnly}
+                      className="h-8 gap-1.5 rounded-full px-2.5 text-muted text-xs hover:text-foreground"
+                    >
+                      <RefreshCw
+                        className={`size-3.5 ${refreshingReadOnly ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      刷新状态
+                    </Button>
+                  )}
                   {resolvedToolbar.right.map((button) => renderToolButton(button, 'right'))}
                   {resolvedToolbar.showSend && (
                     <Button

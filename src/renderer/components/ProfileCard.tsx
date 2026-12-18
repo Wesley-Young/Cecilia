@@ -24,12 +24,14 @@ import {
   Moon,
   Star,
   Sun,
+  UserX,
   Venus,
 } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
+import { isFriendListReady } from '@/lib/contacts';
 import { fullDate, messageTime, muteRemaining, muteUntilTime, roleLabels } from '@/lib/format';
 import { openQzoneView } from '@/lib/qzone';
 import { core, queryClient } from '@/lib/rpc';
@@ -407,9 +409,21 @@ function SpaceSection({ onPress }: { onPress: () => void }) {
 }
 
 export function FriendCard({ uin, name, onDone }: { uin: number; name: string; onDone?: () => void }) {
+  const login = useQuery(core.login.state.queryOptions());
+  const online = login.data?.kind === 'online';
+  const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
+  const friends = useQuery({ ...core.contacts.friends.queryOptions(), enabled: online });
   const friend = useFriend(uin).data ?? undefined;
+  const notFriend =
+    uin !== selfUin &&
+    isFriendListReady(online, friends.data, friends.isFetching) &&
+    !friends.data.some((candidate) => candidate.uin === uin);
   const profile = useProfile(uin);
-  const displayName = friend ? friendName(friend) : name;
+  const displayName = friend ? friendName(friend) : profile.data?.nickname || name;
+  const bio = friend?.bio || profile.data?.bio;
+  const qid = friend?.qid || profile.data?.qid;
+  const gender = friend ? friend.gender : profile.data?.gender;
+  const age = friend ? friend.age : profile.data?.age;
   const location = locationOf(profile.data);
   const level = profile.data?.level ?? 0;
   const loading = profile.isPending;
@@ -422,26 +436,32 @@ export function FriendCard({ uin, name, onDone }: { uin: number; name: string; o
         copyLabel="复制 QQ 号"
       />
       <Badges>
+        {notFriend && (
+          <Chip size="sm" variant="soft" className="gap-1 text-muted">
+            <UserX className="size-3" aria-hidden="true" />
+            已不是好友
+          </Chip>
+        )}
         {friend?.specialCare && (
           <Chip size="sm" variant="soft" color="danger" className="gap-1">
             <Heart className="size-3 fill-current" aria-hidden="true" />
             特别关心
           </Chip>
         )}
-        {friend && <GenderAgeChip gender={friend.gender} age={friend.age} />}
+        {gender !== undefined && age !== undefined && <GenderAgeChip gender={gender} age={age} />}
       </Badges>
-      {friend?.bio && <About text={friend.bio} />}
+      {bio && <About text={bio} />}
       <Fields>
-        {friend?.qid && (
+        {qid && (
           <Field label="QID">
-            <span className="font-mono">{friend.qid}</span>
+            <span className="font-mono">{qid}</span>
           </Field>
         )}
         {(loading || location) && <Field label="所在地">{loading ? <Pending /> : location}</Field>}
         {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
         {friend?.category && <Field label="分组">{friend.category}</Field>}
       </Fields>
-      {onDone && !isRobotUin(uin) && (
+      {onDone && !notFriend && !isRobotUin(uin) && (
         <SpaceSection
           onPress={() => {
             onDone();
