@@ -2,6 +2,27 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.22.0] - 2026-12-18
+
+### Features
+
+- Implement friend delete detection ([44556fa](https://github.com/Wesley-Young/Cecilia/commit/44556faed401b290bf489b06fab6bc123c47de4c))
+- Support favorited market faces natively and in management UI ([e44fb33](https://github.com/Wesley-Young/Cecilia/commit/e44fb33736d40b7494e20cb69f73d0a76d8992d8))
+- Implement custom face management ([cd88484](https://github.com/Wesley-Young/Cecilia/commit/cd88484958eeebf85aa2ee01f5fc1bd748406de5))
+- Implement friend and group join request notification ([2f6ff78](https://github.com/Wesley-Young/Cecilia/commit/2f6ff78f745b621dcdf25b75cd435272df541855))
+
+### Improvements & Refactors
+
+- Replace redundant metadata chips with subtle typography ([b3cc983](https://github.com/Wesley-Young/Cecilia/commit/b3cc9836451a9438265f82c47600a2a15ce3d6b5))
+- Remove redundant toasts ([3b18cbc](https://github.com/Wesley-Young/Cecilia/commit/3b18cbc402d6abd3ac1e0e421fa0c5444c45ea95))
+- Remove legacy migrations ([e6437a6](https://github.com/Wesley-Young/Cecilia/commit/e6437a6927134f0e59489985e3cf556bdada7235))
+
+### Other Changes
+
+- Require following migration to be with notes ([951d7c7](https://github.com/Wesley-Young/Cecilia/commit/951d7c7f7916b73ae1d9f93610488f83588d60b9))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.21.1...v0.22.0
+
 ## [v0.21.1] - 2026-12-18
 
 ### Features
