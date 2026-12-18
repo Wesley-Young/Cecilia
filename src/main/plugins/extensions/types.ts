@@ -30,10 +30,6 @@ export {
 
 /** Internal host-extended context available only to bundled extensions for internal host integrations. */
 export interface BundledMainExtensionContext extends MainExtensionContext {
-  readonly secrets: MainExtensionContext['secrets'] & {
-    /** Copies a legacy top-level secret key into this extension's isolated namespace once, if not yet migrated. */
-    migrateLegacyKey(legacyKey: string, targetKey: string): Promise<void>;
-  };
   readonly account: MainExtensionContext['account'] & {
     /** Whether the app is running against the mock client. */
     readonly isMock: boolean;

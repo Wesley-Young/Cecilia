@@ -6,7 +6,7 @@ import {
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
 import { tintedBackground } from '#main/plugins/appearance/colors.ts';
-import { customTheme, defaultTheme, isThemeChoice, tintedTheme } from '#main/plugins/appearance/themes.ts';
+import { defaultTheme, isThemeChoice } from '#main/plugins/appearance/themes.ts';
 import {
   type ComposerMessageFlow,
   type ComposerToolbarLayout,
@@ -165,10 +165,6 @@ function isZoom(value: unknown): value is number {
   return Number.isInteger(value) && snapZoom(value as number) === value;
 }
 
-function isHue(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 0 && (value as number) < 360;
-}
-
 /**
  * Validates a UI `font-family` value that is written into a generated stylesheet. Beyond the renderer's syntax check,
  * this refuses anything that could end the declaration or open a comment, so the value can never escape it.
@@ -191,24 +187,13 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
   if (!raw || typeof raw !== 'object') return base;
   const record = raw as Record<string, unknown>;
   const uiFont = typeof record.uiFont === 'string' ? normalizeUiFont(record.uiFont) : null;
-  // Earlier versions stored a hue for the custom background instead of a color per mode.
-  const legacyHue = isHue(record.backgroundHue) ? record.backgroundHue : null;
-  const pickedBackground = (value: unknown, mode: 'light' | 'dark', kept: string) =>
-    isHexColor(value) ? value.toLowerCase() : legacyHue === null ? kept : tintedBackground(legacyHue, mode);
-  // Earlier versions stored a shared `background` tint alongside `default` themes; fold it into per-mode theme choices.
-  const legacyDefault =
-    record.background === 'accent' ? tintedTheme : record.background === 'custom' ? customTheme : defaultTheme;
-  const resolveTheme = (value: unknown, dark: boolean, kept: string) => {
-    if (isThemeChoice(value, dark)) return value === defaultTheme ? legacyDefault : value;
-    return record.background !== undefined && kept === defaultTheme ? legacyDefault : kept;
-  };
   return {
     accent: isAccentColor(record.accent) ? record.accent : base.accent,
     customAccent: isHexColor(record.customAccent) ? record.customAccent.toLowerCase() : base.customAccent,
-    backgroundLight: pickedBackground(record.backgroundLight, 'light', base.backgroundLight),
-    backgroundDark: pickedBackground(record.backgroundDark, 'dark', base.backgroundDark),
-    lightTheme: resolveTheme(record.lightTheme, false, base.lightTheme),
-    darkTheme: resolveTheme(record.darkTheme, true, base.darkTheme),
+    backgroundLight: isHexColor(record.backgroundLight) ? record.backgroundLight.toLowerCase() : base.backgroundLight,
+    backgroundDark: isHexColor(record.backgroundDark) ? record.backgroundDark.toLowerCase() : base.backgroundDark,
+    lightTheme: isThemeChoice(record.lightTheme, false) ? record.lightTheme : base.lightTheme,
+    darkTheme: isThemeChoice(record.darkTheme, true) ? record.darkTheme : base.darkTheme,
     uiFont: uiFont ?? base.uiFont,
     messageFontSize: isMessageFontSize(record.messageFontSize) ? record.messageFontSize : base.messageFontSize,
     hdr: typeof record.hdr === 'boolean' ? record.hdr : base.hdr,
@@ -317,11 +302,8 @@ export interface ShellPrefs {
   colorMode: ColorMode;
   /** Interface motion preference: follow OS, force full animations, or reduce motion. */
   motionMode: MotionMode;
-  /**
-   * Interface zoom in percent. `null` until one is saved, so the window can adopt the zoom Chromium kept for versions
-   * that zoomed by shortcut only.
-   */
-  zoom: number | null;
+  /** Interface zoom in percent; 100 is the actual size. */
+  zoom: number;
   /** Keyboard shortcuts that differ from the defaults, by action. */
   keybindings: KeybindingOverrides;
   /** macOS: whether the menu bar icon is shown. */
@@ -367,7 +349,7 @@ export type ShellPrefsPatch = Partial<Omit<ShellPrefs, 'appearance' | 'notificat
 const defaultPrefs: ShellPrefs = {
   colorMode: 'system',
   motionMode: 'system',
-  zoom: null,
+  zoom: defaultZoom,
   keybindings: {},
   showTrayIcon: true,
   closeToTray: true,

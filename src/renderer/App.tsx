@@ -15,7 +15,7 @@ import { VideoViewerProvider } from '@/components/VideoViewer';
 import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { setExtensionAccountSnapshot } from '@/lib/extensions/domain-events';
-import { runLegacyToolboxMigrationOnce, syncExtensionsState } from '@/lib/extensions/host';
+import { syncExtensionsState } from '@/lib/extensions/host';
 import { applyImageCacheProgress, clearImageCacheProgress } from '@/lib/image-cache';
 import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
@@ -40,7 +40,6 @@ export default function App() {
   const [editingRemoteRecovery, setEditingRemoteRecovery] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   useEffect(() => onCorePortReconnect(resetAccountCache), []);
-  useEffect(() => runLegacyToolboxMigrationOnce(), []);
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
   useSubscription(
     shell.extensions.stateUpdates.subscriptionOptions(undefined, {

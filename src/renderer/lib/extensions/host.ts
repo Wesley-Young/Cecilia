@@ -3,7 +3,6 @@ import type {
   ExtensionPermission,
   ExtensionStorageScope,
   ExtensionsState,
-  LegacyToolboxMigrationInput,
 } from '@acidify/cecilia-core/model/extension';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
 import { useSyncExternalStore } from 'react';
@@ -799,95 +798,4 @@ export function syncExtensionsState(state: ExtensionsState) {
       activateExtension(def);
     }
   }
-}
-
-/**
- * One-time lossless migration from legacy localStorage Toolbox keys into main-process extension storage.
- * Runs at most once per browser profile and never overwrites settings already saved in `data/extensions.json`.
- */
-const legacyMigratedKey = 'cecilia:toolbox:migrated';
-let migrationStarted = false;
-
-function readJsonRecord(key: string): Record<string, unknown> | null {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function runLegacyToolboxMigrationOnce(): Disposable {
-  if (migrationStarted) return () => {};
-  migrationStarted = true;
-  try {
-    if (localStorage.getItem(legacyMigratedKey) === '1') return () => {};
-  } catch {
-    return () => {};
-  }
-
-  const legacyEnabled = readJsonRecord('cecilia:toolbox');
-  const legacyGithub = readJsonRecord('cecilia:toolbox:github-preview');
-  const legacyPangu = readJsonRecord('cecilia:toolbox:auto-pangu');
-  let legacyImageSummary: string | null = null;
-  try {
-    legacyImageSummary = localStorage.getItem('cecilia:toolbox:image-summary');
-  } catch {
-    // Ignore storage read failures.
-  }
-
-  const hasAnyLegacy =
-    legacyEnabled !== null || legacyGithub !== null || legacyPangu !== null || legacyImageSummary !== null;
-
-  if (!hasAnyLegacy) {
-    try {
-      localStorage.setItem(legacyMigratedKey, '1');
-    } catch {
-      // Ignore storage write failures.
-    }
-    return () => {};
-  }
-
-  const payload: LegacyToolboxMigrationInput = {};
-  if (legacyEnabled) {
-    const enabled: NonNullable<LegacyToolboxMigrationInput['enabled']> = {};
-    if (typeof legacyEnabled['github-preview'] === 'boolean')
-      enabled['github-preview'] = legacyEnabled['github-preview'];
-    if (typeof legacyEnabled['auto-pangu'] === 'boolean') enabled['auto-pangu'] = legacyEnabled['auto-pangu'];
-    if (typeof legacyEnabled['image-summary'] === 'boolean') enabled['image-summary'] = legacyEnabled['image-summary'];
-    if (Object.keys(enabled).length > 0) payload.enabled = enabled;
-  }
-  if (legacyGithub && typeof legacyGithub.enhanced === 'boolean') {
-    payload.githubPreview = { enhanced: legacyGithub.enhanced };
-  }
-  if (legacyPangu) {
-    const autoPangu: NonNullable<LegacyToolboxMigrationInput['autoPangu']> = {};
-    if (typeof legacyPangu.outgoing === 'boolean') autoPangu.outgoing = legacyPangu.outgoing;
-    if (typeof legacyPangu.incoming === 'boolean') autoPangu.incoming = legacyPangu.incoming;
-    if (Object.keys(autoPangu).length > 0) payload.autoPangu = autoPangu;
-  }
-  if (legacyImageSummary !== null) {
-    payload.imageSummary = { summary: legacyImageSummary };
-  }
-
-  void shellClient.extensions.migrateLegacyToolbox
-    .mutate(payload)
-    .then((nextState) => {
-      queryClient.setQueryData(shell.extensions.state.queryKey(), nextState);
-      syncExtensionsState(nextState);
-      try {
-        localStorage.setItem(legacyMigratedKey, '1');
-      } catch {
-        // Ignore storage write failures.
-      }
-    })
-    .catch((error: unknown) => {
-      console.warn('Failed to migrate legacy Toolbox settings', error);
-    });
-
-  return () => {};
 }

@@ -28,7 +28,6 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const apiOrigin = 'https://api.github.com';
-const legacyTokenSecretKey = 'github-preview-token';
 const tokenSecretKey = 'token';
 const maxCacheEntries = 200;
 const maxNotFoundEntries = 1_000;
@@ -871,7 +870,6 @@ export const githubPreviewMainExtension: BundledMainExtensionDefinition = {
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.githubPreview],
   async activate(ctx) {
     const cacheFile = join(ctx.cache.dir, 'previews.json');
-    await ctx.secrets.migrateLegacyKey(legacyTokenSecretKey, tokenSecretKey);
     const [token, initialCache] = await Promise.all([
       ctx.secrets.get(tokenSecretKey).catch(() => undefined),
       loadCache(cacheFile, ctx.logger),

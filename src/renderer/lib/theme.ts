@@ -28,8 +28,6 @@ export type AccentPreset = Exclude<AccentColor, 'system' | 'custom'>;
 
 export const accentPresets: readonly AccentPreset[] = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
 
-const accentColors: readonly AccentColor[] = [...accentPresets, 'system', 'custom'];
-
 export const accentColorLabels = {
   blue: '蓝色',
   purple: '紫色',
@@ -163,55 +161,10 @@ async function saveAppearance(): Promise<void> {
   saving = false;
 }
 
-/** Where earlier versions kept appearance settings in this page's localStorage. */
-const legacyKeys = {
-  accent: 'cecilia:accent-color',
-  customAccent: 'cecilia:accent-custom',
-  messageFontSize: 'cecilia:message-font-size',
-  uiFont: 'cecilia:ui-font',
-  hdr: 'cecilia:hdr',
-} satisfies Partial<Record<keyof Appearance, string>>;
-
-function readLegacyAppearance(): AppearancePatch {
-  const patch: AppearancePatch = {};
-  const accent = localStorage.getItem(legacyKeys.accent);
-  if (accent !== null && (accentColors as readonly string[]).includes(accent)) patch.accent = accent as AccentColor;
-  const customAccent = localStorage.getItem(legacyKeys.customAccent);
-  if (customAccent !== null && /^#[0-9a-f]{6}$/i.test(customAccent)) patch.customAccent = customAccent.toLowerCase();
-  const size = Number(localStorage.getItem(legacyKeys.messageFontSize));
-  if (Number.isInteger(size) && size >= minMessageFontSize && size <= maxMessageFontSize) patch.messageFontSize = size;
-  const uiFont = localStorage.getItem(legacyKeys.uiFont)?.trim();
-  if (uiFont && isValidCssFontFamily(uiFont)) patch.uiFont = uiFont;
-  if (localStorage.getItem(legacyKeys.hdr) === 'true') patch.hdr = true;
-  return patch;
-}
-
-/** Moves appearance settings saved by earlier versions into the main process once, then forgets them here. */
-function migrateLegacyAppearance(): void {
-  let patch: AppearancePatch;
-  try {
-    if (Object.values(legacyKeys).every((key) => localStorage.getItem(key) === null)) return;
-    patch = readLegacyAppearance();
-  } catch {
-    return;
-  }
-  const forget = () => {
-    for (const key of Object.values(legacyKeys)) localStorage.removeItem(key);
-  };
-  if (Object.keys(patch).length === 0) {
-    forget();
-    return;
-  }
-  updateAppearance(patch).then(forget, () => {
-    // Try again on the next start.
-  });
-}
-
-/** Tracks Electron's effective light or dark scheme (`nativeTheme.themeSource`) and migrates old local settings. */
+/** Tracks Electron's effective light or dark scheme (`nativeTheme.themeSource`). */
 export function syncTheme(): void {
   const query = window.matchMedia('(prefers-color-scheme: dark)');
   const applyScheme = () => document.documentElement.classList.toggle('dark', query.matches);
   applyScheme();
   query.addEventListener('change', applyScheme);
-  migrateLegacyAppearance();
 }

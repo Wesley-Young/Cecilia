@@ -17,16 +17,6 @@ export function isMotionMode(value: string): value is MotionMode {
   return (motionModes as readonly string[]).includes(value);
 }
 
-const legacyMotionHintStorageKey = 'cecilia:motion-mode';
-
-function clearLegacyMotionHint(): void {
-  try {
-    localStorage.removeItem(legacyMotionHintStorageKey);
-  } catch {
-    // Ignore storage removal failures in restricted environments.
-  }
-}
-
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -44,7 +34,6 @@ export function useReducedMotion(): boolean {
 
 /** Share one preference observer and one OS listener across all animated faces and views. */
 export function syncMotion(): void {
-  clearLegacyMotionHint();
   const system = window.matchMedia('(prefers-reduced-motion: reduce)');
   const motion = new QueryObserver(queryClient, {
     ...shell.prefs.get.queryOptions(),

@@ -34,10 +34,6 @@ export function createShell(config: AppConfig): ShellContext {
   const profilesDir = join(config.dirs.data, 'profiles');
   // System face assets are global across accounts and modes.
   const facesDir = join(config.dirs.data, 'faces');
-  const legacyPreviewCacheFiles = [
-    join(config.dirs.data, 'cache', 'github-previews.json'),
-    join(config.dirs.data, 'cache', 'qm-previews.json'),
-  ];
   const secretsDir = config.account.mock ? join(profilesDir, 'mock', 'secrets') : join(config.dirs.data, 'secrets');
   const avatarsDir = join(config.dirs.data, 'cache', 'avatars');
   const notificationAvatarsDir = join(config.dirs.data, 'cache', 'notification-avatars');
@@ -66,7 +62,6 @@ export function createShell(config: AppConfig): ShellContext {
     profilesDir,
     cacheDir: join(config.dirs.data, 'cache', 'plugins'),
     secretsDir,
-    legacyPreviewCacheFiles,
     userAgent: `Cecilia/${config.version}`,
     noPlugins: config.noPlugins,
     bundled: bundledMainExtensions,

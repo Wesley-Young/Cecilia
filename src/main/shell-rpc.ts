@@ -8,7 +8,6 @@ import {
   extensionIdPattern,
   extensionMethodPattern,
   extensionStorageScopes,
-  type LegacyToolboxMigrationInput,
   maxPluginZipFileBytes,
 } from '@acidify/cecilia-core/model/extension';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '@acidify/cecilia-core/model/face';
@@ -341,7 +340,6 @@ export interface ExtensionsSession {
   cacheClear(id: string, category?: ExtensionCacheCategory): Promise<void>;
   getSchemaSecretStatus(id: string): Promise<Record<string, boolean>>;
   setSchemaSecret(id: string, key: string, value: string): Promise<Record<string, boolean>>;
-  migrateLegacyToolbox(input: LegacyToolboxMigrationInput): Promise<ExtensionsState>;
   reloadExternal(): Promise<ExtensionsState>;
   reloadOne(id: string): Promise<ExtensionsState>;
   openPluginsFolder(): Promise<void>;
@@ -526,18 +524,6 @@ async function* listenState<T>(
 
 const extensionIdSchema = z.string().regex(extensionIdPattern, '无效的插件标识');
 const extensionMethodSchema = z.string().regex(extensionMethodPattern, '无效的插件方法');
-const legacyToolboxMigrationSchema = z.object({
-  enabled: z
-    .object({
-      'github-preview': z.boolean().optional(),
-      'auto-pangu': z.boolean().optional(),
-      'image-summary': z.boolean().optional(),
-    })
-    .optional(),
-  githubPreview: z.object({ enhanced: z.boolean().optional() }).optional(),
-  autoPangu: z.object({ outgoing: z.boolean().optional(), incoming: z.boolean().optional() }).optional(),
-  imageSummary: z.object({ summary: z.string().max(100).optional() }).optional(),
-});
 
 /** The main process's own RPC surface, served over app://. Account features live in the core router instead. */
 export function createShellRouter(
@@ -1021,9 +1007,6 @@ export function createShellRouter(
       setSchemaSecret: t.procedure
         .input(z.object({ id: extensionIdSchema, key: z.string().min(1).max(64), value: z.string().max(4096) }))
         .mutation(({ input }) => extensions.setSchemaSecret(input.id, input.key, input.value)),
-      migrateLegacyToolbox: t.procedure
-        .input(legacyToolboxMigrationSchema)
-        .mutation(({ input }) => extensions.migrateLegacyToolbox(input)),
       reload: t.procedure.mutation(() => extensions.reloadExternal()),
       reloadOne: t.procedure
         .input(z.object({ id: extensionIdSchema }))

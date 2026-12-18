@@ -1,7 +1,5 @@
 import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
 import {
-  bundledExtensionIds,
-  defaultCustomImageSummary,
   type ExtensionCacheCategory,
   type ExtensionEvent,
   type ExtensionManifest,
@@ -14,9 +12,7 @@ import {
   extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
-  type LegacyToolboxMigrationInput,
 } from '@acidify/cecilia-core/model/extension';
-import { maxImageSummaryLength } from '@acidify/cecilia-core/model/segment';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { dialog, shell } from 'electron';
@@ -69,7 +65,6 @@ export interface ExtensionHostOptions {
   profilesDir: string;
   cacheDir: string;
   secretsDir: string;
-  legacyPreviewCacheFiles: readonly string[];
   userAgent: string;
   noPlugins: boolean;
   bundled: readonly BundledMainExtensionDefinition[];
@@ -115,7 +110,6 @@ type PendingExternalInstall =
     };
 
 interface PersistedHostState {
-  migratedLegacyToolbox?: boolean;
   enabled: Record<string, boolean>;
   devLinks?: Record<string, string>;
 }
@@ -201,7 +195,6 @@ async function loadHostState(file: string, logger: Logger): Promise<PersistedHos
     }
   }
   return {
-    ...(parsed?.migratedLegacyToolbox === true ? { migratedLegacyToolbox: true } : {}),
     enabled,
     ...(Object.keys(devLinks).length > 0 ? { devLinks } : {}),
   };
@@ -1348,76 +1341,9 @@ export class ExtensionHostService {
     };
   }
 
-  /**
-   * One-time migration from legacy renderer localStorage Toolbox settings into persisted main-process extension state.
-   * Existing user decisions already stored in `data/extensions.json` take precedence.
-   */
-  migrateLegacyToolbox(input: LegacyToolboxMigrationInput): Promise<ExtensionsState> {
-    return this.enqueueTransition(async () => {
-      if (this.persistedState.migratedLegacyToolbox) return this.getState();
-
-      const nextEnabled = { ...this.persistedState.enabled };
-      const applyEnabled = (id: string, value: boolean | undefined) => {
-        if (typeof value !== 'boolean') return;
-        if (Object.hasOwn(nextEnabled, id)) return;
-        nextEnabled[id] = value;
-      };
-      applyEnabled(bundledExtensionIds.githubPreview, input.enabled?.['github-preview']);
-      applyEnabled(bundledExtensionIds.autoPangu, input.enabled?.['auto-pangu']);
-      applyEnabled(bundledExtensionIds.imageSummary, input.enabled?.['image-summary']);
-
-      const configUpdates: Array<{ id: string; patch: Record<string, unknown> }> = [];
-      if (input.githubPreview?.enhanced !== undefined) {
-        configUpdates.push({
-          id: bundledExtensionIds.githubPreview,
-          patch: { enhanced: Boolean(input.githubPreview.enhanced) },
-        });
-      }
-      if (input.autoPangu) {
-        const patch: Record<string, unknown> = {};
-        if (typeof input.autoPangu.outgoing === 'boolean') patch.outgoing = input.autoPangu.outgoing;
-        if (typeof input.autoPangu.incoming === 'boolean') patch.incoming = input.autoPangu.incoming;
-        if (Object.keys(patch).length > 0) configUpdates.push({ id: bundledExtensionIds.autoPangu, patch });
-      }
-      if (typeof input.imageSummary?.summary === 'string') {
-        const trimmed = input.imageSummary.summary.trim().slice(0, maxImageSummaryLength);
-        configUpdates.push({
-          id: bundledExtensionIds.imageSummary,
-          patch: { summary: trimmed || defaultCustomImageSummary },
-        });
-      }
-
-      this.persistedState = { migratedLegacyToolbox: true, enabled: nextEnabled };
-      await this.persistHostState();
-
-      for (const { id, patch } of configUpdates) {
-        const record = this.records.get(id);
-        if (!record) continue;
-        record.config = { ...record.config, ...patch };
-        await this.persistExtensionConfig(id, record.config);
-      }
-
-      if (!this.safeMode) {
-        for (const [id, enabled] of Object.entries(nextEnabled)) {
-          const record = this.records.get(id);
-          if (!record?.definition.manifest.toggleable) continue;
-          if (record.enabled === enabled) continue;
-          record.enabled = enabled;
-          if (enabled) await this.activateRecord(record);
-          else await this.deactivateRecord(record);
-        }
-      }
-
-      this.emitState();
-      return this.getState();
-    });
-  }
-
   /** Returns disk file paths belonging to extension caches (optionally filtered by category). */
   getCachePaths(category?: ExtensionCacheCategory): string[] {
-    const paths = new Set<string>(
-      category === undefined || category === 'previews' ? this.options.legacyPreviewCacheFiles : [],
-    );
+    const paths = new Set<string>();
     for (const cleaner of this.cacheCleaners) {
       if (category !== undefined && cleaner.category !== category) continue;
       for (const file of cleaner.getPaths()) paths.add(file);
@@ -1433,7 +1359,7 @@ export class ExtensionHostService {
     return [...paths];
   }
 
-  /** Clears extension caches (active cleaners + managed KV caches + legacy preview files). */
+  /** Clears extension caches (active cleaners + managed KV caches). */
   async clearCaches(category?: ExtensionCacheCategory): Promise<void> {
     const tasks: Promise<void>[] = [];
     for (const cleaner of this.cacheCleaners) {
@@ -1443,11 +1369,6 @@ export class ExtensionHostService {
           this.logger.warn(`Failed to clear ${cleaner.category} cache for extension ${cleaner.id}`, error);
         }),
       );
-    }
-    if (category === undefined || category === 'previews') {
-      for (const legacyFile of this.options.legacyPreviewCacheFiles) {
-        tasks.push(rm(legacyFile, { force: true }).catch(() => undefined));
-      }
     }
     const categories = category ? [category] : [...extensionCacheCategories];
     for (const record of this.records.values()) {
@@ -1729,22 +1650,8 @@ export class ExtensionHostService {
 
   private createBundledContext(record: ExtensionRecord, bag: DisposableBag): BundledMainExtensionContext {
     const base = this.createExternalContext(record, bag);
-    const { manifest } = record.definition;
-    const extSecrets = this.secrets.forDir(join(this.options.secretsDir, 'plugins', manifest.id));
     return {
       ...base,
-      secrets: {
-        ...base.secrets,
-        migrateLegacyKey: async (legacyKey, targetKey) => {
-          assertPermission(manifest, 'secrets');
-          const existing = await extSecrets.get(targetKey).catch(() => undefined);
-          if (existing !== undefined) return;
-          const legacy = await this.secrets.get(legacyKey).catch(() => undefined);
-          if (legacy === undefined) return;
-          await extSecrets.set(targetKey, legacy);
-          await this.secrets.delete(legacyKey).catch(() => undefined);
-        },
-      },
       account: {
         ...base.account,
         isMock: this.accounts.getBackendState().mock,

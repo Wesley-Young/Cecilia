@@ -66,8 +66,6 @@ export interface ComposerToolbarLayout {
   showSend: boolean;
 }
 
-const legacyBuiltInToolIds = ['file', 'face', 'superFace', 'customFace'] as const;
-
 export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
   left: ['file'],
   right: ['face', 'superFace', 'customFace'],
@@ -345,14 +343,6 @@ function normalizeComposerToolbarLayout(raw: {
         hidden.push(item);
       }
     }
-  } else {
-    // Legacy saved layouts lacked a `hidden` list; preserve any hidden built-in buttons.
-    for (const legacyId of legacyBuiltInToolIds) {
-      if (!seen.has(legacyId)) {
-        seen.add(legacyId);
-        hidden.push(legacyId);
-      }
-    }
   }
   const showSend = typeof raw.showSend === 'boolean' ? raw.showSend : defaultComposerToolbarLayout.showSend;
   return { left, right, hidden, showSend };
@@ -532,51 +522,16 @@ const legacyKeys = {
   showMoreInNavBar: 'cecilia:show-more-in-navbar',
 } as const;
 
-const legacyToolboxStorageKey = 'cecilia:toolbox';
-
 function parseLegacyBoolean(raw: string | null): boolean | undefined {
   if (raw === 'true') return true;
   if (raw === 'false') return false;
   return undefined;
 }
 
-function readLegacyToolboxUpToReedit(): { found: boolean; value: boolean | undefined } {
-  try {
-    const raw = localStorage.getItem(legacyToolboxStorageKey);
-    if (!raw) return { found: false, value: undefined };
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { found: false, value: undefined };
-    const record = parsed as Record<string, unknown>;
-    if (!('up-to-reedit' in record)) return { found: false, value: undefined };
-    return {
-      found: true,
-      value: typeof record['up-to-reedit'] === 'boolean' ? record['up-to-reedit'] : undefined,
-    };
-  } catch {
-    return { found: false, value: undefined };
-  }
-}
-
-function stripLegacyToolboxUpToReedit(): void {
-  try {
-    const raw = localStorage.getItem(legacyToolboxStorageKey);
-    if (!raw) return;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-    const record = { ...(parsed as Record<string, unknown>) };
-    if (!('up-to-reedit' in record)) return;
-    delete record['up-to-reedit'];
-    localStorage.setItem(legacyToolboxStorageKey, JSON.stringify(record));
-  } catch {
-    // Ignore storage write failures.
-  }
-}
-
-function readLegacyUiPrefs(): { hasLegacy: boolean; hasToolboxUpToReedit: boolean; patch: UiPrefsPatch } {
+function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch } {
   const hasDirectKey = Object.values(legacyKeys).some((key) => localStorage.getItem(key) !== null);
-  const toolboxUpToReedit = readLegacyToolboxUpToReedit();
-  if (!hasDirectKey && !toolboxUpToReedit.found) {
-    return { hasLegacy: false, hasToolboxUpToReedit: false, patch: {} };
+  if (!hasDirectKey) {
+    return { hasLegacy: false, patch: {} };
   }
 
   const patch: UiPrefsPatch = {};
@@ -608,7 +563,7 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; hasToolboxUpToReedit: boolea
   const memberPanelOpen = parseLegacyBoolean(localStorage.getItem(legacyKeys.memberPanelOpen));
   if (memberPanelOpen !== undefined) patch.memberPanelOpen = memberPanelOpen;
 
-  const upToReedit = parseLegacyBoolean(localStorage.getItem(legacyKeys.upToReedit)) ?? toolboxUpToReedit.value;
+  const upToReedit = parseLegacyBoolean(localStorage.getItem(legacyKeys.upToReedit));
   if (upToReedit !== undefined) patch.upToReedit = upToReedit;
 
   const composerButtonsRaw = localStorage.getItem(legacyKeys.composerButtons);
@@ -653,12 +608,12 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; hasToolboxUpToReedit: boolea
   if (showMoreRaw === '0' || showMoreRaw === 'false') patch.showMoreInNavBar = false;
   else if (showMoreRaw === '1' || showMoreRaw === 'true') patch.showMoreInNavBar = true;
 
-  return { hasLegacy: true, hasToolboxUpToReedit: toolboxUpToReedit.found, patch };
+  return { hasLegacy: true, patch };
 }
 
 /** Moves UI preferences saved by earlier versions in localStorage into `shell-prefs.json` once, then clears them. */
 export async function migrateLegacyUiPrefs(): Promise<void> {
-  let legacy: { hasLegacy: boolean; hasToolboxUpToReedit: boolean; patch: UiPrefsPatch };
+  let legacy: { hasLegacy: boolean; patch: UiPrefsPatch };
   try {
     legacy = readLegacyUiPrefs();
   } catch {
@@ -668,7 +623,6 @@ export async function migrateLegacyUiPrefs(): Promise<void> {
   const forget = () => {
     try {
       for (const key of Object.values(legacyKeys)) localStorage.removeItem(key);
-      if (legacy.hasToolboxUpToReedit) stripLegacyToolboxUpToReedit();
     } catch {
       // Ignore storage write failures.
     }

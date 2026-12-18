@@ -222,7 +222,7 @@ export class MenuService {
   }
 
   private stepZoom(direction: 1 | -1) {
-    this.setZoom(snapZoom((this.prefs.get().zoom ?? defaultZoom) + direction * zoomStep));
+    this.setZoom(snapZoom(this.prefs.get().zoom + direction * zoomStep));
   }
 
   dispose() {

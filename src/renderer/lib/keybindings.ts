@@ -6,7 +6,6 @@ import {
   type Keybindings,
   keybindingActions,
   keybindingContexts,
-  keybindingOverrides,
   platformChord,
   resolveKeybindings,
 } from '@acidify/cecilia-core/model/keybinding';
@@ -15,7 +14,7 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { executeCommand, getCommands } from '@/lib/extensions/registry';
 import { isMac } from '@/lib/preferences';
-import { queryClient, shell, shellClient } from '@/lib/rpc';
+import { shell } from '@/lib/rpc';
 
 export const keybindingActionLabels = {
   'window.toggle': '显示 / 隐藏主窗口',
@@ -210,44 +209,4 @@ export function useKeybindingDispatcher() {
       window.removeEventListener('keydown', onBubble);
     };
   }, []);
-}
-
-/** Where earlier versions kept the choice between Enter and Cmd/Ctrl+Enter for sending. */
-const legacySendShortcutKey = 'cecilia:send-shortcut';
-
-/** Carries a send key chosen in an earlier version over to the keybindings once, then forgets it here. */
-export function migrateLegacySendShortcut(): void {
-  let legacy: string | null;
-  try {
-    legacy = localStorage.getItem(legacySendShortcutKey);
-  } catch {
-    return;
-  }
-  if (legacy === null) return;
-  const forget = () => localStorage.removeItem(legacySendShortcutKey);
-  // Enter to send was and still is the default.
-  if (legacy !== 'mod-enter') {
-    forget();
-    return;
-  }
-  shellClient.prefs.get
-    .query()
-    .then((prefs) => {
-      const bindings = resolveKeybindings(prefs.keybindings, isMac);
-      const swapped = {
-        ...bindings,
-        'composer.send': defaults['composer.newline'],
-        'composer.newline': defaults['composer.send'],
-      };
-      return shellClient.prefs.update.mutate({ keybindings: keybindingOverrides(swapped, isMac) });
-    })
-    .then(
-      (next) => {
-        queryClient.setQueryData(shell.prefs.get.queryKey(), next);
-        forget();
-      },
-      () => {
-        // Try again on the next start.
-      },
-    );
 }

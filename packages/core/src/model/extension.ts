@@ -75,14 +75,6 @@ export interface ExternalPluginInstallPreview {
 /** Maximum accepted size for an external plugin ZIP archive (32 MiB). */
 export const maxPluginZipFileBytes = 32 * 1024 * 1024;
 
-/** One-time migration payload from legacy renderer localStorage Toolbox settings. */
-export interface LegacyToolboxMigrationInput {
-  enabled?: Partial<Record<'github-preview' | 'auto-pangu' | 'image-summary', boolean>>;
-  githubPreview?: { enhanced?: boolean };
-  autoPangu?: { outgoing?: boolean; incoming?: boolean };
-  imageSummary?: { summary?: string };
-}
-
 export const essentialExtensionIds = {
   chatSearch: 'cecilia.essential.chat-search',
   groupMembers: 'cecilia.essential.group-members',

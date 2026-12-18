@@ -14,14 +14,12 @@ import {
 } from '@/lib/extensions/host';
 import { installRendererExtensionSdk } from '@/lib/extensions/sdk';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
-import { migrateLegacySendShortcut } from '@/lib/keybindings';
 import { syncMotion } from '@/lib/media';
 import { migrateLegacyUiPrefs } from '@/lib/preferences';
 import { queryClient, shell } from '@/lib/rpc';
 import { syncTheme } from '@/lib/theme';
 
 syncTheme();
-migrateLegacySendShortcut();
 installRendererExtensionSdk(extensionUiBridge);
 registerEssentialRendererExtensions(essentialRendererExtensions);
 registerBundledRendererExtensions(bundledRendererExtensions);

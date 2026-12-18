@@ -36,8 +36,6 @@ export const defaultWindowTitleTemplate = '{app}';
 export const maxWindowTitleTemplateLength = 200;
 export const maxPinnedNavModules = 2;
 
-const legacyBuiltInToolIds = ['file', 'face', 'superFace', 'customFace'] as const;
-
 export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
   left: ['file'],
   right: ['face', 'superFace', 'customFace'],
@@ -102,14 +100,6 @@ function normalizeComposerToolbarLayout(raw: unknown, fallback: ComposerToolbarL
       if (isValidToolButtonId(item) && !seen.has(item)) {
         seen.add(item);
         hidden.push(item);
-      }
-    }
-  } else {
-    // Legacy saved layouts lacked a `hidden` list; preserve any hidden built-in buttons.
-    for (const legacyId of legacyBuiltInToolIds) {
-      if (!seen.has(legacyId)) {
-        seen.add(legacyId);
-        hidden.push(legacyId);
       }
     }
   }
