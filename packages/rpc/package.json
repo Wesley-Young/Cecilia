@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-rpc",
-  "version": "0.22.0",
+  "version": "0.22.1",
   "description": "Core tRPC router, MessagePort transport, and HTTP/2+CBOR wire protocols for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

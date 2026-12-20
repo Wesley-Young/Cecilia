@@ -2,6 +2,24 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.22.1] - 2026-12-20
+
+### Features
+
+- Enable face suggestion to include present market faces ([0158178](https://github.com/Wesley-Young/Cecilia/commit/015817893c02aa36fefb62aa19fa74b281d6c3f1))
+- Allow other files dragged into the conversation list to be accepted ([#46](https://github.com/Wesley-Young/Cecilia/issues/46)) ([61d3618](https://github.com/Wesley-Young/Cecilia/commit/61d3618ec6ac97b0055fe8aa58f839e1a63fec10))
+- Implement portable mode by detecting the 'data' folder ([#45](https://github.com/Wesley-Young/Cecilia/issues/45)) ([9c88da4](https://github.com/Wesley-Young/Cecilia/commit/9c88da4c9b5052ccc9a98414b9a02ab92ca778ad))
+
+### Bug Fixes
+
+- Fix custom face suggest select border ([40af5fa](https://github.com/Wesley-Young/Cecilia/commit/40af5fa189e798d44de9c5c595b37ab708341b31))
+
+### Improvements & Refactors
+
+- Make custom face suggestion disabled by default ([aaabb1a](https://github.com/Wesley-Young/Cecilia/commit/aaabb1aae105722dd623a06c6af8f7e58df69e79))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.22.0...v0.22.1
+
 ## [v0.22.0] - 2026-12-18
 
 ### Features
