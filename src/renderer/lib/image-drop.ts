@@ -19,7 +19,7 @@ export interface SortedFiles {
 /** A payload extracted synchronously from a `drop` event so it survives conversation switches. */
 export type DroppedPayload =
   | { kind: 'shown-image'; src: string; fileId?: string; subType?: ImageSubType }
-  | ({ kind: 'files' } & SortedFiles);
+  | ({ kind: 'files'; text: string } & SortedFiles);
 
 export const imageFormatOf = (type: string): ImageFormat | undefined =>
   imageFormats.find((format) => type === `image/${format}`);
@@ -99,5 +99,5 @@ export function readDroppedFiles(dataTransfer: DataTransfer): DroppedPayload | u
   if (!dataTransfer.types.includes('Files')) return undefined;
   const sorted = sortFiles(dataTransfer);
   if (sorted.images.length === 0 && sorted.files.length === 0 && sorted.skippedDirectories === 0) return undefined;
-  return { kind: 'files', ...sorted };
+  return { kind: 'files', text: dataTransfer.getData('text/plain'), ...sorted };
 }

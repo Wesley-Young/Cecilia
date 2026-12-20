@@ -34,9 +34,9 @@ import Flash from '@/components/Flash';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { isFriendListReady } from '@/lib/contacts';
-import { useMenuItems } from '@/lib/extensions/registry';
+import { hasComposerDropHandlers, useMenuItems } from '@/lib/extensions/registry';
 import { listTime } from '@/lib/format';
-import { carriesDraggedImage, carriesDroppableFiles, type DroppedPayload, readDroppedFiles } from '@/lib/image-drop';
+import { carriesDroppableFiles, type DroppedPayload, readDroppedFiles } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
 import { useReducedMotion } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
@@ -1233,12 +1233,22 @@ export default function ConversationList({
   const handleDropFiles = useCallback(
     (peer: Peer, event: DragEvent<HTMLButtonElement>, isContact: boolean, disabled = false) => {
       if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
-      if (!carriesDraggedImage(event.dataTransfer) && !event.dataTransfer.types.includes('Files')) return;
+      if (!carriesDroppableFiles(event.dataTransfer)) return;
       event.preventDefault();
       endDrag();
       if (!online || disabled) return;
       const result = readDroppedFiles(event.dataTransfer);
       if (!result) return;
+      if (
+        result.kind === 'files' &&
+        !hasComposerDropHandlers() &&
+        result.images.length === 0 &&
+        result.files.every((file) => file.size === 0)
+      ) {
+        if (result.skippedDirectories > 0) toast.danger('不支持发送文件夹');
+        for (const file of result.files) toast.danger(`${file.name} 是空文件`);
+        return;
+      }
       if (isContact) {
         onDropFiles(peer, result);
         setQuery('');

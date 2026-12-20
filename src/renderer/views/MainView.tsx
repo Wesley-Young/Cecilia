@@ -442,11 +442,11 @@ const ChatPane = memo(function ChatPane({
     if (pendingDropSeq === 0) return;
     const dropped = takePendingDrop(chatKey);
     if (!dropped || !canCompose) return;
+    const shouldFocus = composer.current?.insertDroppedFiles(dropped) ?? false;
     if (selecting) {
-      focusComposerAfterExitSelectRef.current = true;
+      focusComposerAfterExitSelectRef.current = shouldFocus;
       exitSelect();
     }
-    composer.current?.insertDroppedFiles(dropped);
   }, [canCompose, chatKey, exitSelect, pendingDropSeq, selecting, takePendingDrop]);
   useEffect(() => {
     if (!selecting && focusComposerAfterExitSelectRef.current) {

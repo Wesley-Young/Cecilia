@@ -437,8 +437,11 @@ export interface ComposerHandle {
   restore: (draft: ComposerDraft) => void;
   /** Handles OS files dropped anywhere in the chat area: inline images insert at `at` (or end), other files prompt. */
   dropFiles: (dataTransfer: DataTransfer, at?: { x: number; y: number }) => void;
-  /** Inserts a dropped payload (in-chat image or external files) at the end of the composer: images go inline, other files prompt. */
-  insertDroppedFiles: (payload: DroppedPayload) => void;
+  /**
+   * Inserts a dropped payload (in-chat image or external files) at the end of the composer: images go inline, other
+   * files prompt. Returns whether the composer expects focus.
+   */
+  insertDroppedFiles: (payload: DroppedPayload) => boolean;
   /** Focuses the composer editor when editable and mounted. */
   focus: () => void;
 }
@@ -824,7 +827,7 @@ function Editor({
    * the other files wait for the user to confirm sending them.
    */
   const takeFiles = useCallback(
-    ({ images, files, skippedDirectories }: SortedFiles, $placeCaret?: () => void) => {
+    ({ images, files, skippedDirectories }: SortedFiles, $placeCaret?: () => void): boolean => {
       if (skippedDirectories > 0) toast.danger('不支持发送文件夹');
       const sendable = files.filter((file) => {
         if (file.size > 0) return true;
@@ -832,15 +835,17 @@ function Editor({
         return false;
       });
       const busy = hasPeerUpload(peer, 'chat');
+      const focusEditor = images.length > 0 && (sendable.length === 0 || busy);
       if (images.length > 0) {
         if ($placeCaret) editor.update($placeCaret);
         // The dialog about to open takes the focus instead.
-        if (sendable.length === 0 || busy) editor.focus();
+        if (focusEditor) editor.focus();
         void insertImages(images);
       }
-      if (sendable.length === 0) return;
+      if (sendable.length === 0) return focusEditor;
       if (busy) toast('正在发送文件');
       else setPendingDropFiles(sendable.map((file) => ({ id: ++nextDropFileId.current, file })));
+      return focusEditor;
     },
     [editor, insertImages, peer],
   );
@@ -907,6 +912,28 @@ function Editor({
     [disabled, editor, focusEditorLater],
   );
 
+  /** Runs extension drop hooks before falling back to inline image insertion and file upload confirmation. */
+  const handleDroppedFiles = useCallback(
+    (sorted: SortedFiles, text: string, $placeCaret: () => void): boolean => {
+      if (hasComposerDropHandlers()) {
+        const files = [...sorted.images, ...sorted.files];
+        void runComposerDrop({ peer, files, text }).then((intercepted) => {
+          if (unmounted.current) return;
+          if (intercepted?.action === 'handled') return;
+          if (intercepted?.action === 'insert') {
+            editor.update($placeCaret);
+            insertInlineItems(intercepted.items, { focus: true });
+            return;
+          }
+          takeFiles(sorted, $placeCaret);
+        });
+        return false;
+      }
+      return takeFiles(sorted, $placeCaret);
+    },
+    [editor, insertInlineItems, peer, takeFiles],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -960,39 +987,20 @@ function Editor({
       dropFiles(dataTransfer, at) {
         if (disabled) return;
         const sorted = sortFiles(dataTransfer);
-        const placeCaret = () => {
+        handleDroppedFiles(sorted, dataTransfer.getData('text/plain'), () => {
           if (at) $selectAtPoint(editor, at.x, at.y);
           else $getRoot().selectEnd();
-        };
-        if (hasComposerDropHandlers()) {
-          const files = [...sorted.images, ...sorted.files];
-          const text = dataTransfer.getData('text/plain');
-          void runComposerDrop({ peer, files, text }).then((intercepted) => {
-            if (unmounted.current) return;
-            if (intercepted?.action === 'handled') return;
-            if (intercepted?.action === 'insert') {
-              editor.update(placeCaret);
-              insertInlineItems(intercepted.items, { focus: true });
-              return;
-            }
-            takeFiles(sorted, placeCaret);
-          });
-          return;
-        }
-        takeFiles(sorted, placeCaret);
+        });
       },
       insertDroppedFiles(payload) {
-        if (disabled) return;
+        if (disabled) return false;
         if (payload.kind === 'shown-image') {
           insertShownImage(payload.src, payload.fileId, payload.subType);
-          return;
+          return true;
         }
-        const placeCaret = () => {
+        return handleDroppedFiles(payload, payload.text, () => {
           $getRoot().selectEnd();
-        };
-        editor.update(placeCaret);
-        editor.focus();
-        takeFiles(payload, placeCaret);
+        });
       },
       focus() {
         if (!disabled && editor.isEditable() && editor.getRootElement()?.isConnected) {
@@ -1000,7 +1008,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, insertInlineItems, insertShownImage, peer, populateEditor, takeFiles],
+    [disabled, editor, handleDroppedFiles, insertShownImage, populateEditor],
   );
 
   useEffect(() => {
