@@ -2,7 +2,8 @@ import { app } from 'electron';
 
 import type { AccountConfig } from '#account/control.ts';
 
-import { join } from 'node:path';
+import { statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 export type RemoteAccountConfig =
   | { kind: 'local' }
@@ -34,12 +35,23 @@ export interface AppConfig {
 
 const env = process.env;
 
+function portableDataDir(): string | undefined {
+  const dir = resolve(process.cwd(), 'data');
+  try {
+    return statSync(dir).isDirectory() ? dir : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * With CECILIA_HOME, everything (including Chromium's state) lives there, so a development instance does not touch
- * the installed app. Must run before anything touches userData.
+ * the installed app. In portable mode, userData moves inside the detected `data` directory instead. Must run before
+ * anything touches userData.
  */
 export function applyUserDataPath() {
-  if (env.CECILIA_HOME) app.setPath('userData', join(env.CECILIA_HOME, 'electron'));
+  const path = env.CECILIA_HOME ?? portableDataDir();
+  if (path) app.setPath('userData', join(path, 'electron'));
 }
 
 function loadRemoteConfig(): RemoteAccountConfig {
@@ -63,7 +75,7 @@ function loadRemoteConfig(): RemoteAccountConfig {
  * development switches come from the environment; how the account logs in is set in the app.
  */
 export function loadConfig(): AppConfig {
-  const base = env.CECILIA_HOME ?? app.getPath('userData');
+  const base = app.getPath('userData');
   return {
     version: app.getVersion(),
     packaged: app.isPackaged,
