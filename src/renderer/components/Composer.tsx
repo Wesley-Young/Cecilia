@@ -85,7 +85,7 @@ import { loadCustomFaceImage, recordRecentCustomFace, resolveCustomFaceSendPaylo
 import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
-  type DroppedImage,
+  type DroppedPayload,
   imageFormatOf,
   readDraggedImage,
   type SortedFiles,
@@ -437,8 +437,8 @@ export interface ComposerHandle {
   restore: (draft: ComposerDraft) => void;
   /** Handles OS files dropped anywhere in the chat area: inline images insert at `at` (or end), other files prompt. */
   dropFiles: (dataTransfer: DataTransfer, at?: { x: number; y: number }) => void;
-  /** Inserts an image payload dropped onto a conversation item at the end of the composer and focuses it. */
-  insertDroppedImage: (image: DroppedImage) => void;
+  /** Inserts a dropped payload (in-chat image or external files) at the end of the composer: images go inline, other files prompt. */
+  insertDroppedFiles: (payload: DroppedPayload) => void;
   /** Focuses the composer editor when editable and mounted. */
   focus: () => void;
 }
@@ -981,17 +981,18 @@ function Editor({
         }
         takeFiles(sorted, placeCaret);
       },
-      insertDroppedImage(image) {
+      insertDroppedFiles(payload) {
         if (disabled) return;
-        if (image.kind === 'shown-image') {
-          insertShownImage(image.src, image.fileId, image.subType);
+        if (payload.kind === 'shown-image') {
+          insertShownImage(payload.src, payload.fileId, payload.subType);
           return;
         }
-        editor.update(() => {
+        const placeCaret = () => {
           $getRoot().selectEnd();
-        });
+        };
+        editor.update(placeCaret);
         editor.focus();
-        void insertImages(image.files);
+        takeFiles(payload, placeCaret);
       },
       focus() {
         if (!disabled && editor.isEditable() && editor.getRootElement()?.isConnected) {
@@ -999,7 +1000,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, insertImages, insertInlineItems, insertShownImage, peer, populateEditor, takeFiles],
+    [disabled, editor, insertInlineItems, insertShownImage, peer, populateEditor, takeFiles],
   );
 
   useEffect(() => {

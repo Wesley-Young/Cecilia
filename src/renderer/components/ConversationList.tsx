@@ -36,7 +36,7 @@ import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { isFriendListReady } from '@/lib/contacts';
 import { useMenuItems } from '@/lib/extensions/registry';
 import { listTime } from '@/lib/format';
-import { carriesDraggedImage, carriesDroppableImage, type DroppedImage, readDroppedImage } from '@/lib/image-drop';
+import { carriesDraggedImage, carriesDroppableFiles, type DroppedPayload, readDroppedFiles } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
 import { useReducedMotion } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
@@ -144,7 +144,7 @@ interface Props {
   /** Set when this window sends a message, so that conversation moves to the top right away. */
   promoted?: PromotedPeer;
   onSelect: (peer: Peer) => void;
-  onDropImage: (peer: Peer, image: DroppedImage) => void;
+  onDropFiles: (peer: Peer, payload: DroppedPayload) => void;
 }
 
 const ConversationRow = memo(function ConversationRow({
@@ -517,7 +517,7 @@ export default function ConversationList({
   draftPreviews,
   promoted,
   onSelect,
-  onDropImage,
+  onDropFiles,
 }: Props) {
   const selectedKey = selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
@@ -1214,7 +1214,7 @@ export default function ConversationList({
   const onRowDragOver = useCallback(
     (key: string, event: DragEvent<HTMLButtonElement>, disabled = false) => {
       if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
-      if (!carriesDroppableImage(event.dataTransfer)) return;
+      if (!carriesDroppableFiles(event.dataTransfer)) return;
       event.preventDefault();
       const droppable = online && !disabled;
       event.dataTransfer.dropEffect = droppable ? 'copy' : 'none';
@@ -1230,40 +1230,36 @@ export default function ConversationList({
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
     setDroppingKey((current) => (current === key ? undefined : current));
   }, []);
-  const handleDropImage = useCallback(
+  const handleDropFiles = useCallback(
     (peer: Peer, event: DragEvent<HTMLButtonElement>, isContact: boolean, disabled = false) => {
       if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
       if (!carriesDraggedImage(event.dataTransfer) && !event.dataTransfer.types.includes('Files')) return;
       event.preventDefault();
       endDrag();
       if (!online || disabled) return;
-      const result = readDroppedImage(event.dataTransfer);
-      if (typeof result === 'string') {
-        toast.danger(result);
-        return;
-      }
+      const result = readDroppedFiles(event.dataTransfer);
       if (!result) return;
       if (isContact) {
-        onDropImage(peer, result);
+        onDropFiles(peer, result);
         setQuery('');
         return;
       }
       clearTimeout(highlightTimer.current);
       setHighlight(undefined);
-      onDropImage(peer, result);
+      onDropFiles(peer, result);
       if (queryRef.current.trim() !== '') pendingScroll.current = peerKey(peer);
       if (queryRef.current) setQuery('');
     },
-    [endDrag, onDropImage, online],
+    [endDrag, onDropFiles, online],
   );
   const onConversationDrop = useCallback(
     (peer: Peer, event: DragEvent<HTMLButtonElement>, disabled = false) =>
-      handleDropImage(peer, event, false, disabled),
-    [handleDropImage],
+      handleDropFiles(peer, event, false, disabled),
+    [handleDropFiles],
   );
   const onContactDrop = useCallback(
-    (peer: Peer, event: DragEvent<HTMLButtonElement>) => handleDropImage(peer, event, true),
-    [handleDropImage],
+    (peer: Peer, event: DragEvent<HTMLButtonElement>) => handleDropFiles(peer, event, true),
+    [handleDropFiles],
   );
 
   const searchLabel =
