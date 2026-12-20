@@ -441,9 +441,13 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
       role="toolbar"
       aria-label="收藏表情联想"
       onKeyDown={onStripKeyDown}
-      className="app-no-drag absolute bottom-full left-3 z-20 mb-2 max-w-[calc(100%-1.5rem)] origin-bottom-left motion-safe:animate-rise-in rounded-xl bg-overlay p-1.5 text-overlay-foreground shadow-overlay"
+      className="app-no-drag absolute bottom-full left-3 z-20 mb-2 max-w-[calc(100%-1.5rem)] origin-bottom-left motion-safe:animate-rise-in rounded-xl bg-overlay text-overlay-foreground shadow-overlay"
     >
-      <div ref={setRowEl} data-scrollbar="none" className="flex items-center gap-1 overflow-x-auto">
+      <div
+        ref={setRowEl}
+        data-scrollbar="none"
+        className="flex scroll-px-1.5 items-center gap-1 overflow-x-auto rounded-xl p-1.5"
+      >
         {suggestions.map((face) => (
           <SuggestTile
             key={face.resId || face.url}
