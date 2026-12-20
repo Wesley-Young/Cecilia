@@ -3,7 +3,7 @@ import { app } from 'electron';
 import type { AccountConfig } from '#account/control.ts';
 
 import { statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export type RemoteAccountConfig =
   | { kind: 'local' }
@@ -36,7 +36,7 @@ export interface AppConfig {
 const env = process.env;
 
 function portableDataDir(): string | undefined {
-  const dir = resolve(process.cwd(), 'data');
+  const dir = join(dirname(process.execPath), 'data');
   try {
     return statSync(dir).isDirectory() ? dir : undefined;
   } catch {
