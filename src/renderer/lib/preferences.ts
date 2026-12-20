@@ -80,7 +80,7 @@ const defaultUiPrefs: UiPrefs = {
   composerMessageFlow: 'passthrough',
   windowTitle: defaultWindowTitleTemplate,
   slashFaceMenu: false,
-  customFaceSuggest: true,
+  customFaceSuggest: false,
   confirmExternalLinks: true,
   focusComposerOnOpen: true,
   typeToFocusComposer: true,
