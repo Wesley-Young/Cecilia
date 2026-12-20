@@ -7,10 +7,19 @@ export const imageFileIdDragType = 'application/x-cecilia-image-file-id';
 /** Carries the `ImageSubType` of a picture dragged out of a message so stickers stay stickers when re-sent. */
 export const imageSubTypeDragType = 'application/x-cecilia-image-subtype';
 
-/** An image payload extracted synchronously from a `drop` event so it survives conversation switches. */
-export type DroppedImage =
+/** The files of a paste or drop, by how they are sent. */
+export interface SortedFiles {
+  /** Pictures that go into the text. */
+  images: File[];
+  /** Everything else, sent as files. */
+  files: File[];
+  skippedDirectories: number;
+}
+
+/** A payload extracted synchronously from a `drop` event so it survives conversation switches. */
+export type DroppedPayload =
   | { kind: 'shown-image'; src: string; fileId?: string; subType?: ImageSubType }
-  | { kind: 'files'; files: File[] };
+  | ({ kind: 'files'; text: string } & SortedFiles);
 
 export const imageFormatOf = (type: string): ImageFormat | undefined =>
   imageFormats.find((format) => type === `image/${format}`);
@@ -26,13 +35,9 @@ export const carriesDraggedImage = (dataTransfer: DataTransfer): boolean => data
 export const carriesExternalFiles = (dataTransfer: DataTransfer): boolean =>
   dataTransfer.types.includes('Files') && !dataTransfer.types.includes(imageDragType);
 
-/** Whether a drag payload carries either an in-chat message image or external image file(s) insertable into a composer. */
-export function carriesDroppableImage(dataTransfer: DataTransfer): boolean {
-  if (carriesDraggedImage(dataTransfer)) return true;
-  if (!dataTransfer.types.includes('Files')) return false;
-  const fileItems = [...dataTransfer.items].filter((item) => item.kind === 'file');
-  if (fileItems.length === 0) return true;
-  return fileItems.every((item) => imageFormatOf(item.type) !== undefined);
+/** Whether a drag payload carries either an in-chat message image or external file(s) droppable on a conversation. */
+export function carriesDroppableFiles(dataTransfer: DataTransfer): boolean {
+  return carriesDraggedImage(dataTransfer) || dataTransfer.types.includes('Files');
 }
 
 /** The regular files a paste or drop carries; folders are counted, not read. */
@@ -56,15 +61,6 @@ function carriedFiles(dataTransfer: DataTransfer): { files: File[]; skippedDirec
   return { files: [...dataTransfer.files], skippedDirectories: 0 };
 }
 
-/** The files of a paste or drop, by how they are sent. */
-export interface SortedFiles {
-  /** Pictures that go into the text. */
-  images: File[];
-  /** Everything else, sent as files. */
-  files: File[];
-  skippedDirectories: number;
-}
-
 /** Sorts what a paste or drop carries, the same way wherever it lands. */
 export function sortFiles(dataTransfer: DataTransfer): SortedFiles {
   const { files: carried, skippedDirectories } = carriedFiles(dataTransfer);
@@ -77,7 +73,7 @@ export function sortFiles(dataTransfer: DataTransfer): SortedFiles {
 /** Reads an in-chat dragged image payload from a `drop` event, if present. */
 export function readDraggedImage(
   dataTransfer: DataTransfer,
-): Extract<DroppedImage, { kind: 'shown-image' }> | undefined {
+): Extract<DroppedPayload, { kind: 'shown-image' }> | undefined {
   const src = dataTransfer.getData(imageDragType);
   if (!src) return undefined;
   const fileId = dataTransfer.getData(imageFileIdDragType) || undefined;
@@ -93,18 +89,15 @@ export function readDraggedImage(
 }
 
 /**
- * Extracts a droppable image payload synchronously from a `drop` event.
- * Returns a user-facing error message when external files were dropped without any supported image format.
+ * Extracts a droppable payload (an in-chat image or external files) synchronously from a `drop` event,
+ * so it survives the conversation switch.
  */
-export function readDroppedImage(dataTransfer: DataTransfer): DroppedImage | string | undefined {
+export function readDroppedFiles(dataTransfer: DataTransfer): DroppedPayload | undefined {
   if (dataTransfer.types.includes(imageDragType)) {
     return readDraggedImage(dataTransfer);
   }
   if (!dataTransfer.types.includes('Files')) return undefined;
-  const { images, files, skippedDirectories } = sortFiles(dataTransfer);
-  if (images.length > 0) return { kind: 'files', files: images };
-  if (files.some((file) => imageFormatOf(file.type) !== undefined)) return '图片不能超过 30 MB';
-  if (files.some((file) => file.type.startsWith('image/'))) return '不支持这种图片格式';
-  if (files.length > 0 || skippedDirectories > 0) return '只能插入图片';
-  return undefined;
+  const sorted = sortFiles(dataTransfer);
+  if (sorted.images.length === 0 && sorted.files.length === 0 && sorted.skippedDirectories === 0) return undefined;
+  return { kind: 'files', text: dataTransfer.getData('text/plain'), ...sorted };
 }

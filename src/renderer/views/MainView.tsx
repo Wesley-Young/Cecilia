@@ -69,7 +69,7 @@ import { isFriendListReady } from '@/lib/contacts';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
 import { executeCommand, resolveMessageRowKind, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
 import { muteComposerNotice, muteUntilTime } from '@/lib/format';
-import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
+import { carriesExternalFiles, type DroppedPayload } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
 import {
   hasCustomWindowControls,
@@ -153,8 +153,8 @@ interface ChatPaneProps {
   /** Vertical direction from the previously open conversation (`1` moved down, `-1` moved up, `0` initial/other). */
   enterDirection: -1 | 0 | 1;
   initialDraft: ComposerDraft | undefined;
-  pendingImageDropSeq: number;
-  takePendingImageDrop: (key: string) => DroppedImage | undefined;
+  pendingDropSeq: number;
+  takePendingDrop: (key: string) => DroppedPayload | undefined;
   onDraftChange: (peer: Peer, draft: ComposerDraft | undefined) => void;
   onOpenChat: (peer: Peer) => void;
   onSendMessage: (peer: Peer) => void;
@@ -179,8 +179,8 @@ const ChatPane = memo(function ChatPane({
   windowFocused,
   enterDirection,
   initialDraft,
-  pendingImageDropSeq,
-  takePendingImageDrop,
+  pendingDropSeq,
+  takePendingDrop,
   onDraftChange,
   onOpenChat,
   onSendMessage,
@@ -439,15 +439,15 @@ const ChatPane = memo(function ChatPane({
   const focusComposerAfterExitSelectRef = useRef(false);
   const chatKey = peerKey(peer);
   useEffect(() => {
-    if (pendingImageDropSeq === 0) return;
-    const dropped = takePendingImageDrop(chatKey);
+    if (pendingDropSeq === 0) return;
+    const dropped = takePendingDrop(chatKey);
     if (!dropped || !canCompose) return;
+    const shouldFocus = composer.current?.insertDroppedFiles(dropped) ?? false;
     if (selecting) {
-      focusComposerAfterExitSelectRef.current = true;
+      focusComposerAfterExitSelectRef.current = shouldFocus;
       exitSelect();
     }
-    composer.current?.insertDroppedImage(dropped);
-  }, [canCompose, chatKey, exitSelect, pendingImageDropSeq, selecting, takePendingImageDrop]);
+  }, [canCompose, chatKey, exitSelect, pendingDropSeq, selecting, takePendingDrop]);
   useEffect(() => {
     if (!selecting && focusComposerAfterExitSelectRef.current) {
       focusComposerAfterExitSelectRef.current = false;
@@ -997,8 +997,8 @@ export default function MainView({
   // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
   const activeSelection = useDeferredValue(chatSelection);
   const activeChat = activeSelection.peer;
-  const pendingImageDropRef = useRef<{ peerKey: string; payload: DroppedImage } | undefined>(undefined);
-  const [pendingImageDropSeq, setPendingImageDropSeq] = useState(0);
+  const pendingDropRef = useRef<{ peerKey: string; payload: DroppedPayload } | undefined>(undefined);
+  const [pendingDropSeq, setPendingDropSeq] = useState(0);
   const switchChat = useCallback((peer: Peer) => {
     setChatSelection((prev) => {
       if (prev.peer && samePeer(prev.peer, peer)) return prev;
@@ -1015,24 +1015,24 @@ export default function MainView({
   }, []);
   const selectChat = useCallback(
     (peer: Peer) => {
-      pendingImageDropRef.current = undefined;
+      pendingDropRef.current = undefined;
       switchChat(peer);
     },
     [switchChat],
   );
-  const dropImageOnChat = useCallback(
-    (peer: Peer, payload: DroppedImage) => {
-      pendingImageDropRef.current = { peerKey: peerKey(peer), payload };
-      setPendingImageDropSeq((seq) => seq + 1);
+  const dropFilesOnChat = useCallback(
+    (peer: Peer, payload: DroppedPayload) => {
+      pendingDropRef.current = { peerKey: peerKey(peer), payload };
+      setPendingDropSeq((seq) => seq + 1);
       switchChat(peer);
       setTab('chats');
     },
     [setTab, switchChat],
   );
-  const takePendingImageDrop = useCallback((key: string): DroppedImage | undefined => {
-    const pending = pendingImageDropRef.current;
+  const takePendingDrop = useCallback((key: string): DroppedPayload | undefined => {
+    const pending = pendingDropRef.current;
     if (!pending || pending.peerKey !== key) return undefined;
-    pendingImageDropRef.current = undefined;
+    pendingDropRef.current = undefined;
     return pending.payload;
   }, []);
   const [selectedContact, setSelectedContact] = useState<ContactSelection>();
@@ -1105,7 +1105,7 @@ export default function MainView({
   }, []);
   const openChat = useCallback(
     (peer: Peer) => {
-      pendingImageDropRef.current = undefined;
+      pendingDropRef.current = undefined;
       switchChat(peer);
       setTab('chats');
     },
@@ -1135,7 +1135,7 @@ export default function MainView({
     'chat.close',
     selectedChat
       ? () => {
-          pendingImageDropRef.current = undefined;
+          pendingDropRef.current = undefined;
           setChatSelection({ peer: undefined, direction: 0 });
         }
       : undefined,
@@ -1248,7 +1248,7 @@ export default function MainView({
               draftPreviews={draftPreviews}
               promoted={promoted}
               onSelect={selectChat}
-              onDropImage={dropImageOnChat}
+              onDropFiles={dropFilesOnChat}
             />
           ) : tab === 'contacts' ? (
             <ContactList
@@ -1335,8 +1335,8 @@ export default function MainView({
             windowFocused={windowFocused}
             enterDirection={activeSelection.direction}
             initialDraft={drafts.get(peerKey(current.peer))}
-            pendingImageDropSeq={pendingImageDropSeq}
-            takePendingImageDrop={takePendingImageDrop}
+            pendingDropSeq={pendingDropSeq}
+            takePendingDrop={takePendingDrop}
             onDraftChange={setDraft}
             onOpenChat={openChat}
             onSendMessage={promotePeer}
