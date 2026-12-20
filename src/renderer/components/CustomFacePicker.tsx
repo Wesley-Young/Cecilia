@@ -24,6 +24,7 @@ import {
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import CustomFaceManageDialog, { CustomFacePreview, DeleteCustomFaceDialog } from '@/components/CustomFaceManageDialog';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
+import { marketFacePreviewUrl } from '@/lib/faces';
 import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 
@@ -32,10 +33,6 @@ const marketColumns = 4;
 
 type CategoryKey = 'custom' | 'magic' | number;
 type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
-
-function marketFacePreviewUrl(url: string): string {
-  return url.endsWith('/raw300.gif') ? `${url.slice(0, -'/raw300.gif'.length)}/200x200.png` : url;
-}
 
 function packageTitle(pkg: Pick<MarketFacePackage, 'emojiPackageId' | 'name'>): string {
   return pkg.name.trim() || `表情包 ${pkg.emojiPackageId}`;
@@ -601,6 +598,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
     core.faces.marketFacesRefresh.mutationOptions({
       onSuccess: (next, variables) => {
         queryClient.setQueryData(core.faces.marketFaces.queryKey({ emojiPackageId: variables.emojiPackageId }), next);
+        void queryClient.invalidateQueries({ queryKey: core.faces.marketCatalog.queryKey() });
       },
     }),
   );

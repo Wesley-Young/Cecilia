@@ -1,4 +1,4 @@
-import type { CustomFace } from '@acidify/cecilia-core/model/face';
+import type { CustomFace, MarketFace } from '@acidify/cecilia-core/model/face';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -24,9 +24,49 @@ import {
 
 import type { PickedCustomFace } from '@/components/CustomFacePicker';
 import { useComposerTriggers } from '@/lib/extensions/registry';
-import { customFaceSearchNames, useRecentCustomFaces } from '@/lib/faces';
+import {
+  customFaceSearchNames,
+  marketFaceIdentityKey,
+  marketFacePreviewUrl,
+  marketFaceRecentKey,
+  useRecentCustomFaces,
+} from '@/lib/faces';
+import { useReducedMotion } from '@/lib/media';
 import { core, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
+
+export type SuggestedFace = { kind: 'custom'; picked: PickedCustomFace } | { kind: 'market'; face: MarketFace };
+
+type SuggestCandidate = { kind: 'custom'; face: CustomFace } | { kind: 'market'; face: MarketFace };
+
+function candidateKey(candidate: SuggestCandidate): string {
+  if (candidate.kind === 'custom') {
+    const { face } = candidate;
+    if (face.isMarketFace && face.emojiPackageId && face.emojiId) {
+      return `market:${marketFaceIdentityKey(face.emojiPackageId, face.emojiId)}`;
+    }
+    return `custom:${face.resId || face.url}`;
+  }
+  return `market:${marketFaceIdentityKey(candidate.face.emojiPackageId, candidate.face.emojiId)}`;
+}
+
+function orderByRecent<T>(
+  items: readonly T[],
+  recentRank: ReadonlyMap<string, number>,
+  rankOf: (item: T) => number,
+): T[] {
+  if (recentRank.size === 0 || items.length <= 1) return [...items];
+  const recents: Array<{ item: T; rank: number }> = [];
+  const rest: T[] = [];
+  for (const item of items) {
+    const rank = rankOf(item);
+    if (rank !== Number.POSITIVE_INFINITY) recents.push({ item, rank });
+    else rest.push(item);
+  }
+  if (recents.length === 0) return [...items];
+  recents.sort((a, b) => a.rank - b.rank);
+  return [...recents.map((entry) => entry.item), ...rest];
+}
 
 /** Maximum character length of a pure-text draft eligible for sticker remark suggestions. */
 const maxQueryLength = 12;
@@ -61,7 +101,7 @@ function readShortPlainText(editor: LexicalEditor, triggerPrefixes: readonly str
   return editor.getEditorState().read(() => $readShortPlainText(triggerPrefixes));
 }
 
-function SuggestTile({
+function CustomSuggestTile({
   accountId,
   face,
   busy,
@@ -71,7 +111,7 @@ function SuggestTile({
   accountId: string | null;
   face: CustomFace;
   busy: boolean;
-  onSend: (picked: PickedCustomFace) => void;
+  onSend: (item: SuggestedFace) => void;
   onInsert: (picked: PickedCustomFace) => void;
 }) {
   const { url } = face;
@@ -107,7 +147,7 @@ function SuggestTile({
     }
     const picked: PickedCustomFace = { face, asset };
     if (insert) onInsert(picked);
-    else onSend(picked);
+    else onSend({ kind: 'custom', picked });
   };
 
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
@@ -152,24 +192,90 @@ function SuggestTile({
   );
 }
 
+function MarketSuggestTile({
+  face,
+  busy,
+  reducedMotion,
+  onSend,
+}: {
+  face: MarketFace;
+  busy: boolean;
+  reducedMotion: boolean;
+  onSend: (item: SuggestedFace) => void;
+}) {
+  const label = face.name.trim();
+  const [hovered, setHovered] = useState(false);
+  const [brokenUrls, setBrokenUrls] = useState<readonly string[]>([]);
+
+  const staticUrl = marketFacePreviewUrl(face.url);
+  const candidates =
+    hovered && !reducedMotion && face.url ? [face.url, staticUrl] : staticUrl ? [staticUrl, face.url] : [face.url];
+  const imgSrc = face.url
+    ? candidates.find((candidate) => Boolean(candidate) && !brokenUrls.includes(candidate))
+    : undefined;
+  const broken = !imgSrc;
+
+  const markBroken = (url: string) =>
+    setBrokenUrls((previous) => (previous.includes(url) ? previous : [...previous, url]));
+
+  const onClick = () => {
+    if (busy) return;
+    if (broken) {
+      setBrokenUrls([]);
+      return;
+    }
+    onSend({ kind: 'market', face });
+  };
+
+  return (
+    <button
+      type="button"
+      data-suggest-tile
+      title={label || undefined}
+      aria-label={broken ? '重新加载表情' : label ? `发送市场表情：${label}` : '发送市场表情'}
+      // Keeps focus in the editor on pointer click so focus tracking does not hide the strip prematurely.
+      onMouseDown={(event) => event.preventDefault()}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={onClick}
+      className="flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-lg p-1 outline-none face-pop hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      {broken ? (
+        <ImageOff aria-hidden="true" className="size-4 text-muted/60" />
+      ) : (
+        <img
+          src={imgSrc}
+          alt=""
+          draggable={false}
+          decoding="async"
+          onError={() => markBroken(imgSrc)}
+          className="size-full object-contain"
+        />
+      )}
+    </button>
+  );
+}
+
 interface Props {
   /** Whether any other composer typeahead menu (`@`, `/`, or extension trigger) is currently open. */
   suppressedRefs: readonly RefObject<boolean>[];
   /** Whether the composer currently has an active reply target (so bare Esc still cancels reply first). */
   hasReply: boolean;
   /** Sends the picked sticker immediately, clearing the short query text from the draft. */
-  onSend: (picked: PickedCustomFace) => Promise<void>;
+  onSend: (item: SuggestedFace) => Promise<void>;
   /** Replaces the short query text with an inline sticker node so the user can keep editing. */
   onInsert: (picked: PickedCustomFace) => Promise<void>;
 }
 
 /**
- * Non-intrusive horizontal suggestion strip above the composer that matches favorited custom faces by remark (and
- * pinyin) when the draft is a short plain-text phrase. Never hijacks Enter: click to send immediately, Shift+click
- * to insert inline, or press Tab from the editor to navigate suggestions by keyboard.
+ * Non-intrusive horizontal suggestion strip above the composer that matches favorited custom faces (by remark or
+ * official name) and owned market faces (by name, including pinyin) when the draft is a short plain-text phrase.
+ * Never hijacks Enter: click to send immediately, Shift+click to insert favorited stickers inline, or press Tab
+ * from the editor to navigate suggestions by keyboard.
  */
 export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSend, onInsert }: Props) {
   const [editor] = useLexicalComposerContext();
+  const reducedMotion = useReducedMotion();
   const triggers = useComposerTriggers();
   const triggerPrefixes = useMemo(() => triggers.map((entry) => entry.trigger.trigger).filter(Boolean), [triggers]);
   const triggerPrefixesRef = useRef(triggerPrefixes);
@@ -192,43 +298,81 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
   const accountsQuery = useQuery(shell.accounts.state.queryOptions());
   const accountId = accountsQuery.data?.activeId ?? null;
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: online }));
+  const marketCatalogQuery = useQuery(core.faces.marketCatalog.queryOptions(undefined, { enabled: online }));
   const recentIds = useRecentCustomFaces();
 
-  // Order recently used stickers first, then newest favorites.
-  // User remarks rank in tier 0; official market face names rank lower in tier 1.
+  // Order recently used stickers first within each source, then newest favorites / packages.
+  // User remarks rank in tier 0, favorited market face names in tier 1, and owned market face names in tier 2.
   const index = useMemo(() => {
-    const raw = customListQuery.data;
-    if (!raw || raw.length === 0) return undefined;
-    const candidates = [...raw]
+    const rawCustom = customListQuery.data ?? [];
+    const rawMarket = marketCatalogQuery.data ?? [];
+    if (rawCustom.length === 0 && rawMarket.length === 0) return undefined;
+
+    const recentRank = new Map<string, number>();
+    for (let i = 0; i < recentIds.length; i++) {
+      const id = recentIds[i];
+      if (id && !recentRank.has(id)) recentRank.set(id, i);
+    }
+
+    const entries: Array<{ candidate: SuggestCandidate; names: readonly string[]; tier: number }> = [];
+    const indexedMarketKeys = new Set<string>();
+
+    const customCandidates = [...rawCustom]
       .reverse()
       .filter((face) => face.desc.trim().length > 0 || (face.isMarketFace && Boolean(face.marketName?.trim())));
-    if (candidates.length === 0) return undefined;
-    let ordered = candidates;
-    if (recentIds.length > 0) {
-      const byResId = new Map(candidates.map((face) => [face.resId, face]));
-      const recents: CustomFace[] = [];
-      const seen = new Set<string>();
-      for (const id of recentIds) {
-        const face = byResId.get(id);
-        if (face) {
-          recents.push(face);
-          seen.add(face.resId);
-        }
-      }
-      ordered = [...recents, ...candidates.filter((face) => !seen.has(face.resId))];
-    }
-    const entries: Array<{ face: CustomFace; names: readonly string[]; tier: number }> = [];
-    for (const face of ordered) {
+    const orderedCustom = orderByRecent(customCandidates, recentRank, (face) => {
+      const resRank = face.resId ? recentRank.get(face.resId) : undefined;
+      const marketRank =
+        face.isMarketFace && face.emojiPackageId && face.emojiId
+          ? recentRank.get(marketFaceRecentKey({ emojiPackageId: face.emojiPackageId, emojiId: face.emojiId }))
+          : undefined;
+      if (resRank !== undefined && marketRank !== undefined) return Math.min(resRank, marketRank);
+      return resRank ?? marketRank ?? Number.POSITIVE_INFINITY;
+    });
+
+    for (const face of orderedCustom) {
+      const candidate: SuggestCandidate = { kind: 'custom', face };
+      let added = false;
       const descNames = customFaceSearchNames(face.desc);
-      if (descNames.length > 0) entries.push({ face, names: descNames, tier: 0 });
+      if (descNames.length > 0) {
+        entries.push({ candidate, names: descNames, tier: 0 });
+        added = true;
+      }
       if (face.isMarketFace && face.marketName) {
         const marketNames = customFaceSearchNames(face.marketName);
-        if (marketNames.length > 0) entries.push({ face, names: marketNames, tier: 1 });
+        if (marketNames.length > 0) {
+          entries.push({ candidate, names: marketNames, tier: 1 });
+          added = true;
+        }
+      }
+      if (added && face.isMarketFace && face.emojiPackageId && face.emojiId) {
+        indexedMarketKeys.add(marketFaceIdentityKey(face.emojiPackageId, face.emojiId));
       }
     }
+
+    const marketCandidates: MarketFace[] = [];
+    for (const face of rawMarket) {
+      if (!face.name.trim()) continue;
+      const key = marketFaceIdentityKey(face.emojiPackageId, face.emojiId);
+      if (indexedMarketKeys.has(key)) continue;
+      indexedMarketKeys.add(key);
+      marketCandidates.push(face);
+    }
+    const orderedMarket = orderByRecent(
+      marketCandidates,
+      recentRank,
+      (face) => recentRank.get(marketFaceRecentKey(face)) ?? Number.POSITIVE_INFINITY,
+    );
+    for (const face of orderedMarket) {
+      const names = customFaceSearchNames(face.name);
+      if (names.length > 0) {
+        entries.push({ candidate: { kind: 'market', face }, names, tier: 2 });
+      }
+    }
+
     if (entries.length === 0) return undefined;
     return new SearchIndex(entries, (entry) => ({ names: entry.names, tier: entry.tier }));
-  }, [customListQuery.data, recentIds]);
+  }, [customListQuery.data, marketCatalogQuery.data, recentIds]);
 
   const syncRawQuery = useCallback(() => {
     if (composingRef.current || editor.isComposing()) return;
@@ -337,12 +481,12 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
   const suggestions = useMemo(() => {
     if (!focused || !query || query === dismissedQuery || suppressed || !index) return [];
     const seen = new Set<string>();
-    const results: CustomFace[] = [];
+    const results: SuggestCandidate[] = [];
     for (const entry of index.search(query)) {
-      const key = entry.face.resId || entry.face.url;
+      const key = candidateKey(entry.candidate);
       if (seen.has(key)) continue;
       seen.add(key);
-      results.push(entry.face);
+      results.push(entry.candidate);
       if (results.length >= maxSuggestions) break;
     }
     return results;
@@ -421,12 +565,12 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
     else if (event.key === 'End') tiles.at(-1)?.focus();
   };
 
-  const runAction = async (picked: PickedCustomFace, action: (picked: PickedCustomFace) => Promise<void>) => {
+  const runAction = async <T,>(payload: T, action: (value: T) => Promise<void>) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     try {
-      await action(picked);
+      await action(payload);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -439,7 +583,7 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
     <div
       ref={setStripEl}
       role="toolbar"
-      aria-label="收藏表情联想"
+      aria-label="表情联想"
       onKeyDown={onStripKeyDown}
       className="app-no-drag absolute bottom-full left-3 z-20 mb-2 max-w-[calc(100%-1.5rem)] origin-bottom-left motion-safe:animate-rise-in rounded-xl bg-overlay text-overlay-foreground shadow-overlay"
     >
@@ -448,16 +592,27 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
         data-scrollbar="none"
         className="flex scroll-px-1.5 items-center gap-1 overflow-x-auto rounded-xl p-1.5"
       >
-        {suggestions.map((face) => (
-          <SuggestTile
-            key={face.resId || face.url}
-            accountId={accountId}
-            face={face}
-            busy={busy}
-            onSend={(picked) => void runAction(picked, onSend)}
-            onInsert={(picked) => void runAction(picked, onInsert)}
-          />
-        ))}
+        {suggestions.map((candidate) => {
+          const key = candidateKey(candidate);
+          return candidate.kind === 'custom' ? (
+            <CustomSuggestTile
+              key={key}
+              accountId={accountId}
+              face={candidate.face}
+              busy={busy}
+              onSend={(item) => void runAction(item, onSend)}
+              onInsert={(picked) => void runAction(picked, onInsert)}
+            />
+          ) : (
+            <MarketSuggestTile
+              key={key}
+              face={candidate.face}
+              busy={busy}
+              reducedMotion={reducedMotion}
+              onSend={(item) => void runAction(item, onSend)}
+            />
+          );
+        })}
       </div>
     </div>
   );

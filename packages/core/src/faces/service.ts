@@ -258,6 +258,11 @@ export class FaceService {
     return this.market.refreshPackages(throwOnError);
   }
 
+  /** Key-free sticker metadata across all owned market face packages (used for composer suggestions). */
+  marketCatalog(): Promise<MarketFace[]> {
+    return this.market.catalog();
+  }
+
   /** Stickers (including keys needed to send) inside one owned market face package. */
   marketFaces(emojiPackageId: number, forceRefresh = false): Promise<MarketFace[]> {
     return this.market.faces(emojiPackageId, forceRefresh);

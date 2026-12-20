@@ -3,6 +3,7 @@ import {
   type CustomFaceAsset,
   type FaceDetail,
   isOnDemandFaceId,
+  type MarketFace,
   marketFaceSummary,
 } from '@acidify/cecilia-core/model/face';
 import { extractMarketFaceEmojiId, type ImageFormat, maxImageSize } from '@acidify/cecilia-core/model/segment';
@@ -161,9 +162,23 @@ function subscribeRecentCustomFaces(listener: () => void): () => void {
   };
 }
 
-/** Records a recently sent/inserted favorited custom face `resId` so suggestions rank it ahead of ties. */
-export function recordRecentCustomFace(resId: string | undefined): void {
-  const normalized = resId?.trim();
+/** Static PNG preview URL for a market face (`200x200.png`), falling back to the original URL when non-standard. */
+export function marketFacePreviewUrl(url: string): string {
+  return url.endsWith('/raw300.gif') ? `${url.slice(0, -'/raw300.gif'.length)}/200x200.png` : url;
+}
+
+/** Canonical dedup key (`<emojiPackageId>:<emojiIdLower>`) for identifying one market face across favorites and catalogs. */
+export function marketFaceIdentityKey(emojiPackageId: number, emojiId: string): string {
+  return `${emojiPackageId}:${emojiId.trim().toLowerCase()}`;
+}
+
+/** Namespaced recency key stored alongside custom face `resId`s in `recentCustomFaces`. */
+export function marketFaceRecentKey(face: Pick<MarketFace, 'emojiPackageId' | 'emojiId'>): string {
+  return `market:${marketFaceIdentityKey(face.emojiPackageId, face.emojiId)}`;
+}
+
+function recordRecentStickerKey(key: string): void {
+  const normalized = key.trim();
   if (!normalized) return;
   const next = [normalized, ...recentCustomFaces.filter((id) => id !== normalized)].slice(0, maxRecentCustomFaces);
   recentCustomFaces = next;
@@ -173,6 +188,18 @@ export function recordRecentCustomFace(resId: string | undefined): void {
     // Keep the in-memory list when storage is unavailable.
   }
   for (const listener of recentCustomFaceListeners) listener();
+}
+
+/** Records a recently sent/inserted favorited custom face `resId` so suggestions rank it ahead of ties. */
+export function recordRecentCustomFace(resId: string | undefined): void {
+  if (!resId) return;
+  recordRecentStickerKey(resId);
+}
+
+/** Records a recently sent market face so suggestions rank it ahead of ties. */
+export function recordRecentMarketFace(face: Pick<MarketFace, 'emojiPackageId' | 'emojiId'>): void {
+  if (!Number.isInteger(face.emojiPackageId) || face.emojiPackageId <= 0 || !face.emojiId.trim()) return;
+  recordRecentStickerKey(marketFaceRecentKey(face));
 }
 
 /** Subscribes to recently used favorited custom face `resId`s, newest first. */
@@ -277,6 +304,36 @@ export async function resolveCustomFaceSendPayload(
       },
     ],
     source: 'custom-face',
+  };
+}
+
+/**
+ * Builds the outgoing `market-face` payload for an owned market face, resolving its protocol send key on demand
+ * when it came from the key-free catalog.
+ */
+export async function resolveMarketFaceSendPayload(face: MarketFace): Promise<ResolvedCustomFaceSendPayload> {
+  const key =
+    face.key.trim() ||
+    (
+      await queryClient.fetchQuery(
+        core.faces.marketFaceKey.queryOptions(
+          { emojiPackageId: face.emojiPackageId, emojiId: face.emojiId },
+          { staleTime: 10 * 60_000 },
+        ),
+      )
+    )?.trim();
+  if (!key) throw new Error('该表情暂时无法发送');
+  return {
+    content: [
+      {
+        type: 'market-face',
+        emojiId: face.emojiId,
+        emojiPackageId: face.emojiPackageId,
+        key,
+        summary: marketFaceSummary(face),
+      },
+    ],
+    source: 'market-face',
   };
 }
 

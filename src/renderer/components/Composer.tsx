@@ -53,7 +53,7 @@ import {
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import type { PickedCustomFace } from '@/components/CustomFacePicker';
-import CustomFaceSuggestStrip from '@/components/CustomFaceSuggestStrip';
+import CustomFaceSuggestStrip, { type SuggestedFace } from '@/components/CustomFaceSuggestStrip';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import ExtensionTriggerMenu from '@/components/ExtensionTriggerMenu';
@@ -81,7 +81,13 @@ import {
   useMenuItems,
 } from '@/lib/extensions/registry';
 import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
-import { loadCustomFaceImage, recordRecentCustomFace, resolveCustomFaceSendPayload } from '@/lib/faces';
+import {
+  loadCustomFaceImage,
+  recordRecentCustomFace,
+  recordRecentMarketFace,
+  resolveCustomFaceSendPayload,
+  resolveMarketFaceSendPayload,
+} from '@/lib/faces';
 import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
@@ -1267,15 +1273,19 @@ function Editor({
     [disabled, focusEditorLater, onCancelReply, onRecordSent, onSend, peer, replyTo, send],
   );
 
-  /** Clears the short query text and sends a suggested favorited custom face immediately. */
-  const sendSuggestedCustomFace = useCallback(
-    async ({ face, asset }: PickedCustomFace) => {
+  /** Clears the short query text and sends a suggested favorited custom face or owned market face immediately. */
+  const sendSuggestedFace = useCallback(
+    async (item: SuggestedFace) => {
       if (disabled) return;
       setPasteError(undefined);
       try {
-        const { content, source } = await resolveCustomFaceSendPayload(face, asset);
+        const { content, source } =
+          item.kind === 'custom'
+            ? await resolveCustomFaceSendPayload(item.picked.face, item.picked.asset)
+            : await resolveMarketFaceSendPayload(item.face);
         if (unmounted.current) return;
-        recordRecentCustomFace(face.resId);
+        if (item.kind === 'custom') recordRecentCustomFace(item.picked.face.resId);
+        else recordRecentMarketFace(item.face);
         editor.update(
           () => {
             const root = $getRoot();
@@ -1807,7 +1817,7 @@ function Editor({
           <CustomFaceSuggestStrip
             suppressedRefs={typeaheadMenuRefs}
             hasReply={Boolean(replyTo)}
-            onSend={sendSuggestedCustomFace}
+            onSend={sendSuggestedFace}
             onInsert={insertSuggestedCustomFace}
           />
         )}

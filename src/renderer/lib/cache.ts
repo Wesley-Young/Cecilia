@@ -521,6 +521,7 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'market-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.marketPackages.queryKey() });
+      void queryClient.invalidateQueries({ queryKey: core.faces.marketCatalog.queryKey() });
       void queryClient.invalidateQueries({ queryKey: core.faces.marketFaces.pathKey() });
       break;
   }

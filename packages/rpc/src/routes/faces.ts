@@ -52,6 +52,7 @@ export function faceRoutes(faces: FaceService, store: ChatStore) {
       .mutation(({ input }) => faces.deleteCustomFaces(input.resIds)),
     marketPackages: publicProcedure.query(() => faces.marketPackages()),
     marketPackagesRefresh: publicProcedure.mutation(() => faces.refreshMarketPackages(true)),
+    marketCatalog: publicProcedure.query(() => faces.marketCatalog()),
     marketFaces: publicProcedure
       .input(marketPackageInput)
       .query(({ input }) => faces.marketFaces(input.emojiPackageId)),

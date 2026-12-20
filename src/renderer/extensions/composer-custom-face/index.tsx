@@ -4,7 +4,7 @@ import { Sticker } from 'lucide-react';
 
 import CustomFacePicker, { type PickedCustomFace } from '@/components/CustomFacePicker';
 import type { ComposerToolbarContext, RendererExtensionDefinition } from '@/lib/extensions/types';
-import { recordRecentCustomFace, resolveCustomFaceSendPayload } from '@/lib/faces';
+import { recordRecentCustomFace, recordRecentMarketFace, resolveCustomFaceSendPayload } from '@/lib/faces';
 import { errorMessage } from '@/lib/rpc';
 
 function CustomFaceButton({ disabled, placement, sendContent, setError, focus }: ComposerToolbarContext) {
@@ -14,6 +14,7 @@ function CustomFaceButton({ disabled, placement, sendContent, setError, focus }:
       setError('该表情暂时无法发送');
       return;
     }
+    recordRecentMarketFace(face);
     void sendContent(
       [
         {

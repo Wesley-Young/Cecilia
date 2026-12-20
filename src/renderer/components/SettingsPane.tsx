@@ -420,12 +420,12 @@ function ChatSection() {
         </Switch>
         <Switch isSelected={customFaceSuggest} onChange={setCustomFaceSuggestEnabled} className="w-full">
           <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-medium text-sm">收藏表情联想</Label>
+            <Label className="font-medium text-sm">表情联想</Label>
             <Switch.Control>
               <Switch.Thumb />
             </Switch.Control>
           </Switch.Content>
-          <Description className="ps-0">输入简短文字时，按备注推荐收藏表情</Description>
+          <Description className="ps-0">输入简短文字时，按备注或名称推荐收藏与市场表情</Description>
         </Switch>
         <Switch isSelected={upToReedit} onChange={setUpToReeditEnabled} className="w-full">
           <Switch.Content className="flex w-full items-center justify-between gap-4">
