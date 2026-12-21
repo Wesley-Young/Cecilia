@@ -193,6 +193,7 @@ export class ConversationService {
       .where('scene', '=', peer.scene)
       .where('peer_uin', '=', peer.uin)
       .where('seq', 'is not', null)
+      .where('time', '>', 0)
       .where('time', '<=', time)
       .orderBy('seq', 'desc')
       .limit(1)
@@ -327,7 +328,11 @@ export class ConversationService {
         assistant: this.assistantFlag(peer, existing?.assistant ?? 0),
         shielded,
         last_seq: isNew ? (message.seq ?? 0) : (existing?.last_seq ?? 0),
-        last_seq_time: isNew ? message.time : (existing?.last_seq_time ?? 0),
+        last_seq_time: isNew
+          ? message.time > 0
+            ? message.time
+            : (existing?.last_seq_time ?? 0)
+          : (existing?.last_seq_time ?? 0),
         at_me_seq: counts && atMe ? (message.seq ?? 0) : existingAtMe,
         reply_me_seq: counts && replyMe ? (message.seq ?? 0) : existingReplyMe,
         at_all_seq: counts && atAll ? (message.seq ?? 0) : existingAtAll,
@@ -385,7 +390,7 @@ export class ConversationService {
       if (!existing) return;
       if (latest) {
         const summary = preview(latest);
-        const time = latest.time;
+        const time = latest.time > 0 ? latest.time : existing.last_seq_time;
         const summarySeq = latest.seq ?? latest.anchorSeq ?? existing.summary_seq;
         if (summary !== existing.summary || time !== existing.time || summarySeq !== existing.summary_seq) {
           await this.save({ ...existing, summary, summary_seq: summarySeq, time });
@@ -426,7 +431,9 @@ export class ConversationService {
       const advancesLastSeq = seq > (existing?.last_seq ?? 0);
       const nextLastSeq = advancesLastSeq ? seq : (existing?.last_seq ?? 0);
       const nextLastSeqTime = advancesLastSeq
-        ? message.time
+        ? message.time > 0
+          ? message.time
+          : (existing?.last_seq_time ?? 0)
         : seq === existing?.last_seq
           ? Math.max(message.time, existing.last_seq_time)
           : (existing?.last_seq_time ?? 0);
@@ -955,7 +962,7 @@ export class ConversationService {
       const latestSent = latest && latest.seq !== null ? latest : undefined;
       const nextLastSeq = Math.max(existing?.last_seq ?? 0, syncLastSeq, latestSent?.seq ?? 0);
       const nextLastSeqTime =
-        latestSent && latestSent.seq === nextLastSeq
+        latestSent && latestSent.seq === nextLastSeq && latestSent.time > 0
           ? latestSent.time
           : Math.max(existing?.last_seq_time ?? 0, node.lastMsgTime);
       const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);
@@ -1149,7 +1156,7 @@ export class ConversationService {
       const latestSent = latest && latest.seq !== null ? latest : undefined;
       const nextLastSeq = Math.max(existing?.last_seq ?? 0, syncLastSeq, latestSent?.seq ?? 0);
       const nextLastSeqTime =
-        latestSent && latestSent.seq === nextLastSeq
+        latestSent && latestSent.seq === nextLastSeq && latestSent.time > 0
           ? latestSent.time
           : Math.max(existing?.last_seq_time ?? 0, session.lastMsgTime);
       const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);

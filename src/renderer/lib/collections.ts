@@ -292,7 +292,7 @@ export function formatMessagesForCollection(
     const sender = msg.sender.name || String(msg.sender.uin);
     const time = messageTime(msg.time);
     const body = extractChatMessageText(msg);
-    return `${sender} (${time})\n${body}`;
+    return time ? `${sender} (${time})\n${body}` : `${sender}\n${body}`;
   });
   return { title, text: lines.join('\n\n') };
 }

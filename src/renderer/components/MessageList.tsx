@@ -229,12 +229,15 @@ function findRowIndexAtOrAfter(rows: readonly Row[], targetSeq: number): number 
 function toRows(messages: ChatMessage[]): Row[] {
   const rows: Row[] = [];
   let previous: MessageRow | undefined;
+  let previousTime: number | undefined;
   for (const message of messages) {
-    const gap = !previous || Math.abs(message.time - previous.message.time) > separatorGap;
-    if (gap) rows.push({ kind: 'time', key: `time:${message.id}`, time: message.time });
+    const hasTime = message.time > 0;
+    const separated = hasTime && (previousTime === undefined || Math.abs(message.time - previousTime) > separatorGap);
+    if (separated) rows.push({ kind: 'time', key: `time:${message.id}`, time: message.time });
+    if (hasTime) previousTime = message.time;
     const rowKind = resolveMessageRowKind(message);
     const continued =
-      !gap &&
+      !separated &&
       previous?.message.sender.uin === message.sender.uin &&
       previous.rowKind === 'bubble' &&
       rowKind === 'bubble';
@@ -246,7 +249,7 @@ function toRows(messages: ChatMessage[]): Row[] {
       rowKind,
       continued,
       followed: false,
-      separated: gap,
+      separated,
     };
     rows.push(previous);
   }

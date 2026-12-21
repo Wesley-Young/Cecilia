@@ -3031,13 +3031,13 @@ export class MockClient extends ChatClient {
       if (at % 10 === 9) return [text(at), { type: 'face', faceId: 178, summary: '[斜眼笑]', isLarge: false }];
       return [text(at)];
     };
-    // Now and then, a message recalled before this run, as the server returns it.
+    // Now and then, a message recalled before this run, as the server returns it (uin 0, timestamp 0, `[已删除]`).
     if (seq % 17 === 0) {
       const deleted: Segment[] = [{ type: 'text', text: '[已删除]' }];
       return {
         peer,
         seq,
-        time: time(seq),
+        time: 0,
         sender: { uin: 0, name: '' },
         segments: deleted,
         reactions: [],

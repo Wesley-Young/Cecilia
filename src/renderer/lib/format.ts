@@ -14,7 +14,7 @@ const pad = (value: number) => String(value).padStart(2, '0');
 
 /** Short time for the conversation list: the clock today, 昨天, then the date. */
 export function listTime(seconds: number): string {
-  if (!seconds) return '';
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const date = new Date(seconds * 1000);
   const now = new Date();
   if (sameDay(date, now)) return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
@@ -27,6 +27,7 @@ export function listTime(seconds: number): string {
 
 /** Full time for the separators in a conversation. */
 export function messageTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const date = new Date(seconds * 1000);
   const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
   return sameDay(date, new Date()) ? clock : `${listTime(seconds)} ${clock}`;
@@ -39,6 +40,7 @@ export function initial(name: string): string {
 
 /** A calendar date, for things like when a group was created. */
 export function fullDate(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const date = new Date(seconds * 1000);
   return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`;
 }
