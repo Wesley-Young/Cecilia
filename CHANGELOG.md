@@ -2,6 +2,18 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.22.2] - 2026-12-21
+
+### Bug Fixes
+
+- Fix path detection of portable mode ([#47](https://github.com/Wesley-Young/Cecilia/issues/47)) ([1bbd102](https://github.com/Wesley-Young/Cecilia/commit/1bbd102b6dbbd03d10aac64d74d5348dd5146cc7))
+
+### Other Changes
+
+- Update preview picture ([ff16431](https://github.com/Wesley-Young/Cecilia/commit/ff1643118b8e5b32e88536b850d7d1b6a7b14835))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.22.1...v0.22.2
+
 ## [v0.22.1] - 2026-12-20
 
 ### Features
