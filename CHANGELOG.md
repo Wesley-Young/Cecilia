@@ -2,6 +2,18 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.22.3] - 2026-12-23
+
+### Features
+
+- Show Qzone button on all user profile cards ([92c12b7](https://github.com/Wesley-Young/Cecilia/commit/92c12b7fdf4afa503279d5e2bbabbeebb786a505))
+
+### Bug Fixes
+
+- Fix unexpected recall timestamp ([42da912](https://github.com/Wesley-Young/Cecilia/commit/42da91213a149de1d6ac86b940c2da158b261e26))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.22.2...v0.22.3
+
 ## [v0.22.2] - 2026-12-21
 
 ### Bug Fixes
