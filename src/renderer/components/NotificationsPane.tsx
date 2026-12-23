@@ -146,7 +146,7 @@ function UserPopoverTrigger({
             {isFriend ? (
               <FriendCard uin={uin} name={name} onDone={popover.close} />
             ) : (
-              <UserCard uin={uin} name={name} />
+              <UserCard uin={uin} name={name} onDone={popover.close} />
             )}
           </div>
         </Popover.Dialog>
