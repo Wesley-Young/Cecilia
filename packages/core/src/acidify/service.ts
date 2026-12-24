@@ -10,6 +10,7 @@ import {
   LagrangeUrlSignProvider,
   PeerFriend,
   type ProtocolEvent,
+  ProtocolEventDatalineMessageReceived,
   ProtocolEventDisconnected,
   ProtocolEventFriendCategoriesChanged,
   ProtocolEventFriendDeleted,
@@ -51,6 +52,7 @@ import {
 import {
   ChatClient,
   type FaceDetailLookup,
+  type FileDownloadLink,
   type FileDownloadTarget,
   type FileUploadTarget,
   type LogoutOptions,
@@ -143,6 +145,7 @@ import {
   toCollectionPage,
   toCollectionUserInfo,
   toCustomFace,
+  toDatalineMessage,
   toDataUrl,
   toDisconnectNotice,
   toFaceDetail,
@@ -559,6 +562,12 @@ export class AcidifyClient extends ChatClient {
     if (event instanceof ProtocolEventMessageReceived) {
       const message = toRemoteMessage(event.message);
       if (message) this.ctx.emit('client/message', message);
+      return;
+    }
+
+    if (event instanceof ProtocolEventDatalineMessageReceived) {
+      const message = toDatalineMessage(event.message);
+      if (message) this.ctx.emit('client/dataline-message', message);
       return;
     }
 
@@ -1559,6 +1568,7 @@ export class AcidifyClient extends ChatClient {
   }
 
   async sendNudge(peer: Peer, targetUin: number) {
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持戳一戳');
     const client = this.online();
     const self = this.self;
     try {
@@ -1698,6 +1708,10 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getFileUrl(target: FileDownloadTarget): Promise<string> {
+    return (await this.getFileDownload(target)).url;
+  }
+
+  override async getFileDownload(target: FileDownloadTarget): Promise<FileDownloadLink> {
     const client = this.online();
     const validUrl = (raw: string): string | null => {
       try {
@@ -1708,6 +1722,27 @@ export class AcidifyClient extends ChatClient {
       }
       return null;
     };
+
+    if (target.peer.scene === 'dataline') {
+      const ownerTypes = target.outgoing ? [1, 2] : [2, 1];
+      let lastError: unknown;
+      for (const ownerType of ownerTypes) {
+        try {
+          const info = await client.files.getDatalineFileDownloadInfo(target.fileId, ownerType);
+          const parsed = validUrl(info.url);
+          if (parsed) {
+            return { url: parsed, ...(info.cookie ? { cookie: info.cookie } : {}) };
+          }
+        } catch (error) {
+          if (error instanceof AppError) throw error;
+          lastError = error;
+        }
+      }
+      if (lastError !== undefined) {
+        this.ctx.logger.warn(`Cannot resolve dataline file download URL for ${target.fileId}`, lastError);
+      }
+      throw new AppError('bad_gateway', '无法获取文件，可能已过期');
+    }
 
     if (target.peer.scene === 'friend') {
       if (!target.hash) {
@@ -1726,14 +1761,14 @@ export class AcidifyClient extends ChatClient {
         throw new AppError('bad_gateway', '无法获取文件，可能已过期');
       }
       const parsed = validUrl(url);
-      if (parsed) return parsed;
+      if (parsed) return { url: parsed };
       throw new AppError('bad_gateway', '无法获取文件，可能已过期');
     }
 
     let groupError: unknown;
     try {
       const parsed = validUrl(await client.files.getGroupFileDownloadUrl(BigInt(target.peer.uin), target.fileId));
-      if (parsed) return parsed;
+      if (parsed) return { url: parsed };
     } catch (error) {
       if (error instanceof AppError) throw error;
       groupError = error;
@@ -1745,7 +1780,7 @@ export class AcidifyClient extends ChatClient {
         const parsed = validUrl(
           await client.files.getPrivateFileDownloadUrlByFriendUin(BigInt(target.peer.uin), target.fileId, target.hash),
         );
-        if (parsed) return parsed;
+        if (parsed) return { url: parsed };
       } catch (error) {
         if (error instanceof AppError) throw error;
         groupError = error;
@@ -1776,6 +1811,9 @@ export class AcidifyClient extends ChatClient {
         }
       : null;
     try {
+      if (target.peer.scene === 'dataline') {
+        throw new AppError('bad_request', '暂不支持向此设备发送文件');
+      }
       if (target.peer.scene === 'friend') {
         return await client.files.uploadPrivateFileByFriendUinAndSource(
           BigInt(target.peer.uin),

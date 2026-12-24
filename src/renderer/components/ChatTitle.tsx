@@ -75,6 +75,9 @@ export default function ChatTitle({ conversation, onShowMembers, openSidePanel }
   const { peer, name } = conversation;
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useProfilePopover(peer.uin, trigger, peer.scene === 'friend');
+  if (peer.scene === 'dataline') {
+    return <span className="min-w-0 max-w-full truncate px-2 font-semibold text-base">{name}</span>;
+  }
   return (
     <Popover isOpen={popover.isOpen} onOpenChange={popover.onOpenChange}>
       <Button

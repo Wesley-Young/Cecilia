@@ -83,10 +83,16 @@ export type FaceDetailLookup = (faceId: string) => FaceDetail | null;
 export interface FileDownloadTarget {
   peer: Peer;
   fileId: string;
-  /** Required for friend files; omitted for group files. */
+  /** Required for friend files; omitted for group and dataline files. */
   hash: string | null;
-  /** Whether this account sent the file; friend files need it to pick the right recipient UID. */
+  /** Whether this account sent the file; friend and dataline files use it to pick the right owner/recipient. */
   outgoing: boolean;
+}
+
+export interface FileDownloadLink {
+  url: string;
+  /** Optional HTTP Cookie header value required by FTN download endpoints. */
+  cookie?: string | undefined;
 }
 
 export interface FileUploadTarget {
@@ -256,6 +262,11 @@ export abstract class ChatClient {
 
   /** A temporary download URL for a file segment; it expires after a while. */
   abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
+
+  /** Temporary download URL plus optional HTTP Cookie header for a file segment (needed by dataline FTN files). */
+  async getFileDownload(target: FileDownloadTarget): Promise<FileDownloadLink> {
+    return { url: await this.getFileUrl(target) };
+  }
 
   /** Streams a local file to a friend or group chat (and broadcasts it), returning the server's file ID. */
   abstract uploadFile(target: FileUploadTarget): Promise<string>;

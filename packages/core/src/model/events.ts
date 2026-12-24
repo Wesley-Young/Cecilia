@@ -8,6 +8,7 @@ import type {
   GroupMuteEvent,
   GroupWholeMuteEvent,
   NudgeEvent,
+  RemoteDatalineMessage,
   RemoteMessage,
 } from './message.ts';
 import type { NotificationUnreadCounts } from './notification.ts';
@@ -23,6 +24,7 @@ export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' 
 export type ChatEvents = {
   'client/login': LoginState;
   'client/message': RemoteMessage;
+  'client/dataline-message': RemoteDatalineMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
   /** Cross-device read receipt pushed by the server; `readTime` is Unix seconds (0 when omitted or for groups). */
   'client/read': { peer: Peer; readSeq: number; readTime: number };

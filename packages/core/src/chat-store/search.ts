@@ -8,7 +8,7 @@ import { foldTraditionalChinese } from '#core/model/cjk-fold.ts';
 import { lightAppSummary, parseLightApp } from '#core/model/light-app.ts';
 import { markdownSummary } from '#core/model/markdown.ts';
 import { isDeletedPlaceholder } from '#core/model/message.ts';
-import type { Peer, Scene } from '#core/model/peer.ts';
+import { datalineNameOf, type Peer, type Scene } from '#core/model/peer.ts';
 import {
   type MessageSearchCursor,
   type MessageSearchHit,
@@ -55,9 +55,10 @@ const unreachable = (value: never): never => {
   throw new Error(`Unhandled segment ${JSON.stringify(value)}`);
 };
 
-/** Atomic alphanumeric FTS5 token for a conversation (`f12345` / `g67890`), avoiding separators under `unicode61`. */
+/** Atomic alphanumeric FTS5 token for a conversation (`f12345` / `g67890` / `d1`), avoiding separators under `unicode61`. */
 export function searchPeerToken(peer: Peer): string {
-  return `${peer.scene === 'group' ? 'g' : 'f'}${peer.uin}`;
+  const prefix = peer.scene === 'group' ? 'g' : peer.scene === 'dataline' ? 'd' : 'f';
+  return `${prefix}${peer.uin}`;
 }
 
 function extractLightAppText(appName: string, payload: string): string {
@@ -592,6 +593,9 @@ export class MessageSearchIndex {
           groupMemberNames.set(cacheKey, await this.contacts.memberName(peer.uin, senderUin));
         }
         return groupMemberNames.get(cacheKey);
+      }
+      if (peer.scene === 'dataline') {
+        return outgoing ? self?.nickname : datalineNameOf(peer.uin);
       }
       return outgoing ? self?.nickname : this.contacts.nameOf({ scene: 'friend', uin: senderUin });
     };

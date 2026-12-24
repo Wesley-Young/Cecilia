@@ -51,6 +51,8 @@ import {
   type CollectionPicInfoInput,
   type CollectionSummaryInput,
   CollectionType,
+  type DatalineDeviceType,
+  type DatalineMessage,
   type EssenceMessage,
   type EssenceMessageResult,
   EssenceSegmentFace,
@@ -116,6 +118,7 @@ import {
 } from '@acidify/core';
 
 import type { RecallReceipt } from '#core/client/service.ts';
+import { AppError } from '#core/errors.ts';
 import type {
   CollectionAuthor,
   CollectionContent,
@@ -162,7 +165,7 @@ import {
 } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { DisconnectNotice, KickReason, QrCodeState } from '#core/model/login.ts';
-import type { ForwardedMessage, NudgeEvent, RemoteMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, NudgeEvent, RemoteDatalineMessage, RemoteMessage } from '#core/model/message.ts';
 import type {
   FriendNotification,
   GroupNotification,
@@ -170,7 +173,7 @@ import type {
   GroupRequestType,
   RequestState,
 } from '#core/model/notification.ts';
-import type { Peer, Scene } from '#core/model/peer.ts';
+import { type DatalineDevice, datalinePeer, type Peer, type Scene } from '#core/model/peer.ts';
 import {
   hasQzoneFeedRef,
   normalizeQzoneNickname,
@@ -254,7 +257,10 @@ export function toPeerInput(peer: Peer, uid?: string): PeerInput {
   if (peer.scene === 'friend') {
     return { type: 'friend', uin: BigInt(peer.uin), ...(uid ? { uid } : {}) };
   }
-  return { type: 'group', uin: BigInt(peer.uin) };
+  if (peer.scene === 'group') {
+    return { type: 'group', uin: BigInt(peer.uin) };
+  }
+  throw new AppError('bad_request', '此设备会话暂不支持该操作');
 }
 
 export function fromRecallReceipt(receipt: RecallReceipt): MessageRecallReceiptInput {
@@ -466,6 +472,81 @@ function toMessageReactions(reactions: readonly IncomingMessageReaction[]): Mess
 
 export function toReactionUser(user: GroupMessageReactionUser): ReactionUser {
   return { uin: Number(user.uin), nickname: user.nickname };
+}
+
+/** Official QQ NT virtual UIDs (`com.tencent.qqnt.kernel.nativeinterface.PeerUid`). */
+const datalinePcUid = 'u_rK7NMsbv2ZjEGPdCuOiCfw';
+const datalinePhoneUid = 'u_Wcc5rknRRqRO8y5gxMD6sA';
+const datalinePadUid = 'u_l7jpPIZxQo0mzJwoEt-SKw';
+
+function toDatalineDevice(device: DatalineDeviceType): DatalineDevice {
+  switch (device.name) {
+    case 'PHONE':
+      return 'phone';
+    case 'PAD':
+      return 'pad';
+    case 'PC':
+      return 'pc';
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * Workaround for `@acidify/core` 2.0.0-rc.99 (`DatalineDeviceType.kt`), which rotated `terType` / `clientType` /
+ * `virtualUid` across `PC` (1) -> `PHONE`, `PHONE` (2) -> `PAD`, and `PAD` (3) -> `PC`.
+ * Detects the mismatch via `peerUid` so this automatically becomes a no-op once upstream fixes the enum.
+ */
+function hasRotatedDatalineDeviceEnum(message: DatalineMessage): boolean {
+  const name = message.peerDevice.name;
+  return (
+    (name === 'PHONE' && message.peerUid === datalinePcUid) ||
+    (name === 'PAD' && message.peerUid === datalinePhoneUid) ||
+    (name === 'PC' && message.peerUid === datalinePadUid)
+  );
+}
+
+function unrotateDatalineDevice(device: DatalineDeviceType): DatalineDevice {
+  switch (device.name) {
+    case 'PHONE':
+      return 'pc';
+    case 'PAD':
+      return 'phone';
+    case 'PC':
+      return 'pad';
+    default:
+      return 'unknown';
+  }
+}
+
+export function toDatalineMessage(message: DatalineMessage): RemoteDatalineMessage | undefined {
+  // Ignore thumbnail (`subCmd = 9 / 10`) and NFC LAN file (`subCmd = 2`) notifications, which carry no segments.
+  if (message.isThumb || message.segments.length === 0) return undefined;
+  const segments = toSegments(message.segments);
+  if (segments.length === 0) return undefined;
+  let peerDevice: DatalineDevice;
+  let outgoing: boolean;
+  if (hasRotatedDatalineDeviceEnum(message)) {
+    const srcDevice = unrotateDatalineDevice(message.header.srcDevice);
+    const dstDevice = unrotateDatalineDevice(message.header.dstDevice);
+    outgoing = srcDevice === 'pc';
+    peerDevice = outgoing ? dstDevice : srcDevice;
+  } else {
+    peerDevice = toDatalineDevice(message.peerDevice);
+    outgoing = message.isSelfSend;
+  }
+  const uidPart =
+    message.messageUid !== 0n
+      ? `uid:${message.messageUid.toString()}`
+      : `seq:${message.sequence.toString()}:r:${message.random}:t:${message.timestamp.toString()}`;
+  const dedupKey = `${uidPart}:c:${message.subCmd}:s:${message.sessionId.toString()}`;
+  return {
+    peer: datalinePeer(peerDevice),
+    dedupKey,
+    time: Number(message.timestamp) || Math.floor(Date.now() / 1000),
+    outgoing,
+    segments,
+  };
 }
 
 export function toRemoteMessage(message: IncomingMessage): RemoteMessage | undefined {
@@ -1278,6 +1359,7 @@ export function toInfoSyncSnapshot(result: InfoSyncResult): InfoSyncSnapshot {
     groupNodes: result.groupNodes.map(toSyncGroupNode),
     groupMessages: result.groupMessages.map(toSyncGroupMessages),
     friendSessions: result.friendSessions.map(toSyncFriendSession),
+    datalineMessages: result.datalineMessages.flatMap((message) => toDatalineMessage(message) ?? []),
     pinnedChats: pinned ? { friends: toUinList(pinned.friendUins), groups: toUinList(pinned.groupUins) } : null,
     onlineDevices: result.onlineDevices.map(toOnlineDevice),
     suggestSyncInterval: result.suggestSyncInterval,

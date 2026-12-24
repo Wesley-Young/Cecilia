@@ -81,6 +81,7 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
     const list: Candidate[] = [];
 
     for (const conv of recentConversations) {
+      if (conv.peer.scene === 'dataline') continue;
       const key = peerKey(conv.peer);
       if (seen.has(key)) continue;
       seen.add(key);

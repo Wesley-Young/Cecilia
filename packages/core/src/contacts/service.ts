@@ -44,7 +44,7 @@ import {
   type NotificationReadCursor,
   type NotificationUnreadCounts,
 } from '#core/model/notification.ts';
-import type { Peer, Scene } from '#core/model/peer.ts';
+import { datalineNameOf, type NotificationScene, type Peer } from '#core/model/peer.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 
 /** A member list is fetched again for an unknown member at most this often. */
@@ -429,6 +429,7 @@ export class ContactService {
 
   /** The display name of a conversation, when the contact or fallback profile is known. */
   nameOf(peer: Peer): string | undefined {
+    if (peer.scene === 'dataline') return datalineNameOf(peer.uin);
     if (peer.scene === 'group') {
       const group = this.groups.get(peer.uin);
       return group ? groupName(group) : undefined;
@@ -439,6 +440,7 @@ export class ContactService {
 
   /** Whether notifications are muted for a conversation, when the contact is known. */
   isMuted(peer: Peer): boolean | undefined {
+    if (peer.scene === 'dataline') return false;
     if (peer.scene === 'group') {
       const group = this.groups.get(peer.uin);
       return group ? isGroupMuted(group) : undefined;
@@ -610,7 +612,7 @@ export class ContactService {
    * Pass `{ force: true }` for live friend-only server pushes so a re-added friend bypasses the missing-peer cooldown.
    */
   ensurePeer(peer: Peer, options?: { force?: boolean }): Promise<void> {
-    if (peer.uin <= 0) return Promise.resolve();
+    if (peer.uin <= 0 || peer.scene === 'dataline') return Promise.resolve();
     return peer.scene === 'friend' ? this.ensureFriend(peer.uin, options?.force === true) : this.ensureGroup(peer.uin);
   }
 
@@ -1165,7 +1167,7 @@ export class ContactService {
     }
   }
 
-  private setNotificationUnread(scene: Scene, count: number) {
+  private setNotificationUnread(scene: NotificationScene, count: number) {
     const normalized = Math.max(0, count);
     if (this.notificationUnread[scene] === normalized) return;
     this.notificationUnread = { ...this.notificationUnread, [scene]: normalized };
@@ -1436,7 +1438,7 @@ export class ContactService {
   }
 
   /** Advances the read watermark for `scene` to the newest loaded regular notification and clears its unread badge. */
-  async markNotificationsRead(scene: Scene): Promise<NotificationUnreadCounts> {
+  async markNotificationsRead(scene: NotificationScene): Promise<NotificationUnreadCounts> {
     const generation = this.sessionGeneration;
     const cursor = await this.ensureNotificationCursor();
     if (this.sessionGeneration !== generation) return this.notificationUnreadCounts();

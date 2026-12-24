@@ -9,7 +9,7 @@ import {
   sortFriendCategories,
 } from '@acidify/cecilia-core/model/contact';
 import type { NotificationUnreadCounts } from '@acidify/cecilia-core/model/notification';
-import { type Peer, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
+import { type NotificationScene, type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
 import { Button, Dropdown, SearchField, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, ChevronRight, Ellipsis, FolderCog, Heart, RefreshCw, UserPlus } from 'lucide-react';
@@ -27,14 +27,14 @@ import { SearchIndex } from '@/lib/search';
 /** Synthetic section ID for the virtual Special Care section at the top of the friend list. */
 const specialCareCategoryId = -1;
 
-const kindLabels = { friend: '好友', group: '群聊' } satisfies Record<Scene, string>;
-const emptyLabels = { friend: '还没有好友', group: '还没有群聊' } satisfies Record<Scene, string>;
-const notificationEntries: readonly { scene: Scene; label: string; icon: typeof UserPlus }[] = [
+const kindLabels = { friend: '好友', group: '群聊' } satisfies Record<NotificationScene, string>;
+const emptyLabels = { friend: '还没有好友', group: '还没有群聊' } satisfies Record<NotificationScene, string>;
+const notificationEntries: readonly { scene: NotificationScene; label: string; icon: typeof UserPlus }[] = [
   { scene: 'friend', label: '好友通知', icon: UserPlus },
   { scene: 'group', label: '群通知', icon: Bell },
 ];
 
-export type ContactSelection = { kind: 'peer'; peer: Peer } | { kind: 'notifications'; scene: Scene };
+export type ContactSelection = { kind: 'peer'; peer: Peer } | { kind: 'notifications'; scene: NotificationScene };
 
 type ItemRow = {
   kind: 'item';
@@ -219,7 +219,9 @@ interface Props {
 }
 
 export default function ContactList({ online, selected, notificationUnread, onSelect, onOpenChat }: Props) {
-  const [kind, setKind] = useState<Scene>(() => (selected?.kind === 'peer' ? selected.peer.scene : 'friend'));
+  const [kind, setKind] = useState<NotificationScene>(() =>
+    selected?.kind === 'peer' && selected.peer.scene === 'group' ? 'group' : 'friend',
+  );
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set([specialCareCategoryId, 0]));
   const [categoriesOpen, setCategoriesOpen] = useState(false);
@@ -357,7 +359,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                   active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
                 }`}
               >
-                <PeerAvatar peer={row.peer} name={row.name} size="sm" />
+                <PeerAvatar peer={row.peer} name={row.name} size="sm" onAccent={active} />
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="flex min-w-0 items-center gap-1">
                     <span className="min-w-0 truncate font-medium text-sm">{row.name}</span>
@@ -407,7 +409,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
           </div>
           <Tabs
             selectedKey={kind}
-            onSelectionChange={(key) => setKind(key as Scene)}
+            onSelectionChange={(key) => setKind(key as NotificationScene)}
             className="flex min-h-0 flex-1 flex-col gap-0"
           >
             <div className="flex shrink-0 items-center gap-1.5 px-3 pb-1.5">

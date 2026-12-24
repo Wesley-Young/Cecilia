@@ -8,7 +8,7 @@ import {
 } from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
-import { type Peer, peerKey, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
+import { datalineNameOf, type NotificationScene, type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
 import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -342,12 +342,14 @@ const ChatPane = memo(function ChatPane({
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
+  const dataline = peer.scene === 'dataline';
+  const isFriend = peer.scene === 'friend';
   const friends = useQuery({
     ...core.contacts.friends.queryOptions(),
-    enabled: online && !group,
+    enabled: online && isFriend,
   });
   const isDeletedFriend =
-    !group &&
+    isFriend &&
     peer.uin !== selfUin &&
     isFriendListReady(online, friends.data, friends.isFetching) &&
     !friends.data.some((friend) => friend.uin === peer.uin);
@@ -373,9 +375,11 @@ const ChatPane = memo(function ChatPane({
       : undefined;
   const selfMuteTooltip =
     !selfWholeMuted && selfIndividuallyMuted ? `至 ${muteUntilTime(selfMutedUntil)} 解禁` : undefined;
-  const composerDisabledNotice = selfMuteNotice ?? (isDeletedFriend ? '已不是好友' : undefined);
-  const composerDisabledKind = selfMuted ? 'muted' : isDeletedFriend ? 'readonly' : undefined;
-  const canCompose = online && !selfMuted && !isDeletedFriend;
+  const isReadOnly = isDeletedFriend || dataline;
+  const composerDisabledNotice =
+    selfMuteNotice ?? (isDeletedFriend ? '已不是好友' : dataline ? '暂不支持向此设备发送消息' : undefined);
+  const composerDisabledKind = selfMuted ? 'muted' : isDeletedFriend ? 'readonly' : dataline ? 'dataline' : undefined;
+  const canCompose = online && !selfMuted && !isReadOnly;
   const refreshFriendStatus = useMutation(core.contacts.refresh.mutationOptions());
   const { mutate: refreshFriendStatusMutate, isPending: refreshingFriendStatus } = refreshFriendStatus;
   const lastReadOnlyRefreshRef = useRef(0);
@@ -597,7 +601,7 @@ const ChatPane = memo(function ChatPane({
       mention: (targetUin, name) => composer.current?.mention(targetUin, name),
       openChat: (targetUin) => onOpenChat({ scene: 'friend', uin: targetUin }),
       nudge:
-        online && !isDeletedFriend
+        online && !isReadOnly
           ? (targetUin) =>
               nudgeMutate(
                 { peer: { scene, uin }, targetUin },
@@ -617,6 +621,10 @@ const ChatPane = memo(function ChatPane({
           }
           if (isDeletedFriend) {
             toast.danger('已不是好友');
+            return;
+          }
+          if (dataline) {
+            toast.danger('暂不支持向此设备发送消息');
             return;
           }
           const targetPeer: Peer = { scene, uin };
@@ -650,8 +658,10 @@ const ChatPane = memo(function ChatPane({
     }),
     [
       canCompose,
+      dataline,
       dismissUnread,
       isDeletedFriend,
+      isReadOnly,
       nudgeMutate,
       onOpenChat,
       onSendMessage,
@@ -786,7 +796,7 @@ const ChatPane = memo(function ChatPane({
               onDismissUnread={dismissUnread}
               onReachEnd={onReachEnd}
               muted={selfMuted}
-              readOnly={isDeletedFriend}
+              readOnly={isReadOnly}
               onReply={setReplyTo}
               onSend={handleSend}
               recentSent={recentSent}
@@ -1112,7 +1122,7 @@ export default function MainView({
     [setTab, switchChat],
   );
   const openNotifications = useCallback(
-    (scene: Scene) => {
+    (scene: NotificationScene) => {
       setSelectedContact({ kind: 'notifications', scene });
       setTab('contacts');
     },
@@ -1174,7 +1184,14 @@ export default function MainView({
     ...core.contacts.group.queryOptions({ uin: unlistedGroup ?? 0 }),
     enabled: unlistedGroup !== undefined,
   }).data;
-  const unlistedName = friend ? friendName(friend) : group ? groupName(group) : undefined;
+  const unlistedName =
+    activeChat?.scene === 'dataline'
+      ? datalineNameOf(activeChat.uin)
+      : friend
+        ? friendName(friend)
+        : group
+          ? groupName(group)
+          : undefined;
   const unlistedMuted = friend ? friend.doNotDisturb : group ? isGroupMuted(group) : false;
   const unlistedAssistant = group ? isGroupAssistant(group) : false;
   const unlistedShielded = group ? isGroupShielded(group) : false;

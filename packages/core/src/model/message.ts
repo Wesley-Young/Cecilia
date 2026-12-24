@@ -44,6 +44,18 @@ export interface RemoteMessage {
   random: number;
 }
 
+/** A cross-device Dataline (`0x211_0x7`) message received live or via RegisterProxy info sync. */
+export interface RemoteDatalineMessage {
+  peer: Peer;
+  /** Stable deduplication key combining protocol identifiers so live pushes and info sync never duplicate rows. */
+  dedupKey: string;
+  /** Unix time in seconds. */
+  time: number;
+  /** True when echoed from this account's own PC side rather than sent by the remote device. */
+  outgoing: boolean;
+  segments: Segment[];
+}
+
 /** Orders messages within a conversation: by server seq, with unsent messages anchored right after their `anchorSeq`. */
 export function compareMessages(
   a: Pick<ChatMessage, 'id' | 'seq' | 'anchorSeq'>,

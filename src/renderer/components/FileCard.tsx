@@ -60,7 +60,7 @@ export function FileCard({
       name: string;
       size: number;
     }) => {
-      const url = await coreClient.media.fileUrl.query({
+      const link = await coreClient.media.fileDownload.query({
         peer: input.peer,
         fileId: input.fileId,
         hash: input.hash,
@@ -72,7 +72,8 @@ export function FileCard({
         fileId: input.fileId,
         name: input.name,
         size: input.size,
-        url,
+        url: link.url,
+        ...(link.cookie ? { cookie: link.cookie } : {}),
       });
     },
     onSuccess: (result) => toast(`已下载 ${result.fileName}`),

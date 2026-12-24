@@ -39,6 +39,16 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
         }),
       )
       .query(({ input }) => client.getFileUrl(input)),
+    fileDownload: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          fileId: z.string().min(1),
+          hash: z.string().nullable(),
+          outgoing: z.boolean(),
+        }),
+      )
+      .query(({ input }) => client.getFileDownload(input)),
     groupFiles: publicProcedure
       .input(
         z.object({

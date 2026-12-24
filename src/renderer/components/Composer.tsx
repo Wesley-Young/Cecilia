@@ -37,7 +37,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { ArrowUp, MicOff, Quote, RefreshCw, UserX, X } from 'lucide-react';
+import { ArrowUp, MicOff, MonitorSmartphone, Quote, RefreshCw, UserX, X } from 'lucide-react';
 import {
   type MouseEvent,
   type Ref,
@@ -461,7 +461,7 @@ interface Props {
   /** Reason shown when disabled while online (e.g. muted in a group or deleted friend). */
   disabledNotice?: string;
   /** Visual category of `disabledNotice`; defaults to `'muted'`. */
-  disabledReasonKind?: 'muted' | 'readonly';
+  disabledReasonKind?: 'muted' | 'readonly' | 'dataline';
   /** Hover tooltip paired with `disabledNotice` (e.g. exact unmute time). */
   disabledTooltip?: string;
   /** Re-checks friend status for a read-only conversation (e.g. after re-adding on another device). */
@@ -1732,6 +1732,8 @@ function Editor({
                         disabledNotice &&
                         (disabledReasonKind === 'readonly' ? (
                           <UserX className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                        ) : disabledReasonKind === 'dataline' ? (
+                          <MonitorSmartphone className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
                         ) : (
                           <MicOff className="size-3.5 shrink-0 text-warning-soft-foreground" aria-hidden="true" />
                         ))}
@@ -1748,11 +1750,15 @@ function Editor({
               <p
                 title={disabledTooltip}
                 className={`flex shrink-0 items-center gap-1.5 px-4 pb-1 text-xs tabular-nums ${
-                  disabledReasonKind === 'readonly' ? 'text-muted' : 'text-warning-soft-foreground'
+                  disabledReasonKind === 'readonly' || disabledReasonKind === 'dataline'
+                    ? 'text-muted'
+                    : 'text-warning-soft-foreground'
                 }`}
               >
                 {disabledReasonKind === 'readonly' ? (
                   <UserX className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : disabledReasonKind === 'dataline' ? (
+                  <MonitorSmartphone className="size-3.5 shrink-0" aria-hidden="true" />
                 ) : (
                   <MicOff className="size-3.5 shrink-0" aria-hidden="true" />
                 )}

@@ -36,7 +36,11 @@ const SearchHitRow = memo(function SearchHitRow({ hit, query, active, jumping, o
         }`}
       >
         <div className="flex items-center gap-2">
-          <PeerAvatar peer={{ scene: 'friend', uin: hit.sender.uin }} name={hit.sender.name} size="xs" />
+          <PeerAvatar
+            peer={hit.peer.scene === 'dataline' && !hit.outgoing ? hit.peer : { scene: 'friend', uin: hit.sender.uin }}
+            name={hit.sender.name}
+            size="xs"
+          />
           <span className="min-w-0 flex-1 truncate font-medium text-foreground text-xs">{hit.sender.name}</span>
           <span className="shrink-0 text-[11px] text-muted tabular-nums">{listTime(hit.time)}</span>
         </div>

@@ -182,6 +182,7 @@ const ConversationRow = memo(function ConversationRow({
   const mention = mentionPrefix(conversation);
   const unreadIncreases = useIncreaseCount(conversation.unread);
   const msgMask = conversation.peer.scene === 'group' ? msgMaskOf(conversation) : undefined;
+  const dropDisabled = readOnly || conversation.peer.scene === 'dataline';
   const canTogglePin = !readOnly || conversation.pinned;
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const extMenuItems = useMenuItems('menu.conversation', menuAt ? { conversation, online } : undefined);
@@ -201,9 +202,9 @@ const ConversationRow = memo(function ConversationRow({
           type="button"
           onClick={() => onSelect(conversation.peer)}
           onContextMenu={onContextMenu}
-          onDragOver={(event) => onDragOver(key, event, readOnly)}
+          onDragOver={(event) => onDragOver(key, event, dropDisabled)}
           onDragLeave={(event) => onDragLeave(key, event)}
-          onDrop={(event) => onDrop(conversation.peer, event, readOnly)}
+          onDrop={(event) => onDrop(conversation.peer, event, dropDisabled)}
           className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
             active
               ? dropping
@@ -221,7 +222,7 @@ const ConversationRow = memo(function ConversationRow({
               className="pointer-events-none absolute inset-0 animate-flash rounded-xl bg-accent-foreground/25"
             />
           )}
-          <PeerAvatar peer={conversation.peer} name={conversation.name} />
+          <PeerAvatar peer={conversation.peer} name={conversation.name} onAccent={active} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-2">
               <span className="truncate font-medium text-sm">{conversation.name}</span>
@@ -496,7 +497,7 @@ const ContactRow = memo(function ContactRow({
               : 'hover:bg-default-hover'
         }`}
       >
-        <PeerAvatar peer={peer} name={name} />
+        <PeerAvatar peer={peer} name={name} onAccent={active} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-medium text-sm">{name}</span>
           <span className={`h-5 truncate font-mono text-xs leading-5 ${active ? 'opacity-80' : 'text-muted'}`}>
@@ -1038,6 +1039,12 @@ export default function ConversationList({
         return {
           names: group ? [...new Set([conversation.name, group.remark, group.name])] : [conversation.name],
           number: conversation.peer.uin,
+          tier,
+        };
+      }
+      if (conversation.peer.scene === 'dataline') {
+        return {
+          names: [conversation.name],
           tier,
         };
       }

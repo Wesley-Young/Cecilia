@@ -48,6 +48,6 @@ export const publicProcedure = t.procedure.use(async ({ next }) => {
 });
 
 export const peerInput = z.object({
-  scene: z.enum(['friend', 'group']),
+  scene: z.enum(['friend', 'group', 'dataline']),
   uin: z.number().int().positive(),
 });

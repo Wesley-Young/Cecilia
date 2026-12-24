@@ -1,5 +1,5 @@
 import type { AlertMentionKind, MessageAlert, RequestAlert } from '@acidify/cecilia-core/model/alert';
-import { type Peer, peerKey, type Scene } from '@acidify/cecilia-core/model/peer';
+import { type NotificationScene, type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { Notification, type NotificationConstructorOptions } from 'electron';
 
@@ -35,7 +35,8 @@ const supportedPlatform = process.platform === 'darwin' || process.platform === 
 
 /** Short, Windows-WinRT-safe (< 64 char) group identifier shared across notifications for the same conversation. */
 function groupIdOf(peer: Peer): string {
-  return `${peer.scene === 'group' ? 'g' : 'f'}-${peer.uin}`;
+  const prefix = peer.scene === 'group' ? 'g' : peer.scene === 'dataline' ? 'd' : 'f';
+  return `${prefix}-${peer.uin}`;
 }
 
 /** Short, Windows-WinRT-safe (< 64 char) notification identifier for one message seq. */
@@ -44,7 +45,7 @@ function notificationIdOf(peer: Peer, seq: number): string {
 }
 
 /** Short, Windows-WinRT-safe group identifier for friend/group request notifications. */
-function requestGroupIdOf(scene: Scene): string {
+function requestGroupIdOf(scene: NotificationScene): string {
   return scene === 'friend' ? 'req-f' : 'req-g';
 }
 
@@ -112,7 +113,7 @@ export class NotificationService {
 
   /** Strong references to active notifications per peer/seq so click handlers survive GC and Windows can close them. */
   private readonly active = new Map<string, Map<number, Notification>>();
-  private readonly activeRequests = new Map<Scene, Map<string, Notification>>();
+  private readonly activeRequests = new Map<NotificationScene, Map<string, Notification>>();
   private readonly bursts = new Map<string, PendingBurst>();
   private readonly requestBursts = new Map<string, PendingRequestBurst>();
   private readonly lastNormalShownAt = new Map<string, number>();
@@ -121,7 +122,7 @@ export class NotificationService {
   /** Timestamp of the most recent alert sound in any conversation. */
   private lastGlobalSoundAt = 0;
   private readonly peerDismissGen = new Map<string, number>();
-  private readonly requestDismissGen = new Map<Scene, number>();
+  private readonly requestDismissGen = new Map<NotificationScene, number>();
   /** Tracks `${peerKey}:${seq}` currently awaiting avatar resolution so mid-flight recalls cancel delivery. */
   private readonly inFlight = new Set<string>();
   private requestNotificationSeq = 0;
@@ -345,11 +346,11 @@ export class NotificationService {
       body = mentionLabel ? `${mentionLabel} 收到一条新消息` : count > 1 ? `收到 ${count} 条新消息` : '收到一条新消息';
     } else {
       const cleanBody = sanitizeBody(alert.body);
-      if (alert.peer.scene === 'friend') {
-        body = count > 1 ? `[${count} 条] ${cleanBody}` : cleanBody;
-      } else {
+      if (alert.peer.scene === 'group') {
         const prefix = mentionLabel ? `${mentionLabel} ` : count > 1 ? `[${count} 条] ` : '';
         body = `${prefix}${alert.senderName}: ${cleanBody}`;
+      } else {
+        body = count > 1 ? `[${count} 条] ${cleanBody}` : cleanBody;
       }
     }
 
@@ -525,7 +526,7 @@ export class NotificationService {
     };
   }
 
-  private ensureRequestMap(scene: Scene): Map<string, Notification> {
+  private ensureRequestMap(scene: NotificationScene): Map<string, Notification> {
     let map = this.activeRequests.get(scene);
     if (!map) {
       map = new Map();
@@ -535,7 +536,7 @@ export class NotificationService {
   }
 
   /** Dismisses pending bursts and delivered desktop notifications for one request scene (`friend` or `group`). */
-  dismissRequests(scene: Scene) {
+  dismissRequests(scene: NotificationScene) {
     this.requestDismissGen.set(scene, (this.requestDismissGen.get(scene) ?? 0) + 1);
     for (const [key, pending] of this.requestBursts) {
       if (pending.latest.scene === scene) {

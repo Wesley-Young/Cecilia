@@ -54,7 +54,13 @@ import {
 } from '#core/model/face.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
+import type {
+  ForwardedMessage,
+  RemoteDatalineMessage,
+  RemoteMessage,
+  Sender,
+  SenderMemberInfo,
+} from '#core/model/message.ts';
 import type {
   FriendNotification,
   GroupNotification,
@@ -2595,6 +2601,7 @@ export class MockClient extends ChatClient {
 
   async setPinned(peer: Peer, pinned: boolean): Promise<void> {
     this.ensureOnline();
+    if (peer.scene === 'dataline') return;
     const target = peer.scene === 'friend' ? this.pinnedFriends : this.pinnedGroups;
     if (pinned) target.add(peer.uin);
     else target.delete(peer.uin);
@@ -2602,13 +2609,60 @@ export class MockClient extends ChatClient {
 
   async syncInfo(cursor?: SyncCursor): Promise<InfoSyncSnapshot> {
     this.ensureOnline();
+    const phonePeer: Peer = { scene: 'dataline', uin: 1 };
+    const datalineMessages: RemoteDatalineMessage[] = [
+      {
+        peer: phonePeer,
+        dedupKey: 'mock:phone:1',
+        time: this.baseTime - 3600,
+        outgoing: false,
+        segments: [
+          { type: 'text', text: '把刚才拍的白板照片和会议记录发到电脑了，记得整理一下' },
+          { type: 'face', faceId: 14, summary: '[微笑]', isLarge: false },
+        ],
+      },
+      {
+        peer: phonePeer,
+        dedupKey: 'mock:phone:2',
+        time: this.baseTime - 3540,
+        outgoing: false,
+        segments: [
+          {
+            type: 'file',
+            fileId: '/mock-dataline-whiteboard-2026.jpg',
+            name: '白板草图_20261224.jpg',
+            size: 2_845_120,
+            hash: 'd41d8cd98f00b204e9800998ecf8427e',
+          },
+        ],
+      },
+      {
+        peer: phonePeer,
+        dedupKey: 'mock:phone:3',
+        time: this.baseTime - 3480,
+        outgoing: true,
+        segments: [{ type: 'text', text: '收到，已同步到桌面端备查' }],
+      },
+    ];
     return {
       cursor: cursor ?? { c2cCookie: null, lastC2cCookie: null, c2cLastMsgTime: 0, groupLastMsgTime: 0 },
       groupNodes: [],
       groupMessages: [],
       friendSessions: [],
+      datalineMessages,
       pinnedChats: await this.getPinned(),
-      onlineDevices: [],
+      onlineDevices: [
+        {
+          instanceId: 1001,
+          clientType: 1,
+          newClientType: 1,
+          platformId: 1,
+          state: 1,
+          lockStatus: 0,
+          deviceName: 'iPhone 17 Pro',
+          subInfo: 'Wi-Fi 在线',
+        },
+      ],
       suggestSyncInterval: 0,
       groupReplenishLimit: 0,
       friendListSmallSeq: 0,

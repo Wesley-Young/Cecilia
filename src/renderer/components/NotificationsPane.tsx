@@ -6,7 +6,7 @@ import {
   groupNotificationTime,
   type RequestState,
 } from '@acidify/cecilia-core/model/notification';
-import type { Scene } from '@acidify/cecilia-core/model/peer';
+import type { NotificationScene } from '@acidify/cecilia-core/model/peer';
 import { Button, Chip, Popover, Spinner, Tabs, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Bell, CircleHelp, RefreshCw, UserPlus } from 'lucide-react';
@@ -36,7 +36,7 @@ const maxEmptyPages = 5;
 const titleLabels = {
   friend: '好友通知',
   group: '群通知',
-} satisfies Record<Scene, string>;
+} satisfies Record<NotificationScene, string>;
 
 const incomingStateLabels = {
   pending: '待处理',
@@ -943,7 +943,7 @@ function GroupNotificationsBody({
 }
 
 interface Props {
-  scene: Scene;
+  scene: NotificationScene;
   online: boolean;
   windowFocused: boolean;
   unreadCount: number;

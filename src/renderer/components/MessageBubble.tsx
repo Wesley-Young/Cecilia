@@ -318,18 +318,21 @@ function MessageBubbleRow(
         }`}
       >
         <div className={`w-8 shrink-0 transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
-          {!continued && (
-            <PersonButton
-              chat={message.peer}
-              uin={message.sender.uin}
-              name={senderName}
-              placement={outgoing ? 'left top' : 'right top'}
-              nudgeOnDoubleClick
-              className="flex rounded-full"
-            >
-              <PeerAvatar peer={{ scene: 'friend', uin: message.sender.uin }} name={senderName} size="sm" />
-            </PersonButton>
-          )}
+          {!continued &&
+            (message.peer.scene === 'dataline' && !outgoing ? (
+              <PeerAvatar peer={message.peer} name={senderName} size="sm" />
+            ) : (
+              <PersonButton
+                chat={message.peer}
+                uin={message.sender.uin}
+                name={senderName}
+                placement={outgoing ? 'left top' : 'right top'}
+                nudgeOnDoubleClick={message.peer.scene !== 'dataline'}
+                className="flex rounded-full"
+              >
+                <PeerAvatar peer={{ scene: 'friend', uin: message.sender.uin }} name={senderName} size="sm" />
+              </PersonButton>
+            ))}
         </div>
         {/* At most 70% of the row, and no wider than reads comfortably at the message font size. */}
         <div className={`flex min-w-0 max-w-(--bubble-max-w) flex-col ${outgoing ? 'items-end' : 'items-start'}`}>

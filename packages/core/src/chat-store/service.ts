@@ -18,9 +18,10 @@ import {
   type GroupMuteEvent,
   type GroupWholeMuteEvent,
   type NudgeEvent,
+  type RemoteDatalineMessage,
   type RemoteMessage,
 } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import type { MessageSearchPage } from '#core/model/search.ts';
 import {
@@ -99,6 +100,7 @@ export class ChatStore {
   private readonly reactions: ReactionCoordinator;
   private readonly searchIndex: MessageSearchIndex;
   private readonly outgoing: OutgoingCoordinator;
+  private readonly datalineQueues = new Map<number, Promise<void>>();
 
   constructor(
     ctx: ChatContext,
@@ -242,6 +244,124 @@ export class ChatStore {
       this.ctx.emit('store/message', named ?? saved);
     }
     return saved;
+  }
+
+  private enqueueDataline<T>(deviceUin: number, task: () => Promise<T>): Promise<T> {
+    const previous = this.datalineQueues.get(deviceUin) ?? Promise.resolve();
+    const next = previous.then(task);
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.datalineQueues.set(deviceUin, tail);
+    void tail.finally(() => {
+      if (this.datalineQueues.get(deviceUin) === tail) this.datalineQueues.delete(deviceUin);
+    });
+    return next;
+  }
+
+  /**
+   * Saves a cross-device Dataline message under a locally synthesized monotonic `seq`, deduplicated via
+   * `cecilia_dataline_dedup` so live pushes and post-online info sync never create duplicate rows.
+   */
+  receiveDataline(message: RemoteDatalineMessage, live: boolean): Promise<ChatMessage | undefined> {
+    const { peer } = message;
+    return this.enqueueDataline(peer.uin, async () => {
+      const existing = await this.db
+        .selectFrom('cecilia_dataline_dedup')
+        .select('seq')
+        .where('peer_uin', '=', peer.uin)
+        .where('dedup_key', '=', message.dedupKey)
+        .executeTakeFirst();
+      if (existing) return undefined;
+
+      const segments = mergeAdjacentTextSegments(message.segments);
+      if (segments.length === 0) return undefined;
+      const self = this.client.self;
+      const senderUin = message.outgoing ? (self?.uin ?? peer.uin) : peer.uin;
+      const senderName = message.outgoing ? self?.nickname || '我' : datalineNameOf(peer.uin);
+
+      const row = await this.db.transaction().execute(async (trx) => {
+        const dup = await trx
+          .selectFrom('cecilia_dataline_dedup')
+          .select('seq')
+          .where('peer_uin', '=', peer.uin)
+          .where('dedup_key', '=', message.dedupKey)
+          .executeTakeFirst();
+        if (dup) return undefined;
+
+        const latest = await trx
+          .selectFrom('cecilia_messages')
+          .select('seq')
+          .where('scene', '=', 'dataline')
+          .where('peer_uin', '=', peer.uin)
+          .where('seq', 'is not', null)
+          .orderBy('seq', 'desc')
+          .limit(1)
+          .executeTakeFirst();
+        const seq = (latest?.seq ?? 0) + 1;
+
+        const inserted = await trx
+          .insertInto('cecilia_messages')
+          .values({
+            scene: 'dataline',
+            peer_uin: peer.uin,
+            seq,
+            anchor_seq: null,
+            time: message.time,
+            sender_uin: senderUin,
+            sender_name: senderName,
+            segments: JSON.stringify(segments),
+            status: 'sent',
+            outgoing: message.outgoing ? 1 : 0,
+            client_seq: null,
+            random: null,
+            recall_operator_uin: null,
+            recall_operator_name: null,
+            recall_by_self: null,
+          })
+          .returningAll()
+          .executeTakeFirst();
+        if (!inserted) return undefined;
+
+        await trx
+          .insertInto('cecilia_dataline_dedup')
+          .values({
+            peer_uin: peer.uin,
+            dedup_key: message.dedupKey,
+            seq,
+          })
+          .execute();
+        return inserted;
+      });
+      if (!row) return undefined;
+
+      await this.searchIndex.syncRow(row);
+      const saved = toChatMessage(row);
+      if (live) {
+        const [named] = await this.withSenderNames(peer, [saved]);
+        this.ctx.emit('store/message', named ?? saved);
+      }
+      return saved;
+    });
+  }
+
+  /**
+   * Saves a batch of synced Dataline messages without emitting live-push events, returning the newly inserted rows
+   * (oldest first) alongside the conversation's latest stored message.
+   */
+  async ingestSyncedDataline(
+    peer: Peer,
+    messages: readonly RemoteDatalineMessage[],
+  ): Promise<{ insertedMessages: ChatMessage[]; latest: ChatMessage | undefined; inserted: boolean }> {
+    const insertedMessages: ChatMessage[] = [];
+    for (const message of messages) {
+      const saved = await this.receiveDataline(message, false);
+      if (saved) insertedMessages.push(saved);
+    }
+    const named = insertedMessages.length > 0 ? await this.withSenderNames(peer, insertedMessages) : [];
+    const latest = await this.latestSentMessage(peer);
+    return { insertedMessages: named, latest, inserted: insertedMessages.length > 0 };
   }
 
   /**
@@ -397,6 +517,7 @@ export class ChatStore {
 
   /** Asks the server to recall a sent message, then marks the local copy recalled. */
   async recallMessage(peer: Peer, seq: number) {
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持撤回消息');
     if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法撤回消息');
     const row = await this.db
       .selectFrom('cecilia_messages')
@@ -591,6 +712,7 @@ export class ChatStore {
   async sendNudge(peer: Peer, targetUin: number): Promise<void> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持戳一戳');
     if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法戳一戳');
     if (peer.scene === 'friend' && targetUin !== peer.uin && targetUin !== self.uin) {
       throw new AppError('bad_request', '只能戳一戳当前好友或自己');
@@ -622,14 +744,15 @@ export class ChatStore {
    */
   async history(peer: Peer, before?: number): Promise<HistoryPage> {
     const online = this.client.loginState.kind === 'online';
+    const allowRemote = online && peer.scene !== 'dataline';
     // Fetched alongside the history; the names looked up below wait for it.
-    if (online) {
+    if (allowRemote) {
       if (before === undefined) void this.contacts.ensurePeer(peer);
       if (peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
     }
     let sent = await this.localSentPage(peer, before);
     let remoteCount: number | undefined;
-    if (online && (before === undefined || this.incomplete(peer, sent, before))) {
+    if (allowRemote && (before === undefined || this.incomplete(peer, sent, before))) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const remote = await this.client.getHistory(
@@ -668,7 +791,8 @@ export class ChatStore {
    */
   async historyAround(peer: Peer, targetSeq: number): Promise<HistoryWindowPage> {
     const online = this.client.loginState.kind === 'online';
-    if (online) {
+    const allowRemote = online && peer.scene !== 'dataline';
+    if (allowRemote) {
       void this.contacts.ensurePeer(peer);
       if (peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
     }
@@ -694,7 +818,7 @@ export class ChatStore {
     const desiredUpper = Math.max(targetSeq + (historyPageSize - half), historyPageSize);
     const startSeq = latest > 0 ? Math.max(targetSeq, Math.min(latest, desiredUpper)) : desiredUpper;
 
-    if (online && this.incompleteAround(peer, sent, targetSeq, wantOlder, half, latest)) {
+    if (allowRemote && this.incompleteAround(peer, sent, targetSeq, wantOlder, half, latest)) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const remote = await this.client.getHistory(peer, historyPageSize, startSeq);
@@ -712,7 +836,8 @@ export class ChatStore {
     const hasOlder =
       oldest !== undefined &&
       oldest > 1 &&
-      (moreOlderLocal || (remoteCount === undefined ? online || sent.length === historyPageSize : remoteCount > 0));
+      (moreOlderLocal ||
+        (remoteCount === undefined ? allowRemote || sent.length === historyPageSize : remoteCount > 0));
     const hasNewer = newest !== undefined && (moreNewerLocal || latest > newest);
     const unsent = await this.localUnsentRange(
       peer,
@@ -736,13 +861,14 @@ export class ChatStore {
    */
   async historyAfter(peer: Peer, after: number): Promise<HistoryWindowPage> {
     const online = this.client.loginState.kind === 'online';
-    if (online && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    const allowRemote = online && peer.scene !== 'dataline';
+    if (allowRemote && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
     let latest = await this.latestSeq(peer);
     const upper = latest > after ? Math.min(latest, after + historyPageSize) : after;
-    const maxSeq = online && upper < latest ? upper : undefined;
+    const maxSeq = allowRemote && upper < latest ? upper : undefined;
     let sent = await this.localSentAfter(peer, after, historyPageSize, maxSeq);
 
-    if (online && upper > after && this.incompleteAfter(peer, sent, after, upper, latest)) {
+    if (allowRemote && upper > after && this.incompleteAfter(peer, sent, after, upper, latest)) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const limit = Math.min(historyPageSize, upper - after);
@@ -790,6 +916,7 @@ export class ChatStore {
   private async senderName(peer: Peer, uin: number): Promise<string | undefined> {
     // Recalled messages fetched from the server come from uin 0; looking it up would refetch the member list.
     if (uin === 0) return undefined;
+    if (peer.scene === 'dataline') return datalineNameOf(peer.uin);
     if (peer.scene === 'group') return this.contacts.memberName(peer.uin, uin);
     return this.contacts.nameOf({ scene: 'friend', uin });
   }
@@ -825,6 +952,9 @@ export class ChatStore {
           const operatorName = await nameOf(recalledBy.uin);
           if (operatorName) recalledBy = { ...recalledBy, name: operatorName };
         }
+      } else if (peer.scene === 'dataline') {
+        const name = message.outgoing ? self?.nickname || sender.name || '我' : datalineNameOf(peer.uin);
+        if (name) sender = { ...sender, name };
       } else {
         const name = message.outgoing ? self?.nickname : await nameOf(sender.uin);
         if (name) sender = { ...sender, name };

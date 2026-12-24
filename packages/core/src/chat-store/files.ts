@@ -65,6 +65,9 @@ export class FileUploadTransfer {
 
   async begin(input: BeginFileUploadInput): Promise<{ uploadId: string }> {
     if (!this.client.self) throw new AppError('precondition_failed', '尚未登录');
+    if (input.peer.scene === 'dataline') {
+      throw new AppError('bad_request', '暂不支持向此设备发送文件');
+    }
     if (this.contacts.isDeletedFriend(input.peer)) {
       throw new AppError('precondition_failed', '已不是好友，无法发送文件');
     }

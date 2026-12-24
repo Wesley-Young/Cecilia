@@ -5,7 +5,7 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import type { ConversationService } from '#core/conversations/service.ts';
-import type { ChatMessage } from '#core/model/message.ts';
+import type { ChatMessage, RemoteDatalineMessage } from '#core/model/message.ts';
 import { type Peer, peerKey } from '#core/model/peer.ts';
 import type {
   FriendSyncRange,
@@ -184,6 +184,23 @@ export class SyncService {
       const ingested = await this.store.ingestSynced(peer, session.messages);
       if (ingested.inserted) syncedPeers.set(peerKey(peer), peer);
       await this.conversations.applySyncFriend(session, ingested.latest, ingested.messages);
+    }
+
+    const datalineByPeer = new Map<string, { peer: Peer; messages: RemoteDatalineMessage[] }>();
+    for (const message of snapshot.datalineMessages) {
+      const key = peerKey(message.peer);
+      let entry = datalineByPeer.get(key);
+      if (!entry) {
+        entry = { peer: message.peer, messages: [] };
+        datalineByPeer.set(key, entry);
+      }
+      entry.messages.push(message);
+    }
+    for (const { peer, messages } of datalineByPeer.values()) {
+      if (this.isStale(generation)) return;
+      const ingested = await this.store.ingestSyncedDataline(peer, messages);
+      if (ingested.inserted) syncedPeers.set(peerKey(peer), peer);
+      await this.conversations.applySyncDataline(peer, ingested.insertedMessages, ingested.latest);
     }
 
     if (this.isStale(generation)) return;

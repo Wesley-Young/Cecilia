@@ -10,7 +10,7 @@ import { AppError } from '#core/errors.ts';
 import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
 import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
-import { type Peer, peerKey, type Scene } from '#core/model/peer.ts';
+import { datalineNameOf, type Peer, peerKey, type Scene } from '#core/model/peer.ts';
 import { formatNoticeText, summarize } from '#core/model/segment.ts';
 import type { SyncFriendSession, SyncGroupNode } from '#core/model/sync.ts';
 import { type ConversationRow, toConversation } from './schema.ts';
@@ -473,11 +473,12 @@ export class ConversationService {
       const nextReadSeq = Math.max(existing.read_seq, existing.last_seq);
       const nextReadTime = Math.max(existing.read_time, existing.last_seq_time);
       const deletedFriend = this.contacts.isDeletedFriend(peer);
+      const localOnly = peer.scene === 'dataline' || deletedFriend;
       const needsReport =
-        !deletedFriend &&
+        !localOnly &&
         nextReadSeq > 0 &&
         (existing.unread > 0 || nextReadSeq > existing.read_seq || existing.read_dirty === 1);
-      if (!hadUnreadOrMention && !needsReport && !(deletedFriend && existing.read_dirty === 1)) return undefined;
+      if (!hadUnreadOrMention && !needsReport && !(localOnly && existing.read_dirty === 1)) return undefined;
       await this.save({
         ...existing,
         unread: 0,
@@ -487,7 +488,7 @@ export class ConversationService {
         first_unread_seq: 0,
         read_seq: nextReadSeq,
         read_time: nextReadTime,
-        read_dirty: deletedFriend ? 0 : needsReport ? 1 : existing.read_dirty,
+        read_dirty: localOnly ? 0 : needsReport ? 1 : existing.read_dirty,
       });
       return { hadUnreadOrMention, needsReport };
     });
@@ -807,8 +808,12 @@ export class ConversationService {
     });
   }
 
-  /** Pins or unpins a conversation on the server and updates local state. */
+  /** Pins or unpins a conversation on the server (or locally for dataline devices) and updates local state. */
   async updatePinned(peer: Peer, pinned: boolean): Promise<void> {
+    if (peer.scene === 'dataline') {
+      await this.setPinned(peer, pinned);
+      return;
+    }
     if (pinned && this.contacts.isDeletedFriend(peer)) {
       throw new AppError('precondition_failed', '已不是好友，无法置顶会话');
     }
@@ -862,6 +867,8 @@ export class ConversationService {
     const isPinned = (peer: Peer) => (peer.scene === 'friend' ? pinned.friends : pinned.groups).includes(peer.uin);
     const rows = await this.db.selectFrom('cecilia_conversations').select(['scene', 'peer_uin', 'pinned']).execute();
     for (const row of rows) {
+      // Dataline pins are local-only because QQ's server pin list only covers friends and groups.
+      if (row.scene === 'dataline') continue;
       const peer: Peer = { scene: row.scene, uin: row.peer_uin };
       const shouldPin = isPinned(peer);
       if ((row.pinned === 1) !== shouldPin) await this.setPinned(peer, shouldPin);
@@ -1287,6 +1294,73 @@ export class ConversationService {
       if (existing && existing.unread > 0 && unread === 0) {
         this.ctx.emit('store/alert-dismiss', { peer });
       }
+    });
+  }
+
+  /** Reconciles one cross-device Dataline conversation row after offline sync ingested new messages. */
+  applySyncDataline(peer: Peer, insertedMessages: ChatMessage[], latest: ChatMessage | undefined) {
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (!existing && !latest && insertedMessages.length === 0) return;
+
+      const latestSent = latest && latest.seq !== null ? latest : undefined;
+      const nextLastSeq = Math.max(existing?.last_seq ?? 0, latestSent?.seq ?? 0);
+      const nextLastSeqTime =
+        latestSent && latestSent.seq === nextLastSeq && latestSent.time > 0
+          ? latestSent.time
+          : (existing?.last_seq_time ?? 0);
+      const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);
+      const nextPreview = latestSent ? preview(latestSent) : undefined;
+      const shouldUpdateSummary =
+        latestSent !== undefined &&
+        latestSent.seq !== null &&
+        (existing === undefined ||
+          latestSent.seq > existing.summary_seq ||
+          (existing.summary === '' && nextPreview !== ''));
+      const nextSummary = shouldUpdateSummary && nextPreview !== undefined ? nextPreview : (existing?.summary ?? '');
+      const nextSummarySeq = shouldUpdateSummary
+        ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
+        : (existing?.summary_seq ?? 0);
+
+      const newIncoming = insertedMessages.filter(
+        (message) => message.seq !== null && !message.outgoing && message.status === 'sent',
+      );
+      const unread = (existing?.unread ?? 0) + newIncoming.length;
+      const firstUnreadSeq =
+        unread === 0
+          ? 0
+          : existing && existing.unread > 0 && existing.first_unread_seq > 0
+            ? existing.first_unread_seq
+            : (newIncoming[0]?.seq ?? 0);
+      const readSeq =
+        unread === 0 && nextLastSeq > 0 ? Math.max(existing?.read_seq ?? 0, nextLastSeq) : (existing?.read_seq ?? 0);
+      const readTime =
+        unread === 0 && nextLastSeqTime > 0
+          ? Math.max(existing?.read_time ?? 0, nextLastSeqTime)
+          : (existing?.read_time ?? 0);
+
+      await this.save({
+        scene: 'dataline',
+        peer_uin: peer.uin,
+        name: datalineNameOf(peer.uin),
+        summary: nextSummary,
+        summary_seq: nextSummarySeq,
+        time: nextTime,
+        unread,
+        pinned: existing?.pinned ?? 0,
+        muted: 0,
+        assistant: 0,
+        shielded: 0,
+        last_seq: nextLastSeq,
+        last_seq_time: nextLastSeqTime,
+        at_me_seq: 0,
+        reply_me_seq: 0,
+        at_all_seq: 0,
+        first_unread_seq: firstUnreadSeq,
+        read_seq: readSeq,
+        read_time: readTime,
+        read_dirty: 0,
+      });
     });
   }
 

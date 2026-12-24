@@ -1,4 +1,4 @@
-import { type Peer, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
+import { type NotificationScene, type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
 import { serviceToken } from '@fraqjs/kernel';
 import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
 
@@ -33,16 +33,16 @@ export class WindowService {
   /** The conversation currently visible on screen (only when the Chats tab is active), used to suppress alerts. */
   private viewingChat: Peer | null = null;
   /** The contact notification pane currently visible on screen (only when Contacts -> Notifications is active). */
-  private viewingNotifications: Scene | null = null;
+  private viewingNotifications: NotificationScene | null = null;
   /** Conversation requested by clicking an OS notification while no renderer listener was attached yet. */
   private pendingOpenChat: Peer | null = null;
   /** Notification scene requested by clicking an OS request notification before any renderer listener attached. */
-  private pendingOpenNotifications: Scene | null = null;
+  private pendingOpenNotifications: NotificationScene | null = null;
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
   private readonly openChatListeners = new Set<(peer: Peer | null) => void>();
-  private readonly openNotificationsListeners = new Set<(scene: Scene | null) => void>();
+  private readonly openNotificationsListeners = new Set<(scene: NotificationScene | null) => void>();
   private readonly focusChatListeners = new Set<(peer: Peer) => void>();
-  private readonly focusNotificationsListeners = new Set<(scene: Scene) => void>();
+  private readonly focusNotificationsListeners = new Set<(scene: NotificationScene) => void>();
   private lastMaximized = false;
   private quitting = false;
   private lastActiveProfileId: string | null = null;
@@ -257,7 +257,7 @@ export class WindowService {
   }
 
   /** Tracks which contact notification pane (friend/group) is currently visible in the window. */
-  setViewingNotifications(scene: Scene | null) {
+  setViewingNotifications(scene: NotificationScene | null) {
     this.viewingNotifications = scene;
     if (scene !== null && this.isFocused()) {
       this.emitFocusNotifications(scene);
@@ -265,12 +265,12 @@ export class WindowService {
   }
 
   /** Whether the user is actively viewing the regular notifications pane for `scene` in a focused main window. */
-  isViewingNotifications(scene: Scene): boolean {
+  isViewingNotifications(scene: NotificationScene): boolean {
     return this.viewingNotifications === scene && this.isFocused();
   }
 
   /** Subscribes to the user focusing or switching into a visible contact notifications pane. */
-  onFocusNotifications(listener: (scene: Scene) => void): () => void {
+  onFocusNotifications(listener: (scene: NotificationScene) => void): () => void {
     this.focusNotificationsListeners.add(listener);
     return () => {
       this.focusNotificationsListeners.delete(listener);
@@ -278,7 +278,7 @@ export class WindowService {
   }
 
   /** Streams notification-driven navigation requests to open the friend or group notifications pane. */
-  onOpenNotifications(listener: (scene: Scene | null) => void): () => void {
+  onOpenNotifications(listener: (scene: NotificationScene | null) => void): () => void {
     this.openNotificationsListeners.add(listener);
     if (this.pendingOpenNotifications !== null) {
       const target = this.pendingOpenNotifications;
@@ -293,7 +293,7 @@ export class WindowService {
   }
 
   /** Brings the main window forward and opens the friend or group notifications pane. */
-  openNotifications(scene: Scene) {
+  openNotifications(scene: NotificationScene) {
     this.pendingOpenChat = null;
     if (this.openNotificationsListeners.size > 0) {
       this.pendingOpenNotifications = null;
@@ -330,7 +330,7 @@ export class WindowService {
     for (const listener of this.focusChatListeners) listener(peer);
   }
 
-  private emitFocusNotifications(scene: Scene) {
+  private emitFocusNotifications(scene: NotificationScene) {
     for (const listener of this.focusNotificationsListeners) listener(scene);
   }
 

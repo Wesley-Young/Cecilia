@@ -48,11 +48,18 @@ export interface MessageSearchStateTable {
   completed: number;
 }
 
+export interface DatalineDedupTable {
+  peer_uin: number;
+  dedup_key: string;
+  seq: number;
+}
+
 declare module '@fraqjs/plugin-kysely' {
   interface FraqDatabase {
     cecilia_messages: MessageTable;
     cecilia_message_reactions: MessageReactionTable;
     cecilia_message_search_state: MessageSearchStateTable;
+    cecilia_dataline_dedup: DatalineDedupTable;
   }
 }
 
@@ -224,6 +231,17 @@ export const messageSchema: SchemaDefinition = {
           .addColumn('index_version', 'integer', (column) => column.notNull())
           .addColumn('cursor_id', 'integer')
           .addColumn('completed', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+      },
+    },
+    '009_dataline_dedup': {
+      async up(db) {
+        await db.schema
+          .createTable('cecilia_dataline_dedup')
+          .addColumn('peer_uin', 'integer', (column) => column.notNull())
+          .addColumn('dedup_key', 'text', (column) => column.notNull())
+          .addColumn('seq', 'integer', (column) => column.notNull())
+          .addPrimaryKeyConstraint('cecilia_dataline_dedup_pk', ['peer_uin', 'dedup_key'])
           .execute();
       },
     },

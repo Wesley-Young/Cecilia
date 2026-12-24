@@ -12,7 +12,7 @@ import {
 } from '@acidify/cecilia-core/model/extension';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '@acidify/cecilia-core/model/face';
 import { keybindingActions, maxChordsPerAction } from '@acidify/cecilia-core/model/keybinding';
-import type { Peer, Scene } from '@acidify/cecilia-core/model/peer';
+import type { NotificationScene, Peer } from '@acidify/cecilia-core/model/peer';
 import {
   type FileDownloadState,
   type ImageFormat,
@@ -131,7 +131,7 @@ const profileIdInput = z.object({ id: z.string().regex(/^uin-[1-9]\d{4,10}$/, '�
 const accountIdSchema = z.string().regex(/^(mock|uin-[1-9]\d{4,10})$/, '无效的账号标识');
 
 const peerInput = z.object({
-  scene: z.enum(['friend', 'group']),
+  scene: z.enum(['friend', 'group', 'dataline']),
   uin: z.number().int().positive(),
 });
 
@@ -289,11 +289,11 @@ export interface SystemAccentState {
 export interface WindowSession {
   getRestoredChat(): Peer | null;
   setActiveChat(peer: Peer | null, viewing?: boolean): void;
-  setViewingNotifications(scene: Scene | null): void;
+  setViewingNotifications(scene: NotificationScene | null): void;
   /** Emits a peer when the user clicks an OS notification to open that conversation, or `null` on dispose. */
   onOpenChat(listener: (peer: Peer | null) => void): () => void;
   /** Emits a scene when the user clicks an OS request notification to open friend/group notifications, or `null` on dispose. */
-  onOpenNotifications(listener: (scene: Scene | null) => void): () => void;
+  onOpenNotifications(listener: (scene: NotificationScene | null) => void): () => void;
   getState(): WindowState;
   /** Emits the latest state whenever it changes, or `null` when the service disposes. */
   onStateChange(listener: (state: WindowState | null) => void): () => void;
@@ -736,7 +736,7 @@ export function createShellRouter(
         listenEvents<Peer>((listener) => window.onOpenChat(listener), signal),
       ),
       openNotificationsEvents: t.procedure.subscription(({ signal }) =>
-        listenEvents<Scene>((listener) => window.onOpenNotifications(listener), signal),
+        listenEvents<NotificationScene>((listener) => window.onOpenNotifications(listener), signal),
       ),
       state: t.procedure.query(() => window.getState()),
       stateUpdates: t.procedure.subscription(({ signal }) =>
@@ -854,6 +854,7 @@ export function createShellRouter(
             name: z.string().min(1),
             size: z.number().nonnegative(),
             url: z.string().min(1),
+            cookie: z.string().max(4096).optional(),
           }),
         )
         .mutation(({ input }) => downloads.start(input)),

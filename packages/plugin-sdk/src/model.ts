@@ -1,9 +1,9 @@
 // Canonical pure domain models shared between Cecilia and external plugins.
 // Every type here is defined once and re-exported by Cecilia's `src/core/model/*` and `src/account/control.ts`.
 
-export type Scene = 'friend' | 'group';
+export type Scene = 'friend' | 'group' | 'dataline';
 
-/** A conversation partner: a friend or a group, identified by its uin. */
+/** A conversation partner: a friend, a group, or a cross-device dataline peer, identified by its uin/device id. */
 export interface Peer {
   scene: Scene;
   uin: number;

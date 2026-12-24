@@ -5,7 +5,7 @@ import { AppError } from '#core/errors.ts';
 import { lightAppSummary } from '#core/model/light-app.ts';
 import { markdownSummary } from '#core/model/markdown.ts';
 import type { ChatMessage, ForwardedMessage } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import {
   defaultImageSummary,
   hasMarketFaceMetadata,
@@ -116,6 +116,10 @@ export function prepareForwardSource(
   const friendPublicName =
     sourcePeer.scene === 'friend' ? contacts.friend(sourcePeer.uin)?.nickname || contacts.nameOf(sourcePeer) || '' : '';
   const senderNames = messages.map((message) => {
+    if (sourcePeer.scene === 'dataline') {
+      if (message.outgoing) return selfNickname || message.sender.name || '我';
+      return datalineNameOf(sourcePeer.uin);
+    }
     if (sourcePeer.scene === 'friend') {
       if (message.outgoing) return selfNickname || message.sender.name || String(message.sender.uin);
       return friendPublicName || message.sender.name || String(sourcePeer.uin);
@@ -125,9 +129,11 @@ export function prepareForwardSource(
   const title =
     sourcePeer.scene === 'group'
       ? '群聊的聊天记录'
-      : friendPublicName && selfNickname
-        ? `${friendPublicName}和${selfNickname}的聊天记录`
-        : '聊天记录';
+      : sourcePeer.scene === 'dataline'
+        ? `${datalineNameOf(sourcePeer.uin)}的聊天记录`
+        : friendPublicName && selfNickname
+          ? `${friendPublicName}和${selfNickname}的聊天记录`
+          : '聊天记录';
   const preview = buildPreviewLines(
     messages.map((message, index) => ({
       senderName: senderNames[index] ?? '用户',

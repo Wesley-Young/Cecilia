@@ -53,7 +53,7 @@ export class NotificationAvatarCache {
    * cold download). Stale cached avatars are returned immediately while refreshing in the background.
    */
   async resolve(peer: Peer): Promise<string | undefined> {
-    if (this.mock || this.controller.signal.aborted) return undefined;
+    if (this.mock || this.controller.signal.aborted || peer.scene === 'dataline') return undefined;
     const key = peerFileKey(peer);
     const path = join(this.cacheDir, `${key}.png`);
     const now = Date.now();
