@@ -77,6 +77,7 @@ import {
   togglePinnedNavModule,
   useComposerMessageFlow,
   useMemberPanelOpen,
+  useMentionOnReply,
   usePinnedNavModules,
   useShowMoreInNavBar,
 } from '@/lib/preferences';
@@ -200,6 +201,7 @@ const ChatPane = memo(function ChatPane({
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const composerMessageFlow = useComposerMessageFlow();
+  const mentionOnReply = useMentionOnReply();
   const sidePanels = useChatSidePanels();
   const membersOpen = useMemberPanelOpen();
   const [customSidePanel, setCustomSidePanel] = useState<string | null>(null);
@@ -585,6 +587,23 @@ const ChatPane = memo(function ChatPane({
   if (forwardModal) {
     lastForwardHeadingRef.current = forwardModal.kind === 'single' ? '转发消息' : `合并转发 ${selectedIds.size} 条消息`;
   }
+  const handleReply = useCallback(
+    (message: ChatMessage) => {
+      setReplyTo(message);
+      if (
+        mentionOnReply &&
+        group &&
+        canCompose &&
+        !message.outgoing &&
+        message.sender.uin > 0 &&
+        message.sender.uin !== selfUin
+      ) {
+        const name = message.sender.name.replace(/^@/, '') || String(message.sender.uin);
+        composer.current?.mention(message.sender.uin, name);
+      }
+    },
+    [canCompose, group, mentionOnReply, selfUin],
+  );
   const reedit = useCallback(
     (draft: ComposerDraft) => {
       if (!canCompose) return;
@@ -797,7 +816,7 @@ const ChatPane = memo(function ChatPane({
               onReachEnd={onReachEnd}
               muted={selfMuted}
               readOnly={isReadOnly}
-              onReply={setReplyTo}
+              onReply={handleReply}
               onSend={handleSend}
               recentSent={recentSent}
               onRecordSent={recordSent}

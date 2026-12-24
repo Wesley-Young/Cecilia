@@ -87,6 +87,7 @@ const defaultUiPrefs: UiPrefs = {
   assistantPinned: false,
   memberPanelOpen: true,
   upToReedit: false,
+  mentionOnReply: false,
   composerButtons: {
     left: [...defaultComposerToolbarLayout.left],
     right: [...defaultComposerToolbarLayout.right],
@@ -161,6 +162,7 @@ const selectTypeToFocusComposer = (prefs: ShellPrefsOutput) => prefs.ui.typeToFo
 const selectAssistantPinned = (prefs: ShellPrefsOutput) => prefs.ui.assistantPinned;
 const selectMemberPanelOpen = (prefs: ShellPrefsOutput) => prefs.ui.memberPanelOpen;
 const selectUpToReedit = (prefs: ShellPrefsOutput) => prefs.ui.upToReedit;
+const selectMentionOnReply = (prefs: ShellPrefsOutput) => prefs.ui.mentionOnReply;
 const selectComposerButtons = (prefs: ShellPrefsOutput) => prefs.ui.composerButtons;
 const selectPinnedNavModules = (prefs: ShellPrefsOutput) => prefs.ui.pinnedNavModules;
 const selectShowMoreInNavBar = (prefs: ShellPrefsOutput) => prefs.ui.showMoreInNavBar;
@@ -320,6 +322,19 @@ export function setUpToReeditEnabled(next: boolean): void {
 /** Whether pressing the reedit shortcut in an empty composer recalls and edits the previous message (off by default). */
 export function useUpToReeditEnabled(): boolean {
   return useQuery({ ...shell.prefs.get.queryOptions(), select: selectUpToReedit }).data ?? defaultUiPrefs.upToReedit;
+}
+
+/** Updates whether replying to another member's message in a group inserts an `@mention ` at the caret. */
+export function setMentionOnReply(next: boolean): void {
+  if (next === getUiPrefs().mentionOnReply) return;
+  saveUiPrefsFireAndForget({ mentionOnReply: next });
+}
+
+/** Whether replying to another member's message in a group inserts an `@mention ` at the caret (off by default). */
+export function useMentionOnReply(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectMentionOnReply }).data ?? defaultUiPrefs.mentionOnReply
+  );
 }
 
 function isValidToolButtonId(value: unknown): value is string {

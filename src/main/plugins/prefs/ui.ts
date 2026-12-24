@@ -26,6 +26,7 @@ export interface UiPrefs {
   assistantPinned: boolean;
   memberPanelOpen: boolean;
   upToReedit: boolean;
+  mentionOnReply: boolean;
   composerButtons: ComposerToolbarLayout;
   pinnedNavModules: string[];
   showMoreInNavBar: boolean;
@@ -56,6 +57,7 @@ export const defaultUiPrefs: UiPrefs = {
   assistantPinned: false,
   memberPanelOpen: true,
   upToReedit: false,
+  mentionOnReply: false,
   composerButtons: defaultComposerToolbarLayout,
   pinnedNavModules: ['qzone'],
   showMoreInNavBar: true,
@@ -166,6 +168,7 @@ export function mergeUiPrefs(base: UiPrefs, raw: unknown): UiPrefs {
     assistantPinned: typeof record.assistantPinned === 'boolean' ? record.assistantPinned : base.assistantPinned,
     memberPanelOpen: typeof record.memberPanelOpen === 'boolean' ? record.memberPanelOpen : base.memberPanelOpen,
     upToReedit: typeof record.upToReedit === 'boolean' ? record.upToReedit : base.upToReedit,
+    mentionOnReply: typeof record.mentionOnReply === 'boolean' ? record.mentionOnReply : base.mentionOnReply,
     composerButtons:
       record.composerButtons === undefined
         ? cloneComposerToolbarLayout(base.composerButtons)
@@ -204,6 +207,7 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
     a.assistantPinned === b.assistantPinned &&
     a.memberPanelOpen === b.memberPanelOpen &&
     a.upToReedit === b.upToReedit &&
+    a.mentionOnReply === b.mentionOnReply &&
     sameComposerToolbarLayout(a.composerButtons, b.composerButtons) &&
     sameStringArray(a.pinnedNavModules, b.pinnedNavModules) &&
     a.showMoreInNavBar === b.showMoreInNavBar

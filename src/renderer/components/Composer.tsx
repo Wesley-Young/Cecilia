@@ -886,7 +886,7 @@ function Editor({
 
   const focusEditorLater = useCallback(() => {
     requestAnimationFrame(() => {
-      if (editor.getRootElement()?.isConnected) editor.focus();
+      if (editor.isEditable() && editor.getRootElement()?.isConnected) editor.focus();
     });
   }, [editor]);
 
@@ -952,6 +952,8 @@ function Editor({
           selection.insertNodes([$createMentionNode(uin, `@${name}`), $createTextNode(' ')]);
         });
         editor.focus();
+        // When invoked from a closing context menu, `#root` may still be `inert` until unmount commits.
+        if (document.activeElement !== editor.getRootElement()) focusEditorLater();
       },
       insertText(text) {
         if (disabled || !text) return;
@@ -1014,7 +1016,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, handleDroppedFiles, insertShownImage, populateEditor],
+    [disabled, editor, focusEditorLater, handleDroppedFiles, insertShownImage, populateEditor],
   );
 
   useEffect(() => {

@@ -91,6 +91,7 @@ import {
   setConfirmExternalLinks,
   setCustomFaceSuggestEnabled,
   setFocusComposerOnOpen,
+  setMentionOnReply,
   setShowMoreInNavBar,
   setSidebarHeaderMode,
   setSlashFaceMenuEnabled,
@@ -103,6 +104,7 @@ import {
   useConfirmExternalLinks,
   useCustomFaceSuggestEnabled,
   useFocusComposerOnOpen,
+  useMentionOnReply,
   usePinnedNavModules,
   useShowMoreInNavBar,
   useSidebarHeaderMode,
@@ -379,6 +381,7 @@ function ChatSection() {
   const slashFaceMenu = useSlashFaceMenuEnabled();
   const customFaceSuggest = useCustomFaceSuggestEnabled();
   const upToReedit = useUpToReeditEnabled();
+  const mentionOnReply = useMentionOnReply();
   const composerMessageFlow = useComposerMessageFlow();
   const confirmExternalLinks = useConfirmExternalLinks();
   const bindings = useKeybindings();
@@ -435,6 +438,14 @@ function ChatSection() {
             </Switch.Control>
           </Switch.Content>
           <Description className="ps-0">{reeditDescription}</Description>
+        </Switch>
+        <Switch isSelected={mentionOnReply} onChange={setMentionOnReply} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-medium text-sm">引用消息时自动 @ 对方</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
         </Switch>
       </div>
 
