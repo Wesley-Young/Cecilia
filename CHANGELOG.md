@@ -2,6 +2,19 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.23.1] - 2026-12-24
+
+### Features
+
+- Implement configurable mention-on-reply ([405372d](https://github.com/Wesley-Young/Cecilia/commit/405372df0388d37414f63c493991efd84435969e))
+- Implement local group category management ([f53da76](https://github.com/Wesley-Young/Cecilia/commit/f53da7649809e66faaa55b2d40223d495a51afb6))
+
+### Improvements & Refactors
+
+- Make images within composer previewable ([8604886](https://github.com/Wesley-Young/Cecilia/commit/860488673a33ade9b3033e9854919855c4203c82))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.23.0...v0.23.1
+
 ## [v0.23.0] - 2026-12-24
 
 ### Features
