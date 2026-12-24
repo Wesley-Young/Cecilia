@@ -1,5 +1,12 @@
 import type { ChatContext } from '@acidify/cecilia-core/context';
-import type { Conversation, Friend, FriendCategory, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
+import type {
+  Conversation,
+  Friend,
+  FriendCategory,
+  Group,
+  GroupCategoriesState,
+  GroupMember,
+} from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import type { NotificationUnreadCounts } from '@acidify/cecilia-core/model/notification';
@@ -34,6 +41,8 @@ export type ChatUpdate =
   | { type: 'contacts'; scope?: 'friends' | 'groups' }
   /** The ordered server friend category list changed or was refreshed. */
   | { type: 'friend-categories'; categories: FriendCategory[] }
+  /** The local group categories or group-to-category assignments changed. */
+  | { type: 'group-categories'; state: GroupCategoriesState }
   /** One friend's metadata changed (e.g. do-not-disturb, special care, remark, or category). */
   | { type: 'friend'; friend: Friend }
   /** One group's metadata changed (name, member count, or message mask). */
@@ -72,6 +81,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('store/group-files', ({ group }) => push({ type: 'group-files', group })),
     ctx.on('contacts/updated', ({ scope }) => push(scope ? { type: 'contacts', scope } : { type: 'contacts' })),
     ctx.on('contacts/categories', (categories) => push({ type: 'friend-categories', categories })),
+    ctx.on('contacts/group-categories', (state) => push({ type: 'group-categories', state })),
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),
     ctx.on('contacts/group', (group) => push({ type: 'group', group })),
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),

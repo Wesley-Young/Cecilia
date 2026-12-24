@@ -7,8 +7,9 @@ export const ContactsPlugin = definePlugin({
   name: 'contacts',
   inject: { client: ChatClient, settings: SettingsStore },
   provides: [ContactService],
-  apply(ctx) {
-    const contacts = new ContactService(ctx, ctx.client, ctx.settings);
+  async apply(ctx, options: { profileDir?: string | null } = {}) {
+    const contacts = new ContactService(ctx, ctx.client, ctx.settings, options.profileDir ?? null);
+    await contacts.loadLocalState();
     ctx.provide(ContactService, contacts);
     ctx.on('client/login', async (state) => {
       if (state.kind === 'online') {

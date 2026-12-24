@@ -51,7 +51,7 @@ export function createAccount(
   if (installClient) installClient(ctx);
   else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl });
   ctx.install(FacesPlugin, { cacheDir: config.profileDir });
-  ctx.install(ContactsPlugin);
+  ctx.install(ContactsPlugin, { profileDir: config.profileDir });
   ctx.install(ChatStorePlugin, {
     mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
     uploadsDir: config.profileDir ? join(config.profileDir, 'outgoing-files') : '',

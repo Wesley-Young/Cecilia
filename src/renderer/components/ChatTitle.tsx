@@ -19,7 +19,12 @@ function GroupCard(props: {
   const { peer, name } = conversation;
   const uin = peer.uin;
   const groupQuery = useQuery(core.contacts.group.queryOptions({ uin }));
+  const groupCategoriesQuery = useQuery(core.contacts.groupCategories.queryOptions());
   const group = groupQuery.data ?? undefined;
+  const assignedCategoryId = groupCategoriesQuery.data?.assignments[String(uin)];
+  const groupCategory = assignedCategoryId
+    ? groupCategoriesQuery.data?.categories.find((category) => category.id === assignedCategoryId)
+    : undefined;
   const title = group ? groupName(group) : name;
   const groupTitle = group?.name && group.name !== title ? group.name : undefined;
   return (
@@ -54,6 +59,7 @@ function GroupCard(props: {
           </Field>
         )}
         {group && group.createdAt > 0 && <Field label="创建于">{fullDate(group.createdAt)}</Field>}
+        {groupCategory && <Field label="分组">{groupCategory.name}</Field>}
       </Fields>
     </>
   );

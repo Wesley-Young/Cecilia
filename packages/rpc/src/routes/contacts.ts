@@ -3,6 +3,7 @@ import {
   groupMsgMasks,
   isValidMuteDuration,
   maxFriendCategoryNameLength,
+  maxGroupCategoryNameLength,
   maxMemberTitleBytes,
   maxServerCategoryId,
   utf8ByteLength,
@@ -18,12 +19,44 @@ const categoryName = z
   .trim()
   .min(1, '分组名称不能为空')
   .max(maxFriendCategoryNameLength, `分组名称不能超过 ${maxFriendCategoryNameLength} 个字符`);
+const groupCategoryId = z.string().trim().min(1, '无效的群聊分组').max(64, '无效的群聊分组');
+const groupCategoryName = z
+  .string()
+  .trim()
+  .min(1, '分组名称不能为空')
+  .max(maxGroupCategoryNameLength, `分组名称不能超过 ${maxGroupCategoryNameLength} 个字符`);
 
 export function contactRoutes(contacts: ContactService) {
   return {
     friends: publicProcedure.query(() => contacts.listFriends()),
     categories: publicProcedure.query(() => contacts.listFriendCategories()),
     groups: publicProcedure.query(() => contacts.listGroups()),
+    /** Local per-profile group categories and group-to-category assignments. */
+    groupCategories: publicProcedure.query(() => contacts.getGroupCategories()),
+    /** Creates a new local group category. */
+    createGroupCategory: publicProcedure
+      .input(z.object({ name: groupCategoryName }))
+      .mutation(({ input }) => contacts.createGroupCategory(input.name)),
+    /** Renames an existing local group category. */
+    renameGroupCategory: publicProcedure
+      .input(z.object({ categoryId: groupCategoryId, name: groupCategoryName }))
+      .mutation(({ input }) => contacts.renameGroupCategory(input.categoryId, input.name)),
+    /** Deletes a local group category and returns its groups to ungrouped. */
+    deleteGroupCategory: publicProcedure
+      .input(z.object({ categoryId: groupCategoryId }))
+      .mutation(({ input }) => contacts.deleteGroupCategory(input.categoryId)),
+    /** Saves a new display order for local group categories. */
+    reorderGroupCategories: publicProcedure
+      .input(z.object({ categoryIds: z.array(groupCategoryId).min(1) }))
+      .mutation(({ input }) => contacts.reorderGroupCategories(input.categoryIds)),
+    /** Assigns a group chat to a local category, or ungroups it when `categoryId` is `null`. */
+    setGroupCategory: publicProcedure
+      .input(z.object({ group: uin, categoryId: groupCategoryId.nullable() }))
+      .mutation(({ input }) => contacts.setGroupCategory(input.group, input.categoryId)),
+    /** Replaces all groups assigned to a local group category. */
+    setGroupCategoryMembers: publicProcedure
+      .input(z.object({ categoryId: groupCategoryId, groupUins: z.array(uin) }))
+      .mutation(({ input }) => contacts.setGroupCategoryMembers(input.categoryId, input.groupUins)),
     /** Forces a fresh fetch of server friend categories. */
     refreshCategories: publicProcedure.mutation(() => contacts.refreshFriendCategories()),
     /** Creates a new server friend category. */
@@ -157,6 +190,10 @@ export function contactRoutes(contacts: ContactService) {
     setFriendCategory: publicProcedure
       .input(z.object({ uin, categoryId: z.number().int().min(0).max(maxServerCategoryId) }))
       .mutation(({ input }) => contacts.setFriendCategory(input.uin, input.categoryId)),
+    /** Replaces all non-robot friends assigned to a server friend category. */
+    setFriendCategoryMembers: publicProcedure
+      .input(z.object({ categoryId, friendUins: z.array(uin) }))
+      .mutation(({ input }) => contacts.setFriendCategoryMembers(input.categoryId, input.friendUins)),
     /** An empty card clears it. */
     setMemberCard: publicProcedure
       .input(z.object({ group: uin, uin, card: z.string().trim() }))

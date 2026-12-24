@@ -4,28 +4,33 @@ import {
   friendCategoryLabel,
   friendName,
   type Group,
+  type GroupCategoriesState,
   groupName,
   isServerCategoryId,
   sortFriendCategories,
+  sortGroupCategories,
 } from '@acidify/cecilia-core/model/contact';
 import type { NotificationUnreadCounts } from '@acidify/cecilia-core/model/notification';
 import { type NotificationScene, type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
-import { Button, Dropdown, SearchField, Spinner, Tabs, toast } from '@heroui/react';
+import { Button, Dropdown, SearchField, Separator, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Bell, ChevronRight, Ellipsis, FolderCog, Heart, RefreshCw, UserPlus } from 'lucide-react';
+import { Bell, Check, ChevronRight, Ellipsis, FolderCog, FolderInput, Heart, RefreshCw, UserPlus } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { VList } from 'virtua';
 
-import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import FriendCategoriesDialog from '@/components/FriendCategoriesDialog';
+import CategoriesDialog from '@/components/CategoriesDialog';
+import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { compareNames } from '@/lib/collate';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
-/** Synthetic section ID for the virtual Special Care section at the top of the friend list. */
-const specialCareCategoryId = -1;
+/** Synthetic section key for the virtual Special Care section at the top of the friend list. */
+const specialCareCategoryKey = 'category:special-care';
+/** Synthetic section key for ungrouped chats when local group categories exist. */
+const ungroupedGroupCategoryKey = 'group-category:__ungrouped__';
+const ungroupedGroupActionId = '__ungrouped__';
 
 const kindLabels = { friend: '好友', group: '群聊' } satisfies Record<NotificationScene, string>;
 const emptyLabels = { friend: '还没有好友', group: '还没有群聊' } satisfies Record<NotificationScene, string>;
@@ -48,12 +53,12 @@ type Row =
   | {
       kind: 'category';
       key: string;
-      id: number;
+      scene: NotificationScene;
       name: string;
       count: number;
       open: boolean;
       special?: boolean;
-      server?: boolean;
+      manageable?: boolean;
     }
   | { kind: 'empty'; key: string; label: string }
   | ItemRow;
@@ -91,16 +96,16 @@ function groupRow(group: Group): ItemRow {
 function buildFriendRows(
   friends: readonly Friend[],
   categories: readonly FriendCategory[] | undefined,
-  expanded: ReadonlySet<number>,
+  expanded: ReadonlySet<string>,
 ): Row[] {
   const rows: Row[] = [];
   const specialCareFriends = friends.filter((friend) => friend.specialCare);
   if (specialCareFriends.length > 0) {
-    const open = expanded.has(specialCareCategoryId);
+    const open = expanded.has(specialCareCategoryKey);
     rows.push({
       kind: 'category',
-      key: 'category:special-care',
-      id: specialCareCategoryId,
+      key: specialCareCategoryKey,
+      scene: 'friend',
       name: '特别关心',
       count: specialCareFriends.length,
       open,
@@ -127,9 +132,18 @@ function buildFriendRows(
   const emitted = new Set<number>();
   const appendCategory = (id: number, name: string, members: readonly Friend[], server: boolean) => {
     emitted.add(id);
-    const open = expanded.has(id);
+    const key = `category:${id}`;
+    const open = expanded.has(key);
     const label = friendCategoryLabel(id, name);
-    rows.push({ kind: 'category', key: `category:${id}`, id, name: label, count: members.length, open, server });
+    rows.push({
+      kind: 'category',
+      key,
+      scene: 'friend',
+      name: label,
+      count: members.length,
+      open,
+      manageable: server,
+    });
     if (!open) return;
     if (members.length === 0) {
       rows.push({ kind: 'empty', key: `empty:${id}`, label: '暂无好友' });
@@ -161,6 +175,80 @@ function buildFriendRows(
   for (const [id, { name, members }] of remainingSynthetic.sort(([a], [b]) => a - b)) {
     appendCategory(id, name, members, false);
   }
+  return rows;
+}
+
+/**
+ * Groups displayed flat when no local categories exist; once any local category exists, groups are organized into
+ * user-ordered categories followed by an Ungrouped section (hidden when empty).
+ */
+function buildGroupRows(
+  groups: readonly Group[],
+  state: GroupCategoriesState | undefined,
+  expanded: ReadonlySet<string>,
+): Row[] {
+  const categories = sortGroupCategories(state?.categories ?? []);
+  if (categories.length === 0) {
+    return groups.toSorted((a, b) => compareNames(groupName(a), groupName(b))).map(groupRow);
+  }
+
+  const validIds = new Set(categories.map((category) => category.id));
+  const assignments = state?.assignments ?? {};
+  const byCategory = new Map<string, Group[]>();
+  const ungrouped: Group[] = [];
+  for (const group of groups) {
+    const assignedId = assignments[String(group.uin)];
+    if (assignedId && validIds.has(assignedId)) {
+      const list = byCategory.get(assignedId);
+      if (list) list.push(group);
+      else byCategory.set(assignedId, [group]);
+    } else {
+      ungrouped.push(group);
+    }
+  }
+
+  const rows: Row[] = [];
+  for (const category of categories) {
+    const key = `group-category:${category.id}`;
+    const open = expanded.has(key);
+    const members = byCategory.get(category.id) ?? [];
+    rows.push({
+      kind: 'category',
+      key,
+      scene: 'group',
+      name: category.name,
+      count: members.length,
+      open,
+      manageable: true,
+    });
+    if (!open) continue;
+    if (members.length === 0) {
+      rows.push({ kind: 'empty', key: `empty:${key}`, label: '暂无群聊' });
+      continue;
+    }
+    for (const group of members.toSorted((a, b) => compareNames(groupName(a), groupName(b)))) {
+      rows.push(groupRow(group));
+    }
+  }
+
+  if (ungrouped.length > 0) {
+    const open = expanded.has(ungroupedGroupCategoryKey);
+    rows.push({
+      kind: 'category',
+      key: ungroupedGroupCategoryKey,
+      scene: 'group',
+      name: '未分组',
+      count: ungrouped.length,
+      open,
+      manageable: true,
+    });
+    if (open) {
+      for (const group of ungrouped.toSorted((a, b) => compareNames(groupName(a), groupName(b)))) {
+        rows.push(groupRow(group));
+      }
+    }
+  }
+
   return rows;
 }
 
@@ -223,14 +311,26 @@ export default function ContactList({ online, selected, notificationUnread, onSe
     selected?.kind === 'peer' && selected.peer.scene === 'group' ? 'group' : 'friend',
   );
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set([specialCareCategoryId, 0]));
-  const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [categoryMenuAt, setCategoryMenuAt] = useState<MenuPosition>();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set([specialCareCategoryKey, 'category:0', ungroupedGroupCategoryKey]),
+  );
+  const [categoriesDialog, setCategoriesDialog] = useState<{ open: boolean; tab: NotificationScene }>({
+    open: false,
+    tab: 'friend',
+  });
+  const [categoryMenu, setCategoryMenu] = useState<{ scene: NotificationScene; at: MenuPosition }>();
+  const [groupMenu, setGroupMenu] = useState<{ uin: number; at: MenuPosition }>();
+  const openCategories = (tab: NotificationScene) => setCategoriesDialog({ open: true, tab });
   const friends = useQuery(core.contacts.friends.queryOptions());
   const categories = useQuery(core.contacts.categories.queryOptions());
   const groups = useQuery(core.contacts.groups.queryOptions());
+  const groupCategories = useQuery(core.contacts.groupCategories.queryOptions());
   const manualRefresh = useMutation({
     ...core.contacts.refresh.mutationOptions(),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const setGroupCategory = useMutation({
+    ...core.contacts.setGroupCategory.mutationOptions(),
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const { mutate: refreshIfStale } = useMutation(core.contacts.refresh.mutationOptions());
@@ -238,9 +338,9 @@ export default function ContactList({ online, selected, notificationUnread, onSe
     if (online) refreshIfStale({ ifStale: true });
   }, [online, refreshIfStale]);
 
-  const sortedGroups = useMemo(
-    () => groups.data?.toSorted((a, b) => compareNames(groupName(a), groupName(b))),
-    [groups.data],
+  const sortedGroupCategories = useMemo(
+    () => sortGroupCategories(groupCategories.data?.categories ?? []),
+    [groupCategories.data?.categories],
   );
 
   const searchIndex = useMemo(() => {
@@ -262,15 +362,15 @@ export default function ContactList({ online, selected, notificationUnread, onSe
   const searching = query.trim() !== '';
   const rows = useMemo<Row[]>(() => {
     if (searching) return searchIndex.search(query).map((entry) => entry.row);
-    if (kind === 'group') return (sortedGroups ?? []).map(groupRow);
+    if (kind === 'group') return buildGroupRows(groups.data ?? [], groupCategories.data, expanded);
     return buildFriendRows(friends.data ?? [], categories.data, expanded);
-  }, [searching, searchIndex, query, kind, sortedGroups, friends.data, categories.data, expanded]);
+  }, [searching, searchIndex, query, kind, groups.data, groupCategories.data, friends.data, categories.data, expanded]);
 
-  const toggleCategory = (id: number) => {
+  const toggleCategory = (key: string) => {
     setExpanded((previous) => {
       const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
@@ -318,13 +418,13 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                 <button
                   type="button"
                   aria-expanded={row.open}
-                  onClick={() => toggleCategory(row.id)}
+                  onClick={() => toggleCategory(row.key)}
                   onContextMenu={
-                    row.server
+                    row.manageable
                       ? (event: MouseEvent) => {
                           event.preventDefault();
                           event.stopPropagation();
-                          setCategoryMenuAt({ x: event.clientX, y: event.clientY });
+                          setCategoryMenu({ scene: row.scene, at: { x: event.clientX, y: event.clientY } });
                         }
                       : undefined
                   }
@@ -355,6 +455,15 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onSelect({ kind: 'peer', peer: row.peer })}
                 onDoubleClick={() => onOpenChat(row.peer)}
+                onContextMenu={
+                  row.peer.scene === 'group'
+                    ? (event: MouseEvent) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setGroupMenu({ uin: row.peer.uin, at: { x: event.clientX, y: event.clientY } });
+                      }
+                    : undefined
+                }
                 className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
                   active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
                 }`}
@@ -433,7 +542,6 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                   size="sm"
                   isIconOnly
                   aria-label="更多联系人操作"
-                  isDisabled={!online}
                   className="shrink-0 text-muted hover:text-foreground"
                 >
                   {manualRefresh.isPending ? (
@@ -446,16 +554,16 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                   <Dropdown.Menu
                     aria-label="联系人操作"
                     className="gap-0.5"
-                    disabledKeys={!online ? ['manage', 'refresh'] : manualRefresh.isPending ? ['refresh'] : undefined}
+                    disabledKeys={!online || manualRefresh.isPending ? ['refresh'] : undefined}
                     onAction={(key) => {
-                      if (key === 'manage') setCategoriesOpen(true);
+                      if (key === 'manage') openCategories(kind);
                       if (key === 'refresh') manualRefresh.mutate({});
                     }}
                   >
                     <ContextMenuItem
                       id="manage"
                       icon={<FolderCog className="size-3.5" aria-hidden="true" />}
-                      label="管理好友分组"
+                      label="管理分组"
                     />
                     <ContextMenuItem
                       id="refresh"
@@ -480,23 +588,93 @@ export default function ContactList({ online, selected, notificationUnread, onSe
           </Tabs>
         </>
       )}
-      <ContextMenu at={categoryMenuAt} onClose={() => setCategoryMenuAt(undefined)}>
-        <Dropdown.Menu
-          aria-label="分组操作"
-          autoFocus="first"
-          className="gap-0.5"
-          disabledKeys={online ? undefined : ['manage', 'refresh']}
-          onAction={(key) => {
-            setCategoryMenuAt(undefined);
-            if (key === 'manage') setCategoriesOpen(true);
-            if (key === 'refresh') manualRefresh.mutate({ scope: 'friends' });
-          }}
-        >
-          <ContextMenuItem id="manage" icon={<FolderCog className="size-3.5" />} label="管理分组" />
-          <ContextMenuItem id="refresh" icon={<RefreshCw className="size-3.5" />} label="刷新好友与分组" />
-        </Dropdown.Menu>
+      <ContextMenu at={categoryMenu?.at} onClose={() => setCategoryMenu(undefined)}>
+        {categoryMenu && (
+          <Dropdown.Menu
+            aria-label="分组操作"
+            autoFocus="first"
+            className="gap-0.5"
+            disabledKeys={online ? undefined : ['refresh']}
+            onAction={(key) => {
+              const scene = categoryMenu.scene;
+              setCategoryMenu(undefined);
+              if (key === 'manage') openCategories(scene);
+              if (key === 'refresh') manualRefresh.mutate({ scope: scene === 'group' ? 'groups' : 'friends' });
+            }}
+          >
+            <ContextMenuItem id="manage" icon={<FolderCog className="size-3.5" />} label="管理分组" />
+            <ContextMenuItem
+              id="refresh"
+              icon={<RefreshCw className="size-3.5" />}
+              label={categoryMenu.scene === 'group' ? '刷新群聊' : '刷新好友与分组'}
+            />
+          </Dropdown.Menu>
+        )}
       </ContextMenu>
-      <FriendCategoriesDialog isOpen={categoriesOpen} online={online} onClose={() => setCategoriesOpen(false)} />
+      <ContextMenu at={groupMenu?.at} onClose={() => setGroupMenu(undefined)}>
+        {groupMenu && (
+          <Dropdown.Menu
+            aria-label="群聊操作"
+            autoFocus="first"
+            className="gap-0.5"
+            onAction={(key) => {
+              setGroupMenu(undefined);
+              if (key === 'manage') openCategories('group');
+            }}
+          >
+            {sortedGroupCategories.length > 0 && (
+              <ContextSubmenu id="move-category" icon={<FolderInput className="size-3.5" />} label="移至分组">
+                <Dropdown.Menu
+                  aria-label="选择群聊分组"
+                  className="max-h-64 gap-0.5 overflow-y-auto"
+                  onAction={(key) => {
+                    const targetUin = groupMenu.uin;
+                    const currentId = groupCategories.data?.assignments[String(targetUin)] ?? null;
+                    const nextId = key === ungroupedGroupActionId ? null : String(key);
+                    setGroupMenu(undefined);
+                    if (nextId !== currentId) {
+                      setGroupCategory.mutate({ group: targetUin, categoryId: nextId });
+                    }
+                  }}
+                >
+                  {sortedGroupCategories.map((category) => {
+                    const selectedCategory =
+                      (groupCategories.data?.assignments[String(groupMenu.uin)] ?? null) === category.id;
+                    return (
+                      <ContextMenuItem
+                        key={category.id}
+                        id={category.id}
+                        icon={selectedCategory ? <Check className="size-3.5" /> : <span className="size-3.5" />}
+                        label={category.name}
+                      />
+                    );
+                  })}
+                  <Separator />
+                  <ContextMenuItem
+                    id={ungroupedGroupActionId}
+                    icon={
+                      (groupCategories.data?.assignments[String(groupMenu.uin)] ?? null) === null ? (
+                        <Check className="size-3.5" />
+                      ) : (
+                        <span className="size-3.5" />
+                      )
+                    }
+                    label="未分组"
+                  />
+                </Dropdown.Menu>
+              </ContextSubmenu>
+            )}
+            {sortedGroupCategories.length > 0 && <Separator />}
+            <ContextMenuItem id="manage" icon={<FolderCog className="size-3.5" />} label="管理分组" />
+          </Dropdown.Menu>
+        )}
+      </ContextMenu>
+      <CategoriesDialog
+        isOpen={categoriesDialog.open}
+        initialTab={categoriesDialog.tab}
+        online={online}
+        onClose={() => setCategoriesDialog((previous) => ({ ...previous, open: false }))}
+      />
     </div>
   );
 }

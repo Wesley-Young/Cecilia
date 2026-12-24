@@ -461,6 +461,9 @@ export function applyUpdate(update: ChatUpdate) {
     case 'friend-categories':
       queryClient.setQueryData(core.contacts.categories.queryKey(), update.categories);
       break;
+    case 'group-categories':
+      queryClient.setQueryData(core.contacts.groupCategories.queryKey(), update.state);
+      break;
     case 'friend':
       queryClient.setQueryData(core.contacts.friend.queryKey({ uin: update.friend.uin }), (current) =>
         current === undefined ? current : update.friend,

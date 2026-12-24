@@ -1,5 +1,14 @@
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from './alert.ts';
-import type { Conversation, Friend, FriendCategory, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
+import type {
+  Conversation,
+  Friend,
+  FriendCategory,
+  Group,
+  GroupCategoriesState,
+  GroupMember,
+  GroupMsgMask,
+  MemberRole,
+} from './contact.ts';
 import type { LoginState } from './login.ts';
 import type {
   ChatMessage,
@@ -50,6 +59,8 @@ export type ChatEvents = {
   'contacts/updated': { friends: Friend[]; groups: Group[]; scope?: 'friends' | 'groups' };
   /** The ordered server friend category list changed or was refreshed. */
   'contacts/categories': FriendCategory[];
+  /** The local group categories or group-to-category assignments changed. */
+  'contacts/group-categories': GroupCategoriesState;
   /** One friend's metadata changed (e.g. do-not-disturb, special care, remark, or category). */
   'contacts/friend': Friend;
   /** One friend was deleted from the account's friend list. */
