@@ -46,6 +46,9 @@ export class ComposerImages {
 
   readonly get = (id: string): ComposerImage | undefined => this.images.get(id);
 
+  /** Whether no pictures (ready or loading) are currently tracked. */
+  readonly isEmpty = (): boolean => this.images.size === 0;
+
   /** Whether a picture is still downloading. */
   readonly hasLoading = (): boolean => this.loads.size > 0;
 

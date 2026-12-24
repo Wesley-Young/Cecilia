@@ -60,7 +60,8 @@ import ExtensionTriggerMenu from '@/components/ExtensionTriggerMenu';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import { InlineSummary } from '@/components/FaceView';
-import { $createImageNode, $isImageNode, ImageNode, imagesOf } from '@/components/ImageNode';
+import { $createImageNode, $isImageNode, ImageNode, imagesOf, readComposerGalleryItems } from '@/components/ImageNode';
+import { type GalleryItem, ImageViewerProvider } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
@@ -1876,12 +1877,60 @@ const composerExtension = defineExtension({
   },
 });
 
+function sameViewerImage(a: GalleryItem['segment'], b: GalleryItem['segment']): boolean {
+  if (a.type !== b.type || a.summary !== b.summary) return false;
+  if (a.type === 'url' && b.type === 'url') return a.url === b.url;
+  if (a.type === 'image' && b.type === 'image') return a.fileId === b.fileId && a.subType === b.subType;
+  if (a.type === 'market-face' && b.type === 'market-face') return a.url === b.url && a.emojiId === b.emojiId;
+  return false;
+}
+
+function sameGalleryItems(a: readonly GalleryItem[], b: readonly GalleryItem[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) {
+    const left = a[index];
+    const right = b[index];
+    if (!left || !right || left.id !== right.id || !sameViewerImage(left.segment, right.segment)) return false;
+  }
+  return true;
+}
+
+/** Keeps the enclosing composer `ImageViewerProvider` synced with inline images in document order. */
+function ComposerImageGallerySync({ onChange }: { onChange: (items: readonly GalleryItem[]) => void }) {
+  const [editor] = useLexicalComposerContext();
+  const store = imagesOf(editor);
+  const lastRef = useRef<readonly GalleryItem[]>([]);
+
+  useEffect(() => {
+    const sync = () => {
+      const next = readComposerGalleryItems(editor, store);
+      if (sameGalleryItems(lastRef.current, next)) return;
+      lastRef.current = next;
+      onChange(next);
+    };
+    sync();
+    const unregisterEditor = editor.registerUpdateListener(sync);
+    const unregisterStore = store.subscribe(sync);
+    return () => {
+      unregisterEditor();
+      unregisterStore();
+    };
+  }, [editor, onChange, store]);
+
+  return null;
+}
+
 /** Text with mentions, faces, and images among it: sends per the send shortcut preference, Backspace at the start or Esc drops the reply. */
 export default function Composer(props: Props) {
-  // The editor is placed by `Editor`, below the reply, rather than first in the composer.
+  const [galleryItems, setGalleryItems] = useState<readonly GalleryItem[]>([]);
+  // `ImageViewerProvider` wraps `LexicalExtensionComposer` so `ImageNode` decorator portals inherit it, and the editor
+  // is placed by `Editor`, below the reply, rather than first in the composer.
   return (
-    <LexicalExtensionComposer extension={composerExtension} contentEditable={null}>
-      <Editor {...props} />
-    </LexicalExtensionComposer>
+    <ImageViewerProvider items={galleryItems} registerGlobal={false}>
+      <LexicalExtensionComposer extension={composerExtension} contentEditable={null}>
+        <ComposerImageGallerySync onChange={setGalleryItems} />
+        <Editor {...props} />
+      </LexicalExtensionComposer>
+    </ImageViewerProvider>
   );
 }

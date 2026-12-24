@@ -136,6 +136,7 @@ export function ImageViewerProvider({
   loadPrev,
   loadNext,
   resolveJumpToMessage,
+  registerGlobal = true,
   children,
 }: {
   items: readonly GalleryItem[];
@@ -145,6 +146,8 @@ export function ImageViewerProvider({
   loadNext?: GalleryBoundaryLoader;
   /** Returns a jump handler for the current item when it corresponds to a message in the enclosing chat. */
   resolveJumpToMessage?: (item: GalleryItem) => JumpToMessageAction | undefined;
+  /** Whether to register as the global image viewer opener for extensions. Defaults to `true`. */
+  registerGlobal?: boolean;
   children: ReactNode;
 }) {
   const [shown, setShown] = useState<OpenState>();
@@ -201,7 +204,7 @@ export function ImageViewerProvider({
     },
     [clearNotice, clearPendingStep],
   );
-  useEffect(() => registerImageViewerOpener(open), [open]);
+  useEffect(() => (registerGlobal ? registerImageViewerOpener(open) : undefined), [open, registerGlobal]);
   const close = useCallback(() => {
     jumpSessionRef.current += 1;
     jumpingRef.current = false;
