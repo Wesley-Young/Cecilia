@@ -381,29 +381,36 @@ export function AccountLevel({ level }: { level: number }) {
   );
 }
 
+/** Full-width clickable navigation row inside a profile or group popover card. */
+export function CardNavRow({ icon, label, onPress }: { icon: ReactNode; label: string; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      className="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      <span className="flex min-w-0 items-center gap-2 text-foreground">
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 text-muted transition-colors group-hover:text-foreground [&_svg]:size-4"
+        >
+          {icon}
+        </span>
+        <span className="truncate">{label}</span>
+      </span>
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+      />
+    </button>
+  );
+}
+
 /** Clickable Qzone entry in the profile area; structured as a block so previews can be placed underneath later. */
 function SpaceSection({ onPress }: { onPress: () => void }) {
   return (
     <div className="border-separator border-t p-1.5">
-      <button
-        type="button"
-        onClick={onPress}
-        className="group flex w-full cursor-pointer flex-col gap-2 rounded-xl px-2.5 py-1.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        <span className="flex w-full items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-foreground">
-            <Compass
-              className="size-4 shrink-0 text-muted transition-colors group-hover:text-foreground"
-              aria-hidden="true"
-            />
-            <span>QQ 空间</span>
-          </span>
-          <ChevronRight
-            aria-hidden="true"
-            className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
-          />
-        </span>
-      </button>
+      <CardNavRow icon={<Compass />} label="QQ 空间" onPress={onPress} />
     </div>
   );
 }

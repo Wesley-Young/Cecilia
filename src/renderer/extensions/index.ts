@@ -9,6 +9,7 @@ import { composerSuperFaceEssentialExtension } from './composer-super-face';
 import { fileMessagesEssentialExtension } from './file-messages';
 import { forwardMessagesEssentialExtension } from './forward-messages';
 import { githubPreviewRendererExtension } from './github-preview';
+import { groupAlbumsEssentialExtension } from './group-albums';
 import { groupAnnouncementsEssentialExtension } from './group-announcements';
 import { groupEssenceEssentialExtension } from './group-essence';
 import { groupFilesEssentialExtension } from './group-files';
@@ -30,6 +31,7 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
   groupAnnouncementsEssentialExtension,
   groupEssenceEssentialExtension,
   groupFilesEssentialExtension,
+  groupAlbumsEssentialExtension,
   composerFileEssentialExtension,
   composerFaceEssentialExtension,
   composerSuperFaceEssentialExtension,

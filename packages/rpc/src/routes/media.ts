@@ -64,6 +64,29 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
         const received = page.folders.length + page.files.length;
         return { ...page, nextCursor: page.isEnd || received === 0 ? null : startIndex + received };
       }),
+    groupAlbums: publicProcedure
+      .input(
+        z.object({
+          group: z.number().int().positive(),
+          cursor: z.string().min(1).nullish(),
+        }),
+      )
+      .query(async ({ input }) => {
+        const page = await store.groupAlbums(input.group, input.cursor ?? undefined);
+        return { ...page, nextCursor: page.nextAttachInfo };
+      }),
+    groupAlbumMedia: publicProcedure
+      .input(
+        z.object({
+          group: z.number().int().positive(),
+          albumId: z.string().min(1),
+          cursor: z.string().min(1).nullish(),
+        }),
+      )
+      .query(async ({ input }) => {
+        const page = await store.groupAlbumMedia(input.group, input.albumId, input.cursor ?? undefined);
+        return { ...page, nextCursor: page.nextAttachInfo };
+      }),
     beginFileUpload: publicProcedure
       .input(
         z.object({

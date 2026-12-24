@@ -8,6 +8,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { FaceService } from '#core/faces/service.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
+import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import {
   type ChatMessage,
@@ -455,6 +456,16 @@ export class ChatStore {
   /** Lists one page of folders and files in one directory of a group's shared file system. */
   groupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
     return this.client.getGroupFiles(group, folderId, startIndex, limit);
+  }
+
+  /** Lists one page of photo albums belonging to a group. */
+  groupAlbums(group: number, attachInfo?: string): Promise<GroupAlbumPage> {
+    return this.client.getGroupAlbums(group, attachInfo);
+  }
+
+  /** Lists one page of upload batches and media items inside a group photo album. */
+  groupAlbumMedia(group: number, albumId: string, attachInfo?: string): Promise<GroupAlbumMediaPage> {
+    return this.client.getGroupAlbumMedia(group, albumId, attachInfo);
   }
 
   /**

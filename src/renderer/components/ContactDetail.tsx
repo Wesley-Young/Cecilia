@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Compass,
   Heart,
+  Images,
   Megaphone,
   MessageCircle,
   MicOff,
@@ -27,6 +28,7 @@ import {
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import type { Selection } from 'react-aria-components';
 
+import GroupAlbumsDialog from '@/components/GroupAlbumsDialog';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { AccountLevel, CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
@@ -354,7 +356,9 @@ function FriendDetail({
 
 function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: Peer) => void }) {
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const [albumsOpen, setAlbumsOpen] = useState(false);
   const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
+  const closeAlbums = useCallback(() => setAlbumsOpen(false), []);
   const announcement = group.announcement.trim();
   const name = groupName(group);
   const groupTitle = group.name && group.name !== name ? group.name : undefined;
@@ -383,10 +387,14 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
             </div>
           </div>
 
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" onPress={() => onOpenChat({ scene: 'group', uin: group.uin })}>
               <MessageCircle className="size-4" />
               发消息
+            </Button>
+            <Button variant="secondary" onPress={() => setAlbumsOpen(true)}>
+              <Images className="size-4" />
+              群相册
             </Button>
           </div>
 
@@ -428,6 +436,7 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
         </div>
       </div>
       <GroupAnnouncementsDialog group={group.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
+      <GroupAlbumsDialog group={group.uin} isOpen={albumsOpen} onClose={closeAlbums} />
     </section>
   );
 }

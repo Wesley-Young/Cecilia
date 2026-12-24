@@ -28,6 +28,7 @@ import type {
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -273,6 +274,12 @@ export abstract class ChatClient {
 
   /** One page of folders and files directly inside `folderId` (defaults to `'/'`), starting at `startIndex`. */
   abstract getGroupFiles(group: number, folderId?: string, startIndex?: number, limit?: number): Promise<GroupFileList>;
+
+  /** One page of a group's photo albums, cursor-paginated via `attachInfo`. */
+  abstract getGroupAlbums(group: number, attachInfo?: string): Promise<GroupAlbumPage>;
+
+  /** One page of batches and media items inside one group album, cursor-paginated via `attachInfo`. */
+  abstract getGroupAlbumMedia(group: number, albumId: string, attachInfo?: string): Promise<GroupAlbumMediaPage>;
 
   /** One 0-based page of a group's essence messages (`pageSize` items per page). */
   abstract getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage>;

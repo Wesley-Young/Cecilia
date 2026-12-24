@@ -121,7 +121,7 @@ export default function ChatTitle({ conversation, onShowMembers, openSidePanel }
               />
             </>
           )}
-          <div className="flex gap-1 border-separator border-t p-1.5 empty:hidden">
+          <div className="flex flex-col gap-0.5 border-separator border-t p-1.5 empty:hidden">
             <ExtensionSlot
               name="chat.title.card-actions"
               props={{ conversation, closePopover: popover.close, openSidePanel }}

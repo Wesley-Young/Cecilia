@@ -93,6 +93,7 @@ import {
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
@@ -155,6 +156,8 @@ import {
   toFriendNotification,
   toFriendNudgeEvent,
   toGroup,
+  toGroupAlbumMediaPage,
+  toGroupAlbumPage,
   toGroupAnnouncement,
   toGroupEssencePage,
   toGroupFileList,
@@ -1850,6 +1853,30 @@ export class AcidifyClient extends ChatClient {
         error,
       );
       throw new AppError('bad_gateway', '无法获取群文件列表');
+    }
+  }
+
+  async getGroupAlbums(group: number, attachInfo?: string): Promise<GroupAlbumPage> {
+    const client = this.online();
+    try {
+      const result = await client.groupAlbum.fetchAlbums(BigInt(group), attachInfo ?? null);
+      return toGroupAlbumPage(result, this.qzoneIdentityHooks());
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch albums of group ${group}`, error);
+      throw new AppError('bad_gateway', '无法获取群相册列表');
+    }
+  }
+
+  async getGroupAlbumMedia(group: number, albumId: string, attachInfo?: string): Promise<GroupAlbumMediaPage> {
+    const client = this.online();
+    try {
+      const result = await client.groupAlbum.fetchMediaList(BigInt(group), albumId, attachInfo ?? null);
+      return toGroupAlbumMediaPage(result, this.qzoneIdentityHooks());
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch media of group ${group} album ${albumId}`, error);
+      throw new AppError('bad_gateway', '无法获取相册内容');
     }
   }
 
