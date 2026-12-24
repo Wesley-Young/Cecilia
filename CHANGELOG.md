@@ -2,6 +2,15 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.23.0] - 2026-12-24
+
+### Features
+
+- Implement group album viewing ([ad8c982](https://github.com/Wesley-Young/Cecilia/commit/ad8c982b70a760cb61922bcad97446931e6b8681))
+- Implement dataline messages receiving ([5ae4cd6](https://github.com/Wesley-Young/Cecilia/commit/5ae4cd6fe7c850d239deb3f72f99674a3588006a))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.22.3...v0.23.0
+
 ## [v0.22.3] - 2026-12-23
 
 ### Features
