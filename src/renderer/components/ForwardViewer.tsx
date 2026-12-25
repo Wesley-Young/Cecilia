@@ -11,6 +11,7 @@ import { type ForwardTarget, ForwardViewerContext } from '@/components/ForwardCa
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
 import { ContentBubble } from '@/components/SegmentView';
+import { standaloneVisualClasses } from '@/components/standalone-style';
 import { useStandaloneRenderers } from '@/lib/extensions/registry';
 import type { StandaloneRenderContext } from '@/lib/extensions/types';
 import { initial, messageTime } from '@/lib/format';
@@ -21,12 +22,56 @@ import { core, errorMessage } from '@/lib/rpc';
 const separatorGap = 5 * 60;
 /** Matches `--animate-flash` duration in `styles.css`. */
 const highlightDuration = 1500;
+/** Default fallback sender name emitted by `@acidify/core` when forwarded node metadata is absent. */
+const fallbackSenderName = 'QQ用户';
+/** Query parameters commonly used purely for CDN cache-busting rather than user identity. */
+const volatileAvatarParams = ['t', '_t', 'ts', 'timestamp'];
 
-type Row =
-  | { kind: 'time'; key: string; time: number }
-  | { kind: 'message'; key: string; message: ForwardedMessage; replyTargetKey?: string };
+interface ForwardedMessageRow {
+  kind: 'message';
+  key: string;
+  message: ForwardedMessage;
+  replyTargetKey?: string;
+  /** The previous message is from the same sender. */
+  continued: boolean;
+  /** The next message is from the same sender. */
+  followed: boolean;
+  /** Directly follows a time separator, which already spaces it from what came before. */
+  separated: boolean;
+}
+
+type Row = { kind: 'time'; key: string; time: number } | ForwardedMessageRow;
 
 const forwardedMessageKey = (message: ForwardedMessage, index: number) => `message:${index}:${message.seq}`;
+
+function normalizeAvatarKey(avatarUrl: string): string {
+  const trimmed = avatarUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    for (const key of volatileAvatarParams) parsed.searchParams.delete(key);
+    parsed.searchParams.sort();
+    return parsed.href;
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Forwarded messages do not carry a stable sender uin, so adjacent messages are grouped when their displayed identity
+ * matches: identical non-empty name plus matching normalized avatar URL, or (when both omit an avatar) identical
+ * non-fallback name.
+ */
+function sameForwardedSender(previous: ForwardedMessage, current: ForwardedMessage): boolean {
+  const prevName = previous.senderName.trim();
+  const currName = current.senderName.trim();
+  if (!prevName || prevName !== currName) return false;
+  const prevAvatar = normalizeAvatarKey(previous.avatarUrl);
+  const currAvatar = normalizeAvatarKey(current.avatarUrl);
+  if (prevAvatar && currAvatar) return prevAvatar === currAvatar;
+  if (prevAvatar || currAvatar) return false;
+  return prevName !== fallbackSenderName;
+}
 
 function isElementVisible(container: HTMLElement, element: HTMLElement): boolean {
   const containerRect = container.getBoundingClientRect();
@@ -46,13 +91,16 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
 
   const rows: Row[] = [];
   const seenKeyBySeq = new Map<number, string>();
+  let previous: ForwardedMessageRow | undefined;
   let previousTime: number | undefined;
   for (const [index, message] of messages.entries()) {
     const key = keys[index] ?? forwardedMessageKey(message, index);
-    if (message.time > 0 && (previousTime === undefined || message.time - previousTime > separatorGap)) {
+    const hasTime = message.time > 0;
+    const separated = hasTime && (previousTime === undefined || Math.abs(message.time - previousTime) > separatorGap);
+    if (separated) {
       rows.push({ kind: 'time', key: `time:${index}:${message.time}`, time: message.time });
     }
-    if (message.time > 0) previousTime = message.time;
+    if (hasTime) previousTime = message.time;
     const reply = message.segments.find((segment) => segment.type === 'reply');
     let replyTargetKey: string | undefined;
     if (reply && Number.isInteger(reply.seq) && reply.seq > 0) {
@@ -60,7 +108,18 @@ function toRows(messages: readonly ForwardedMessage[]): Row[] {
       const target = seenKeyBySeq.get(reply.seq) ?? anyKeyBySeq.get(reply.seq);
       if (target && target !== key) replyTargetKey = target;
     }
-    rows.push({ kind: 'message', key, message, replyTargetKey });
+    const continued = !separated && previous !== undefined && sameForwardedSender(previous.message, message);
+    if (continued && previous) previous.followed = true;
+    previous = {
+      kind: 'message',
+      key,
+      message,
+      replyTargetKey,
+      continued,
+      followed: false,
+      separated,
+    };
+    rows.push(previous);
     if (message.seq > 0) seenKeyBySeq.set(message.seq, key);
   }
   return rows;
@@ -70,6 +129,9 @@ function ForwardedRow({
   message,
   messageKey,
   peer,
+  continued,
+  followed,
+  separated,
   highlighted,
   highlightSeq,
   rowRef,
@@ -78,12 +140,16 @@ function ForwardedRow({
   message: ForwardedMessage;
   messageKey: string;
   peer?: Peer;
+  continued: boolean;
+  followed: boolean;
+  separated: boolean;
   highlighted: boolean;
   highlightSeq: number;
   rowRef: (element: HTMLDivElement | null) => void;
   onJumpToReply?: () => void;
 }) {
   const fileContext = peer ? { peer, outgoing: false } : undefined;
+  const { cornerClassName } = standaloneVisualClasses({ outgoing: false, grouped: followed, inForward: true });
   const [only] = message.segments;
   const standaloneCtx: StandaloneRenderContext | undefined =
     message.segments.length === 1 && only
@@ -91,7 +157,7 @@ function ForwardedRow({
           messageKey,
           segment: only,
           outgoing: false,
-          grouped: false,
+          grouped: followed,
           inForward: true,
           fileContext,
           actions: {},
@@ -101,14 +167,26 @@ function ForwardedRow({
   const standaloneRenderers = useStandaloneRenderers(standaloneCtx?.segment, standaloneCtx);
 
   return (
-    <div ref={rowRef} className="relative isolate flex gap-2.5 px-5 pt-3">
-      {highlighted && <Flash key={highlightSeq} className="top-2.5 -bottom-0.5" />}
-      <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
-        {message.avatarUrl && <Avatar.Image src={message.avatarUrl} alt="" loading="lazy" />}
-        <Avatar.Fallback>{initial(message.senderName)}</Avatar.Fallback>
-      </Avatar>
+    <div
+      ref={rowRef}
+      className={`relative isolate flex gap-2.5 px-5 ${separated ? 'pt-0' : continued ? 'pt-1.5' : 'pt-4'}`}
+    >
+      {highlighted && (
+        <Flash
+          key={highlightSeq}
+          className={`-bottom-0.5 ${separated ? '-top-0.5' : continued ? 'top-1' : 'top-3.5'}`}
+        />
+      )}
+      <div className="w-8 shrink-0">
+        {!continued && (
+          <Avatar size="sm" color="accent" variant="soft" className="shrink-0">
+            {message.avatarUrl && <Avatar.Image src={message.avatarUrl} alt="" loading="lazy" />}
+            <Avatar.Fallback>{initial(message.senderName)}</Avatar.Fallback>
+          </Avatar>
+        )}
+      </div>
       <div className="flex min-w-0 max-w-[min(80%,32rem)] flex-col items-start">
-        <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>
+        {!continued && <span className="mb-1 max-w-full truncate px-1 text-muted text-xs">{message.senderName}</span>}
         {standaloneRenderers.length > 0 && standaloneCtx ? (
           composeRendererChain(
             standaloneRenderers,
@@ -122,7 +200,7 @@ function ForwardedRow({
               messageKey={messageKey}
               fileContext={fileContext}
               onJumpToReply={onJumpToReply}
-              className="rounded-tl-md bg-bubble-in text-bubble-in-foreground"
+              className={`${cornerClassName} bg-bubble-in text-bubble-in-foreground`}
             />
             <LinkPreviewList segments={message.segments} />
           </>
@@ -222,7 +300,7 @@ function ForwardBody({ resId, peer }: { resId: string; peer?: Peer }) {
           {rows.map((row) => {
             if (row.kind === 'time') {
               return (
-                <p key={row.key} className="px-5 pt-4 pb-1 text-center text-[11px] text-muted">
+                <p key={row.key} className="px-5 pt-5 pb-3 text-center text-[11px] text-muted">
                   {messageTime(row.time)}
                 </p>
               );
@@ -234,6 +312,9 @@ function ForwardBody({ resId, peer }: { resId: string; peer?: Peer }) {
                 messageKey={row.key}
                 message={row.message}
                 peer={peer}
+                continued={row.continued}
+                followed={row.followed}
+                separated={row.separated}
                 highlighted={highlight?.key === row.key}
                 highlightSeq={highlight?.seq ?? 0}
                 rowRef={(element) => {
