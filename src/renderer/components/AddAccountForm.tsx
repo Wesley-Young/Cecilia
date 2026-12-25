@@ -1,8 +1,14 @@
-import type { SettingsView } from '@acidify/cecilia-core/model/settings';
-import { Button, FieldError, Input, Label, ListBox, Select, TextField } from '@heroui/react';
+import { customAppInfoId, type SettingsView } from '@acidify/cecilia-core/model/settings';
+import { Button, FieldError, Input, Label, TextField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 
+import AppInfoField, {
+  type CustomAppInfoDraft,
+  type CustomAppInfoFieldErrors,
+  createCustomAppInfoDraft,
+  validateCustomAppInfoDraft,
+} from '@/components/AppInfoField';
 import { errorMessage, fieldErrors, queryClient, shell } from '@/lib/rpc';
 
 interface Props {
@@ -35,6 +41,10 @@ export default function AddAccountForm({
   const [signUrl, setSignUrl] = useState(settings.signUrl);
   const [signToken, setSignToken] = useState('');
   const [appInfo, setAppInfo] = useState(settings.appInfo);
+  const [customAppInfo, setCustomAppInfo] = useState<CustomAppInfoDraft>(() => createCustomAppInfoDraft(settings));
+  const [customAppInfoErrors, setCustomAppInfoErrors] = useState<CustomAppInfoFieldErrors>();
+  const versionInputRef = useRef<HTMLInputElement | null>(null);
+  const subAppIdInputRef = useRef<HTMLInputElement | null>(null);
   const add = useMutation({
     ...shell.accounts.add.mutationOptions(),
     onSuccess: (next) => {
@@ -48,12 +58,27 @@ export default function AddAccountForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (add.isPending) return;
+
+    let validatedCustomAppInfo: SettingsView['customAppInfo'];
+    if (appInfo === customAppInfoId) {
+      const checked = validateCustomAppInfoDraft(customAppInfo, settings.appInfoOptions);
+      if (checked.errors) {
+        setCustomAppInfoErrors(checked.errors);
+        (checked.firstInvalid === 'version' ? versionInputRef : subAppIdInputRef).current?.focus();
+        return;
+      }
+      validatedCustomAppInfo = checked.value;
+    }
+    setCustomAppInfoErrors(undefined);
+
     add.mutate({
       uin: uin === '' ? Number.NaN : Number(uin),
       signUrl,
       signToken,
       ...(canReuseToken && signToken.trim() === '' && sourceProfileId ? { copySignTokenFrom: sourceProfileId } : {}),
       appInfo,
+      ...(validatedCustomAppInfo ? { customAppInfo: validatedCustomAppInfo } : {}),
     });
   };
 
@@ -63,43 +88,56 @@ export default function AddAccountForm({
         variant={variant}
         value={uin}
         onChange={(value) => setUin(value.replace(/\D/g, ''))}
+        isDisabled={add.isPending}
         isInvalid={errors.uin !== undefined}
       >
         <Label>QQ 号</Label>
         <Input className="font-mono" inputMode="numeric" autoFocus={autoFocus} />
         <FieldError>{errors.uin}</FieldError>
       </TextField>
-      <TextField variant={variant} value={signUrl} onChange={setSignUrl} isInvalid={errors.signUrl !== undefined}>
+      <TextField
+        variant={variant}
+        value={signUrl}
+        onChange={setSignUrl}
+        isDisabled={add.isPending}
+        isInvalid={errors.signUrl !== undefined}
+      >
         <Label>签名服务地址</Label>
         <Input className="font-mono" placeholder="https://" spellCheck={false} />
         <FieldError>{errors.signUrl}</FieldError>
       </TextField>
-      <TextField variant={variant} type="password" value={signToken} onChange={setSignToken}>
+      <TextField variant={variant} type="password" value={signToken} onChange={setSignToken} isDisabled={add.isPending}>
         <Label>签名服务 Token</Label>
         <Input placeholder={canReuseToken ? '留空沿用当前 Token' : ''} />
       </TextField>
-      <Select
+      <AppInfoField
+        options={settings.appInfoOptions}
+        value={appInfo}
+        onChange={(next) => {
+          setAppInfo(next);
+          if (next !== customAppInfoId) setCustomAppInfoErrors(undefined);
+        }}
+        custom={customAppInfo}
+        onCustomChange={(next) => {
+          setCustomAppInfo(next);
+          if (customAppInfoErrors) {
+            setCustomAppInfoErrors({
+              version:
+                next.version !== customAppInfo.version || next.platform !== customAppInfo.platform
+                  ? undefined
+                  : customAppInfoErrors.version,
+              subAppId: next.subAppId !== customAppInfo.subAppId ? undefined : customAppInfoErrors.subAppId,
+            });
+          }
+        }}
         variant={variant}
-        selectedKey={appInfo}
-        onSelectionChange={(key) => key !== null && setAppInfo(String(key))}
-        isInvalid={errors.appInfo !== undefined}
-      >
-        <Label>协议版本</Label>
-        <Select.Trigger>
-          <Select.Value />
-          <Select.Indicator />
-        </Select.Trigger>
-        <Select.Popover className="app-no-drag">
-          <ListBox>
-            {settings.appInfoOptions.map((option) => (
-              <ListBox.Item key={option.id} id={option.id} textValue={option.label}>
-                {option.label}
-              </ListBox.Item>
-            ))}
-          </ListBox>
-        </Select.Popover>
-        <FieldError>{errors.appInfo}</FieldError>
-      </Select>
+        isDisabled={add.isPending}
+        error={errors.appInfo}
+        customError={errors.customAppInfo}
+        draftErrors={customAppInfoErrors}
+        versionInputRef={versionInputRef}
+        subAppIdInputRef={subAppIdInputRef}
+      />
       {add.error && Object.keys(errors).length === 0 && (
         <p className="text-sm text-danger">{errorMessage(add.error)}</p>
       )}

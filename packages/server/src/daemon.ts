@@ -2,7 +2,12 @@ import { bundledAppInfoOptions } from '@acidify/cecilia-core/acidify/app-info';
 import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
 import { createAccount } from '@acidify/cecilia-core/app';
 import type { ChatContext } from '@acidify/cecilia-core/context';
-import type { AccountConfig, AccountSettings } from '@acidify/cecilia-core/model/settings';
+import {
+  type AccountConfig,
+  type AccountSettings,
+  customAppInfoId,
+  parseCustomAppInfo,
+} from '@acidify/cecilia-core/model/settings';
 import { type AccountsState, type AddAccountInput, ProfileStore, profileIdOf } from '@acidify/cecilia-core/profiles';
 import { trackAccountAlerts, trackAccountStatus } from '@acidify/cecilia-core/status';
 import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
@@ -436,7 +441,11 @@ export class CeciliaDaemon {
   private async addAccount(input: AddAccountInput): Promise<AccountsState> {
     if (this.options.mock) throw new ControlError('BAD_REQUEST', '模拟模式不支持添加账号');
     if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
-    if (this.validAppInfos.size > 0 && !this.validAppInfos.has(input.appInfo)) {
+    if (input.appInfo === customAppInfoId) {
+      if (!parseCustomAppInfo(input.customAppInfo)) {
+        throw new ControlError('BAD_REQUEST', '自定义协议版本参数不正确');
+      }
+    } else if (this.validAppInfos.size > 0 && !this.validAppInfos.has(input.appInfo)) {
       throw new ControlError('BAD_REQUEST', '所选的协议版本不存在');
     }
     const id = profileIdOf(input.uin);

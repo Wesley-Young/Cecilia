@@ -3,7 +3,13 @@ import { serviceToken } from '@fraqjs/kernel';
 import { bundledAppInfoOptions } from '#core/acidify/app-info.ts';
 import type { ChatClient } from '#core/client/service.ts';
 import { AppError } from '#core/errors.ts';
-import type { AccountSettings, SettingsView } from '#core/model/settings.ts';
+import {
+  type AccountSettings,
+  type CustomAppInfo,
+  customAppInfoId,
+  parseCustomAppInfo,
+  type SettingsView,
+} from '#core/model/settings.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 
 export interface SettingsInput {
@@ -11,6 +17,7 @@ export interface SettingsInput {
   /** Omitted to keep the token already saved. */
   signToken?: string | undefined;
   appInfo: string;
+  customAppInfo?: CustomAppInfo | undefined;
 }
 
 /** Settings and session lifecycle of the active account profile. */
@@ -33,18 +40,26 @@ export class AccountService {
    * stays fixed; switching to another account happens at the profile level in the main process.
    */
   async update(input: SettingsInput): Promise<SettingsView> {
-    if (!bundledAppInfoOptions().some((option) => option.id === input.appInfo)) {
+    let customAppInfo: CustomAppInfo | undefined;
+    if (input.appInfo === customAppInfoId) {
+      customAppInfo = parseCustomAppInfo(input.customAppInfo);
+      if (!customAppInfo) {
+        throw new AppError('bad_request', '自定义协议版本参数不正确');
+      }
+    } else if (!bundledAppInfoOptions().some((option) => option.id === input.appInfo)) {
       throw new AppError('bad_request', '所选的协议版本不存在');
     }
     const previous = await this.settings.load();
     if (previous.uin === null) {
       throw new AppError('precondition_failed', '请先添加账号');
     }
+    const nextCustomAppInfo = input.appInfo === customAppInfoId ? customAppInfo : previous.customAppInfo;
     const next: AccountSettings = {
       uin: previous.uin,
       signUrl: input.signUrl,
       signToken: input.signToken ?? previous.signToken,
       appInfo: input.appInfo,
+      ...(nextCustomAppInfo ? { customAppInfo: nextCustomAppInfo } : {}),
     };
     await this.settings.save(next);
     await this.client.applySettings(next);
@@ -67,6 +82,7 @@ function toView(settings: AccountSettings): SettingsView {
     signUrl: settings.signUrl,
     hasSignToken: settings.signToken !== '',
     appInfo: settings.appInfo,
+    ...(settings.customAppInfo ? { customAppInfo: settings.customAppInfo } : {}),
     appInfoOptions: bundledAppInfoOptions(),
   };
 }

@@ -1,6 +1,6 @@
 import type { AppErrorKind } from '@acidify/cecilia-core/errors';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
-import type { AccountSettings } from '@acidify/cecilia-core/model/settings';
+import { type AccountSettings, customAppInfoId, parseCustomAppInfo } from '@acidify/cecilia-core/model/settings';
 import {
   type AccountsState,
   type AddAccountInput,
@@ -160,7 +160,11 @@ export class LocalAccountBackend implements AccountRunner {
     if (this.options.mock) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '模拟模式不支持添加账号' });
     }
-    if (this.validAppInfos.size > 0 && !this.validAppInfos.has(input.appInfo)) {
+    if (input.appInfo === customAppInfoId) {
+      if (!parseCustomAppInfo(input.customAppInfo)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '自定义协议版本参数不正确' });
+      }
+    } else if (this.validAppInfos.size > 0 && !this.validAppInfos.has(input.appInfo)) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '所选的协议版本不存在' });
     }
     const id = profileIdOf(input.uin);

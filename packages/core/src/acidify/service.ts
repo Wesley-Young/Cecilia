@@ -1,6 +1,5 @@
 import {
   AcidifyClient as AcidifyProtocolClient,
-  type BundledAppInfo,
   ConnectionStateDisconnected,
   ConnectionStateOnline,
   CoroutineScope,
@@ -123,7 +122,7 @@ import type {
 } from '#core/model/sync.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
-import { bundledAppInfo } from './app-info.ts';
+import { resolveAppInfoJson } from './app-info.ts';
 import type { IdentityCache } from './identities.ts';
 import {
   fromCollectionContent,
@@ -300,7 +299,7 @@ interface ClientOptionsConfig {
   uin: number;
   signUrl: string;
   signToken: string;
-  appInfo: BundledAppInfo;
+  appInfoJson: string;
 }
 
 const voiceTranscriptionTimeoutMs = 30_000;
@@ -391,14 +390,14 @@ export class AcidifyClient extends ChatClient {
     await this.disconnect();
     if (this.disposed || this.generation !== generation) return;
 
-    const appInfo = bundledAppInfo(settings.appInfo);
+    const appInfoJson = resolveAppInfoJson(settings.appInfo, settings.customAppInfo);
     if (!isComplete(settings) || settings.uin === null) {
       this.config = undefined;
       this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '请先完成账号设置' });
       return;
     }
-    if (!appInfo) {
+    if (!appInfoJson) {
       this.config = undefined;
       this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '所选的协议版本已不可用，请重新选择' });
@@ -409,7 +408,7 @@ export class AcidifyClient extends ChatClient {
       uin: settings.uin,
       signUrl: settings.signUrl,
       signToken: settings.signToken,
-      appInfo,
+      appInfoJson,
     };
     const saved = await this.loadSession(settings.uin);
     const autoLogin = await this.settings.isAutoLogin();
@@ -463,7 +462,7 @@ export class AcidifyClient extends ChatClient {
       : config.signUrl;
     const signProvider = new LagrangeUrlSignProvider(scope, signUrl, config.signToken, BigInt(config.uin));
     const client = AcidifyProtocolClient.createPc({
-      appInfoJson: config.appInfo.json,
+      appInfoJson: config.appInfoJson,
       sessionJson: sessionJson ?? null,
       signProvider,
       scope,

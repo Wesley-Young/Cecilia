@@ -19,6 +19,12 @@ import {
   maxImageSize,
   sniffImageFormat,
 } from '@acidify/cecilia-core/model/segment';
+import {
+  appInfoPlatforms,
+  customAppInfoId,
+  isValidSubAppId,
+  parseAppInfoBuild,
+} from '@acidify/cecilia-core/model/settings';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
 import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
@@ -106,25 +112,45 @@ const t = initTRPC.create({
   },
 });
 
-const addAccountInput = z.object({
-  uin: z
-    .number({ error: '请填写 QQ 号' })
-    .int('QQ 号不正确')
-    .min(10000, 'QQ 号不正确')
-    .max(99_999_999_999, 'QQ 号不正确'),
-  signUrl: z
-    .string()
+const customAppInfoInput = z.object({
+  platform: z.enum(appInfoPlatforms, { error: '请选择平台' }),
+  version: z
+    .string({ error: '请填写版本号' })
     .trim()
-    .min(1, '请填写签名服务地址')
-    .refine((value) => /^https?:\/\//.test(value) && URL.canParse(value), '签名服务地址应以 http:// 或 https:// 开头'),
-  signToken: z
-    .string()
-    .trim()
-    .optional()
-    .transform((value) => value || undefined),
-  copySignTokenFrom: z.string().min(1).optional(),
-  appInfo: z.string().min(1, '请选择协议版本'),
+    .min(1, '请填写版本号')
+    .refine((value) => parseAppInfoBuild(value) !== null, '版本号格式不正确，如 3.2.35-54395'),
+  subAppId: z.number({ error: '请填写 SubAppId' }).refine((value) => isValidSubAppId(value), 'SubAppId 不正确'),
 });
+
+const addAccountInput = z
+  .object({
+    uin: z
+      .number({ error: '请填写 QQ 号' })
+      .int('QQ 号不正确')
+      .min(10000, 'QQ 号不正确')
+      .max(99_999_999_999, 'QQ 号不正确'),
+    signUrl: z
+      .string()
+      .trim()
+      .min(1, '请填写签名服务地址')
+      .refine(
+        (value) => /^https?:\/\//.test(value) && URL.canParse(value),
+        '签名服务地址应以 http:// 或 https:// 开头',
+      ),
+    signToken: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => value || undefined),
+    copySignTokenFrom: z.string().min(1).optional(),
+    appInfo: z.string().min(1, '请选择协议版本'),
+    customAppInfo: customAppInfoInput.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.appInfo === customAppInfoId && !data.customAppInfo) {
+      ctx.addIssue({ code: 'custom', path: ['customAppInfo'], message: '请填写自定义协议版本信息' });
+    }
+  });
 
 const profileIdInput = z.object({ id: z.string().regex(/^uin-[1-9]\d{4,10}$/, '无效的账号标识') });
 

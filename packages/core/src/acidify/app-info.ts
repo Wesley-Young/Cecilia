@@ -1,9 +1,63 @@
 import { type BundledAppInfo, BundledAppInfos } from '@acidify/core';
 
-import type { AppInfoOption } from '#core/model/settings.ts';
+import {
+  type AppInfoOption,
+  type AppInfoPlatform,
+  type CustomAppInfo,
+  customAppInfoId,
+  isAppInfoPlatform,
+  parseAppInfoBuild,
+  parseCustomAppInfo,
+} from '#core/model/settings.ts';
+
+/** JSON shape consumed by `@acidify/core`'s `PcAppInfo.fromJson`. */
+interface PcAppInfoPayload {
+  Os: string;
+  Kernel: string;
+  VendorOs: string;
+  CurrentVersion: string;
+  MiscBitmap: number;
+  PtVersion: string;
+  SsoVersion: number;
+  PackageName: string;
+  WtLoginSdk: string;
+  AppId: number;
+  SubAppId: number;
+  AppClientVersion: number;
+  MainSigMap: number;
+  SubSigMap: number;
+  NTLoginType: number;
+}
 
 /** The AppInfo presented when none is chosen: acidify's default bundled Linux PC profile. */
 export const defaultAppInfo: string = BundledAppInfos.defaultPcId();
+
+let cachedTemplates: Map<AppInfoPlatform, PcAppInfoPayload> | undefined;
+
+function buildNumberOf(id: string): number {
+  const match = /_(\d+)$/.exec(id);
+  return match ? Number(match[1]) : 0;
+}
+
+/** Picks the newest bundled PC AppInfo per platform as the base template for custom overrides. */
+function platformTemplates(): Map<AppInfoPlatform, PcAppInfoPayload> {
+  if (cachedTemplates) return cachedTemplates;
+  const best = new Map<AppInfoPlatform, { build: number; info: BundledAppInfo }>();
+  for (const info of BundledAppInfos.pc()) {
+    if (!isAppInfoPlatform(info.os)) continue;
+    const build = buildNumberOf(info.id);
+    const current = best.get(info.os);
+    if (!current || build > current.build) {
+      best.set(info.os, { build, info });
+    }
+  }
+  const templates = new Map<AppInfoPlatform, PcAppInfoPayload>();
+  for (const [os, { info }] of best) {
+    templates.set(os, JSON.parse(info.json) as PcAppInfoPayload);
+  }
+  cachedTemplates = templates;
+  return templates;
+}
 
 /**
  * Every PC AppInfo bundled with this version of `@acidify/core`, read at runtime so an upgrade brings its new versions.
@@ -12,8 +66,7 @@ export const defaultAppInfo: string = BundledAppInfos.defaultPcId();
 export function bundledAppInfoOptions(): AppInfoOption[] {
   const byOs = new Map<string, Array<{ build: number; option: AppInfoOption }>>();
   for (const info of BundledAppInfos.pc()) {
-    const match = /_(\d+)$/.exec(info.id);
-    const build = match ? Number(match[1]) : 0;
+    const build = buildNumberOf(info.id);
     const group = byOs.get(info.os) ?? [];
     group.push({ build, option: { id: info.id, label: `${info.os} ${info.currentVersion}` } });
     byOs.set(info.os, group);
@@ -23,4 +76,29 @@ export function bundledAppInfoOptions(): AppInfoOption[] {
 
 export function bundledAppInfo(id: string): BundledAppInfo | undefined {
   return BundledAppInfos.pcById(id) ?? undefined;
+}
+
+/** Builds a `PcAppInfo` JSON string from user-supplied platform, version, and SubAppId. */
+export function buildCustomAppInfoJson(input: CustomAppInfo): string | undefined {
+  const parsed = parseCustomAppInfo(input);
+  if (!parsed) return undefined;
+  const build = parseAppInfoBuild(parsed.version);
+  if (build === null) return undefined;
+  const template = platformTemplates().get(parsed.platform);
+  if (!template) return undefined;
+  const payload: PcAppInfoPayload = {
+    ...template,
+    CurrentVersion: parsed.version,
+    SubAppId: parsed.subAppId,
+    AppClientVersion: build,
+  };
+  return JSON.stringify(payload);
+}
+
+/** Resolves either a bundled AppInfo id or `'custom'` + `customAppInfo` into `PcAppInfo` JSON. */
+export function resolveAppInfoJson(appInfo: string, customAppInfo?: CustomAppInfo): string | undefined {
+  if (appInfo === customAppInfoId) {
+    return customAppInfo ? buildCustomAppInfoJson(customAppInfo) : undefined;
+  }
+  return bundledAppInfo(appInfo)?.json;
 }

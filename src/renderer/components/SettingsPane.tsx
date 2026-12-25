@@ -1467,7 +1467,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
               </div>
             ) : (
               <SettingsForm
-                key={`${settings.data.uin ?? ''}:${settings.data.signUrl}:${settings.data.hasSignToken}:${settings.data.appInfo}`}
+                key={`${settings.data.uin ?? ''}:${settings.data.signUrl}:${settings.data.hasSignToken}:${settings.data.appInfo}:${settings.data.customAppInfo?.platform ?? ''}:${settings.data.customAppInfo?.version ?? ''}:${settings.data.customAppInfo?.subAppId ?? ''}`}
                 settings={settings.data}
                 variant="secondary"
                 actionSize="sm"
