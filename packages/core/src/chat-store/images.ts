@@ -1,6 +1,7 @@
 import type { KyselyService } from '@fraqjs/plugin-kysely';
 
-import type { ChatClient } from '#core/client/service.ts';
+import { hasRKeyParam } from '#core/acidify/rkey-cache.ts';
+import type { ChatClient, MediaUrlOptions } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import {
@@ -100,8 +101,8 @@ export class ImageTransfer {
   }
 
   /** Where to load an image from: its saved file when it was sent from here, the server otherwise. */
-  async imageUrl(fileId: string): Promise<string> {
-    if (!fileId.startsWith(localImage)) return this.client.getImageUrl(fileId);
+  async imageUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    if (!fileId.startsWith(localImage)) return this.client.getImageUrl(fileId, options);
     const name = fileId.slice(localImage.length);
     const format = extname(name).slice(1);
     if (basename(name) !== name || !(format in mimeTypes)) throw new AppError('bad_request', '无效的图片');
@@ -134,7 +135,14 @@ export class ImageTransfer {
       fallbackFormat = ext as ImageFormat;
     } else {
       const src = await this.client.getUploadableImageUrl(fileId);
-      data = await this.fetchBytes(src);
+      try {
+        data = await this.fetchBytes(src);
+      } catch (error) {
+        if (!hasRKeyParam(src)) throw error;
+        const freshSrc = await this.client.getUploadableImageUrl(fileId, { refresh: true });
+        if (freshSrc === src) throw error;
+        data = await this.fetchBytes(freshSrc);
+      }
     }
     if (data.byteLength === 0) throw new AppError('bad_request', '无效的图片');
     const format = sniffImageFormat(data) ?? fallbackFormat;

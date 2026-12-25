@@ -142,7 +142,15 @@ async function resolveAudioUrl(fileId: string): Promise<string> {
     return cached.src;
   }
   const remoteUrl = await coreClient.media.recordUrl.query({ fileId });
-  const stored = await shellClient.media.cacheVoice.mutate({ accountId, fileId, url: remoteUrl });
+  let stored: { src: string };
+  try {
+    stored = await shellClient.media.cacheVoice.mutate({ accountId, fileId, url: remoteUrl });
+  } catch (error) {
+    if (!/^https?:\/\//.test(remoteUrl) || !/[?&]rkey=[^&#]+/.test(remoteUrl)) throw error;
+    const freshUrl = await coreClient.media.recordUrl.query({ fileId, refresh: true });
+    if (freshUrl === remoteUrl) throw error;
+    stored = await shellClient.media.cacheVoice.mutate({ accountId, fileId, url: freshUrl });
+  }
   rememberUrl(fileId, stored.src);
   return stored.src;
 }

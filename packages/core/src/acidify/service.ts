@@ -56,6 +56,7 @@ import {
   type FileDownloadTarget,
   type FileUploadTarget,
   type LogoutOptions,
+  type MediaUrlOptions,
   type PinnedPeers,
   type RecallReceipt,
   type SendResult,
@@ -183,6 +184,7 @@ import {
   toUinList,
   toUserProfile,
 } from './mapper.ts';
+import { MediaRKeyCache } from './rkey-cache.ts';
 import {
   createFaceDetailProvider,
   createIdentityResolver,
@@ -342,6 +344,7 @@ export class AcidifyClient extends ChatClient {
   private generation = 0;
   private retries = 0;
   private readonly lastCustomFaceDescs = new Map<string, string>();
+  private readonly rkeys = new MediaRKeyCache();
   private retryTimer: NodeJS.Timeout | undefined;
   private lastDisconnectNoticeAt = 0;
   private transcriptionRequestSeq = Math.floor(Math.random() * 0x7fff_0000);
@@ -844,7 +847,10 @@ export class AcidifyClient extends ChatClient {
 
   /** Goes offline (when requested), closes transport/HTTP resources, and cancels the coroutine scope. */
   private async destroyConnection(connection: Connection, sendOffline = true) {
-    if (this.connection === connection) this.connection = undefined;
+    if (this.connection === connection) {
+      this.connection = undefined;
+      this.rkeys.clear();
+    }
     connection.abortController.abort();
     connection.unsubscribeEvents();
     const disconnectError = new AppError('precondition_failed', '连接已断开');
@@ -1609,28 +1615,41 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  async getImageUrl(fileId: string): Promise<string> {
-    return this.online().media.getDownloadUrl(fileId);
+  async getImageUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    const client = this.online();
+    return this.rkeys.resolve('image', fileId, () => client.media.getDownloadUrl(fileId), options);
   }
 
-  async getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
+  async getVideoThumbnailUrl(fileId: string, thumbFileId?: string, options?: MediaUrlOptions): Promise<string> {
     const client = this.online();
     if (thumbFileId && thumbFileId !== fileId) {
       try {
-        return await client.media.getVideoThumbnailUrl(thumbFileId);
+        return await this.rkeys.resolve(
+          'video-thumb',
+          thumbFileId,
+          () => client.media.getVideoThumbnailUrl(thumbFileId),
+          options,
+        );
       } catch (error) {
         this.ctx.logger.warn('Cannot fetch video thumbnail via thumbFileId, falling back to fileId', error);
       }
     }
-    return client.media.getVideoThumbnailUrl(fileId);
+    return this.rkeys.resolve('video-thumb', fileId, () => client.media.getVideoThumbnailUrl(fileId), options);
   }
 
-  async getVideoUrl(fileId: string): Promise<string> {
-    return this.online().media.getDownloadUrl(fileId);
+  async getVideoUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    const client = this.online();
+    return this.rkeys.resolve('video', fileId, () => client.media.getDownloadUrl(fileId), options);
   }
 
-  async getRecordUrl(fileId: string): Promise<string> {
-    return this.online().media.getRecordDownloadUrl(fileId, RecordFormat.ORIGINAL_SILK);
+  async getRecordUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    const client = this.online();
+    return this.rkeys.resolve(
+      'record',
+      fileId,
+      () => client.media.getRecordDownloadUrl(fileId, RecordFormat.ORIGINAL_SILK),
+      options,
+    );
   }
 
   async transcribeVoice(peer: Peer, seq: number): Promise<string> {

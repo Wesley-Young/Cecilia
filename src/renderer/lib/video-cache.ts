@@ -116,17 +116,26 @@ export async function ensureVideoCached(
   const accountId = await activeAccountId();
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-  const onDisk = await shellClient.media.videoCached.query({ accountId, fileId });
+  const onDisk = await shellClient.media.videoCached.query({ accountId, fileId }, { signal });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (onDisk) {
     remember(fileId, onDisk);
     return onDisk;
   }
 
-  const remoteUrl = await coreClient.media.videoUrl.query({ fileId });
+  const remoteUrl = await coreClient.media.videoUrl.query({ fileId }, { signal });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
-  const stored = await subscribeCacheVideo(accountId, fileId, remoteUrl, { signal, onProgress });
+  let stored: CachedVideo;
+  try {
+    stored = await subscribeCacheVideo(accountId, fileId, remoteUrl, { signal, onProgress });
+  } catch (error) {
+    if (signal?.aborted || !/^https?:\/\//.test(remoteUrl) || !/[?&]rkey=[^&#]+/.test(remoteUrl)) throw error;
+    const freshUrl = await coreClient.media.videoUrl.query({ fileId, refresh: true }, { signal });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (freshUrl === remoteUrl) throw error;
+    stored = await subscribeCacheVideo(accountId, fileId, freshUrl, { signal, onProgress });
+  }
   remember(fileId, stored);
   return stored;
 }

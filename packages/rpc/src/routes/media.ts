@@ -15,17 +15,25 @@ export type FileUploadFinishEvent =
 export function mediaRoutes(store: ChatStore, client: ChatClient) {
   return {
     imageUrl: publicProcedure
-      .input(z.object({ fileId: z.string().min(1) }))
-      .query(({ input }) => store.images.imageUrl(input.fileId)),
+      .input(z.object({ fileId: z.string().min(1), refresh: z.boolean().optional() }))
+      .query(({ input }) => store.images.imageUrl(input.fileId, input.refresh ? { refresh: true } : undefined)),
     videoThumbnailUrl: publicProcedure
-      .input(z.object({ fileId: z.string().min(1), thumbFileId: z.string().min(1).optional() }))
-      .query(({ input }) => client.getVideoThumbnailUrl(input.fileId, input.thumbFileId)),
+      .input(
+        z.object({
+          fileId: z.string().min(1),
+          thumbFileId: z.string().min(1).optional(),
+          refresh: z.boolean().optional(),
+        }),
+      )
+      .query(({ input }) =>
+        client.getVideoThumbnailUrl(input.fileId, input.thumbFileId, input.refresh ? { refresh: true } : undefined),
+      ),
     videoUrl: publicProcedure
-      .input(z.object({ fileId: z.string().min(1) }))
-      .query(({ input }) => client.getVideoUrl(input.fileId)),
+      .input(z.object({ fileId: z.string().min(1), refresh: z.boolean().optional() }))
+      .query(({ input }) => client.getVideoUrl(input.fileId, input.refresh ? { refresh: true } : undefined)),
     recordUrl: publicProcedure
-      .input(z.object({ fileId: z.string().min(1) }))
-      .query(({ input }) => client.getRecordUrl(input.fileId)),
+      .input(z.object({ fileId: z.string().min(1), refresh: z.boolean().optional() }))
+      .query(({ input }) => client.getRecordUrl(input.fileId, input.refresh ? { refresh: true } : undefined)),
     transcribeVoice: publicProcedure
       .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
       .query(({ input }) => client.transcribeVoice(input.peer, input.seq)),

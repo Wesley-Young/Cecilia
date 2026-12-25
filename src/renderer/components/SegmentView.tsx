@@ -72,7 +72,7 @@ import {
   useChatImageProgress,
 } from '@/lib/image-cache';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
-import { core, errorMessage } from '@/lib/rpc';
+import { core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
 import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
 
 export { isPicture, type PictureSegment };
@@ -565,13 +565,13 @@ export function VideoView({
   onRecall?: () => void;
 }) {
   const openVideo = useVideoViewer();
-  const url = useQuery(
-    core.media.videoThumbnailUrl.queryOptions(
-      { fileId: segment.fileId, ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}) },
-      { staleTime: imageUrlLifetime },
-    ),
-  );
+  const videoThumbInput = {
+    fileId: segment.fileId,
+    ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}),
+  };
+  const url = useQuery(core.media.videoThumbnailUrl.queryOptions(videoThumbInput, { staleTime: imageUrlLifetime }));
   const imageRef = useRef<HTMLImageElement>(null);
+  const refreshedUrlRef = useRef<string | undefined>(undefined);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -629,7 +629,23 @@ export function VideoView({
             alt="视频封面"
             draggable={false}
             onLoad={() => setLoaded(src)}
-            onError={() => setBroken(src)}
+            onError={() => {
+              if (/^https?:\/\//.test(src) && /[?&]rkey=[^&#]+/.test(src) && refreshedUrlRef.current !== src) {
+                refreshedUrlRef.current = src;
+                void coreClient.media.videoThumbnailUrl
+                  .query({ ...videoThumbInput, refresh: true })
+                  .then((freshUrl) => {
+                    if (freshUrl && freshUrl !== src) {
+                      queryClient.setQueryData(core.media.videoThumbnailUrl.queryKey(videoThumbInput), freshUrl);
+                    } else {
+                      setBroken(src);
+                    }
+                  })
+                  .catch(() => setBroken(src));
+                return;
+              }
+              setBroken(src);
+            }}
             className={`size-full object-cover transition-opacity duration-150 ${ready ? 'opacity-100' : 'opacity-0'}`}
           />
         )}

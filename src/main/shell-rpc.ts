@@ -404,7 +404,7 @@ export interface MediaCacheSession {
   getCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
   reloadCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
   getImageCached(accountId: string, fileId: string): Promise<CachedImage | null>;
-  cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage>;
+  cacheImage(accountId: string, fileId: string, url: string, signal?: AbortSignal): Promise<CachedImage>;
   /** Emits queue/download progress updates for chat images, or `null` when the service disposes. */
   onImageProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void;
   readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined>;
@@ -807,7 +807,7 @@ export function createShellRouter(
             url: z.string().regex(/^https?:\/\//),
           }),
         )
-        .mutation(({ input }) => media.cacheImage(input.accountId, input.fileId, input.url)),
+        .mutation(({ input, signal }) => media.cacheImage(input.accountId, input.fileId, input.url, signal)),
       imageProgress: t.procedure.subscription(({ signal }) =>
         listenEvents<ImageCacheProgressUpdate>((listener) => media.onImageProgress(listener), signal),
       ),

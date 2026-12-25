@@ -81,6 +81,11 @@ export interface RecallReceipt {
 
 export type FaceDetailLookup = (faceId: string) => FaceDetail | null;
 
+export interface MediaUrlOptions {
+  /** Bypasses any cached `rkey` URL template and requests a fresh temporary URL from the server. */
+  refresh?: boolean;
+}
+
 export interface FileDownloadTarget {
   peer: Peer;
   fileId: string;
@@ -237,26 +242,26 @@ export abstract class ChatClient {
   abstract markRead(peer: Peer, seq: number, time: number): Promise<void>;
 
   /** A temporary URL for an image segment's `fileId`; it expires after a while. */
-  abstract getImageUrl(fileId: string): Promise<string>;
+  abstract getImageUrl(fileId: string, options?: MediaUrlOptions): Promise<string>;
 
   /** A downloadable raster image URL used when re-uploading an existing image (`+1` / merged forward). */
-  getUploadableImageUrl(fileId: string): Promise<string> {
-    return this.getImageUrl(fileId);
+  getUploadableImageUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    return this.getImageUrl(fileId, options);
   }
 
   /** A temporary URL for a video segment's cover thumbnail; it expires after a while. */
-  abstract getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string>;
+  abstract getVideoThumbnailUrl(fileId: string, thumbFileId?: string, options?: MediaUrlOptions): Promise<string>;
 
   /** A downloadable raster thumbnail URL used when re-uploading an existing video in a merged forward. */
-  getUploadableVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
-    return this.getVideoThumbnailUrl(fileId, thumbFileId);
+  getUploadableVideoThumbnailUrl(fileId: string, thumbFileId?: string, options?: MediaUrlOptions): Promise<string> {
+    return this.getVideoThumbnailUrl(fileId, thumbFileId, options);
   }
 
   /** A temporary download URL for a video segment's `fileId`; it expires after a while. */
-  abstract getVideoUrl(fileId: string): Promise<string>;
+  abstract getVideoUrl(fileId: string, options?: MediaUrlOptions): Promise<string>;
 
   /** A temporary download URL for a voice (`record`) segment's `fileId`; it expires after a while. */
-  abstract getRecordUrl(fileId: string): Promise<string>;
+  abstract getRecordUrl(fileId: string, options?: MediaUrlOptions): Promise<string>;
 
   /** Transcribes a voice (`record`) message in a friend or group chat to text on demand. */
   abstract transcribeVoice(peer: Peer, seq: number): Promise<string>;

@@ -124,8 +124,8 @@ export class MediaCacheService {
     return this.imageCache.getCached(accountId, fileId);
   }
 
-  cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage> {
-    return this.imageCache.cache(accountId, fileId, url);
+  cacheImage(accountId: string, fileId: string, url: string, signal?: AbortSignal): Promise<CachedImage> {
+    return this.imageCache.cache(accountId, fileId, url, signal);
   }
 
   onImageProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void {

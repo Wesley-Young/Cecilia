@@ -84,11 +84,23 @@ export type ImageCacheProgressUpdate =
       phase: 'done';
     };
 
-/** One deduplicated in-flight download, tracking all waiting `fileId`s and its latest reported state. */
+/** One deduplicated in-flight download, tracking active callers for reference-counted cancellation. */
 interface InFlightImage {
   promise: Promise<CachedImage>;
-  fileIds: Set<string>;
+  controller: AbortController;
+  callers: Set<symbol>;
+  /** Refcount per `fileId` sharing this cache key so cancelling one caller clears only its own progress state. */
+  fileIdCounts: Map<string, number>;
   lastState: { phase: 'queued' | 'downloading'; received: number; total: number } | undefined;
+}
+
+interface DownloadWaiter {
+  wake: () => void;
+  cancel: () => void;
+}
+
+function abortedError(): TRPCError {
+  return new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: '图片加载已取消' });
 }
 
 /** What one profile's directory holds, kept in step with every write and removal made here. */
@@ -111,7 +123,7 @@ export class ImageCache {
   private readonly inFlight = new Map<string, InFlightImage>();
   private readonly progressListeners = new Set<(update: ImageCacheProgressUpdate | null) => void>();
   private readonly pruning = new Map<string, Promise<void>>();
-  private readonly downloadWaiters: Array<() => void> = [];
+  private readonly downloadWaiters: DownloadWaiter[] = [];
   private activeDownloads = 0;
   private maxCacheBytes: number;
 
@@ -169,36 +181,99 @@ export class ImageCache {
     };
   }
 
-  /** Downloads the image of `fileId` from `url` into the cache, returning its `/images/` path. */
-  cache(accountId: string, fileId: string, url: string): Promise<CachedImage> {
+  /**
+   * Downloads the image of `fileId` from `url` into the cache, returning its `/images/` path.
+   * Multiple callers sharing the same cache key coalesce onto one download; aborting a caller detaches it immediately,
+   * and cancelling the last caller evicts a queued task from the LIFO queue or aborts an in-flight fetch.
+   */
+  cache(accountId: string, fileId: string, url: string, signal?: AbortSignal): Promise<CachedImage> {
+    if (signal?.aborted) return Promise.reject(abortedError());
     const profileId = assertProfileId(accountId);
     // By cache key, so that two messages carrying the same picture share one download.
     const key = `${profileId}\0${cacheKey(fileId)}`;
-    const existing = this.inFlight.get(key);
-    if (existing) {
-      if (!existing.fileIds.has(fileId)) {
-        existing.fileIds.add(fileId);
-        if (existing.lastState) {
-          this.emitProgress({ accountId: profileId, fileIds: [fileId], ...existing.lastState });
+    let entry = this.inFlight.get(key);
+    if (entry) {
+      const previousCount = entry.fileIdCounts.get(fileId) ?? 0;
+      entry.fileIdCounts.set(fileId, previousCount + 1);
+      if (previousCount === 0 && entry.lastState) {
+        this.emitProgress({ accountId: profileId, fileIds: [fileId], ...entry.lastState });
+      }
+    } else {
+      const created: InFlightImage = {
+        promise: undefined as unknown as Promise<CachedImage>,
+        controller: new AbortController(),
+        callers: new Set(),
+        fileIdCounts: new Map([[fileId, 1]]),
+        lastState: undefined,
+      };
+      const promise = this.loadAndCache(profileId, fileId, url, created).finally(() => {
+        if (this.inFlight.get(key) === created) this.inFlight.delete(key);
+        if (created.lastState) {
+          created.lastState = undefined;
+          const remainingIds = [...created.fileIdCounts.keys()];
+          if (remainingIds.length > 0) {
+            this.emitProgress({ accountId: profileId, fileIds: remainingIds, phase: 'done' });
+          }
         }
-      }
-      return existing.promise;
+      });
+      // Prevent unhandled rejection when the last caller aborts before the shared promise settles.
+      promise.catch(() => undefined);
+      created.promise = promise;
+      this.inFlight.set(key, created);
+      entry = created;
     }
-    const entry: InFlightImage = {
-      promise: undefined as unknown as Promise<CachedImage>,
-      fileIds: new Set([fileId]),
-      lastState: undefined,
-    };
-    const promise = this.loadAndCache(profileId, fileId, url, entry).finally(() => {
-      this.inFlight.delete(key);
-      if (entry.lastState) {
-        entry.lastState = undefined;
-        this.emitProgress({ accountId: profileId, fileIds: [...entry.fileIds], phase: 'done' });
+
+    const active = entry;
+    const caller = Symbol();
+    active.callers.add(caller);
+
+    const detachCaller = (emitDoneIfLastForFileId: boolean) => {
+      if (!active.callers.delete(caller)) return;
+      const nextCount = (active.fileIdCounts.get(fileId) ?? 1) - 1;
+      if (nextCount <= 0) {
+        active.fileIdCounts.delete(fileId);
+        if (emitDoneIfLastForFileId && active.lastState) {
+          this.emitProgress({ accountId: profileId, fileIds: [fileId], phase: 'done' });
+        }
+      } else {
+        active.fileIdCounts.set(fileId, nextCount);
       }
+      if (active.callers.size === 0) {
+        if (this.inFlight.get(key) === active) this.inFlight.delete(key);
+        active.controller.abort();
+      }
+    };
+
+    if (!signal) {
+      return active.promise.finally(() => detachCaller(false));
+    }
+
+    return new Promise<CachedImage>((resolve, reject) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        detachCaller(true);
+        reject(abortedError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      active.promise.then(
+        (result) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          detachCaller(false);
+          resolve(result);
+        },
+        (error) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          detachCaller(false);
+          reject(error);
+        },
+      );
     });
-    entry.promise = promise;
-    this.inFlight.set(key, entry);
-    return promise;
   }
 
   /** The bytes of a file this cache serves; undefined when the name is not one of its own or the file is gone. */
@@ -227,8 +302,9 @@ export class ImageCache {
 
   dispose() {
     this.controller.abort();
+    for (const entry of this.inFlight.values()) entry.controller.abort();
     this.inFlight.clear();
-    for (const wake of this.downloadWaiters.splice(0)) wake();
+    for (const waiter of this.downloadWaiters.splice(0)) waiter.cancel();
     for (const listener of this.progressListeners) listener(null);
     this.progressListeners.clear();
   }
@@ -245,7 +321,10 @@ export class ImageCache {
     total: number,
   ) {
     entry.lastState = { phase, received, total };
-    this.emitProgress({ accountId: profileId, fileIds: [...entry.fileIds], phase, received, total });
+    const fileIds = [...entry.fileIdCounts.keys()];
+    if (fileIds.length > 0) {
+      this.emitProgress({ accountId: profileId, fileIds, phase, received, total });
+    }
   }
 
   private cacheDirOf(profileId: string): string {
@@ -304,10 +383,12 @@ export class ImageCache {
     const cached = await this.getCached(profileId, fileId);
     if (cached) return cached;
 
+    const taskSignal = entry.controller.signal;
     const bytes = await this.withDownloadSlot(
+      taskSignal,
       () => this.reportProgress(profileId, entry, 'queued', 0, 0),
       () =>
-        this.download(url, (received, total) => {
+        this.download(url, taskSignal, (received, total) => {
           this.reportProgress(profileId, entry, 'downloading', received, total);
         }),
     );
@@ -343,8 +424,12 @@ export class ImageCache {
     return { src: this.publicUrlOf(profileId, name) };
   }
 
-  private async download(url: string, onProgress: (received: number, total: number) => void): Promise<Uint8Array> {
-    if (this.controller.signal.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片加载已取消' });
+  private async download(
+    url: string,
+    taskSignal: AbortSignal,
+    onProgress: (received: number, total: number) => void,
+  ): Promise<Uint8Array> {
+    if (this.controller.signal.aborted || taskSignal.aborted) throw abortedError();
     onProgress(0, 0);
 
     const timeoutController = new AbortController();
@@ -357,7 +442,7 @@ export class ImageCache {
         timeoutController.abort();
       }, fetchTimeoutMs);
     };
-    const signal = AbortSignal.any([this.controller.signal, timeoutController.signal]);
+    const signal = AbortSignal.any([this.controller.signal, taskSignal, timeoutController.signal]);
 
     try {
       let response: Response;
@@ -441,7 +526,7 @@ export class ImageCache {
       return bytes;
     } catch (error) {
       if (error instanceof TRPCError) throw error;
-      if (this.controller.signal.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片加载已取消' });
+      if (this.controller.signal.aborted || taskSignal.aborted) throw abortedError();
       if (timedOut) {
         this.logger.warn('Chat image download timed out');
         throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载超时，请重试' });
@@ -456,24 +541,55 @@ export class ImageCache {
   /**
    * Runs `task` once fewer than `maxConcurrentDownloads` others run. The one asked for last goes first: scrolling
    * through a chat asks for every picture passed, and the ones wanted now are those of the place scrolled to.
+   * Aborting `signal` while queued removes the waiter immediately without ever claiming a download slot.
    */
-  private async withDownloadSlot<T>(onQueued: () => void, task: () => Promise<T>): Promise<T> {
+  private async withDownloadSlot<T>(signal: AbortSignal, onQueued: () => void, task: () => Promise<T>): Promise<T> {
+    if (this.controller.signal.aborted || signal.aborted) throw abortedError();
     if (this.activeDownloads >= maxConcurrentDownloads) {
       onQueued();
-      const { promise, resolve } = Promise.withResolvers<void>();
-      this.downloadWaiters.push(resolve);
-      await promise;
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const waiter: DownloadWaiter = {
+          wake: () => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+          },
+          cancel: () => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener('abort', onAbort);
+            reject(abortedError());
+          },
+        };
+        const onAbort = () => {
+          const index = this.downloadWaiters.indexOf(waiter);
+          if (index >= 0) this.downloadWaiters.splice(index, 1);
+          waiter.cancel();
+        };
+        this.downloadWaiters.push(waiter);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+      if (this.controller.signal.aborted || signal.aborted) {
+        this.releaseDownloadSlot();
+        throw abortedError();
+      }
     } else {
       this.activeDownloads += 1;
     }
     try {
       return await task();
     } finally {
-      // A waiter takes this slot over; it is given up only when nobody waits.
-      const next = this.downloadWaiters.pop();
-      if (next) next();
-      else this.activeDownloads -= 1;
+      this.releaseDownloadSlot();
     }
+  }
+
+  private releaseDownloadSlot() {
+    // A waiter takes this slot over; it is given up only when nobody waits.
+    const next = this.downloadWaiters.pop();
+    if (next) next.wake();
+    else this.activeDownloads -= 1;
   }
 
   private schedulePrune(profileId: string) {

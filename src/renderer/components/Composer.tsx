@@ -89,7 +89,7 @@ import {
   resolveCustomFaceSendPayload,
   resolveMarketFaceSendPayload,
 } from '@/lib/faces';
-import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
+import { chatImageOptions, imageUrlLifetime, markChatImageRefresh } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
   type DroppedPayload,
@@ -633,6 +633,7 @@ async function resolveRemoteImage(
       // Temporary CDN URLs can expire; retry once with a fresh URL for the same fileId.
       try {
         onProgress({ received: 0, total: 0 });
+        markChatImageRefresh(source.fileId);
         const fresh = await fetchImageUrl(source.fileId, { signal, staleTime: 0 });
         if (signal.aborted) return '';
         if (fresh === source.src) return errorMessage(error);
