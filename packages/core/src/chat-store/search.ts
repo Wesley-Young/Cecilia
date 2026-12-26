@@ -12,6 +12,7 @@ import { datalineNameOf, type Peer, type Scene } from '#core/model/peer.ts';
 import {
   type MessageSearchCursor,
   type MessageSearchHit,
+  type MessageSearchIndexState,
   type MessageSearchPage,
   maxSearchQueryLength,
   maxSearchQueryTerms,
@@ -31,6 +32,8 @@ export const maxSearchPageSize = 50;
 const backfillBatchSize = 200;
 /** Pause between backfill batches (ms) so protocol heartbeats and live RPC calls are never starved. */
 const backfillYieldMs = 16;
+/** Minimum interval between progress broadcasts during background backfill (ms). */
+const indexStateEmitIntervalMs = 200;
 /** Maximum characters extracted per message for FTS indexing. */
 const maxIndexedTextLength = 10_000;
 /** Maximum non-CJK sub-tokens joined into one phrase expression per search term. */
@@ -345,6 +348,8 @@ export class MessageSearchIndex {
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
   private indexing = false;
+  private remaining = 0;
+  private lastEmitAt = 0;
   private disposed = false;
   private recoveredOnce = false;
   private backfillTimer: ReturnType<typeof setTimeout> | undefined;
@@ -364,6 +369,18 @@ export class MessageSearchIndex {
 
   get isIndexing(): boolean {
     return this.indexing;
+  }
+
+  getIndexState(): MessageSearchIndexState {
+    return { indexing: this.indexing, remaining: this.indexing ? this.remaining : 0 };
+  }
+
+  private emitIndexState(force = false): void {
+    if (this.disposed) return;
+    const now = Date.now();
+    if (!force && now - this.lastEmitAt < indexStateEmitIntervalMs) return;
+    this.lastEmitAt = now;
+    this.ctx.emit('store/search-index', this.getIndexState());
   }
 
   /** Upserts or removes one message row in `cecilia_messages_fts` according to its current status and segments. */
@@ -409,8 +426,11 @@ export class MessageSearchIndex {
       })
       .finally(() => {
         if (this.backfillPromise === promise) {
+          const wasIndexing = this.indexing;
           this.indexing = false;
+          this.remaining = 0;
           this.backfillPromise = undefined;
+          if (wasIndexing) this.emitIndexState(true);
           if (shouldRequeue && !this.disposed) this.startBackfill();
         }
       });
@@ -471,6 +491,11 @@ export class MessageSearchIndex {
 
     this.indexing = true;
     let cursorId = state.cursor_id;
+    let countQuery = this.db.selectFrom('cecilia_messages').select((eb) => eb.fn.countAll<number>().as('count'));
+    if (cursorId !== null) countQuery = countQuery.where('id', '<', cursorId);
+    const countRow = await countQuery.executeTakeFirst();
+    this.remaining = Number(countRow?.count ?? 0);
+    this.emitIndexState(true);
     let processed = 0;
 
     while (!this.disposed) {
@@ -510,6 +535,7 @@ export class MessageSearchIndex {
 
       processed += step.count;
       cursorId = step.oldestId;
+      this.remaining = step.done ? 0 : Math.max(0, this.remaining - step.count);
 
       if (step.done) {
         await this.mergeIndex();
@@ -518,6 +544,8 @@ export class MessageSearchIndex {
         }
         return;
       }
+
+      this.emitIndexState(false);
 
       if (this.disposed) return;
       await this.yieldBackfill();

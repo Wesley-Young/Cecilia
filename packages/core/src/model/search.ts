@@ -30,6 +30,13 @@ export interface MessageSearchPage {
   indexing: boolean;
 }
 
+/** Live background FTS5 backfill status for local message search. */
+export interface MessageSearchIndexState {
+  indexing: boolean;
+  /** Approximate number of local messages remaining to be indexed; 0 when idle. */
+  remaining: number;
+}
+
 /** Maximum query length accepted by full-text search. */
 export const maxSearchQueryLength = 200;
 

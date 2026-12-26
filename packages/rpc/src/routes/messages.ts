@@ -115,6 +115,7 @@ export function messageRoutes(store: ChatStore) {
           limit: input.limit,
         }),
       ),
+    searchIndexState: publicProcedure.query(() => store.getSearchIndexState()),
     send: publicProcedure
       .input(
         z.object({

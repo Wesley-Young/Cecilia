@@ -415,6 +415,12 @@ export function applyUpdate(update: ChatUpdate) {
       });
       break;
     }
+    case 'search-index':
+      queryClient.setQueryData(core.messages.searchIndexState.queryKey(), update.state);
+      if (!update.state.indexing) {
+        void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey() });
+      }
+      break;
     case 'message-deleted':
       applyMessageDeleted(update.peer, update.id);
       break;

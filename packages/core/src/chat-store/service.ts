@@ -24,7 +24,7 @@ import {
 } from '#core/model/message.ts';
 import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
-import type { MessageSearchPage } from '#core/model/search.ts';
+import type { MessageSearchIndexState, MessageSearchPage } from '#core/model/search.ts';
 import {
   type GroupEssenceSegment,
   type GroupMemberIncreaseSegment,
@@ -1306,6 +1306,11 @@ export class ChatStore {
   /** Resets and schedules a non-blocking background rebuild of the FTS5 message search index. */
   scheduleSearchRebuild(): Promise<boolean> {
     return this.searchIndex.scheduleRebuild();
+  }
+
+  /** Returns the current background FTS5 search index backfill status and remaining row count. */
+  getSearchIndexState(): MessageSearchIndexState {
+    return this.searchIndex.getIndexState();
   }
 
   private async hasLocalOlderSent(peer: Peer, oldestSeq: number): Promise<boolean> {

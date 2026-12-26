@@ -23,6 +23,7 @@ import type {
 import type { NotificationUnreadCounts } from './notification.ts';
 import type { Peer } from './peer.ts';
 import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
+import type { MessageSearchIndexState } from './search.ts';
 
 export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' | 'invitation' | 'disband';
 
@@ -88,6 +89,8 @@ export type ChatEvents = {
   'store/message': ChatMessage;
   /** Non-live messages landed in SQLite via RegisterProxy info sync or gap-fill; cached histories for these peers are stale. */
   'store/messages-synced': { peers: Peer[] };
+  /** Background FTS5 search index backfill status changed. */
+  'store/search-index': MessageSearchIndexState;
   /** Whether post-online RegisterProxy info sync (including gap-fill) is currently running. */
   'sync/state': { syncing: boolean };
   /** A locally unsent (failed or duplicate pending) message was removed; `latest` is the peer's newest remaining message. */

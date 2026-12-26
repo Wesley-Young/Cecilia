@@ -63,7 +63,6 @@ import SidebarTabs, {
   type SidebarTab,
   tabLabels,
 } from '@/components/SidebarTabs';
-import { chatSearchPanelId } from '@/extensions/chat-search';
 import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import {
@@ -933,7 +932,7 @@ const ChatPane = memo(function ChatPane({
             if (entry.panel.when && !entry.panel.when({ conversation, online })) return null;
             const isOpen = activeSidePanel === entry.id;
             // Built-in panels with width-transition wrappers stay mounted when closed; unmount other extension panels.
-            if (!isOpen && entry.id !== groupMembersPanelId && entry.id !== chatSearchPanelId) return null;
+            if (!isOpen && entry.id !== groupMembersPanelId) return null;
             return (
               <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.id}`} extensionId={entry.extensionId}>
                 {entry.panel.render({
