@@ -243,12 +243,14 @@ function applyMessage(message: ChatMessage) {
     },
   );
   if (message.seq !== null && (message.status === 'sent' || message.status === 'recalled')) {
+    const matchesSearchPeer = (query: { queryKey: readonly unknown[] }) => {
+      const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+      return !meta?.input?.peer || samePeer(meta.input.peer, message.peer);
+    };
+    void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey(), predicate: matchesSearchPeer });
     void queryClient.invalidateQueries({
-      queryKey: core.messages.search.pathKey(),
-      predicate: (query) => {
-        const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
-        return !meta?.input?.peer || samePeer(meta.input.peer, message.peer);
-      },
+      queryKey: core.messages.searchActiveDates.pathKey(),
+      predicate: matchesSearchPeer,
     });
   }
 }
@@ -406,12 +408,14 @@ export function applyUpdate(update: ChatUpdate) {
       };
       void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey(), predicate: matchesPeer });
       void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey(), predicate: matchesPeer });
+      const matchesSearchPeer = (query: { queryKey: readonly unknown[] }) => {
+        const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+        return !meta?.input?.peer || peerKeys.has(peerKey(meta.input.peer));
+      };
+      void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey(), predicate: matchesSearchPeer });
       void queryClient.invalidateQueries({
-        queryKey: core.messages.search.pathKey(),
-        predicate: (query) => {
-          const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
-          return !meta?.input?.peer || peerKeys.has(peerKey(meta.input.peer));
-        },
+        queryKey: core.messages.searchActiveDates.pathKey(),
+        predicate: matchesSearchPeer,
       });
       break;
     }
@@ -419,6 +423,7 @@ export function applyUpdate(update: ChatUpdate) {
       queryClient.setQueryData(core.messages.searchIndexState.queryKey(), update.state);
       if (!update.state.indexing) {
         void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.searchActiveDates.pathKey() });
       }
       break;
     case 'message-deleted':

@@ -42,6 +42,7 @@ export function invalidateAfterNtqqImport() {
   void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey() });
   void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey() });
   void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey() });
+  void queryClient.invalidateQueries({ queryKey: core.messages.searchActiveDates.pathKey() });
   void queryClient.invalidateQueries({ queryKey: shell.storage.stats.queryKey() });
   void queryClient.invalidateQueries({ queryKey: chatImageKey });
   clearVoiceCache();

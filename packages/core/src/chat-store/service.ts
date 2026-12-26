@@ -24,7 +24,13 @@ import {
 } from '#core/model/message.ts';
 import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
-import type { MessageSearchIndexState, MessageSearchPage } from '#core/model/search.ts';
+import type {
+  MessageSearchIndexState,
+  MessageSearchPage,
+  SearchActiveDatesResult,
+  SearchDateWindow,
+  SearchMessageType,
+} from '#core/model/search.ts';
 import {
   type GroupEssenceSegment,
   type GroupMemberIncreaseSegment,
@@ -523,9 +529,18 @@ export class ChatStore {
     this.searchIndex.startBackfill();
   }
 
-  /** Searches locally persisted sent messages via SQLite FTS5, newest first. */
+  /** Searches locally persisted sent messages via SQLite FTS5 and/or type filters, newest first. */
   searchMessages(options: SearchMessagesOptions): Promise<MessageSearchPage> {
     return this.searchIndex.search(options);
+  }
+
+  /** Returns earliest/latest message timestamps and active local-day keys for a peer's date-filter calendar. */
+  getSearchActiveDates(
+    peer: Peer,
+    windows: readonly SearchDateWindow[],
+    type: SearchMessageType = 'all',
+  ): Promise<SearchActiveDatesResult> {
+    return this.searchIndex.getActiveDates(peer, windows, type);
   }
 
   /** Loads the messages inside a forwarded bundle from the server. */

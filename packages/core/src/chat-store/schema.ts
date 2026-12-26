@@ -3,6 +3,7 @@ import { type Generated, type Selectable, sql } from 'kysely';
 
 import type { ChatMessage, MessageStatus } from '#core/model/message.ts';
 import type { Scene } from '#core/model/peer.ts';
+import type { SearchMessageType } from '#core/model/search.ts';
 import { mergeAdjacentTextSegments, type Segment } from '#core/model/segment.ts';
 
 export interface MessageTable {
@@ -48,6 +49,14 @@ export interface MessageSearchStateTable {
   completed: number;
 }
 
+export interface MessageTypeTable {
+  scene: Scene;
+  peer_uin: number;
+  type: Exclude<SearchMessageType, 'all'>;
+  time: number;
+  message_id: number;
+}
+
 export interface DatalineDedupTable {
   peer_uin: number;
   dedup_key: string;
@@ -59,6 +68,7 @@ declare module '@fraqjs/plugin-kysely' {
     cecilia_messages: MessageTable;
     cecilia_message_reactions: MessageReactionTable;
     cecilia_message_search_state: MessageSearchStateTable;
+    cecilia_message_types: MessageTypeTable;
     cecilia_dataline_dedup: DatalineDedupTable;
   }
 }
@@ -243,6 +253,35 @@ export const messageSchema: SchemaDefinition = {
           .addColumn('seq', 'integer', (column) => column.notNull())
           .addPrimaryKeyConstraint('cecilia_dataline_dedup_pk', ['peer_uin', 'dedup_key'])
           .execute();
+      },
+    },
+    '010_message_search_filters': {
+      async up(db) {
+        await db.schema
+          .createIndex('cecilia_messages_peer_time')
+          .on('cecilia_messages')
+          .columns(['scene', 'peer_uin', 'time', 'id'])
+          .execute();
+        await db.schema
+          .createTable('cecilia_message_types')
+          .addColumn('scene', 'text', (column) => column.notNull())
+          .addColumn('peer_uin', 'integer', (column) => column.notNull())
+          .addColumn('type', 'text', (column) => column.notNull())
+          .addColumn('time', 'integer', (column) => column.notNull())
+          .addColumn('message_id', 'integer', (column) => column.notNull())
+          .addPrimaryKeyConstraint('cecilia_message_types_pk', ['message_id', 'type'])
+          .execute();
+        await sql`
+          create index cecilia_message_types_lookup
+          on cecilia_message_types (scene, peer_uin, type, time desc, message_id desc)
+        `.execute(db);
+        await sql`
+          create trigger cecilia_message_types_delete
+          after delete on cecilia_messages
+          begin
+            delete from cecilia_message_types where message_id = old.id;
+          end
+        `.execute(db);
       },
     },
   },

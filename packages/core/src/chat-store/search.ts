@@ -16,12 +16,15 @@ import {
   type MessageSearchPage,
   maxSearchQueryLength,
   maxSearchQueryTerms,
+  type SearchActiveDatesResult,
+  type SearchDateWindow,
+  type SearchMessageType,
 } from '#core/model/search.ts';
-import { defaultImageSummary, type Segment, visibleSegments } from '#core/model/segment.ts';
+import { defaultImageSummary, mergeAdjacentTextSegments, type Segment, visibleSegments } from '#core/model/segment.ts';
 import type { MessageRow } from './schema.ts';
 
 /** Bump whenever the tokenization or segment extraction rules change to trigger an automatic background rebuild. */
-export const searchIndexVersion = 1;
+export const searchIndexVersion = 2;
 
 /** Default page size for message search results. */
 export const defaultSearchPageSize = 30;
@@ -53,6 +56,80 @@ const suffixDigitsPattern = /^\d+$/;
 const ignoredImageSummaries = new Set([defaultImageSummary('normal'), defaultImageSummary('sticker')]);
 const ignoredMarketFaceSummaries = new Set(['[商城表情]', '[动画表情]', '[表情]']);
 const genericBracketOnlyPattern = /^\[[^\s[\]]+\]$/;
+const urlScanPattern = /(?<![A-Za-z])https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
+const trailingUrlPunctuation = /[.,;:!?]+$/;
+const validHostnamePattern = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/i;
+
+type IndexedMessageType = Exclude<SearchMessageType, 'all'>;
+
+function textHasHttpUrl(text: string): boolean {
+  if (!text) return false;
+  for (const match of text.matchAll(urlScanPattern)) {
+    const candidate = match[0].replace(trailingUrlPunctuation, '');
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && validHostnamePattern.test(parsed.hostname)) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed URL candidates.
+    }
+  }
+  return false;
+}
+
+/** Extracts the indexable filter categories present in a sent message's visible segments. */
+export function extractSearchMessageTypes(senderUin: number, segments: readonly Segment[]): IndexedMessageType[] {
+  if (isDeletedPlaceholder(senderUin, segments)) return [];
+  const shown = visibleSegments(segments);
+  const found = new Set<IndexedMessageType>();
+  for (const segment of shown) {
+    switch (segment.type) {
+      case 'image':
+        found.add('image');
+        break;
+      case 'video':
+        found.add('video');
+        break;
+      case 'file':
+        found.add('file');
+        break;
+      case 'record':
+        found.add('record');
+        break;
+      case 'forward':
+        found.add('forward');
+        break;
+      case 'light-app': {
+        const parsed = parseLightApp(segment.appName, segment.payload);
+        if (parsed?.kind === 'card' && !parsed.groupCard && !parsed.groupInvite) {
+          found.add('link');
+        }
+        break;
+      }
+      case 'text':
+        if (textHasHttpUrl(segment.text)) found.add('link');
+        break;
+      case 'markdown':
+        if (textHasHttpUrl(segment.content)) found.add('link');
+        break;
+      case 'mention':
+      case 'face':
+      case 'market-face':
+      case 'reply':
+      case 'unknown':
+      case 'nudge':
+      case 'group-member-increase':
+      case 'group-mute':
+      case 'group-whole-mute':
+      case 'group-essence':
+        break;
+      default:
+        unreachable(segment);
+    }
+  }
+  return [...found];
+}
 
 const unreachable = (value: never): never => {
   throw new Error(`Unhandled segment ${JSON.stringify(value)}`);
@@ -309,7 +386,10 @@ export function compileFtsQuery(rawQuery: string, peer?: Peer): string | null {
 
 type SqlExecutor = KyselyService['db'];
 
-type IndexableRow = Pick<MessageRow, 'id' | 'scene' | 'peer_uin' | 'seq' | 'sender_uin' | 'segments' | 'status'>;
+type IndexableRow = Pick<
+  MessageRow,
+  'id' | 'scene' | 'peer_uin' | 'seq' | 'time' | 'sender_uin' | 'segments' | 'status'
+>;
 
 interface SearchHitRow {
   id: number;
@@ -326,6 +406,9 @@ interface SearchHitRow {
 export interface SearchMessagesOptions {
   peer?: Peer;
   query: string;
+  type?: SearchMessageType;
+  startTime?: number;
+  endTime?: number;
   cursor?: MessageSearchCursor;
   limit?: number;
 }
@@ -383,15 +466,32 @@ export class MessageSearchIndex {
     this.ctx.emit('store/search-index', this.getIndexState());
   }
 
-  /** Upserts or removes one message row in `cecilia_messages_fts` according to its current status and segments. */
+  /** Upserts or removes one message row in `cecilia_messages_fts` and `cecilia_message_types`. */
   async syncRow(row: IndexableRow, executor: SqlExecutor = this.db): Promise<void> {
     await sql`delete from cecilia_messages_fts where rowid = ${row.id}`.execute(executor);
+    await executor.deleteFrom('cecilia_message_types').where('message_id', '=', row.id).execute();
     if (row.status !== 'sent' || row.seq === null) return;
     let segments: Segment[];
     try {
-      segments = JSON.parse(row.segments) as Segment[];
+      segments = mergeAdjacentTextSegments(JSON.parse(row.segments) as Segment[]);
     } catch {
       return;
+    }
+    const types = extractSearchMessageTypes(row.sender_uin, segments);
+    if (types.length > 0) {
+      await executor
+        .insertInto('cecilia_message_types')
+        .values(
+          types.map((type) => ({
+            scene: row.scene,
+            peer_uin: row.peer_uin,
+            type,
+            time: row.time,
+            message_id: row.id,
+          })),
+        )
+        .onConflict((conflict) => conflict.columns(['message_id', 'type']).doNothing())
+        .execute();
     }
     const text = extractSearchableText(row.sender_uin, segments);
     if (!text) return;
@@ -404,9 +504,10 @@ export class MessageSearchIndex {
     `.execute(executor);
   }
 
-  /** Removes a single message row from `cecilia_messages_fts` (no-op if not present). */
+  /** Removes a single message row from `cecilia_messages_fts` and `cecilia_message_types`. */
   async removeRow(id: number, executor: SqlExecutor = this.db): Promise<void> {
     await sql`delete from cecilia_messages_fts where rowid = ${id}`.execute(executor);
+    await executor.deleteFrom('cecilia_message_types').where('message_id', '=', id).execute();
   }
 
   /** Starts non-blocking, crash-resumable background backfill of existing messages (newest first). */
@@ -439,6 +540,7 @@ export class MessageSearchIndex {
 
   private async resetState(executor: SqlExecutor): Promise<void> {
     await sql`insert into cecilia_messages_fts(cecilia_messages_fts) values('delete-all')`.execute(executor);
+    await executor.deleteFrom('cecilia_message_types').execute();
     await executor
       .insertInto('cecilia_message_search_state')
       .values({ id: 1, index_version: searchIndexVersion, cursor_id: null, completed: 0 })
@@ -504,7 +606,7 @@ export class MessageSearchIndex {
       const step = await this.db.transaction().execute(async (trx) => {
         let query = trx
           .selectFrom('cecilia_messages')
-          .select(['id', 'scene', 'peer_uin', 'seq', 'sender_uin', 'segments', 'status'])
+          .select(['id', 'scene', 'peer_uin', 'seq', 'time', 'sender_uin', 'segments', 'status'])
           .orderBy('id', 'desc')
           .limit(backfillBatchSize);
         if (cursorId !== null) query = query.where('id', '<', cursorId);
@@ -576,14 +678,76 @@ export class MessageSearchIndex {
 
   /** Searches indexed sent messages in reverse chronological order (`time DESC, id DESC`). */
   async search(options: SearchMessagesOptions): Promise<MessageSearchPage> {
+    const type = options.type ?? 'all';
+    const hasQuery = options.query.trim().length > 0;
+    const limit = Math.min(Math.max(1, Math.floor(options.limit ?? defaultSearchPageSize)), maxSearchPageSize);
+    const hasRange = options.startTime !== undefined && options.endTime !== undefined;
+
+    if (!hasQuery) {
+      if (type === 'all') {
+        const peerFilter = options.peer
+          ? sql`and scene = ${options.peer.scene} and peer_uin = ${options.peer.uin}`
+          : sql``;
+        const timeFilter = hasRange ? sql`and time >= ${options.startTime} and time < ${options.endTime}` : sql``;
+        const cursorFilter = options.cursor
+          ? sql`and (time < ${options.cursor.time} or (time = ${options.cursor.time} and id < ${options.cursor.id}))`
+          : sql``;
+        const result = await sql<SearchHitRow>`
+          select id, scene, peer_uin, seq, time, sender_uin, sender_name, segments, outgoing
+          from cecilia_messages
+          where status = 'sent'
+            and seq is not null
+            ${peerFilter}
+            ${timeFilter}
+            ${cursorFilter}
+          order by time desc, id desc
+          limit ${limit + 1}
+        `.execute(this.db);
+        const hasMore = result.rows.length > limit;
+        const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
+        const items = await this.hydrateHits(pageRows, true);
+        const last = pageRows.at(-1);
+        const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
+        return { items, nextCursor, indexing: this.indexing };
+      }
+      const peerFilter = options.peer
+        ? sql`and t.scene = ${options.peer.scene} and t.peer_uin = ${options.peer.uin}`
+        : sql``;
+      const timeFilter = hasRange ? sql`and t.time >= ${options.startTime} and t.time < ${options.endTime}` : sql``;
+      const cursorFilter = options.cursor
+        ? sql`and (t.time < ${options.cursor.time} or (t.time = ${options.cursor.time} and t.message_id < ${options.cursor.id}))`
+        : sql``;
+      const result = await sql<SearchHitRow>`
+        select m.id, m.scene, m.peer_uin, m.seq, m.time, m.sender_uin, m.sender_name, m.segments, m.outgoing
+        from cecilia_message_types t
+        join cecilia_messages m on m.id = t.message_id
+        where t.type = ${type}
+          and m.status = 'sent'
+          and m.seq is not null
+          ${peerFilter}
+          ${timeFilter}
+          ${cursorFilter}
+        order by t.time desc, t.message_id desc
+        limit ${limit + 1}
+      `.execute(this.db);
+      const hasMore = result.rows.length > limit;
+      const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
+      const items = await this.hydrateHits(pageRows, true);
+      const last = pageRows.at(-1);
+      const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
+      return { items, nextCursor, indexing: this.indexing };
+    }
+
     const ftsMatch = compileFtsQuery(options.query, options.peer);
     if (!ftsMatch) {
       return { items: [], nextCursor: null, indexing: this.indexing };
     }
-    const limit = Math.min(Math.max(1, Math.floor(options.limit ?? defaultSearchPageSize)), maxSearchPageSize);
+    const typeJoin =
+      type !== 'all' ? sql`join cecilia_message_types t on t.message_id = m.id and t.type = ${type}` : sql``;
     const peerFilter = options.peer
       ? sql`and m.scene = ${options.peer.scene} and m.peer_uin = ${options.peer.uin}`
       : sql``;
+    const timeFilter = hasRange ? sql`and m.time >= ${options.startTime} and m.time < ${options.endTime}` : sql``;
     const cursorFilter = options.cursor
       ? sql`and (m.time < ${options.cursor.time} or (m.time = ${options.cursor.time} and m.id < ${options.cursor.id}))`
       : sql``;
@@ -594,10 +758,12 @@ export class MessageSearchIndex {
         select m.id, m.scene, m.peer_uin, m.seq, m.time, m.sender_uin, m.sender_name, m.segments, m.outgoing
         from cecilia_messages_fts f
         join cecilia_messages m on m.id = f.rowid
+        ${typeJoin}
         where cecilia_messages_fts match ${ftsMatch}
           and m.status = 'sent'
           and m.seq is not null
           ${peerFilter}
+          ${timeFilter}
           ${cursorFilter}
         order by m.time desc, m.id desc
         limit ${limit + 1}
@@ -614,13 +780,127 @@ export class MessageSearchIndex {
 
     const hasMore = result.rows.length > limit;
     const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
-    const items = await this.hydrateHits(pageRows);
+    const items = await this.hydrateHits(pageRows, false);
     const last = pageRows.at(-1);
     const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
     return { items, nextCursor, indexing: this.indexing };
   }
 
-  private async hydrateHits(rows: readonly SearchHitRow[]): Promise<MessageSearchHit[]> {
+  /** Returns earliest/latest sent message bounds and which requested local-day windows contain at least one message. */
+  async getActiveDates(
+    peer: Peer,
+    windows: readonly SearchDateWindow[],
+    type: SearchMessageType = 'all',
+  ): Promise<SearchActiveDatesResult> {
+    const [earliest, latest] =
+      type === 'all'
+        ? await Promise.all([
+            this.db
+              .selectFrom('cecilia_messages')
+              .select('time')
+              .where('scene', '=', peer.scene)
+              .where('peer_uin', '=', peer.uin)
+              .where('status', '=', 'sent')
+              .where('seq', 'is not', null)
+              .orderBy('time', 'asc')
+              .orderBy('id', 'asc')
+              .limit(1)
+              .executeTakeFirst(),
+            this.db
+              .selectFrom('cecilia_messages')
+              .select('time')
+              .where('scene', '=', peer.scene)
+              .where('peer_uin', '=', peer.uin)
+              .where('status', '=', 'sent')
+              .where('seq', 'is not', null)
+              .orderBy('time', 'desc')
+              .orderBy('id', 'desc')
+              .limit(1)
+              .executeTakeFirst(),
+          ])
+        : await Promise.all([
+            this.db
+              .selectFrom('cecilia_message_types')
+              .select('time')
+              .where('scene', '=', peer.scene)
+              .where('peer_uin', '=', peer.uin)
+              .where('type', '=', type)
+              .orderBy('time', 'asc')
+              .orderBy('message_id', 'asc')
+              .limit(1)
+              .executeTakeFirst(),
+            this.db
+              .selectFrom('cecilia_message_types')
+              .select('time')
+              .where('scene', '=', peer.scene)
+              .where('peer_uin', '=', peer.uin)
+              .where('type', '=', type)
+              .orderBy('time', 'desc')
+              .orderBy('message_id', 'desc')
+              .limit(1)
+              .executeTakeFirst(),
+          ]);
+
+    const minTime = earliest?.time ?? null;
+    const maxTime = latest?.time ?? null;
+    if (minTime === null || maxTime === null || windows.length === 0) {
+      return { minTime, maxTime, activeDates: [] };
+    }
+
+    const overlapping = windows.filter((window) => window.endTime > minTime && window.startTime <= maxTime);
+    if (overlapping.length === 0) {
+      return { minTime, maxTime, activeDates: [] };
+    }
+
+    const valueTuples = sql.join(
+      overlapping.map((window) => sql`(${window.date}, ${window.startTime}, ${window.endTime})`),
+      sql`, `,
+    );
+    const result =
+      type === 'all'
+        ? await sql<{ date: string }>`
+            with windows(date, start_time, end_time) as (values ${valueTuples})
+            select windows.date
+            from windows
+            where exists (
+              select 1
+              from cecilia_messages m
+              where m.scene = ${peer.scene}
+                and m.peer_uin = ${peer.uin}
+                and m.status = 'sent'
+                and m.seq is not null
+                and m.time >= windows.start_time
+                and m.time < windows.end_time
+              limit 1
+            )
+          `.execute(this.db)
+        : await sql<{ date: string }>`
+            with windows(date, start_time, end_time) as (values ${valueTuples})
+            select windows.date
+            from windows
+            where exists (
+              select 1
+              from cecilia_message_types t
+              join cecilia_messages m on m.id = t.message_id
+              where t.scene = ${peer.scene}
+                and t.peer_uin = ${peer.uin}
+                and t.type = ${type}
+                and t.time >= windows.start_time
+                and t.time < windows.end_time
+                and m.status = 'sent'
+                and m.seq is not null
+              limit 1
+            )
+          `.execute(this.db);
+
+    return {
+      minTime,
+      maxTime,
+      activeDates: result.rows.map((row) => row.date),
+    };
+  }
+
+  private async hydrateHits(rows: readonly SearchHitRow[], allowEmptyText: boolean): Promise<MessageSearchHit[]> {
     if (rows.length === 0) return [];
     const self = this.client.self;
     const groupMemberNames = new Map<string, string | undefined>();
@@ -645,12 +925,13 @@ export class MessageSearchIndex {
       const outgoing = row.outgoing === 1;
       let segments: Segment[];
       try {
-        segments = JSON.parse(row.segments) as Segment[];
+        segments = mergeAdjacentTextSegments(JSON.parse(row.segments) as Segment[]);
       } catch {
         continue;
       }
+      if (isDeletedPlaceholder(row.sender_uin, segments)) continue;
       const text = extractSearchableText(row.sender_uin, segments);
-      if (!text) continue;
+      if (!text && !allowEmptyText) continue;
       const liveName = await resolveName(peer, row.sender_uin, outgoing);
       hits.push({
         id: row.id,
@@ -660,6 +941,7 @@ export class MessageSearchIndex {
         sender: { uin: row.sender_uin, name: liveName || row.sender_name || String(row.sender_uin) },
         outgoing,
         text,
+        segments: [...visibleSegments(segments)],
       });
     }
     return hits;
