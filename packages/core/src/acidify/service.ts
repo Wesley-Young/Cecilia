@@ -18,6 +18,7 @@ import {
   ProtocolEventFriendRequestReceived,
   ProtocolEventFriendSpecialCareChanged,
   ProtocolEventGroupAdminChanged,
+  ProtocolEventGroupDisbanded,
   ProtocolEventGroupEssenceMessageChanged,
   ProtocolEventGroupFileUploaded,
   ProtocolEventGroupInvitationPush,
@@ -656,6 +657,11 @@ export class AcidifyClient extends ChatClient {
 
     if (event instanceof ProtocolEventGroupInvitationPush) {
       this.ctx.emit('client/group-notification', { kind: 'invitation' });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupDisbanded) {
+      this.ctx.emit('client/group-notification', { kind: 'disband' });
       return;
     }
 

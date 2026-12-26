@@ -481,6 +481,13 @@ export class NotificationService {
           silent,
         };
       }
+      if (alert.kind === 'group-invitation') {
+        return {
+          title: '群通知',
+          body: count > 1 ? `收到 ${count} 条新的群邀请` : '收到一条新的群邀请',
+          silent,
+        };
+      }
       return {
         title: '群通知',
         body: count > 1 ? `收到 ${count} 条新的入群申请` : '收到一条新的入群申请',
@@ -512,6 +519,19 @@ export class NotificationService {
             : comment
               ? `${alert.initiatorName} 申请加入：${comment}`
               : `${alert.initiatorName} 申请加入该群`,
+        silent,
+      };
+    }
+
+    if (alert.kind === 'group-invitation') {
+      return {
+        title,
+        body:
+          count > 1
+            ? `收到 ${count} 条新的群邀请`
+            : comment
+              ? `${alert.initiatorName} 邀请你加入：${comment}`
+              : `${alert.initiatorName} 邀请你加入该群`,
         silent,
       };
     }

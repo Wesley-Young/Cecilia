@@ -24,7 +24,7 @@ import type { NotificationUnreadCounts } from './notification.ts';
 import type { Peer } from './peer.ts';
 import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
 
-export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' | 'invitation';
+export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' | 'invitation' | 'disband';
 
 /**
  * Every event on a ChatContext. `client/*` come from the ChatClient, as the server reports them; `contacts/*` and

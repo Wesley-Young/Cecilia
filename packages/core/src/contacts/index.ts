@@ -48,7 +48,10 @@ export const ContactsPlugin = definePlugin({
       ctx.emit('contacts/group-notifications', undefined);
     });
     ctx.on('client/group-title', ({ group, uin, title }) => contacts.applyGroupTitle(group, uin, title));
-    ctx.on('client/group-member-increase', ({ group }) => contacts.applyGroupMemberIncrease(group));
+    ctx.on('client/group-member-increase', ({ group }) => {
+      contacts.applyGroupMemberIncrease(group);
+      ctx.emit('contacts/group-notifications', undefined);
+    });
     ctx.on('client/group-member-decrease', ({ group, uin }) => {
       contacts.applyGroupMemberDecrease(group, uin);
       ctx.emit('contacts/group-notifications', undefined);

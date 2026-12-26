@@ -1329,13 +1329,27 @@ export class ContactService {
     for (const item of fresh) {
       if (!isActionableGroupRequest(item, selfUin)) continue;
       const group = this.groups.get(item.groupUin);
-      const resolvedGroupName = group ? groupName(group) : `群 ${item.groupUin}`;
+      const resolvedGroupName = group ? groupName(group) : item.groupName || `群 ${item.groupUin}`;
       if (item.type === 'join-request') {
         const initiatorName = await this.resolveNotificationUserName(item.initiatorUin);
         if (this.sessionGeneration !== generation) return;
         if (this.notificationCursor && !isGroupNotificationUnseen(item, this.notificationCursor)) continue;
         const alert: RequestAlert = {
           kind: 'group-join-request',
+          scene: 'group',
+          id: groupAlertId(item),
+          avatarPeer: { scene: 'group', uin: item.groupUin },
+          initiatorName,
+          groupName: resolvedGroupName,
+          ...(item.comment ? { comment: item.comment } : {}),
+        };
+        this.ctx.emit('contacts/alert', alert);
+      } else if (item.type === 'invitation') {
+        const initiatorName = await this.resolveNotificationUserName(item.initiatorUin);
+        if (this.sessionGeneration !== generation) return;
+        if (this.notificationCursor && !isGroupNotificationUnseen(item, this.notificationCursor)) continue;
+        const alert: RequestAlert = {
+          kind: 'group-invitation',
           scene: 'group',
           id: groupAlertId(item),
           avatarPeer: { scene: 'group', uin: item.groupUin },
@@ -1359,6 +1373,7 @@ export class ContactService {
           initiatorName,
           targetName,
           groupName: resolvedGroupName,
+          ...(item.comment ? { comment: item.comment } : {}),
         };
         this.ctx.emit('contacts/alert', alert);
       }
@@ -1377,11 +1392,10 @@ export class ContactService {
     this.scheduleFriendNotificationSync(true);
   }
 
-  /** Handles a live group notification push: invalidates lists and schedules an unread/alert sync for join requests. */
+  /** Handles a live group notification push: invalidates lists and schedules an unread/alert sync for requests. */
   onGroupNotificationPush(kind: GroupNotificationPushKind) {
     this.ctx.emit('contacts/group-notifications', undefined);
-    // Self-invitations are not currently listed in GroupNotification pages; avoid alerting for an unlisted item.
-    if (kind === 'invitation') return;
+    if (kind === 'disband') return;
     this.scheduleGroupNotificationSync(true);
   }
 
@@ -1855,6 +1869,7 @@ export class ContactService {
   async handleGroupInvitation(group: number, seq: string, accept: boolean): Promise<void> {
     await this.client.setGroupInvitation(group, seq, accept);
     this.ctx.emit('contacts/group-notifications', undefined);
+    this.scheduleGroupNotificationSync(false);
     if (accept && this.loaded) await this.refreshGroups(true);
   }
 

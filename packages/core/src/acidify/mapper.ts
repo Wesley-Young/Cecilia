@@ -38,6 +38,7 @@ import {
   type GroupAlbumUser as AcidifyGroupAlbumUser,
   type GroupAlbumVideo as AcidifyGroupAlbumVideo,
   type GroupAnnouncement as AcidifyGroupAnnouncement,
+  type GroupInvitationWaitStatus as AcidifyGroupInvitationWaitStatus,
   type GroupNotification as AcidifyGroupNotification,
   type MarketFace as AcidifyMarketFace,
   type MarketFacePackage as AcidifyMarketFacePackage,
@@ -84,10 +85,16 @@ import {
   type GroupMessageReactionUser,
   GroupMsgMask,
   GroupNotificationAdminChange,
+  GroupNotificationDisband,
+  GroupNotificationInvitation,
+  GroupNotificationInvitationRefused,
   GroupNotificationInvitedJoinRequest,
+  GroupNotificationJoined,
   GroupNotificationJoinRequest,
+  GroupNotificationJoinRequestRefused,
   GroupNotificationKick,
   GroupNotificationQuit,
+  GroupNotificationTransfer,
   ImageFormat,
   ImageSubType,
   type IncomingMessage,
@@ -194,12 +201,14 @@ import type {
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { DisconnectNotice, KickReason, QrCodeState } from '#core/model/login.ts';
 import type { ForwardedMessage, NudgeEvent, RemoteDatalineMessage, RemoteMessage } from '#core/model/message.ts';
-import type {
-  FriendNotification,
-  GroupNotification,
-  GroupNotificationPage,
-  GroupRequestType,
-  RequestState,
+import {
+  type FriendNotification,
+  type GroupInvitationWaitStatus,
+  type GroupNotification,
+  type GroupNotificationPage,
+  type GroupRequestType,
+  groupNotificationTime,
+  type RequestState,
 } from '#core/model/notification.ts';
 import { type DatalineDevice, datalinePeer, type Peer, type Scene } from '#core/model/peer.ts';
 import {
@@ -798,12 +807,34 @@ const requestStates = {
   PENDING: 'pending',
   ACCEPTED: 'accepted',
   REJECTED: 'rejected',
+  IGNORED: 'ignored',
+  HANDLED: 'handled',
 } satisfies Record<AcidifyRequestState['name'], RequestState>;
+
+const invitationWaitStates = {
+  INIT: 'init',
+  WAIT_TO_APPROVE: 'wait-to-approve',
+  JOINED: 'joined',
+  REFUSED_BY_ADMIN: 'refused-by-admin',
+  AUTO_JOINED: 'auto-joined',
+} satisfies Record<AcidifyGroupInvitationWaitStatus['name'], GroupInvitationWaitStatus>;
 
 function toOptionalUin(uin: bigint | null | undefined): number | null {
   if (uin == null) return null;
   const value = Number(uin);
   return value > 0 ? value : null;
+}
+
+function toGroupNotificationTime(time: bigint, seq: string): number {
+  const seconds = Number(time);
+  if (seconds >= 946_684_800 && seconds <= 4_102_444_800) return seconds;
+  return groupNotificationTime(seq);
+}
+
+function toInvitationWaitStatus(
+  ext: { waitStatus: AcidifyGroupInvitationWaitStatus } | null | undefined,
+): GroupInvitationWaitStatus | null {
+  return ext ? invitationWaitStates[ext.waitStatus.name] : null;
 }
 
 export function toFriendNotification(request: FriendRequest): FriendNotification {
@@ -833,12 +864,20 @@ function toGroupNotification(
   notification: AcidifyGroupNotification,
   isFiltered: boolean,
 ): GroupNotification | undefined {
+  const seq = notification.notificationSeq.toString();
+  const base = {
+    groupUin: Number(notification.groupUin),
+    groupName: notification.groupName,
+    seq,
+    time: toGroupNotificationTime(notification.time, seq),
+    isFiltered: notification.isFiltered || isFiltered,
+    warningTips: notification.warningTips,
+  };
+
   if (notification instanceof GroupNotificationJoinRequest) {
     return {
+      ...base,
       type: 'join-request',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
-      isFiltered: notification.isFiltered,
       initiatorUin: Number(notification.initiatorUin),
       state: requestStates[notification.state.name],
       operatorUin: toOptionalUin(notification.operatorUin),
@@ -847,41 +886,94 @@ function toGroupNotification(
   }
   if (notification instanceof GroupNotificationInvitedJoinRequest) {
     return {
+      ...base,
       type: 'invited-join-request',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
-      isFiltered,
       initiatorUin: Number(notification.initiatorUin),
       targetUin: Number(notification.targetUserUin),
       state: requestStates[notification.state.name],
       operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+      waitStatus: toInvitationWaitStatus(notification.invitationExt),
+    };
+  }
+  if (notification instanceof GroupNotificationInvitation) {
+    return {
+      ...base,
+      type: 'invitation',
+      initiatorUin: Number(notification.initiatorUin),
+      state: requestStates[notification.state.name],
+      operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+      waitStatus: toInvitationWaitStatus(notification.invitationExt),
+    };
+  }
+  if (notification instanceof GroupNotificationJoined) {
+    return {
+      ...base,
+      type: 'joined',
+      targetUin: Number(notification.targetUserUin),
+      byAdministrator: notification.byAdministrator,
+      invitorUin: toOptionalUin(notification.invitorUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+      waitStatus: toInvitationWaitStatus(notification.invitationExt),
+    };
+  }
+  if (notification instanceof GroupNotificationJoinRequestRefused) {
+    return {
+      ...base,
+      type: 'join-request-refused',
+      targetUin: Number(notification.targetUserUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+    };
+  }
+  if (notification instanceof GroupNotificationInvitationRefused) {
+    return {
+      ...base,
+      type: 'invitation-refused',
+      targetUin: Number(notification.targetUserUin),
+      initiatorUin: toOptionalUin(notification.initiatorUin),
+      comment: notification.comment,
     };
   }
   if (notification instanceof GroupNotificationAdminChange) {
     return {
+      ...base,
       type: 'admin-change',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
       targetUin: Number(notification.targetUserUin),
       isSet: notification.isSet,
-      operatorUin: Number(notification.operatorUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
     };
   }
   if (notification instanceof GroupNotificationKick) {
     return {
+      ...base,
       type: 'kick',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
       targetUin: Number(notification.targetUserUin),
-      operatorUin: Number(notification.operatorUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
     };
   }
   if (notification instanceof GroupNotificationQuit) {
     return {
+      ...base,
       type: 'quit',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
       targetUin: Number(notification.targetUserUin),
+    };
+  }
+  if (notification instanceof GroupNotificationDisband) {
+    return {
+      ...base,
+      type: 'disband',
+      operatorUin: toOptionalUin(notification.operatorUin),
+    };
+  }
+  if (notification instanceof GroupNotificationTransfer) {
+    return {
+      ...base,
+      type: 'transfer',
+      oldOwnerUin: Number(notification.oldOwnerUin),
+      newOwnerUin: Number(notification.newOwnerUin),
     };
   }
   return undefined;

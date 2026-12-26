@@ -11,7 +11,11 @@ export interface AlertDismiss {
   seq?: number | undefined;
 }
 
-export type RequestAlertKind = 'friend-request' | 'group-join-request' | 'group-invited-join-request';
+export type RequestAlertKind =
+  | 'friend-request'
+  | 'group-join-request'
+  | 'group-invited-join-request'
+  | 'group-invitation';
 
 /** A live incoming friend or group request that qualified for a desktop OS notification. */
 export interface RequestAlert {

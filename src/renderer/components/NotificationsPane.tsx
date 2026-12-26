@@ -1,15 +1,31 @@
-import { type Friend, friendName, type Group } from '@acidify/cecilia-core/model/contact';
+import { type Friend, friendName, type Group, groupName } from '@acidify/cecilia-core/model/contact';
 import {
+  type ActionableGroupNotification,
   type FriendNotification,
+  type GroupInvitationWaitStatus,
   type GroupNotification,
-  type GroupRequestType,
   groupNotificationTime,
   type RequestState,
 } from '@acidify/cecilia-core/model/notification';
 import type { NotificationScene } from '@acidify/cecilia-core/model/peer';
-import { Button, Chip, Popover, Spinner, Tabs, toast } from '@heroui/react';
+import { Button, Popover, Spinner, Tabs, Tooltip, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Bell, CircleHelp, RefreshCw, UserPlus } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bell,
+  Check,
+  CircleCheck,
+  CircleHelp,
+  CircleMinus,
+  CircleX,
+  Clock,
+  RefreshCw,
+  TriangleAlert,
+  UserCheck,
+  UserCog,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VList, type VListHandle } from 'virtua';
 
@@ -42,6 +58,8 @@ const incomingStateLabels = {
   pending: '待处理',
   accepted: '已同意',
   rejected: '已拒绝',
+  ignored: '已忽略',
+  handled: '已处理',
   default: '已处理',
 } satisfies Record<RequestState, string>;
 
@@ -49,6 +67,8 @@ const outgoingStateLabels = {
   pending: '等待验证',
   accepted: '已同意',
   rejected: '已拒绝',
+  ignored: '已忽略',
+  handled: '已处理',
   default: '已处理',
 } satisfies Record<RequestState, string>;
 
@@ -56,6 +76,8 @@ const groupStateLabels = {
   pending: '待处理',
   accepted: '已同意',
   rejected: '已拒绝',
+  ignored: '已忽略',
+  handled: '已处理',
   default: '已处理',
 } satisfies Record<RequestState, string>;
 
@@ -63,15 +85,51 @@ const outgoingGroupStateLabels = {
   pending: '等待审核',
   accepted: '已同意',
   rejected: '已拒绝',
+  ignored: '已忽略',
+  handled: '已处理',
   default: '已处理',
 } satisfies Record<RequestState, string>;
 
-const statusColors = {
-  pending: 'warning',
-  accepted: 'success',
-  rejected: 'default',
-  default: 'default',
-} satisfies Record<RequestState, 'warning' | 'success' | 'default'>;
+const statusIcons = {
+  pending: Clock,
+  accepted: CircleCheck,
+  rejected: CircleX,
+  ignored: CircleMinus,
+  handled: CircleCheck,
+  default: CircleCheck,
+} satisfies Record<RequestState, typeof CircleCheck>;
+
+const statusColorClasses = {
+  pending: 'text-warning-soft-foreground',
+  accepted: 'text-success-soft-foreground',
+  rejected: 'text-danger-soft-foreground',
+  ignored: 'text-muted',
+  handled: 'text-muted',
+  default: 'text-muted',
+} satisfies Record<RequestState, string>;
+
+type ResolvedInvitationWaitStatus = Exclude<GroupInvitationWaitStatus, 'init'>;
+
+const invitationWaitLabels = {
+  'wait-to-approve': '等待审核',
+  joined: '已加入',
+  'refused-by-admin': '已被拒绝',
+  'auto-joined': '已加入',
+} satisfies Record<ResolvedInvitationWaitStatus, string>;
+
+const invitationWaitIcons = {
+  'wait-to-approve': Clock,
+  joined: CircleCheck,
+  'refused-by-admin': CircleX,
+  'auto-joined': CircleCheck,
+} satisfies Record<ResolvedInvitationWaitStatus, typeof CircleCheck>;
+
+const invitationWaitColorClasses = {
+  'wait-to-approve': 'text-warning-soft-foreground',
+  joined: 'text-success-soft-foreground',
+  'refused-by-admin': 'text-danger-soft-foreground',
+  'auto-joined': 'text-success-soft-foreground',
+} satisfies Record<ResolvedInvitationWaitStatus, string>;
 
 interface ResolveContext {
   selfUin: number | undefined;
@@ -156,7 +214,11 @@ function UserPopoverTrigger({
 }
 
 function InlineUser({ uin, resolve, emphasis = true }: { uin: number; resolve: ResolveContext; emphasis?: boolean }) {
+  const isSelf = resolve.selfUin !== undefined && uin === resolve.selfUin;
   const { name, friend } = useResolvedUserName(uin, resolve);
+  if (isSelf) {
+    return <span className={emphasis ? 'font-medium text-foreground' : 'text-foreground/80'}>你</span>;
+  }
   return (
     <UserPopoverTrigger
       uin={uin}
@@ -201,7 +263,7 @@ function parseVerificationQa(comment: string): QaEntry[] | null {
   return entries.length > 0 && cursor === trimmed.length ? entries : null;
 }
 
-function VerificationComment({ comment, fallback }: { comment: string; fallback?: string }) {
+function VerificationComment({ comment, fallback, prefix }: { comment: string; fallback?: string; prefix?: string }) {
   const qa = useMemo(() => parseVerificationQa(comment), [comment]);
   if (qa) {
     return (
@@ -231,14 +293,143 @@ function VerificationComment({ comment, fallback }: { comment: string; fallback?
   }
   const text = comment || fallback;
   if (!text) return null;
-  return <p className="selectable mt-1 whitespace-pre-wrap wrap-anywhere text-[13px] text-muted leading-5">{text}</p>;
+  return (
+    <p className="selectable mt-1 whitespace-pre-wrap wrap-anywhere text-[13px] text-muted leading-5">
+      {prefix ? `${prefix}${text}` : text}
+    </p>
+  );
+}
+
+function StatusIcon({
+  icon: Icon,
+  label,
+  colorClass,
+}: {
+  icon: typeof CircleCheck;
+  label: string;
+  colorClass: string;
+}) {
+  return (
+    <Tooltip delay={300}>
+      <Tooltip.Trigger
+        role="img"
+        aria-label={label}
+        className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus ${colorClass}`}
+      >
+        <Icon className="size-4" aria-hidden="true" />
+      </Tooltip.Trigger>
+      <Tooltip.Content placement="top" className="text-xs">
+        {label}
+      </Tooltip.Content>
+    </Tooltip>
+  );
 }
 
 function RequestStatus({ state, labels }: { state: RequestState; labels: Record<RequestState, string> }) {
+  return <StatusIcon icon={statusIcons[state]} label={labels[state]} colorClass={statusColorClasses[state]} />;
+}
+
+function InvitationStatus({
+  state,
+  waitStatus,
+}: {
+  state: RequestState;
+  waitStatus: GroupInvitationWaitStatus | null;
+}) {
+  if (state !== 'rejected' && waitStatus && waitStatus !== 'init') {
+    return (
+      <StatusIcon
+        icon={invitationWaitIcons[waitStatus]}
+        label={invitationWaitLabels[waitStatus]}
+        colorClass={invitationWaitColorClasses[waitStatus]}
+      />
+    );
+  }
+  return <RequestStatus state={state} labels={groupStateLabels} />;
+}
+
+function RequestActions({
+  showReject = true,
+  isDisabled,
+  accepting = false,
+  rejecting = false,
+  onAccept,
+  onReject,
+}: {
+  showReject?: boolean;
+  isDisabled: boolean;
+  accepting?: boolean;
+  rejecting?: boolean;
+  onAccept: () => void;
+  onReject: () => void;
+}) {
   return (
-    <Chip size="sm" variant="soft" color={statusColors[state]} className="h-5 shrink-0 px-2 text-[11px]">
-      {labels[state]}
-    </Chip>
+    <div className="ml-auto flex shrink-0 items-center gap-1.5">
+      {showReject && (
+        <Tooltip delay={300}>
+          <Button
+            size="sm"
+            variant="danger-soft"
+            isIconOnly
+            aria-label="拒绝"
+            isDisabled={isDisabled}
+            isPending={rejecting}
+            onPress={onReject}
+            className="size-8 rounded-full"
+          >
+            {rejecting ? (
+              <Spinner size="sm" color="current" className="size-3.5" />
+            ) : (
+              <X className="size-4" aria-hidden="true" />
+            )}
+          </Button>
+          <Tooltip.Content placement="top" className="text-xs">
+            拒绝
+          </Tooltip.Content>
+        </Tooltip>
+      )}
+      <Tooltip delay={300}>
+        <Button
+          size="sm"
+          variant="secondary"
+          isIconOnly
+          aria-label="同意"
+          isDisabled={isDisabled}
+          isPending={accepting}
+          onPress={onAccept}
+          className="size-8 rounded-full bg-success-soft text-success-soft-foreground hover:bg-success-soft-hover"
+        >
+          {accepting ? (
+            <Spinner size="sm" color="current" className="size-3.5" />
+          ) : (
+            <Check className="size-4" aria-hidden="true" />
+          )}
+        </Button>
+        <Tooltip.Content placement="top" className="text-xs">
+          同意
+        </Tooltip.Content>
+      </Tooltip>
+    </div>
+  );
+}
+
+function ActorMeta({
+  icon: Icon,
+  label,
+  uin,
+  resolve,
+}: {
+  icon: typeof UserCheck;
+  label: string;
+  uin: number;
+  resolve: ResolveContext;
+}) {
+  return (
+    <span className="inline-flex min-w-0 items-center text-muted text-xs leading-4">
+      <Icon className="mr-1 size-3 shrink-0 opacity-75" aria-hidden="true" />
+      <span className="shrink-0">{label}：</span>
+      <InlineUser uin={uin} resolve={resolve} emphasis={false} />
+    </span>
   );
 }
 
@@ -323,27 +514,13 @@ function FriendNotificationRow({
               {item.via && <span className="min-w-0 truncate text-muted text-xs leading-4">来源：{item.via}</span>}
 
               {canHandle && (
-                <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {!item.isFiltered && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      isDisabled={!online || rejectingKey !== undefined}
-                      isPending={rejecting}
-                      onPress={() => onReject(itemKey, item)}
-                    >
-                      拒绝
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    isDisabled={!online || rejectingKey !== undefined}
-                    onPress={() => onAccept(item, name)}
-                  >
-                    同意
-                  </Button>
-                </div>
+                <RequestActions
+                  showReject={!item.isFiltered}
+                  isDisabled={!online || rejectingKey !== undefined}
+                  rejecting={rejecting}
+                  onAccept={() => onAccept(item, name)}
+                  onReject={() => onReject(itemKey, item)}
+                />
               )}
             </div>
           )}
@@ -483,13 +660,15 @@ function FriendNotificationsBody({
 function GroupLabel({
   groupUin,
   group,
+  fallbackName,
   onSelectGroup,
 }: {
   groupUin: number;
   group: Group | undefined;
+  fallbackName?: string;
   onSelectGroup: (groupUin: number) => void;
 }) {
-  const label = group?.name || `群 ${groupUin}`;
+  const label = group ? groupName(group) : fallbackName || `群 ${groupUin}`;
   if (!group) {
     return (
       <span className="inline-flex max-w-52 align-bottom font-medium text-foreground" title={`${label} (${groupUin})`}>
@@ -513,7 +692,25 @@ function groupNotificationKey(item: GroupNotification): string {
   return `${item.groupUin}:${item.seq}:${item.type}`;
 }
 
-type HandleableGroupNotification = Extract<GroupNotification, { type: GroupRequestType }>;
+function groupNotificationAvatarUin(item: GroupNotification): number {
+  switch (item.type) {
+    case 'join-request':
+    case 'invitation':
+      return item.initiatorUin;
+    case 'invited-join-request':
+    case 'joined':
+    case 'join-request-refused':
+    case 'invitation-refused':
+    case 'admin-change':
+    case 'kick':
+    case 'quit':
+      return item.targetUin;
+    case 'transfer':
+      return item.oldOwnerUin;
+    case 'disband':
+      return 0;
+  }
+}
 
 function GroupNotificationRow({
   item,
@@ -531,19 +728,24 @@ function GroupNotificationRow({
   resolve: ResolveContext;
   online: boolean;
   pendingAction: { key: string; accept: boolean } | undefined;
-  onHandle: (key: string, item: HandleableGroupNotification, accept: boolean) => void;
+  onHandle: (key: string, item: ActionableGroupNotification, accept: boolean) => void;
   onSelectGroup: (groupUin: number) => void;
 }) {
   const group = groups.get(item.groupUin);
-  const avatarUin = item.type === 'join-request' ? item.initiatorUin : item.targetUin;
+  const resolvedGroupName = group ? groupName(group) : item.groupName || `群 ${item.groupUin}`;
+  const avatarUin = groupNotificationAvatarUin(item);
   const { name: avatarName, friend: avatarFriend } = useResolvedUserName(avatarUin, resolve);
-  const time = groupNotificationTime(item.seq);
+  const time = item.time > 0 ? item.time : groupNotificationTime(item.seq);
 
   let headline: ReactNode;
   let detail: ReactNode = null;
   let meta: ReactNode = null;
   let status: ReactNode = null;
-  let requestItem: HandleableGroupNotification | undefined;
+  let actionItem: ActionableGroupNotification | undefined;
+
+  const groupLabel = (
+    <GroupLabel groupUin={item.groupUin} group={group} fallbackName={item.groupName} onSelectGroup={onSelectGroup} />
+  );
 
   switch (item.type) {
     case 'join-request': {
@@ -552,22 +754,17 @@ function GroupNotificationRow({
         <>
           <InlineUser uin={item.initiatorUin} resolve={resolve} />
           <span className="mx-1 text-muted">申请加入</span>
-          <GroupLabel groupUin={item.groupUin} group={group} onSelectGroup={onSelectGroup} />
+          {groupLabel}
         </>
       );
       if (item.comment) {
         detail = <VerificationComment comment={item.comment} />;
       }
       if (item.operatorUin !== null) {
-        meta = (
-          <span className="inline-flex min-w-0 items-center text-muted text-xs">
-            <span className="shrink-0">处理人：</span>
-            <InlineUser uin={item.operatorUin} resolve={resolve} emphasis={false} />
-          </span>
-        );
+        meta = <ActorMeta icon={UserCheck} label="处理人" uin={item.operatorUin} resolve={resolve} />;
       }
       if (item.state === 'pending' && !isOwnRequest) {
-        requestItem = item;
+        actionItem = item;
       } else {
         status = (
           <RequestStatus state={item.state} labels={isOwnRequest ? outgoingGroupStateLabels : groupStateLabels} />
@@ -583,19 +780,17 @@ function GroupNotificationRow({
           <span className="mx-1 text-muted">邀请</span>
           <InlineUser uin={item.targetUin} resolve={resolve} />
           <span className="mx-1 text-muted">加入</span>
-          <GroupLabel groupUin={item.groupUin} group={group} onSelectGroup={onSelectGroup} />
+          {groupLabel}
         </>
       );
+      if (item.comment) {
+        detail = <VerificationComment comment={item.comment} />;
+      }
       if (item.operatorUin !== null) {
-        meta = (
-          <span className="inline-flex min-w-0 items-center text-muted text-xs">
-            <span className="shrink-0">处理人：</span>
-            <InlineUser uin={item.operatorUin} resolve={resolve} emphasis={false} />
-          </span>
-        );
+        meta = <ActorMeta icon={UserCheck} label="处理人" uin={item.operatorUin} resolve={resolve} />;
       }
       if (item.state === 'pending' && !isOwnRequest) {
-        requestItem = item;
+        actionItem = item;
       } else {
         status = (
           <RequestStatus state={item.state} labels={isOwnRequest ? outgoingGroupStateLabels : groupStateLabels} />
@@ -603,55 +798,184 @@ function GroupNotificationRow({
       }
       break;
     }
+    case 'invitation': {
+      const isOwnRequest = resolve.selfUin !== undefined && item.initiatorUin === resolve.selfUin;
+      const canRespond =
+        !item.isFiltered &&
+        item.state === 'pending' &&
+        (item.waitStatus === null || item.waitStatus === 'init') &&
+        !isOwnRequest;
+      headline = (
+        <>
+          <InlineUser uin={item.initiatorUin} resolve={resolve} />
+          <span className="mx-1 text-muted">{isOwnRequest ? '邀请加入' : '邀请你加入'}</span>
+          {groupLabel}
+        </>
+      );
+      if (item.comment) {
+        detail = <VerificationComment comment={item.comment} />;
+      }
+      if (item.operatorUin !== null) {
+        meta = <ActorMeta icon={UserCheck} label="处理人" uin={item.operatorUin} resolve={resolve} />;
+      }
+      if (canRespond) {
+        actionItem = item;
+      } else {
+        status = <InvitationStatus state={item.state} waitStatus={item.waitStatus} />;
+      }
+      break;
+    }
+    case 'joined':
+      headline =
+        item.invitorUin !== null ? (
+          <>
+            <InlineUser uin={item.invitorUin} resolve={resolve} />
+            <span className="mx-1 text-muted">邀请</span>
+            <InlineUser uin={item.targetUin} resolve={resolve} />
+            <span className="mx-1 text-muted">加入了</span>
+            {groupLabel}
+          </>
+        ) : (
+          <>
+            <InlineUser uin={item.targetUin} resolve={resolve} />
+            <span className="mx-1 text-muted">加入了</span>
+            {groupLabel}
+          </>
+        );
+      if (item.comment) {
+        detail = <VerificationComment comment={item.comment} />;
+      }
+      if (item.operatorUin !== null && item.operatorUin !== item.targetUin) {
+        meta = <ActorMeta icon={UserCheck} label="处理人" uin={item.operatorUin} resolve={resolve} />;
+      }
+      break;
+    case 'join-request-refused':
+      headline = (
+        <>
+          <InlineUser uin={item.targetUin} resolve={resolve} />
+          <span className="mx-1 text-muted">加入</span>
+          {groupLabel}
+          <span className="ml-1 text-muted">的申请被拒绝</span>
+        </>
+      );
+      if (item.comment) {
+        detail = <VerificationComment comment={item.comment} prefix="理由：" />;
+      }
+      if (item.operatorUin !== null) {
+        meta = <ActorMeta icon={UserCheck} label="处理人" uin={item.operatorUin} resolve={resolve} />;
+      }
+      break;
+    case 'invitation-refused':
+      headline = (
+        <>
+          <InlineUser uin={item.targetUin} resolve={resolve} />
+          <span className="mx-1 text-muted">拒绝了加入</span>
+          {groupLabel}
+          <span className="ml-1 text-muted">的邀请</span>
+        </>
+      );
+      if (item.comment) {
+        detail = <VerificationComment comment={item.comment} prefix="理由：" />;
+      }
+      if (item.initiatorUin !== null && item.initiatorUin !== resolve.selfUin) {
+        meta = <ActorMeta icon={UserPlus} label="邀请人" uin={item.initiatorUin} resolve={resolve} />;
+      }
+      break;
     case 'admin-change':
       headline = (
         <>
           <InlineUser uin={item.targetUin} resolve={resolve} />
           <span className="mx-1 text-muted">{item.isSet ? '被设为' : '被取消'}</span>
-          <GroupLabel groupUin={item.groupUin} group={group} onSelectGroup={onSelectGroup} />
+          {groupLabel}
           <span className="ml-1 text-muted">管理员</span>
         </>
       );
-      meta = (
-        <span className="inline-flex min-w-0 items-center text-muted text-xs">
-          <span className="shrink-0">操作人：</span>
-          <InlineUser uin={item.operatorUin} resolve={resolve} emphasis={false} />
-        </span>
-      );
+      if (item.operatorUin !== null) {
+        meta = <ActorMeta icon={UserCog} label="操作人" uin={item.operatorUin} resolve={resolve} />;
+      }
       break;
     case 'kick':
       headline = (
         <>
           <InlineUser uin={item.targetUin} resolve={resolve} />
           <span className="mx-1 text-muted">被移出</span>
-          <GroupLabel groupUin={item.groupUin} group={group} onSelectGroup={onSelectGroup} />
+          {groupLabel}
         </>
       );
-      meta = (
-        <span className="inline-flex min-w-0 items-center text-muted text-xs">
-          <span className="shrink-0">操作人：</span>
-          <InlineUser uin={item.operatorUin} resolve={resolve} emphasis={false} />
-        </span>
-      );
+      if (item.operatorUin !== null) {
+        meta = <ActorMeta icon={UserCog} label="操作人" uin={item.operatorUin} resolve={resolve} />;
+      }
       break;
     case 'quit':
       headline = (
         <>
           <InlineUser uin={item.targetUin} resolve={resolve} />
           <span className="mx-1 text-muted">退出了</span>
-          <GroupLabel groupUin={item.groupUin} group={group} onSelectGroup={onSelectGroup} />
+          {groupLabel}
+        </>
+      );
+      break;
+    case 'disband':
+      headline = (
+        <>
+          {groupLabel}
+          <span className="ml-1 text-muted">已解散</span>
+        </>
+      );
+      if (item.operatorUin !== null) {
+        meta = <ActorMeta icon={UserCog} label="操作人" uin={item.operatorUin} resolve={resolve} />;
+      }
+      break;
+    case 'transfer':
+      headline = (
+        <>
+          <InlineUser uin={item.oldOwnerUin} resolve={resolve} />
+          <span className="mx-1 text-muted">将</span>
+          {groupLabel}
+          <span className="mx-1 text-muted">转让给了</span>
+          <InlineUser uin={item.newOwnerUin} resolve={resolve} />
         </>
       );
       break;
   }
 
-  const canHandle = requestItem !== undefined;
+  const canHandle = actionItem !== undefined;
   const rowBusy = pendingAction?.key === itemKey;
   const accepting = rowBusy && pendingAction.accept;
   const rejecting = rowBusy && !pendingAction.accept;
-  const hasQaDetail = item.type === 'join-request' && parseVerificationQa(item.comment) !== null;
+  const commentText = 'comment' in item ? item.comment : '';
+  const hasQaDetail = commentText.length > 0 && parseVerificationQa(commentText) !== null;
+  const hasWarning = item.warningTips.length > 0;
   const hasFooter = meta !== null || canHandle;
-  const multiLine = detail !== null || hasFooter;
+  const multiLine = detail !== null || hasWarning || hasFooter;
+
+  const avatar =
+    item.type === 'disband' ? (
+      group ? (
+        <button
+          type="button"
+          title={`${resolvedGroupName} (${item.groupUin})`}
+          onClick={() => onSelectGroup(item.groupUin)}
+          className="flex shrink-0 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          <PeerAvatar peer={{ scene: 'group', uin: item.groupUin }} name={resolvedGroupName} size="md" />
+        </button>
+      ) : (
+        <span className="flex shrink-0 rounded-full" title={`${resolvedGroupName} (${item.groupUin})`}>
+          <PeerAvatar peer={{ scene: 'group', uin: item.groupUin }} name={resolvedGroupName} size="md" />
+        </span>
+      )
+    ) : (
+      <UserPopoverTrigger
+        uin={avatarUin}
+        name={avatarName}
+        isFriend={avatarFriend !== undefined}
+        placement="right top"
+        className="flex shrink-0 rounded-full"
+      >
+        <PeerAvatar peer={{ scene: 'friend', uin: avatarUin }} name={avatarName} size="md" />
+      </UserPopoverTrigger>
+    );
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-1.5">
@@ -660,15 +984,7 @@ function GroupNotificationRow({
           multiLine ? 'items-start' : 'items-center'
         }`}
       >
-        <UserPopoverTrigger
-          uin={avatarUin}
-          name={avatarName}
-          isFriend={avatarFriend !== undefined}
-          placement="right top"
-          className="flex shrink-0 rounded-full"
-        >
-          <PeerAvatar peer={{ scene: 'friend', uin: avatarUin }} name={avatarName} size="md" />
-        </UserPopoverTrigger>
+        {avatar}
 
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-w-0 items-start justify-between gap-2">
@@ -688,34 +1004,27 @@ function GroupNotificationRow({
             )}
           </div>
           {detail}
+          {hasWarning && (
+            <p className="mt-1.5 flex items-start gap-1 text-warning-soft-foreground text-xs leading-4">
+              <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 wrap-anywhere">{item.warningTips}</span>
+            </p>
+          )}
           {hasFooter && (
             <div
               className={`flex min-w-0 flex-wrap items-center justify-between gap-2 text-muted text-xs leading-4 ${
-                hasQaDetail || canHandle ? 'mt-2' : detail ? 'mt-1.5' : 'mt-1'
+                hasQaDetail || canHandle ? 'mt-2' : detail || hasWarning ? 'mt-1.5' : 'mt-1'
               }`}
             >
               {meta}
-              {requestItem && (
-                <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isDisabled={!online || pendingAction !== undefined}
-                    isPending={rejecting}
-                    onPress={() => onHandle(itemKey, requestItem, false)}
-                  >
-                    拒绝
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    isDisabled={!online || pendingAction !== undefined}
-                    isPending={accepting}
-                    onPress={() => onHandle(itemKey, requestItem, true)}
-                  >
-                    同意
-                  </Button>
-                </div>
+              {actionItem && (
+                <RequestActions
+                  isDisabled={!online || pendingAction !== undefined}
+                  accepting={accepting}
+                  rejecting={rejecting}
+                  onAccept={() => onHandle(itemKey, actionItem, true)}
+                  onReject={() => onHandle(itemKey, actionItem, false)}
+                />
               )}
             </div>
           )}
@@ -757,7 +1066,8 @@ function GroupNotificationsBody({
       },
     ),
   );
-  const handleMutation = useMutation(core.contacts.handleGroupRequest.mutationOptions());
+  const handleRequestMutation = useMutation(core.contacts.handleGroupRequest.mutationOptions());
+  const handleInvitationMutation = useMutation(core.contacts.handleGroupInvitation.mutationOptions());
   const { mutate: markNotificationsRead } = useMutation(core.contacts.markNotificationsRead.mutationOptions());
   const lastMarkedAtRef = useRef(0);
 
@@ -786,18 +1096,23 @@ function GroupNotificationsBody({
     windowFocused,
   ]);
 
-  const onHandle = (key: string, item: HandleableGroupNotification, accept: boolean) => {
+  const onHandle = (key: string, item: ActionableGroupNotification, accept: boolean) => {
     setPendingAction({ key, accept });
-    handleMutation.mutate(
-      { group: item.groupUin, seq: item.seq, type: item.type, accept, isFiltered: item.isFiltered },
-      {
-        onError: (error) => {
-          toast.danger(errorMessage(error));
-        },
-        onSettled: () => {
-          setPendingAction(undefined);
-        },
+    const callbacks = {
+      onError: (error: unknown) => {
+        toast.danger(errorMessage(error));
       },
+      onSettled: () => {
+        setPendingAction(undefined);
+      },
+    };
+    if (item.type === 'invitation') {
+      handleInvitationMutation.mutate({ group: item.groupUin, seq: item.seq, accept }, callbacks);
+      return;
+    }
+    handleRequestMutation.mutate(
+      { group: item.groupUin, seq: item.seq, type: item.type, accept, isFiltered: item.isFiltered },
+      callbacks,
     );
   };
 
