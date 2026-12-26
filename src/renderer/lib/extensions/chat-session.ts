@@ -26,6 +26,7 @@ export interface ChatSession {
 let activeSession: ChatSession | null = null;
 let activeSnapshot: ActiveChatSnapshot | null = null;
 const listeners = new Set<() => void>();
+const sessionListeners = new Set<(session: ChatSession | null) => void>();
 const snapshotListeners = new Set<(snapshot: ActiveChatSnapshot | null) => void>();
 
 function buildSnapshot(session: ChatSession | null): ActiveChatSnapshot | null {
@@ -44,6 +45,13 @@ export function setActiveChatSession(session: ChatSession | null) {
   activeSession = session;
   activeSnapshot = buildSnapshot(session);
   for (const listener of listeners) listener();
+  for (const listener of [...sessionListeners]) {
+    try {
+      listener(activeSession);
+    } catch (error) {
+      console.error('[extension] active chat session listener failed', error);
+    }
+  }
   for (const listener of [...snapshotListeners]) {
     try {
       listener(activeSnapshot);
@@ -51,6 +59,13 @@ export function setActiveChatSession(session: ChatSession | null) {
       console.error('[extension] active chat change listener failed', error);
     }
   }
+}
+
+export function subscribeActiveChatSession(listener: (session: ChatSession | null) => void): Disposable {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
 }
 
 export function getActiveChatSession(): ChatSession | null {

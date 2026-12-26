@@ -302,6 +302,11 @@ export interface ActiveChatSnapshot {
   readonly activeSidePanel: string | null;
 }
 
+/** Currently selected top-level view in the main window. */
+export type ActiveWorkspaceView =
+  | { readonly kind: 'builtin'; readonly tab: 'chats' | 'contacts' | 'qzone' | 'collections' | 'settings' }
+  | { readonly kind: 'nav-view'; readonly extensionId: string; readonly viewId: string };
+
 /** Options for sending a message via `ctx.chat.send`. */
 export interface ChatSendOptions {
   reply?: number | null;
@@ -428,12 +433,28 @@ export interface ChatSidePanelContribution {
   render: (ctx: { conversation: Conversation; isOpen: boolean; close: () => void }) => ReactNode;
 }
 
+/** Shell layout mode for a top-level navigation view's right-hand main pane. */
+export type NavViewLayout = 'standard' | 'custom';
+
 /** Top-level navigation tab registered in the main sidebar tab bar alongside Chats / Contacts / Settings. */
 export interface NavViewContribution {
   id: string;
   title: string;
   icon: ReactNode;
   priority?: number;
+  /**
+   * `'standard'` (default) renders Cecilia's `h-14` header bar and scrollable container around `renderMain()`.
+   * `'custom'` hands the entire right-hand pane to `renderMain()` (matching Qzone / Collections), ideal for
+   * full-bleed multi-column or agentic workspaces.
+   */
+  layout?: NavViewLayout;
+  /** Optional action controls mounted on the right side of the standard header bar (ignored when `layout === 'custom'`). */
+  renderHeaderActions?: () => ReactNode;
+  /**
+   * Keeps `renderSidebar()` and `renderMain()` mounted (hidden + inert) after first visit so switching tabs
+   * preserves drafts, scroll positions, and live UI state. Defaults to `false`.
+   */
+  keepAlive?: boolean;
   /** Optional sidebar pane rendered when this view is active (defaults to a compact header if omitted). */
   renderSidebar?: () => ReactNode;
   /** Main right-hand pane rendered when this view is active. */
@@ -578,6 +599,11 @@ export interface RendererExtensionContext {
     getActiveChat(): ActiveChatSnapshot | null;
     useActiveChat(): ActiveChatSnapshot | null;
     onActiveChatChange(listener: (chat: ActiveChatSnapshot | null) => void): Disposable;
+    getActiveView(): ActiveWorkspaceView;
+    useActiveView(): ActiveWorkspaceView;
+    onActiveViewChange(listener: (view: ActiveWorkspaceView) => void): Disposable;
+    /** Switches the main window to a registered top-level nav view (defaults to this extension's own `extensionId`). */
+    openNavView(viewId: string, options?: { extensionId?: string }): void;
     openChat(peer: Peer): void;
     jumpToMessage(peer: Peer, seq: number): Promise<boolean>;
     openSidePanel(id: string): void;
@@ -738,6 +764,8 @@ export interface CeciliaRendererSdk {
     getTheme(): HostTheme;
     onThemeChange(listener: (theme: HostTheme) => void): Disposable;
     readonly platform: HostPlatform;
+    /** True on Windows/Linux where Cecilia draws custom top-right caption buttons (reserve `152px` on the right of custom headers). */
+    readonly hasCustomWindowControls: boolean;
   };
   readonly clipboard: {
     writeText(text: string): Promise<void>;

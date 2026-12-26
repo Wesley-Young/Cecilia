@@ -6,6 +6,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import * as React from 'react';
 import { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
 
+import { hasCustomWindowControls } from '@/lib/preferences';
 import { openExternalLink } from './registry';
 
 export type { CeciliaRendererSdk };
@@ -47,6 +48,7 @@ export function installRendererExtensionSdk(ui: CeciliaUiBridge): CeciliaRendere
         return () => query.removeEventListener('change', handler);
       },
       platform,
+      hasCustomWindowControls,
     }),
     clipboard: Object.freeze({
       writeText: (text: string) => navigator.clipboard.writeText(text),

@@ -13,6 +13,7 @@ export {
 } from '@acidify/cecilia-plugin-sdk';
 export type {
   ActiveChatSnapshot,
+  ActiveWorkspaceView,
   AfterSendEvent,
   AfterSendHook,
   BeforeSendHook,
@@ -62,6 +63,7 @@ export type {
   MessageSearchOptions,
   MessageSearchPage,
   NavViewContribution,
+  NavViewLayout,
   NoticeRenderContext,
   NoticeRendererContribution,
   OutgoingMessageDraft,

@@ -54,6 +54,14 @@ import {
   type RendererExtensionContext,
   type RendererExtensionDefinition,
 } from './types';
+import {
+  getActiveWorkspaceView,
+  jumpToWorkspaceMessage,
+  openWorkspaceChat,
+  openWorkspaceNavView,
+  subscribeActiveWorkspaceView,
+  useActiveWorkspaceView,
+} from './workspace';
 
 interface ActiveExtension {
   definition: RendererExtensionDefinition;
@@ -340,18 +348,16 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       getActiveChat: () => getActiveChatSnapshot(),
       useActiveChat: () => useActiveChatSnapshot(),
       onActiveChatChange: (listener) => bag.add(subscribeActiveChatSnapshot(listener)),
+      getActiveView: () => getActiveWorkspaceView(),
+      useActiveView: () => useActiveWorkspaceView(),
+      onActiveViewChange: (listener) => bag.add(subscribeActiveWorkspaceView(listener)),
+      openNavView: (viewId, options) => {
+        openWorkspaceNavView(options?.extensionId ?? id, viewId);
+      },
       openChat: (peer) => {
-        getActiveChatSession()?.openChat(peer);
+        openWorkspaceChat(peer);
       },
-      jumpToMessage: async (peer, seq) => {
-        const session = getActiveChatSession();
-        if (!session) return false;
-        if (!samePeer(session.peer, peer)) {
-          session.openChat(peer);
-          return false;
-        }
-        return await session.jumpToSeq(seq);
-      },
+      jumpToMessage: (peer, seq) => jumpToWorkspaceMessage(peer, seq),
       openSidePanel: (panelId) => {
         getActiveChatSession()?.openSidePanel(panelId);
       },
