@@ -40,7 +40,7 @@
   },
   "dependencies": {
     "@acidify/core": "catalog:",
-    "@saltify/typeproto": "^0.4.1",
+    "@saltify/typeproto": "^0.4.2",
     "silk-wasm": "catalog:"
   },
   "devDependencies": {

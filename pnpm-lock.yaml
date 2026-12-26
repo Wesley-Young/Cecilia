@@ -234,8 +234,8 @@ importers:
         specifier: 'catalog:'
         version: 2.0.0-rc.104
       '@saltify/typeproto':
-        specifier: ^0.4.1
-        version: 0.4.1
+        specifier: ^0.4.2
+        version: 0.4.2
       silk-wasm:
         specifier: 'catalog:'
         version: 3.7.1
@@ -1450,8 +1450,8 @@ packages:
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
-  '@saltify/typeproto@0.4.1':
-    resolution: {integrity: sha512-pdT+fpJL4MjmwNwviMuP3A7XaOVx4Zt7qPkayjg7/UuaaNGW3tnyQh88nz3HJBS8VsPeXM2vSget2Mc1BflXww==}
+  '@saltify/typeproto@0.4.2':
+    resolution: {integrity: sha512-tuIQ6kZXD5+at/Ih557zldChsybSX5yuVJVbNfT2sZJhPXZPGrDHTqlSMpPCHcAPmdTE2mYdJIHod74ZVBxNmA==}
 
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
@@ -4438,7 +4438,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.2': {}
 
-  '@saltify/typeproto@0.4.1': {}
+  '@saltify/typeproto@0.4.2': {}
 
   '@sec-ant/readable-stream@0.4.1': {}
 

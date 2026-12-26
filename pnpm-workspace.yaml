@@ -26,3 +26,4 @@ minimumReleaseAgeExclude:
   - "@tanstack/react-query@5.105.2"
   - "@vitejs/plugin-react@6.2.1"
   - virtua@0.54.1
+  - "@saltify/typeproto@0.4.2"
