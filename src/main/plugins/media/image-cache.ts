@@ -120,6 +120,7 @@ export class ImageCache {
   private readonly logger: Logger;
   private readonly controller = new AbortController();
   private readonly indexes = new Map<string, Promise<ProfileIndex>>();
+  private readonly importedIndexes = new Map<string, Promise<ProfileIndex>>();
   private readonly inFlight = new Map<string, InFlightImage>();
   private readonly progressListeners = new Set<(update: ImageCacheProgressUpdate | null) => void>();
   private readonly pruning = new Map<string, Promise<void>>();
@@ -156,21 +157,72 @@ export class ImageCache {
   /** Returns the `/images/` path if the image of this `fileId` is cached on disk, or null on cache miss. */
   async getCached(accountId: string, fileId: string): Promise<CachedImage | null> {
     const profileId = assertProfileId(accountId);
-    const index = await this.indexOf(profileId);
     const key = cacheKey(fileId);
+    const index = await this.indexOf(profileId);
     const name = index.names.get(key);
-    if (!name) return null;
-    const path = join(this.cacheDirOf(profileId), name);
+    if (name) {
+      const path = join(this.cacheDirOf(profileId), name);
+      try {
+        const info = await stat(path);
+        const now = Date.now();
+        if (now - info.mtimeMs > touchIntervalMs)
+          void utimes(path, new Date(now), new Date(now)).catch(() => undefined);
+        return { src: this.publicUrlOf(profileId, name) };
+      } catch {
+        // Removed behind the cache's back, as by someone tidying the folder by hand.
+        this.forget(index, key);
+      }
+    }
+    const imported = await this.importedIndexOf(profileId);
+    const archivedName = imported.names.get(key);
+    if (!archivedName) return null;
     try {
-      const info = await stat(path);
-      const now = Date.now();
-      if (now - info.mtimeMs > touchIntervalMs) void utimes(path, new Date(now), new Date(now)).catch(() => undefined);
+      await stat(join(this.importedDirOf(profileId), archivedName));
+      return { src: this.publicUrlOf(profileId, archivedName) };
     } catch {
-      // Removed behind the cache's back, as by someone tidying the folder by hand.
-      this.forget(index, key);
+      this.forget(imported, key);
       return null;
     }
-    return { src: this.publicUrlOf(profileId, name) };
+  }
+
+  /**
+   * Archives a local historical image file under `profilesDir/<accountId>/imported-media/images/`, outside LRU
+   * eviction so expired CDN images remain readable offline. Returns true when a new file was written.
+   */
+  async importLocal(accountId: string, fileId: string, data: Uint8Array): Promise<boolean> {
+    const profileId = assertProfileId(accountId);
+    if (data.byteLength === 0 || data.byteLength > maxImageSize) return false;
+    const format = sniffImageFormat(data);
+    if (!format) return false;
+    const key = cacheKey(fileId);
+    const imported = await this.importedIndexOf(profileId);
+    if (imported.names.has(key)) return false;
+    const name = `${key}-${data.byteLength}.${format}`;
+    const dir = this.importedDirOf(profileId);
+    const finalPath = join(dir, name);
+    const tmpPath = join(dir, `.tmp-${key}-${randomBytes(4).toString('hex')}`);
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(tmpPath, data);
+      await rename(tmpPath, finalPath);
+      imported.names.set(key, name);
+      imported.bytes += data.byteLength;
+      return true;
+    } catch {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      return false;
+    }
+  }
+
+  /** Removes all archived imported images for `accountId`. */
+  async clearImported(accountId: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    const imported = await this.importedIndexOf(profileId);
+    const names = [...imported.names.values()];
+    imported.names.clear();
+    imported.bytes = 0;
+    const dir = this.importedDirOf(profileId);
+    await sweep(names, (name) => rm(join(dir, name), { force: true }).catch(() => undefined));
   }
 
   /** Subscribes to live queue/download progress updates, receiving `null` when the cache disposes. */
@@ -280,11 +332,17 @@ export class ImageCache {
   async read(profileId: string, name: string): Promise<CachedImageFile | undefined> {
     const match = safeProfile.test(profileId) ? cachedImageFile.exec(name) : null;
     if (!match) return undefined;
+    const mimeType = mimeTypes[match[3] as ImageFormat];
     try {
       const data = await readFile(join(this.cacheDirOf(profileId), name));
-      return { data, mimeType: mimeTypes[match[3] as ImageFormat] };
+      return { data, mimeType };
     } catch {
-      return undefined;
+      try {
+        const data = await readFile(join(this.importedDirOf(profileId), name));
+        return { data, mimeType };
+      } catch {
+        return undefined;
+      }
     }
   }
 
@@ -329,6 +387,40 @@ export class ImageCache {
 
   private cacheDirOf(profileId: string): string {
     return join(this.profilesDir, profileId, 'image-cache');
+  }
+
+  private importedDirOf(profileId: string): string {
+    return join(this.profilesDir, profileId, 'imported-media', 'images');
+  }
+
+  private importedIndexOf(profileId: string): Promise<ProfileIndex> {
+    let pending = this.importedIndexes.get(profileId);
+    if (!pending) {
+      pending = this.scanDir(this.importedDirOf(profileId));
+      this.importedIndexes.set(profileId, pending);
+    }
+    return pending;
+  }
+
+  private async scanDir(dir: string): Promise<ProfileIndex> {
+    const names = new Map<string, string>();
+    let bytes = 0;
+    let entries: string[];
+    try {
+      entries = await readdir(dir);
+    } catch {
+      return { names, bytes };
+    }
+    for (const name of entries) {
+      const match = cachedImageFile.exec(name);
+      if (!match) continue;
+      const key = match[1];
+      const size = Number(match[2]);
+      if (!key || !Number.isFinite(size)) continue;
+      names.set(key, name);
+      bytes += size;
+    }
+    return { names, bytes };
   }
 
   private publicUrlOf(profileId: string, name: string): string {

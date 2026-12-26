@@ -139,6 +139,14 @@ export abstract class ChatClient {
     return state.kind === 'online' ? state.self : undefined;
   }
 
+  /** The logged-in account's NT UID (`u_...`), when available. */
+  get selfUid(): string | undefined {
+    return undefined;
+  }
+
+  /** Records externally learned `(uin, uid)` pairs into the client's in-memory identity cache. */
+  recordIdentities(_entries: readonly { uin: number; uid: string }[]): void {}
+
   /** True for the in-memory development mock client. */
   get isMock(): boolean {
     return false;
@@ -362,4 +370,7 @@ export abstract class ChatClient {
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */
   abstract getQuickLoginCredentials(): Promise<QuickLoginCredentials>;
+
+  /** Exchanges an NTQQ local database header `ps_key` for its plaintext SQLCipher key (`OidbSvcTrpcTcp.0xcde_2`). */
+  abstract requestDbDecryptKey(meta: Uint8Array): Promise<Uint8Array>;
 }

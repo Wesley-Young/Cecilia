@@ -432,6 +432,17 @@ export class MessageSearchIndex {
       .execute();
   }
 
+  /** Resets the FTS5 index state and starts a non-blocking background rebuild (used after bulk history import). */
+  async scheduleRebuild(): Promise<boolean> {
+    if (this.disposed) return false;
+    if (this.backfillPromise) {
+      await this.backfillPromise.catch(() => undefined);
+    }
+    const ok = await this.resetForRebuild();
+    if (ok && !this.disposed) this.startBackfill();
+    return ok;
+  }
+
   private async resetForRebuild(): Promise<boolean> {
     if (this.disposed) return false;
     try {

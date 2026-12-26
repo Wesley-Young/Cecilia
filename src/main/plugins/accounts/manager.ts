@@ -23,6 +23,7 @@ import {
   type BackendState,
   type FileUploadProgressCallback,
   type FileUploadTransport,
+  type HistoryImportTransport,
   type TestRemoteInput,
   type TestRemoteResult,
 } from './service.ts';
@@ -413,6 +414,10 @@ export class AccountManager extends AccountBackend {
 
   openFileUploadTransport(): FileUploadTransport | undefined {
     return this.active?.openFileUploadTransport();
+  }
+
+  openHistoryImportTransport(): HistoryImportTransport | undefined {
+    return this.active?.openHistoryImportTransport();
   }
 
   fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {

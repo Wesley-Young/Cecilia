@@ -106,6 +106,10 @@ export class VoiceCache {
     return join(this.profilesDir, profileId, 'voice-cache');
   }
 
+  private importedDirOf(profileId: string): string {
+    return join(this.profilesDir, profileId, 'imported-media', 'voice');
+  }
+
   private publicUrlOf(profileId: string, hash: string): string {
     return `${voiceUrlPrefix}/${encodeURIComponent(profileId)}/${hash}.wav`;
   }
@@ -117,13 +121,92 @@ export class VoiceCache {
     const filePath = join(this.cacheDirOf(profileId), `${hash}.wav`);
     try {
       const info = await stat(filePath);
-      if (!info.isFile() || info.size === 0) return null;
-      const now = new Date();
-      void utimes(filePath, now, now).catch(() => undefined);
-      return { src: this.publicUrlOf(profileId, hash) };
+      if (info.isFile() && info.size > 0) {
+        const now = new Date();
+        void utimes(filePath, now, now).catch(() => undefined);
+        return { src: this.publicUrlOf(profileId, hash) };
+      }
     } catch {
-      return null;
+      // Fall through to imported offline archive.
     }
+    try {
+      const archived = await stat(join(this.importedDirOf(profileId), `${hash}.wav`));
+      if (archived.isFile() && archived.size > 0) {
+        return { src: this.publicUrlOf(profileId, hash) };
+      }
+    } catch {
+      // Cache miss.
+    }
+    return null;
+  }
+
+  /**
+   * Decodes a local historical SILK V3 (or WAV) voice file and archives it under
+   * `profilesDir/<accountId>/imported-media/voice/`, outside LRU eviction.
+   */
+  async importLocal(accountId: string, fileId: string, raw: Uint8Array): Promise<boolean> {
+    const profileId = assertProfileId(accountId);
+    if (raw.byteLength === 0 || raw.byteLength > maxRecordBytes) return false;
+    const hash = hashFileId(fileId);
+    const dir = this.importedDirOf(profileId);
+    const finalPath = join(dir, `${hash}.wav`);
+    try {
+      const existing = await stat(finalPath);
+      if (existing.isFile() && existing.size > 0) return false;
+    } catch {
+      // Not archived yet.
+    }
+    let wav: Uint8Array;
+    if (
+      raw.byteLength > 44 &&
+      raw[0] === 0x52 &&
+      raw[1] === 0x49 &&
+      raw[2] === 0x46 &&
+      raw[3] === 0x46 &&
+      raw[8] === 0x57 &&
+      raw[9] === 0x41 &&
+      raw[10] === 0x56 &&
+      raw[11] === 0x45
+    ) {
+      wav = raw;
+    } else if (isTencentSilk(raw)) {
+      try {
+        const decoded = await decodeSilk(raw, silkSampleRate);
+        if (decoded.data.byteLength === 0) return false;
+        wav = encodeWav(decoded.data, silkSampleRate);
+      } catch {
+        return false;
+      }
+    } else {
+      return false;
+    }
+    const tmpPath = join(dir, `.tmp-${hash}-${randomBytes(4).toString('hex')}`);
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(tmpPath, wav);
+      await rename(tmpPath, finalPath);
+      return true;
+    } catch {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      return false;
+    }
+  }
+
+  /** Removes all archived imported voice WAV files for `accountId`. */
+  async clearImported(accountId: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    const dir = this.importedDirOf(profileId);
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return;
+    }
+    await Promise.all(
+      names
+        .filter((name) => !name.startsWith('.'))
+        .map((name) => rm(join(dir, name), { force: true }).catch(() => undefined)),
+    );
   }
 
   /** Downloads, decodes, and caches a SILK V3 voice stream from `url`, returning its `/voice/` path. */

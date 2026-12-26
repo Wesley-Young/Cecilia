@@ -843,7 +843,8 @@ export class ChatStore {
     }
     let sent = await this.localSentPage(peer, before);
     let remoteCount: number | undefined;
-    if (allowRemote && (before === undefined || this.incomplete(peer, sent, before))) {
+    const canFetchRemoteOlder = before === undefined || before > 1;
+    if (allowRemote && canFetchRemoteOlder && (before === undefined || this.incomplete(peer, sent, before))) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const remote = await this.client.getHistory(
@@ -860,8 +861,10 @@ export class ChatStore {
     }
     const oldest = sent[0]?.seq ?? undefined;
     // Without an answer from the server, only a full local page suggests there is more.
+    // Imported legacy rows without server seqs live at negative synthetic seqs, so allow paginating past seq 1 when present.
     const more = remoteCount === undefined ? sent.length === historyPageSize : remoteCount > 0;
-    const hasMore = more && oldest !== undefined && oldest > 1;
+    const hasMore =
+      oldest !== undefined && ((more && oldest > 1) || (oldest <= 1 && (await this.hasLocalOlderSent(peer, oldest))));
     // Each unsent row falls into the unique page whose [oldest, before) range covers its anchor_seq; the oldest page
     // (`!hasMore`) omits the lower bound so rows anchored before the first sent message are always included.
     const unsent = await this.localUnsentRange(peer, hasMore ? oldest : undefined, before);
@@ -926,9 +929,8 @@ export class ChatStore {
     const newest = sent.at(-1)?.seq ?? undefined;
     const hasOlder =
       oldest !== undefined &&
-      oldest > 1 &&
       (moreOlderLocal ||
-        (remoteCount === undefined ? allowRemote || sent.length === historyPageSize : remoteCount > 0));
+        (oldest > 1 && (remoteCount === undefined ? allowRemote || sent.length === historyPageSize : remoteCount > 0)));
     const hasNewer = newest !== undefined && (moreNewerLocal || latest > newest);
     const unsent = await this.localUnsentRange(
       peer,
@@ -1299,6 +1301,24 @@ export class ChatStore {
     if (upper !== undefined) query = query.where('anchor_seq', '<', upper);
     const rows = await query.orderBy('anchor_seq', 'asc').orderBy('id', 'asc').execute();
     return rows.map(toChatMessage);
+  }
+
+  /** Resets and schedules a non-blocking background rebuild of the FTS5 message search index. */
+  scheduleSearchRebuild(): Promise<boolean> {
+    return this.searchIndex.scheduleRebuild();
+  }
+
+  private async hasLocalOlderSent(peer: Peer, oldestSeq: number): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .select('id')
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null)
+      .where('seq', '<', oldestSeq)
+      .limit(1)
+      .executeTakeFirst();
+    return row !== undefined;
   }
 
   async dispose(): Promise<void> {

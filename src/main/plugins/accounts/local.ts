@@ -22,8 +22,14 @@ import type {
 import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';
-import { callPortMutation, PortFileUploadTransport } from './port-upload.ts';
-import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import { callPortMutation, PortFileUploadTransport, PortHistoryImportTransport } from './port-upload.ts';
+import type {
+  AccountAlertEvent,
+  AccountRunner,
+  FileUploadProgressCallback,
+  FileUploadTransport,
+  HistoryImportTransport,
+} from './service.ts';
 
 import { join } from 'node:path';
 
@@ -458,6 +464,13 @@ export class LocalAccountBackend implements AccountRunner {
     const { port1, port2 } = new MessageChannelMain();
     this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
     return new PortFileUploadTransport(port2);
+  }
+
+  openHistoryImportTransport(): HistoryImportTransport | undefined {
+    if (!this.child) return undefined;
+    const { port1, port2 } = new MessageChannelMain();
+    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    return new PortHistoryImportTransport(port2);
   }
 
   fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {

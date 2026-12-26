@@ -378,6 +378,22 @@ export class AcidifyClient extends ChatClient {
     return this.state;
   }
 
+  override get selfUid(): string | undefined {
+    const client = this.connection?.client;
+    if (!client || this.state.kind !== 'online') return undefined;
+    try {
+      return client.uid || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  override recordIdentities(entries: readonly { uin: number; uid: string }[]): void {
+    for (const entry of entries) {
+      this.identities.record(entry.uin, entry.uid);
+    }
+  }
+
   override setFaceDetailLookup(lookup: FaceDetailLookup): void {
     this.faceDetailLookup = lookup;
   }
@@ -2283,6 +2299,19 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn('Cannot fetch quick-login credentials', error);
       throw new AppError('bad_gateway', '无法获取快捷登录凭据');
+    }
+  }
+
+  async requestDbDecryptKey(meta: Uint8Array): Promise<Uint8Array> {
+    const client = this.online();
+    try {
+      const int8Meta = new Int8Array(meta.buffer, meta.byteOffset, meta.byteLength);
+      const rawKey = await client.database.requestDecryptKey(int8Meta);
+      return new Uint8Array(rawKey.buffer, rawKey.byteOffset, rawKey.byteLength).slice();
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn('Cannot fetch NTQQ database decrypt key', error);
+      throw new AppError('bad_gateway', '无法获取原版 QQ 数据库解密密钥');
     }
   }
 

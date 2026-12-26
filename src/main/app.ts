@@ -10,6 +10,7 @@ import { MediaCachePlugin } from './plugins/media/index.ts';
 import { MenuPlugin } from './plugins/menu/index.ts';
 import { NetworkPlugin } from './plugins/network/index.ts';
 import { NotificationsPlugin } from './plugins/notifications/index.ts';
+import { NtqqImportPlugin } from './plugins/ntqq-import/index.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
 import { ProtocolPlugin } from './plugins/protocol/index.ts';
 import { SecretsPlugin } from './plugins/secrets/index.ts';
@@ -78,6 +79,9 @@ export function createShell(config: AppConfig): ShellContext {
     profilesDir,
   });
   ctx.install(UploadsPlugin);
+  ctx.install(NtqqImportPlugin, {
+    mock: config.account.mock,
+  });
   ctx.install(AccountsPlugin, {
     appVersion: config.version,
     entry: config.accountEntry,

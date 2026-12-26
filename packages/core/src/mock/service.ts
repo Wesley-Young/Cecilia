@@ -1813,6 +1813,10 @@ export class MockClient extends ChatClient {
     return true;
   }
 
+  override get selfUid(): string | undefined {
+    return this.state.kind === 'online' ? 'u_mock_self_account' : undefined;
+  }
+
   async getQzoneFeeds(target: QzoneFeedTarget, cursor?: QzoneFeedCursor): Promise<QzoneFeedPage> {
     this.ensureOnline();
     return getMockQzonePage(target, cursor?.attachInfo);
@@ -1890,6 +1894,10 @@ export class MockClient extends ChatClient {
 
   getQuickLoginCredentials(): Promise<QuickLoginCredentials> {
     return Promise.reject(new AppError('precondition_failed', '模拟账号不支持网页快捷登录'));
+  }
+
+  requestDbDecryptKey(_meta: Uint8Array): Promise<Uint8Array> {
+    return Promise.reject(new AppError('precondition_failed', '模拟账号不支持导入本机原版 QQ 聊天记录'));
   }
 
   private setState(state: LoginState) {

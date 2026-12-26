@@ -23,13 +23,18 @@ export function createVoiceHandler(profilesDir: string, prefix: string) {
     if (!safeProfile.test(profileId) || !safeFile.test(fileName)) return notFound();
 
     const target = resolve(root, profileId, 'voice-cache', fileName);
-    if (!target.startsWith(root + sep)) return notFound();
+    const fallbackTarget = resolve(root, profileId, 'imported-media', 'voice', fileName);
+    if (!target.startsWith(root + sep) || !fallbackTarget.startsWith(root + sep)) return notFound();
 
     let body: Buffer;
     try {
       body = await readFile(target);
     } catch {
-      return notFound();
+      try {
+        body = await readFile(fallbackTarget);
+      } catch {
+        return notFound();
+      }
     }
 
     const total = body.byteLength;

@@ -1,10 +1,12 @@
 import { Button, Spinner, ToggleButton, ToggleButtonGroup, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
+  Archive,
   ArrowUpRight,
   AudioLines,
   Broom,
   ChevronRight,
+  Database,
   Download,
   FileText,
   Film,
@@ -19,14 +21,20 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ClearableCacheCategoryId, StorageFolderTarget } from '#main/plugins/storage/schema.ts';
 import DownloadedFilesDialog from '@/components/DownloadedFilesDialog';
+import NtqqImportDialog, {
+  invalidateAfterNtqqImport,
+  isNtqqImportBusy,
+  type NtqqImportProgress,
+  ntqqImportPhaseTitles,
+} from '@/components/NtqqImportDialog';
 import { invalidateAvatarCache } from '@/components/PeerAvatar';
 import { fileSize } from '@/lib/format';
 import { chatImageKey } from '@/lib/image-cache';
-import { errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
+import { errorMessage, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
 import { clearVideoCache } from '@/lib/video-cache';
 import { clearVoiceCache } from '@/lib/voice-player';
 
@@ -40,6 +48,7 @@ const categoryLabels = {
   video: '视频缓存',
   voice: '语音缓存',
   'custom-faces': '收藏表情缓存',
+  'imported-media': '导入媒体',
   'other-accounts': '其他账号缓存',
   faces: '系统表情包',
   avatars: '头像缓存',
@@ -52,6 +61,7 @@ const categoryIcons = {
   video: Film,
   voice: AudioLines,
   'custom-faces': Sticker,
+  'imported-media': Archive,
   'other-accounts': Users,
   faces: Smile,
   avatars: UserRound,
@@ -64,6 +74,7 @@ const categoryTileClass = {
   video: 'bg-file-video text-file-video-foreground',
   voice: 'bg-file-audio text-file-audio-foreground',
   'custom-faces': 'bg-file-slide text-file-slide-foreground',
+  'imported-media': 'bg-file-pdf text-file-pdf-foreground',
   'other-accounts': 'bg-file-archive text-file-archive-foreground',
   faces: 'bg-file-sheet text-file-sheet-foreground',
   avatars: 'bg-file-package text-file-package-foreground',
@@ -76,6 +87,7 @@ const categoryBarClass = {
   video: 'bg-file-video-foreground',
   voice: 'bg-file-audio-foreground',
   'custom-faces': 'bg-file-slide-foreground',
+  'imported-media': 'bg-file-pdf-foreground',
   'other-accounts': 'bg-file-archive-foreground',
   faces: 'bg-file-sheet-foreground',
   avatars: 'bg-file-package-foreground',
@@ -88,6 +100,7 @@ const categoryUnitLabels = {
   video: '个视频',
   voice: '条语音',
   'custom-faces': '张图片',
+  'imported-media': '个文件',
   'other-accounts': '个文件',
   faces: '个资源包',
   avatars: '个文件',
@@ -136,14 +149,14 @@ function categoryDetail(item: CategoryStats): string | undefined {
 function invalidateRendererCaches(cleared: readonly ClearableCategoryId[] | undefined) {
   const all = !cleared || cleared.length === 0;
   const set = new Set<ClearableCategoryId>(cleared);
-  if (all || set.has('images')) {
+  if (all || set.has('images') || set.has('imported-media')) {
     void queryClient.invalidateQueries({ queryKey: chatImageKey });
   }
-  if (all || set.has('video')) {
+  if (all || set.has('video') || set.has('imported-media')) {
     clearVideoCache();
     void queryClient.invalidateQueries({ queryKey: shell.media.videoCached.pathKey() });
   }
-  if (all || set.has('voice')) {
+  if (all || set.has('voice') || set.has('imported-media')) {
     clearVoiceCache();
     void queryClient.invalidateQueries({ queryKey: shell.media.voiceCached.pathKey() });
   }
@@ -330,10 +343,86 @@ function CacheLimitsCard() {
   );
 }
 
+interface NtqqImportCardProps {
+  dialogOpen: boolean;
+  onOpen: () => void;
+}
+
+function NtqqImportCard({ dialogOpen, onOpen }: NtqqImportCardProps) {
+  const [progress, setProgress] = useState<NtqqImportProgress | null>(null);
+  const dialogOpenRef = useRef(dialogOpen);
+  const wasBusyRef = useRef(false);
+
+  dialogOpenRef.current = dialogOpen;
+
+  useEffect(() => {
+    const sub = shellClient.ntqqImport.progress.subscribe(undefined, {
+      onData: (next) => {
+        setProgress(next);
+        const busy = isNtqqImportBusy(next.phase);
+        if (wasBusyRef.current && !busy && !dialogOpenRef.current) {
+          if (next.phase === 'done') {
+            invalidateAfterNtqqImport();
+            toast('聊天记录导入完成');
+          } else if (next.phase === 'error') {
+            toast.danger(next.error || '聊天记录导入失败');
+          } else if (next.phase === 'cancelled') {
+            invalidateAfterNtqqImport();
+          }
+        }
+        wasBusyRef.current = busy;
+      },
+    });
+    return () => sub.unsubscribe();
+  }, []);
+
+  const isBusy = progress !== null && isNtqqImportBusy(progress.phase);
+  const percent =
+    isBusy && progress.total > 0 ? Math.min(100, Math.round((progress.current / progress.total) * 100)) : null;
+
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-separator bg-surface p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground"
+          >
+            {isBusy ? <Spinner size="sm" color="current" /> : <Database className="size-4" />}
+          </span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate font-semibold text-sm">导入原版 QQ 聊天记录</span>
+            {isBusy && (
+              <span className="flex items-center gap-2 truncate text-muted text-xs tabular-nums">
+                <span>{ntqqImportPhaseTitles[progress.phase]}</span>
+                {progress.detail && <span className="truncate">{progress.detail}</span>}
+                {percent !== null && <span>{percent}%</span>}
+              </span>
+            )}
+          </div>
+        </div>
+        <Button variant="secondary" size="sm" onPress={onOpen} className="shrink-0">
+          {isBusy ? '查看进度' : '导入'}
+        </Button>
+      </div>
+      {isBusy && (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-default">
+          <div
+            className={`h-full rounded-full bg-accent transition-all duration-200 ${percent === null ? 'w-1/3 animate-pulse' : ''}`}
+            style={percent !== null ? { width: `${percent}%` } : undefined}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Settings section showing local desktop cache breakdown, cleanup, limits, downloaded files, and folder shortcuts. */
 export default function StorageSection() {
   const [clearingTarget, setClearingTarget] = useState<'all' | ClearableCategoryId | null>(null);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const systemInfo = useQuery(shell.system.info.queryOptions());
 
   const stats = useQuery(
     shell.storage.stats.queryOptions(undefined, {
@@ -570,11 +659,16 @@ export default function StorageSection() {
         ))}
       </div>
 
+      {data.activeProfileId !== null && !systemInfo.data?.mock && (
+        <NtqqImportCard dialogOpen={importOpen} onOpen={() => setImportOpen(true)} />
+      )}
+
       <DownloadedFilesDialog
         accountId={data.activeProfileId}
         isOpen={downloadsOpen}
         onClose={() => setDownloadsOpen(false)}
       />
+      <NtqqImportDialog isOpen={importOpen} onClose={() => setImportOpen(false)} />
     </div>
   );
 }

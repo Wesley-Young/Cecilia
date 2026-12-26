@@ -50,6 +50,12 @@ import type { CachedImage, CachedImageFile, ImageCacheProgressUpdate } from '#ma
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
+import type {
+  NtqqDetectResult,
+  NtqqImportOptions,
+  NtqqImportProgress,
+  NtqqSourceInfo,
+} from '#main/plugins/ntqq-import/schema.ts';
 import {
   accentPresets,
   maxFaceCachePackages,
@@ -493,6 +499,16 @@ export interface StorageSession {
   openFolder(target: StorageFolderTarget): Promise<void>;
 }
 
+export interface NtqqImportSession {
+  detect(): Promise<NtqqDetectResult>;
+  pickSource(): Promise<{ cancelled: boolean; source?: NtqqSourceInfo | undefined }>;
+  inspectSource(sourcePath: string): Promise<NtqqSourceInfo>;
+  start(options: NtqqImportOptions): Promise<NtqqImportProgress>;
+  cancel(): NtqqImportProgress;
+  getProgress(): NtqqImportProgress;
+  onProgress(listener: (progress: NtqqImportProgress | null) => void): () => void;
+}
+
 /** Streams events from a main-process session until the subscription aborts or the service disposes. */
 async function* listenEvents<T>(
   subscribe: (listener: (event: T | null) => void) => () => void,
@@ -569,6 +585,7 @@ export function createShellRouter(
   appearance: AppearanceSession,
   storage: StorageSession,
   shortcuts: GlobalShortcutSession,
+  ntqqImport: NtqqImportSession,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
   readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
 ) {
@@ -1113,6 +1130,32 @@ export function createShellRouter(
       openFolder: t.procedure
         .input(z.object({ target: z.enum(storageFolderTargets) }))
         .mutation(({ input }) => storage.openFolder(input.target)),
+    },
+    ntqqImport: {
+      detect: t.procedure.query(() => ntqqImport.detect()),
+      pickSource: t.procedure.mutation(() => ntqqImport.pickSource()),
+      inspectSource: t.procedure
+        .input(z.object({ sourcePath: z.string().trim().min(1, '请选择目录或数据库文件') }))
+        .mutation(({ input }) => ntqqImport.inspectSource(input.sourcePath)),
+      start: t.procedure
+        .input(
+          z.object({
+            sourcePath: z.string().trim().min(1, '请选择原版 QQ 数据目录'),
+            includeFriends: z.boolean(),
+            includeGroups: z.boolean(),
+            includeDataline: z.boolean(),
+            importMedia: z.boolean(),
+          }),
+        )
+        .mutation(({ input }) => ntqqImport.start(input)),
+      cancel: t.procedure.mutation(() => ntqqImport.cancel()),
+      progress: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => ntqqImport.getProgress(),
+          (listener) => ntqqImport.onProgress(listener),
+          signal,
+        ),
+      ),
     },
   });
 }

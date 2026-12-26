@@ -20,9 +20,15 @@ import { TRPCError } from '@trpc/server';
 import { MessageChannelMain, type WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
-import { bridgePortToHttp2, Http2FileUploadTransport } from './h2-bridge.ts';
+import { bridgePortToHttp2, Http2FileUploadTransport, Http2HistoryImportTransport } from './h2-bridge.ts';
 import { corePortChannel } from './local.ts';
-import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import type {
+  AccountAlertEvent,
+  AccountRunner,
+  FileUploadProgressCallback,
+  FileUploadTransport,
+  HistoryImportTransport,
+} from './service.ts';
 
 const remoteResumeReconnectThresholdMs = 15_000;
 
@@ -295,6 +301,11 @@ export class RemoteAccountBackend implements AccountRunner {
   openFileUploadTransport(): FileUploadTransport | undefined {
     if (this.stopping) return undefined;
     return new Http2FileUploadTransport(this.client);
+  }
+
+  openHistoryImportTransport(): HistoryImportTransport | undefined {
+    if (this.stopping) return undefined;
+    return new Http2HistoryImportTransport(this.client);
   }
 
   async fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {

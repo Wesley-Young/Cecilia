@@ -184,8 +184,8 @@ settings:
 catalogs:
   default:
     '@acidify/core':
-      specifier: 2.0.0-rc.103
-      version: 2.0.0-rc.103
+      specifier: 2.0.0-rc.104
+      version: 2.0.0-rc.104
     '@fraqjs/kernel':
       specifier: 1.1.1
       version: 1.1.1
@@ -232,7 +232,10 @@ importers:
     dependencies:
       '@acidify/core':
         specifier: 'catalog:'
-        version: 2.0.0-rc.103
+        version: 2.0.0-rc.104
+      '@saltify/typeproto':
+        specifier: ^0.4.1
+        version: 0.4.1
       silk-wasm:
         specifier: 'catalog:'
         version: 3.7.1
@@ -443,7 +446,7 @@ importers:
         version: link:../plugin-sdk
       '@acidify/core':
         specifier: 'catalog:'
-        version: 2.0.0-rc.103
+        version: 2.0.0-rc.104
       '@fraqjs/kernel':
         specifier: 'catalog:'
         version: 1.1.1
@@ -520,7 +523,7 @@ importers:
         version: link:../rpc
       '@acidify/core':
         specifier: 'catalog:'
-        version: 2.0.0-rc.103
+        version: 2.0.0-rc.104
       '@fraqjs/kernel':
         specifier: 'catalog:'
         version: 1.1.1
@@ -549,8 +552,8 @@ importers:
 
 packages:
 
-  '@acidify/core@2.0.0-rc.103':
-    resolution: {integrity: sha512-DbCBNmwJXCCKKicQTLJM2b/cTH0peCNftEcTZIFJp+Igf53N4nq5eX6Ll6QY/mdnZY43gwDyFrvBYkUPn/jvcw==}
+  '@acidify/core@2.0.0-rc.104':
+    resolution: {integrity: sha512-rBwy577wM9yq3LfLJaFYWREaHk6WvJUGYbmsaQVdKjuShoPRUnnDdIbsfctarGqtm8F8uZrF57Og8WFe9wmP7w==}
 
   '@adobe/react-spectrum-ui@1.2.1':
     resolution: {integrity: sha512-wcrbEE2O/9WnEn6avBnaVRRx88S5PLFsPLr4wffzlbMfXeQsy+RMQwaJd3cbzrn18/j04Isit7f7Emfn0dhrJA==}
@@ -1446,6 +1449,9 @@ packages:
 
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
+
+  '@saltify/typeproto@0.4.1':
+    resolution: {integrity: sha512-pdT+fpJL4MjmwNwviMuP3A7XaOVx4Zt7qPkayjg7/UuaaNGW3tnyQh88nz3HJBS8VsPeXM2vSget2Mc1BflXww==}
 
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
@@ -3487,7 +3493,7 @@ packages:
 
 snapshots:
 
-  '@acidify/core@2.0.0-rc.103':
+  '@acidify/core@2.0.0-rc.104':
     dependencies:
       fflate: 0.8.4
       ws: 8.23.2
@@ -4431,6 +4437,8 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.2': {}
+
+  '@saltify/typeproto@0.4.1': {}
 
   '@sec-ant/readable-stream@0.4.1': {}
 

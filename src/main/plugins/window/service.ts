@@ -360,6 +360,20 @@ export class WindowService {
     return result.canceled ? [] : result.filePaths;
   }
 
+  /** Opens the native directory picker attached to the main window; returns the chosen folder path or null. */
+  async openDirectoryDialog(options?: { title?: string; defaultPath?: string }): Promise<string | null> {
+    const dialogOptions: Electron.OpenDialogOptions = {
+      title: options?.title ?? '选择文件夹',
+      properties: ['openDirectory', 'showHiddenFiles'],
+      ...(options?.defaultPath ? { defaultPath: options.defaultPath } : {}),
+    };
+    const result =
+      this.window && !this.window.isDestroyed()
+        ? await dialog.showOpenDialog(this.window, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  }
+
   /** Opens the native save-file dialog attached to the main window; returns the chosen local path or null. */
   async saveFileDialog(options?: {
     title?: string;

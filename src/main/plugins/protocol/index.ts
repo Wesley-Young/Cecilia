@@ -8,6 +8,7 @@ import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { DownloadService } from '#main/plugins/downloads/service.ts';
 import { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
+import { NtqqImportService } from '#main/plugins/ntqq-import/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { GlobalShortcutService } from '#main/plugins/shortcuts/service.ts';
 import { StorageService } from '#main/plugins/storage/service.ts';
@@ -59,6 +60,7 @@ export const ProtocolPlugin = definePlugin({
     appearance: AppearanceService,
     storage: StorageService,
     shortcuts: GlobalShortcutService,
+    ntqqImport: NtqqImportService,
   },
   provides: [AppProtocol],
   apply(ctx, options: ProtocolOptions) {
@@ -78,6 +80,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.appearance,
       ctx.storage,
       ctx.shortcuts,
+      ctx.ntqqImport,
       qzoneMedia.read,
       collectionMedia.read,
     );

@@ -109,6 +109,14 @@
       "cecilia-source": "./src/faces/service.ts",
       "default": "./src/faces/service.ts"
     },
+    "./import": {
+      "cecilia-source": "./src/import/index.ts",
+      "default": "./src/import/index.ts"
+    },
+    "./import/service": {
+      "cecilia-source": "./src/import/service.ts",
+      "default": "./src/import/service.ts"
+    },
     "./mock": {
       "cecilia-source": "./src/mock/index.ts",
       "default": "./src/mock/index.ts"
