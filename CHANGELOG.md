@@ -2,6 +2,21 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.24.0] - 2026-12-26
+
+### Features
+
+- Implement dataline message sending ([0f7f95a](https://github.com/Wesley-Young/Cecilia/commit/0f7f95a2a1175fe3ff5c8f543325bf0e51403517))
+- Implement more types of group notifications ([cd2051a](https://github.com/Wesley-Young/Cecilia/commit/cd2051a8ad671c772b85f4bc945a741e912f9cc0))
+- Support customizing AppInfo ([82359c3](https://github.com/Wesley-Young/Cecilia/commit/82359c320670f9c18b4518b4a9629af76aab3f83))
+- Support rkey caching and image download cancelling ([3e65ad0](https://github.com/Wesley-Young/Cecilia/commit/3e65ad068316e865cb73b7b30b97a1d29c1a5c97))
+
+### Improvements & Refactors
+
+- Refine forward viewer bubble display ([f7af2ee](https://github.com/Wesley-Young/Cecilia/commit/f7af2eeb445c9dc9bce5bb0650a9d8daca783e7c))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.23.1...v0.24.0
+
 ## [v0.23.1] - 2026-12-24
 
 ### Features
