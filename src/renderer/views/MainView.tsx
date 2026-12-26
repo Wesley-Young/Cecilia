@@ -1066,6 +1066,10 @@ export default function MainView({
     },
     [switchChat],
   );
+  const closeChat = useCallback(() => {
+    pendingDropRef.current = undefined;
+    setChatSelection((prev) => (prev.peer ? { peer: undefined, direction: 0 } : prev));
+  }, []);
   const dropFilesOnChat = useCallback(
     (peer: Peer, payload: DroppedPayload) => {
       pendingDropRef.current = { peerKey: peerKey(peer), payload };
@@ -1177,15 +1181,7 @@ export default function MainView({
       ? undefined
       : () => sidebar.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(),
   );
-  useKeybindingAction(
-    'chat.close',
-    selectedChat
-      ? () => {
-          pendingDropRef.current = undefined;
-          setChatSelection({ peer: undefined, direction: 0 });
-        }
-      : undefined,
-  );
+  useKeybindingAction('chat.close', selectedChat ? closeChat : undefined);
   // The conversation list only exists on its own page; from another one, the key comes back to it first.
   const inList = (run: (list: ConversationListHandle) => void) => () => {
     if (conversationList.current) run(conversationList.current);
@@ -1302,6 +1298,7 @@ export default function MainView({
               promoted={promoted}
               onSelect={selectChat}
               onDropFiles={dropFilesOnChat}
+              onFolderNavigate={closeChat}
             />
           ) : tab === 'contacts' ? (
             <ContactList

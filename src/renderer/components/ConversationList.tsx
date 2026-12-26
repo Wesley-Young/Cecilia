@@ -145,6 +145,8 @@ interface Props {
   promoted?: PromotedPeer;
   onSelect: (peer: Peer) => void;
   onDropFiles: (peer: Peer, payload: DroppedPayload) => void;
+  /** Entering or leaving a folder subpage, which closes the open conversation like NTQQ. */
+  onFolderNavigate: () => void;
 }
 
 const ConversationRow = memo(function ConversationRow({
@@ -520,6 +522,7 @@ export default function ConversationList({
   promoted,
   onSelect,
   onDropFiles,
+  onFolderNavigate,
 }: Props) {
   const selectedKey = selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
@@ -965,12 +968,16 @@ export default function ConversationList({
     }
   };
 
-  const openFolder = useCallback((folder: FolderKind) => {
-    setActiveFolder(folder);
-    setQuery('');
-    scrolled.current = false;
-    listRef.current?.scrollTo(0);
-  }, []);
+  const openFolder = useCallback(
+    (folder: FolderKind) => {
+      setActiveFolder(folder);
+      setQuery('');
+      scrolled.current = false;
+      listRef.current?.scrollTo(0);
+      onFolderNavigate();
+    },
+    [onFolderNavigate],
+  );
 
   const openAssistant = useCallback(() => openFolder('assistant'), [openFolder]);
   const openShielded = useCallback(() => openFolder('shielded'), [openFolder]);
@@ -980,7 +987,8 @@ export default function ConversationList({
     setQuery('');
     scrolled.current = false;
     listRef.current?.scrollTo(0);
-  }, []);
+    onFolderNavigate();
+  }, [onFolderNavigate]);
 
   const bindings = useKeybindings();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -1163,7 +1171,10 @@ export default function ConversationList({
 
         if (unreadKeys.length === 0) {
           lastLocated.current = undefined;
-          if (inFolder) setActiveFolder(undefined);
+          if (inFolder) {
+            setActiveFolder(undefined);
+            onFolderNavigate();
+          }
           if (query) setQuery('');
           if (reducedMotion) listRef.current?.scrollTo(0);
           else listRef.current?.scrollToIndex(0, { align: 'start', smooth: true });
@@ -1197,6 +1208,7 @@ export default function ConversationList({
     selectedKey,
     conversationByKey,
     onSelect,
+    onFolderNavigate,
   ]);
 
   const queryRef = useRef(query);
