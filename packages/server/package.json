@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-server",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Standalone headless HTTP/2 daemon for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

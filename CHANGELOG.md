@@ -2,6 +2,22 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.25.0] - 2026-12-26
+
+### Features
+
+- Implement original NTQQ chat history importing ([351c980](https://github.com/Wesley-Young/Cecilia/commit/351c98066b7e202d9e624aa97143b99a689f5716))
+
+### Improvements & Refactors
+
+- Move chat search to new dialog ([d4e5adc](https://github.com/Wesley-Young/Cecilia/commit/d4e5adcccdf9300406c2fa252dd8f99656a31aa1))
+
+### Other Changes
+
+- Bump Typeproto to 0.4.2 ([6ace3a7](https://github.com/Wesley-Young/Cecilia/commit/6ace3a7a36a59eaa29f92095960adac4cc7669d6))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.24.0...v0.25.0
+
 ## [v0.24.0] - 2026-12-26
 
 ### Features
