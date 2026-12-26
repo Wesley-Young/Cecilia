@@ -61,7 +61,7 @@ export const composerCustomFaceEssentialExtension: RendererExtensionDefinition =
       defaultSide: 'right',
       priority: 70,
       renderIcon: (sizeClass) => <Sticker className={sizeClass} aria-hidden="true" />,
-      render: (toolbarCtx) => <CustomFaceButton {...toolbarCtx} />,
+      render: (toolbarCtx) => (toolbarCtx.peer.scene === 'dataline' ? null : <CustomFaceButton {...toolbarCtx} />),
     });
   },
 };

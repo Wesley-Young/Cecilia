@@ -31,7 +31,7 @@ import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFac
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, RemoteDatalineMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type {
@@ -66,6 +66,8 @@ export interface SendResult {
   time: number;
   /** Server-assigned `resId` when the message contains a root merged-forward bundle. */
   forwardResId?: string;
+  /** Session-scoped dedup key returned for Dataline sends so live echoes and InfoSync never duplicate the row. */
+  datalineDedupKey?: string;
 }
 
 export interface PinnedPeers {
@@ -99,6 +101,12 @@ export interface FileDownloadLink {
   url: string;
   /** Optional HTTP Cookie header value required by FTN download endpoints. */
   cookie?: string | undefined;
+}
+
+export interface FileUploadResult {
+  fileId: string;
+  /** Authoritative Dataline file message built from the FTN send result so it appears immediately without waiting for an echo. */
+  datalineMessage?: RemoteDatalineMessage;
 }
 
 export interface FileUploadTarget {
@@ -274,8 +282,8 @@ export abstract class ChatClient {
     return { url: await this.getFileUrl(target) };
   }
 
-  /** Streams a local file to a friend or group chat (and broadcasts it), returning the server's file ID. */
-  abstract uploadFile(target: FileUploadTarget): Promise<string>;
+  /** Streams a local file to a friend, group, or dataline device (and broadcasts it), returning the server's file ID. */
+  abstract uploadFile(target: FileUploadTarget): Promise<FileUploadResult>;
 
   /** One page of folders and files directly inside `folderId` (defaults to `'/'`), starting at `startIndex`. */
   abstract getGroupFiles(group: number, folderId?: string, startIndex?: number, limit?: number): Promise<GroupFileList>;

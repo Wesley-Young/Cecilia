@@ -637,6 +637,14 @@ export function copyableText(segments: readonly Segment[]): string {
     .join('');
 }
 
+/** Highest classic QQ system face ID representable in Dataline's 1-byte (`0x14 <id>`) escape encoding. */
+export const maxDatalineFaceId = 255;
+
+/** Whether `faceId` can be encoded into a Dataline text/face message (`0..255`). */
+export function isDatalineSupportedFaceId(faceId: number): boolean {
+  return Number.isInteger(faceId) && faceId >= 0 && faceId <= maxDatalineFaceId;
+}
+
 /** What an outgoing message looks like locally before the server echoes it back. */
 export function toLocalSegments(segments: readonly OutgoingSegment[]): Segment[] {
   return segments.flatMap((segment): Segment[] => {

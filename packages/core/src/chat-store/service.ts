@@ -118,9 +118,14 @@ export class ChatStore {
     this.contacts = contacts;
     this.faces = faces;
     this.images = new ImageTransfer(ctx, kysely, client, mediaDir);
-    this.files = new FileUploadTransfer(ctx, client, contacts, uploadsDir, (peer, fileId) => {
-      this.syncUploadedFileMessage(peer, fileId).catch((error: unknown) =>
-        this.ctx.logger.warn(`Cannot sync uploaded file message ${fileId} for ${peer.scene} ${peer.uin}`, error),
+    this.files = new FileUploadTransfer(ctx, client, contacts, uploadsDir, async (peer, result) => {
+      if (result.datalineMessage) {
+        await this.receiveDataline(result.datalineMessage, true);
+        return;
+      }
+      if (peer.scene === 'dataline') return;
+      this.syncUploadedFileMessage(peer, result.fileId).catch((error: unknown) =>
+        this.ctx.logger.warn(`Cannot sync uploaded file message ${result.fileId} for ${peer.scene} ${peer.uin}`, error),
       );
     });
     this.quotes = new QuoteResolver(ctx, kysely, client);
@@ -132,6 +137,7 @@ export class ChatStore {
       latestSeq: (peer) => this.latestSeq(peer),
       latestMessage: (peer) => this.latestMessage(peer),
       syncSearchRow: (row) => this.searchIndex.syncRow(row),
+      finalizeSentDataline: (id, peer, time, dedupKey) => this.finalizeSentDataline(id, peer, time, dedupKey),
     });
   }
 
@@ -263,16 +269,20 @@ export class ChatStore {
 
   /**
    * Saves a cross-device Dataline message under a locally synthesized monotonic `seq`, deduplicated via
-   * `cecilia_dataline_dedup` so live pushes and post-online info sync never create duplicate rows.
+   * `cecilia_dataline_dedup` so live pushes, local sends, and post-online info sync never create duplicate rows.
    */
   receiveDataline(message: RemoteDatalineMessage, live: boolean): Promise<ChatMessage | undefined> {
     const { peer } = message;
+    const dedupKeys =
+      message.sessionDedupKey && message.sessionDedupKey !== message.dedupKey
+        ? [message.dedupKey, message.sessionDedupKey]
+        : [message.dedupKey];
     return this.enqueueDataline(peer.uin, async () => {
       const existing = await this.db
         .selectFrom('cecilia_dataline_dedup')
         .select('seq')
         .where('peer_uin', '=', peer.uin)
-        .where('dedup_key', '=', message.dedupKey)
+        .where('dedup_key', 'in', dedupKeys)
         .executeTakeFirst();
       if (existing) return undefined;
 
@@ -287,7 +297,7 @@ export class ChatStore {
           .selectFrom('cecilia_dataline_dedup')
           .select('seq')
           .where('peer_uin', '=', peer.uin)
-          .where('dedup_key', '=', message.dedupKey)
+          .where('dedup_key', 'in', dedupKeys)
           .executeTakeFirst();
         if (dup) return undefined;
 
@@ -327,11 +337,8 @@ export class ChatStore {
 
         await trx
           .insertInto('cecilia_dataline_dedup')
-          .values({
-            peer_uin: peer.uin,
-            dedup_key: message.dedupKey,
-            seq,
-          })
+          .values(dedupKeys.map((dedup_key) => ({ peer_uin: peer.uin, dedup_key, seq })))
+          .onConflict((conflict) => conflict.columns(['peer_uin', 'dedup_key']).doNothing())
           .execute();
         return inserted;
       });
@@ -344,6 +351,79 @@ export class ChatStore {
         this.ctx.emit('store/message', named ?? saved);
       }
       return saved;
+    });
+  }
+
+  /**
+   * Assigns a locally synthesized monotonic `seq` to a pending outgoing Dataline message once `DatalineApi` confirms
+   * delivery, and registers its session dedup key so any live echo or subsequent InfoSync replay is skipped.
+   */
+  private finalizeSentDataline(id: number, peer: Peer, time: number, dedupKey?: string): Promise<void> {
+    return this.enqueueDataline(peer.uin, async () => {
+      const outcome = await this.db.transaction().execute(async (trx) => {
+        if (dedupKey) {
+          const existing = await trx
+            .selectFrom('cecilia_dataline_dedup')
+            .select('seq')
+            .where('peer_uin', '=', peer.uin)
+            .where('dedup_key', '=', dedupKey)
+            .executeTakeFirst();
+          if (existing) {
+            const deleted = await trx
+              .deleteFrom('cecilia_messages')
+              .where('id', '=', id)
+              .where('seq', 'is', null)
+              .returning('id')
+              .executeTakeFirst();
+            return { kind: 'dropped' as const, deleted: deleted !== undefined };
+          }
+        }
+        const latest = await trx
+          .selectFrom('cecilia_messages')
+          .select('seq')
+          .where('scene', '=', 'dataline')
+          .where('peer_uin', '=', peer.uin)
+          .where('seq', 'is not', null)
+          .orderBy('seq', 'desc')
+          .limit(1)
+          .executeTakeFirst();
+        const seq = (latest?.seq ?? 0) + 1;
+        const row = await trx
+          .updateTable('cecilia_messages')
+          .set({
+            seq,
+            anchor_seq: null,
+            time,
+            status: 'sent',
+          })
+          .where('id', '=', id)
+          .where('scene', '=', 'dataline')
+          .where('peer_uin', '=', peer.uin)
+          .where('seq', 'is', null)
+          .returningAll()
+          .executeTakeFirst();
+        if (!row) return { kind: 'noop' as const };
+        if (dedupKey) {
+          await trx
+            .insertInto('cecilia_dataline_dedup')
+            .values({ peer_uin: peer.uin, dedup_key: dedupKey, seq })
+            .onConflict((conflict) => conflict.columns(['peer_uin', 'dedup_key']).doNothing())
+            .execute();
+        }
+        return { kind: 'saved' as const, row };
+      });
+      if (outcome.kind === 'dropped') {
+        if (outcome.deleted) {
+          const latest = await this.latestMessage(peer);
+          this.ctx.emit('store/message-deleted', { peer, id, latest });
+        }
+        return;
+      }
+      if (outcome.kind !== 'saved') return;
+      await this.searchIndex.syncRow(outcome.row);
+      const saved = toChatMessage(outcome.row);
+      const [named] = await this.withSenderNames(peer, [saved]);
+      this.ctx.emit('store/message', named ?? saved);
     });
   }
 

@@ -1,6 +1,7 @@
 import {
   ChatClient,
   type FileDownloadTarget,
+  type FileUploadResult,
   type FileUploadTarget,
   type LogoutOptions,
   type PinnedPeers,
@@ -52,14 +53,20 @@ import {
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFile, GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage, Sender, SenderMemberInfo } from '#core/model/message.ts';
+import {
+  datalineSessionDedupKey,
+  type ForwardedMessage,
+  type RemoteMessage,
+  type Sender,
+  type SenderMemberInfo,
+} from '#core/model/message.ts';
 import type {
   FriendNotification,
   GroupNotification,
   GroupNotificationPage,
   GroupRequestType,
 } from '#core/model/notification.ts';
-import { type Peer, peerKey } from '#core/model/peer.ts';
+import { isSendableDatalinePeer, type Peer, peerKey } from '#core/model/peer.ts';
 import type {
   QzoneCommentPage,
   QzoneCommentRef,
@@ -79,6 +86,7 @@ import {
 } from '#core/model/reaction.ts';
 import {
   defaultImageSummary,
+  isDatalineSupportedFaceId,
   type OutgoingSegment,
   type Segment,
   sniffImageFormat,
@@ -191,6 +199,7 @@ export class MockClient extends ChatClient {
   private loggedInBefore = true;
   private nudgeCounter = 0;
   private uploadCounter = 0;
+  private datalineSessionCounter = 0;
   private forwardCounter = 0;
   /** Merged-forward bundles sent during this mock session, keyed by synthetic `resId`. */
   private readonly sentForwards = new Map<string, ForwardedMessage[]>();
@@ -789,6 +798,36 @@ export class MockClient extends ChatClient {
       this.failedOnce.delete(key);
     } else if (text.includes('失败')) {
       throw new AppError('bad_gateway', '模拟的发送失败');
+    }
+    if (peer.scene === 'dataline') {
+      if (!isSendableDatalinePeer(peer)) {
+        throw new AppError('bad_request', '暂不支持向此设备发送消息');
+      }
+      for (const segment of segments) {
+        if (segment.type === 'text') continue;
+        if (segment.type === 'face' && !segment.isLarge && isDatalineSupportedFaceId(segment.faceId)) continue;
+        throw new AppError('bad_request', '此设备会话仅支持发送文字、经典表情和文件');
+      }
+      const time = this.mockNow();
+      const sessionId = BigInt(time) * 1000n + BigInt(++this.datalineSessionCounter);
+      const dedupKey = datalineSessionDedupKey(4, sessionId);
+      const { segments: echoed } = this.materializeOutgoingSegments(peer, segments, false);
+      const replyPreview = text || summarize(echoed);
+      this.later(1200, () => {
+        if (this.state.kind !== 'online') return;
+        const replyTime = this.mockNow();
+        const replySession = BigInt(replyTime) * 1000n + BigInt(++this.datalineSessionCounter);
+        const replyKey = datalineSessionDedupKey(4, replySession);
+        this.ctx.emit('client/dataline-message', {
+          peer,
+          dedupKey: replyKey,
+          sessionDedupKey: replyKey,
+          time: replyTime,
+          outgoing: false,
+          segments: [{ type: 'text', text: `收到：${replyPreview}` }],
+        });
+      });
+      return { seq: 0, time, datalineDedupKey: dedupKey };
     }
     const seq = this.nextSeq(peer);
     const time = this.mockNow();
@@ -1456,8 +1495,11 @@ export class MockClient extends ChatClient {
     return `data:application/octet-stream;base64,${Buffer.from(body, 'utf-8').toString('base64')}`;
   }
 
-  async uploadFile(target: FileUploadTarget): Promise<string> {
+  async uploadFile(target: FileUploadTarget): Promise<FileUploadResult> {
     this.ensureOnline();
+    if (target.peer.scene === 'dataline' && !isSendableDatalinePeer(target.peer)) {
+      throw new AppError('bad_request', '暂不支持向此设备发送文件');
+    }
     const fileName = target.fileName.trim();
     if (!fileName) throw new AppError('bad_request', '文件名不能为空');
     if (!Number.isSafeInteger(target.size) || target.size <= 0) {
@@ -1481,6 +1523,29 @@ export class MockClient extends ChatClient {
 
     const now = Math.floor(Date.now() / 1000);
     const fileId = `/mock-upload-${now}-${++this.uploadCounter}`;
+    if (target.peer.scene === 'dataline') {
+      const sessionId = BigInt(now) * 1000n + BigInt(++this.datalineSessionCounter);
+      const dedupKey = datalineSessionDedupKey(1, sessionId);
+      return {
+        fileId,
+        datalineMessage: {
+          peer: { scene: 'dataline', uin: target.peer.uin },
+          dedupKey,
+          sessionDedupKey: dedupKey,
+          time: now,
+          outgoing: true,
+          segments: [
+            {
+              type: 'file',
+              fileId,
+              name: fileName,
+              size: target.size,
+              hash: `mock-hash-${this.uploadCounter}`,
+            },
+          ],
+        },
+      };
+    }
     const seq = this.nextSeq(target.peer);
     const selfMember =
       target.peer.scene === 'group'
@@ -1524,7 +1589,7 @@ export class MockClient extends ChatClient {
       this.uploadedGroupFiles.set(key, [entry, ...bucket]);
       this.ctx.emit('client/group-files', { group: target.peer.uin });
     }
-    return fileId;
+    return { fileId };
   }
 
   async getGroupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {

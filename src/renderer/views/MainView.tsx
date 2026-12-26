@@ -8,7 +8,14 @@ import {
 } from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
-import { datalineNameOf, type NotificationScene, type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
+import {
+  datalineNameOf,
+  isSendableDatalinePeer,
+  type NotificationScene,
+  type Peer,
+  peerKey,
+  samePeer,
+} from '@acidify/cecilia-core/model/peer';
 import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -345,6 +352,7 @@ const ChatPane = memo(function ChatPane({
   );
   const group = peer.scene === 'group';
   const dataline = peer.scene === 'dataline';
+  const unsupportedDataline = dataline && !isSendableDatalinePeer(peer);
   const isFriend = peer.scene === 'friend';
   const friends = useQuery({
     ...core.contacts.friends.queryOptions(),
@@ -377,10 +385,16 @@ const ChatPane = memo(function ChatPane({
       : undefined;
   const selfMuteTooltip =
     !selfWholeMuted && selfIndividuallyMuted ? `至 ${muteUntilTime(selfMutedUntil)} 解禁` : undefined;
-  const isReadOnly = isDeletedFriend || dataline;
+  const isReadOnly = isDeletedFriend || unsupportedDataline;
   const composerDisabledNotice =
-    selfMuteNotice ?? (isDeletedFriend ? '已不是好友' : dataline ? '暂不支持向此设备发送消息' : undefined);
-  const composerDisabledKind = selfMuted ? 'muted' : isDeletedFriend ? 'readonly' : dataline ? 'dataline' : undefined;
+    selfMuteNotice ?? (isDeletedFriend ? '已不是好友' : unsupportedDataline ? '暂不支持向此设备发送消息' : undefined);
+  const composerDisabledKind = selfMuted
+    ? 'muted'
+    : isDeletedFriend
+      ? 'readonly'
+      : unsupportedDataline
+        ? 'dataline'
+        : undefined;
   const canCompose = online && !selfMuted && !isReadOnly;
   const refreshFriendStatus = useMutation(core.contacts.refresh.mutationOptions());
   const { mutate: refreshFriendStatusMutate, isPending: refreshingFriendStatus } = refreshFriendStatus;
@@ -589,6 +603,7 @@ const ChatPane = memo(function ChatPane({
   }
   const handleReply = useCallback(
     (message: ChatMessage) => {
+      if (dataline) return;
       setReplyTo(message);
       if (
         mentionOnReply &&
@@ -602,7 +617,7 @@ const ChatPane = memo(function ChatPane({
         composer.current?.mention(message.sender.uin, name);
       }
     },
-    [canCompose, group, mentionOnReply, selfUin],
+    [canCompose, dataline, group, mentionOnReply, selfUin],
   );
   const reedit = useCallback(
     (draft: ComposerDraft) => {
@@ -620,7 +635,7 @@ const ChatPane = memo(function ChatPane({
       mention: (targetUin, name) => composer.current?.mention(targetUin, name),
       openChat: (targetUin) => onOpenChat({ scene: 'friend', uin: targetUin }),
       nudge:
-        online && !isReadOnly
+        online && !isReadOnly && !dataline
           ? (targetUin) =>
               nudgeMutate(
                 { peer: { scene, uin }, targetUin },
@@ -642,7 +657,7 @@ const ChatPane = memo(function ChatPane({
             toast.danger('已不是好友');
             return;
           }
-          if (dataline) {
+          if (unsupportedDataline) {
             toast.danger('暂不支持向此设备发送消息');
             return;
           }
@@ -658,7 +673,7 @@ const ChatPane = memo(function ChatPane({
               ]
             : [{ type: 'text' as const, text: command }];
           sendBotCommandMutate(
-            { peer: targetPeer, content, reply: reply && message ? message.seq : undefined },
+            { peer: targetPeer, content, reply: !dataline && reply && message ? message.seq : undefined },
             {
               onSuccess: () => {
                 dismissUnread();
@@ -671,7 +686,7 @@ const ChatPane = memo(function ChatPane({
           return;
         }
         if (!canCompose) return;
-        if (reply && message) setReplyTo(message);
+        if (!dataline && reply && message) setReplyTo(message);
         composer.current?.insertCommand(command, mentionBot);
       },
     }),
@@ -690,6 +705,7 @@ const ChatPane = memo(function ChatPane({
       selfMuteNotice,
       sendBotCommandMutate,
       uin,
+      unsupportedDataline,
     ],
   );
   const activeSidePanel = customSidePanel ?? (group && membersOpen ? groupMembersPanelId : null);
@@ -847,7 +863,7 @@ const ChatPane = memo(function ChatPane({
               onCancelReply={cancelReply}
               onSend={handleSend}
               onRecordSent={recordSent}
-              onUpToReedit={upToReedit}
+              onUpToReedit={dataline ? undefined : upToReedit}
               onHeightChange={setComposerHeight}
             />
             <div
@@ -907,7 +923,9 @@ const ChatPane = memo(function ChatPane({
                 <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
                   <Upload className="size-5" strokeWidth={1.75} />
                 </span>
-                <p className="font-medium text-foreground text-sm">松开以插入图片或发送文件</p>
+                <p className="font-medium text-foreground text-sm">
+                  {dataline ? '松开以发送文件' : '松开以插入图片或发送文件'}
+                </p>
               </div>
             </div>
           </div>

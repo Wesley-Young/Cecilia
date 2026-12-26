@@ -54,6 +54,7 @@ import {
   type FaceDetailLookup,
   type FileDownloadLink,
   type FileDownloadTarget,
+  type FileUploadResult,
   type FileUploadTarget,
   type LogoutOptions,
   type MediaUrlOptions,
@@ -97,7 +98,7 @@ import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFac
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import { datalineSessionDedupKey, type ForwardedMessage, type RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type {
@@ -147,7 +148,9 @@ import {
   toCollectionPage,
   toCollectionUserInfo,
   toCustomFace,
+  toDatalineDeviceType,
   toDatalineMessage,
+  toDatalineOutgoingSegments,
   toDataUrl,
   toDisconnectNotice,
   toFaceDetail,
@@ -1553,6 +1556,16 @@ export class AcidifyClient extends ChatClient {
 
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {
     const client = this.online();
+    if (peer.scene === 'dataline') {
+      const target = toDatalineDeviceType(peer.uin);
+      const outgoing = toDatalineOutgoingSegments(segments);
+      const result = await client.dataline.sendMessage(target, outgoing);
+      return {
+        seq: Number(result.sequence),
+        time: Number(result.sendTime) || Math.floor(Date.now() / 1000),
+        datalineDedupKey: datalineSessionDedupKey(4, result.sessionId),
+      };
+    }
     const result = await client.messages.send(toPeerInput(peer), toOutgoingSegments(segments), {
       clientSequence: BigInt(clientSeq),
       random,
@@ -1573,6 +1586,10 @@ export class AcidifyClient extends ChatClient {
 
   async markRead(peer: Peer, seq: number, time: number) {
     const client = this.online();
+    if (peer.scene === 'dataline') {
+      await client.dataline.markRead(toDatalineDeviceType(peer.uin), BigInt(time));
+      return;
+    }
     await client.messages.markRead(toPeerInput(peer), BigInt(seq), peer.scene === 'friend' ? BigInt(time) : null);
   }
 
@@ -1820,7 +1837,7 @@ export class AcidifyClient extends ChatClient {
     throw new AppError('bad_gateway', '无法获取文件，可能已过期');
   }
 
-  async uploadFile(target: FileUploadTarget): Promise<string> {
+  async uploadFile(target: FileUploadTarget): Promise<FileUploadResult> {
     const client = this.online();
     const fileName = target.fileName.trim();
     if (!fileName) throw new AppError('bad_request', '文件名不能为空');
@@ -1839,23 +1856,46 @@ export class AcidifyClient extends ChatClient {
       : null;
     try {
       if (target.peer.scene === 'dataline') {
-        throw new AppError('bad_request', '暂不支持向此设备发送文件');
+        const device = toDatalineDeviceType(target.peer.uin);
+        const result = await client.dataline.sendFileBySource(device, fileName, source, onProgress);
+        const dedupKey = datalineSessionDedupKey(1, result.sessionId);
+        return {
+          fileId: result.fileId,
+          datalineMessage: {
+            peer: { scene: 'dataline', uin: target.peer.uin },
+            dedupKey,
+            sessionDedupKey: dedupKey,
+            time: Number(result.sendTime) || Math.floor(Date.now() / 1000),
+            outgoing: true,
+            segments: [
+              {
+                type: 'file',
+                fileId: result.fileId,
+                name: result.fileName || fileName,
+                size: Number(result.fileSize) || target.size,
+                hash: result.fileMd5 || null,
+              },
+            ],
+          },
+        };
       }
       if (target.peer.scene === 'friend') {
-        return await client.files.uploadPrivateFileByFriendUinAndSource(
+        const fileId = await client.files.uploadPrivateFileByFriendUinAndSource(
           BigInt(target.peer.uin),
           fileName,
           source,
           onProgress,
         );
+        return { fileId };
       }
-      return await client.files.uploadGroupFileBySource(
+      const fileId = await client.files.uploadGroupFileBySource(
         BigInt(target.peer.uin),
         fileName,
         source,
         target.folderId ?? '/',
         onProgress,
       );
+      return { fileId };
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot upload file "${fileName}" to ${target.peer.scene} ${target.peer.uin}`, error);

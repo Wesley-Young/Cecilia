@@ -49,11 +49,18 @@ export interface RemoteDatalineMessage {
   peer: Peer;
   /** Stable deduplication key combining protocol identifiers so live pushes and info sync never duplicate rows. */
   dedupKey: string;
+  /** Session-scoped dedup key (`session:c:<subCmd>:s:<sessionId>`) shared between local send results and echoed/synced copies. */
+  sessionDedupKey?: string;
   /** Unix time in seconds. */
   time: number;
   /** True when echoed from this account's own PC side rather than sent by the remote device. */
   outgoing: boolean;
   segments: Segment[];
+}
+
+/** Builds a session-scoped dedup key matching Dataline send results with live echoes and InfoSync replays. */
+export function datalineSessionDedupKey(subCmd: number, sessionId: bigint | string): string {
+  return `session:c:${subCmd}:s:${sessionId.toString()}`;
 }
 
 /** Orders messages within a conversation: by server seq, with unsent messages anchored right after their `anchorSeq`. */

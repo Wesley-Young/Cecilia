@@ -65,7 +65,7 @@ import {
   type CollectionPicInfoInput,
   type CollectionSummaryInput,
   CollectionType,
-  type DatalineDeviceType,
+  DatalineDeviceType,
   type DatalineMessage,
   type EssenceMessage,
   type EssenceMessageResult,
@@ -200,7 +200,13 @@ import type {
 } from '#core/model/group-album.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { DisconnectNotice, KickReason, QrCodeState } from '#core/model/login.ts';
-import type { ForwardedMessage, NudgeEvent, RemoteDatalineMessage, RemoteMessage } from '#core/model/message.ts';
+import {
+  datalineSessionDedupKey,
+  type ForwardedMessage,
+  type NudgeEvent,
+  type RemoteDatalineMessage,
+  type RemoteMessage,
+} from '#core/model/message.ts';
 import {
   type FriendNotification,
   type GroupInvitationWaitStatus,
@@ -210,7 +216,7 @@ import {
   groupNotificationTime,
   type RequestState,
 } from '#core/model/notification.ts';
-import { type DatalineDevice, datalinePeer, type Peer, type Scene } from '#core/model/peer.ts';
+import { type DatalineDevice, datalineDeviceOf, datalinePeer, type Peer, type Scene } from '#core/model/peer.ts';
 import {
   hasQzoneFeedRef,
   normalizeQzoneNickname,
@@ -229,6 +235,7 @@ import { type MessageReaction, type ReactionUser, reactionKey } from '#core/mode
 import {
   defaultImageSummary,
   type ImageFormat as Format,
+  isDatalineSupportedFaceId,
   mergeAdjacentTextSegments,
   type OutgoingSegment,
   type Segment,
@@ -298,6 +305,39 @@ export function toPeerInput(peer: Peer, uid?: string): PeerInput {
     return { type: 'group', uin: BigInt(peer.uin) };
   }
   throw new AppError('bad_request', '此设备会话暂不支持该操作');
+}
+
+export function toDatalineDeviceType(uin: number): DatalineDeviceType {
+  switch (datalineDeviceOf(uin)) {
+    case 'phone':
+      return DatalineDeviceType.PHONE;
+    case 'pad':
+      return DatalineDeviceType.PAD;
+    case 'pc':
+      return DatalineDeviceType.PC;
+    default:
+      throw new AppError('bad_request', '暂不支持向此设备发送消息');
+  }
+}
+
+/** Validates and converts outgoing segments for QQ Dataline (`0x211_0x7`), which only supports text and classic faces (`0..255`). */
+export function toDatalineOutgoingSegments(segments: readonly OutgoingSegment[]): OutgoingSegmentInput[] {
+  return segments.map((segment): OutgoingSegmentInput => {
+    if (segment.type === 'text') return { type: 'text', text: segment.text };
+    if (segment.type === 'face') {
+      if (segment.isLarge || !isDatalineSupportedFaceId(segment.faceId)) {
+        throw new AppError('bad_request', '此设备会话暂不支持该表情');
+      }
+      return { type: 'face', faceId: segment.faceId, isLarge: false };
+    }
+    if (segment.type === 'reply') {
+      throw new AppError('bad_request', '此设备会话暂不支持引用回复');
+    }
+    if (segment.type === 'image') {
+      throw new AppError('bad_request', '此设备会话请以文件方式发送图片');
+    }
+    throw new AppError('bad_request', '此设备会话仅支持发送文字、经典表情和文件');
+  });
 }
 
 export function fromRecallReceipt(receipt: RecallReceipt): MessageRecallReceiptInput {
@@ -577,9 +617,12 @@ export function toDatalineMessage(message: DatalineMessage): RemoteDatalineMessa
       ? `uid:${message.messageUid.toString()}`
       : `seq:${message.sequence.toString()}:r:${message.random}:t:${message.timestamp.toString()}`;
   const dedupKey = `${uidPart}:c:${message.subCmd}:s:${message.sessionId.toString()}`;
+  const sessionDedupKey =
+    message.sessionId !== 0n ? datalineSessionDedupKey(message.subCmd, message.sessionId) : undefined;
   return {
     peer: datalinePeer(peerDevice),
     dedupKey,
+    ...(sessionDedupKey ? { sessionDedupKey } : {}),
     time: Number(message.timestamp) || Math.floor(Date.now() / 1000),
     outgoing,
     segments,

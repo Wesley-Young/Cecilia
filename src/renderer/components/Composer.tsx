@@ -1,7 +1,13 @@
 import { chordLabel, chordOf } from '@acidify/cecilia-core/model/keybinding';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
-import { type ImageSubType, maxImageSize, type Segment } from '@acidify/cecilia-core/model/segment';
+import {
+  type ImageSubType,
+  isDatalineSupportedFaceId,
+  maxDatalineFaceId,
+  maxImageSize,
+  type Segment,
+} from '@acidify/cecilia-core/model/segment';
 import { Button, Dropdown, Spinner, toast } from '@heroui/react';
 import { HistoryExtension } from '@lexical/history';
 import { PlainTextExtension } from '@lexical/plain-text';
@@ -184,6 +190,14 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
       </Button>
     </div>
   );
+}
+
+/** Ensures a pasted/dropped file sent as an attachment has a non-empty display name (e.g. unnamed clipboard images). */
+function ensureNamedFile(file: File): File {
+  if (file.name.trim()) return file;
+  const format = imageFormatOf(file.type);
+  const ext = format === 'jpeg' ? 'jpg' : (format ?? 'bin');
+  return new File([file], `image.${ext}`, { type: file.type, lastModified: file.lastModified });
 }
 
 /** Reads a pasted file as an image, or says why it cannot be sent. */
@@ -677,6 +691,7 @@ function Editor({
   ref,
 }: Props) {
   const [editor] = useLexicalComposerContext();
+  const isDataline = peer.scene === 'dataline';
   const send = useMutation(core.messages.send.mutationOptions());
   const bindings = useKeybindings();
   const slashFaceMenu = useSlashFaceMenuEnabled();
@@ -831,31 +846,34 @@ function Editor({
   );
 
   /**
-   * Takes what a paste or drop carried: the pictures go into the text, at the caret unless `$placeCaret` moves it, and
-   * the other files wait for the user to confirm sending them.
+   * Takes what a paste or drop carried: in friend/group chats, pictures go into the text (at the caret unless
+   * `$placeCaret` moves it) and other files wait for confirmation; in dataline chats, all files (including images) are
+   * sent as file attachments because dataline does not carry inline images.
    */
   const takeFiles = useCallback(
     ({ images, files, skippedDirectories }: SortedFiles, $placeCaret?: () => void): boolean => {
       if (skippedDirectories > 0) toast.danger('不支持发送文件夹');
-      const sendable = files.filter((file) => {
+      const inlineImages = isDataline ? [] : images;
+      const candidateFiles = isDataline ? [...images.map(ensureNamedFile), ...files] : files;
+      const sendable = candidateFiles.filter((file) => {
         if (file.size > 0) return true;
         toast.danger(`${file.name} 是空文件`);
         return false;
       });
       const busy = hasPeerUpload(peer, 'chat');
-      const focusEditor = images.length > 0 && (sendable.length === 0 || busy);
-      if (images.length > 0) {
+      const focusEditor = inlineImages.length > 0 && (sendable.length === 0 || busy);
+      if (inlineImages.length > 0) {
         if ($placeCaret) editor.update($placeCaret);
         // The dialog about to open takes the focus instead.
         if (focusEditor) editor.focus();
-        void insertImages(images);
+        void insertImages(inlineImages);
       }
       if (sendable.length === 0) return focusEditor;
       if (busy) toast('正在发送文件');
       else setPendingDropFiles(sendable.map((file) => ({ id: ++nextDropFileId.current, file })));
       return focusEditor;
     },
-    [editor, insertImages, peer],
+    [editor, insertImages, isDataline, peer],
   );
 
   /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */
@@ -907,17 +925,21 @@ function Editor({
               if (line) nodes.push($createTextNode(line));
             }
           } else if (item.type === 'face') {
-            nodes.push($createFaceNode(item.faceId, item.summary));
+            if (isDataline && !isDatalineSupportedFaceId(item.faceId)) {
+              nodes.push($createTextNode(item.summary || '[表情]'));
+            } else {
+              nodes.push($createFaceNode(item.faceId, item.summary));
+            }
           } else if (item.type === 'mention') {
             const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
-            nodes.push($createMentionNode(item.uin, name));
+            nodes.push(isDataline ? $createTextNode(name) : $createMentionNode(item.uin, name));
           }
         }
         if (nodes.length > 0) selection.insertNodes(nodes);
       });
       if (options?.focus !== false) focusEditorLater();
     },
-    [disabled, editor, focusEditorLater],
+    [disabled, editor, focusEditorLater, isDataline],
   );
 
   /** Runs extension drop hooks before falling back to inline image insertion and file upload confirmation. */
@@ -1005,6 +1027,7 @@ function Editor({
       insertDroppedFiles(payload) {
         if (disabled) return false;
         if (payload.kind === 'shown-image') {
+          if (isDataline) return false;
           insertShownImage(payload.src, payload.fileId, payload.subType);
           return true;
         }
@@ -1018,7 +1041,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, focusEditorLater, handleDroppedFiles, insertShownImage, populateEditor],
+    [disabled, editor, focusEditorLater, handleDroppedFiles, insertShownImage, isDataline, populateEditor],
   );
 
   useEffect(() => {
@@ -1418,13 +1441,19 @@ function Editor({
         };
         for (const part of parts) {
           if (part.type === 'face') {
-            nodes.push($createFaceNode(part.faceId, part.summary));
+            if (isDataline && !isDatalineSupportedFaceId(part.faceId)) {
+              appendText(part.summary || '[表情]');
+            } else {
+              nodes.push($createFaceNode(part.faceId, part.summary));
+            }
           } else if (part.type === 'mention') {
-            if (part.peer && part.peer === currentPeer) {
+            if (!isDataline && part.peer && part.peer === currentPeer) {
               nodes.push($createMentionNode(part.uin, part.name));
             } else {
               appendText(part.name);
             }
+          } else if (part.type === 'image' && isDataline) {
+            appendText(part.summary || '[图片]');
           } else if (part.type === 'image' && part.src?.startsWith('blob:')) {
             const copied = copiedImages.get(part.src);
             if (copied) nodes.push($createImageNode(store.add(copied)));
@@ -1678,8 +1707,9 @@ function Editor({
         onDragOver={(event) => {
           if (!carriesDraggedImage(event.dataTransfer)) return;
           event.preventDefault();
-          event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
-          if (!disabled) setDropping(true);
+          const imageDropDisabled = disabled || isDataline;
+          event.dataTransfer.dropEffect = imageDropDisabled ? 'none' : 'copy';
+          if (!imageDropDisabled) setDropping(true);
         }}
         onDragLeave={(event) => {
           if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
@@ -1689,7 +1719,7 @@ function Editor({
           if (!carriesDraggedImage(event.dataTransfer)) return;
           event.preventDefault();
           setDropping(false);
-          if (disabled) return;
+          if (disabled || isDataline) return;
           const dragged = readDraggedImage(event.dataTransfer);
           if (!dragged) return;
           insertShownImage(dragged.src, dragged.fileId, dragged.subType, { x: event.clientX, y: event.clientY });
@@ -1821,9 +1851,11 @@ function Editor({
           </div>
         </div>
         {!disabled && peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
-        {!disabled && slashFaceMenu && <FaceMenu active={pickingFace} />}
+        {!disabled && slashFaceMenu && (
+          <FaceMenu active={pickingFace} maxFaceId={isDataline ? maxDatalineFaceId : undefined} />
+        )}
         {!disabled && <ExtensionTriggerMenu peer={peer} active={pickingTrigger} />}
-        {!disabled && customFaceSuggest && (
+        {!disabled && !isDataline && customFaceSuggest && (
           <CustomFaceSuggestStrip
             suppressedRefs={typeaheadMenuRefs}
             hasReply={Boolean(replyTo)}

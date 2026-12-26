@@ -90,13 +90,15 @@ function FaceList({ options, selectedIndex, onSelect, onHighlight }: ListProps) 
 interface Props {
   /** Set while the menu shows faces, when Enter picks one instead of sending and Esc closes it. */
   active: RefObject<boolean>;
+  /** Upper bound on selectable face IDs (e.g. `255` for Dataline's 1-byte classic face escape). */
+  maxFaceId?: number;
 }
 
 /**
  * Typing `/` in the composer lists system faces, searchable by name, alias, or pinyin (initials or full); picking one
  * replaces the typed token with an inline small face node.
  */
-export default function FaceMenu({ active }: Props) {
+export default function FaceMenu({ active, maxFaceId }: Props) {
   const [editor] = useLexicalComposerContext();
   const [query, setQuery] = useState<string | null>(null);
   // Closing the menu (e.g. with Esc) does not invoke onQueryChange, so clear the query to drop `active`.
@@ -108,7 +110,7 @@ export default function FaceMenu({ active }: Props) {
 
   const ordered = useMemo(() => {
     if (!open) return [];
-    const items = toNormalFaceItems(catalogQuery.data ?? []);
+    const items = toNormalFaceItems(catalogQuery.data ?? [], maxFaceId);
     if (recentIds.length === 0) return items;
     const byId = new Map(items.map((item) => [item.faceId, item]));
     const recents = recentIds.flatMap((id) => {
@@ -117,7 +119,7 @@ export default function FaceMenu({ active }: Props) {
     });
     const recentSet = new Set(recents.map((item) => item.faceId));
     return [...recents, ...items.filter((item) => !recentSet.has(item.faceId))];
-  }, [open, catalogQuery.data, recentIds]);
+  }, [open, catalogQuery.data, maxFaceId, recentIds]);
 
   const index = useMemo(() => {
     if (!open || ordered.length === 0) return undefined;

@@ -1,8 +1,8 @@
-import type { ChatClient, FileUploadTarget } from '#core/client/service.ts';
+import type { ChatClient, FileUploadResult, FileUploadTarget } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { isSendableDatalinePeer, type Peer } from '#core/model/peer.ts';
 
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -46,7 +46,7 @@ export class FileUploadTransfer {
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
   private readonly uploadsDir: string;
-  private readonly onUploaded: (peer: Peer, fileId: string) => void;
+  private readonly onUploaded: (peer: Peer, result: FileUploadResult) => Promise<void> | void;
   private readonly sessions = new Map<string, UploadSession>();
 
   constructor(
@@ -54,7 +54,7 @@ export class FileUploadTransfer {
     client: ChatClient,
     contacts: ContactService,
     uploadsDir: string,
-    onUploaded: (peer: Peer, fileId: string) => void,
+    onUploaded: (peer: Peer, result: FileUploadResult) => Promise<void> | void,
   ) {
     this.ctx = ctx;
     this.client = client;
@@ -65,7 +65,7 @@ export class FileUploadTransfer {
 
   async begin(input: BeginFileUploadInput): Promise<{ uploadId: string }> {
     if (!this.client.self) throw new AppError('precondition_failed', '尚未登录');
-    if (input.peer.scene === 'dataline') {
+    if (input.peer.scene === 'dataline' && !isSendableDatalinePeer(input.peer)) {
       throw new AppError('bad_request', '暂不支持向此设备发送文件');
     }
     if (this.contacts.isDeletedFriend(input.peer)) {
@@ -137,12 +137,15 @@ export class FileUploadTransfer {
    */
   async uploadStream(target: FileUploadTarget): Promise<{ fileId: string }> {
     if (!this.client.self) throw new AppError('precondition_failed', '尚未登录');
-    const fileId = await this.client.uploadFile(target);
+    if (target.peer.scene === 'dataline' && !isSendableDatalinePeer(target.peer)) {
+      throw new AppError('bad_request', '暂不支持向此设备发送文件');
+    }
+    const result = await this.client.uploadFile(target);
     if (target.peer.scene === 'group') {
       this.ctx.emit('store/group-files', { group: target.peer.uin });
     }
-    this.onUploaded(target.peer, fileId);
-    return { fileId };
+    await this.onUploaded(target.peer, result);
+    return { fileId: result.fileId };
   }
 
   async finish(uploadId: string, onProgress?: (uploaded: number, total: number) => void): Promise<{ fileId: string }> {

@@ -136,7 +136,7 @@ function applyConversation(conversation: Conversation) {
       existing.assistant !== conversation.assistant ||
       existing.shielded !== conversation.shielded);
   const urgentAttention =
-    (conversation.peer.scene === 'friend' &&
+    ((conversation.peer.scene === 'friend' || conversation.peer.scene === 'dataline') &&
       (existing === undefined
         ? conversation.time > 0
         : conversation.time > existing.time ||

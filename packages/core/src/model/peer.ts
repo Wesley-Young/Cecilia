@@ -45,6 +45,16 @@ export function datalineNameOf(uin: number): string {
   return datalineDeviceNames[datalineDeviceOf(uin)];
 }
 
+/** Whether a Dataline device category identifies a concrete target that QQ accepts for outgoing messages and files. */
+export function isSendableDatalineDevice(device: DatalineDevice): device is Exclude<DatalineDevice, 'unknown'> {
+  return device !== 'unknown';
+}
+
+/** Whether `peer` is a Dataline conversation backed by a concrete target device (phone, pad, or PC). */
+export function isSendableDatalinePeer(peer: Peer): boolean {
+  return peer.scene === 'dataline' && isSendableDatalineDevice(datalineDeviceOf(peer.uin));
+}
+
 /** A stable string key for maps and React lists. */
 export function peerKey(peer: Peer): string {
   return `${peer.scene}:${peer.uin}`;

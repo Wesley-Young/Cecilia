@@ -89,13 +89,17 @@ export interface FaceItem {
   searchNames: readonly string[];
 }
 
-function collectFaceItems(catalog: readonly FaceDetail[], accept: (detail: FaceDetail) => boolean): FaceItem[] {
+function collectFaceItems(
+  catalog: readonly FaceDetail[],
+  accept: (detail: FaceDetail) => boolean,
+  maxFaceId?: number,
+): FaceItem[] {
   const items: FaceItem[] = [];
   const seen = new Set<number>();
   for (const detail of catalog) {
     if (!numericId.test(detail.qSid) || !accept(detail)) continue;
     const faceId = Number(detail.qSid);
-    if (!Number.isSafeInteger(faceId) || seen.has(faceId)) continue;
+    if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId) || seen.has(faceId)) continue;
     seen.add(faceId);
     const label = faceLabel(detail);
     items.push({
@@ -109,8 +113,8 @@ function collectFaceItems(catalog: readonly FaceDetail[], accept: (detail: FaceD
 }
 
 /** Keeps small-sendable faces with static previews in the server's catalog order. */
-export const toNormalFaceItems = (catalog: readonly FaceDetail[]) =>
-  collectFaceItems(catalog, (detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1);
+export const toNormalFaceItems = (catalog: readonly FaceDetail[], maxFaceId?: number) =>
+  collectFaceItems(catalog, (detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1, maxFaceId);
 
 /** Keeps super faces that carry Lottie animated sticker assets (`aniStickerType > 0`), in the server's catalog order. */
 const toSuperFaceItems = (catalog: readonly FaceDetail[]) =>
@@ -574,6 +578,8 @@ export interface PickedFace {
 interface NormalProps {
   disabled: boolean;
   placement?: 'top start' | 'top end';
+  /** Upper bound on selectable face IDs (e.g. `255` for Dataline's 1-byte classic face escape). */
+  maxFaceId?: number;
   onSelect: (face: PickedFace, options: { keepOpen: boolean }) => void;
 }
 
@@ -581,7 +587,11 @@ interface NormalProps {
  * Toolbar trigger and popover for inserting small QQ system faces into the composer. Supports pinyin search, recently
  * used faces, and lazy preview loading so opening the catalog only fetches visible faces.
  */
-export default function FacePicker({ disabled, placement, onSelect }: NormalProps) {
+export default function FacePicker({ disabled, placement, maxFaceId, onSelect }: NormalProps) {
+  const selectItems = useCallback(
+    (catalog: readonly FaceDetail[]) => toNormalFaceItems(catalog, maxFaceId),
+    [maxFaceId],
+  );
   return (
     <FacePickerShell
       disabled={disabled}
@@ -596,7 +606,7 @@ export default function FacePicker({ disabled, placement, onSelect }: NormalProp
       columns={8}
       gridClass="grid grid-cols-8 gap-0.5"
       recentStore={recentNormalFaces}
-      selectItems={toNormalFaceItems}
+      selectItems={selectItems}
       renderCell={({ item, observe, onPick }) => (
         <NormalFaceCell key={item.faceId} item={item} observe={observe} onPick={onPick} />
       )}

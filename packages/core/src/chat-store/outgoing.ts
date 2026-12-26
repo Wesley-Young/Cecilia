@@ -13,9 +13,10 @@ import {
   isRepeatableMessage,
   isSingleForwardableMessage,
 } from '#core/model/message.ts';
-import { type Peer, peerKey } from '#core/model/peer.ts';
+import { isSendableDatalinePeer, type Peer, peerKey } from '#core/model/peer.ts';
 import {
   hasMarketFaceMetadata,
+  isDatalineSupportedFaceId,
   maxForwardMessages,
   maxForwardTargets,
   mergeAdjacentTextSegments,
@@ -48,11 +49,42 @@ export interface MessageStoreAccess {
   latestSeq(peer: Peer): Promise<number>;
   latestMessage(peer: Peer): Promise<ChatMessage | undefined>;
   syncSearchRow(row: MessageRow): Promise<void>;
+  finalizeSentDataline(id: number, peer: Peer, time: number, dedupKey?: string): Promise<void>;
 }
 
-function canRetrySegments(segments: readonly Segment[]): boolean {
+function assertDatalineSegments(segments: readonly OutgoingSegment[]): void {
+  for (const segment of segments) {
+    if (segment.type === 'text') continue;
+    if (segment.type === 'face') {
+      if (segment.isLarge || !isDatalineSupportedFaceId(segment.faceId)) {
+        throw new AppError('bad_request', '此设备会话暂不支持该表情');
+      }
+      continue;
+    }
+    if (segment.type === 'reply') {
+      throw new AppError('bad_request', '此设备会话暂不支持引用回复');
+    }
+    if (segment.type === 'image') {
+      throw new AppError('bad_request', '此设备会话请以文件方式发送图片');
+    }
+    throw new AppError('bad_request', '此设备会话仅支持发送文字、经典表情和文件');
+  }
+}
+
+function canRetrySegments(peer: Peer, segments: readonly Segment[]): boolean {
   let hasContent = false;
   for (const segment of segments) {
+    if (peer.scene === 'dataline') {
+      if (segment.type === 'text') {
+        if (segment.text.trim()) hasContent = true;
+        continue;
+      }
+      if (segment.type === 'face' && !segment.isLarge && isDatalineSupportedFaceId(segment.faceId)) {
+        hasContent = true;
+        continue;
+      }
+      return false;
+    }
     switch (segment.type) {
       case 'reply':
         break;
@@ -139,7 +171,10 @@ export class OutgoingCoordinator {
   async send(peer: Peer, segments: OutgoingSegment[]): Promise<ChatMessage> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
-    if (peer.scene === 'dataline') throw new AppError('bad_request', '暂不支持向此设备发送消息');
+    if (peer.scene === 'dataline') {
+      if (!isSendableDatalinePeer(peer)) throw new AppError('bad_request', '暂不支持向此设备发送消息');
+      assertDatalineSegments(segments);
+    }
     if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法发送消息');
     // Friend MsgPush truncates `clientSeq` to 16 bits, so stay within uint16 (1..65535).
     const clientSeq = randomInt(1, 0x10000);
@@ -472,6 +507,9 @@ export class OutgoingCoordinator {
   async retry(peer: Peer, messageId: number): Promise<ChatMessage> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
+    if (peer.scene === 'dataline' && !isSendableDatalinePeer(peer)) {
+      throw new AppError('bad_request', '暂不支持向此设备发送消息');
+    }
     if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法发送消息');
     const sourceRow = await this.db
       .selectFrom('cecilia_messages')
@@ -486,7 +524,7 @@ export class OutgoingCoordinator {
       throw new AppError('bad_request', '仅支持重发发送失败的消息');
     }
     const pendingForward = this.pendingForwards.get(messageId);
-    if (!pendingForward && !canRetrySegments(source.segments)) {
+    if (!pendingForward && !canRetrySegments(peer, source.segments)) {
       throw new AppError('bad_request', '该消息不支持重新发送');
     }
 
@@ -699,6 +737,15 @@ export class OutgoingCoordinator {
       const resolved = typeof segments === 'function' ? await segments() : segments;
       const result = await this.client.sendMessage(peer, resolved, clientSeq, random);
       this.pendingForwards.delete(id);
+      if (peer.scene === 'dataline') {
+        await this.messages.finalizeSentDataline(
+          id,
+          peer,
+          result.time || Math.floor(Date.now() / 1000),
+          result.datalineDedupKey,
+        );
+        return;
+      }
       const patchedSegments = patchOnSuccess?.(result);
       outcome = {
         seq: result.seq,

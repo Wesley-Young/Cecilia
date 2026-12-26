@@ -13,13 +13,14 @@ export const composerSuperFaceEssentialExtension: RendererExtensionDefinition = 
       defaultSide: 'right',
       priority: 80,
       renderIcon: (sizeClass) => <WandSparkles className={sizeClass} aria-hidden="true" />,
-      render: ({ disabled, placement, sendContent }) => (
-        <SuperFacePicker
-          disabled={disabled}
-          placement={placement}
-          onSelect={(faceId) => void sendContent([{ type: 'face', faceId, isLarge: true }], { source: 'super-face' })}
-        />
-      ),
+      render: ({ peer, disabled, placement, sendContent }) =>
+        peer.scene === 'dataline' ? null : (
+          <SuperFacePicker
+            disabled={disabled}
+            placement={placement}
+            onSelect={(faceId) => void sendContent([{ type: 'face', faceId, isLarge: true }], { source: 'super-face' })}
+          />
+        ),
     });
   },
 };
