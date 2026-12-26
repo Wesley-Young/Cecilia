@@ -1,12 +1,20 @@
-import type { Sender } from '@acidify/cecilia-plugin-sdk/model';
+import {
+  type MessageSearchCursor,
+  type MessageSearchHit,
+  type MessageSearchPage,
+  type SearchMessageType,
+  searchMessageTypes,
+} from '@acidify/cecilia-plugin-sdk/model';
 
 import { foldTraditionalChinese } from './cjk-fold.ts';
-import type { Peer } from './peer.ts';
-import type { Segment } from './segment.ts';
 
-/** Filterable message categories in chat history search. */
-export const searchMessageTypes = ['all', 'image', 'video', 'file', 'record', 'forward', 'link'] as const;
-export type SearchMessageType = (typeof searchMessageTypes)[number];
+export {
+  type MessageSearchCursor,
+  type MessageSearchHit,
+  type MessageSearchPage,
+  type SearchMessageType,
+  searchMessageTypes,
+};
 
 /** One day-bucket window in the user's local timezone for querying message activity. */
 export interface SearchDateWindow {
@@ -26,35 +34,6 @@ export interface SearchActiveDatesResult {
   maxTime: number | null;
   /** Subset of requested `date` keys that contain at least one sent local message. */
   activeDates: string[];
-}
-
-/** Cursor for keyset pagination over reverse-chronological search hits (`time DESC, id DESC`). */
-export interface MessageSearchCursor {
-  time: number;
-  id: number;
-}
-
-/** One message matched by a full-text search query. */
-export interface MessageSearchHit {
-  id: number;
-  peer: Peer;
-  seq: number;
-  /** Unix time in seconds. */
-  time: number;
-  sender: Sender;
-  outgoing: boolean;
-  /** Extracted plain searchable text from the message's segments. */
-  text: string;
-  /** Visible message segments for rich type previews (images, files, videos, voice, forwards, links). */
-  segments: Segment[];
-}
-
-/** One page of full-text message search results. */
-export interface MessageSearchPage {
-  items: MessageSearchHit[];
-  nextCursor: MessageSearchCursor | null;
-  /** True while background FTS index backfill is still catching up on older local messages. */
-  indexing: boolean;
 }
 
 /** Live background FTS5 backfill status for local message search. */

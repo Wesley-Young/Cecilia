@@ -7,20 +7,38 @@ import type { Disposable, DisposableBag, ExtensionCache, ExtensionStorage, Plugi
 import type {
   ChatMessage,
   Conversation,
+  ExtensionAccountSnapshot,
+  ExtensionDomainEventMap,
+  ExtensionDomainEventName,
   Friend,
   Group,
   GroupMember,
+  MessageAroundOptions,
+  MessageAroundPage,
   MessagePage,
-  MessageReaction,
+  MessageSearchOptions,
+  MessageSearchPage,
   MessageStatus,
   NoticeSegment,
   OutgoingContentSegment,
   Peer,
+  ResolvableMediaSegment,
   Segment,
   SelfInfo,
   VideoSegment,
 } from './model.ts';
 import type { CeciliaUiBridge } from './ui.ts';
+
+export type {
+  ExtensionAccountSnapshot,
+  ExtensionDomainEventMap,
+  ExtensionDomainEventName,
+  MessageAroundOptions,
+  MessageAroundPage,
+  MessageSearchOptions,
+  MessageSearchPage,
+  ResolvableMediaSegment,
+};
 
 /** Named UI slots and their strongly typed props contract. */
 export interface SlotPropsMap {
@@ -284,32 +302,16 @@ export interface ActiveChatSnapshot {
   readonly activeSidePanel: string | null;
 }
 
-/** Current signed-in account state visible to renderer extensions. */
-export interface ExtensionAccountSnapshot {
-  readonly online: boolean;
-  readonly self: SelfInfo | null;
-}
-
 /** Options for sending a message via `ctx.chat.send`. */
 export interface ChatSendOptions {
   reply?: number | null;
   source?: OutgoingMessageSource;
 }
 
-export type ResolvableMediaSegment = Extract<Segment, { type: 'image' | 'video' | 'record' | 'file' }>;
-
-/** Live domain events dispatched to renderer extensions from the active account session. */
-export interface ExtensionDomainEventMap {
-  'message:received': { peer: Peer; message: ChatMessage };
-  'message:sent': { peer: Peer; message: ChatMessage };
-  'message:recalled': { peer: Peer; message: ChatMessage };
-  'message:reaction': { peer: Peer; seq: number; reactions: readonly MessageReaction[] };
-  'conversation:updated': { conversation: Conversation };
-  'conversation:deleted': { peer: Peer };
-  'account:changed': ExtensionAccountSnapshot;
+/** Optional call controls passed to renderer-to-main plugin RPC calls. */
+export interface RendererRpcCallOptions {
+  signal?: AbortSignal;
 }
-
-export type ExtensionDomainEventName = keyof ExtensionDomainEventMap;
 
 export type TextTransform = (text: string) => string;
 
@@ -542,8 +544,8 @@ export interface RendererExtensionContext {
   readonly subscriptions: DisposableBag;
 
   readonly rpc: {
-    query<TOutput = unknown>(method: string, payload?: unknown): Promise<TOutput>;
-    mutate<TOutput = unknown>(method: string, payload?: unknown): Promise<TOutput>;
+    query<TOutput = unknown>(method: string, payload?: unknown, options?: RendererRpcCallOptions): Promise<TOutput>;
+    mutate<TOutput = unknown>(method: string, payload?: unknown, options?: RendererRpcCallOptions): Promise<TOutput>;
     queryKey(method?: string, payload?: unknown): readonly unknown[];
     invalidate(method?: string): Promise<void>;
     /** Subscribes to push events emitted by this extension's main-process entrypoint via `ctx.rpc.emit(event, payload)`. */
@@ -590,6 +592,10 @@ export interface RendererExtensionContext {
     getConversation(peer: Peer): Promise<Conversation | null>;
     /** Requires `chat:read`. */
     getMessages(peer: Peer, options?: { cursor?: number | null }): Promise<MessagePage>;
+    /** Requires `chat:read`. */
+    getMessagesAround(peer: Peer, seq: number, options?: MessageAroundOptions): Promise<MessageAroundPage>;
+    /** Requires `chat:read`. */
+    searchMessages(options: MessageSearchOptions): Promise<MessageSearchPage>;
     /** Requires `chat:write`. Runs `beforeSend` and `afterSend` pipelines. */
     send(peer: Peer, content: OutgoingContentSegment[], options?: ChatSendOptions): Promise<ChatMessage | undefined>;
     /** Requires `chat:write`. */

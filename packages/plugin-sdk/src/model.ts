@@ -312,6 +312,88 @@ export interface MessagePage {
   nextCursor: number | null;
 }
 
+/** Bidirectional message window returned by `ctx.chat.getMessagesAround`. */
+export interface MessageAroundPage {
+  /** Oldest first. */
+  messages: ChatMessage[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+  prevCursor: number | null;
+  nextCursor: number | null;
+}
+
+/** Filterable message categories in chat history search. */
+export const searchMessageTypes = ['all', 'image', 'video', 'file', 'record', 'forward', 'link'] as const;
+export type SearchMessageType = (typeof searchMessageTypes)[number];
+
+/** Cursor for keyset pagination over reverse-chronological search hits (`time DESC, id DESC`). */
+export interface MessageSearchCursor {
+  time: number;
+  id: number;
+}
+
+/** One message matched by a full-text search query. */
+export interface MessageSearchHit {
+  id: number;
+  peer: Peer;
+  seq: number;
+  /** Unix time in seconds. */
+  time: number;
+  sender: Sender;
+  outgoing: boolean;
+  /** Extracted plain searchable text from the message's segments. */
+  text: string;
+  /** Visible message segments for rich type previews (images, files, videos, voice, forwards, links). */
+  segments: Segment[];
+}
+
+/** One page of full-text message search results. */
+export interface MessageSearchPage {
+  items: MessageSearchHit[];
+  nextCursor: MessageSearchCursor | null;
+  /** True while background FTS index backfill is still catching up on older local messages. */
+  indexing: boolean;
+}
+
+/** Options for querying a bidirectional window around a target sequence number. */
+export interface MessageAroundOptions {
+  cursor?: number | null;
+  direction?: 'forward' | 'backward';
+}
+
+/** Options for searching local chat history via FTS5. */
+export interface MessageSearchOptions {
+  query: string;
+  peer?: Peer;
+  type?: SearchMessageType;
+  cursor?: MessageSearchCursor | null;
+  limit?: number;
+}
+
+/** Media segment kinds whose temporary download URL can be resolved via `ctx.media.resolveUrl`. */
+export type ResolvableMediaSegment = Extract<Segment, { type: 'image' | 'video' | 'record' | 'file' }>;
+
+/** Current signed-in account state visible to extensions in both main and renderer processes. */
+export interface ExtensionAccountSnapshot {
+  readonly online: boolean;
+  readonly self: SelfInfo | null;
+  /** Active account profile directory id (e.g. `uin-123456` or `mock`), when known. */
+  readonly profileId?: string | null;
+}
+
+/** Live domain events dispatched to extensions from the active account session. */
+export interface ExtensionDomainEventMap {
+  'message:received': { peer: Peer; message: ChatMessage };
+  'message:sent': { peer: Peer; message: ChatMessage };
+  'message:recalled': { peer: Peer; message: ChatMessage };
+  'message:reaction': { peer: Peer; seq: number; reactions: readonly MessageReaction[] };
+  'conversation:updated': { conversation: Conversation };
+  'conversation:deleted': { peer: Peer };
+  'account:changed': ExtensionAccountSnapshot;
+}
+
+export type ExtensionDomainEventName = keyof ExtensionDomainEventMap;
+
 /** One sendable content segment accepted by Cecilia's composer and `messages.send` RPC. */
 export type OutgoingContentSegment =
   | { type: 'text'; text: string }

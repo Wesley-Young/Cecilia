@@ -245,10 +245,16 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     id,
     subscriptions: bag,
     rpc: {
-      query: async <TOutput = unknown>(method: string, payload?: unknown) =>
-        (await shellClient.extensions.query.query({ id, method, payload })) as TOutput,
-      mutate: async <TOutput = unknown>(method: string, payload?: unknown) =>
-        (await shellClient.extensions.mutate.mutate({ id, method, payload })) as TOutput,
+      query: async <TOutput = unknown>(method: string, payload?: unknown, options?: { signal?: AbortSignal }) =>
+        (await shellClient.extensions.query.query(
+          { id, method, payload },
+          options?.signal ? { signal: options.signal } : undefined,
+        )) as TOutput,
+      mutate: async <TOutput = unknown>(method: string, payload?: unknown, options?: { signal?: AbortSignal }) =>
+        (await shellClient.extensions.mutate.mutate(
+          { id, method, payload },
+          options?.signal ? { signal: options.signal } : undefined,
+        )) as TOutput,
       queryKey: (method?: string, payload?: unknown) =>
         method !== undefined
           ? shell.extensions.query.queryKey(payload !== undefined ? { id, method, payload } : { id, method })
@@ -372,6 +378,26 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         return await coreClient.messages.history.query({
           peer: normalizedPeer,
           ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+        });
+      },
+      getMessagesAround: async (peer, seq, options) => {
+        assertExtensionPermission(id, 'chat:read');
+        const normalizedPeer = { scene: peer.scene, uin: peer.uin };
+        return await coreClient.messages.historyAround.query({
+          peer: normalizedPeer,
+          seq,
+          ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+          ...(options?.direction !== undefined ? { direction: options.direction } : {}),
+        });
+      },
+      searchMessages: async (options) => {
+        assertExtensionPermission(id, 'chat:read');
+        return await coreClient.messages.search.query({
+          query: options.query,
+          ...(options.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
+          ...(options.type !== undefined ? { type: options.type } : {}),
+          ...(options.cursor != null ? { cursor: options.cursor } : {}),
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
         });
       },
       send: async (peer, content, options) => {
