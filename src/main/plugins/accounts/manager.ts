@@ -21,6 +21,7 @@ import {
   type ApplyBackendInput,
   type BackendConnectionState,
   type BackendState,
+  type CoreRpcSubscribeHandlers,
   type FileUploadProgressCallback,
   type FileUploadTransport,
   type HistoryImportTransport,
@@ -64,6 +65,12 @@ export class AccountManager extends AccountBackend {
   private offRunnerConnection: (() => void) | undefined;
 
   private readonly windows = new Set<WebContents>();
+  private readonly coreSubscriptions = new Set<{
+    path: string;
+    input: unknown;
+    handlers: CoreRpcSubscribeHandlers<unknown>;
+    stop?: (() => void) | undefined;
+  }>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
   private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
@@ -420,6 +427,42 @@ export class AccountManager extends AccountBackend {
     return this.active?.openHistoryImportTransport();
   }
 
+  queryCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput> {
+    if (!this.active) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' }));
+    }
+    return this.active.queryCore<TOutput>(path, input, signal);
+  }
+
+  mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput> {
+    if (!this.active) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' }));
+    }
+    return this.active.mutateCore<TOutput>(path, input, signal);
+  }
+
+  subscribeCore<TData = unknown>(path: string, input: unknown, handlers: CoreRpcSubscribeHandlers<TData>): () => void {
+    const entry: {
+      path: string;
+      input: unknown;
+      handlers: CoreRpcSubscribeHandlers<unknown>;
+      stop?: (() => void) | undefined;
+    } = {
+      path,
+      input,
+      handlers: handlers as CoreRpcSubscribeHandlers<unknown>,
+    };
+    this.coreSubscriptions.add(entry);
+    if (this.active) {
+      entry.stop = this.active.subscribeCore(path, input, entry.handlers);
+    }
+    return () => {
+      if (!this.coreSubscriptions.delete(entry)) return;
+      entry.stop?.();
+      entry.stop = undefined;
+    };
+  }
+
   fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {
     if (!this.active) {
       return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
@@ -437,6 +480,8 @@ export class AccountManager extends AccountBackend {
     this.resumeTimer = undefined;
     this.suspendedAt = undefined;
     this.detachRunnerListeners();
+    for (const entry of this.coreSubscriptions) entry.stop?.();
+    this.coreSubscriptions.clear();
     this.statusListeners.clear();
     this.alertListeners.clear();
     for (const listener of this.accountsListeners) listener(null);
@@ -511,6 +556,10 @@ export class AccountManager extends AccountBackend {
   private async swapRunner(nextRunner: AccountRunner, url: string, insecure: boolean) {
     const previous = this.active;
     this.detachRunnerListeners();
+    for (const entry of this.coreSubscriptions) {
+      entry.stop?.();
+      entry.stop = undefined;
+    }
     this.active = undefined;
     if (previous) await previous.dispose();
 
@@ -527,6 +576,10 @@ export class AccountManager extends AccountBackend {
 
     for (const window of this.windows) {
       if (!window.isDestroyed()) nextRunner.connect(window);
+    }
+    for (const entry of [...this.coreSubscriptions]) {
+      entry.stop = nextRunner.subscribeCore(entry.path, entry.input, entry.handlers);
+      entry.handlers.onReset?.();
     }
   }
 

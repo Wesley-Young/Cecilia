@@ -15,6 +15,9 @@ import type { WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
 import type { AccountsSession, BackendSession } from '#main/shell-rpc.ts';
+import type { CoreRpcClient, CoreRpcSubscribeHandlers } from './core-rpc.ts';
+
+export type { CoreRpcClient, CoreRpcSubscribeHandlers };
 
 /** How the desktop shell connects to the active account backend. */
 export type AccountBackendMode = 'local' | 'remote';
@@ -114,6 +117,9 @@ export interface AccountRunner extends AccountsSession {
   ): Promise<{ fileId: string }>;
   openFileUploadTransport(): FileUploadTransport | undefined;
   openHistoryImportTransport(): HistoryImportTransport | undefined;
+  queryCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+  mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+  subscribeCore<TData = unknown>(path: string, input: unknown, handlers: CoreRpcSubscribeHandlers<TData>): () => void;
   fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
   onSystemResume(sleepMs?: number): void;
   dispose(): Promise<void>;
@@ -162,6 +168,22 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
 
   /** Opens a dedicated history-import transport to the active account backend, or undefined when unavailable. */
   abstract openHistoryImportTransport(): HistoryImportTransport | undefined;
+
+  /** Calls a query procedure on the active account's core router across local or remote transport. */
+  abstract queryCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+
+  /** Calls a mutation procedure on the active account's core router across local or remote transport. */
+  abstract mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+
+  /**
+   * Subscribes to a core-router subscription on the active account backend. Re-attaches automatically across account
+   * restarts, account switches, and local/remote backend swaps, invoking `handlers.onReset` after each re-attachment.
+   */
+  abstract subscribeCore<TData = unknown>(
+    path: string,
+    input: unknown,
+    handlers: CoreRpcSubscribeHandlers<TData>,
+  ): () => void;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey from the active account backend. */
   abstract fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
