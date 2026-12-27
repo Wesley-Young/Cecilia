@@ -2,6 +2,37 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.26.1] - 2026-12-27
+
+### Features
+
+- Expose faces functionalities ([66c994d](https://github.com/Wesley-Young/Cecilia/commit/66c994d56c2e80427b2670e228a8712b3286694e))
+
+### Bug Fixes
+
+- Prevent NTQQ importing from poisoning shared cache ([#52](https://github.com/Wesley-Young/Cecilia/issues/52)) ([b3431d5](https://github.com/Wesley-Young/Cecilia/commit/b3431d502dcea88bf7b515a5ca15db7f5dfdb13d))
+- Fix parsing legacy images ([14ebd23](https://github.com/Wesley-Young/Cecilia/commit/14ebd23fbeb682418c83973fba736fce0049e60c))
+
+### Improvements & Refactors
+
+- Move utility functions and constants into plugin SDK ([cebccde](https://github.com/Wesley-Young/Cecilia/commit/cebccde99b457247c559b5b3676fb755b144e2bc))
+- Refine command pallete ([556e617](https://github.com/Wesley-Young/Cecilia/commit/556e6174158183c2db7c836a9bdb01e0171be1c3))
+- Move face suggestion to bundled plugin ([bfdc2cb](https://github.com/Wesley-Young/Cecilia/commit/bfdc2cbe83dfa7767ca5b960855ca1cea4b372d9))
+- Move plus one to builtin plugins ([743ba0d](https://github.com/Wesley-Young/Cecilia/commit/743ba0d64aa79fd8c8a493c6d537fd5375b55116))
+- Move window title setting to bundled plugins ([36836bf](https://github.com/Wesley-Young/Cecilia/commit/36836bf24be5997e4b8fe792574b81f4985fec4b))
+- Move qzone and collections completely to bundled plugins ([425ce79](https://github.com/Wesley-Young/Cecilia/commit/425ce7988a578121d509c9c38afae852cb4a08e2))
+
+### Documentation
+
+- Update plugin dev skill ([0dadf72](https://github.com/Wesley-Young/Cecilia/commit/0dadf72963ab17e94e8a4a85a5a36a8ab516f695))
+
+### Other Changes
+
+- Extend plugin SDK ability ([a93f32e](https://github.com/Wesley-Young/Cecilia/commit/a93f32ecd9aff4b0a1ea09a2f35b1f91d53be06b))
+- Improve face picker display by introducing catalog ([180c60c](https://github.com/Wesley-Young/Cecilia/commit/180c60c831e9d9e07ca43b0c9625361278b71852))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.26.0...v0.26.1
+
 ## [v0.26.0] - 2026-12-27
 
 ### Features
