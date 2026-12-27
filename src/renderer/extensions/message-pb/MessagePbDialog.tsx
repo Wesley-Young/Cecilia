@@ -1,4 +1,10 @@
-import type { Peer } from '@acidify/cecilia-core/model/peer';
+import type { Peer } from '@acidify/cecilia-plugin-sdk/model';
+import { getCeciliaSdk, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import { Button, Dialog, Spinner, Tabs, toast } from '@acidify/cecilia-plugin-sdk/ui';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronRight, Copy, RefreshCw, X } from 'lucide-react';
+import { type ReactNode, useMemo, useState } from 'react';
+
 import {
   bytesToBase64,
   bytesToHex,
@@ -8,13 +14,7 @@ import {
   type MessagePbElemItem,
   protoFieldsToJson,
   tryDecodePrintableUtf8,
-} from '@acidify/cecilia-core/model/protobuf';
-import { Button, Modal, Spinner, Tabs, toast } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Copy, RefreshCw, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
-
-import { coreClient, errorMessage } from '@/lib/rpc';
+} from './protobuf';
 
 type InspectorTab = 'overview' | 'json' | 'raw';
 type RawFormat = 'hex' | 'base64';
@@ -62,10 +62,14 @@ interface MetaEntry {
 }
 
 function copyText(text: string, label = '已复制') {
-  navigator.clipboard
-    .writeText(text)
+  getCeciliaSdk()
+    .clipboard.writeText(text)
     .then(() => toast(label))
     .catch(() => toast.danger('复制失败'));
+}
+
+function formatError(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : '操作失败，请稍后重试';
 }
 
 function formatByteSize(bytes: number): string {
@@ -202,19 +206,34 @@ function ElemRow({ item, defaultExpanded }: { item: MessagePbElemItem; defaultEx
   );
 }
 
-function MessagePbContent({ peer, seq, onClose }: { peer: Peer; seq: number; onClose: () => void }) {
+const inspectorTabItems = [
+  { id: 'overview', label: '概览' },
+  { id: 'json', label: '完整 JSON' },
+  { id: 'raw', label: '原始字节' },
+] as const;
+
+const rawFormatTabItems = [
+  { id: 'hex', label: 'Hex' },
+  { id: 'base64', label: 'Base64' },
+] as const;
+
+function MessagePbContent({
+  ctx,
+  peer,
+  seq,
+  onClose,
+}: {
+  ctx: RendererExtensionContext;
+  peer: Peer;
+  seq: number;
+  onClose: () => void;
+}) {
   const [tab, setTab] = useState<InspectorTab>('overview');
   const [rawFormat, setRawFormat] = useState<RawFormat>('hex');
 
   const query = useQuery({
-    queryKey: ['message-pb', peer.scene, peer.uin, seq],
-    queryFn: async (): Promise<Uint8Array> => {
-      const raw: unknown = await coreClient.messages.rawProtobuf.query({ peer, seq });
-      if (raw instanceof Uint8Array) return raw;
-      if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
-      if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
-      throw new Error('返回了无效的 Protobuf 字节数据');
-    },
+    queryKey: ['ext', ctx.id, 'message-pb', peer.scene, peer.uin, seq],
+    queryFn: ({ signal }) => ctx.chat.getRawMessage(peer, seq, { signal }),
     staleTime: 60_000,
     retry: false,
   });
@@ -281,7 +300,7 @@ function MessagePbContent({ peer, seq, onClose }: { peer: Peer; seq: number; onC
     copyText(bytesToHex(inspected.rawBytes), '已复制 Hex');
   };
 
-  let body: React.ReactNode;
+  let body: ReactNode;
   if (query.isPending) {
     body = (
       <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -291,7 +310,7 @@ function MessagePbContent({ peer, seq, onClose }: { peer: Peer; seq: number; onC
   } else if (query.isError) {
     body = (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-        <p className="max-w-md text-danger text-sm">{errorMessage(query.error)}</p>
+        <p className="max-w-md text-danger text-sm">{formatError(query.error)}</p>
         <Button variant="secondary" size="sm" onPress={() => void query.refetch()} isPending={query.isFetching}>
           重试
         </Button>
@@ -305,46 +324,24 @@ function MessagePbContent({ peer, seq, onClose }: { peer: Peer; seq: number; onC
     body = (
       <>
         <div className="flex shrink-0 items-center justify-between gap-3 border-separator border-b bg-surface px-4 py-2">
-          <Tabs selectedKey={tab} onSelectionChange={(key) => setTab(key as InspectorTab)} className="shrink-0 gap-0">
-            <Tabs.ListContainer>
-              <Tabs.List aria-label="视图切换">
-                <Tabs.Tab id="overview" className="h-7 w-auto shrink-0 whitespace-nowrap px-3 text-xs">
-                  概览
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-                <Tabs.Tab id="json" className="h-7 w-auto shrink-0 whitespace-nowrap px-3 text-xs">
-                  完整 JSON
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-                <Tabs.Tab id="raw" className="h-7 w-auto shrink-0 whitespace-nowrap px-3 text-xs">
-                  原始字节
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-              </Tabs.List>
-            </Tabs.ListContainer>
-          </Tabs>
+          <Tabs
+            size="sm"
+            aria-label="视图切换"
+            selectedKey={tab}
+            onSelectionChange={(key) => setTab(key as InspectorTab)}
+            items={inspectorTabItems}
+          />
 
           <div className="flex shrink-0 items-center gap-1">
             {tab === 'raw' ? (
               <>
                 <Tabs
+                  size="sm"
+                  aria-label="字节格式"
                   selectedKey={rawFormat}
                   onSelectionChange={(key) => setRawFormat(key as RawFormat)}
-                  className="shrink-0 gap-0"
-                >
-                  <Tabs.ListContainer>
-                    <Tabs.List aria-label="字节格式">
-                      <Tabs.Tab id="hex" className="h-7 w-auto shrink-0 whitespace-nowrap px-2.5 text-xs">
-                        Hex
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                      <Tabs.Tab id="base64" className="h-7 w-auto shrink-0 whitespace-nowrap px-2.5 text-xs">
-                        Base64
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                    </Tabs.List>
-                  </Tabs.ListContainer>
-                </Tabs>
+                  items={rawFormatTabItems}
+                />
                 <Button
                   variant="ghost"
                   size="sm"
@@ -439,9 +436,7 @@ function MessagePbContent({ peer, seq, onClose }: { peer: Peer; seq: number; onC
     <>
       <header className="grid h-12 shrink-0 grid-cols-[4.5rem_1fr_4.5rem] items-center gap-2 border-separator border-b bg-surface px-3.5">
         <div />
-        <Modal.Heading className="truncate text-center font-medium text-foreground text-sm">
-          消息 Protobuf
-        </Modal.Heading>
+        <h2 className="truncate text-center font-medium text-foreground text-sm">消息 Protobuf</h2>
         <div className="flex items-center justify-end gap-1">
           <Button
             variant="ghost"
@@ -463,14 +458,27 @@ function MessagePbContent({ peer, seq, onClose }: { peer: Peer; seq: number; onC
   );
 }
 
-export function MessagePbDialog({ peer, seq, onClose }: { peer: Peer; seq: number; onClose: () => void }) {
+export function MessagePbDialog({
+  ctx,
+  peer,
+  seq,
+  onClose,
+}: {
+  ctx: RendererExtensionContext;
+  peer: Peer;
+  seq: number;
+  onClose: () => void;
+}) {
   return (
-    <Modal.Backdrop isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
-      <Modal.Container scroll="inside">
-        <Modal.Dialog className="h-[min(82vh,640px)] w-[min(92vw,680px)] max-w-none overflow-hidden rounded-2xl bg-background p-0">
-          <MessagePbContent peer={peer} seq={seq} onClose={onClose} />
-        </Modal.Dialog>
-      </Modal.Container>
-    </Modal.Backdrop>
+    <Dialog
+      isOpen
+      onClose={onClose}
+      isDismissable
+      scroll="inside"
+      chrome="none"
+      className="h-[min(82vh,640px)] w-[min(92vw,680px)] max-w-none"
+    >
+      <MessagePbContent ctx={ctx} peer={peer} seq={seq} onClose={onClose} />
+    </Dialog>
   );
 }

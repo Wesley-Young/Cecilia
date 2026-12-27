@@ -200,6 +200,10 @@ export interface MainExtensionContext {
     ): Promise<void>;
     /** Requires `chat:write`. */
     recall(peer: Peer, seq: number, signal?: AbortSignal): Promise<void>;
+    /** Requires `chat:write`. Repeats an existing message (`+1`) in a group chat. */
+    repeat(peer: Peer, messageId: number, signal?: AbortSignal): Promise<ChatMessage>;
+    /** Requires `chat:raw`. Fetches the raw server Protobuf bytes for a message by peer and sequence number. */
+    getRawMessage(peer: Peer, seq: number, signal?: AbortSignal): Promise<Uint8Array>;
   };
 
   readonly contacts: {

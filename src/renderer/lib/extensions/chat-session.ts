@@ -37,6 +37,7 @@ function buildSnapshot(session: ChatSession | null): ActiveChatSnapshot | null {
     conversation: session.conversation,
     peer: session.peer,
     online: session.online,
+    canSend: session.canSend,
     activeSidePanel: session.activeSidePanel,
   });
 }

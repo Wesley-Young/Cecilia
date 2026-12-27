@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react';
+import type { ComponentType, ReactNode, Ref } from 'react';
 
 import type { Peer, Segment } from './model.ts';
 import { getCeciliaSdk } from './renderer.ts';
@@ -45,16 +45,23 @@ export interface PluginSwitchProps {
 
 export interface PluginTextFieldProps {
   label?: string;
+  /** Optional trailing control rendered on the same row as `label` (e.g. a reset button). */
+  labelAction?: ReactNode;
   description?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   type?: 'text' | 'password' | 'url' | 'number';
+  maxLength?: number;
+  autoFocus?: boolean;
+  spellCheck?: boolean;
   isDisabled?: boolean;
   isInvalid?: boolean;
   errorMessage?: string;
   monospace?: boolean;
   className?: string;
+  inputRef?: Ref<HTMLInputElement>;
+  onBlur?: () => void;
   onKeyDown?: (event: { key: string; preventDefault: () => void }) => void;
 }
 
@@ -161,6 +168,8 @@ export interface PluginTabsProps {
   selectedKey: string;
   onSelectionChange: (key: string) => void;
   items: readonly PluginTabItem[];
+  size?: 'sm' | 'md';
+  'aria-label'?: string;
   className?: string;
 }
 
@@ -189,6 +198,9 @@ export interface PluginDialogProps {
   children?: ReactNode;
   footer?: ReactNode;
   isDismissable?: boolean;
+  scroll?: 'inside' | 'outside';
+  /** `'none'` renders `children` directly inside the modal dialog without default header/body/footer padding. */
+  chrome?: 'default' | 'none';
   className?: string;
 }
 

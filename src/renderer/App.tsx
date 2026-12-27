@@ -16,6 +16,7 @@ import WindowControls from '@/components/WindowControls';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { setExtensionAccountSnapshot } from '@/lib/extensions/domain-events';
 import { syncExtensionsState } from '@/lib/extensions/host';
+import { setHostAppInfo } from '@/lib/extensions/workspace';
 import { applyImageCacheProgress, clearImageCacheProgress } from '@/lib/image-cache';
 import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
@@ -130,14 +131,28 @@ export default function App() {
 
   const backendState = backend.data;
   const state = login.data;
-  useEffect(() => {
-    if (!state) return;
-    setExtensionAccountSnapshot(
-      state.kind === 'online' ? { online: true, self: state.self } : { online: false, self: null },
-    );
-  }, [state]);
   const list = conversations.data;
   const accountState = accounts.data;
+  useEffect(() => {
+    setHostAppInfo({
+      name: info.data?.name ?? 'Cecilia',
+      version: info.data?.version ?? '',
+      backendMode: backendState?.mode ?? 'local',
+    });
+  }, [info.data?.name, info.data?.version, backendState?.mode]);
+  useEffect(() => {
+    const activeProfile = accountState?.profiles.find((item) => item.id === accountState.activeId);
+    const profile = activeProfile
+      ? { id: activeProfile.id, uin: activeProfile.uin, nickname: activeProfile.nickname }
+      : null;
+    setExtensionAccountSnapshot({
+      online: state?.kind === 'online',
+      self: state?.kind === 'online' ? state.self : null,
+      profileId: accountState?.activeId ?? null,
+      ...(state ? { loginState: state.kind } : {}),
+      profile,
+    });
+  }, [state, accountState]);
   const restoredReady = !isMac || restored.data !== undefined;
   const ready = state !== undefined && list !== undefined && accountState !== undefined && restoredReady;
   const remoteColdStartFailed = !ready && backendState?.mode === 'remote' && (login.isError || conversations.isError);

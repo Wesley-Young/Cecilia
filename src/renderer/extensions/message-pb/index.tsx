@@ -1,11 +1,9 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { defineRendererPlugin } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Binary } from 'lucide-react';
 
-import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { MessagePbDialog } from './MessagePbDialog';
 
-export const messagePbRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.messagePb,
+export const messagePbRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     ctx.menus.register('menu.message', {
       id: 'inspect-pb',
@@ -22,8 +20,10 @@ export const messagePbRendererExtension: RendererExtensionDefinition = {
         const targetPeer = peer ?? message.peer;
         if (targetPeer.scene === 'dataline') return;
         const seq = message.seq;
-        ctx.overlays.open('message-pb', ({ close }) => <MessagePbDialog peer={targetPeer} seq={seq} onClose={close} />);
+        ctx.overlays.open('message-pb', ({ close }) => (
+          <MessagePbDialog ctx={ctx} peer={targetPeer} seq={seq} onClose={close} />
+        ));
       },
     });
   },
-};
+});

@@ -345,7 +345,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     essential: false,
     toggleable: true,
     defaultEnabled: true,
-    permissions: [],
+    permissions: ['chat:write'],
   },
   {
     id: bundledExtensionIds.slashFace,
@@ -435,7 +435,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     essential: false,
     toggleable: true,
     defaultEnabled: false,
-    permissions: [],
+    permissions: ['chat:read', 'contacts:read'],
   },
   {
     id: bundledExtensionIds.qmPreview,
@@ -468,7 +468,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     essential: false,
     toggleable: true,
     defaultEnabled: false,
-    permissions: [],
+    permissions: ['chat:raw'],
   },
 ];
 

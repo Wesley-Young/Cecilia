@@ -21,15 +21,15 @@ import { imageSummaryRendererPlugin } from './image-summary';
 import { lightAppEssentialExtension } from './light-app';
 import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
-import { messagePbRendererExtension } from './message-pb';
+import { messagePbRendererPlugin } from './message-pb';
 import { noticesEssentialExtension } from './notices';
-import { plusOneRendererExtension } from './plus-one';
+import { plusOneRendererPlugin } from './plus-one';
 import { qmPreviewRendererPlugin } from './qm-preview';
 import { quickLoginRendererPlugin } from './quick-login';
 import { qzoneRendererExtension } from './qzone';
 import { reactionsEssentialExtension } from './reactions';
 import { slashFaceRendererExtension } from './slash-face';
-import { windowTitleRendererExtension } from './window-title';
+import { windowTitleRendererPlugin } from './window-title';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
 export const essentialRendererExtensions: readonly RendererExtensionDefinition[] = [
@@ -56,14 +56,14 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
 export const bundledRendererExtensions: readonly RendererExtensionDefinition[] = [
   qzoneRendererExtension,
   collectionsRendererExtension,
-  plusOneRendererExtension,
+  { id: bundledExtensionIds.plusOne, ...plusOneRendererPlugin },
   slashFaceRendererExtension,
   customFaceSuggestRendererExtension,
   { id: bundledExtensionIds.githubPreview, ...githubPreviewRendererPlugin },
   { id: bundledExtensionIds.autoPangu, ...autoPanguRendererPlugin },
   { id: bundledExtensionIds.imageSummary, ...imageSummaryRendererPlugin },
-  windowTitleRendererExtension,
+  { id: bundledExtensionIds.windowTitle, ...windowTitleRendererPlugin },
   { id: bundledExtensionIds.qmPreview, ...qmPreviewRendererPlugin },
   { id: bundledExtensionIds.quickLogin, ...quickLoginRendererPlugin },
-  messagePbRendererExtension,
+  { id: bundledExtensionIds.messagePb, ...messagePbRendererPlugin },
 ];

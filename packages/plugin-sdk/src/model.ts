@@ -386,12 +386,33 @@ export interface MessageSearchOptions {
 /** Media segment kinds whose temporary download URL can be resolved via `ctx.media.resolveUrl`. */
 export type ResolvableMediaSegment = Extract<Segment, { type: 'image' | 'video' | 'record' | 'file' }>;
 
+/** Fine-grained login lifecycle state reported to renderer extensions. */
+export type ExtensionLoginStateKind =
+  | 'idle'
+  | 'unconfigured'
+  | 'logging-in'
+  | 'qrcode'
+  | 'online'
+  | 'offline'
+  | 'failed';
+
+/** Lightweight summary of the active saved account profile (available even before online login completes). */
+export interface ExtensionAccountProfileSummary {
+  readonly id: string;
+  readonly uin: number | null;
+  readonly nickname: string;
+}
+
 /** Current signed-in account state visible to extensions in both main and renderer processes. */
 export interface ExtensionAccountSnapshot {
   readonly online: boolean;
   readonly self: SelfInfo | null;
   /** Active account profile directory id (e.g. `uin-123456` or `mock`), when known. */
   readonly profileId?: string | null;
+  /** Fine-grained login lifecycle state when available in the renderer. */
+  readonly loginState?: ExtensionLoginStateKind;
+  /** Saved active profile metadata when known in the renderer. */
+  readonly profile?: ExtensionAccountProfileSummary | null;
 }
 
 /** Live domain events dispatched to extensions from the active account session. */
@@ -435,6 +456,87 @@ export const maxImageSummaryLength = 100;
 
 /** Maximum combined text length allowed in one outgoing message. */
 export const maxMessageTextLength = 5000;
+
+const deletedPlaceholderText = '[已删除]';
+
+function isNoticeSegment(segment: Segment): boolean {
+  switch (segment.type) {
+    case 'nudge':
+    case 'group-member-increase':
+    case 'group-mute':
+    case 'group-whole-mute':
+    case 'group-essence':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function hasMarketFaceSendMetadata(segment: MarketFaceSegment): boolean {
+  return (
+    typeof segment.emojiId === 'string' &&
+    segment.emojiId.length > 0 &&
+    typeof segment.emojiPackageId === 'number' &&
+    Number.isInteger(segment.emojiPackageId) &&
+    segment.emojiPackageId > 0 &&
+    typeof segment.key === 'string' &&
+    segment.key.length > 0
+  );
+}
+
+/**
+ * Whether every segment in a message can be repeated via `+1` (an optional reply quote plus text, mentions, normal and
+ * super faces, images, and market faces with protocol metadata — excluding media/card segments) and carries non-empty
+ * sendable content.
+ */
+export function isRepeatableSegments(segments: readonly Segment[]): boolean {
+  if (segments.length === 0) return false;
+  let textLength = 0;
+  let hasContent = false;
+  let hasReply = false;
+  for (const segment of segments) {
+    switch (segment.type) {
+      case 'reply':
+        if (hasReply || !Number.isInteger(segment.seq) || segment.seq <= 0) return false;
+        hasReply = true;
+        break;
+      case 'text':
+        textLength += segment.text.length;
+        if (segment.text.trim()) hasContent = true;
+        break;
+      case 'mention':
+      case 'face':
+      case 'image':
+        hasContent = true;
+        break;
+      case 'market-face':
+        if (!hasMarketFaceSendMetadata(segment)) return false;
+        hasContent = true;
+        break;
+      default:
+        return false;
+    }
+  }
+  return hasContent && textLength <= maxMessageTextLength;
+}
+
+/** Whether a chat message can be repeated (`+1`) in a group chat. */
+export function isRepeatableMessage(message: ChatMessage): boolean {
+  const isDeleted =
+    message.sender.uin === 0 &&
+    message.segments.length === 1 &&
+    message.segments[0]?.type === 'text' &&
+    message.segments[0].text === deletedPlaceholderText;
+  const isNotice =
+    message.segments.length === 1 && message.segments[0] !== undefined && isNoticeSegment(message.segments[0]);
+  const hasContent =
+    message.status === 'sent'
+      ? !isDeleted && !isNotice
+      : message.status === 'recalled'
+        ? message.sender.uin > 0 && message.segments.length > 0 && !isDeleted && !isNotice
+        : false;
+  return hasContent && isRepeatableSegments(message.segments);
+}
 
 /** Preferred display name for a friend: remark, then nickname, then UIN. */
 export function friendName(friend: Pick<Friend, 'remark' | 'nickname' | 'uin'>): string {

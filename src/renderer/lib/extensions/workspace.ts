@@ -1,21 +1,21 @@
-import type { Conversation } from '@acidify/cecilia-core/model/contact';
 import { type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
 import { useSyncExternalStore } from 'react';
 
 import { getActiveChatSession, subscribeActiveChatSession } from './chat-session';
-import type { ActiveWorkspaceView, Disposable } from './types';
+import type {
+  ActiveWorkspaceView,
+  Disposable,
+  HostAppInfo,
+  WindowTitleProvider,
+  WorkspaceWindowContext,
+} from './types';
+
+export type { HostAppInfo, WindowTitleProvider, WorkspaceWindowContext };
 
 /** MainView-level navigation controller available across all tabs (chats, contacts, settings, and nav views). */
 export interface WorkspaceController {
   openChat(peer: Peer): void;
   openNavView(extensionId: string, viewId: string): void;
-}
-
-/** Snapshot of the main window's current view and selected conversation (even while viewing another tab). */
-export interface WorkspaceWindowContext {
-  readonly inMainView: boolean;
-  readonly tabLabel: string;
-  readonly selectedChat: Conversation | null;
 }
 
 const pendingJumpTimeoutMs = 5_000;
@@ -155,6 +155,111 @@ export function subscribeWorkspaceWindowContext(listener: (ctx: WorkspaceWindowC
   return () => {
     windowContextChangeListeners.delete(listener);
   };
+}
+
+let hostAppInfo: HostAppInfo = Object.freeze({
+  name: 'Cecilia',
+  version: '',
+  backendMode: 'local',
+});
+const appInfoStoreListeners = new Set<() => void>();
+const appInfoChangeListeners = new Set<(info: HostAppInfo) => void>();
+
+interface RegisteredTitleProvider {
+  extensionId: string;
+  priority: number;
+  provider: WindowTitleProvider;
+}
+
+const titleProviders: RegisteredTitleProvider[] = [];
+
+function syncDocumentTitle() {
+  let resolved: string | undefined;
+  for (const entry of titleProviders) {
+    try {
+      const candidate = entry.provider()?.trim();
+      if (candidate) {
+        resolved = candidate;
+        break;
+      }
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] window title provider failed`, error);
+    }
+  }
+  const nextTitle = resolved || hostAppInfo.name || 'Cecilia';
+  if (typeof document !== 'undefined' && document.title !== nextTitle) {
+    document.title = nextTitle;
+  }
+}
+
+/** Publishes read-only host shell metadata (app name, version, and local/remote backend mode) for extensions. */
+export function setHostAppInfo(next: HostAppInfo) {
+  if (
+    hostAppInfo.name === next.name &&
+    hostAppInfo.version === next.version &&
+    hostAppInfo.backendMode === next.backendMode
+  ) {
+    return;
+  }
+  hostAppInfo = Object.freeze({
+    name: next.name || 'Cecilia',
+    version: next.version,
+    backendMode: next.backendMode,
+  });
+  for (const listener of appInfoStoreListeners) listener();
+  for (const listener of [...appInfoChangeListeners]) {
+    try {
+      listener(hostAppInfo);
+    } catch (error) {
+      console.error('[extension] app info change listener failed', error);
+    }
+  }
+  syncDocumentTitle();
+}
+
+export function getHostAppInfo(): HostAppInfo {
+  return hostAppInfo;
+}
+
+export function useHostAppInfo(): HostAppInfo {
+  return useSyncExternalStore(
+    (listener) => {
+      appInfoStoreListeners.add(listener);
+      return () => {
+        appInfoStoreListeners.delete(listener);
+      };
+    },
+    () => hostAppInfo,
+  );
+}
+
+export function subscribeHostAppInfo(listener: (info: HostAppInfo) => void): Disposable {
+  appInfoChangeListeners.add(listener);
+  return () => {
+    appInfoChangeListeners.delete(listener);
+  };
+}
+
+export function registerWindowTitleProvider(
+  extensionId: string,
+  provider: WindowTitleProvider,
+  priority = 0,
+): Disposable {
+  const entry: RegisteredTitleProvider = { extensionId, priority, provider };
+  titleProviders.push(entry);
+  titleProviders.sort((a, b) => b.priority - a.priority);
+  syncDocumentTitle();
+  return () => {
+    const index = titleProviders.indexOf(entry);
+    if (index !== -1) {
+      titleProviders.splice(index, 1);
+      syncDocumentTitle();
+    }
+  };
+}
+
+export function invalidateWindowTitle() {
+  syncDocumentTitle();
 }
 
 export function openWorkspaceChat(peer: Peer) {

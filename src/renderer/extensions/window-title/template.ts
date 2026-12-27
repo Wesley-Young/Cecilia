@@ -1,17 +1,17 @@
-import type { Conversation, Group } from '@acidify/cecilia-core/model/contact';
-import { defaultWindowTitleTemplate, maxWindowTitleTemplateLength } from '@acidify/cecilia-core/model/extension';
-import type { LoginState, LoginStateKind } from '@acidify/cecilia-core/model/login';
-import type { Scene } from '@acidify/cecilia-core/model/peer';
-import { hashKey, useQuery } from '@tanstack/react-query';
+import type { Disposable } from '@acidify/cecilia-plugin-sdk';
+import type {
+  Conversation,
+  ExtensionAccountSnapshot,
+  ExtensionLoginStateKind,
+  Group,
+  Scene,
+} from '@acidify/cecilia-plugin-sdk/model';
+import type { HostAppInfo, HostBackendMode, RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
-import type { Disposable, RendererExtensionContext } from '@/lib/extensions/types';
-import {
-  getWorkspaceWindowContext,
-  subscribeWorkspaceWindowContext,
-  useWorkspaceWindowContext,
-} from '@/lib/extensions/workspace';
-import { core, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
+export const defaultWindowTitleTemplate = '{app}';
+export const maxWindowTitleTemplateLength = 200;
 
 /** What a window title template can show, written `{name}`; grouped as the settings list them. */
 export const titleVariableGroups = [
@@ -108,36 +108,25 @@ const statusLabels = {
   online: '在线',
   offline: '连接已断开',
   failed: '未登录',
-} satisfies Record<LoginStateKind, string>;
+} satisfies Record<ExtensionLoginStateKind, string>;
 
 const backendLabels = {
   local: '本机',
   remote: '远程',
-} satisfies Record<ShellOutputs['backend']['state']['mode'], string>;
+} satisfies Record<HostBackendMode, string>;
 
 const sceneLabels = { friend: '好友', group: '群聊', dataline: '我的设备' } satisfies Record<Scene, string>;
 
 interface TitleSnapshotInput {
-  info: ShellOutputs['system']['info'] | undefined;
-  backend: ShellOutputs['backend']['state'] | undefined;
-  accounts: ShellOutputs['accounts']['state'] | undefined;
-  state: LoginState | undefined;
+  appInfo: HostAppInfo;
+  account: ExtensionAccountSnapshot;
   conversations: readonly Conversation[] | undefined;
   chat: Conversation | undefined;
   tab: string;
   group: Group | null | undefined;
 }
 
-function computeTitleValues({
-  info,
-  backend,
-  accounts,
-  state,
-  conversations,
-  chat,
-  tab,
-  group,
-}: TitleSnapshotInput): TitleValues {
+function computeTitleValues({ appInfo, account, conversations, chat, tab, group }: TitleSnapshotInput): TitleValues {
   let messages = 0;
   let chats = 0;
   let atMe = false;
@@ -154,19 +143,19 @@ function computeTitleValues({
     atAll ||= conversation.atAllSeq > 0;
   }
   const mention = atMe ? '有人@我' : replyMe ? '有人回复我' : atAll ? '@全体成员' : '';
-  const self = state?.kind === 'online' ? state.self : undefined;
-  // Outside of being online the login state names no account; the saved profile still does.
-  const profile = accounts?.profiles.find((item) => item.id === accounts.activeId);
+  const self = account.self;
+  const profile = account.profile;
   const groupUin = chat?.peer.scene === 'group' ? chat.peer.uin : undefined;
+  const loginState = account.loginState ?? (account.online ? 'online' : undefined);
 
   return {
-    app: info?.name ?? 'Cecilia',
-    version: info?.version ?? '',
-    backend: backend ? backendLabels[backend.mode] : '',
+    app: appInfo.name || 'Cecilia',
+    version: appInfo.version,
+    backend: backendLabels[appInfo.backendMode],
     tab,
     nickname: self?.nickname || profile?.nickname || '',
     uin: String(self?.uin ?? profile?.uin ?? ''),
-    status: state ? statusLabels[state.kind] : '',
+    status: loginState ? statusLabels[loginState] : '',
     unread: String(messages),
     unread_chats: String(chats),
     mention,
@@ -187,107 +176,132 @@ export function setWindowTitlePreview(template: string | null) {
   for (const listener of previewListeners) listener();
 }
 
-/** Keeps `document.title` synchronized with the configured template and live app state while the plugin is active. */
+/** Keeps the main window title synchronized with the configured template and live app state while active. */
 export function activateWindowTitle(ctx: RendererExtensionContext): Disposable {
-  const fixedHashes = new Set<string>([
-    hashKey(shell.system.info.queryKey()),
-    hashKey(shell.backend.state.queryKey()),
-    hashKey(shell.accounts.state.queryKey()),
-    hashKey(core.login.state.queryKey()),
-    hashKey(core.conversations.list.queryKey()),
-  ]);
-
+  let disposed = false;
   let currentTemplate = readWindowTitleTemplate(ctx.config.get());
+  let cachedConversations: readonly Conversation[] | undefined;
   let watchedGroupUin: number | undefined;
-  let watchedGroupHash: string | undefined;
+  let cachedGroup: Group | null | undefined;
+  let groupFetchToken = 0;
 
-  const syncTitle = () => {
-    const workspace = getWorkspaceWindowContext();
-    const info = queryClient.getQueryData(shell.system.info.queryKey());
-    const backend = queryClient.getQueryData(shell.backend.state.queryKey());
-    const accounts = queryClient.getQueryData(shell.accounts.state.queryKey());
-    const state = queryClient.getQueryData(core.login.state.queryKey());
-    const conversations = workspace.inMainView
-      ? queryClient.getQueryData(core.conversations.list.queryKey())
-      : undefined;
-    const chat = workspace.inMainView ? (workspace.selectedChat ?? undefined) : undefined;
-    const groupUin = chat?.peer.scene === 'group' ? chat.peer.uin : undefined;
-
-    if (groupUin !== watchedGroupUin) {
-      watchedGroupUin = groupUin;
-      watchedGroupHash = groupUin !== undefined ? hashKey(core.contacts.group.queryKey({ uin: groupUin })) : undefined;
-      if (
-        groupUin !== undefined &&
-        queryClient.getQueryData(core.contacts.group.queryKey({ uin: groupUin })) === undefined
-      ) {
-        void queryClient.prefetchQuery(core.contacts.group.queryOptions({ uin: groupUin }));
-      }
-    }
-
-    const group =
-      groupUin !== undefined ? queryClient.getQueryData(core.contacts.group.queryKey({ uin: groupUin })) : undefined;
-
-    const values = computeTitleValues({
-      info,
-      backend,
-      accounts,
-      state,
-      conversations,
-      chat,
-      tab: workspace.inMainView ? workspace.tabLabel : '',
-      group,
-    });
-    const template = previewTemplate ?? currentTemplate;
-    // A template that renders nothing would leave the taskbar entry without a name.
-    const nextTitle = renderTitle(template, values).trim() || values.app;
-    if (document.title !== nextTitle) {
-      document.title = nextTitle;
-    }
+  const syncConversations = () => {
+    const workspace = ctx.workspace.getWindowContext();
+    if (!workspace.inMainView) return;
+    void ctx.chat.listConversations().then(
+      (list) => {
+        if (disposed) return;
+        cachedConversations = list;
+        ctx.window.invalidateTitle();
+      },
+      () => {
+        // Ignore transient fetch errors while offline or switching accounts.
+      },
+    );
   };
 
-  syncTitle();
+  const syncWatchedGroup = () => {
+    const workspace = ctx.workspace.getWindowContext();
+    const chat = workspace.inMainView ? (workspace.selectedChat ?? undefined) : undefined;
+    const groupUin = chat?.peer.scene === 'group' ? chat.peer.uin : undefined;
+    if (groupUin === watchedGroupUin) return;
+    watchedGroupUin = groupUin;
+    cachedGroup = undefined;
+    const token = ++groupFetchToken;
+    if (groupUin === undefined) return;
+    void ctx.contacts.getGroup(groupUin).then(
+      (group) => {
+        if (disposed || token !== groupFetchToken) return;
+        cachedGroup = group;
+        ctx.window.invalidateTitle();
+      },
+      () => {
+        // Ignore transient fetch errors while offline or switching accounts.
+      },
+    );
+  };
 
+  const computeTitle = () => {
+    const workspace = ctx.workspace.getWindowContext();
+    const chat = workspace.inMainView ? (workspace.selectedChat ?? undefined) : undefined;
+    const values = computeTitleValues({
+      appInfo: ctx.window.getAppInfo(),
+      account: ctx.account.getSnapshot(),
+      conversations: workspace.inMainView ? cachedConversations : undefined,
+      chat,
+      tab: workspace.inMainView ? workspace.tabLabel : '',
+      group: cachedGroup,
+    });
+    const template = previewTemplate ?? currentTemplate;
+    return renderTitle(template, values).trim() || values.app;
+  };
+
+  syncWatchedGroup();
+  syncConversations();
+
+  const offProvider = ctx.window.registerTitleProvider(computeTitle);
   const offConfig = ctx.config.onChange((next) => {
     currentTemplate = readWindowTitleTemplate(next);
-    syncTitle();
+    ctx.window.invalidateTitle();
   });
-  const offWorkspace = subscribeWorkspaceWindowContext(syncTitle);
-  const offQueryCache = queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== 'updated' && event.type !== 'added' && event.type !== 'removed') return;
-    const hash = event.query.queryHash;
-    if (fixedHashes.has(hash) || (watchedGroupHash !== undefined && hash === watchedGroupHash)) {
-      syncTitle();
+  const offWorkspace = ctx.workspace.onWindowContextChange((next) => {
+    syncWatchedGroup();
+    if (next.inMainView && cachedConversations === undefined) {
+      syncConversations();
     }
+    ctx.window.invalidateTitle();
   });
-  previewListeners.add(syncTitle);
+  const offAppInfo = ctx.window.onAppInfoChange(() => {
+    ctx.window.invalidateTitle();
+  });
+  const offAccount = ctx.events.on('account:changed', () => {
+    if (ctx.account.isOnline()) {
+      syncConversations();
+      if (watchedGroupUin !== undefined) {
+        const uin = watchedGroupUin;
+        const token = ++groupFetchToken;
+        void ctx.contacts.getGroup(uin).then(
+          (group) => {
+            if (disposed || token !== groupFetchToken) return;
+            cachedGroup = group;
+            ctx.window.invalidateTitle();
+          },
+          () => {},
+        );
+      }
+    }
+    ctx.window.invalidateTitle();
+  });
+  const offConversations = ctx.chat.onConversationsChange((list) => {
+    cachedConversations = list;
+    ctx.window.invalidateTitle();
+  });
+  const onPreviewChange = () => ctx.window.invalidateTitle();
+  previewListeners.add(onPreviewChange);
 
   return () => {
-    previewListeners.delete(syncTitle);
-    offQueryCache();
+    disposed = true;
+    previewListeners.delete(onPreviewChange);
+    offConversations();
+    offAccount();
+    offAppInfo();
     offWorkspace();
     offConfig();
-    const defaultTitle = queryClient.getQueryData(shell.system.info.queryKey())?.name ?? 'Cecilia';
-    if (document.title !== defaultTitle) {
-      document.title = defaultTitle;
-    }
+    offProvider();
   };
 }
 
 /** Reactively computes all window title variable values for the plugin's settings preview panel. */
-export function useTitleValues(): TitleValues {
-  const workspace = useWorkspaceWindowContext();
-  const info = useQuery(shell.system.info.queryOptions()).data;
-  const backend = useQuery(shell.backend.state.queryOptions()).data;
-  const accounts = useQuery(shell.accounts.state.queryOptions()).data;
-  const state = useQuery(core.login.state.queryOptions()).data;
-  const conversations = useQuery({
-    ...core.conversations.list.queryOptions(),
-    enabled: workspace.inMainView,
-  }).data;
+export function useTitleValues(ctx: RendererExtensionContext): TitleValues {
+  const appInfo = ctx.window.useAppInfo();
+  const account = ctx.account.useAccount();
+  const workspace = ctx.workspace.useWindowContext();
+  const conversations = ctx.chat.useConversations({ enabled: workspace.inMainView });
   const chat = workspace.inMainView ? (workspace.selectedChat ?? undefined) : undefined;
   const groupUin = chat?.peer.scene === 'group' ? chat.peer.uin : undefined;
   const group = useQuery({
-    ...core.contacts.group.queryOptions({ uin: groupUin ?? 0 }),
+    queryKey: ['ext', ctx.id, 'group', groupUin],
+    queryFn: () => ctx.contacts.getGroup(groupUin ?? 0),
     enabled: groupUin !== undefined,
   }).data;
   const tab = workspace.inMainView ? workspace.tabLabel : '';
@@ -295,15 +309,13 @@ export function useTitleValues(): TitleValues {
   return useMemo(
     () =>
       computeTitleValues({
-        info,
-        backend,
-        accounts,
-        state,
+        appInfo,
+        account,
         conversations: workspace.inMainView ? conversations : undefined,
         chat,
         tab,
         group,
       }),
-    [info, backend, accounts, state, workspace.inMainView, conversations, chat, tab, group],
+    [appInfo, account, workspace.inMainView, conversations, chat, tab, group],
   );
 }

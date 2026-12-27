@@ -7,7 +7,7 @@ import type { FileDownloadState } from '@acidify/cecilia-core/model/segment';
 import type { InfiniteData } from '@tanstack/react-query';
 
 import { resetKnownFriendCategories } from './contacts.ts';
-import { emitDomainEvent, setExtensionAccountSnapshot } from './extensions/domain-events.ts';
+import { emitDomainEvent, patchExtensionAccountSnapshot } from './extensions/domain-events.ts';
 import { chatImageKey, clearImageCacheProgress } from './image-cache.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearActiveUploads } from './upload.ts';
@@ -75,7 +75,7 @@ export function resetAccountCache() {
   clearVoiceCache();
   clearVideoCache();
   resetKnownFriendCategories();
-  setExtensionAccountSnapshot({ online: false, self: null });
+  patchExtensionAccountSnapshot({ online: false, self: null, loginState: 'idle' });
   queryClient.removeQueries({ queryKey: core.contacts.pathKey() });
   queryClient.removeQueries({ queryKey: core.messages.pathKey() });
   queryClient.removeQueries({ queryKey: core.media.pathKey() });
@@ -362,8 +362,10 @@ export function applyUpdate(update: ChatUpdate) {
   switch (update.type) {
     case 'login':
       queryClient.setQueryData(core.login.state.queryKey(), update.state);
-      setExtensionAccountSnapshot(
-        update.state.kind === 'online' ? { online: true, self: update.state.self } : { online: false, self: null },
+      patchExtensionAccountSnapshot(
+        update.state.kind === 'online'
+          ? { online: true, self: update.state.self, loginState: update.state.kind }
+          : { online: false, self: null, loginState: update.state.kind },
       );
       if (update.state.kind !== 'offline') clearPendingConversations();
       // Coming online may bring conversations and history the store did not have.

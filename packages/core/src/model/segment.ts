@@ -6,6 +6,7 @@ import {
   type ImageFormat,
   type ImageSubType,
   imageFormats,
+  isRepeatableSegments,
   type MarketFaceSegment,
   maxImageSummaryLength,
   maxMessageTextLength,
@@ -29,6 +30,7 @@ export {
   type ImageFormat,
   type ImageSubType,
   imageFormats,
+  isRepeatableSegments,
   type MarketFaceSegment,
   maxImageSummaryLength,
   maxMessageTextLength,
@@ -423,42 +425,6 @@ export function hasMarketFaceMetadata(
     typeof segment.key === 'string' &&
     segment.key.length > 0
   );
-}
-
-/**
- * Whether every segment in a message can be repeated via `+1` (an optional reply quote plus text, mentions, normal and
- * super faces, images, and market faces with protocol metadata — excluding media/card segments) and carries non-empty
- * sendable content.
- */
-export function isRepeatableSegments(segments: readonly Segment[]): boolean {
-  if (segments.length === 0) return false;
-  let textLength = 0;
-  let hasContent = false;
-  let hasReply = false;
-  for (const segment of segments) {
-    switch (segment.type) {
-      case 'reply':
-        if (hasReply || !Number.isInteger(segment.seq) || segment.seq <= 0) return false;
-        hasReply = true;
-        break;
-      case 'text':
-        textLength += segment.text.length;
-        if (segment.text.trim()) hasContent = true;
-        break;
-      case 'mention':
-      case 'face':
-      case 'image':
-        hasContent = true;
-        break;
-      case 'market-face':
-        if (!hasMarketFaceMetadata(segment)) return false;
-        hasContent = true;
-        break;
-      default:
-        return false;
-    }
-  }
-  return hasContent && textLength <= maxMessageTextLength;
 }
 
 /**

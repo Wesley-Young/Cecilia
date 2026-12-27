@@ -141,6 +141,7 @@ function groupBundledPlugins(items: readonly ExtensionSnapshot[], rendererErrors
 const permissionMeta = {
   'chat:read': { label: '读取会话与消息', icon: MessageSquare },
   'chat:write': { label: '发送消息与编辑草稿', icon: MessageSquarePlus, elevated: true },
+  'chat:raw': { label: '读取原始协议报文', icon: Binary, elevated: true },
   'contacts:read': { label: '读取联系人与群资料', icon: Users },
   'media:read': { label: '读取消息媒体资源', icon: ImageIcon },
   network: { label: '访问外部网络', icon: Globe },

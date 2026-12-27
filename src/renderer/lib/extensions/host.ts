@@ -5,6 +5,7 @@ import type {
   ExtensionsState,
 } from '@acidify/cecilia-core/model/extension';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
+import { hashKey, useQuery } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 
 import { core, coreClient, queryClient, shell, shellClient } from '@/lib/rpc';
@@ -62,11 +63,19 @@ import {
 } from './types';
 import {
   getActiveWorkspaceView,
+  getHostAppInfo,
+  getWorkspaceWindowContext,
+  invalidateWindowTitle,
   jumpToWorkspaceMessage,
   openWorkspaceChat,
   openWorkspaceNavView,
+  registerWindowTitleProvider,
   subscribeActiveWorkspaceView,
+  subscribeHostAppInfo,
+  subscribeWorkspaceWindowContext,
   useActiveWorkspaceView,
+  useHostAppInfo,
+  useWorkspaceWindowContext,
 } from './workspace';
 
 interface ActiveExtension {
@@ -348,6 +357,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     account: {
       getSelf: () => getExtensionAccountSnapshot().self,
       isOnline: () => getExtensionAccountSnapshot().online,
+      getSnapshot: () => getExtensionAccountSnapshot(),
       useAccount: () => useExtensionAccountSnapshot(),
     },
     workspace: {
@@ -357,6 +367,9 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       getActiveView: () => getActiveWorkspaceView(),
       useActiveView: () => useActiveWorkspaceView(),
       onActiveViewChange: (listener) => bag.add(subscribeActiveWorkspaceView(listener)),
+      getWindowContext: () => getWorkspaceWindowContext(),
+      useWindowContext: () => useWorkspaceWindowContext(),
+      onWindowContextChange: (listener) => bag.add(subscribeWorkspaceWindowContext(listener)),
       openNavView: (viewId, options) => {
         openWorkspaceNavView(options?.extensionId ?? id, viewId);
       },
@@ -374,10 +387,40 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         getActiveChatSession()?.closeSidePanel();
       },
     },
+    window: {
+      getAppInfo: () => getHostAppInfo(),
+      useAppInfo: () => useHostAppInfo(),
+      onAppInfoChange: (listener) => bag.add(subscribeHostAppInfo(listener)),
+      registerTitleProvider: (provider, options) =>
+        bag.add(registerWindowTitleProvider(id, provider, options?.priority ?? 0)),
+      invalidateTitle: () => invalidateWindowTitle(),
+    },
     chat: {
       listConversations: async () => {
         assertExtensionPermission(id, 'chat:read');
         return await queryClient.ensureQueryData(core.conversations.list.queryOptions());
+      },
+      useConversations: (options) => {
+        assertExtensionPermission(id, 'chat:read');
+        return useQuery({
+          ...core.conversations.list.queryOptions(),
+          enabled: options?.enabled ?? true,
+        }).data;
+      },
+      onConversationsChange: (listener) => {
+        assertExtensionPermission(id, 'chat:read');
+        const listHash = hashKey(core.conversations.list.queryKey());
+        return bag.add(
+          queryClient.getQueryCache().subscribe((event) => {
+            if (event.type !== 'updated' && event.type !== 'added' && event.type !== 'removed') return;
+            if (event.query.queryHash !== listHash) return;
+            try {
+              listener(queryClient.getQueryData(core.conversations.list.queryKey()));
+            } catch (error) {
+              console.error(`[extension:${id}] conversations change listener failed`, error);
+            }
+          }),
+        );
       },
       getConversation: async (peer) => {
         assertExtensionPermission(id, 'chat:read');
@@ -434,6 +477,10 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           content: pipeline.content,
           ...(reply !== undefined ? { reply } : {}),
         });
+        const session = getActiveChatSession();
+        if (session && samePeer(session.peer, normalizedPeer)) {
+          session.notifyMessageSent(message);
+        }
         runAfterSend({
           peer: normalizedPeer,
           source,
@@ -442,6 +489,19 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           message,
         });
         return message;
+      },
+      repeat: async (peer, messageId) => {
+        assertExtensionPermission(id, 'chat:write');
+        const normalizedPeer = { scene: peer.scene, uin: peer.uin };
+        const sent = await coreClient.messages.repeat.mutate({
+          peer: normalizedPeer,
+          messageId,
+        });
+        const session = getActiveChatSession();
+        if (session && samePeer(session.peer, normalizedPeer)) {
+          session.notifyMessageSent(sent);
+        }
+        return sent;
       },
       toggleReaction: async (peer, seq, code, type, isAdd) => {
         assertExtensionPermission(id, 'chat:write');
@@ -459,6 +519,17 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           peer: { scene: peer.scene, uin: peer.uin },
           seq,
         });
+      },
+      getRawMessage: async (peer, seq, options) => {
+        assertExtensionPermission(id, 'chat:raw');
+        const raw: unknown = await coreClient.messages.rawProtobuf.query(
+          { peer: { scene: peer.scene, uin: peer.uin }, seq },
+          options?.signal ? { signal: options.signal } : undefined,
+        );
+        if (raw instanceof Uint8Array) return raw;
+        if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+        if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+        throw new Error('返回了无效的 Protobuf 字节数据');
       },
     },
     contacts: {

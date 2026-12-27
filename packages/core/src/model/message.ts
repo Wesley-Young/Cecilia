@@ -1,18 +1,23 @@
-import type { ChatMessage, MessageStatus, RecallOperator, Sender } from '@acidify/cecilia-plugin-sdk/model';
+import {
+  type ChatMessage,
+  isRepeatableMessage,
+  type MessageStatus,
+  type RecallOperator,
+  type Sender,
+} from '@acidify/cecilia-plugin-sdk/model';
 
 import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';
 import type { MessageReaction } from './reaction.ts';
 import {
   isForwardableSegments,
-  isRepeatableSegments,
   isSingleForwardableSegments,
   type NoticeSegment,
   type NudgeSegment,
   type Segment,
 } from './segment.ts';
 
-export type { ChatMessage, MessageStatus, RecallOperator, Sender };
+export { type ChatMessage, isRepeatableMessage, type MessageStatus, type RecallOperator, type Sender };
 
 /** Group member metadata carried on a live group message, mirroring acidify's ExtraInfo. */
 export interface SenderMemberInfo {
@@ -248,11 +253,6 @@ export function hasPreservedMessageContent(message: ChatMessage): boolean {
     );
   }
   return false;
-}
-
-/** Whether a chat message can be repeated (`+1`) in a group chat. */
-export function isRepeatableMessage(message: ChatMessage): boolean {
-  return hasPreservedMessageContent(message) && isRepeatableSegments(message.segments);
 }
 
 /** Whether a chat message can be included in a merged-forward bundle. */

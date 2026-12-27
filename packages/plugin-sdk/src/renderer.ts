@@ -329,8 +329,30 @@ export interface ActiveChatSnapshot {
   readonly conversation: Conversation;
   readonly peer: Peer;
   readonly online: boolean;
+  /** True when the active chat currently permits sending messages (online, not muted/read-only). */
+  readonly canSend: boolean;
   readonly activeSidePanel: string | null;
 }
+
+/** Snapshot of the main window's active view label and selected conversation (even while viewing another tab). */
+export interface WorkspaceWindowContext {
+  readonly inMainView: boolean;
+  readonly tabLabel: string;
+  readonly selectedChat: Conversation | null;
+}
+
+/** Whether Cecilia's account backend is hosted locally or connected to a remote server. */
+export type HostBackendMode = 'local' | 'remote';
+
+/** Read-only metadata about the running Cecilia desktop shell. */
+export interface HostAppInfo {
+  readonly name: string;
+  readonly version: string;
+  readonly backendMode: HostBackendMode;
+}
+
+/** Function returning a custom main window title (or null/undefined/empty to fall through). */
+export type WindowTitleProvider = () => string | null | undefined;
 
 /** Currently selected top-level view in the main window. */
 export type ActiveWorkspaceView =
@@ -669,6 +691,7 @@ export interface RendererExtensionContext {
   readonly account: {
     getSelf(): SelfInfo | null;
     isOnline(): boolean;
+    getSnapshot(): ExtensionAccountSnapshot;
     useAccount(): ExtensionAccountSnapshot;
   };
 
@@ -679,6 +702,9 @@ export interface RendererExtensionContext {
     getActiveView(): ActiveWorkspaceView;
     useActiveView(): ActiveWorkspaceView;
     onActiveViewChange(listener: (view: ActiveWorkspaceView) => void): Disposable;
+    getWindowContext(): WorkspaceWindowContext;
+    useWindowContext(): WorkspaceWindowContext;
+    onWindowContextChange(listener: (ctx: WorkspaceWindowContext) => void): Disposable;
     /** Switches the main window to a registered top-level nav view (defaults to this extension's own `extensionId`). */
     openNavView(viewId: string, options?: { extensionId?: string }): void;
     openChat(peer: Peer): void;
@@ -688,9 +714,26 @@ export interface RendererExtensionContext {
     closeSidePanel(): void;
   };
 
+  readonly window: {
+    getAppInfo(): HostAppInfo;
+    useAppInfo(): HostAppInfo;
+    onAppInfoChange(listener: (info: HostAppInfo) => void): Disposable;
+    /**
+     * Registers a provider controlling the main window title. Higher-priority providers take precedence; returning
+     * null, undefined, or an empty string falls through to lower-priority providers or Cecilia's default app name.
+     */
+    registerTitleProvider(provider: WindowTitleProvider, options?: { priority?: number }): Disposable;
+    /** Prompts Cecilia to re-evaluate registered title providers (e.g. after local config or preview updates). */
+    invalidateTitle(): void;
+  };
+
   readonly chat: {
     /** Requires `chat:read`. */
     listConversations(): Promise<Conversation[]>;
+    /** Requires `chat:read`. Reactively reads the live conversation list from Cecilia's query cache. */
+    useConversations(options?: { enabled?: boolean }): readonly Conversation[] | undefined;
+    /** Requires `chat:read`. Subscribes to updates to Cecilia's cached conversation list. */
+    onConversationsChange(listener: (conversations: readonly Conversation[] | undefined) => void): Disposable;
     /** Requires `chat:read`. */
     getConversation(peer: Peer): Promise<Conversation | null>;
     /** Requires `chat:read`. */
@@ -701,10 +744,14 @@ export interface RendererExtensionContext {
     searchMessages(options: MessageSearchOptions): Promise<MessageSearchPage>;
     /** Requires `chat:write`. Runs `beforeSend` and `afterSend` pipelines. */
     send(peer: Peer, content: OutgoingContentSegment[], options?: ChatSendOptions): Promise<ChatMessage | undefined>;
+    /** Requires `chat:write`. Repeats an existing message (`+1`) in a group chat. */
+    repeat(peer: Peer, messageId: number): Promise<ChatMessage>;
     /** Requires `chat:write`. */
     toggleReaction(peer: Peer, seq: number, code: string, type: number, isAdd: boolean): Promise<void>;
     /** Requires `chat:write`. */
     recall(peer: Peer, seq: number): Promise<void>;
+    /** Requires `chat:raw`. Fetches the raw server Protobuf bytes for a message by peer and sequence number. */
+    getRawMessage(peer: Peer, seq: number, options?: RendererRpcCallOptions): Promise<Uint8Array>;
   };
 
   readonly contacts: {

@@ -44,6 +44,8 @@ export type {
   ExtensionDomainEventName,
   ExtractedGalleryImage,
   GalleryExtractorContribution,
+  HostAppInfo,
+  HostBackendMode,
   InlineTextContext,
   InlineTextRuleContribution,
   InlineTextToken,
@@ -88,4 +90,6 @@ export type {
   StandaloneRenderContext,
   StandaloneRendererContribution,
   TextTransform,
+  WindowTitleProvider,
+  WorkspaceWindowContext,
 } from '@acidify/cecilia-plugin-sdk/renderer';

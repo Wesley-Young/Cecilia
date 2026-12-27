@@ -51,6 +51,7 @@
         "enum": [
           "chat:read",
           "chat:write",
+          "chat:raw",
           "contacts:read",
           "media:read",
           "network",

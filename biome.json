@@ -67,8 +67,11 @@
         "src/renderer/extensions/auto-pangu/**",
         "src/renderer/extensions/github-preview/**",
         "src/renderer/extensions/image-summary/**",
+        "src/renderer/extensions/message-pb/**",
+        "src/renderer/extensions/plus-one/**",
         "src/renderer/extensions/qm-preview/**",
-        "src/renderer/extensions/quick-login/**"
+        "src/renderer/extensions/quick-login/**",
+        "src/renderer/extensions/window-title/**"
       ],
       "linter": {
         "rules": {

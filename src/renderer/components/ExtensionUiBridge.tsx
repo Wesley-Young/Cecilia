@@ -166,32 +166,50 @@ function PluginCheckbox({ isSelected, onChange, isDisabled, label, description, 
 
 function PluginTextField({
   label,
+  labelAction,
   description,
   value,
   onChange,
   placeholder,
   type = 'text',
+  maxLength,
+  autoFocus,
+  spellCheck,
   isDisabled,
   isInvalid,
   errorMessage,
   monospace,
   className,
+  inputRef,
+  onBlur,
   onKeyDown,
 }: PluginTextFieldProps) {
   return (
     <HeroTextField
       variant="secondary"
       value={value}
+      maxLength={maxLength}
       onChange={onChange}
       isDisabled={isDisabled}
       isInvalid={isInvalid || Boolean(errorMessage)}
       className={joinClass('w-full', className)}
     >
-      {label ? <Label className="font-medium text-xs">{label}</Label> : null}
+      {label && labelAction !== undefined ? (
+        <div className="flex min-h-8 items-center justify-between gap-4">
+          <Label className="font-medium text-xs">{label}</Label>
+          {labelAction}
+        </div>
+      ) : label ? (
+        <Label className="font-medium text-xs">{label}</Label>
+      ) : null}
       <Input
+        ref={inputRef}
         type={type}
+        autoFocus={autoFocus}
+        spellCheck={spellCheck}
         placeholder={placeholder}
         className={monospace ? 'font-mono text-xs' : undefined}
+        onBlur={onBlur}
         onKeyDown={onKeyDown ? (event) => onKeyDown(event) : undefined}
       />
       {description && !errorMessage ? <Description className="text-muted text-xs">{description}</Description> : null}
@@ -272,17 +290,29 @@ function PluginSelect({
   );
 }
 
-function PluginTabs({ selectedKey, onSelectionChange, items, className }: PluginTabsProps) {
+function PluginTabs({
+  selectedKey,
+  onSelectionChange,
+  items,
+  size = 'md',
+  'aria-label': ariaLabel,
+  className,
+}: PluginTabsProps) {
+  const compact = size === 'sm';
   return (
     <HeroTabs
       selectedKey={selectedKey}
       onSelectionChange={(key) => onSelectionChange(String(key))}
-      className={className}
+      className={joinClass(compact ? 'shrink-0 gap-0' : undefined, className)}
     >
       <HeroTabs.ListContainer>
-        <HeroTabs.List>
+        <HeroTabs.List aria-label={ariaLabel}>
           {items.map((item) => (
-            <HeroTabs.Tab key={item.id} id={item.id}>
+            <HeroTabs.Tab
+              key={item.id}
+              id={item.id}
+              className={compact ? 'h-7 w-auto shrink-0 whitespace-nowrap px-3 text-xs' : undefined}
+            >
               {item.label}
               <HeroTabs.Indicator />
             </HeroTabs.Tab>
@@ -414,6 +444,8 @@ function PluginDialog({
   children,
   footer,
   isDismissable = true,
+  scroll,
+  chrome = 'default',
   className,
 }: PluginDialogProps) {
   return (
@@ -423,16 +455,22 @@ function PluginDialog({
       isDismissable={isDismissable}
       className="app-no-drag"
     >
-      <HeroModal.Container>
-        <HeroModal.Dialog className={joinClass('w-96 max-w-[calc(100vw-2rem)]', className)}>
-          {title !== undefined ? (
-            <HeroModal.Header>
-              <HeroModal.Heading>{title}</HeroModal.Heading>
-            </HeroModal.Header>
-          ) : null}
-          <HeroModal.Body className="text-foreground">{children}</HeroModal.Body>
-          {footer !== undefined ? <HeroModal.Footer>{footer}</HeroModal.Footer> : null}
-        </HeroModal.Dialog>
+      <HeroModal.Container scroll={scroll}>
+        {chrome === 'none' ? (
+          <HeroModal.Dialog className={joinClass('overflow-hidden rounded-2xl bg-background p-0', className)}>
+            {children}
+          </HeroModal.Dialog>
+        ) : (
+          <HeroModal.Dialog className={joinClass('w-96 max-w-[calc(100vw-2rem)]', className)}>
+            {title !== undefined ? (
+              <HeroModal.Header>
+                <HeroModal.Heading>{title}</HeroModal.Heading>
+              </HeroModal.Header>
+            ) : null}
+            <HeroModal.Body className="text-foreground">{children}</HeroModal.Body>
+            {footer !== undefined ? <HeroModal.Footer>{footer}</HeroModal.Footer> : null}
+          </HeroModal.Dialog>
+        )}
       </HeroModal.Container>
     </HeroModal.Backdrop>
   );

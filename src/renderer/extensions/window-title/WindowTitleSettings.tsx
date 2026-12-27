@@ -1,9 +1,11 @@
-import { defaultWindowTitleTemplate, maxWindowTitleTemplateLength } from '@acidify/cecilia-core/model/extension';
-import { Button, Description, Input, Label, TextField } from '@heroui/react';
+import type { RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import { Button, TextField } from '@acidify/cecilia-plugin-sdk/ui';
 import { AppWindow } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  defaultWindowTitleTemplate,
+  maxWindowTitleTemplateLength,
   readWindowTitleTemplate,
   renderTitle,
   setWindowTitlePreview,
@@ -17,14 +19,16 @@ const saveDebounceMs = 250;
 
 /** Edits the window title template, showing live preview and every variable's current value. */
 export default function WindowTitleSettings({
+  ctx,
   config,
   updateConfig,
 }: {
+  ctx: RendererExtensionContext;
   config: Record<string, unknown>;
   updateConfig: (patch: Record<string, unknown>) => Promise<void>;
 }) {
   const savedTemplate = readWindowTitleTemplate(config);
-  const values = useTitleValues();
+  const values = useTitleValues(ctx);
   const [draft, setDraft] = useState(savedTemplate);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -93,32 +97,25 @@ export default function WindowTitleSettings({
   return (
     <div className="flex flex-col gap-4">
       <TextField
-        variant="secondary"
-        value={draft}
-        maxLength={maxWindowTitleTemplateLength}
-        onChange={(next) => scheduleSave(next)}
-      >
-        {/* Fixed to the button's height so showing or hiding "恢复默认" never shifts the field. */}
-        <div className="flex min-h-8 items-center justify-between gap-4">
-          <Label className="font-medium text-xs">标题模板</Label>
-          {draft !== defaultWindowTitleTemplate && (
+        label="标题模板"
+        labelAction={
+          draft !== defaultWindowTitleTemplate ? (
             <Button variant="ghost" size="sm" onPress={() => scheduleSave(defaultWindowTitleTemplate, true)}>
               恢复默认
             </Button>
-          )}
-        </div>
-        <Input
-          ref={inputRef}
-          autoFocus
-          className="font-mono text-xs"
-          placeholder={defaultWindowTitleTemplate}
-          spellCheck={false}
-          onBlur={flush}
-        />
-        <Description className="text-muted text-xs">
-          方括号 [ ] 里的内容，在其中有变量为空或为 0 时整段不显示
-        </Description>
-      </TextField>
+          ) : null
+        }
+        value={draft}
+        maxLength={maxWindowTitleTemplateLength}
+        autoFocus
+        monospace
+        spellCheck={false}
+        placeholder={defaultWindowTitleTemplate}
+        description="方括号 [ ] 里的内容，在其中有变量为空或为 0 时整段不显示"
+        inputRef={inputRef}
+        onBlur={flush}
+        onChange={(next) => scheduleSave(next)}
+      />
 
       <output aria-label="当前标题" className="flex items-center gap-2.5 rounded-xl bg-default px-3 py-2">
         <AppWindow aria-hidden="true" className="size-4 shrink-0 text-muted" />

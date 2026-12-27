@@ -1805,6 +1805,26 @@ export class ExtensionHostService {
             signal,
           );
         },
+        repeat: async (peer, messageId, signal) => {
+          assertPermission(manifest, 'chat:write');
+          return await this.accounts.mutateCore<ChatMessage>(
+            'messages.repeat',
+            { peer: { scene: peer.scene, uin: peer.uin }, messageId },
+            signal,
+          );
+        },
+        getRawMessage: async (peer, seq, signal) => {
+          assertPermission(manifest, 'chat:raw');
+          const raw: unknown = await this.accounts.queryCore<Uint8Array>(
+            'messages.rawProtobuf',
+            { peer: { scene: peer.scene, uin: peer.uin }, seq },
+            signal,
+          );
+          if (raw instanceof Uint8Array) return raw;
+          if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+          if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+          throw new AppError('bad_gateway', '返回了无效的 Protobuf 字节数据');
+        },
       },
       contacts: {
         listFriends: async (signal) => {

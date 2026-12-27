@@ -1,15 +1,9 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
-import { isRepeatableMessage } from '@acidify/cecilia-core/model/message';
-import { samePeer } from '@acidify/cecilia-core/model/peer';
-import { toast } from '@heroui/react';
+import { isRepeatableMessage, samePeer } from '@acidify/cecilia-plugin-sdk/model';
+import { defineRendererPlugin } from '@acidify/cecilia-plugin-sdk/renderer';
+import { toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { MessageCirclePlus } from 'lucide-react';
 
-import { getActiveChatSession } from '@/lib/extensions/chat-session';
-import type { RendererExtensionDefinition } from '@/lib/extensions/types';
-import { coreClient, errorMessage } from '@/lib/rpc';
-
-export const plusOneRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.plusOne,
+export const plusOneRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     ctx.menus.register('menu.message', {
       id: 'plus-one',
@@ -21,26 +15,19 @@ export const plusOneRendererExtension: RendererExtensionDefinition = {
         const targetPeer = peer ?? message.peer;
         if (targetPeer.scene !== 'group') return false;
         if (!ctx.account.isOnline()) return false;
-        const session = getActiveChatSession();
-        if (!session?.canSend || !samePeer(session.peer, targetPeer)) return false;
+        const activeChat = ctx.workspace.getActiveChat();
+        if (!activeChat?.canSend || !samePeer(activeChat.peer, targetPeer)) return false;
         return isRepeatableMessage(message);
       },
       onAction: async ({ message, peer }) => {
         const targetPeer = peer ?? message?.peer;
         if (!message || !targetPeer || targetPeer.scene !== 'group') return;
         try {
-          const sent = await coreClient.messages.repeat.mutate({
-            peer: targetPeer,
-            messageId: message.id,
-          });
-          const session = getActiveChatSession();
-          if (session && samePeer(session.peer, targetPeer)) {
-            session.notifyMessageSent(sent);
-          }
+          await ctx.chat.repeat(targetPeer, message.id);
         } catch (error) {
-          toast.danger(errorMessage(error));
+          toast.danger(error instanceof Error && error.message ? error.message : '操作失败，请稍后重试');
         }
       },
     });
   },
-};
+});

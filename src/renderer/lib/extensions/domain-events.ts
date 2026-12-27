@@ -24,21 +24,50 @@ export function useExtensionAccountSnapshot(): ExtensionAccountSnapshot {
   );
 }
 
+function sameAccountSnapshot(a: ExtensionAccountSnapshot, b: ExtensionAccountSnapshot): boolean {
+  return (
+    a.online === b.online &&
+    a.self?.uin === b.self?.uin &&
+    a.self?.nickname === b.self?.nickname &&
+    a.profileId === b.profileId &&
+    a.loginState === b.loginState &&
+    a.profile?.id === b.profile?.id &&
+    a.profile?.uin === b.profile?.uin &&
+    a.profile?.nickname === b.profile?.nickname
+  );
+}
+
 /** Updates the live signed-in account snapshot and emits `account:changed` when anything actually changed. */
 export function setExtensionAccountSnapshot(next: ExtensionAccountSnapshot) {
-  if (
-    accountSnapshot.online === next.online &&
-    accountSnapshot.self?.uin === next.self?.uin &&
-    accountSnapshot.self?.nickname === next.self?.nickname
-  ) {
-    return;
-  }
-  accountSnapshot = Object.freeze({
+  const normalized: ExtensionAccountSnapshot = Object.freeze({
     online: next.online,
-    self: next.self ? { uin: next.self.uin, nickname: next.self.nickname } : null,
+    self: next.self ? Object.freeze({ uin: next.self.uin, nickname: next.self.nickname }) : null,
+    ...(next.profileId !== undefined ? { profileId: next.profileId } : {}),
+    ...(next.loginState !== undefined ? { loginState: next.loginState } : {}),
+    ...(next.profile !== undefined
+      ? {
+          profile: next.profile
+            ? Object.freeze({
+                id: next.profile.id,
+                uin: next.profile.uin,
+                nickname: next.profile.nickname,
+              })
+            : null,
+        }
+      : {}),
   });
+  if (sameAccountSnapshot(accountSnapshot, normalized)) return;
+  accountSnapshot = normalized;
   for (const listener of accountListeners) listener();
   emitDomainEvent('account:changed', accountSnapshot);
+}
+
+/** Partially updates the account snapshot while preserving untouched fields (e.g. saved profile metadata). */
+export function patchExtensionAccountSnapshot(patch: Partial<ExtensionAccountSnapshot>) {
+  setExtensionAccountSnapshot({
+    ...accountSnapshot,
+    ...patch,
+  });
 }
 
 /** Emits a typed domain event to all subscribed renderer extensions, isolating listener failures. */

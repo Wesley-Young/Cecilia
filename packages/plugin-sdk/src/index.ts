@@ -12,6 +12,7 @@ export type ExtensionSource = 'bundled' | 'external';
 export const extensionPermissions = [
   'chat:read',
   'chat:write',
+  'chat:raw',
   'contacts:read',
   'media:read',
   'network',
