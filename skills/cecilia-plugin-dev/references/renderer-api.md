@@ -35,17 +35,27 @@ export default defineRendererPlugin({
 - `ctx.storage.global` / `ctx.storage.profile` (`storage` permission): `get<T>(key)`, `set(key, value)`, `delete(key)`, `keys(prefix?)`, `clear()`. `profile` is isolated per signed-in account (`uin-<qq>` / `mock`).
 - `ctx.cache` (`cache` permission): `get<T>(key, category?)`, `set(key, value, { category?, ttlMs? })`, `delete(key, category?)`, `clear(category?)` with categories `'previews' | 'media' | 'data'`.
 
-### Account, Workspace, Chat, Contacts & Domain Events
+### Account, Workspace, Window, Chat, Contacts, Faces & Domain Events
 
-- `ctx.account`: `getSelf(): SelfInfo | null`, `isOnline(): boolean`, `useAccount(): { online: boolean; self: SelfInfo | null }`
+- `ctx.account`: `getSelf(): SelfInfo | null`, `isOnline(): boolean`, `getSnapshot(): ExtensionAccountSnapshot`, `useAccount(): ExtensionAccountSnapshot` (includes `online`, `self`, plus optional `profileId`, `loginState`, and saved `profile` summary)
 - `ctx.workspace`:
-  - `getActiveChat(): ActiveChatSnapshot | null`, `useActiveChat()`, `onActiveChatChange(listener)`
+  - `getActiveChat(): ActiveChatSnapshot | null`, `useActiveChat()`, `onActiveChatChange(listener)` (`ActiveChatSnapshot` includes `conversation`, `peer`, `online`, `canSend`, `activeSidePanel`)
+  - `getActiveView()`, `useActiveView()`, `onActiveViewChange(listener)`, `openNavView(viewId, { extensionId? })`
+  - `getWindowContext(): WorkspaceWindowContext`, `useWindowContext()`, `onWindowContextChange(listener)` (`{ inMainView, tabLabel, selectedChat }`)
   - `openChat(peer)`, `jumpToMessage(peer, seq): Promise<boolean>`
   - `openSidePanel(id)`, `toggleSidePanel(id)`, `closeSidePanel()`
+- `ctx.window`:
+  - `getAppInfo(): HostAppInfo`, `useAppInfo()`, `onAppInfoChange(listener)` (`{ name, version, backendMode: 'local' | 'remote' }`)
+  - `registerTitleProvider(provider, { priority? })` — contributes a dynamic main window title (auto-restored on dispose)
+  - `invalidateTitle()` — triggers immediate re-evaluation of registered title providers
 - `ctx.chat`:
-  - `chat:read`: `listConversations()`, `getConversation(peer)`, `getMessages(peer, { cursor? })`
-  - `chat:write`: `send(peer, content, { reply?, source? })`, `toggleReaction(peer, seq, code, type, isAdd)`, `recall(peer, seq)`
+  - `chat:read`: `listConversations()`, `useConversations({ enabled? })`, `onConversationsChange(listener)`, `getConversation(peer)`, `getMessages(peer, { cursor? })`, `getMessagesAround(peer, seq, options?)`, `searchMessages(options)`
+  - `chat:write`: `send(peer, content, { reply?, source? })`, `repeat(peer, messageId)`, `toggleReaction(peer, seq, code, type, isAdd)`, `recall(peer, seq)`
+  - `chat:raw`: `getRawMessage(peer, seq, { signal? })` — fetches raw server Protobuf bytes (`Uint8Array`)
 - `ctx.contacts` (`contacts:read`): `listFriends()`, `getFriend(uin)`, `listGroups()`, `getGroup(uin)`, `getGroupMembers(groupUin)`
+- `ctx.faces`:
+  - System faces (no extra permission): `getCachedSystemFaces({ peer? })`, `listSystemFaces({ peer? })`, `getRecentSystemFaces()`, `recordRecentSystemFace(faceId)`
+  - Custom & market stickers (`media:read` for asset/catalog/send calls): `useCustomFaces({ enabled? })`, `useMarketFaces({ enabled? })`, `useCustomFaceAsset(url, { enabled? })`, `useRecentStickers()`, `recordRecentCustomFace(resId)`, `recordRecentMarketFace(face)`, `resolveCustomFaceSend(face, asset?)`, `resolveMarketFaceSend(face)`, `loadCustomFaceInlineImage(face, asset?)`
 - `ctx.events.on(event, listener)`:
   - `'account:changed'` (`ExtensionAccountSnapshot` — no extra permission required)
   - `'message:received'`, `'message:sent'`, `'message:recalled'` (`{ peer, message }` — requires `chat:read`)
@@ -72,13 +82,14 @@ Higher `priority` renders first (defaults to `0`).
 
 - `registerToolbarButton({ id, label, defaultSide: 'left' | 'right', priority?, renderIcon, render })`:
   - `ComposerToolbarContext` gives `peer`, `disabled`, `placement`, `insert(items, { focus? })`, `insertText(text, { focus? })`, `sendContent(content, { source?, consumeReply?, focus? })`, `setError(msg?)`, `notifySent()`, `focus()`.
-- `registerTrigger({ id, trigger, priority?, getSuggestions(query, { peer }) })`:
+- `registerTrigger({ id, trigger, priority?, match?, getSuggestions(query, { peer }) })`:
   - Registers a typed prefix trigger popup (e.g. `'/qr'`, `'::'`, `'!'`) with keyboard navigation (`↑`/`↓`/`Enter`/`Esc`). Each suggestion can provide `insert?: string | ComposerInlineItem[]` and/or `onSelect?: () => void | Promise<void>`.
-- `onPaste(handler, { priority? })` / `onDrop(handler, { priority? })`:
-  - Intercept paste (`{ peer, text, html, files }`) or drag-drop (`{ peer, files, text }`) into the composer. Return `undefined` to fall through, `{ action: 'handled' }`, or `{ action: 'insert', items }`.
+- `useTriggerPrefixes(): readonly string[]` — reactively reads non-empty trigger prefixes registered by active extensions.
+- `onKeyDown(handler, { priority? })` / `onPaste(handler, { priority? })` / `onDrop(handler, { priority? })`:
+  - Intercept keydown, paste (`{ peer, text, html, files }`), or drag-drop (`{ peer, files, text }`) in the composer. Paste/drop return `undefined` to fall through, `{ action: 'handled' }`, or `{ action: 'insert', items }`.
 - Imperative active-composer controller:
-  - `getDraftText(): string`, `focus(): void`
-  - `chat:write`: `insert(items, { focus? })`, `insertText(text, { focus? })`, `setReply(message | undefined)`
+  - `getDraftText(): string`, `getDraft()`, `useDraft()`, `onDraftChange(listener)`, `focus(): void`
+  - `chat:write`: `clearDraft()`, `replaceDraft(items, { focus? })`, `insert(items, { focus? })`, `insertText(text, { focus? })`, `setReply(message | undefined)`
 
 ### Context Menus (`ctx.menus.register(location, item)`)
 
@@ -124,23 +135,26 @@ All four content renderers form priority-ordered **onion chains**—each rendere
 
 ## Shared Domain Models (`@acidify/cecilia-plugin-sdk/model`)
 
-Import pure data types directly from `@acidify/cecilia-plugin-sdk/model`:
+Import pure data types, constants, and zero-dependency helpers directly from `@acidify/cecilia-plugin-sdk/model`:
 
-- `Peer` (`{ scene: 'friend' | 'group'; uin: number }`)
+- `Peer` (`{ scene: 'friend' | 'group' | 'dataline'; uin: number }`), `peerKey(peer)`, `samePeer(a, b)`
 - `Conversation` (`{ peer, name, summary, time, unread, pinned, muted, assistant, shielded, ... }`)
-- `ChatMessage` (`{ id, peer, seq, time, sender, segments, status, outgoing, recalledBy, reactions }`)
-- `MessagePage` (`{ messages, hasMore, nextCursor }`), `RecallOperator`, `MessageReaction`
-- `Friend`, `Group`, `GroupMember`, `SelfInfo`
+- `ChatMessage` (`{ id, peer, seq, time, sender, segments, status, outgoing, recalledBy, reactions }`), `isRepeatableMessage(msg)`, `isRepeatableSegments(segments)`
+- `MessagePage` (`{ messages, hasMore, nextCursor }`), `MessageAroundPage`, `MessageSearchPage`, `RecallOperator`, `MessageReaction`
+- `Friend`, `Group`, `GroupMember`, `SelfInfo`, `friendName(friend)`, `groupName(group)`, `memberName(member)`
+- `SystemFaceItem`, `CustomFace`, `CustomFaceAsset`, `MarketFace`, `marketFacePreviewUrl(url)`
 - `Segment` discriminated union (`text`, `mention`, `face`, `reply`, `image`, `record`, `video`, `file`, `forward`, `market-face`, `light-app`, `markdown`, notice types, `unknown`)
 - `OutgoingContentSegment` (`text`, `mention`, `face`, `image`, `market-face`)
-- `MessageAlert`, `AccountStatus`, `ImageFormat`, `ImageSubType`
+- `TextPart`, `splitTextLinks(text)`, `maxMessageTextLength`, `maxImageSummaryLength`
+- `MessageAlert`, `AccountStatus`, `ExtensionAccountSnapshot`, `ExtensionLoginStateKind`, `ImageFormat`, `ImageSubType`
 
 ## Host Runtime Bridge (`globalThis.__CECILIA_SDK__`)
 
-When using `@acidify/cecilia-plugin-sdk/vite`, `react`, `react/jsx-runtime`, and `@tanstack/react-query` automatically resolve to Cecilia's single host runtime (`globalThis.__CECILIA_SDK__`). For zero-build `.mjs` plugins or accessing host utilities, call `getCeciliaSdk()`:
+When using `@acidify/cecilia-plugin-sdk/vite`, `react`, `react/jsx-runtime`, and `@tanstack/react-query` automatically resolve to Cecilia's single host runtime (`globalThis.__CECILIA_SDK__`). For zero-build `.mjs` plugins or accessing host utilities, call `getCeciliaSdk()` (or import `createSearchIndex` from `@acidify/cecilia-plugin-sdk/renderer`):
 
 - `version` (`1`), `React`, `h`, `Fragment`, `jsxRuntime: { jsx, jsxs, Fragment }`
 - `query: { useQuery, useMutation, useInfiniteQuery, useQueryClient }`
 - `ui` (backing `@acidify/cecilia-plugin-sdk/ui`), `toast`, `openExternalLink`
-- `env: { getTheme(): 'light' | 'dark', onThemeChange(listener), platform: 'darwin' | 'win32' | 'linux' | 'unknown' }`
+- `env: { getTheme(): 'light' | 'dark', onThemeChange(listener), getReducedMotion(): boolean, useReducedMotion(): boolean, platform: 'darwin' | 'win32' | 'linux' | 'unknown', hasCustomWindowControls: boolean }`
+- `createSearchIndex<T>(items, fields)` — Chinese pinyin-aware fuzzy search backed by Cecilia's shared runtime (avoids bundling pinyin dictionaries in plugins)
 - `clipboard: { writeText(text): Promise<void> }`

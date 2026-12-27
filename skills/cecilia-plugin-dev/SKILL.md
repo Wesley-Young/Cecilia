@@ -27,10 +27,10 @@ Pick the minimal entrypoint set that satisfies the feature—omit `main` wheneve
 `@acidify/cecilia-plugin-sdk` exposes six focused entrypoints plus a JSON Schema:
 
 - `@acidify/cecilia-plugin-sdk` — `pluginApiVersion` (`1`), `ExternalPluginManifest`, `ExtensionManifest`, `ExtensionPermission`, `PluginConfigSchema`, `PluginConfigField`, `ExtensionStorage`, `ExtensionCache`, `Disposable`, `DisposableBag`, `defineManifest()`
-- `@acidify/cecilia-plugin-sdk/model` — pure domain types (`Peer`, `Segment`, `ChatMessage`, `Conversation`, `Friend`, `Group`, `GroupMember`, `SelfInfo`, `MessagePage`, `MessageAlert`, `AccountStatus`, `OutgoingContentSegment`, etc.)
+- `@acidify/cecilia-plugin-sdk/model` — pure domain types and helpers (`Peer`, `Segment`, `ChatMessage`, `Conversation`, `Friend`, `Group`, `GroupMember`, `SelfInfo`, `SystemFaceItem`, `CustomFace`, `MarketFace`, `MessagePage`, `MessageAlert`, `AccountStatus`, `OutgoingContentSegment`, `peerKey`, `samePeer`, `friendName`, `groupName`, `memberName`, `splitTextLinks`, `isRepeatableMessage`, `maxMessageTextLength`, `maxImageSummaryLength`, etc.)
 - `@acidify/cecilia-plugin-sdk/main` — `MainExtensionContext`, `MainExtensionModule`, `ExtensionMenuItemInput`, `ExtensionLogger`, `defineMainPlugin()`
-- `@acidify/cecilia-plugin-sdk/renderer` — `RendererExtensionContext`, `RendererExtensionModule`, `CeciliaRendererSdk`, `getCeciliaSdk()`, `defineRendererPlugin()`
-- `@acidify/cecilia-plugin-sdk/ui` — 20 theme-aware UI primitives (`Button`, `Switch`, `Checkbox`, `TextField`, `TextArea`, `Select`, `Tabs`, `Chip`, `Avatar`, `Skeleton`, `Spinner`, `Card`, `SettingRow`, `Separator`, `Stack`, `Popover`, `Tooltip`, `Dialog`, `AlertDialog`, `MessageSegments`) plus `toast`
+- `@acidify/cecilia-plugin-sdk/renderer` — `RendererExtensionContext`, `RendererExtensionModule`, `CeciliaRendererSdk`, `getCeciliaSdk()`, `createSearchIndex()`, `defineRendererPlugin()`
+- `@acidify/cecilia-plugin-sdk/ui` — 23 theme-aware UI primitives (`Button`, `Switch`, `Checkbox`, `TextField`, `TextArea`, `Select`, `Tabs`, `Chip`, `Avatar`, `Skeleton`, `Spinner`, `Card`, `SettingRow`, `Separator`, `Stack`, `Popover`, `Tooltip`, `Dialog`, `AlertDialog`, `ContextMenu`, `QrCode`, `FaceView`, `MessageSegments`) plus `toast`
 - `@acidify/cecilia-plugin-sdk/vite` — `ceciliaPlugin()`, `ceciliaRendererBridge()`, `validatePluginManifest()`, `packagePluginZip()`
 - `@acidify/cecilia-plugin-sdk/manifest.schema.json` — JSON Schema for `manifest.json`
 
