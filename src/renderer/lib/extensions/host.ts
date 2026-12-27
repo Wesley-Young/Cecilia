@@ -700,7 +700,7 @@ export function hotReloadRendererExtensions(
       continue;
     }
 
-    if (prevDef !== def || !wasActive) {
+    if (!prevDef || prevDef.activate !== def.activate || prevDef.deactivate !== def.deactivate || !wasActive) {
       if (wasActive) deactivateExtension(id);
       activateExtension(def);
     }

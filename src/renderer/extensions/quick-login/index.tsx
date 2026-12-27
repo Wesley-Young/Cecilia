@@ -1,10 +1,16 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Chip, type PluginChipColor, SettingRow, Spinner, Stack, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import type { RendererExtensionContext, RendererExtensionDefinition } from '@/lib/extensions/types';
-import type { QuickLoginStateKind, QuickLoginStatus } from '@/lib/rpc';
+type QuickLoginStateKind = 'waiting-login' | 'starting' | 'running' | 'mock-unsupported' | 'error';
+
+interface QuickLoginStatus {
+  state: QuickLoginStateKind;
+  port: number | null;
+  uin: number | null;
+  error?: string | undefined;
+}
 
 const stateLabels = {
   'waiting-login': '等待登录',
@@ -108,9 +114,8 @@ function QuickLoginSettings({ ctx }: { ctx: RendererExtensionContext }) {
   );
 }
 
-export const quickLoginRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.quickLogin,
+export const quickLoginRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     ctx.settings.registerPanel(() => <QuickLoginSettings ctx={ctx} />);
   },
-};
+});

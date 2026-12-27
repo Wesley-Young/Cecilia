@@ -4,11 +4,7 @@ import {
   findBundledManifest,
 } from '@acidify/cecilia-core/model/extension';
 
-import type {
-  BundledMainExtensionDefinition,
-  ExtensionLogger,
-  MainExtensionContext,
-} from '#main/plugins/extensions/types.ts';
+import type { ExtensionLogger, MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import {
   type GitHubCommitPreview,
   type GitHubIssuePreview,
@@ -865,7 +861,7 @@ async function loadCache(file: string, logger: ExtensionLogger): Promise<LoadedC
   return { entries, notFound };
 }
 
-export const githubPreviewMainExtension: BundledMainExtensionDefinition = {
+export const githubPreviewMainExtension: MainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.githubPreview),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.githubPreview],
   async activate(ctx) {

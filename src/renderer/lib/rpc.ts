@@ -10,26 +10,6 @@ import type { ShellRouter } from '#main/shell-rpc.ts';
 export type { ChatUpdate, CoreInputs, CoreOutputs } from '@acidify/cecilia-rpc/router';
 
 export type {
-  GitHubCommitPreview,
-  GitHubIssuePreview,
-  GitHubPreviewData,
-  GitHubPreviewResult,
-  GitHubProfilePreview,
-  GitHubPullPreview,
-  GitHubReleasePreview,
-  GitHubRepoPreview,
-  GitHubStatus,
-  GitHubTarget,
-} from '#main/extensions/github-preview/schema.ts';
-export type {
-  QmGroupPreview,
-  QmPreviewData,
-  QmPreviewResult,
-  QmTarget,
-  QmUserPreview,
-} from '#main/extensions/qm-preview/schema.ts';
-export type { QuickLoginStateKind, QuickLoginStatus } from '#main/extensions/quick-login/schema.ts';
-export type {
   ImageCacheProgressUpdate,
   ShellInputs,
   ShellOutputs,

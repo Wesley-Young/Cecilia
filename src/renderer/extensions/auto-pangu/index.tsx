@@ -1,7 +1,7 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
-import { maxMessageTextLength } from '@acidify/cecilia-core/model/segment';
+import type { Disposable } from '@acidify/cecilia-plugin-sdk';
+import { maxMessageTextLength } from '@acidify/cecilia-plugin-sdk/model';
+import { defineRendererPlugin } from '@acidify/cecilia-plugin-sdk/renderer';
 
-import type { Disposable, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { formatPanguText } from './pangu';
 
 interface AutoPanguConfig {
@@ -16,8 +16,7 @@ function readConfig(raw: Record<string, unknown>): AutoPanguConfig {
   };
 }
 
-export const autoPanguRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.autoPangu,
+export const autoPanguRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     let offTextTransform: Disposable | undefined;
 
@@ -51,4 +50,4 @@ export const autoPanguRendererExtension: RendererExtensionDefinition = {
       return { action: 'continue', content: formatted };
     });
   },
-};
+});

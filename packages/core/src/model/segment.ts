@@ -7,6 +7,8 @@ import {
   type ImageSubType,
   imageFormats,
   type MarketFaceSegment,
+  maxImageSummaryLength,
+  maxMessageTextLength,
   type NoticeSegment,
   type NudgeSegment,
   type OutgoingContentSegment,
@@ -28,6 +30,8 @@ export {
   type ImageSubType,
   imageFormats,
   type MarketFaceSegment,
+  maxImageSummaryLength,
+  maxMessageTextLength,
   type NoticeSegment,
   type NudgeSegment,
   type OutgoingContentSegment,
@@ -374,16 +378,10 @@ export const maxForwardTargets = 9;
 /** Maximum nesting depth allowed when re-forwarding nested chat bundles. */
 export const maxForwardDepth = 3;
 
-/** Maximum length of a custom summary attached to an outgoing image. */
-export const maxImageSummaryLength = 100;
-
 /** Default summary text for an image when no custom override is provided. */
 export function defaultImageSummary(subType: ImageSubType = 'normal'): string {
   return subType === 'sticker' ? '[动画表情]' : '[图片]';
 }
-
-/** Maximum combined text length allowed in one outgoing message. */
-export const maxMessageTextLength = 5000;
 
 const marketFaceEmojiIdPattern = /^[0-9a-f]+$/i;
 const marketFaceUrlPattern =

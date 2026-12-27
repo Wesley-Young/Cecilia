@@ -1,16 +1,15 @@
-import { bundledExtensionIds, defaultCustomImageSummary } from '@acidify/cecilia-core/model/extension';
-import { maxImageSummaryLength } from '@acidify/cecilia-core/model/segment';
+import { maxImageSummaryLength } from '@acidify/cecilia-plugin-sdk/model';
+import { defineRendererPlugin } from '@acidify/cecilia-plugin-sdk/renderer';
 
-import type { RendererExtensionDefinition } from '@/lib/extensions/types';
+const defaultSummary = '[发自我的 Cecilia]';
 
 function readSummary(raw: Record<string, unknown>): string {
   const value = typeof raw.summary === 'string' ? raw.summary.trim() : '';
-  if (!value || value.length > maxImageSummaryLength) return defaultCustomImageSummary;
+  if (!value || value.length > maxImageSummaryLength) return defaultSummary;
   return value;
 }
 
-export const imageSummaryRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.imageSummary,
+export const imageSummaryRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     ctx.messages.onBeforeSend((draft) => {
       if (draft.source !== 'composer' && draft.source !== 'custom-face') return { action: 'continue' };
@@ -24,4 +23,4 @@ export const imageSummaryRendererExtension: RendererExtensionDefinition = {
       return changed ? { action: 'continue', content: next } : { action: 'continue' };
     });
   },
-};
+});

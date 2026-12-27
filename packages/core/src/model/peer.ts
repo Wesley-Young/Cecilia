@@ -1,6 +1,6 @@
-import type { Peer, Scene } from '@acidify/cecilia-plugin-sdk/model';
+import { type Peer, peerKey, type Scene, samePeer } from '@acidify/cecilia-plugin-sdk/model';
 
-export type { Peer, Scene };
+export { type Peer, peerKey, type Scene, samePeer };
 
 /** Contact notification scenes that carry friend or group requests. */
 export type NotificationScene = 'friend' | 'group';
@@ -53,13 +53,4 @@ export function isSendableDatalineDevice(device: DatalineDevice): device is Excl
 /** Whether `peer` is a Dataline conversation backed by a concrete target device (phone, pad, or PC). */
 export function isSendableDatalinePeer(peer: Peer): boolean {
   return peer.scene === 'dataline' && isSendableDatalineDevice(datalineDeviceOf(peer.uin));
-}
-
-/** A stable string key for maps and React lists. */
-export function peerKey(peer: Peer): string {
-  return `${peer.scene}:${peer.uin}`;
-}
-
-export function samePeer(a: Peer, b: Peer): boolean {
-  return a.scene === b.scene && a.uin === b.uin;
 }

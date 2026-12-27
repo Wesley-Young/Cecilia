@@ -1,6 +1,24 @@
-import type { QmPreviewData, QmPreviewResult, QmTarget } from '@/lib/rpc';
+export type QmTarget = { kind: 'short'; code: string } | { kind: 'qr'; query: string };
 
-export type { QmPreviewData, QmPreviewResult, QmTarget };
+export interface QmGroupPreview {
+  kind: 'group';
+  groupCode: number;
+  name: string;
+  memberCount: number | null;
+  intro: string;
+  avatarUrl: string | null;
+}
+
+export interface QmUserPreview {
+  kind: 'user';
+  uin: number | null;
+  nickname: string;
+  avatarUrl: string | null;
+}
+
+export type QmPreviewData = QmGroupPreview | QmUserPreview;
+
+export type QmPreviewResult = { status: 'ok'; data: QmPreviewData } | { status: 'not-found' } | { status: 'error' };
 
 export interface ParsedQmLink {
   /** Stable deduplication key for this QQ share link. */

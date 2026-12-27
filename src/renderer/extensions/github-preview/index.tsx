@@ -1,13 +1,11 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
-import type { Segment } from '@acidify/cecilia-core/model/segment';
+import type { Segment } from '@acidify/cecilia-plugin-sdk/model';
+import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Checkbox, Stack, TextField, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useMemo, useState } from 'react';
 
-import type { RendererExtensionContext, RendererExtensionDefinition } from '@/lib/extensions/types';
-import type { GitHubStatus } from '@/lib/rpc';
 import { GitHubPreviewCard } from './GitHubPreviewCard';
-import { extractGitHubLinks } from './links';
+import { extractGitHubLinks, type GitHubStatus } from './links';
 
 function formatResetTime(timestampMs: number): string {
   const date = new Date(timestampMs);
@@ -31,7 +29,7 @@ function GitHubPreviewSlot({ ctx, segments }: { ctx: RendererExtensionContext; s
   return (
     <>
       {links.map((link) => (
-        <GitHubPreviewCard key={link.key} link={link} />
+        <GitHubPreviewCard key={link.key} ctx={ctx} link={link} />
       ))}
     </>
   );
@@ -125,8 +123,7 @@ function GitHubPreviewSettings({
   );
 }
 
-export const githubPreviewRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.githubPreview,
+export const githubPreviewRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     ctx.slots.register('message.below', {
       id: 'github-links',
@@ -137,4 +134,4 @@ export const githubPreviewRendererExtension: RendererExtensionDefinition = {
       <GitHubPreviewSettings ctx={ctx} config={config} updateConfig={updateConfig} />
     ));
   },
-};
+});

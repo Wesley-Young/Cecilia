@@ -1,12 +1,10 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { defineRendererPlugin } from '@acidify/cecilia-plugin-sdk/renderer';
 import { QrCode } from 'lucide-react';
 
-import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { isQmShareUrl, parseQmUrl } from './links';
 import { QmShareDialog } from './QmShareDialog';
 
-export const qmPreviewRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.qmPreview,
+export const qmPreviewRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     ctx.links.registerHandler({
       id: 'qm-share',
@@ -35,4 +33,4 @@ export const qmPreviewRendererExtension: RendererExtensionDefinition = {
       },
     });
   },
-};
+});

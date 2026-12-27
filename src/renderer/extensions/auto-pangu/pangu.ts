@@ -1,6 +1,5 @@
+import { splitTextLinks, type TextPart } from '@acidify/cecilia-plugin-sdk/model';
 import { CJK, pangu } from 'pangu/shared';
-
-import { splitTextLinks, type TextPart } from '@/lib/links';
 
 const startsWithCjk = new RegExp(`^[${CJK}]`);
 const endsWithCjk = new RegExp(`[${CJK}]$`);

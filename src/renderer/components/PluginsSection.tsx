@@ -1,18 +1,32 @@
 import {
+  type BundledExtensionId,
   bundledExtensionIds,
   type ExtensionPermission,
   type ExtensionSnapshot,
   type ExternalPluginInstallPreview,
   maxPluginZipFileBytes,
 } from '@acidify/cecilia-core/model/extension';
-import { AlertDialog, Button, Chip, Dropdown, Modal, Separator, Spinner, Switch, toast } from '@heroui/react';
+import {
+  Accordion,
+  AlertDialog,
+  Button,
+  Chip,
+  Dropdown,
+  Modal,
+  Separator,
+  Spinner,
+  Switch,
+  toast,
+} from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   AppWindow,
   Bell,
   Binary,
+  Bookmark,
   Captions,
   ChevronDown,
+  Compass,
   Copy,
   Database,
   Ellipsis,
@@ -56,6 +70,8 @@ import type { SettingsPanelRenderer } from '@/lib/extensions/types';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const extensionIcons: Partial<Record<string, LucideIcon>> = {
+  [bundledExtensionIds.qzone]: Compass,
+  [bundledExtensionIds.collections]: Bookmark,
   [bundledExtensionIds.plusOne]: MessageCirclePlus,
   [bundledExtensionIds.slashFace]: Smile,
   [bundledExtensionIds.customFaceSuggest]: Sparkles,
@@ -67,6 +83,60 @@ const extensionIcons: Partial<Record<string, LucideIcon>> = {
   [bundledExtensionIds.quickLogin]: KeyRound,
   [bundledExtensionIds.messagePb]: Binary,
 };
+
+type BundledPluginCategoryId = 'qq-ecosystem' | 'chat-enhance' | 'utilities';
+
+const bundledPluginCategoryOrder: readonly BundledPluginCategoryId[] = ['qq-ecosystem', 'chat-enhance', 'utilities'];
+
+const bundledPluginCategoryLabels = {
+  'qq-ecosystem': 'QQ 生态',
+  'chat-enhance': '聊天增强',
+  utilities: '实用工具',
+} satisfies Record<BundledPluginCategoryId, string>;
+
+const bundledPluginCategoryMap = {
+  [bundledExtensionIds.qzone]: 'qq-ecosystem',
+  [bundledExtensionIds.collections]: 'qq-ecosystem',
+  [bundledExtensionIds.quickLogin]: 'qq-ecosystem',
+  [bundledExtensionIds.plusOne]: 'chat-enhance',
+  [bundledExtensionIds.slashFace]: 'chat-enhance',
+  [bundledExtensionIds.customFaceSuggest]: 'chat-enhance',
+  [bundledExtensionIds.autoPangu]: 'chat-enhance',
+  [bundledExtensionIds.imageSummary]: 'chat-enhance',
+  [bundledExtensionIds.qmPreview]: 'chat-enhance',
+  [bundledExtensionIds.githubPreview]: 'utilities',
+  [bundledExtensionIds.windowTitle]: 'utilities',
+  [bundledExtensionIds.messagePb]: 'utilities',
+} satisfies Record<BundledExtensionId, BundledPluginCategoryId>;
+
+function categoryOfBundledPlugin(id: string): BundledPluginCategoryId {
+  return bundledPluginCategoryMap[id as BundledExtensionId] ?? 'utilities';
+}
+
+function groupBundledPlugins(items: readonly ExtensionSnapshot[], rendererErrors: ReadonlyMap<string, string>) {
+  const grouped = new Map<BundledPluginCategoryId, ExtensionSnapshot[]>();
+  for (const item of items) {
+    if (item.manifest.source !== 'bundled' || item.manifest.essential) continue;
+    const categoryId = categoryOfBundledPlugin(item.manifest.id);
+    const list = grouped.get(categoryId);
+    if (list) list.push(item);
+    else grouped.set(categoryId, [item]);
+  }
+  return bundledPluginCategoryOrder
+    .map((id) => {
+      const groupItems = grouped.get(id) ?? [];
+      const enabledCount = groupItems.filter((item) => item.enabled).length;
+      const hasError = groupItems.some((item) => item.status === 'error' || rendererErrors.has(item.manifest.id));
+      return {
+        id,
+        label: bundledPluginCategoryLabels[id],
+        items: groupItems,
+        enabledCount,
+        hasError,
+      };
+    })
+    .filter((group) => group.items.length > 0);
+}
 
 const permissionMeta = {
   'chat:read': { label: '读取会话与消息', icon: MessageSquare },
@@ -940,7 +1010,7 @@ export default function PluginsSection() {
   }
 
   const { safeMode } = stateQuery.data;
-  const bundledItems = items.filter((item) => item.manifest.source === 'bundled' && !item.manifest.essential);
+  const bundledGroups = groupBundledPlugins(items, rendererErrors);
   const externalItems = items.filter((item) => item.manifest.source === 'external');
   const togglingId = setEnabled.isPending ? setEnabled.variables?.id : undefined;
   const reloadingId = reloadOne.isPending ? reloadOne.variables?.id : undefined;
@@ -1047,30 +1117,62 @@ export default function PluginsSection() {
         )}
       </div>
 
-      {bundledItems.length > 0 && (
+      {bundledGroups.length > 0 && (
         <div className="flex flex-col gap-2">
           <h3 className="px-1 font-medium text-muted text-xs">内置插件</h3>
-          <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
-            {bundledItems.map((item) => {
-              const hasConfig =
-                item.enabled &&
-                item.status === 'active' &&
-                (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
-              return (
-                <PluginRow
-                  key={item.manifest.id}
-                  item={item}
-                  hasConfig={hasConfig}
-                  developerMode={developerMode}
-                  rendererError={rendererErrors.get(item.manifest.id)}
-                  toggling={togglingId === item.manifest.id}
-                  onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
-                  onOpenDetails={() => setDetailsId(item.manifest.id)}
-                  onOpenConfig={() => setConfiguringId(item.manifest.id)}
-                />
-              );
-            })}
-          </div>
+          <Accordion allowsMultipleExpanded hideSeparator className="flex flex-col gap-2.5">
+            {bundledGroups.map((group) => (
+              <Accordion.Item
+                key={group.id}
+                id={group.id}
+                className="overflow-hidden rounded-2xl border border-separator bg-surface"
+              >
+                <Accordion.Heading>
+                  <Accordion.Trigger className="rounded-2xl px-4 py-3 text-foreground transition-colors hover:bg-default-hover focus-visible:ring-inset aria-expanded:rounded-b-none data-[focus-visible=true]:ring-inset motion-reduce:transition-none">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="truncate font-medium text-sm">{group.label}</span>
+                      {group.hasError && (
+                        <Chip size="sm" variant="soft" color="danger" className="h-5 shrink-0 px-2 text-[11px]">
+                          异常
+                        </Chip>
+                      )}
+                    </span>
+                    <span className="ms-auto flex shrink-0 items-center gap-2 text-muted">
+                      <span className="text-xs tabular-nums">
+                        {group.enabledCount} / {group.items.length}
+                      </span>
+                      <Accordion.Indicator className="ms-0">
+                        <ChevronDown className="size-4" aria-hidden="true" />
+                      </Accordion.Indicator>
+                    </span>
+                  </Accordion.Trigger>
+                </Accordion.Heading>
+                <Accordion.Panel>
+                  <Accordion.Body className="divide-y divide-separator border-separator border-t p-0 text-foreground">
+                    {group.items.map((item) => {
+                      const hasConfig =
+                        item.enabled &&
+                        item.status === 'active' &&
+                        (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
+                      return (
+                        <PluginRow
+                          key={item.manifest.id}
+                          item={item}
+                          hasConfig={hasConfig}
+                          developerMode={developerMode}
+                          rendererError={rendererErrors.get(item.manifest.id)}
+                          toggling={togglingId === item.manifest.id}
+                          onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
+                          onOpenDetails={() => setDetailsId(item.manifest.id)}
+                          onOpenConfig={() => setConfiguringId(item.manifest.id)}
+                        />
+                      );
+                    })}
+                  </Accordion.Body>
+                </Accordion.Panel>
+              </Accordion.Item>
+            ))}
+          </Accordion>
         </div>
       )}
 

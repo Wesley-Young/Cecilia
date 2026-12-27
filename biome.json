@@ -61,6 +61,43 @@
       "formatter": {
         "enabled": false
       }
+    },
+    {
+      "includes": [
+        "src/renderer/extensions/auto-pangu/**",
+        "src/renderer/extensions/github-preview/**",
+        "src/renderer/extensions/image-summary/**",
+        "src/renderer/extensions/qm-preview/**",
+        "src/renderer/extensions/quick-login/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@heroui/react": "Use @acidify/cecilia-plugin-sdk/ui instead of importing @heroui/react directly.",
+                  "react-aria-components": "Use @acidify/cecilia-plugin-sdk/ui instead of importing react-aria-components directly."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "@/*",
+                      "#main/*",
+                      "@acidify/cecilia-core",
+                      "@acidify/cecilia-core/*",
+                      "@acidify/cecilia-rpc",
+                      "@acidify/cecilia-rpc/*"
+                    ],
+                    "message": "SDK-isolated extensions must only import from @acidify/cecilia-plugin-sdk and shared runtime packages."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "css": {

@@ -2,12 +2,15 @@ import {
   type Conversation,
   type Friend,
   type FriendCategory,
+  friendName,
   type Gender,
   type Group,
   type GroupMember,
   type GroupMsgMask,
   groupMsgMasks,
+  groupName,
   type MemberRole,
+  memberName,
   type SelfInfo,
 } from '@acidify/cecilia-plugin-sdk/model';
 
@@ -15,12 +18,15 @@ export {
   type Conversation,
   type Friend,
   type FriendCategory,
+  friendName,
   type Gender,
   type Group,
   type GroupMember,
   type GroupMsgMask,
   groupMsgMasks,
+  groupName,
   type MemberRole,
+  memberName,
   type SelfInfo,
 };
 
@@ -70,19 +76,6 @@ export function isFoldedInAssistant(conversation: Pick<Conversation, 'assistant'
 /** Pinned conversations stay in the folder and sort first. */
 export function isFoldedInShielded(conversation: Pick<Conversation, 'shielded'>): boolean {
   return Boolean(conversation.shielded);
-}
-
-export function friendName(friend: Friend): string {
-  return friend.remark || friend.nickname || String(friend.uin);
-}
-
-/** The name to show for a group: the user's remark when there is one, the group's own name otherwise. */
-export function groupName(group: Pick<Group, 'name' | 'remark' | 'uin'>): string {
-  return group.remark || group.name || String(group.uin);
-}
-
-export function memberName(member: GroupMember): string {
-  return member.card || member.nickname || String(member.uin);
 }
 
 /** Maximum UTF-8 byte length of a QQ group special title (enforced by QQ / acidify). */

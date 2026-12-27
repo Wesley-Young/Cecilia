@@ -1,9 +1,118 @@
-import type { Segment } from '@acidify/cecilia-core/model/segment';
+import { type Segment, splitTextLinks } from '@acidify/cecilia-plugin-sdk/model';
 
-import { splitTextLinks } from '@/lib/links';
-import type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget } from '@/lib/rpc';
+export type GitHubTarget =
+  | { kind: 'repo'; owner: string; repo: string; speculative?: boolean }
+  | { kind: 'issue'; owner: string; repo: string; number: number; speculative?: boolean }
+  | { kind: 'pull'; owner: string; repo: string; number: number; speculative?: boolean }
+  | { kind: 'release'; owner: string; repo: string; tag?: string; speculative?: boolean }
+  | { kind: 'commit'; owner: string; repo: string; sha: string; speculative?: boolean }
+  | { kind: 'profile'; login: string; speculative?: boolean };
 
-export type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget };
+export interface GitHubRepoPreview {
+  kind: 'repo';
+  owner: string;
+  repo: string;
+  ownerAvatarUrl: string | null;
+  description: string;
+  language: string | null;
+  stars: number;
+  forks: number;
+  archived: boolean;
+  htmlUrl: string;
+}
+
+export interface GitHubIssuePreview {
+  kind: 'issue';
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  state: 'open' | 'completed' | 'not-planned';
+  labels: string[];
+  author: string;
+  authorAvatarUrl: string | null;
+  comments: number;
+  createdAt: number;
+  htmlUrl: string;
+}
+
+export interface GitHubPullPreview {
+  kind: 'pull';
+  owner: string;
+  repo: string;
+  number: number;
+  title: string;
+  state: 'open' | 'draft' | 'merged' | 'closed';
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+  author: string;
+  authorAvatarUrl: string | null;
+  comments: number;
+  createdAt: number;
+  htmlUrl: string;
+}
+
+export interface GitHubReleasePreview {
+  kind: 'release';
+  owner: string;
+  repo: string;
+  tag: string;
+  name: string;
+  summary: string;
+  status: 'latest' | 'prerelease' | 'normal';
+  author: string;
+  authorAvatarUrl: string | null;
+  publishedAt: number;
+  htmlUrl: string;
+}
+
+export interface GitHubCommitPreview {
+  kind: 'commit';
+  owner: string;
+  repo: string;
+  sha: string;
+  shortSha: string;
+  subject: string;
+  author: string;
+  authorAvatarUrl: string | null;
+  committedAt: number;
+  additions: number;
+  deletions: number;
+  htmlUrl: string;
+}
+
+export interface GitHubProfilePreview {
+  kind: 'profile';
+  login: string;
+  name: string;
+  accountType: 'user' | 'org';
+  avatarUrl: string | null;
+  bio: string;
+  publicRepos: number;
+  followers: number;
+  htmlUrl: string;
+}
+
+export type GitHubPreviewData =
+  | GitHubRepoPreview
+  | GitHubIssuePreview
+  | GitHubPullPreview
+  | GitHubReleasePreview
+  | GitHubCommitPreview
+  | GitHubProfilePreview;
+
+export type GitHubPreviewResult =
+  | { status: 'ok'; data: GitHubPreviewData }
+  | { status: 'not-found' }
+  | { status: 'skipped' }
+  | { status: 'rate-limited'; resetAt: number }
+  | { status: 'error' };
+
+export interface GitHubStatus {
+  hasToken: boolean;
+  rateLimitedUntil: number | null;
+}
 
 export interface ParsedGitHubLink {
   /** Stable deduplication key for this GitHub resource. */

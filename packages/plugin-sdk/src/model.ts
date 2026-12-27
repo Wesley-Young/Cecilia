@@ -9,6 +9,16 @@ export interface Peer {
   uin: number;
 }
 
+/** Stable string key for a peer, suitable for maps and React list keys. */
+export function peerKey(peer: Peer): string {
+  return `${peer.scene}:${peer.uin}`;
+}
+
+/** Whether two peers refer to the same conversation target. */
+export function samePeer(a: Peer, b: Peer): boolean {
+  return a.scene === b.scene && a.uin === b.uin;
+}
+
 /** Why a group message triggered a high-priority desktop alert even when the group is muted. */
 export type AlertMentionKind = 'at-me' | 'reply-me' | 'at-all';
 
@@ -419,3 +429,94 @@ export type OutgoingContentSegment =
       key: string;
       summary?: string;
     };
+
+/** Maximum length of a custom summary attached to an outgoing image. */
+export const maxImageSummaryLength = 100;
+
+/** Maximum combined text length allowed in one outgoing message. */
+export const maxMessageTextLength = 5000;
+
+/** Preferred display name for a friend: remark, then nickname, then UIN. */
+export function friendName(friend: Pick<Friend, 'remark' | 'nickname' | 'uin'>): string {
+  return friend.remark || friend.nickname || String(friend.uin);
+}
+
+/** Preferred display name for a group: the signed-in user's remark when set, otherwise the group's name or UIN. */
+export function groupName(group: Pick<Group, 'name' | 'remark' | 'uin'>): string {
+  return group.remark || group.name || String(group.uin);
+}
+
+/** Preferred display name for a group member: group card, then nickname, then UIN. */
+export function memberName(member: Pick<GroupMember, 'card' | 'nickname' | 'uin'>): string {
+  return member.card || member.nickname || String(member.uin);
+}
+
+/** A piece of plain text or a detected http(s) link inside a message segment. */
+export type TextPart = { type: 'text'; text: string } | { type: 'link'; text: string; href: string };
+
+const textLinkPattern = /(?<![A-Za-z])https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
+const textLinkTrailingPunctuation = /[.,;:!?]$/;
+const textLinkValidHostname = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/i;
+
+function countChar(text: string, target: string): number {
+  let count = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === target) count++;
+  }
+  return count;
+}
+
+function trimTrailingLinkDelimiters(raw: string): string {
+  let value = raw;
+  while (value.length > 0) {
+    if (textLinkTrailingPunctuation.test(value)) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith(')') && countChar(value, ')') > countChar(value, '(')) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith(']') && countChar(value, ']') > countChar(value, '[')) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith("'") && countChar(value, "'") % 2 === 1) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return value;
+}
+
+function parseHttpUrl(candidate: string): string | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+  if (!textLinkValidHostname.test(parsed.hostname)) return undefined;
+  return parsed.href;
+}
+
+/** Splits message text into plain-text runs and valid http(s) links, preserving the original string losslessly. */
+export function splitTextLinks(text: string): TextPart[] {
+  if (!text) return [];
+  const parts: TextPart[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(textLinkPattern)) {
+    const start = match.index;
+    const candidate = trimTrailingLinkDelimiters(match[0]);
+    const href = parseHttpUrl(candidate);
+    if (!href) continue;
+    if (start > cursor) parts.push({ type: 'text', text: text.slice(cursor, start) });
+    parts.push({ type: 'link', text: candidate, href });
+    cursor = start + candidate.length;
+  }
+  if (cursor === 0) return [{ type: 'text', text }];
+  if (cursor < text.length) parts.push({ type: 'text', text: text.slice(cursor) });
+  return parts;
+}

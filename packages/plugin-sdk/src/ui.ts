@@ -63,6 +63,7 @@ export interface PluginChipProps {
   color?: PluginChipColor;
   variant?: PluginChipVariant;
   size?: PluginControlSize;
+  title?: string;
   className?: string;
 }
 
@@ -210,6 +211,61 @@ export interface PluginMessageSegmentsProps {
   className?: string;
 }
 
+export interface PluginContextMenuPosition {
+  x: number;
+  y: number;
+}
+
+export type PluginContextMenuItem =
+  | {
+      type?: 'item';
+      id: string;
+      label: string;
+      icon?: ReactNode;
+      variant?: 'default' | 'danger';
+      isDisabled?: boolean;
+      onAction?: () => void;
+    }
+  | {
+      type: 'separator';
+      id?: string;
+    };
+
+export interface PluginContextMenuProps {
+  at: PluginContextMenuPosition | undefined;
+  onClose: () => void;
+  items: readonly PluginContextMenuItem[];
+  'aria-label'?: string;
+  className?: string;
+  /** Optional menu-level action handler invoked with the selected item's `id` after the menu closes. */
+  onAction?: (id: string) => void;
+  /** Attach message context-menu header extensions when rendered inside a message row (defaults to `false`). */
+  includeMessageHeader?: boolean;
+}
+
+export type PluginQrCodeModuleStyle = 'rounded' | 'dots' | 'square';
+export type PluginQrCodeFinderStyle = 'rounded' | 'square';
+export type PluginQrCodeEcc = 'L' | 'M' | 'Q' | 'H';
+
+export interface PluginQrCodeProps {
+  /** Payload encoded into the QR code matrix. */
+  value: string;
+  /** Visual style for data and alignment modules (defaults to `'rounded'`). */
+  moduleStyle?: PluginQrCodeModuleStyle;
+  /** Visual style for the three 7×7 finder eyes. */
+  finderStyle?: PluginQrCodeFinderStyle;
+  /** Error correction level (defaults to `'Q'` when `center` is set, otherwise `'M'`). */
+  ecc?: PluginQrCodeEcc;
+  /** Extra quiet-zone modules added inside the SVG `viewBox` (defaults to `0`). */
+  quietZone?: number;
+  /** Optional centered badge (e.g. an avatar or logo); automatically excavates the center modules. */
+  center?: ReactNode;
+  /** Accessible label for the rendered QR code SVG. */
+  label?: string;
+  /** Additional classes for the root element. */
+  className?: string;
+}
+
 /**
  * Curated, theme-aware UI primitives exposed by Cecilia's renderer host.
  * Decouples plugins from Cecilia's internal HeroUI version and Tailwind composition details.
@@ -234,6 +290,8 @@ export interface CeciliaUiBridge {
   readonly Tooltip: ComponentType<PluginTooltipProps>;
   readonly Dialog: ComponentType<PluginDialogProps>;
   readonly AlertDialog: ComponentType<PluginAlertDialogProps>;
+  readonly ContextMenu: ComponentType<PluginContextMenuProps>;
+  readonly QrCode: ComponentType<PluginQrCodeProps>;
   readonly MessageSegments: ComponentType<PluginMessageSegmentsProps>;
 }
 
@@ -330,6 +388,18 @@ export function Dialog(props: PluginDialogProps): ReactNode {
 export function AlertDialog(props: PluginAlertDialogProps): ReactNode {
   const sdk = getCeciliaSdk();
   return sdk.h(sdk.ui.AlertDialog, props);
+}
+
+/** Renders a desktop pointer-anchored context menu using Cecilia's native menu surface. */
+export function ContextMenu(props: PluginContextMenuProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.ContextMenu, props);
+}
+
+/** Renders a styled local SVG QR code. */
+export function QrCode(props: PluginQrCodeProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.QrCode, props);
 }
 
 /** Renders read-only message segments using Cecilia's native segment renderers. */

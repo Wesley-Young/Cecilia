@@ -1,6 +1,12 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
-import { Chip, Dropdown, Separator, toast } from '@heroui/react';
-import { useQuery } from '@tanstack/react-query';
+import { getCeciliaSdk, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import {
+  Chip,
+  ContextMenu,
+  type PluginContextMenuItem,
+  type PluginContextMenuPosition,
+  toast,
+} from '@acidify/cecilia-plugin-sdk/ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookMarked,
   Building2,
@@ -25,12 +31,7 @@ import {
 } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 
-import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { useExternalLink } from '@/components/ExternalLinkDialog';
-import { copyParts } from '@/lib/clipboard';
-import { initial } from '@/lib/format';
-import { type GitHubStatus, queryClient, shell } from '@/lib/rpc';
-import type { GitHubPreviewData, GitHubPreviewResult, GitHubTarget, ParsedGitHubLink } from './links';
+import type { GitHubPreviewData, GitHubPreviewResult, GitHubStatus, GitHubTarget, ParsedGitHubLink } from './links';
 
 const previewStaleTime = 10 * 60 * 1000;
 const fetchDelayMs = 150;
@@ -138,6 +139,10 @@ function relativeTime(seconds: number): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
 }
 
+function avatarInitial(name: string): string {
+  return Array.from(name.trim())[0] ?? '?';
+}
+
 function GitHubAvatar({
   src,
   name,
@@ -170,7 +175,7 @@ function GitHubAvatar({
       aria-hidden="true"
       className={`inline-flex shrink-0 items-center justify-center bg-default font-medium text-muted select-none ${textClass} ${className}`}
     >
-      {initial(name)}
+      {avatarInitial(name)}
     </span>
   );
 }
@@ -449,19 +454,19 @@ function CardFooter({ data }: { data: GitHubPreviewData }) {
 }
 
 function CardShell({
+  ctx,
   href,
   copyText,
   body,
   footer,
 }: {
+  ctx: RendererExtensionContext;
   href: string;
   copyText: string;
   body: ReactNode;
   footer: ReactNode;
 }) {
-  const openLink = useExternalLink();
-  const [menuAt, setMenuAt] = useState<MenuPosition>();
-  const clickable = openLink !== undefined;
+  const [menuAt, setMenuAt] = useState<PluginContextMenuPosition>();
 
   const onContextMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -469,84 +474,84 @@ function CardShell({
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
 
+  const menuItems: readonly PluginContextMenuItem[] = [
+    {
+      id: 'open-link',
+      icon: <ExternalLink className="size-3.5" />,
+      label: '打开链接',
+      onAction: () => ctx.links.open(href),
+    },
+    {
+      id: 'copy-link',
+      icon: <Link2 className="size-3.5" />,
+      label: '复制链接',
+      onAction: () => {
+        getCeciliaSdk()
+          .clipboard.writeText(href)
+          .catch(() => toast.danger('复制失败'));
+      },
+    },
+    { type: 'separator' },
+    {
+      id: 'copy-title',
+      icon: <Copy className="size-3.5" />,
+      label: '复制标题',
+      onAction: () => {
+        getCeciliaSdk()
+          .clipboard.writeText(copyText)
+          .catch(() => toast.danger('复制失败'));
+      },
+    },
+  ];
+
   const ring = menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `group block w-80 max-w-full overflow-hidden whitespace-normal rounded-(--bubble-radius) bg-bubble-in text-left text-bubble-in-foreground shadow-xs ${ring}`;
 
-  const content = (
+  return (
     <>
-      <span className="block px-3.5 pt-3 pb-2.5">{body}</span>
-      <span className="mx-3.5 block border-separator border-t" />
-      <span className="flex items-center justify-between gap-2 px-3.5 py-2 text-muted text-xs">
-        <span className="flex min-w-0 items-center gap-2.5">{footer}</span>
-        {clickable && (
+      <a
+        href={href}
+        draggable={false}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          ctx.links.open(href);
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          event.stopPropagation();
+          ctx.links.open(href);
+        }}
+        onContextMenu={onContextMenu}
+        className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
+      >
+        <span className="block px-3.5 pt-3 pb-2.5">{body}</span>
+        <span className="mx-3.5 block border-separator border-t" />
+        <span className="flex items-center justify-between gap-2 px-3.5 py-2 text-muted text-xs">
+          <span className="flex min-w-0 items-center gap-2.5">{footer}</span>
           <ExternalLink
             aria-hidden="true"
             className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-70 group-focus-visible:opacity-70"
           />
-        )}
-      </span>
-    </>
-  );
-
-  return (
-    <>
-      {clickable ? (
-        <a
-          href={href}
-          draggable={false}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            openLink(href);
-          }}
-          onAuxClick={(event) => {
-            if (event.button !== 1) return;
-            event.preventDefault();
-            event.stopPropagation();
-            openLink(href);
-          }}
-          onContextMenu={onContextMenu}
-          className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
-        >
-          {content}
-        </a>
-      ) : (
-        <div onContextMenu={onContextMenu} className={base}>
-          {content}
-        </div>
-      )}
-      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
-        <Dropdown.Menu
-          aria-label="预览卡片操作"
-          autoFocus="first"
-          className="gap-0.5"
-          onAction={(key) => {
-            setMenuAt(undefined);
-            if (key === 'open-link') openLink?.(href);
-            if (key === 'copy-link') {
-              navigator.clipboard.writeText(href).catch(() => toast.danger('复制失败'));
-            }
-            if (key === 'copy-title') {
-              copyParts([{ type: 'text', text: copyText }]).catch(() => toast.danger('复制失败'));
-            }
-          }}
-        >
-          {clickable && (
-            <ContextMenuItem id="open-link" icon={<ExternalLink className="size-3.5" />} label="打开链接" />
-          )}
-          <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制链接" />
-          <Separator />
-          <ContextMenuItem id="copy-title" icon={<Copy className="size-3.5" />} label="复制标题" />
-        </Dropdown.Menu>
-      </ContextMenu>
+        </span>
+      </a>
+      <ContextMenu
+        at={menuAt}
+        onClose={() => setMenuAt(undefined)}
+        aria-label="预览卡片操作"
+        includeMessageHeader
+        items={menuItems}
+      />
     </>
   );
 }
 
-function SkeletonCard({ link }: { link: ParsedGitHubLink }) {
+function SkeletonCard({ ctx, link }: { ctx: RendererExtensionContext; link: ParsedGitHubLink }) {
   const Icon = targetIcons[link.target.kind];
   return (
     <CardShell
+      ctx={ctx}
       href={link.url}
       copyText={link.label}
       body={
@@ -576,17 +581,12 @@ function SkeletonCard({ link }: { link: ParsedGitHubLink }) {
  * while loading explicit URLs, stays hidden until verified for speculative shorthand references, and collapses silently
  * when the target is private, missing, skipped, rate-limited, or unreachable.
  */
-export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
+export function GitHubPreviewCard({ ctx, link }: { ctx: RendererExtensionContext; link: ParsedGitHubLink }) {
+  const queryClient = useQueryClient();
   const speculative = link.speculative === true;
-  const queryOptions = shell.extensions.query.queryOptions(
-    { id: bundledExtensionIds.githubPreview, method: 'preview', payload: link.target },
-    {
-      staleTime: previewStaleTime,
-      retry: false,
-    },
-  );
+  const previewQueryKey = ctx.rpc.queryKey('preview', link.target);
   const [ready, setReady] = useState(
-    () => queryClient.getQueryData<GitHubPreviewResult>(queryOptions.queryKey) !== undefined,
+    () => queryClient.getQueryData<GitHubPreviewResult>(previewQueryKey) !== undefined,
   );
 
   useEffect(() => {
@@ -595,18 +595,24 @@ export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
     return () => clearTimeout(timer);
   }, [ready, speculative]);
 
-  const query = useQuery({ ...queryOptions, enabled: ready });
-  const result = query.data as GitHubPreviewResult | undefined;
+  const query = useQuery({
+    queryKey: previewQueryKey,
+    queryFn: ({ signal }) => ctx.rpc.query<GitHubPreviewResult>('preview', link.target, { signal }),
+    staleTime: previewStaleTime,
+    retry: false,
+    enabled: ready,
+  });
+  const result = query.data;
 
   useEffect(() => {
     if (result?.status !== 'rate-limited') return;
     const { resetAt } = result;
-    const statusKey = shell.extensions.query.queryKey({ id: bundledExtensionIds.githubPreview, method: 'status' });
+    const statusKey = ctx.rpc.queryKey('status');
     queryClient.setQueryData<GitHubStatus>(statusKey, (prev) => (prev ? { ...prev, rateLimitedUntil: resetAt } : prev));
-  }, [result]);
+  }, [ctx, queryClient, result]);
 
   if (!ready || query.isPending) {
-    return speculative ? null : <SkeletonCard link={link} />;
+    return speculative ? null : <SkeletonCard ctx={ctx} link={link} />;
   }
   if (query.isError || !result || result.status !== 'ok') {
     return null;
@@ -615,6 +621,7 @@ export function GitHubPreviewCard({ link }: { link: ParsedGitHubLink }) {
   const { data } = result;
   return (
     <CardShell
+      ctx={ctx}
       href={speculative ? data.htmlUrl : link.url}
       copyText={copyTextForData(data)}
       body={<CardBody data={data} />}

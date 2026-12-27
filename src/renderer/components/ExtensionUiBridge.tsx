@@ -8,9 +8,11 @@ import type {
   PluginCardProps,
   PluginCheckboxProps,
   PluginChipProps,
+  PluginContextMenuProps,
   PluginDialogProps,
   PluginMessageSegmentsProps,
   PluginPopoverProps,
+  PluginQrCodeProps,
   PluginSelectProps,
   PluginSeparatorProps,
   PluginSettingRowProps,
@@ -28,6 +30,7 @@ import type {
 } from '@acidify/cecilia-plugin-sdk/ui';
 import {
   Description,
+  Dropdown,
   FieldError,
   AlertDialog as HeroAlertDialog,
   Avatar as HeroAvatar,
@@ -51,6 +54,8 @@ import {
 } from '@heroui/react';
 import { useState } from 'react';
 
+import { ContextMenu as HostContextMenu, ContextMenuItem as HostContextMenuItem } from '@/components/ContextMenu';
+import HostQrCode from '@/components/QrCode';
 import { SegmentView } from '@/components/SegmentView';
 import { useDisplayTextTransform } from '@/lib/extensions/registry';
 import { initial } from '@/lib/format';
@@ -295,9 +300,9 @@ function PluginTabs({ selectedKey, onSelectionChange, items, className }: Plugin
   );
 }
 
-function PluginChip({ children, color = 'default', variant = 'soft', size = 'sm', className }: PluginChipProps) {
+function PluginChip({ children, color = 'default', variant = 'soft', size = 'sm', title, className }: PluginChipProps) {
   return (
-    <HeroChip color={color} variant={variant} size={size} className={className}>
+    <HeroChip color={color} variant={variant} size={size} title={title} className={className}>
       {children}
     </HeroChip>
   );
@@ -474,6 +479,63 @@ function PluginAlertDialog({
   );
 }
 
+function PluginContextMenu({
+  at,
+  onClose,
+  items,
+  'aria-label': ariaLabel = '上下文菜单',
+  className,
+  onAction,
+  includeMessageHeader = false,
+}: PluginContextMenuProps) {
+  const disabledKeys = items
+    .filter(
+      (item): item is Extract<(typeof items)[number], { id: string }> =>
+        item.type !== 'separator' && Boolean(item.isDisabled),
+    )
+    .map((item) => item.id);
+
+  return (
+    <HostContextMenu at={at} onClose={onClose} reactions={includeMessageHeader} className={className}>
+      {items.length > 0 ? (
+        <Dropdown.Menu
+          aria-label={ariaLabel}
+          autoFocus="first"
+          className="gap-0.5"
+          disabledKeys={disabledKeys.length > 0 ? disabledKeys : undefined}
+          onAction={(key) => {
+            const id = String(key);
+            onClose();
+            const matched = items.find((item) => item.type !== 'separator' && item.id === id);
+            if (matched && matched.type !== 'separator') {
+              matched.onAction?.();
+            }
+            onAction?.(id);
+          }}
+        >
+          {items.map((item, index) =>
+            item.type === 'separator' ? (
+              <HeroSeparator key={item.id ?? `sep-${index}`} />
+            ) : (
+              <HostContextMenuItem
+                key={item.id}
+                id={item.id}
+                icon={item.icon}
+                label={item.label}
+                variant={item.variant}
+              />
+            ),
+          )}
+        </Dropdown.Menu>
+      ) : null}
+    </HostContextMenu>
+  );
+}
+
+function PluginQrCode(props: PluginQrCodeProps) {
+  return <HostQrCode {...props} />;
+}
+
 function PluginMessageSegments({ segments, peer, outgoing, className }: PluginMessageSegmentsProps) {
   const transformText = useDisplayTextTransform();
   const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
@@ -534,5 +596,7 @@ export const extensionUiBridge: CeciliaUiBridge = Object.freeze({
   Tooltip: PluginTooltip,
   Dialog: PluginDialog,
   AlertDialog: PluginAlertDialog,
+  ContextMenu: PluginContextMenu,
+  QrCode: PluginQrCode,
   MessageSegments: PluginMessageSegments,
 });
