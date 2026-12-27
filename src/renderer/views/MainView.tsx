@@ -709,6 +709,7 @@ const ChatPane = memo(function ChatPane({
       conversation,
       peer,
       online,
+      canSend: canCompose,
       actions,
       activeSidePanel,
       openSidePanel,
@@ -719,8 +720,28 @@ const ChatPane = memo(function ChatPane({
       insertText: (text) => composer.current?.insertText(text),
       mention: (targetUin, name) => composer.current?.mention(targetUin, name),
       setReply: setReplyTo,
+      notifyMessageSent: (sent) => {
+        if (sent && samePeer(sent.peer, { scene, uin })) {
+          messageList.current?.recordSentMessage(sent);
+        }
+        handleSend();
+      },
     }),
-    [actions, activeSidePanel, closeSidePanel, conversation, onOpenChat, online, openSidePanel, peer, toggleSidePanel],
+    [
+      actions,
+      activeSidePanel,
+      canCompose,
+      closeSidePanel,
+      conversation,
+      handleSend,
+      onOpenChat,
+      online,
+      openSidePanel,
+      peer,
+      scene,
+      toggleSidePanel,
+      uin,
+    ],
   );
   useEffect(() => {
     setActiveChatSession(session);

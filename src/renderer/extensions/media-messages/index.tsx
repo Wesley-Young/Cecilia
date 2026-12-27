@@ -36,7 +36,6 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
             id={pictureItemId(messageKey, 0)}
             className={mediaClassName}
             onReply={actions.onReply}
-            onPlusOne={actions.onPlusOne}
             onForward={actions.onForward}
             onSelect={actions.onSelect}
             onRecall={actions.onRecall}
@@ -79,7 +78,6 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
             standalone
             className={dimClassName}
             onReply={actions.onReply}
-            onPlusOne={actions.onPlusOne}
             onForward={actions.onForward}
             onSelect={actions.onSelect}
             onRecall={actions.onRecall}

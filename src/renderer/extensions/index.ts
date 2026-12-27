@@ -20,6 +20,7 @@ import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
 import { messagePbRendererExtension } from './message-pb';
 import { noticesEssentialExtension } from './notices';
+import { plusOneRendererExtension } from './plus-one';
 import { qmPreviewRendererExtension } from './qm-preview';
 import { quickLoginRendererExtension } from './quick-login';
 import { qzoneRendererExtension } from './qzone';
@@ -51,6 +52,7 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
 export const bundledRendererExtensions: readonly RendererExtensionDefinition[] = [
   qzoneRendererExtension,
   collectionsRendererExtension,
+  plusOneRendererExtension,
   githubPreviewRendererExtension,
   autoPanguRendererExtension,
   imageSummaryRendererExtension,

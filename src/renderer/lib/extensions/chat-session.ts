@@ -11,6 +11,7 @@ export interface ChatSession {
   readonly conversation: Conversation;
   readonly peer: Peer;
   readonly online: boolean;
+  readonly canSend: boolean;
   readonly actions: ChatActions;
   readonly activeSidePanel: string | null;
   openSidePanel(id: string): void;
@@ -21,6 +22,7 @@ export interface ChatSession {
   insertText(text: string): void;
   mention(uin: number | null, name: string): void;
   setReply(message: ChatMessage | undefined): void;
+  notifyMessageSent(message?: ChatMessage): void;
 }
 
 let activeSession: ChatSession | null = null;

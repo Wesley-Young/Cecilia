@@ -10,6 +10,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   AppWindow,
   Bell,
+  Binary,
   Captions,
   ChevronDown,
   Copy,
@@ -26,6 +27,7 @@ import {
   LayoutPanelTop,
   Link2,
   type LucideIcon,
+  MessageCirclePlus,
   MessageSquare,
   MessageSquarePlus,
   PanelTop,
@@ -52,12 +54,14 @@ import type { SettingsPanelRenderer } from '@/lib/extensions/types';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const extensionIcons: Partial<Record<string, LucideIcon>> = {
+  [bundledExtensionIds.plusOne]: MessageCirclePlus,
   [bundledExtensionIds.githubPreview]: FolderGit2,
   [bundledExtensionIds.autoPangu]: SeparatorVertical,
   [bundledExtensionIds.imageSummary]: Captions,
   [bundledExtensionIds.windowTitle]: AppWindow,
   [bundledExtensionIds.qmPreview]: QrCode,
   [bundledExtensionIds.quickLogin]: KeyRound,
+  [bundledExtensionIds.messagePb]: Binary,
 };
 
 const permissionMeta = {

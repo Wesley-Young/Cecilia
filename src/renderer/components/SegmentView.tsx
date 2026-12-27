@@ -18,7 +18,6 @@ import {
   ImageOff,
   Link2,
   ListChecks,
-  MessageCirclePlus,
   Play,
   Quote,
   RotateCw,
@@ -54,7 +53,11 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
-import { useHasMessageMenuHeader, useRowMessageMenuItems } from '@/lib/extensions/message-context';
+import {
+  useHasMessageMenuHeader,
+  useMessageRowContext,
+  useRowMessageMenuItems,
+} from '@/lib/extensions/message-context';
 import {
   useDisplayTextTransform,
   useLinkResolution,
@@ -183,7 +186,6 @@ function Picture(props: {
   onFavorite?: () => void;
   favoriting?: boolean;
   onReply?: () => void;
-  onPlusOne?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
@@ -204,7 +206,6 @@ function Picture(props: {
     onFavorite,
     favoriting = false,
     onReply,
-    onPlusOne,
     onForward,
     onSelect,
     onRecall,
@@ -225,8 +226,6 @@ function Picture(props: {
   const showRing = showLoading && minSide >= minPictureRingSide;
   const compactRing = minSide < compactPictureRingSide;
   const showRetryHint = width >= 96 && height >= 68;
-  // Regular images need a readable image URL to `+1`, whereas market faces resend from stored protocol metadata.
-  const showPlusOne = Boolean(onPlusOne) && (!failed || !fileId);
   const box = `relative block max-w-full overflow-hidden ${ready ? '' : 'bg-current/10'} ${className}`;
   const style = { width, aspectRatio: `${width} / ${height}` };
   const imageAttrs = {
@@ -256,7 +255,7 @@ function Picture(props: {
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
-  const hasPrimary = Boolean(ready || onReply || showPlusOne || onForward || onSelect || onRetry);
+  const hasPrimary = Boolean(ready || onReply || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasExt = extMenuItems.length > 0;
   const hasItems = hasPrimary || hasExt || hasDanger;
@@ -274,7 +273,6 @@ function Picture(props: {
             if (key === 'copy') copyPicture();
             if (key === 'favorite') onFavorite?.();
             if (key === 'reply') onReply?.();
-            if (key === 'plus-one') onPlusOne?.();
             if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'retry') onRetry?.();
@@ -285,9 +283,6 @@ function Picture(props: {
         >
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
-          {showPlusOne && (
-            <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />
-          )}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
@@ -439,7 +434,6 @@ function ImageView({
   onFavorite,
   favoriting,
   onReply,
-  onPlusOne,
   onForward,
   onSelect,
   onRecall,
@@ -452,7 +446,6 @@ function ImageView({
   onFavorite?: () => void;
   favoriting?: boolean;
   onReply?: () => void;
-  onPlusOne?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
@@ -479,7 +472,6 @@ function ImageView({
       onFavorite={onFavorite}
       favoriting={favoriting}
       onReply={onReply}
-      onPlusOne={onPlusOne}
       onForward={onForward}
       onSelect={onSelect}
       onRecall={onRecall}
@@ -495,7 +487,6 @@ export function PictureView({
   id,
   className,
   onReply,
-  onPlusOne,
   onForward,
   onSelect,
   onRecall,
@@ -507,7 +498,6 @@ export function PictureView({
   id?: string;
   className: string;
   onReply?: () => void;
-  onPlusOne?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
@@ -529,7 +519,6 @@ export function PictureView({
         onFavorite={onFavorite}
         favoriting={addCustomFace.isPending}
         onReply={onReply}
-        onPlusOne={onPlusOne}
         onForward={onForward}
         onSelect={onSelect}
         onRecall={onRecall}
@@ -551,7 +540,6 @@ export function PictureView({
       onFavorite={onFavorite}
       favoriting={addCustomFace.isPending}
       onReply={onReply}
-      onPlusOne={onPlusOne}
       onForward={onForward}
       onSelect={onSelect}
       onRecall={onRecall}
@@ -809,7 +797,6 @@ export function SegmentView({
   canMentionAll,
   onMention,
   onReply,
-  onPlusOne,
   onForward,
   onSelect,
   onRecall,
@@ -832,7 +819,6 @@ export function SegmentView({
   canMentionAll?: boolean;
   onMention?: (uin: number | null, name: string) => void;
   onReply?: () => void;
-  onPlusOne?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
@@ -855,7 +841,6 @@ export function SegmentView({
     onMention,
     actions: {
       onReply,
-      onPlusOne,
       onForward,
       onSelect,
       onRecall,
@@ -892,7 +877,6 @@ export function SegmentView({
             id={pictureId}
             className={pictureClassName}
             onReply={onReply}
-            onPlusOne={onPlusOne}
             onForward={onForward}
             onSelect={onSelect}
             onRecall={onRecall}
@@ -907,7 +891,6 @@ export function SegmentView({
             id={pictureId}
             className="my-1 rounded-lg"
             onReply={onReply}
-            onPlusOne={onPlusOne}
             onForward={onForward}
             onSelect={onSelect}
             onRecall={onRecall}
@@ -1092,7 +1075,6 @@ export function ContentBubble({
   onMention,
   onJumpToReply,
   onReply,
-  onPlusOne,
   onForward,
   onSelect,
   onRecall,
@@ -1116,7 +1098,6 @@ export function ContentBubble({
   onMention?: (uin: number | null, name: string) => void;
   onJumpToReply?: () => void;
   onReply?: () => void;
-  onPlusOne?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
@@ -1126,6 +1107,7 @@ export function ContentBubble({
 }) {
   const openLink = useExternalLink();
   const transformText = useDisplayTextTransform();
+  const row = useMessageRowContext();
   const [menu, setMenu] = useState<{
     at: MenuPosition;
     parts: ClipboardPart[];
@@ -1139,6 +1121,7 @@ export function ContentBubble({
       ? {
           message,
           peer: fileContext?.peer ?? message?.peer,
+          ...(row?.recalling ? { recalling: true } : {}),
           ...(menu.selectedText ? { selectedText: menu.selectedText } : {}),
           linkHref: menu.linkHref,
         }
@@ -1239,7 +1222,6 @@ export function ContentBubble({
               canMentionAll={canMentionAll}
               onMention={onMention}
               onReply={onReply}
-              onPlusOne={onPlusOne}
               onForward={onForward}
               onSelect={onSelect}
               onRecall={onRecall}
@@ -1265,7 +1247,6 @@ export function ContentBubble({
             }
             if (key === 'copy') copySelection(parts);
             if (key === 'reply') onReply?.();
-            if (key === 'plus-one') onPlusOne?.();
             if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'retry') onRetry?.();
@@ -1290,7 +1271,6 @@ export function ContentBubble({
           {menu?.linkHref && <Separator />}
           <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
-          {onPlusOne && <ContextMenuItem id="plus-one" icon={<MessageCirclePlus className="size-3.5" />} label="+1" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
           {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}

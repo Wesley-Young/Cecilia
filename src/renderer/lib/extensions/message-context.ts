@@ -7,6 +7,8 @@ import type { ResolvedMenuItem } from './types';
 /** Message-level context supplied by `MessageBubble` so context menus and floating headers stay decoupled from features. */
 export interface MessageRowContextValue {
   message: ChatMessage;
+  /** True while a recall request is currently in flight for this message. */
+  recalling?: boolean;
   /** Called when dynamic content inside this row grows so the message list can keep it visible. */
   onContentResize?: (element?: HTMLElement | null) => void;
 }
@@ -45,6 +47,7 @@ export function useRowMessageMenuItems(
       ? {
           message: row.message,
           peer: row.message.peer,
+          ...(row.recalling ? { recalling: true } : {}),
           ...(extra?.selectedText ? { selectedText: extra.selectedText } : {}),
           ...(extra?.linkHref ? { linkHref: extra.linkHref } : {}),
         }

@@ -140,7 +140,6 @@ function MessageBubbleRow(
   };
   const onJumpToReply = resolvedActions.onJumpToReply;
   const onReply = resolveAction('onReply');
-  const onPlusOne = resolveAction('onPlusOne');
   const onForward = resolveAction('onForward');
   const onSelect = resolveAction('onSelect');
   const onRecall = resolveAction('onRecall');
@@ -171,7 +170,6 @@ function MessageBubbleRow(
           fileContext,
           actions: {
             onReply,
-            onPlusOne,
             onForward: bubbleForward,
             onSelect: bubbleSelect,
             onRecall,
@@ -183,8 +181,8 @@ function MessageBubbleRow(
       : undefined;
   const standaloneRenderers = useStandaloneRenderers(standaloneCtx?.segment, standaloneCtx);
   const rowContext = useMemo<MessageRowContextValue | undefined>(
-    () => (selecting ? undefined : { message, onContentResize: onPreviewResize }),
-    [selecting, message, onPreviewResize],
+    () => (selecting ? undefined : { message, recalling, onContentResize: onPreviewResize }),
+    [selecting, message, recalling, onPreviewResize],
   );
 
   if (recall !== undefined) {
@@ -445,7 +443,6 @@ function MessageBubbleRow(
                     onMention={onMention}
                     onJumpToReply={onJumpToReply}
                     onReply={onReply}
-                    onPlusOne={onPlusOne}
                     onForward={bubbleForward}
                     onSelect={bubbleSelect}
                     onRecall={onRecall}

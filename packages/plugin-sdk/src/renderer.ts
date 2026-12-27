@@ -127,7 +127,6 @@ export interface SlotContribution<K extends SlotName = SlotName> {
 /** Shared action callbacks passed to standalone and inline message content renderers. */
 export interface MessageActionHandlers {
   onReply?: () => void;
-  onPlusOne?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
@@ -165,7 +164,7 @@ export interface MessageRowBubbleOptions {
   followed?: boolean;
   /**
    * Optional per-action overrides for built-in context menu items (`false` hides an action; a callback replaces it).
-   * Note: built-in `+1` and forward actions operate on the persisted message record by `message.id`.
+   * Note: built-in forward actions operate on the persisted message record by `message.id`.
    */
   actions?: MessageRowBubbleActionOverrides;
 }
@@ -407,6 +406,8 @@ export interface MenuContextMap {
     peer?: Peer;
     selectedText?: string;
     linkHref?: string;
+    /** True while a recall request is currently in flight for this message. */
+    recalling?: boolean;
   };
   'menu.conversation': {
     conversation: Conversation;

@@ -100,6 +100,7 @@ export type EssentialExtensionId = (typeof essentialExtensionIds)[keyof typeof e
 export const bundledExtensionIds = {
   qzone: 'cecilia.qzone',
   collections: 'cecilia.collections',
+  plusOne: 'cecilia.plus-one',
   githubPreview: 'cecilia.github-preview',
   autoPangu: 'cecilia.auto-pangu',
   imageSummary: 'cecilia.image-summary',
@@ -334,6 +335,17 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     permissions: [],
   },
   {
+    id: bundledExtensionIds.plusOne,
+    name: '消息 +1',
+    description: '在群聊消息右键菜单中快速复读 (+1)',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
     id: bundledExtensionIds.githubPreview,
     name: 'GitHub 链接内联预览',
     description: '预览 GitHub 仓库、Issue、PR 等',
@@ -439,6 +451,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
 export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string, unknown>> = {
   [bundledExtensionIds.qzone]: {},
   [bundledExtensionIds.collections]: {},
+  [bundledExtensionIds.plusOne]: {},
   [bundledExtensionIds.githubPreview]: { enhanced: false },
   [bundledExtensionIds.autoPangu]: { outgoing: true, incoming: true },
   [bundledExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },

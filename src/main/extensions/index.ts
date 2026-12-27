@@ -21,6 +21,11 @@ const collectionsMainExtension: BundledMainExtensionDefinition = {
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.collections],
 };
 
+const plusOneMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.plusOne),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.plusOne],
+};
+
 const autoPanguMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.autoPangu),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.autoPangu],
@@ -51,6 +56,7 @@ const essentialMainExtensions: readonly BundledMainExtensionDefinition[] = essen
 export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = [
   qzoneMainExtension,
   collectionsMainExtension,
+  plusOneMainExtension,
   githubPreviewMainExtension,
   autoPanguMainExtension,
   imageSummaryMainExtension,

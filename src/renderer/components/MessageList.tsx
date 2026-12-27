@@ -2,7 +2,6 @@ import { type MemberRole, memberName } from '@acidify/cecilia-core/model/contact
 import {
   type ChatMessage,
   isForwardableMessage,
-  isRepeatableMessage,
   isSingleForwardableMessage,
   noticeSegment,
   nudgeSegment,
@@ -286,6 +285,8 @@ export interface MessageListHandle {
    * composer in parallel. Returns true when the key press was handled (including reminding while still sending).
    */
   recallLatestForReedit: () => boolean;
+  /** Records an outgoing message (e.g. from an extension) into the conversation's re-edit cache. */
+  recordSentMessage: (message: ChatMessage) => void;
 }
 
 interface Props {
@@ -369,7 +370,6 @@ export default function MessageList({
     enabled: peer.scene === 'group',
   });
   const recall = useMutation(core.messages.recall.mutationOptions());
-  const repeat = useMutation(core.messages.repeat.mutationOptions());
   const retry = useMutation(core.messages.retry.mutationOptions());
   const deleteFailed = useMutation(core.messages.deleteFailed.mutationOptions());
   const selfUin = login.data?.kind === 'online' ? login.data.self.uin : undefined;
@@ -452,23 +452,6 @@ export default function MessageList({
     if (message.seq === null) return;
     startRecall(message.id, message.peer, message.seq);
   };
-  const canPlusOne = (message: ChatMessage) =>
-    online && !cannotSend && peer.scene === 'group' && isRepeatableMessage(message);
-  const repeatMessage = (message: ChatMessage) => {
-    repeat.mutate(
-      { peer: message.peer, messageId: message.id },
-      {
-        onSuccess: (sent) => {
-          onRecordSent?.(
-            sent.id,
-            draftFromSegments(sent.segments, replyTargetOf(sent, messages, resolveSenderName, selfUin)),
-          );
-          onSend?.();
-        },
-        onError: (error) => toast.danger(errorMessage(error)),
-      },
-    );
-  };
   const isFailedOutgoing = (message: ChatMessage) =>
     message.outgoing && message.status === 'failed' && message.seq === null;
   const canRetry = (message: ChatMessage) => online && !cannotSend && isFailedOutgoing(message);
@@ -525,6 +508,17 @@ export default function MessageList({
   );
   const rowLayoutVersion = useMessageRowLayoutVersion();
   const messages = inContextMode ? contextMessages : liveMessages;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const recordSentMessage = useCallback(
+    (sent: ChatMessage) => {
+      onRecordSent?.(
+        sent.id,
+        draftFromSegments(sent.segments, replyTargetOf(sent, messagesRef.current, resolveSenderName, selfUin)),
+      );
+    },
+    [onRecordSent, resolveSenderName, selfUin],
+  );
   // Drop selected messages that turn into notices or otherwise become unforwardable while multi-select mode is open.
   useEffect(() => {
     void rowLayoutVersion;
@@ -1388,8 +1382,8 @@ export default function MessageList({
 
   useImperativeHandle(
     ref,
-    () => ({ jumpToBottom, jumpToSeq: jumpToMessageSeq, isAtLiveBottom, recallLatestForReedit }),
-    [isAtLiveBottom, jumpToBottom, jumpToMessageSeq, recallLatestForReedit],
+    () => ({ jumpToBottom, jumpToSeq: jumpToMessageSeq, isAtLiveBottom, recallLatestForReedit, recordSentMessage }),
+    [isAtLiveBottom, jumpToBottom, jumpToMessageSeq, recallLatestForReedit, recordSentMessage],
   );
 
   const resolveJumpToMessage = useCallback(
@@ -2004,10 +1998,6 @@ export default function MessageList({
                                     : effectiveMessage,
                                 );
                               }
-                            : undefined,
-                        onPlusOne:
-                          !selecting && !effectiveRecalling && isBubbleRow && canPlusOne(effectiveMessage)
-                            ? () => repeatMessage(effectiveMessage)
                             : undefined,
                         onForward:
                           !selecting && online && effectiveSingleForwardable && onForwardSingle
