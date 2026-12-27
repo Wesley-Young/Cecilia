@@ -6,7 +6,7 @@ export interface NtqqSourceInfo {
   msgDbPath: string;
   /** Size of `nt_msg.db` in bytes. */
   msgDbBytes: number;
-  /** HMAC algorithm declared in the `QQ_NT DB` header (e.g. `HMAC_SHA1`). */
+  /** HMAC algorithm declared in the `QQ_NT DB` header (e.g. `HMAC_SHA1`), defaulting to `HMAC_SHA512` when omitted. */
   hmacAlgorithm: string;
   /** Whether companion `profile_info.db` is present for UID→UIN and nickname resolution. */
   hasProfileDb: boolean;
@@ -14,7 +14,7 @@ export interface NtqqSourceInfo {
   hasGroupDb: boolean;
   /** Whether local `nt_data/` exists for offline media archiving. */
   hasMediaDir: boolean;
-  /** Whether the directory matches the active signed-in account's `nt_qq_<hash>` name. */
+  /** Whether the directory matches the active signed-in account (`nt_qq_<hash>` or Windows `<uin>/nt_qq`). */
   matchesActiveAccount: boolean;
 }
 

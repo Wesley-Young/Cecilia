@@ -160,13 +160,15 @@ export class NtqqImportService {
   /** Validates a user-provided NTQQ directory or `nt_msg.db` path against the signed-in account. */
   async inspectSource(sourcePath: string): Promise<NtqqSourceInfo> {
     let expectedDirName: string | null = null;
+    let expectedUin: number | null = null;
     try {
       const { account } = await this.getSignedInAccountContext();
       expectedDirName = computeNtQqDirName(account.uid);
+      expectedUin = account.uin;
     } catch {
       // Allow inspecting the path even if context lookup fails; `start` will enforce online state.
     }
-    return inspectNtqqSource(sourcePath, expectedDirName);
+    return inspectNtqqSource(sourcePath, expectedDirName, expectedUin);
   }
 
   /** Starts an asynchronous import run if none is active, streaming progress via `onProgress`. */
@@ -180,7 +182,7 @@ export class NtqqImportService {
 
     const { accountId, account } = await this.getSignedInAccountContext();
     const expectedDirName = computeNtQqDirName(account.uid);
-    const source = await inspectNtqqSource(options.sourcePath, expectedDirName);
+    const source = await inspectNtqqSource(options.sourcePath, expectedDirName, account.uin);
 
     const controller = new AbortController();
     this.running = controller;

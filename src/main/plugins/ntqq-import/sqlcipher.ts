@@ -33,16 +33,18 @@ type HmacSpec = {
   reserveSize: number;
 };
 
+const defaultHmacAlgorithm = 'HMAC_SHA512';
+
 function resolveHmacSpec(algorithm: string): HmacSpec {
   const normalized = algorithm.trim().toUpperCase();
-  let hash: HmacSpec['hash'] = 'sha1';
-  let digestBytes = 20;
-  if (normalized === 'HMAC_SHA256') {
+  let hash: HmacSpec['hash'] = 'sha512';
+  let digestBytes = 64;
+  if (normalized === 'HMAC_SHA1') {
+    hash = 'sha1';
+    digestBytes = 20;
+  } else if (normalized === 'HMAC_SHA256') {
     hash = 'sha256';
     digestBytes = 32;
-  } else if (normalized === 'HMAC_SHA512') {
-    hash = 'sha512';
-    digestBytes = 64;
   }
   const reserveSize = Math.ceil((ivLength + digestBytes) / 16) * 16;
   return { hash, digestBytes, reserveSize };
@@ -77,7 +79,7 @@ export async function readNtDbExtHeader(dbPath: string): Promise<ParsedNtDbHeade
     return {
       psKey: new Uint8Array(parsed.psKey.buffer, parsed.psKey.byteOffset, parsed.psKey.byteLength).slice(),
       version: parsed.version ?? '',
-      hmacAlgorithm: parsed.hmacAlgorithm || 'HMAC_SHA1',
+      hmacAlgorithm: parsed.hmacAlgorithm?.trim() || defaultHmacAlgorithm,
       createTime: parsed.createTime !== undefined ? Number(parsed.createTime) : 0,
       pageSize:
         headerPageSize === 4096 || headerPageSize === 1024 || headerPageSize === 8192
@@ -296,7 +298,7 @@ export async function decryptNtDbToPlaintext(
   options: DecryptDbOptions = {},
 ): Promise<{ pages: number; walFramesApplied: number; relocatedLockByte: boolean }> {
   const pageSize = options.pageSize ?? defaultPageSize;
-  const hmacSpec = resolveHmacSpec(options.hmacAlgorithm ?? 'HMAC_SHA1');
+  const hmacSpec = resolveHmacSpec(options.hmacAlgorithm?.trim() || defaultHmacAlgorithm);
   const key = Buffer.from(keyBytes.buffer, keyBytes.byteOffset, keyBytes.byteLength);
 
   const inHandle = await open(srcPath, 'r');
