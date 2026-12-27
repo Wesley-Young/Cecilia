@@ -2,6 +2,29 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.26.0] - 2026-12-27
+
+### Features
+
+- Implement message Protobuf viewing ([68da8c4](https://github.com/Wesley-Young/Cecilia/commit/68da8c4924db3cf66d4583ee0e29dfc0e019689c))
+- Implement filtering history by sender ([88dbb39](https://github.com/Wesley-Young/Cecilia/commit/88dbb3965a9eb04e7bae89f660cec0dacf4c3599))
+- Implement collection audio player ([b804b1c](https://github.com/Wesley-Young/Cecilia/commit/b804b1c3d90d595e24799ab3f39a4f3cceb1473b))
+- Implement media uploading in collections ([81c0ddc](https://github.com/Wesley-Young/Cecilia/commit/81c0ddc542b2a1bcbe1ffa77e3a049826a2d50cc))
+- Expose main-process chat, contacts, media, and domain event APIs to plugins ([5a81da1](https://github.com/Wesley-Young/Cecilia/commit/5a81da1c6e9fc97673ba1681fb1f0853b3c3b4d6))
+- Add transport-agnostic core RPC bridge to AccountBackend ([80c9a85](https://github.com/Wesley-Young/Cecilia/commit/80c9a85c235a655b392b0ac7ab8df505f43e937a))
+- Implement categorizing and date navigating in history search dialog ([a4a4326](https://github.com/Wesley-Young/Cecilia/commit/a4a43264b7c9828790f074f70f64fe708c9079dc))
+
+### Bug Fixes
+
+- Fix NTQQ import default HMAC algorithm and Windows directory matching ([#50](https://github.com/Wesley-Young/Cecilia/issues/50)) ([d430c37](https://github.com/Wesley-Young/Cecilia/commit/d430c3782c746df67fb82ab4d8d9edf10c48364f))
+
+### Other Changes
+
+- Close the open chat when entering or leaving a folder subpage ([#49](https://github.com/Wesley-Young/Cecilia/issues/49)) ([f326766](https://github.com/Wesley-Young/Cecilia/commit/f326766a7a5f8cd818f882905ab92a30733e987d))
+- Enhance plugin NavView layouts, keepAlive, and cross-view workspace navigation ([2207832](https://github.com/Wesley-Young/Cecilia/commit/2207832ebde06098ebbec26b83b50c0cf0bf09e7))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.25.0...v0.26.0
+
 ## [v0.25.0] - 2026-12-26
 
 ### Features
