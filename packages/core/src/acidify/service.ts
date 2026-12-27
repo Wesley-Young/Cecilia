@@ -97,7 +97,14 @@ import {
   utf8ByteLength,
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type {
+  AddCustomFaceResult,
+  CustomFace,
+  FaceDetail,
+  MarketFace,
+  MarketFacePackage,
+  SystemFaceCatalog,
+} from '#core/model/face.ts';
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
@@ -196,6 +203,7 @@ import {
   toRemoteMessage,
   toSyncFriendMessages,
   toSyncGroupMessages,
+  toSystemFaceCatalog,
   toUinList,
   toUserProfile,
 } from './mapper.ts';
@@ -2027,8 +2035,8 @@ export class AcidifyClient extends ChatClient {
     return (await this.online().messages.fetchForwardedMessages(resId)).map(toForwardedMessage);
   }
 
-  async getFaceDetails(): Promise<FaceDetail[]> {
-    return (await this.online().faces.fetchSystemFaces()).map(toFaceDetail);
+  async getSystemFaceCatalog(): Promise<SystemFaceCatalog> {
+    return toSystemFaceCatalog(await this.online().faces.fetchSystemFaceCatalog());
   }
 
   async getFaceDetail(faceId: string): Promise<FaceDetail | null> {

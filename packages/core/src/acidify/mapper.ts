@@ -57,6 +57,12 @@ import {
   type SyncFriendSession as AcidifySyncFriendSession,
   type SyncGroupMessages as AcidifySyncGroupMessages,
   type SyncGroupNode as AcidifySyncGroupNode,
+  type SystemFaceCatalog as AcidifySystemFaceCatalog,
+  type SystemFaceExtButton as AcidifySystemFaceExtButton,
+  type SystemFaceGroup as AcidifySystemFaceGroup,
+  type SystemFaceGroupType as AcidifySystemFaceGroupType,
+  type SystemFacePanel as AcidifySystemFacePanel,
+  type SystemFacePanelCategory as AcidifySystemFacePanelCategory,
   type CollectionAuthorInput,
   type CollectionContentInput,
   type CollectionFileInfoInput,
@@ -184,6 +190,12 @@ import {
   type MarketFacePackage,
   type MarketFaceTabType,
   marketFacePackageCoverUrl,
+  type SystemFaceCatalog,
+  type SystemFaceExtButton,
+  type SystemFaceGroup,
+  type SystemFaceGroupType,
+  type SystemFacePanel,
+  type SystemFacePanelCategory,
 } from '#core/model/face.ts';
 import type {
   GroupAlbum,
@@ -1160,6 +1172,11 @@ export function toFaceDetail(detail: AcidifyFaceDetail): FaceDetail {
     emojiNameAlias: [...detail.emojiNameAlias],
     aniStickerWidth: detail.aniStickerWidth,
     aniStickerHeight: detail.aniStickerHeight,
+    isHide: detail.isHide,
+    startTime: Number(detail.startTime),
+    endTime: Number(detail.endTime),
+    interactStickerPackId: detail.interactStickerPackId,
+    interactStickerId: detail.interactStickerId,
   };
 }
 
@@ -1177,6 +1194,62 @@ export function fromFaceDetail(detail: FaceDetail): FaceDetailInput {
     emojiNameAlias: [...detail.emojiNameAlias],
     aniStickerWidth: detail.aniStickerWidth,
     aniStickerHeight: detail.aniStickerHeight,
+    isHide: detail.isHide,
+    startTime: BigInt(detail.startTime),
+    endTime: BigInt(detail.endTime),
+    interactStickerPackId: detail.interactStickerPackId,
+    interactStickerId: detail.interactStickerId,
+  };
+}
+
+const systemFacePanelCategories = {
+  OTHER: 'other',
+  NORMAL: 'normal',
+  SUPER: 'super',
+  RED_HEART: 'red-heart',
+  UNKNOWN: 'unknown',
+} satisfies Record<AcidifySystemFacePanelCategory['name'], SystemFacePanelCategory>;
+
+const systemFaceGroupTypes = {
+  UNSPECIFIED: 'unspecified',
+  LIMITED_EMOJI: 'limited-emoji',
+  UNKNOWN: 'unknown',
+} satisfies Record<AcidifySystemFaceGroupType['name'], SystemFaceGroupType>;
+
+function toSystemFaceExtButton(button: AcidifySystemFaceExtButton): SystemFaceExtButton {
+  return {
+    enableButton: button.enableButton,
+    iconUrl: button.iconUrl,
+    iconScheme: button.iconScheme,
+    maxLineLength: button.maxLineLength,
+  };
+}
+
+function toSystemFaceGroup(group: AcidifySystemFaceGroup): SystemFaceGroup {
+  return {
+    groupName: group.groupName,
+    emojis: group.emojis.map(toFaceDetail),
+    extButton: group.extButton ? toSystemFaceExtButton(group.extButton) : null,
+    startTime: Number(group.startTime),
+    endTime: Number(group.endTime),
+    groupType: systemFaceGroupTypes[group.groupType.name],
+  };
+}
+
+function toSystemFacePanel(panel: AcidifySystemFacePanel): SystemFacePanel {
+  return {
+    category: systemFacePanelCategories[panel.category.name],
+    groups: panel.groups.map(toSystemFaceGroup),
+    baseUrl: panel.baseUrl,
+    advUrl: panel.advUrl,
+  };
+}
+
+export function toSystemFaceCatalog(catalog: AcidifySystemFaceCatalog): SystemFaceCatalog {
+  return {
+    normalPanel: toSystemFacePanel(catalog.normalPanel),
+    superPanel: toSystemFacePanel(catalog.superPanel),
+    redHeartPanel: toSystemFacePanel(catalog.redHeartPanel),
   };
 }
 

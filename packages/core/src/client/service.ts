@@ -29,7 +29,14 @@ import type {
   UserProfile,
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
-import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type {
+  AddCustomFaceResult,
+  CustomFace,
+  FaceDetail,
+  MarketFace,
+  MarketFacePackage,
+  SystemFaceCatalog,
+} from '#core/model/face.ts';
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
@@ -310,8 +317,8 @@ export abstract class ChatClient {
   /** The messages inside a forwarded bundle identified by its `resId`. */
   abstract getForwardedMessages(resId: string): Promise<ForwardedMessage[]>;
 
-  /** All system face metadata from the server (`getFaceDetails`). */
-  abstract getFaceDetails(): Promise<FaceDetail[]>;
+  /** Structured system face catalog (`normalPanel`, `superPanel`, `redHeartPanel` with groups) from the server. */
+  abstract getSystemFaceCatalog(): Promise<SystemFaceCatalog>;
 
   /** Metadata for a single system face by ID (`getFaceDetail`), used for legacy/hidden faces absent from the panel catalog. */
   abstract getFaceDetail(faceId: string): Promise<FaceDetail | null>;

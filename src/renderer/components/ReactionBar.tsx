@@ -192,7 +192,7 @@ export function QuickReactionStrip({
 }) {
   const recent = useRecentReactions();
   const catalogQuery = useQuery(core.faces.catalog.queryOptions());
-  const faceItems = useMemo(() => toNormalFaceItems(catalogQuery.data ?? []), [catalogQuery.data]);
+  const faceItems = useMemo(() => toNormalFaceItems(catalogQuery.data), [catalogQuery.data]);
   const faceById = useMemo(() => new Map(faceItems.map((item) => [item.faceId, item] as const)), [faceItems]);
 
   const items = useMemo(() => {

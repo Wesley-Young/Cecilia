@@ -15,9 +15,11 @@ import { createPortal } from 'react-dom';
 
 import {
   type FaceItem,
+  FaceSectionHeader,
+  flattenFaceSections,
   moveGridFocus,
   type ObserveVisibility,
-  toNormalFaceItems,
+  toNormalFaceSections,
   useLazyFacePreview,
   useVisibilityObserver,
 } from '@/components/FacePicker';
@@ -50,7 +52,7 @@ function FaceReactionCell({
   observe: ObserveVisibility;
   onPick: (code: string, type: number) => void;
 }) {
-  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe);
+  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe, item.detail);
   return (
     <button
       ref={elementRef}
@@ -196,17 +198,22 @@ export default function ReactionPicker({
   onSelect,
 }: ReactionPickerProps) {
   const [tab, setTab] = useState<PickerTab>('face');
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [query, setQuery] = useState('');
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (open) setQuery('');
+    if (open) {
+      setNowSec(Math.floor(Date.now() / 1000));
+      setQuery('');
+    }
   }, [open]);
 
   const observe = useVisibilityObserver(open, scrollRoot);
   const catalogQuery = useQuery(core.faces.catalog.queryOptions(undefined, { enabled: open }));
-  const faceItems = useMemo(() => toNormalFaceItems(catalogQuery.data ?? []), [catalogQuery.data]);
+  const faceSections = useMemo(() => toNormalFaceSections(catalogQuery.data, { nowSec }), [catalogQuery.data, nowSec]);
+  const faceItems = useMemo(() => flattenFaceSections(faceSections), [faceSections]);
   const faceById = useMemo(() => new Map(faceItems.map((item) => [item.faceId, item] as const)), [faceItems]);
   const recent = useRecentReactions();
 
@@ -370,9 +377,7 @@ export default function ReactionPicker({
           >
             {!searching && quickItems.length > 0 && (
               <>
-                <p className="px-1 pt-0.5 pb-1 font-medium text-[11px] text-muted">
-                  {recent.length > 0 ? '最近使用' : '常用回应'}
-                </p>
+                <FaceSectionHeader label={recent.length > 0 ? '最近使用' : '常用回应'} first />
                 <div data-face-grid className={gridClass}>
                   {quickItems.map((item) => {
                     const key = reactionKey(item.code, item.type);
@@ -388,9 +393,7 @@ export default function ReactionPicker({
                     );
                   })}
                 </div>
-                <p className="px-1 pt-2 pb-1 font-medium text-[11px] text-muted">
-                  {tab === 'face' ? '全部 QQ 表情' : '全部 Emoji'}
-                </p>
+                {tab === 'emoji' && <FaceSectionHeader label="全部 Emoji" />}
               </>
             )}
 
@@ -415,32 +418,68 @@ export default function ReactionPicker({
                 <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">
                   暂无可用表情
                 </div>
-              ) : filteredFaces.length === 0 ? (
-                customEmojiItem ? (
-                  <div data-face-grid className={gridClass}>
-                    <EmojiReactionCell
-                      item={customEmojiItem}
-                      added={addedKeys.has(reactionKey(customEmojiItem.code, reactionTypeEmoji))}
-                      onPick={pick}
-                    />
-                  </div>
+              ) : searching ? (
+                filteredFaces.length === 0 ? (
+                  customEmojiItem ? (
+                    <div data-face-grid className={gridClass}>
+                      <EmojiReactionCell
+                        item={customEmojiItem}
+                        added={addedKeys.has(reactionKey(customEmojiItem.code, reactionTypeEmoji))}
+                        onPick={pick}
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">
+                      没有找到表情
+                    </div>
+                  )
                 ) : (
-                  <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">
-                    没有找到表情
+                  <div data-face-grid className={gridClass}>
+                    {filteredFaces.map((item) => (
+                      <FaceReactionCell
+                        key={item.faceId}
+                        item={item}
+                        added={addedKeys.has(reactionKey(String(item.faceId), reactionTypeFace))}
+                        observe={observe}
+                        onPick={pick}
+                      />
+                    ))}
                   </div>
                 )
               ) : (
-                <div data-face-grid className={gridClass}>
-                  {filteredFaces.map((item) => (
-                    <FaceReactionCell
-                      key={item.faceId}
-                      item={item}
-                      added={addedKeys.has(reactionKey(String(item.faceId), reactionTypeFace))}
-                      observe={observe}
-                      onPick={pick}
-                    />
-                  ))}
-                </div>
+                faceSections.map((section, index) => {
+                  const isFirst = quickItems.length === 0 && index === 0;
+                  const showHeader =
+                    faceSections.length > 1 ||
+                    quickItems.length > 0 ||
+                    section.name.length > 0 ||
+                    section.isLimited ||
+                    section.endTime > 0;
+                  return (
+                    <section key={section.id}>
+                      {showHeader && (
+                        <FaceSectionHeader
+                          label={section.name || '全部 QQ 表情'}
+                          isLimited={section.isLimited}
+                          endTime={section.endTime}
+                          nowSec={nowSec}
+                          first={isFirst}
+                        />
+                      )}
+                      <div data-face-grid className={gridClass}>
+                        {section.items.map((item) => (
+                          <FaceReactionCell
+                            key={`${section.id}:${item.faceId}`}
+                            item={item}
+                            added={addedKeys.has(reactionKey(String(item.faceId), reactionTypeFace))}
+                            observe={observe}
+                            onPick={pick}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })
               )
             ) : filteredEmojis.length === 0 ? (
               <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">

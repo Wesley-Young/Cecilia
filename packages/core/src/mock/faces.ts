@@ -1,4 +1,4 @@
-import type { CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { CustomFace, FaceDetail, MarketFace, MarketFacePackage, SystemFaceCatalog } from '#core/model/face.ts';
 import type { Segment } from '#core/model/segment.ts';
 import { self } from './contacts.ts';
 import { placeholderImage, synthesizeMockMarketFacePng, synthesizeMockStickerPng } from './media.ts';
@@ -175,8 +175,22 @@ export function getMockCustomFaces(): CustomFace[] {
   return cachedMockCustomFaces.map((face) => ({ ...face }));
 }
 
+function mockFace(
+  face: Omit<FaceDetail, 'isHide' | 'startTime' | 'endTime' | 'interactStickerPackId' | 'interactStickerId'> &
+    Partial<Pick<FaceDetail, 'isHide' | 'startTime' | 'endTime' | 'interactStickerPackId' | 'interactStickerId'>>,
+): FaceDetail {
+  return {
+    isHide: false,
+    startTime: 0,
+    endTime: 0,
+    interactStickerPackId: 0,
+    interactStickerId: 0,
+    ...face,
+  };
+}
+
 export const mockFaceDetails: FaceDetail[] = [
-  {
+  mockFace({
     qSid: '0',
     qDes: '/惊讶',
     emCode: '114',
@@ -189,8 +203,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '1',
     qDes: '/撇嘴',
     emCode: '101',
@@ -203,8 +217,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '5',
     qDes: '/流泪',
     emCode: '105',
@@ -217,8 +231,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '14',
     qDes: '/微笑',
     emCode: '100',
@@ -231,8 +245,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '21',
     qDes: '/可爱',
     emCode: '121',
@@ -245,8 +259,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '66',
     qDes: '/爱心',
     emCode: '166',
@@ -259,8 +273,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '178',
     qDes: '/斜眼笑',
     emCode: '248',
@@ -273,8 +287,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '277',
     qDes: '/汪汪',
     emCode: '10277',
@@ -287,8 +301,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: [],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '358',
     qDes: '/骰子',
     emCode: '10358',
@@ -301,8 +315,8 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: ['骰子'],
     aniStickerWidth: 0,
     aniStickerHeight: 0,
-  },
-  {
+  }),
+  mockFace({
     qSid: '392',
     qDes: '/龙年快乐',
     emCode: '10392',
@@ -315,8 +329,95 @@ export const mockFaceDetails: FaceDetail[] = [
     emojiNameAlias: ['龙年', '龙年平安', '龙年大吉', '龙年快乐', '龙年好运', '龙年吉祥', '龙年行大运', '龙华富贵'],
     aniStickerWidth: 129,
     aniStickerHeight: 57,
-  },
+  }),
 ];
+
+function mockFaceById(id: string): FaceDetail {
+  const found = mockFaceDetails.find((detail) => detail.qSid === id);
+  if (!found) throw new Error(`Missing mock face ${id}`);
+  return found;
+}
+
+/** Builds a structured mock `SystemFaceCatalog` showcasing normal/super panels, named groups, limited windows, and hidden entries. */
+export function buildMockSystemFaceCatalog(nowSec = Math.floor(Date.now() / 1000)): SystemFaceCatalog {
+  const hiddenFace = mockFace({
+    ...mockFaceById('1'),
+    qSid: '99',
+    qDes: '/隐藏旧表情',
+    isHide: true,
+  });
+  return {
+    normalPanel: {
+      category: 'normal',
+      baseUrl: '',
+      advUrl: '',
+      groups: [
+        {
+          groupName: '经典小黄脸',
+          emojis: [
+            mockFaceById('14'),
+            mockFaceById('178'),
+            mockFaceById('0'),
+            mockFaceById('1'),
+            mockFaceById('5'),
+            mockFaceById('21'),
+            mockFaceById('66'),
+            hiddenFace,
+          ],
+          extButton: null,
+          startTime: 0,
+          endTime: 0,
+          groupType: 'unspecified',
+        },
+        {
+          groupName: '限定表情',
+          emojis: [mockFaceById('277')],
+          extButton: null,
+          startTime: nowSec - 86_400,
+          endTime: nowSec + 14 * 86_400,
+          groupType: 'limited-emoji',
+        },
+        {
+          groupName: '往期限定',
+          emojis: [mockFaceById('66')],
+          extButton: null,
+          startTime: 1700000000,
+          endTime: 1704067200,
+          groupType: 'limited-emoji',
+        },
+      ],
+    },
+    superPanel: {
+      category: 'super',
+      baseUrl: '',
+      advUrl: '',
+      groups: [
+        {
+          groupName: '超级表情',
+          emojis: [mockFaceById('5'), mockFaceById('392')],
+          extButton: null,
+          startTime: 0,
+          endTime: 0,
+          groupType: 'unspecified',
+        },
+        {
+          groupName: '随机表情',
+          emojis: [mockFaceById('358')],
+          extButton: null,
+          startTime: 0,
+          endTime: 0,
+          groupType: 'unspecified',
+        },
+      ],
+    },
+    redHeartPanel: {
+      category: 'red-heart',
+      baseUrl: '',
+      advUrl: '',
+      groups: [],
+    },
+  };
+}
 
 const mockNormalFaces = [
   { faceId: 14, summary: '[微笑]' },

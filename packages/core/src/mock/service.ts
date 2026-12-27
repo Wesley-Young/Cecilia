@@ -51,6 +51,7 @@ import {
   faceSummary,
   type MarketFace,
   type MarketFacePackage,
+  type SystemFaceCatalog,
 } from '#core/model/face.ts';
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFile, GroupFileList } from '#core/model/group-file.ts';
@@ -124,6 +125,7 @@ import {
 import {
   buildMockMarketFacePackages,
   buildMockMarketFaces,
+  buildMockSystemFaceCatalog,
   getMockCustomFaces,
   mockFaceDetails,
   mockFaceMessage,
@@ -1634,9 +1636,9 @@ export class MockClient extends ChatClient {
     return getMockForwardedMessages(resId, Math.floor(Date.now() / 1000));
   }
 
-  async getFaceDetails(): Promise<FaceDetail[]> {
+  async getSystemFaceCatalog(): Promise<SystemFaceCatalog> {
     this.ensureOnline();
-    return mockFaceDetails;
+    return buildMockSystemFaceCatalog();
   }
 
   async getFaceDetail(faceId: string): Promise<FaceDetail | null> {

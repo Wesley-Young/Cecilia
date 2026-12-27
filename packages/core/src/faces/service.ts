@@ -5,11 +5,19 @@ import type { ChatContext } from '#core/context.ts';
 import {
   type AddCustomFaceResult,
   type CustomFace,
+  emptySystemFaceCatalog,
   type FaceDetail,
   faceSummary,
+  indexSystemFaceCatalog,
   isOnDemandFaceId,
   type MarketFace,
   type MarketFacePackage,
+  type SystemFaceCatalog,
+  type SystemFaceExtButton,
+  type SystemFaceGroup,
+  type SystemFaceGroupType,
+  type SystemFacePanel,
+  type SystemFacePanelCategory,
 } from '#core/model/face.ts';
 import { CustomFaceIndex } from './custom.ts';
 import { MarketFaceCache } from './market.ts';
@@ -21,10 +29,157 @@ import { join } from 'node:path';
 const catalogFile = 'catalog.json';
 const extraFile = 'extra.json';
 
+function normalizeFaceDetail(raw: unknown): FaceDetail | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<FaceDetail>;
+  if (typeof item.qSid !== 'string') return null;
+  return {
+    qSid: item.qSid,
+    qDes: typeof item.qDes === 'string' ? item.qDes : '',
+    emCode: typeof item.emCode === 'string' ? item.emCode : '',
+    qCid: typeof item.qCid === 'number' ? item.qCid : 0,
+    aniStickerType: typeof item.aniStickerType === 'number' ? item.aniStickerType : 0,
+    aniStickerPackId: typeof item.aniStickerPackId === 'number' ? item.aniStickerPackId : 0,
+    aniStickerId: typeof item.aniStickerId === 'number' ? item.aniStickerId : 0,
+    baseUrl: typeof item.baseUrl === 'string' ? item.baseUrl : '',
+    advUrl: typeof item.advUrl === 'string' ? item.advUrl : '',
+    emojiNameAlias: Array.isArray(item.emojiNameAlias)
+      ? item.emojiNameAlias.filter((alias): alias is string => typeof alias === 'string')
+      : [],
+    aniStickerWidth: typeof item.aniStickerWidth === 'number' ? item.aniStickerWidth : 0,
+    aniStickerHeight: typeof item.aniStickerHeight === 'number' ? item.aniStickerHeight : 0,
+    isHide: typeof item.isHide === 'boolean' ? item.isHide : false,
+    startTime: typeof item.startTime === 'number' ? item.startTime : 0,
+    endTime: typeof item.endTime === 'number' ? item.endTime : 0,
+    interactStickerPackId: typeof item.interactStickerPackId === 'number' ? item.interactStickerPackId : 0,
+    interactStickerId: typeof item.interactStickerId === 'number' ? item.interactStickerId : 0,
+  };
+}
+
+function normalizeExtButton(raw: unknown): SystemFaceExtButton | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<SystemFaceExtButton>;
+  return {
+    enableButton: Boolean(item.enableButton),
+    iconUrl: typeof item.iconUrl === 'string' ? item.iconUrl : '',
+    iconScheme: typeof item.iconScheme === 'string' ? item.iconScheme : '',
+    maxLineLength: typeof item.maxLineLength === 'number' ? item.maxLineLength : 0,
+  };
+}
+
+function normalizeGroupType(raw: unknown): SystemFaceGroupType {
+  if (raw === 'unspecified' || raw === 'limited-emoji' || raw === 'unknown') return raw;
+  return 'unknown';
+}
+
+function normalizePanelCategory(raw: unknown, fallback: SystemFacePanelCategory): SystemFacePanelCategory {
+  if (raw === 'other' || raw === 'normal' || raw === 'super' || raw === 'red-heart' || raw === 'unknown') return raw;
+  return fallback;
+}
+
+function normalizeSystemFaceGroup(raw: unknown): SystemFaceGroup | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<SystemFaceGroup>;
+  const emojis = Array.isArray(item.emojis)
+    ? item.emojis.map(normalizeFaceDetail).filter((detail): detail is FaceDetail => detail !== null)
+    : [];
+  return {
+    groupName: typeof item.groupName === 'string' ? item.groupName : '',
+    emojis,
+    extButton: normalizeExtButton(item.extButton),
+    startTime: typeof item.startTime === 'number' ? item.startTime : 0,
+    endTime: typeof item.endTime === 'number' ? item.endTime : 0,
+    groupType: normalizeGroupType(item.groupType),
+  };
+}
+
+function normalizeSystemFacePanel(raw: unknown, fallbackCategory: SystemFacePanelCategory): SystemFacePanel {
+  if (!raw || typeof raw !== 'object') {
+    return { category: fallbackCategory, groups: [], baseUrl: '', advUrl: '' };
+  }
+  const item = raw as Partial<SystemFacePanel>;
+  const groups = Array.isArray(item.groups)
+    ? item.groups.map(normalizeSystemFaceGroup).filter((group): group is SystemFaceGroup => group !== null)
+    : [];
+  return {
+    category: normalizePanelCategory(item.category, fallbackCategory),
+    groups,
+    baseUrl: typeof item.baseUrl === 'string' ? item.baseUrl : '',
+    advUrl: typeof item.advUrl === 'string' ? item.advUrl : '',
+  };
+}
+
+function parseCachedCatalog(
+  parsed: unknown,
+): { catalog: SystemFaceCatalog; details: Map<string, FaceDetail>; structured: boolean } | null {
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const obj = parsed as Partial<SystemFaceCatalog>;
+    if (obj.normalPanel || obj.superPanel || obj.redHeartPanel) {
+      const catalog: SystemFaceCatalog = {
+        normalPanel: normalizeSystemFacePanel(obj.normalPanel, 'normal'),
+        superPanel: normalizeSystemFacePanel(obj.superPanel, 'super'),
+        redHeartPanel: normalizeSystemFacePanel(obj.redHeartPanel, 'red-heart'),
+      };
+      return {
+        catalog,
+        details: indexSystemFaceCatalog(catalog),
+        structured: true,
+      };
+    }
+    return null;
+  }
+
+  // Legacy cache migration (v0.26.x, 2026-12-27): earlier versions persisted `catalog.json` as a flat `FaceDetail[]`
+  // array from `fetchSystemFaces()`. Keep reading it for offline rendering/picking until the first online sync
+  // replaces it with the structured `SystemFaceCatalog` from `fetchSystemFaceCatalog()`.
+  if (Array.isArray(parsed)) {
+    const list = parsed.map(normalizeFaceDetail).filter((detail): detail is FaceDetail => detail !== null);
+    const details = new Map<string, FaceDetail>();
+    for (const detail of list) details.set(detail.qSid, detail);
+    const normal = list.filter((detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1);
+    const superFaces = list.filter(
+      (detail) => Boolean(detail.advUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0,
+    );
+    return {
+      catalog: {
+        normalPanel: {
+          category: 'normal',
+          baseUrl: '',
+          advUrl: '',
+          groups: normal.length
+            ? [{ groupName: '', emojis: normal, extButton: null, startTime: 0, endTime: 0, groupType: 'unspecified' }]
+            : [],
+        },
+        superPanel: {
+          category: 'super',
+          baseUrl: '',
+          advUrl: '',
+          groups: superFaces.length
+            ? [
+                {
+                  groupName: '',
+                  emojis: superFaces,
+                  extButton: null,
+                  startTime: 0,
+                  endTime: 0,
+                  groupType: 'unspecified',
+                },
+              ]
+            : [],
+        },
+        redHeartPanel: { category: 'red-heart', baseUrl: '', advUrl: '', groups: [] },
+      },
+      details,
+      structured: false,
+    };
+  }
+  return null;
+}
+
 /**
- * Manages remote face metadata catalogs for an account: system faces (`getFaceDetails`), on-demand single system
- * faces absent from the panel catalog (`getFaceDetail`), favorited custom face URL lists, and owned market face
- * packages. Binary asset downloads and local disk caching live in the client shell.
+ * Manages remote face metadata catalogs for an account: structured system face panels (`getSystemFaceCatalog`),
+ * on-demand single system faces absent from the panel catalog (`getFaceDetail`), favorited custom face URL lists,
+ * and owned market face packages. Binary asset downloads and local disk caching live in the client shell.
  */
 export class FaceService {
   static readonly token = serviceToken<FaceService>('cecilia/FaceService');
@@ -34,7 +189,9 @@ export class FaceService {
   private readonly custom: CustomFaceIndex;
   private readonly market: MarketFaceCache;
 
-  private readonly details = new Map<string, FaceDetail>();
+  private catalogData: SystemFaceCatalog = emptySystemFaceCatalog();
+  private hasStructuredCatalog = false;
+  private details = new Map<string, FaceDetail>();
   private readonly extras = new Map<string, FaceDetail>();
   private readonly missing = new Set<string>();
   private readonly pendingDetails = new Map<string, Promise<FaceDetail | null>>();
@@ -61,17 +218,35 @@ export class FaceService {
     await Promise.all([
       this.custom.loadCached(),
       this.market.loadCached(),
-      this.loadDetailsFile(catalogFile, this.details, 'cached face catalog'),
-      this.loadDetailsFile(extraFile, this.extras, 'cached extra face details'),
+      this.loadCatalogFile(),
+      this.loadExtrasFile(),
     ]);
   }
 
-  private async loadDetailsFile(fileName: string, target: Map<string, FaceDetail>, label: string) {
+  private async loadCatalogFile() {
     if (!this.catalogDir) return;
-    const path = join(this.catalogDir, fileName);
     let raw: string;
     try {
-      raw = await readFile(path, 'utf8');
+      raw = await readFile(join(this.catalogDir, catalogFile), 'utf8');
+    } catch {
+      return;
+    }
+    try {
+      const parsed = parseCachedCatalog(JSON.parse(raw) as unknown);
+      if (!parsed) return;
+      this.catalogData = parsed.catalog;
+      this.hasStructuredCatalog = parsed.structured;
+      this.details = parsed.details;
+    } catch (error) {
+      this.ctx.logger.warn('Cannot read cached face catalog', error);
+    }
+  }
+
+  private async loadExtrasFile() {
+    if (!this.catalogDir) return;
+    let raw: string;
+    try {
+      raw = await readFile(join(this.catalogDir, extraFile), 'utf8');
     } catch {
       return;
     }
@@ -79,22 +254,20 @@ export class FaceService {
       const parsed = JSON.parse(raw) as unknown;
       if (!Array.isArray(parsed)) return;
       for (const item of parsed) {
-        if (item && typeof item === 'object' && typeof (item as FaceDetail).qSid === 'string') {
-          const detail = item as FaceDetail;
-          target.set(detail.qSid, detail);
-        }
+        const detail = normalizeFaceDetail(item);
+        if (detail) this.extras.set(detail.qSid, detail);
       }
     } catch (error) {
-      this.ctx.logger.warn(`Cannot read ${label}`, error);
+      this.ctx.logger.warn('Cannot read cached extra face details', error);
     }
   }
 
-  private async writeDetailsFile(fileName: string, list: FaceDetail[], label: string) {
+  private async writeJsonFile(fileName: string, data: unknown, label: string) {
     if (!this.catalogDir) return;
     try {
       await mkdir(this.catalogDir, { recursive: true });
       const tmp = join(this.catalogDir, `.${fileName}.${randomBytes(6).toString('hex')}.tmp`);
-      await writeFile(tmp, JSON.stringify(list));
+      await writeFile(tmp, JSON.stringify(data));
       await rename(tmp, join(this.catalogDir, fileName));
     } catch (error) {
       this.ctx.logger.warn(`Cannot persist ${label} to disk`, error);
@@ -104,13 +277,13 @@ export class FaceService {
   private persistExtras(): Promise<void> {
     if (!this.catalogDir) return Promise.resolve();
     const task = this.extraPersistChain.then(() =>
-      this.writeDetailsFile(extraFile, [...this.extras.values()], 'extra face details'),
+      this.writeJsonFile(extraFile, [...this.extras.values()], 'extra face details'),
     );
     this.extraPersistChain = task.catch(() => undefined);
     return task;
   }
 
-  /** Fetches the latest face catalog from the server, updates memory and disk, and notifies listeners. */
+  /** Fetches the latest structured face catalog from the server, updates memory and disk, and notifies listeners. */
   refreshCatalog(): Promise<void> {
     this.refreshing ??= this.doRefreshCatalog().finally(() => {
       this.refreshing = undefined;
@@ -120,17 +293,19 @@ export class FaceService {
 
   private async doRefreshCatalog() {
     if (this.client.loginState.kind !== 'online') return;
-    let list: FaceDetail[];
+    let next: SystemFaceCatalog;
     try {
-      list = await this.client.getFaceDetails();
+      next = await this.client.getSystemFaceCatalog();
     } catch (error) {
-      this.ctx.logger.warn('Cannot fetch face details from server', error);
+      this.ctx.logger.warn('Cannot fetch system face catalog from server', error);
       return;
     }
-    if (list.length === 0) return;
+    const indexed = indexSystemFaceCatalog(next);
+    if (indexed.size === 0) return;
 
-    this.details.clear();
-    for (const detail of list) this.details.set(detail.qSid, detail);
+    this.catalogData = next;
+    this.hasStructuredCatalog = true;
+    this.details = indexed;
     this.missing.clear();
     let extrasPruned = false;
     for (const key of this.extras.keys()) {
@@ -141,17 +316,21 @@ export class FaceService {
     }
     this.syncedThisSession = true;
 
-    await this.writeDetailsFile(catalogFile, list, 'face catalog');
+    await this.writeJsonFile(catalogFile, next, 'face catalog');
     if (extrasPruned) await this.persistExtras();
     this.ctx.emit('faces/updated', undefined);
   }
 
-  /** All known system face entries from cache or the server. */
-  async catalog(): Promise<FaceDetail[]> {
-    if (this.details.size === 0 && !this.syncedThisSession && this.client.loginState.kind === 'online') {
+  /** Full structured system face catalog (`normalPanel`, `superPanel`, `redHeartPanel`) from cache or the server. */
+  async catalog(): Promise<SystemFaceCatalog> {
+    if (
+      (!this.hasStructuredCatalog || this.details.size === 0) &&
+      !this.syncedThisSession &&
+      this.client.loginState.kind === 'online'
+    ) {
       await this.refreshCatalog();
     }
-    return [...this.details.values()];
+    return this.catalogData;
   }
 
   /**

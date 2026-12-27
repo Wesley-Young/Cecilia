@@ -1,5 +1,5 @@
 import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
-import type { FaceDetail } from '@acidify/cecilia-core/model/face';
+import type { SystemFaceCatalog } from '@acidify/cecilia-core/model/face';
 import { maxDatalineFaceId } from '@acidify/cecilia-core/model/segment';
 
 import {
@@ -34,28 +34,32 @@ function matchSlashFaceTrigger(text: string): ComposerTriggerMatch | null {
 }
 
 interface CachedIndex {
-  catalog: readonly FaceDetail[];
+  catalog: SystemFaceCatalog;
   maxFaceId: number | undefined;
   recentIds: readonly number[];
+  minuteBucket: number;
   index: SearchIndex<FaceItem>;
 }
 
 let cachedIndex: CachedIndex | undefined;
 
 function getFaceSearchIndex(
-  catalog: readonly FaceDetail[],
+  catalog: SystemFaceCatalog,
   maxFaceId: number | undefined,
   recentIds: readonly number[],
 ): SearchIndex<FaceItem> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const minuteBucket = Math.floor(nowSec / 60);
   if (
     cachedIndex &&
     cachedIndex.catalog === catalog &&
     cachedIndex.maxFaceId === maxFaceId &&
-    cachedIndex.recentIds === recentIds
+    cachedIndex.recentIds === recentIds &&
+    cachedIndex.minuteBucket === minuteBucket
   ) {
     return cachedIndex.index;
   }
-  const items = toNormalFaceItems(catalog, maxFaceId);
+  const items = toNormalFaceItems(catalog, maxFaceId, nowSec);
   let ordered = items;
   if (recentIds.length > 0 && items.length > 0) {
     const byId = new Map(items.map((item) => [item.faceId, item]));
@@ -69,12 +73,12 @@ function getFaceSearchIndex(
     }
   }
   const index = new SearchIndex(ordered, (item) => ({ names: item.searchNames }));
-  cachedIndex = { catalog, maxFaceId, recentIds, index };
+  cachedIndex = { catalog, maxFaceId, recentIds, minuteBucket, index };
   return index;
 }
 
 function buildSuggestions(
-  catalog: readonly FaceDetail[],
+  catalog: SystemFaceCatalog,
   maxFaceId: number | undefined,
   query: string,
 ): ComposerTriggerSuggestion[] {

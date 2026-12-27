@@ -2,9 +2,11 @@ import {
   type CustomFace,
   type CustomFaceAsset,
   type FaceDetail,
+  indexSystemFaceCatalog,
   isOnDemandFaceId,
   type MarketFace,
   marketFaceSummary,
+  type SystemFaceCatalog,
 } from '@acidify/cecilia-core/model/face';
 import { extractMarketFaceEmojiId, type ImageFormat, maxImageSize } from '@acidify/cecilia-core/model/segment';
 import { useQuery } from '@tanstack/react-query';
@@ -14,33 +16,33 @@ import { useInViewport, useWindowActive } from './animation.ts';
 import { useReducedMotion } from './media.ts';
 import { type CoreInputs, core, queryClient, shell, shellClient } from './rpc.ts';
 
-const catalogIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
-const catalogEmCodeIndex = new WeakMap<readonly FaceDetail[], Map<string, FaceDetail>>();
+const catalogIndex = new WeakMap<SystemFaceCatalog, Map<string, FaceDetail>>();
+const catalogEmCodeIndex = new WeakMap<SystemFaceCatalog, Map<string, FaceDetail>>();
 
 function normalizeEmCode(code: string): string {
   return code.trim().replace(/^e/i, '');
 }
 
-/** Looks up one system face entry in the catalog in O(1) time via a cached per-array index. */
-export function findFaceDetail(catalog: readonly FaceDetail[] | undefined, faceId: number): FaceDetail | undefined {
-  if (!catalog) return undefined;
+function getCatalogIndex(catalog: SystemFaceCatalog): Map<string, FaceDetail> {
   let byId = catalogIndex.get(catalog);
   if (!byId) {
-    byId = new Map<string, FaceDetail>();
-    for (const detail of catalog) byId.set(detail.qSid, detail);
+    byId = indexSystemFaceCatalog(catalog);
     catalogIndex.set(catalog, byId);
   }
-  return byId.get(String(faceId));
+  return byId;
+}
+
+/** Looks up one system face entry across all panels of the catalog in O(1) time via a cached index. */
+export function findFaceDetail(catalog: SystemFaceCatalog | undefined, faceId: number): FaceDetail | undefined {
+  if (!catalog) return undefined;
+  return getCatalogIndex(catalog).get(String(faceId));
 }
 
 /**
  * Looks up one system face entry in the catalog by its Qzone/QQ `emCode` (with or without a leading `e`).
  * Used to upgrade Qzone's degraded `qzone/em/eXXX.gif` system faces to Cecilia's locally cached QQ face assets.
  */
-export function findFaceDetailByEmCode(
-  catalog: readonly FaceDetail[] | undefined,
-  code: string,
-): FaceDetail | undefined {
+export function findFaceDetailByEmCode(catalog: SystemFaceCatalog | undefined, code: string): FaceDetail | undefined {
   if (!catalog) return undefined;
   const normalized = normalizeEmCode(code);
   if (!normalized) return undefined;
@@ -48,7 +50,7 @@ export function findFaceDetailByEmCode(
   let byEmCode = catalogEmCodeIndex.get(catalog);
   if (!byEmCode) {
     byEmCode = new Map<string, FaceDetail>();
-    for (const detail of catalog) {
+    for (const detail of getCatalogIndex(catalog).values()) {
       const key = normalizeEmCode(detail.emCode);
       if (!key) continue;
       const existing = byEmCode.get(key);

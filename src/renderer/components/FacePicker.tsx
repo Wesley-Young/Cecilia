@@ -1,7 +1,16 @@
-import { type FaceDetail, faceLabel, faceSummary } from '@acidify/cecilia-core/model/face';
-import { Button, Popover, SearchField, Spinner } from '@heroui/react';
+import {
+  type FaceDetail,
+  faceLabel,
+  faceSummary,
+  isFaceActiveAt,
+  isFaceVisibleInPicker,
+  normalizeFaceTimestamp,
+  type SystemFaceCatalog,
+  type SystemFacePanel,
+} from '@acidify/cecilia-core/model/face';
+import { Button, Chip, Popover, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Smile, WandSparkles } from 'lucide-react';
+import { Clock, Smile, WandSparkles } from 'lucide-react';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -14,7 +23,7 @@ import {
 } from 'react';
 
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
-import { faceAdvInput, faceBaseInput, findFaceDetail, useFaceDetail } from '@/lib/faces';
+import { faceAdvInput, faceBaseInput, useFaceDetail } from '@/lib/faces';
 import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
@@ -92,38 +101,165 @@ export interface FaceItem {
   label: string;
   summary: string;
   searchNames: readonly string[];
+  /** Exact `FaceDetail` from the owning panel group when built from `SystemFaceCatalog`. */
+  detail?: FaceDetail;
 }
 
-function collectFaceItems(
-  catalog: readonly FaceDetail[],
+export interface FaceSection {
+  id: string;
+  /** Server-provided group name, or empty string when unnamed. */
+  name: string;
+  isLimited: boolean;
+  /** Normalized Unix timestamp in seconds when this group expires, or 0 when unbounded. */
+  endTime: number;
+  items: FaceItem[];
+}
+
+function collectPanelSections(
+  panel: SystemFacePanel | undefined,
   accept: (detail: FaceDetail) => boolean,
-  maxFaceId?: number,
-): FaceItem[] {
+  options: { nowSec: number; maxFaceId?: number },
+): FaceSection[] {
+  if (!panel) return [];
+  const { nowSec, maxFaceId } = options;
+  const sections: FaceSection[] = [];
+  for (const [index, group] of panel.groups.entries()) {
+    if (!isFaceActiveAt(group, nowSec)) continue;
+    const items: FaceItem[] = [];
+    const seen = new Set<number>();
+    for (const detail of group.emojis) {
+      if (!numericId.test(detail.qSid) || !isFaceVisibleInPicker(detail, nowSec) || !accept(detail)) continue;
+      const faceId = Number(detail.qSid);
+      if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId) || seen.has(faceId)) {
+        continue;
+      }
+      seen.add(faceId);
+      const label = faceLabel(detail);
+      items.push({
+        faceId,
+        label,
+        summary: faceSummary(detail),
+        searchNames: [label, ...detail.emojiNameAlias],
+        detail,
+      });
+    }
+    if (items.length === 0) continue;
+    sections.push({
+      id: `group-${index}`,
+      name: group.groupName.trim(),
+      isLimited: group.groupType === 'limited-emoji',
+      endTime: normalizeFaceTimestamp(group.endTime),
+      items,
+    });
+  }
+  return sections;
+}
+
+/** Flattens panel sections into a deduplicated item list preserving first-seen server order. */
+export function flattenFaceSections(sections: readonly FaceSection[]): FaceItem[] {
   const items: FaceItem[] = [];
   const seen = new Set<number>();
-  for (const detail of catalog) {
-    if (!numericId.test(detail.qSid) || !accept(detail)) continue;
-    const faceId = Number(detail.qSid);
-    if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId) || seen.has(faceId)) continue;
-    seen.add(faceId);
-    const label = faceLabel(detail);
-    items.push({
-      faceId,
-      label,
-      summary: faceSummary(detail),
-      searchNames: [label, ...detail.emojiNameAlias],
-    });
+  for (const section of sections) {
+    for (const item of section.items) {
+      if (seen.has(item.faceId)) continue;
+      seen.add(item.faceId);
+      items.push(item);
+    }
   }
   return items;
 }
 
-/** Keeps small-sendable faces with static previews in the server's catalog order. */
-export const toNormalFaceItems = (catalog: readonly FaceDetail[], maxFaceId?: number) =>
-  collectFaceItems(catalog, (detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1, maxFaceId);
+/** Extracts visible, active normal-panel groups in the server's catalog order. */
+export function toNormalFaceSections(
+  catalog: SystemFaceCatalog | undefined,
+  options?: { maxFaceId?: number; nowSec?: number },
+): FaceSection[] {
+  const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
+  return collectPanelSections(catalog?.normalPanel, (detail) => Boolean(detail.baseUrl), {
+    nowSec,
+    maxFaceId: options?.maxFaceId,
+  });
+}
 
-/** Keeps super faces that carry Lottie animated sticker assets (`aniStickerType > 0`), in the server's catalog order. */
-const toSuperFaceItems = (catalog: readonly FaceDetail[]) =>
-  collectFaceItems(catalog, (detail) => Boolean(detail.advUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0);
+/** Extracts visible, active small-sendable faces from `normalPanel` in the server's catalog order. */
+export function toNormalFaceItems(
+  catalog: SystemFaceCatalog | undefined,
+  maxFaceId?: number,
+  nowSec?: number,
+): FaceItem[] {
+  return flattenFaceSections(toNormalFaceSections(catalog, { maxFaceId, nowSec }));
+}
+
+/** Extracts visible, active super-panel groups with playable sticker metadata in the server's catalog order. */
+function toSuperFaceSections(catalog: SystemFaceCatalog | undefined, nowSec: number): FaceSection[] {
+  return collectPanelSections(
+    catalog?.superPanel,
+    (detail) => Boolean(detail.advUrl || detail.baseUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0,
+    { nowSec },
+  );
+}
+
+function formatShortExpiry(endTime: number, nowSec: number): string {
+  const remaining = endTime - nowSec;
+  if (remaining < 3600) return '即将截止';
+  if (remaining < 24 * 3600) return `剩 ${Math.max(1, Math.floor(remaining / 3600))} 小时`;
+  const end = new Date(endTime * 1000);
+  const now = new Date(nowSec * 1000);
+  const month = end.getMonth() + 1;
+  const day = end.getDate();
+  if (end.getFullYear() !== now.getFullYear()) {
+    return `至 ${end.getFullYear()}/${month}/${day}`;
+  }
+  return `至 ${month}月${day}日`;
+}
+
+function formatExactExpiry(endTime: number): string {
+  const date = new Date(endTime * 1000);
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return `有效至 ${yyyy}-${mm}-${dd} ${hh}:${min}`;
+}
+
+export function FaceSectionHeader({
+  label,
+  isLimited = false,
+  endTime = 0,
+  nowSec,
+  first = false,
+}: {
+  label: string;
+  isLimited?: boolean;
+  endTime?: number;
+  nowSec?: number;
+  first?: boolean;
+}) {
+  const showLimitedChip = isLimited && !label.includes('限');
+  const expiry = endTime > 0 && nowSec !== undefined && endTime > nowSec ? formatShortExpiry(endTime, nowSec) : null;
+  return (
+    <div className={`flex items-center justify-between gap-2 px-1 pb-1 ${first ? 'pt-0.5' : 'pt-2.5'}`}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <p className="truncate font-medium text-[11px] text-muted">{label}</p>
+        {showLimitedChip && (
+          <Chip size="sm" variant="soft" color="warning" className="h-4 shrink-0 px-1.5 text-[10px]">
+            限时
+          </Chip>
+        )}
+      </div>
+      {expiry && (
+        <span
+          title={formatExactExpiry(endTime)}
+          className="flex shrink-0 items-center gap-1 text-[11px] text-muted tabular-nums"
+        >
+          <Clock aria-hidden="true" className="size-3" />
+          {expiry}
+        </span>
+      )}
+    </div>
+  );
+}
 
 export type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
 
@@ -166,9 +302,16 @@ export function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement 
   }, []);
 }
 
-export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe: ObserveVisibility) {
+export function useLazyFacePreview(
+  faceId: number,
+  preferLarge: boolean,
+  observe: ObserveVisibility,
+  providedDetail?: FaceDetail,
+) {
   const elementRef = useRef<HTMLButtonElement>(null);
-  const { detail, isPending: detailPending } = useFaceDetail(faceId);
+  const lookedUp = useFaceDetail(providedDetail ? null : faceId);
+  const detail = providedDetail ?? lookedUp.detail;
+  const detailPending = providedDetail ? false : lookedUp.isPending;
   const baseInput = faceBaseInput(detail);
   const [visible, setVisible] = useState(
     () => Boolean(detail?.baseUrl) && queryClient.getQueryData(shell.media.faceBase.queryKey(baseInput)) !== undefined,
@@ -199,7 +342,7 @@ export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe
   const markBroken = (broken: string) =>
     setBrokenSrcs((previous) => (previous.includes(broken) ? previous : [...previous, broken]));
 
-  return { elementRef, src, loading, isBroken, markBroken };
+  return { elementRef, detail, src, loading, isBroken, markBroken };
 }
 
 function NormalFaceCell({
@@ -211,7 +354,7 @@ function NormalFaceCell({
   observe: ObserveVisibility;
   onPick: (item: FaceItem, keepOpen: boolean) => void;
 }) {
-  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe);
+  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe, item.detail);
   return (
     <button
       ref={elementRef}
@@ -251,16 +394,18 @@ function SuperFaceCell({
 }) {
   const { faceId } = item;
   const reducedMotion = useReducedMotion();
-  const { elementRef, src, loading, isBroken, markBroken } = useLazyFacePreview(faceId, true, observe);
+  const { elementRef, detail, src, loading, isBroken, markBroken } = useLazyFacePreview(
+    faceId,
+    true,
+    observe,
+    item.detail,
+  );
   const [hovered, setHovered] = useState(false);
   const [brokenLottieUrl, setBrokenLottieUrl] = useState<string | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
-  const detail = useQuery(
-    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
-  ).data;
   const advInput = faceAdvInput(detail);
   const animate = hovered && !reducedMotion;
   const advQuery = useQuery(
@@ -403,8 +548,9 @@ interface PickerShellProps {
   columns: number;
   gridClass: string;
   recentStore: RecentStore;
-  selectItems: (catalog: readonly FaceDetail[]) => FaceItem[];
+  selectSections: (catalog: SystemFaceCatalog | undefined, nowSec: number) => FaceSection[];
   renderCell: (props: {
+    key: string;
     item: FaceItem;
     observe: ObserveVisibility;
     onPick: (item: FaceItem, keepOpen: boolean) => void;
@@ -425,11 +571,12 @@ function FacePickerShell({
   columns,
   gridClass,
   recentStore,
-  selectItems,
+  selectSections,
   renderCell,
   onPickItem,
 }: PickerShellProps) {
   const [open, setOpen] = useState(false);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [query, setQuery] = useState('');
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -440,7 +587,11 @@ function FacePickerShell({
 
   const observe = useVisibilityObserver(open, scrollRoot);
   const catalogQuery = useQuery(core.faces.catalog.queryOptions(undefined, { enabled: open }));
-  const items = useMemo(() => selectItems(catalogQuery.data ?? []), [catalogQuery.data, selectItems]);
+  const sections = useMemo(
+    () => selectSections(catalogQuery.data, nowSec),
+    [catalogQuery.data, nowSec, selectSections],
+  );
+  const items = useMemo(() => flattenFaceSections(sections), [sections]);
   const byId = useMemo(() => new Map(items.map((item) => [item.faceId, item])), [items]);
   const recentIds = recentStore.useRecent();
   const recentItems = useMemo(
@@ -461,7 +612,10 @@ function FacePickerShell({
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
-    if (next) setQuery('');
+    if (next) {
+      setNowSec(Math.floor(Date.now() / 1000));
+      setQuery('');
+    }
   };
 
   const handleQueryChange = (next: string) => {
@@ -483,9 +637,9 @@ function FacePickerShell({
     firstCell.focus();
   };
 
-  const renderGrid = (list: readonly FaceItem[]) => (
+  const renderGrid = (list: readonly FaceItem[], keyPrefix: string) => (
     <div data-face-grid className={gridClass}>
-      {list.map((item) => renderCell({ item, observe, onPick: pick }))}
+      {list.map((item) => renderCell({ key: `${keyPrefix}:${item.faceId}`, item, observe, onPick: pick }))}
     </div>
   );
 
@@ -509,7 +663,7 @@ function FacePickerShell({
             value={query}
             onChange={handleQueryChange}
             onSubmit={() => {
-              const first = searching ? filtered[0] : (recentItems[0] ?? filtered[0]);
+              const first = searching ? filtered[0] : (recentItems[0] ?? items[0]);
               if (first) pick(first, false);
             }}
             className="shrink-0 p-2 pb-1.5"
@@ -552,20 +706,45 @@ function FacePickerShell({
               <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
                 {emptyCatalogText}
               </div>
-            ) : filtered.length === 0 ? (
-              <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
-                {emptySearchText}
-              </div>
+            ) : searching ? (
+              filtered.length === 0 ? (
+                <div className="flex h-full items-center justify-center px-4 text-center text-muted text-xs">
+                  {emptySearchText}
+                </div>
+              ) : (
+                renderGrid(filtered, 'search')
+              )
             ) : (
               <>
-                {!searching && recentItems.length > 0 && (
-                  <>
-                    <p className="px-1 pt-0.5 pb-1 font-medium text-[11px] text-muted">最近使用</p>
-                    {renderGrid(recentItems)}
-                    <p className="px-1 pt-2 pb-1 font-medium text-[11px] text-muted">{allSectionLabel}</p>
-                  </>
+                {recentItems.length > 0 && (
+                  <section>
+                    <FaceSectionHeader label="最近使用" first />
+                    {renderGrid(recentItems, 'recent')}
+                  </section>
                 )}
-                {renderGrid(filtered)}
+                {sections.map((section, index) => {
+                  const isFirst = recentItems.length === 0 && index === 0;
+                  const showHeader =
+                    sections.length > 1 ||
+                    recentItems.length > 0 ||
+                    section.name.length > 0 ||
+                    section.isLimited ||
+                    section.endTime > 0;
+                  return (
+                    <section key={section.id}>
+                      {showHeader && (
+                        <FaceSectionHeader
+                          label={section.name || allSectionLabel}
+                          isLimited={section.isLimited}
+                          endTime={section.endTime}
+                          nowSec={nowSec}
+                          first={isFirst}
+                        />
+                      )}
+                      {renderGrid(section.items, section.id)}
+                    </section>
+                  );
+                })}
               </>
             )}
           </div>
@@ -589,12 +768,13 @@ interface NormalProps {
 }
 
 /**
- * Toolbar trigger and popover for inserting small QQ system faces into the composer. Supports pinyin search, recently
- * used faces, and lazy preview loading so opening the catalog only fetches visible faces.
+ * Toolbar trigger and popover for inserting small QQ system faces from `normalPanel` into the composer. Preserves
+ * server-defined groups (including active limited-time groups), filters hidden/expired faces, and supports pinyin
+ * search, recently used faces, and lazy preview loading.
  */
 export default function FacePicker({ disabled, placement, maxFaceId, onSelect }: NormalProps) {
-  const selectItems = useCallback(
-    (catalog: readonly FaceDetail[]) => toNormalFaceItems(catalog, maxFaceId),
+  const selectSections = useCallback(
+    (catalog: SystemFaceCatalog | undefined, nowSec: number) => toNormalFaceSections(catalog, { maxFaceId, nowSec }),
     [maxFaceId],
   );
   return (
@@ -611,9 +791,9 @@ export default function FacePicker({ disabled, placement, maxFaceId, onSelect }:
       columns={8}
       gridClass="grid grid-cols-8 gap-0.5"
       recentStore={recentNormalFaces}
-      selectItems={selectItems}
-      renderCell={({ item, observe, onPick }) => (
-        <NormalFaceCell key={item.faceId} item={item} observe={observe} onPick={onPick} />
+      selectSections={selectSections}
+      renderCell={({ key, item, observe, onPick }) => (
+        <NormalFaceCell key={key} item={item} observe={observe} onPick={onPick} />
       )}
       onPickItem={(item, keepOpen) => onSelect({ faceId: item.faceId, summary: item.summary }, { keepOpen })}
     />
@@ -627,7 +807,7 @@ interface SuperProps {
 }
 
 /**
- * Toolbar trigger and popover for sending Lottie super faces (`isLarge = true`) immediately on click.
+ * Toolbar trigger and popover for sending Lottie super faces (`isLarge = true`) from `superPanel` immediately on click.
  */
 export function SuperFacePicker({ disabled, placement, onSelect }: SuperProps) {
   return (
@@ -644,9 +824,9 @@ export function SuperFacePicker({ disabled, placement, onSelect }: SuperProps) {
       columns={5}
       gridClass="grid grid-cols-5 gap-0.5"
       recentStore={recentSuperFaces}
-      selectItems={toSuperFaceItems}
-      renderCell={({ item, observe, onPick }) => (
-        <SuperFaceCell key={item.faceId} item={item} observe={observe} onPick={onPick} />
+      selectSections={toSuperFaceSections}
+      renderCell={({ key, item, observe, onPick }) => (
+        <SuperFaceCell key={key} item={item} observe={observe} onPick={onPick} />
       )}
       onPickItem={(item) => onSelect(item.faceId)}
     />

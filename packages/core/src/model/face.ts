@@ -1,6 +1,6 @@
 import type { ImageFormat } from './segment.ts';
 
-/** Static metadata for one QQ system face from the server's `getFaceDetails` catalog. */
+/** Static metadata for one QQ system face from the server's `fetchSystemFaceCatalog` / `fetchSystemFace` APIs. */
 export interface FaceDetail {
   qSid: string;
   qDes: string;
@@ -14,6 +14,130 @@ export interface FaceDetail {
   emojiNameAlias: string[];
   aniStickerWidth: number;
   aniStickerHeight: number;
+  /** Whether the server hides this face from picker panels while keeping it resolvable for rendering. */
+  isHide: boolean;
+  /** Unix timestamp in seconds when this face becomes active in pickers, or 0 when unbounded. */
+  startTime: number;
+  /** Unix timestamp in seconds when this face expires from pickers, or 0 when unbounded. */
+  endTime: number;
+  interactStickerPackId: number;
+  interactStickerId: number;
+}
+
+/** Category of a system face panel returned by `fetchSystemFaceCatalog`. */
+export type SystemFacePanelCategory = 'other' | 'normal' | 'super' | 'red-heart' | 'unknown';
+
+/** Kind of a group inside a system face panel. */
+export type SystemFaceGroupType = 'unspecified' | 'limited-emoji' | 'unknown';
+
+/** Optional extension button attached to a system face group by the server. */
+export interface SystemFaceExtButton {
+  enableButton: boolean;
+  iconUrl: string;
+  iconScheme: string;
+  maxLineLength: number;
+}
+
+/** One named group of system faces inside a panel, in the server's display order. */
+export interface SystemFaceGroup {
+  groupName: string;
+  emojis: FaceDetail[];
+  extButton: SystemFaceExtButton | null;
+  /** Unix timestamp in seconds when this group becomes active, or 0 when unbounded. */
+  startTime: number;
+  /** Unix timestamp in seconds when this group expires, or 0 when unbounded. */
+  endTime: number;
+  groupType: SystemFaceGroupType;
+}
+
+/** One panel (`normal`, `super`, or `red-heart`) in the server's system face catalog. */
+export interface SystemFacePanel {
+  category: SystemFacePanelCategory;
+  groups: SystemFaceGroup[];
+  baseUrl: string;
+  advUrl: string;
+}
+
+/** Full structured system face catalog returned by `fetchSystemFaceCatalog`. */
+export interface SystemFaceCatalog {
+  normalPanel: SystemFacePanel;
+  superPanel: SystemFacePanel;
+  redHeartPanel: SystemFacePanel;
+}
+
+/** Creates an empty `SystemFaceCatalog` with initialized panel stubs. */
+export function emptySystemFaceCatalog(): SystemFaceCatalog {
+  return {
+    normalPanel: { category: 'normal', groups: [], baseUrl: '', advUrl: '' },
+    superPanel: { category: 'super', groups: [], baseUrl: '', advUrl: '' },
+    redHeartPanel: { category: 'red-heart', groups: [], baseUrl: '', advUrl: '' },
+  };
+}
+
+/** Normalizes a Unix timestamp (seconds, or milliseconds if unexpectedly large) into whole seconds, or 0 when unset. */
+export function normalizeFaceTimestamp(timestamp: number): number {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return 0;
+  return timestamp > 1e11 ? Math.floor(timestamp / 1000) : Math.floor(timestamp);
+}
+
+/** True when `nowSec` falls within a group's or face's optional `[startTime, endTime]` active window. */
+export function isFaceActiveAt(bounds: { startTime: number; endTime: number }, nowSec: number): boolean {
+  const start = normalizeFaceTimestamp(bounds.startTime);
+  const end = normalizeFaceTimestamp(bounds.endTime);
+  if (start > 0 && nowSec < start) return false;
+  if (end > 0 && nowSec > end) return false;
+  return true;
+}
+
+/** True when a system face should be selectable in a picker at `nowSec` (not hidden and within its active window). */
+export function isFaceVisibleInPicker(
+  detail: Pick<FaceDetail, 'isHide' | 'startTime' | 'endTime'>,
+  nowSec: number,
+): boolean {
+  return !detail.isHide && isFaceActiveAt(detail, nowSec);
+}
+
+/** Merges two `FaceDetail` records for the same `qSid`, keeping non-empty metadata and unioning search aliases. */
+export function mergeFaceDetail(existing: FaceDetail, incoming: FaceDetail): FaceDetail {
+  const aliases =
+    incoming.emojiNameAlias.length === 0
+      ? existing.emojiNameAlias
+      : existing.emojiNameAlias.length === 0
+        ? incoming.emojiNameAlias
+        : [...new Set([...existing.emojiNameAlias, ...incoming.emojiNameAlias])];
+  return {
+    qSid: existing.qSid,
+    qDes: existing.qDes || incoming.qDes,
+    emCode: existing.emCode || incoming.emCode,
+    qCid: existing.qCid || incoming.qCid,
+    aniStickerType: existing.aniStickerType || incoming.aniStickerType,
+    aniStickerPackId: existing.aniStickerPackId || incoming.aniStickerPackId,
+    aniStickerId: existing.aniStickerId || incoming.aniStickerId,
+    baseUrl: existing.baseUrl || incoming.baseUrl,
+    advUrl: existing.advUrl || incoming.advUrl,
+    emojiNameAlias: aliases,
+    aniStickerWidth: existing.aniStickerWidth || incoming.aniStickerWidth,
+    aniStickerHeight: existing.aniStickerHeight || incoming.aniStickerHeight,
+    isHide: existing.isHide && incoming.isHide,
+    startTime: existing.startTime || incoming.startTime,
+    endTime: existing.endTime || incoming.endTime,
+    interactStickerPackId: existing.interactStickerPackId || incoming.interactStickerPackId,
+    interactStickerId: existing.interactStickerId || incoming.interactStickerId,
+  };
+}
+
+/** Indexes every face across all three panels of a `SystemFaceCatalog` by `qSid`, merging overlapping entries. */
+export function indexSystemFaceCatalog(catalog: SystemFaceCatalog): Map<string, FaceDetail> {
+  const map = new Map<string, FaceDetail>();
+  for (const panel of [catalog.normalPanel, catalog.superPanel, catalog.redHeartPanel]) {
+    for (const group of panel.groups) {
+      for (const detail of group.emojis) {
+        const existing = map.get(detail.qSid);
+        map.set(detail.qSid, existing ? mergeFaceDetail(existing, detail) : detail);
+      }
+    }
+  }
+  return map;
 }
 
 /** Upper bound (inclusive) of system face IDs eligible for on-demand single-face lookup (`0..260`). */
