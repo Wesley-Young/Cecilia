@@ -11,6 +11,7 @@ import {
   friendName,
   type Group,
   type GroupAnnouncement,
+  type GroupCategoriesState,
   type GroupMember,
   type GroupMsgMask,
   groupName,
@@ -44,8 +45,9 @@ import {
   type NotificationReadCursor,
   type NotificationUnreadCounts,
 } from '#core/model/notification.ts';
-import type { Peer, Scene } from '#core/model/peer.ts';
+import { datalineNameOf, type NotificationScene, type Peer } from '#core/model/peer.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
+import { GroupCategoryStore } from './group-categories.ts';
 
 /** A member list is fetched again for an unknown member at most this often. */
 const memberRefreshInterval = 60_000;
@@ -212,11 +214,18 @@ export class ContactService {
   private readonly ctx: ChatContext;
   private readonly client: ChatClient;
   private readonly settings: SettingsStore;
+  private readonly groupCategories: GroupCategoryStore;
 
-  constructor(ctx: ChatContext, client: ChatClient, settings: SettingsStore) {
+  constructor(ctx: ChatContext, client: ChatClient, settings: SettingsStore, profileDir: string | null = null) {
     this.ctx = ctx;
     this.client = client;
     this.settings = settings;
+    this.groupCategories = new GroupCategoryStore(profileDir, ctx.logger);
+  }
+
+  /** Loads per-profile local contact state (such as local group categories) from disk. */
+  async loadLocalState(): Promise<void> {
+    await this.groupCategories.load();
   }
 
   private normalizeCategories(rawCategories: readonly FriendCategory[]): FriendCategory[] {
@@ -377,8 +386,9 @@ export class ContactService {
     }
   }
 
-  dispose() {
+  async dispose(): Promise<void> {
     this.clear();
+    await this.groupCategories.flush();
   }
 
   private async ensureLoaded() {
@@ -406,6 +416,10 @@ export class ContactService {
     return [...this.groups.values()];
   }
 
+  getGroupCategories(): GroupCategoriesState {
+    return this.groupCategories.snapshot();
+  }
+
   friend(uin: number): Friend | undefined {
     return this.friends.get(uin);
   }
@@ -427,8 +441,14 @@ export class ContactService {
     return this.groups.get(uin);
   }
 
+  /** Returns the currently cached member map for a group without triggering a network fetch. */
+  cachedGroupMembers(group: number): ReadonlyMap<number, GroupMember> | undefined {
+    return this.members.get(group);
+  }
+
   /** The display name of a conversation, when the contact or fallback profile is known. */
   nameOf(peer: Peer): string | undefined {
+    if (peer.scene === 'dataline') return datalineNameOf(peer.uin);
     if (peer.scene === 'group') {
       const group = this.groups.get(peer.uin);
       return group ? groupName(group) : undefined;
@@ -439,6 +459,7 @@ export class ContactService {
 
   /** Whether notifications are muted for a conversation, when the contact is known. */
   isMuted(peer: Peer): boolean | undefined {
+    if (peer.scene === 'dataline') return false;
     if (peer.scene === 'group') {
       const group = this.groups.get(peer.uin);
       return group ? isGroupMuted(group) : undefined;
@@ -610,7 +631,7 @@ export class ContactService {
    * Pass `{ force: true }` for live friend-only server pushes so a re-added friend bypasses the missing-peer cooldown.
    */
   ensurePeer(peer: Peer, options?: { force?: boolean }): Promise<void> {
-    if (peer.uin <= 0) return Promise.resolve();
+    if (peer.uin <= 0 || peer.scene === 'dataline') return Promise.resolve();
     return peer.scene === 'friend' ? this.ensureFriend(peer.uin, options?.force === true) : this.ensureGroup(peer.uin);
   }
 
@@ -1165,7 +1186,7 @@ export class ContactService {
     }
   }
 
-  private setNotificationUnread(scene: Scene, count: number) {
+  private setNotificationUnread(scene: NotificationScene, count: number) {
     const normalized = Math.max(0, count);
     if (this.notificationUnread[scene] === normalized) return;
     this.notificationUnread = { ...this.notificationUnread, [scene]: normalized };
@@ -1313,13 +1334,27 @@ export class ContactService {
     for (const item of fresh) {
       if (!isActionableGroupRequest(item, selfUin)) continue;
       const group = this.groups.get(item.groupUin);
-      const resolvedGroupName = group ? groupName(group) : `群 ${item.groupUin}`;
+      const resolvedGroupName = group ? groupName(group) : item.groupName || `群 ${item.groupUin}`;
       if (item.type === 'join-request') {
         const initiatorName = await this.resolveNotificationUserName(item.initiatorUin);
         if (this.sessionGeneration !== generation) return;
         if (this.notificationCursor && !isGroupNotificationUnseen(item, this.notificationCursor)) continue;
         const alert: RequestAlert = {
           kind: 'group-join-request',
+          scene: 'group',
+          id: groupAlertId(item),
+          avatarPeer: { scene: 'group', uin: item.groupUin },
+          initiatorName,
+          groupName: resolvedGroupName,
+          ...(item.comment ? { comment: item.comment } : {}),
+        };
+        this.ctx.emit('contacts/alert', alert);
+      } else if (item.type === 'invitation') {
+        const initiatorName = await this.resolveNotificationUserName(item.initiatorUin);
+        if (this.sessionGeneration !== generation) return;
+        if (this.notificationCursor && !isGroupNotificationUnseen(item, this.notificationCursor)) continue;
+        const alert: RequestAlert = {
+          kind: 'group-invitation',
           scene: 'group',
           id: groupAlertId(item),
           avatarPeer: { scene: 'group', uin: item.groupUin },
@@ -1343,6 +1378,7 @@ export class ContactService {
           initiatorName,
           targetName,
           groupName: resolvedGroupName,
+          ...(item.comment ? { comment: item.comment } : {}),
         };
         this.ctx.emit('contacts/alert', alert);
       }
@@ -1361,11 +1397,10 @@ export class ContactService {
     this.scheduleFriendNotificationSync(true);
   }
 
-  /** Handles a live group notification push: invalidates lists and schedules an unread/alert sync for join requests. */
+  /** Handles a live group notification push: invalidates lists and schedules an unread/alert sync for requests. */
   onGroupNotificationPush(kind: GroupNotificationPushKind) {
     this.ctx.emit('contacts/group-notifications', undefined);
-    // Self-invitations are not currently listed in GroupNotification pages; avoid alerting for an unlisted item.
-    if (kind === 'invitation') return;
+    if (kind === 'disband') return;
     this.scheduleGroupNotificationSync(true);
   }
 
@@ -1436,7 +1471,7 @@ export class ContactService {
   }
 
   /** Advances the read watermark for `scene` to the newest loaded regular notification and clears its unread badge. */
-  async markNotificationsRead(scene: Scene): Promise<NotificationUnreadCounts> {
+  async markNotificationsRead(scene: NotificationScene): Promise<NotificationUnreadCounts> {
     const generation = this.sessionGeneration;
     const cursor = await this.ensureNotificationCursor();
     if (this.sessionGeneration !== generation) return this.notificationUnreadCounts();
@@ -1554,6 +1589,83 @@ export class ContactService {
       return;
     }
     if (this.loaded) void this.refreshFriends(true);
+  }
+
+  /**
+   * Replaces the set of non-robot friends assigned to `categoryId`. Friends added to `categoryId` are moved into it;
+   * for non-default categories (`categoryId !== 0`), friends removed from `categoryId` are moved back to default (`0`).
+   */
+  async setFriendCategoryMembers(
+    categoryId: number,
+    friendUins: readonly number[],
+  ): Promise<{ updated: number; failed: number }> {
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
+    }
+    if (!isServerCategoryId(categoryId)) {
+      throw new AppError('bad_request', '无效的好友分组');
+    }
+    await this.ensureLoaded();
+
+    const targetUins = new Set(friendUins);
+    const operations: { uin: number; nextCategoryId: number }[] = [];
+    for (const friend of this.friends.values()) {
+      if (isRobotUin(friend.uin)) continue;
+      const wantInCategory = targetUins.has(friend.uin);
+      if (wantInCategory && friend.categoryId !== categoryId) {
+        operations.push({ uin: friend.uin, nextCategoryId: categoryId });
+      } else if (!wantInCategory && friend.categoryId === categoryId && categoryId !== 0) {
+        operations.push({ uin: friend.uin, nextCategoryId: 0 });
+      }
+    }
+    if (operations.length === 0) return { updated: 0, failed: 0 };
+
+    const generation = this.sessionGeneration;
+    const categoryName = this.resolveCategoryName(categoryId);
+    const defaultCategoryName = categoryId === 0 ? categoryName : this.resolveCategoryName(0);
+    let updated = 0;
+    let failed = 0;
+    let cursor = 0;
+    const concurrency = Math.min(4, operations.length);
+
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (cursor < operations.length) {
+          const item = operations[cursor++];
+          if (!item) break;
+          if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') {
+            failed += 1;
+            continue;
+          }
+          try {
+            await this.client.setFriendCategory(item.uin, item.nextCategoryId);
+            updated += 1;
+            if (this.sessionGeneration === generation) {
+              const current = this.friends.get(item.uin);
+              if (current) {
+                const nextName = item.nextCategoryId === categoryId ? categoryName : defaultCategoryName;
+                this.friends.set(item.uin, { ...current, categoryId: item.nextCategoryId, category: nextName });
+              }
+            }
+          } catch (error) {
+            failed += 1;
+            this.ctx.logger.warn(`Cannot set category ${item.nextCategoryId} for friend ${item.uin}`, error);
+          }
+        }
+      }),
+    );
+
+    if (updated > 0 && this.sessionGeneration === generation) {
+      this.ctx.emit('contacts/updated', {
+        friends: [...this.friends.values()],
+        groups: [...this.groups.values()],
+        scope: 'friends',
+      });
+    }
+    if (updated === 0 && failed > 0) {
+      throw new AppError('bad_gateway', '无法设置好友分组');
+    }
+    return { updated, failed };
   }
 
   /** Forces a fresh fetch of server friend categories and updates cached category names on friends. */
@@ -1692,6 +1804,48 @@ export class ContactService {
     return [...this.friendCategories];
   }
 
+  /** Creates a local group category and persists it to the profile's `group-categories.json`. */
+  async createGroupCategory(name: string): Promise<GroupCategoriesState> {
+    const state = await this.groupCategories.create(name);
+    this.ctx.emit('contacts/group-categories', state);
+    return state;
+  }
+
+  /** Renames a local group category and persists the updated state. */
+  async renameGroupCategory(categoryId: string, name: string): Promise<GroupCategoriesState> {
+    const state = await this.groupCategories.rename(categoryId, name);
+    this.ctx.emit('contacts/group-categories', state);
+    return state;
+  }
+
+  /** Deletes a local group category (moving its groups back to ungrouped) and persists the updated state. */
+  async deleteGroupCategory(categoryId: string): Promise<GroupCategoriesState> {
+    const state = await this.groupCategories.delete(categoryId);
+    this.ctx.emit('contacts/group-categories', state);
+    return state;
+  }
+
+  /** Saves a new display order for local group categories. */
+  async reorderGroupCategories(categoryIds: string[]): Promise<GroupCategoriesState> {
+    const state = await this.groupCategories.reorder(categoryIds);
+    this.ctx.emit('contacts/group-categories', state);
+    return state;
+  }
+
+  /** Assigns a group chat to a local category, or removes its assignment (`null` = ungrouped). */
+  async setGroupCategory(groupUin: number, categoryId: string | null): Promise<GroupCategoriesState> {
+    const state = await this.groupCategories.setGroupCategory(groupUin, categoryId);
+    this.ctx.emit('contacts/group-categories', state);
+    return state;
+  }
+
+  /** Replaces the set of group chats assigned to one local category in a single persisted write. */
+  async setGroupCategoryMembers(categoryId: string, groupUins: number[]): Promise<GroupCategoriesState> {
+    const state = await this.groupCategories.setCategoryMembers(categoryId, groupUins);
+    this.ctx.emit('contacts/group-categories', state);
+    return state;
+  }
+
   /** One page of group notifications starting from `startSequence` (the latest when omitted). */
   async groupNotifications(startSequence?: string, isFiltered = false, count = 20): Promise<GroupNotificationPage> {
     const generation = this.sessionGeneration;
@@ -1720,6 +1874,7 @@ export class ContactService {
   async handleGroupInvitation(group: number, seq: string, accept: boolean): Promise<void> {
     await this.client.setGroupInvitation(group, seq, accept);
     this.ctx.emit('contacts/group-notifications', undefined);
+    this.scheduleGroupNotificationSync(false);
     if (accept && this.loaded) await this.refreshGroups(true);
   }
 

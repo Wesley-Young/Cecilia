@@ -155,6 +155,33 @@ export function sortFriendCategories(categories: readonly FriendCategory[]): Fri
   return categories.toSorted((a, b) => a.sortId - b.sortId || a.id - b.id);
 }
 
+/** Maximum character length for a local group category name. */
+export const maxGroupCategoryNameLength = 48;
+
+/** Maximum number of local group categories per profile. */
+export const maxGroupCategories = 100;
+
+/** One user-defined local category for organizing group chats. */
+export interface GroupCategory {
+  /** Stable UUID identifier so categories can be synced across devices without ID collisions. */
+  id: string;
+  name: string;
+  /** Display order (ascending, 0-based). */
+  sortId: number;
+}
+
+/** Snapshot of local group categories and group-to-category assignments for the active profile. */
+export interface GroupCategoriesState {
+  categories: GroupCategory[];
+  /** Mapping from decimal group UIN string (`String(group.uin)`) to `GroupCategory.id`. */
+  assignments: Record<string, string>;
+}
+
+/** Sorts local group categories in display order (`sortId` ascending, then `id` ascending). */
+export function sortGroupCategories(categories: readonly GroupCategory[]): GroupCategory[] {
+  return categories.toSorted((a, b) => a.sortId - b.sortId || a.id.localeCompare(b.id));
+}
+
 /** Official QQ robot UIN ranges (`minUin`..`maxUin`, inclusive). */
 const robotUinRanges: readonly (readonly [number, number])[] = [
   [66_600_000, 66_600_000],

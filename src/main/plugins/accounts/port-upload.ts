@@ -1,10 +1,17 @@
 import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
+import type {
+  ImportAccountContext,
+  ImportBatchInput,
+  ImportBatchResult,
+  ImportedConversationMeta,
+  ImportFinalizeResult,
+} from '@acidify/cecilia-core/model/import';
 import type { PortClientMessage, PortServerMessage } from '@acidify/cecilia-rpc/port-protocol';
 import type { FileUploadFinishEvent } from '@acidify/cecilia-rpc/routes/media';
 import { TRPCError } from '@trpc/server';
 import type { MessagePortMain } from 'electron';
 
-import type { FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import type { FileUploadProgressCallback, FileUploadTransport, HistoryImportTransport } from './service.ts';
 
 type TRPCErrorCode = TRPCError['code'];
 
@@ -175,6 +182,76 @@ export class PortFileUploadTransport implements FileUploadTransport {
       this.streams.set(id, { onData, resolve, reject });
       this.port.postMessage({ kind: 'request', id, type: 'subscription', path, input } satisfies PortClientMessage);
     });
+  }
+
+  private mutate<T>(path: string, input: unknown): Promise<T> {
+    if (this.closed) {
+      return Promise.reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' }));
+    }
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (value) => resolve(value as T),
+        reject,
+      });
+      this.port.postMessage({ kind: 'request', id, type: 'mutation', path, input } satisfies PortClientMessage);
+    });
+  }
+}
+
+/**
+ * Dedicated `HistoryImportTransport` backed by a persistent `MessagePortMain` talking to the local account process's
+ * core router, avoiding per-batch port churn during multi-thousand-message imports.
+ */
+export class PortHistoryImportTransport implements HistoryImportTransport {
+  private readonly port: MessagePortMain;
+  private nextId = 1;
+  private closed = false;
+  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+
+  constructor(port: MessagePortMain) {
+    this.port = port;
+    port.on('message', (event) => {
+      const message = event.data as PortServerMessage;
+      const entry = this.pending.get(message.id);
+      if (!entry) return;
+      this.pending.delete(message.id);
+      if (message.kind === 'result') entry.resolve(message.data);
+      else if (message.kind === 'error') entry.reject(toTrpcError(message.error, '历史记录导入失败'));
+      else entry.reject(new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: '账号进程响应异常' }));
+    });
+    port.on('close', () => {
+      this.closed = true;
+      const error = new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' });
+      for (const entry of this.pending.values()) entry.reject(error);
+      this.pending.clear();
+    });
+    port.start();
+  }
+
+  getAccountContext(): Promise<ImportAccountContext> {
+    return this.mutate<ImportAccountContext>('import.accountContext', undefined);
+  }
+
+  requestDbKey(meta: Uint8Array): Promise<Uint8Array> {
+    return this.mutate<Uint8Array>('import.requestDbKey', { meta });
+  }
+
+  ingestBatch(input: ImportBatchInput): Promise<ImportBatchResult> {
+    return this.mutate<ImportBatchResult>('import.ingestBatch', input);
+  }
+
+  finalize(conversations?: ImportedConversationMeta[]): Promise<ImportFinalizeResult> {
+    return this.mutate<ImportFinalizeResult>('import.finalize', conversations ? { conversations } : undefined);
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    const error = new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: '导入已取消' });
+    for (const entry of this.pending.values()) entry.reject(error);
+    this.pending.clear();
+    this.port.close();
   }
 
   private mutate<T>(path: string, input: unknown): Promise<T> {

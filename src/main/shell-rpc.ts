@@ -12,13 +12,20 @@ import {
 } from '@acidify/cecilia-core/model/extension';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '@acidify/cecilia-core/model/face';
 import { keybindingActions, maxChordsPerAction } from '@acidify/cecilia-core/model/keybinding';
-import type { Peer, Scene } from '@acidify/cecilia-core/model/peer';
+import type { NotificationScene, Peer } from '@acidify/cecilia-core/model/peer';
 import {
   type FileDownloadState,
   type ImageFormat,
   maxImageSize,
   sniffImageFormat,
 } from '@acidify/cecilia-core/model/segment';
+import {
+  appInfoPlatforms,
+  customAppInfoId,
+  isValidSubAppId,
+  parseAppInfoBuild,
+  validateSignUrl,
+} from '@acidify/cecilia-core/model/settings';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
 import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
@@ -44,6 +51,12 @@ import type { CachedImage, CachedImageFile, ImageCacheProgressUpdate } from '#ma
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
+import type {
+  NtqqDetectResult,
+  NtqqImportOptions,
+  NtqqImportProgress,
+  NtqqSourceInfo,
+} from '#main/plugins/ntqq-import/schema.ts';
 import {
   accentPresets,
   maxFaceCachePackages,
@@ -106,32 +119,51 @@ const t = initTRPC.create({
   },
 });
 
-const addAccountInput = z.object({
-  uin: z
-    .number({ error: '请填写 QQ 号' })
-    .int('QQ 号不正确')
-    .min(10000, 'QQ 号不正确')
-    .max(99_999_999_999, 'QQ 号不正确'),
-  signUrl: z
-    .string()
+const customAppInfoInput = z.object({
+  platform: z.enum(appInfoPlatforms, { error: '请选择平台' }),
+  version: z
+    .string({ error: '请填写版本号' })
     .trim()
-    .min(1, '请填写签名服务地址')
-    .refine((value) => /^https?:\/\//.test(value) && URL.canParse(value), '签名服务地址应以 http:// 或 https:// 开头'),
-  signToken: z
-    .string()
-    .trim()
-    .optional()
-    .transform((value) => value || undefined),
-  copySignTokenFrom: z.string().min(1).optional(),
-  appInfo: z.string().min(1, '请选择协议版本'),
+    .min(1, '请填写版本号')
+    .refine((value) => parseAppInfoBuild(value) !== null, '版本号格式不正确，如 3.2.35-54395'),
+  subAppId: z.number({ error: '请填写 SubAppId' }).refine((value) => isValidSubAppId(value), 'SubAppId 不正确'),
 });
+
+const addAccountInput = z
+  .object({
+    uin: z
+      .number({ error: '请填写 QQ 号' })
+      .int('QQ 号不正确')
+      .min(10000, 'QQ 号不正确')
+      .max(99_999_999_999, 'QQ 号不正确'),
+    signUrl: z
+      .string()
+      .trim()
+      .superRefine((value, ctx) => {
+        const error = validateSignUrl(value);
+        if (error) ctx.addIssue({ code: 'custom', message: error });
+      }),
+    signToken: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => value || undefined),
+    copySignTokenFrom: z.string().min(1).optional(),
+    appInfo: z.string().min(1, '请选择协议版本'),
+    customAppInfo: customAppInfoInput.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.appInfo === customAppInfoId && !data.customAppInfo) {
+      ctx.addIssue({ code: 'custom', path: ['customAppInfo'], message: '请填写自定义协议版本信息' });
+    }
+  });
 
 const profileIdInput = z.object({ id: z.string().regex(/^uin-[1-9]\d{4,10}$/, '无效的账号标识') });
 
 const accountIdSchema = z.string().regex(/^(mock|uin-[1-9]\d{4,10})$/, '无效的账号标识');
 
 const peerInput = z.object({
-  scene: z.enum(['friend', 'group']),
+  scene: z.enum(['friend', 'group', 'dataline']),
   uin: z.number().int().positive(),
 });
 
@@ -289,11 +321,11 @@ export interface SystemAccentState {
 export interface WindowSession {
   getRestoredChat(): Peer | null;
   setActiveChat(peer: Peer | null, viewing?: boolean): void;
-  setViewingNotifications(scene: Scene | null): void;
+  setViewingNotifications(scene: NotificationScene | null): void;
   /** Emits a peer when the user clicks an OS notification to open that conversation, or `null` on dispose. */
   onOpenChat(listener: (peer: Peer | null) => void): () => void;
   /** Emits a scene when the user clicks an OS request notification to open friend/group notifications, or `null` on dispose. */
-  onOpenNotifications(listener: (scene: Scene | null) => void): () => void;
+  onOpenNotifications(listener: (scene: NotificationScene | null) => void): () => void;
   getState(): WindowState;
   /** Emits the latest state whenever it changes, or `null` when the service disposes. */
   onStateChange(listener: (state: WindowState | null) => void): () => void;
@@ -404,7 +436,7 @@ export interface MediaCacheSession {
   getCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
   reloadCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
   getImageCached(accountId: string, fileId: string): Promise<CachedImage | null>;
-  cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage>;
+  cacheImage(accountId: string, fileId: string, url: string, signal?: AbortSignal): Promise<CachedImage>;
   /** Emits queue/download progress updates for chat images, or `null` when the service disposes. */
   onImageProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void;
   readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined>;
@@ -465,6 +497,16 @@ export interface StorageSession {
   getStats(): Promise<LocalStorageStats>;
   clear(categories?: readonly ClearableCacheCategoryId[]): Promise<ClearCacheResult>;
   openFolder(target: StorageFolderTarget): Promise<void>;
+}
+
+export interface NtqqImportSession {
+  detect(): Promise<NtqqDetectResult>;
+  pickSource(): Promise<{ cancelled: boolean; source?: NtqqSourceInfo | undefined }>;
+  inspectSource(sourcePath: string): Promise<NtqqSourceInfo>;
+  start(options: NtqqImportOptions): Promise<NtqqImportProgress>;
+  cancel(): NtqqImportProgress;
+  getProgress(): NtqqImportProgress;
+  onProgress(listener: (progress: NtqqImportProgress | null) => void): () => void;
 }
 
 /** Streams events from a main-process session until the subscription aborts or the service disposes. */
@@ -543,6 +585,7 @@ export function createShellRouter(
   appearance: AppearanceSession,
   storage: StorageSession,
   shortcuts: GlobalShortcutSession,
+  ntqqImport: NtqqImportSession,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
   readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
 ) {
@@ -687,6 +730,7 @@ export function createShellRouter(
                 assistantPinned: z.boolean(),
                 memberPanelOpen: z.boolean(),
                 upToReedit: z.boolean(),
+                mentionOnReply: z.boolean(),
                 composerButtons: z.object({
                   left: z.array(z.string().min(1).max(128)).max(64),
                   right: z.array(z.string().min(1).max(128)).max(64),
@@ -736,7 +780,7 @@ export function createShellRouter(
         listenEvents<Peer>((listener) => window.onOpenChat(listener), signal),
       ),
       openNotificationsEvents: t.procedure.subscription(({ signal }) =>
-        listenEvents<Scene>((listener) => window.onOpenNotifications(listener), signal),
+        listenEvents<NotificationScene>((listener) => window.onOpenNotifications(listener), signal),
       ),
       state: t.procedure.query(() => window.getState()),
       stateUpdates: t.procedure.subscription(({ signal }) =>
@@ -806,7 +850,7 @@ export function createShellRouter(
             url: z.string().regex(/^https?:\/\//),
           }),
         )
-        .mutation(({ input }) => media.cacheImage(input.accountId, input.fileId, input.url)),
+        .mutation(({ input, signal }) => media.cacheImage(input.accountId, input.fileId, input.url, signal)),
       imageProgress: t.procedure.subscription(({ signal }) =>
         listenEvents<ImageCacheProgressUpdate>((listener) => media.onImageProgress(listener), signal),
       ),
@@ -854,6 +898,7 @@ export function createShellRouter(
             name: z.string().min(1),
             size: z.number().nonnegative(),
             url: z.string().min(1),
+            cookie: z.string().max(4096).optional(),
           }),
         )
         .mutation(({ input }) => downloads.start(input)),
@@ -1085,6 +1130,32 @@ export function createShellRouter(
       openFolder: t.procedure
         .input(z.object({ target: z.enum(storageFolderTargets) }))
         .mutation(({ input }) => storage.openFolder(input.target)),
+    },
+    ntqqImport: {
+      detect: t.procedure.query(() => ntqqImport.detect()),
+      pickSource: t.procedure.mutation(() => ntqqImport.pickSource()),
+      inspectSource: t.procedure
+        .input(z.object({ sourcePath: z.string().trim().min(1, '请选择目录或数据库文件') }))
+        .mutation(({ input }) => ntqqImport.inspectSource(input.sourcePath)),
+      start: t.procedure
+        .input(
+          z.object({
+            sourcePath: z.string().trim().min(1, '请选择原版 QQ 数据目录'),
+            includeFriends: z.boolean(),
+            includeGroups: z.boolean(),
+            includeDataline: z.boolean(),
+            importMedia: z.boolean(),
+          }),
+        )
+        .mutation(({ input }) => ntqqImport.start(input)),
+      cancel: t.procedure.mutation(() => ntqqImport.cancel()),
+      progress: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => ntqqImport.getProgress(),
+          (listener) => ntqqImport.onProgress(listener),
+          signal,
+        ),
+      ),
     },
   });
 }

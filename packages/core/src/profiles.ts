@@ -1,6 +1,6 @@
 import type { Logger } from '@fraqjs/kernel';
 
-import type { AccountSettings } from '#core/model/settings.ts';
+import { type AccountSettings, type CustomAppInfo, parseCustomAppInfo } from '#core/model/settings.ts';
 
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -41,6 +41,7 @@ export interface AddAccountInput {
   /** Optional profile id whose saved sign token may be reused when `signToken` is omitted and `signUrl` matches. */
   copySignTokenFrom?: string | undefined;
   appInfo: string;
+  customAppInfo?: CustomAppInfo | undefined;
 }
 
 export function isValidUin(value: unknown): value is number {
@@ -84,6 +85,8 @@ export function readProfileSettings(profileDir: string, logger?: Logger): Partia
     if (typeof parsed.signUrl === 'string') result.signUrl = parsed.signUrl;
     if (typeof parsed.signToken === 'string') result.signToken = parsed.signToken;
     if (typeof parsed.appInfo === 'string') result.appInfo = parsed.appInfo;
+    const customAppInfo = parseCustomAppInfo(parsed.customAppInfo);
+    if (customAppInfo) result.customAppInfo = customAppInfo;
     return result;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ERR_SQLITE_ERROR') {
@@ -224,11 +227,13 @@ export class ProfileStore {
         }
       }
     }
+    const customAppInfo = parseCustomAppInfo(input.customAppInfo);
     return {
       uin: input.uin,
       signUrl: input.signUrl,
       signToken,
       appInfo: input.appInfo,
+      ...(customAppInfo ? { customAppInfo } : {}),
     };
   }
 

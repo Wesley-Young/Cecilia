@@ -1,33 +1,61 @@
-import type { Sender } from '@acidify/cecilia-plugin-sdk/model';
+import {
+  type MessageSearchCursor,
+  type MessageSearchHit,
+  type MessageSearchPage,
+  type SearchMessageType,
+  searchMessageTypes,
+} from '@acidify/cecilia-plugin-sdk/model';
 
 import { foldTraditionalChinese } from './cjk-fold.ts';
-import type { Peer } from './peer.ts';
 
-/** Cursor for keyset pagination over reverse-chronological search hits (`time DESC, id DESC`). */
-export interface MessageSearchCursor {
-  time: number;
-  id: number;
+export {
+  type MessageSearchCursor,
+  type MessageSearchHit,
+  type MessageSearchPage,
+  type SearchMessageType,
+  searchMessageTypes,
+};
+
+/** Maximum number of distinct speakers selected in one message search filter. */
+export const maxSearchSenderFilters = 20;
+
+/** One speaker who has sent local messages in a conversation, for multi-select search filtering. */
+export interface MessageSearchSender {
+  uin: number;
+  name: string;
+  /** Searchable aliases (live card/remark/nickname plus stored fallback name) for client-side filtering. */
+  searchNames: string[];
+  /** Unix time in seconds of the speaker's latest sent local message in this conversation. */
+  lastTime: number;
+  /** Whether this speaker is the signed-in account. */
+  isSelf: boolean;
 }
 
-/** One message matched by a full-text search query. */
-export interface MessageSearchHit {
-  id: number;
-  peer: Peer;
-  seq: number;
-  /** Unix time in seconds. */
-  time: number;
-  sender: Sender;
-  outgoing: boolean;
-  /** Extracted plain searchable text from the message's segments. */
-  text: string;
+/** One day-bucket window in the user's local timezone for querying message activity. */
+export interface SearchDateWindow {
+  /** Calendar date key (`YYYY-MM-DD`). */
+  date: string;
+  /** Inclusive Unix timestamp in seconds (local midnight). */
+  startTime: number;
+  /** Exclusive Unix timestamp in seconds (next local midnight). */
+  endTime: number;
 }
 
-/** One page of full-text message search results. */
-export interface MessageSearchPage {
-  items: MessageSearchHit[];
-  nextCursor: MessageSearchCursor | null;
-  /** True while background FTS index backfill is still catching up on older local messages. */
+/** Local message calendar availability for one conversation across requested day windows. */
+export interface SearchActiveDatesResult {
+  /** Earliest sent local message Unix timestamp in seconds, or `null` when empty. */
+  minTime: number | null;
+  /** Latest sent local message Unix timestamp in seconds, or `null` when empty. */
+  maxTime: number | null;
+  /** Subset of requested `date` keys that contain at least one sent local message. */
+  activeDates: string[];
+}
+
+/** Live background FTS5 backfill status for local message search. */
+export interface MessageSearchIndexState {
   indexing: boolean;
+  /** Approximate number of local messages remaining to be indexed; 0 when idle. */
+  remaining: number;
 }
 
 /** Maximum query length accepted by full-text search. */

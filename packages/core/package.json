@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-core",
-  "version": "0.22.2",
+  "version": "0.25.0",
   "description": "Headless IM domain services, plugins, and models for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",
@@ -108,6 +108,14 @@
     "./faces/service": {
       "cecilia-source": "./src/faces/service.ts",
       "default": "./src/faces/service.ts"
+    },
+    "./import": {
+      "cecilia-source": "./src/import/index.ts",
+      "default": "./src/import/index.ts"
+    },
+    "./import/service": {
+      "cecilia-source": "./src/import/service.ts",
+      "default": "./src/import/service.ts"
     },
     "./mock": {
       "cecilia-source": "./src/mock/index.ts",

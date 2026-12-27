@@ -2,6 +2,71 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.25.0] - 2026-12-26
+
+### Features
+
+- Implement original NTQQ chat history importing ([351c980](https://github.com/Wesley-Young/Cecilia/commit/351c98066b7e202d9e624aa97143b99a689f5716))
+
+### Improvements & Refactors
+
+- Move chat search to new dialog ([d4e5adc](https://github.com/Wesley-Young/Cecilia/commit/d4e5adcccdf9300406c2fa252dd8f99656a31aa1))
+
+### Other Changes
+
+- Bump Typeproto to 0.4.2 ([6ace3a7](https://github.com/Wesley-Young/Cecilia/commit/6ace3a7a36a59eaa29f92095960adac4cc7669d6))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.24.0...v0.25.0
+
+## [v0.24.0] - 2026-12-26
+
+### Features
+
+- Implement dataline message sending ([0f7f95a](https://github.com/Wesley-Young/Cecilia/commit/0f7f95a2a1175fe3ff5c8f543325bf0e51403517))
+- Implement more types of group notifications ([cd2051a](https://github.com/Wesley-Young/Cecilia/commit/cd2051a8ad671c772b85f4bc945a741e912f9cc0))
+- Support customizing AppInfo ([82359c3](https://github.com/Wesley-Young/Cecilia/commit/82359c320670f9c18b4518b4a9629af76aab3f83))
+- Support rkey caching and image download cancelling ([3e65ad0](https://github.com/Wesley-Young/Cecilia/commit/3e65ad068316e865cb73b7b30b97a1d29c1a5c97))
+
+### Improvements & Refactors
+
+- Refine forward viewer bubble display ([f7af2ee](https://github.com/Wesley-Young/Cecilia/commit/f7af2eeb445c9dc9bce5bb0650a9d8daca783e7c))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.23.1...v0.24.0
+
+## [v0.23.1] - 2026-12-24
+
+### Features
+
+- Implement configurable mention-on-reply ([405372d](https://github.com/Wesley-Young/Cecilia/commit/405372df0388d37414f63c493991efd84435969e))
+- Implement local group category management ([f53da76](https://github.com/Wesley-Young/Cecilia/commit/f53da7649809e66faaa55b2d40223d495a51afb6))
+
+### Improvements & Refactors
+
+- Make images within composer previewable ([8604886](https://github.com/Wesley-Young/Cecilia/commit/860488673a33ade9b3033e9854919855c4203c82))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.23.0...v0.23.1
+
+## [v0.23.0] - 2026-12-24
+
+### Features
+
+- Implement group album viewing ([ad8c982](https://github.com/Wesley-Young/Cecilia/commit/ad8c982b70a760cb61922bcad97446931e6b8681))
+- Implement dataline messages receiving ([5ae4cd6](https://github.com/Wesley-Young/Cecilia/commit/5ae4cd6fe7c850d239deb3f72f99674a3588006a))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.22.3...v0.23.0
+
+## [v0.22.3] - 2026-12-23
+
+### Features
+
+- Show Qzone button on all user profile cards ([92c12b7](https://github.com/Wesley-Young/Cecilia/commit/92c12b7fdf4afa503279d5e2bbabbeebb786a505))
+
+### Bug Fixes
+
+- Fix unexpected recall timestamp ([42da912](https://github.com/Wesley-Young/Cecilia/commit/42da91213a149de1d6ac86b940c2da158b261e26))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.22.2...v0.22.3
+
 ## [v0.22.2] - 2026-12-21
 
 ### Bug Fixes

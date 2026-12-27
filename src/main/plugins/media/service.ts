@@ -124,8 +124,8 @@ export class MediaCacheService {
     return this.imageCache.getCached(accountId, fileId);
   }
 
-  cacheImage(accountId: string, fileId: string, url: string): Promise<CachedImage> {
-    return this.imageCache.cache(accountId, fileId, url);
+  cacheImage(accountId: string, fileId: string, url: string, signal?: AbortSignal): Promise<CachedImage> {
+    return this.imageCache.cache(accountId, fileId, url, signal);
   }
 
   onImageProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void {
@@ -194,6 +194,26 @@ export class MediaCacheService {
 
   clearVideo(accountId: string): Promise<void> {
     return this.video.clear(accountId);
+  }
+
+  importImage(accountId: string, fileId: string, data: Uint8Array): Promise<boolean> {
+    return this.imageCache.importLocal(accountId, fileId, data);
+  }
+
+  importVoice(accountId: string, fileId: string, raw: Uint8Array): Promise<boolean> {
+    return this.voice.importLocal(accountId, fileId, raw);
+  }
+
+  importVideo(accountId: string, fileId: string, srcPath: string): Promise<boolean> {
+    return this.video.importLocal(accountId, fileId, srcPath);
+  }
+
+  async clearImportedMedia(accountId: string): Promise<void> {
+    await Promise.all([
+      this.imageCache.clearImported(accountId),
+      this.voice.clearImported(accountId),
+      this.video.clearImported(accountId),
+    ]);
   }
 
   dispose() {

@@ -2,7 +2,7 @@
   "name": "cecilia",
   "productName": "Cecilia",
   "private": true,
-  "version": "0.22.2",
+  "version": "0.25.0",
   "description": "Your favorite desktop IM, optimized.",
   "author": "Wei FeiYang",
   "license": "GPL-3.0-only",
@@ -40,6 +40,7 @@
   },
   "dependencies": {
     "@acidify/core": "catalog:",
+    "@saltify/typeproto": "^0.4.2",
     "silk-wasm": "catalog:"
   },
   "devDependencies": {

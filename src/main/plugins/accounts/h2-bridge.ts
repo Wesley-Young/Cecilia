@@ -1,11 +1,18 @@
 import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
+import type {
+  ImportAccountContext,
+  ImportBatchInput,
+  ImportBatchResult,
+  ImportedConversationMeta,
+  ImportFinalizeResult,
+} from '@acidify/cecilia-core/model/import';
 import { type Http2CoreClient, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
 import type { PortClientMessage, PortServerMessage } from '@acidify/cecilia-rpc/port-protocol';
 import type { FileUploadFinishEvent } from '@acidify/cecilia-rpc/routes/media';
 import { TRPCError } from '@trpc/server';
 import type { MessagePortMain } from 'electron';
 
-import type { FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import type { FileUploadProgressCallback, FileUploadTransport, HistoryImportTransport } from './service.ts';
 
 type TRPCErrorCode = TRPCError['code'];
 
@@ -184,6 +191,49 @@ export class Http2FileUploadTransport implements FileUploadTransport {
 
   async abort(uploadId: string): Promise<void> {
     await this.mutate('media.abortFileUpload', { uploadId });
+  }
+
+  close() {
+    this.abortController.abort();
+  }
+
+  private async mutate<T>(path: string, input: unknown): Promise<T> {
+    try {
+      const response = await this.client.call('mutation', path, input, this.abortController.signal);
+      if (response.ok) return response.data as T;
+      throw toTrpcError(response.error);
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      throw toTrpcError(error);
+    }
+  }
+}
+
+/**
+ * `HistoryImportTransport` backed by a multiplexed `Http2CoreClient` for remote daemon deployments.
+ */
+export class Http2HistoryImportTransport implements HistoryImportTransport {
+  private readonly client: Http2CoreClient;
+  private readonly abortController = new AbortController();
+
+  constructor(client: Http2CoreClient) {
+    this.client = client;
+  }
+
+  getAccountContext(): Promise<ImportAccountContext> {
+    return this.mutate<ImportAccountContext>('import.accountContext', undefined);
+  }
+
+  requestDbKey(meta: Uint8Array): Promise<Uint8Array> {
+    return this.mutate<Uint8Array>('import.requestDbKey', { meta });
+  }
+
+  ingestBatch(input: ImportBatchInput): Promise<ImportBatchResult> {
+    return this.mutate<ImportBatchResult>('import.ingestBatch', input);
+  }
+
+  finalize(conversations?: ImportedConversationMeta[]): Promise<ImportFinalizeResult> {
+    return this.mutate<ImportFinalizeResult>('import.finalize', conversations ? { conversations } : undefined);
   }
 
   close() {

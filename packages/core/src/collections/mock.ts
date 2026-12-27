@@ -1,5 +1,6 @@
 import {
   buildCollectionRawHtml,
+  buildCollectionRichMediaHtml,
   type CollectionAuthor,
   type CollectionContent,
   type CollectionCreateResult,
@@ -7,6 +8,7 @@ import {
   type CollectionCustomGroupList,
   type CollectionDeleteResult,
   type CollectionEditResult,
+  type CollectionEmbeddedMediaUpload,
   type CollectionFileDownloadInfo,
   type CollectionFileInfo,
   type CollectionFullItem,
@@ -15,10 +17,29 @@ import {
   type CollectionListOptions,
   type CollectionPage,
   type CollectionPicInfo,
+  type CollectionRichMediaItem,
   type CollectionUserInfo,
+  type CreateMediaCollectionInput,
   type CreateTextCollectionInput,
   collectionKindToRawType,
 } from '#core/model/collection.ts';
+import { type ImageFormat, sniffImageFormat } from '#core/model/segment.ts';
+
+import { createHash } from 'node:crypto';
+
+const imageMimeTypes = {
+  png: 'image/png',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  tiff: 'image/tiff',
+} satisfies Record<ImageFormat, string>;
+
+function bytesToImageDataUri(data: Uint8Array): string {
+  const format = sniffImageFormat(data) ?? 'png';
+  return `data:${imageMimeTypes[format]};base64,${Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64')}`;
+}
 
 function svgDataUri(bgStart: string, bgEnd: string, title: string, subtitle: string): string {
   const svg = [
@@ -508,12 +529,64 @@ export class MockCollectionStore {
     };
   }
 
+  private buildUploadedEmbedded(mediaUploads?: readonly CollectionEmbeddedMediaUpload[]): {
+    pics: CollectionPicInfo[];
+    files: CollectionFileInfo[];
+  } {
+    const pics: CollectionPicInfo[] = [];
+    const files: CollectionFileInfo[] = [];
+    for (const attachment of mediaUploads ?? []) {
+      if (attachment.type === 'image') {
+        const md5 = createHash('md5').update(attachment.data).digest('hex');
+        const sha1 = createHash('sha1').update(attachment.data).digest('hex');
+        const picId = `mock-pic-${++this.nextId}`;
+        pics.push({
+          uri: bytesToImageDataUri(attachment.data),
+          md5,
+          sha1,
+          name: attachment.fileName?.trim() || `${md5}.png`,
+          note: attachment.note ?? '',
+          width: Math.max(1, Math.trunc(attachment.width)),
+          height: Math.max(1, Math.trunc(attachment.height)),
+          size: attachment.data.byteLength,
+          type: 1,
+          owner: makeAuthor(this.selfUin, '我自己'),
+          picId,
+        });
+      } else {
+        const md5 = createHash('md5').update(attachment.data).digest('hex');
+        const sha1 = createHash('sha1').update(attachment.data).digest('hex');
+        files.push({
+          src: 1,
+          uid: this.selfUin,
+          bid: 1,
+          fid: `mock-file-${++this.nextId}`,
+          name: attachment.fileName,
+          size: attachment.data.byteLength,
+          md5,
+          sha1,
+          category: 0,
+          ntUid: `u_mock_${this.selfUin}`,
+        });
+      }
+    }
+    return { pics, files };
+  }
+
   createText(input: CreateTextCollectionInput): CollectionCreateResult {
     const now = Date.now();
     const cid = `mock-cid-${++this.nextId}`;
     const title = input.title?.trim() ?? '';
     const text = input.text.trim();
-    const brief = text || title;
+    const { pics, files } = this.buildUploadedEmbedded(input.mediaUploads);
+    const brief = text || title || files[0]?.name || '';
+    const sectionItems: CollectionRichMediaItem[] = [];
+    if (text) {
+      sectionItems.push({ type: 1, paragraph: { text, style: null }, anchor: null, picInfo: null });
+    }
+    for (const pic of pics) {
+      sectionItems.push({ type: 2, paragraph: null, anchor: null, picInfo: pic });
+    }
     const item: CollectionItem = {
       cid,
       type: 'rich_media',
@@ -534,7 +607,7 @@ export class MockCollectionStore {
           title,
           subTitle: '',
           brief,
-          picList: [],
+          picList: pics,
           contentType: 1,
           originalUri: '',
           publisher: '',
@@ -550,28 +623,201 @@ export class MockCollectionStore {
       text: null,
       audio: null,
       richMedia: {
-        sections: [
-          {
-            items: [{ type: 1, paragraph: { text: brief, style: null }, anchor: null, picInfo: null }],
-          },
-        ],
-        rawData: buildCollectionRawHtml(brief),
+        sections: sectionItems.length > 0 ? [{ items: sectionItems }] : [],
+        rawData: buildCollectionRichMediaHtml(text, pics, files),
         bizDataList: [],
-        picList: [],
-        fileList: [],
+        picList: pics,
+        fileList: files,
       },
     };
     this.entries.unshift({ item, content });
     return { cid, modifyTime: now, shareUrl: '' };
   }
 
-  editItem(item: CollectionItem, content: CollectionContent): CollectionEditResult {
+  createMedia(input: CreateMediaCollectionInput): CollectionCreateResult {
+    const now = Date.now();
+    const cid = `mock-cid-${++this.nextId}`;
+    const customGroupId = input.customGroupId ?? 0;
+    const baseItem = {
+      cid,
+      status: 1,
+      author: makeAuthor(this.selfUin, '我自己'),
+      bid: 1,
+      category: 2,
+      createTime: now,
+      collectTime: now,
+      modifyTime: now,
+      sequence: String(10_000 + this.nextId),
+      bizKey: '',
+      bizDataList: [],
+      shareUrl: '',
+      customGroupId,
+      securityBeat: false,
+      qzoneUgcKey: '',
+    };
+
+    const { media } = input;
+    if (media.type === 'image') {
+      const { pics } = this.buildUploadedEmbedded([media]);
+      const pic = pics[0];
+      const item: CollectionItem = {
+        ...baseItem,
+        type: 'rich_media',
+        rawType: collectionKindToRawType.rich_media,
+        summary: {
+          ...emptySummary(),
+          richMedia: {
+            title: '',
+            subTitle: '',
+            brief: media.note ?? '',
+            picList: pics,
+            contentType: 1,
+            originalUri: '',
+            publisher: '',
+            richMediaVersion: 1,
+          },
+        },
+      };
+      const content: CollectionContent = {
+        text: null,
+        audio: null,
+        richMedia: {
+          sections: pic ? [{ items: [{ type: 2, paragraph: null, anchor: null, picInfo: pic }] }] : [],
+          rawData: buildCollectionRichMediaHtml('', pics, []),
+          bizDataList: [],
+          picList: pics,
+          fileList: [],
+        },
+      };
+      this.entries.unshift({ item, content });
+      return { cid, modifyTime: now, shareUrl: '' };
+    }
+
+    if (media.type === 'file') {
+      const { files } = this.buildUploadedEmbedded([media]);
+      const fileInfo = files[0] ?? null;
+      const item: CollectionItem = {
+        ...baseItem,
+        type: 'file',
+        rawType: collectionKindToRawType.file,
+        summary: {
+          ...emptySummary(),
+          file: { fileInfo, srcFileInfo: null },
+        },
+      };
+      this.entries.unshift({ item, content: { text: null, audio: null, richMedia: null } });
+      return { cid, modifyTime: now, shareUrl: '' };
+    }
+
+    if (media.type === 'video') {
+      const { files } = this.buildUploadedEmbedded([{ type: 'file', data: media.data, fileName: media.fileName }]);
+      const storeFileInfo = files[0] ?? null;
+      let previewPicInfo: CollectionPicInfo | null = null;
+      if (media.cover && media.cover.byteLength > 0) {
+        const { pics } = this.buildUploadedEmbedded([
+          {
+            type: 'image',
+            data: media.cover,
+            width: media.coverWidth || 640,
+            height: media.coverHeight || 360,
+            fileName: `${media.fileName}.jpg`,
+          },
+        ]);
+        previewPicInfo = pics[0] ?? null;
+      }
+      const item: CollectionItem = {
+        ...baseItem,
+        type: 'video',
+        rawType: collectionKindToRawType.video,
+        summary: {
+          ...emptySummary(),
+          video: {
+            title: media.title?.trim() || media.fileName,
+            duration: Math.max(0, Math.trunc(media.duration)),
+            format: media.format ?? 0,
+            category: 0,
+            previewType: previewPicInfo ? 1 : 0,
+            previewPicInfo,
+            storeType: 1,
+            storeFileInfo,
+          },
+        },
+      };
+      this.entries.unshift({ item, content: { text: null, audio: null, richMedia: null } });
+      return { cid, modifyTime: now, shareUrl: '' };
+    }
+
+    const item: CollectionItem = {
+      ...baseItem,
+      type: 'audio',
+      rawType: collectionKindToRawType.audio,
+      summary: {
+        ...emptySummary(),
+        audio: {
+          duration: Math.max(0, Math.trunc(media.duration)),
+          stt: media.stt ?? '',
+          note: media.note ?? '',
+        },
+      },
+    };
+    const content: CollectionContent = {
+      text: null,
+      audio: {
+        dataBase64: Buffer.from(media.data.buffer, media.data.byteOffset, media.data.byteLength).toString('base64'),
+      },
+      richMedia: null,
+    };
+    this.entries.unshift({ item, content });
+    return { cid, modifyTime: now, shareUrl: '' };
+  }
+
+  editItem(
+    item: CollectionItem,
+    content: CollectionContent,
+    mediaUploads?: readonly CollectionEmbeddedMediaUpload[],
+  ): CollectionEditResult {
     const now = Date.now();
     const index = this.entries.findIndex((entry) => entry.item.cid === item.cid);
     if (index !== -1) {
+      const { pics, files } = this.buildUploadedEmbedded(mediaUploads);
+      let nextItem: CollectionItem = { ...item, modifyTime: now };
+      let nextContent: CollectionContent = content;
+      if (pics.length > 0 || files.length > 0) {
+        const rmSummary = nextItem.summary?.richMedia;
+        if (rmSummary && nextItem.summary) {
+          nextItem = {
+            ...nextItem,
+            summary: {
+              ...nextItem.summary,
+              richMedia: {
+                ...rmSummary,
+                picList: [...rmSummary.picList, ...pics],
+              },
+            },
+          };
+        }
+        const rmContent = nextContent.richMedia;
+        const mergedPics = [...(rmContent?.picList ?? []), ...pics];
+        const mergedFiles = [...(rmContent?.fileList ?? []), ...files];
+        const appendedSections =
+          pics.length > 0
+            ? [{ items: pics.map((pic) => ({ type: 2, paragraph: null, anchor: null, picInfo: pic })) }]
+            : [];
+        const appendedHtml = buildCollectionRichMediaHtml('', pics, files);
+        nextContent = {
+          ...nextContent,
+          richMedia: {
+            sections: [...(rmContent?.sections ?? []), ...appendedSections],
+            rawData: rmContent?.rawData ? `${rmContent.rawData}${appendedHtml}` : appendedHtml,
+            bizDataList: rmContent?.bizDataList ?? [],
+            picList: mergedPics,
+            fileList: mergedFiles,
+          },
+        };
+      }
       this.entries[index] = {
-        item: { ...item, modifyTime: now },
-        content,
+        item: nextItem,
+        content: nextContent,
       };
     }
     return { modifyTime: now };

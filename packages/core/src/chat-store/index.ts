@@ -24,6 +24,7 @@ export const ChatStorePlugin = definePlugin({
     );
     ctx.provide(ChatStore, store);
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));
+    ctx.on('client/dataline-message', (message) => store.receiveDataline(message, true).then(() => undefined));
     ctx.on('client/recall', ({ peer, seq, operatorUin }) => store.recall(peer, seq, operatorUin));
     ctx.on('client/nudge', (event) => store.recordNudge(event).then(() => undefined));
     ctx.on('client/group-member-increase', (event) => store.recordGroupMemberIncrease(event).then(() => undefined));

@@ -4,7 +4,7 @@ import { Forward, ListChecks, Quote, RotateCw, Trash2, Undo2 } from 'lucide-reac
 import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
+import { useHasMessageMenuHeader, useRowMessageMenuItems } from '@/lib/extensions/message-context';
 
 export type ForwardSegment = Extract<Segment, { type: 'forward' }>;
 
@@ -46,14 +46,16 @@ export function ForwardCard({
 }) {
   const openForward = useForwardViewer();
   const hasMenuHeader = useHasMessageMenuHeader();
+  const extMenuItems = useRowMessageMenuItems();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
   const footer = segment.summary || '查看转发消息';
   const canOpen = Boolean(openForward && segment.resId);
   const hasPrimary = Boolean(onReply || onForward || onSelect || onRetry);
+  const hasExt = extMenuItems.length > 0;
   const hasDanger = Boolean(onRecall || onDelete);
-  const hasItems = hasPrimary || hasDanger;
+  const hasItems = hasPrimary || hasExt || hasDanger;
   const hasMenu = hasItems || hasMenuHeader;
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -116,13 +118,24 @@ export function ForwardCard({
                 if (key === 'retry') onRetry?.();
                 if (key === 'recall') onRecall?.();
                 if (key === 'delete') onDelete?.();
+                extMenuItems.find((item) => item.key === key)?.run();
               }}
             >
               {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
               {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
               {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
               {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
-              {hasPrimary && hasDanger && <Separator />}
+              {hasPrimary && hasExt && <Separator />}
+              {extMenuItems.map((item) => (
+                <ContextMenuItem
+                  key={item.key}
+                  id={item.key}
+                  variant={item.variant === 'danger' ? 'danger' : 'default'}
+                  icon={item.icon ?? <span className="size-3.5" />}
+                  label={item.label}
+                />
+              ))}
+              {(hasPrimary || hasExt) && hasDanger && <Separator />}
               {onRecall && (
                 <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
               )}

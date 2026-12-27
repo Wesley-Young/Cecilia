@@ -54,6 +54,14 @@ import {
   type RendererExtensionContext,
   type RendererExtensionDefinition,
 } from './types';
+import {
+  getActiveWorkspaceView,
+  jumpToWorkspaceMessage,
+  openWorkspaceChat,
+  openWorkspaceNavView,
+  subscribeActiveWorkspaceView,
+  useActiveWorkspaceView,
+} from './workspace';
 
 interface ActiveExtension {
   definition: RendererExtensionDefinition;
@@ -245,10 +253,16 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     id,
     subscriptions: bag,
     rpc: {
-      query: async <TOutput = unknown>(method: string, payload?: unknown) =>
-        (await shellClient.extensions.query.query({ id, method, payload })) as TOutput,
-      mutate: async <TOutput = unknown>(method: string, payload?: unknown) =>
-        (await shellClient.extensions.mutate.mutate({ id, method, payload })) as TOutput,
+      query: async <TOutput = unknown>(method: string, payload?: unknown, options?: { signal?: AbortSignal }) =>
+        (await shellClient.extensions.query.query(
+          { id, method, payload },
+          options?.signal ? { signal: options.signal } : undefined,
+        )) as TOutput,
+      mutate: async <TOutput = unknown>(method: string, payload?: unknown, options?: { signal?: AbortSignal }) =>
+        (await shellClient.extensions.mutate.mutate(
+          { id, method, payload },
+          options?.signal ? { signal: options.signal } : undefined,
+        )) as TOutput,
       queryKey: (method?: string, payload?: unknown) =>
         method !== undefined
           ? shell.extensions.query.queryKey(payload !== undefined ? { id, method, payload } : { id, method })
@@ -334,18 +348,16 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       getActiveChat: () => getActiveChatSnapshot(),
       useActiveChat: () => useActiveChatSnapshot(),
       onActiveChatChange: (listener) => bag.add(subscribeActiveChatSnapshot(listener)),
+      getActiveView: () => getActiveWorkspaceView(),
+      useActiveView: () => useActiveWorkspaceView(),
+      onActiveViewChange: (listener) => bag.add(subscribeActiveWorkspaceView(listener)),
+      openNavView: (viewId, options) => {
+        openWorkspaceNavView(options?.extensionId ?? id, viewId);
+      },
       openChat: (peer) => {
-        getActiveChatSession()?.openChat(peer);
+        openWorkspaceChat(peer);
       },
-      jumpToMessage: async (peer, seq) => {
-        const session = getActiveChatSession();
-        if (!session) return false;
-        if (!samePeer(session.peer, peer)) {
-          session.openChat(peer);
-          return false;
-        }
-        return await session.jumpToSeq(seq);
-      },
+      jumpToMessage: (peer, seq) => jumpToWorkspaceMessage(peer, seq),
       openSidePanel: (panelId) => {
         getActiveChatSession()?.openSidePanel(panelId);
       },
@@ -372,6 +384,29 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         return await coreClient.messages.history.query({
           peer: normalizedPeer,
           ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+        });
+      },
+      getMessagesAround: async (peer, seq, options) => {
+        assertExtensionPermission(id, 'chat:read');
+        const normalizedPeer = { scene: peer.scene, uin: peer.uin };
+        return await coreClient.messages.historyAround.query({
+          peer: normalizedPeer,
+          seq,
+          ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+          ...(options?.direction !== undefined ? { direction: options.direction } : {}),
+        });
+      },
+      searchMessages: async (options) => {
+        assertExtensionPermission(id, 'chat:read');
+        return await coreClient.messages.search.query({
+          query: options.query,
+          ...(options.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
+          ...(options.type !== undefined ? { type: options.type } : {}),
+          ...(options.startTime !== undefined ? { startTime: options.startTime } : {}),
+          ...(options.endTime !== undefined ? { endTime: options.endTime } : {}),
+          ...(options.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+          ...(options.cursor != null ? { cursor: options.cursor } : {}),
+          ...(options.limit !== undefined ? { limit: options.limit } : {}),
         });
       },
       send: async (peer, content, options) => {

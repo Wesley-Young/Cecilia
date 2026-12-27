@@ -6,6 +6,7 @@ import type {
   CollectionCustomGroupList,
   CollectionDeleteResult,
   CollectionEditResult,
+  CollectionEmbeddedMediaUpload,
   CollectionFileDownloadInfo,
   CollectionFileInfo,
   CollectionFullItem,
@@ -14,6 +15,7 @@ import type {
   CollectionListOptions,
   CollectionPage,
   CollectionUserInfo,
+  CreateMediaCollectionInput,
   CreateTextCollectionInput,
 } from '#core/model/collection.ts';
 import type {
@@ -28,9 +30,10 @@ import type {
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, RemoteDatalineMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type {
@@ -65,6 +68,8 @@ export interface SendResult {
   time: number;
   /** Server-assigned `resId` when the message contains a root merged-forward bundle. */
   forwardResId?: string;
+  /** Session-scoped dedup key returned for Dataline sends so live echoes and InfoSync never duplicate the row. */
+  datalineDedupKey?: string;
 }
 
 export interface PinnedPeers {
@@ -80,13 +85,30 @@ export interface RecallReceipt {
 
 export type FaceDetailLookup = (faceId: string) => FaceDetail | null;
 
+export interface MediaUrlOptions {
+  /** Bypasses any cached `rkey` URL template and requests a fresh temporary URL from the server. */
+  refresh?: boolean;
+}
+
 export interface FileDownloadTarget {
   peer: Peer;
   fileId: string;
-  /** Required for friend files; omitted for group files. */
+  /** Required for friend files; omitted for group and dataline files. */
   hash: string | null;
-  /** Whether this account sent the file; friend files need it to pick the right recipient UID. */
+  /** Whether this account sent the file; friend and dataline files use it to pick the right owner/recipient. */
   outgoing: boolean;
+}
+
+export interface FileDownloadLink {
+  url: string;
+  /** Optional HTTP Cookie header value required by FTN download endpoints. */
+  cookie?: string | undefined;
+}
+
+export interface FileUploadResult {
+  fileId: string;
+  /** Authoritative Dataline file message built from the FTN send result so it appears immediately without waiting for an echo. */
+  datalineMessage?: RemoteDatalineMessage;
 }
 
 export interface FileUploadTarget {
@@ -118,6 +140,14 @@ export abstract class ChatClient {
     const state = this.loginState;
     return state.kind === 'online' ? state.self : undefined;
   }
+
+  /** The logged-in account's NT UID (`u_...`), when available. */
+  get selfUid(): string | undefined {
+    return undefined;
+  }
+
+  /** Records externally learned `(uin, uid)` pairs into the client's in-memory identity cache. */
+  recordIdentities(_entries: readonly { uin: number; uid: string }[]): void {}
 
   /** True for the in-memory development mock client. */
   get isMock(): boolean {
@@ -230,26 +260,26 @@ export abstract class ChatClient {
   abstract markRead(peer: Peer, seq: number, time: number): Promise<void>;
 
   /** A temporary URL for an image segment's `fileId`; it expires after a while. */
-  abstract getImageUrl(fileId: string): Promise<string>;
+  abstract getImageUrl(fileId: string, options?: MediaUrlOptions): Promise<string>;
 
   /** A downloadable raster image URL used when re-uploading an existing image (`+1` / merged forward). */
-  getUploadableImageUrl(fileId: string): Promise<string> {
-    return this.getImageUrl(fileId);
+  getUploadableImageUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    return this.getImageUrl(fileId, options);
   }
 
   /** A temporary URL for a video segment's cover thumbnail; it expires after a while. */
-  abstract getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string>;
+  abstract getVideoThumbnailUrl(fileId: string, thumbFileId?: string, options?: MediaUrlOptions): Promise<string>;
 
   /** A downloadable raster thumbnail URL used when re-uploading an existing video in a merged forward. */
-  getUploadableVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
-    return this.getVideoThumbnailUrl(fileId, thumbFileId);
+  getUploadableVideoThumbnailUrl(fileId: string, thumbFileId?: string, options?: MediaUrlOptions): Promise<string> {
+    return this.getVideoThumbnailUrl(fileId, thumbFileId, options);
   }
 
   /** A temporary download URL for a video segment's `fileId`; it expires after a while. */
-  abstract getVideoUrl(fileId: string): Promise<string>;
+  abstract getVideoUrl(fileId: string, options?: MediaUrlOptions): Promise<string>;
 
   /** A temporary download URL for a voice (`record`) segment's `fileId`; it expires after a while. */
-  abstract getRecordUrl(fileId: string): Promise<string>;
+  abstract getRecordUrl(fileId: string, options?: MediaUrlOptions): Promise<string>;
 
   /** Transcribes a voice (`record`) message in a friend or group chat to text on demand. */
   abstract transcribeVoice(peer: Peer, seq: number): Promise<string>;
@@ -257,11 +287,22 @@ export abstract class ChatClient {
   /** A temporary download URL for a file segment; it expires after a while. */
   abstract getFileUrl(target: FileDownloadTarget): Promise<string>;
 
-  /** Streams a local file to a friend or group chat (and broadcasts it), returning the server's file ID. */
-  abstract uploadFile(target: FileUploadTarget): Promise<string>;
+  /** Temporary download URL plus optional HTTP Cookie header for a file segment (needed by dataline FTN files). */
+  async getFileDownload(target: FileDownloadTarget): Promise<FileDownloadLink> {
+    return { url: await this.getFileUrl(target) };
+  }
+
+  /** Streams a local file to a friend, group, or dataline device (and broadcasts it), returning the server's file ID. */
+  abstract uploadFile(target: FileUploadTarget): Promise<FileUploadResult>;
 
   /** One page of folders and files directly inside `folderId` (defaults to `'/'`), starting at `startIndex`. */
   abstract getGroupFiles(group: number, folderId?: string, startIndex?: number, limit?: number): Promise<GroupFileList>;
+
+  /** One page of a group's photo albums, cursor-paginated via `attachInfo`. */
+  abstract getGroupAlbums(group: number, attachInfo?: string): Promise<GroupAlbumPage>;
+
+  /** One page of batches and media items inside one group album, cursor-paginated via `attachInfo`. */
+  abstract getGroupAlbumMedia(group: number, albumId: string, attachInfo?: string): Promise<GroupAlbumMediaPage>;
 
   /** One 0-based page of a group's essence messages (`pageSize` items per page). */
   abstract getGroupEssenceMessages(group: number, pageIndex: number, pageSize: number): Promise<GroupEssencePage>;
@@ -326,9 +367,20 @@ export abstract class ChatClient {
     options?: { needThumb?: boolean; thumbSize?: number },
   ): Promise<CollectionFileDownloadInfo>;
   abstract createTextCollection(input: CreateTextCollectionInput): Promise<CollectionCreateResult>;
-  abstract editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult>;
+  abstract createMediaCollection(input: CreateMediaCollectionInput): Promise<CollectionCreateResult>;
+  abstract editCollectionItem(
+    item: CollectionItem,
+    content: CollectionContent,
+    mediaUploads?: readonly CollectionEmbeddedMediaUpload[],
+  ): Promise<CollectionEditResult>;
   abstract deleteCollectionItems(cids: string[]): Promise<CollectionDeleteResult>;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */
   abstract getQuickLoginCredentials(): Promise<QuickLoginCredentials>;
+
+  /** Exchanges an NTQQ local database header `ps_key` for its plaintext SQLCipher key (`OidbSvcTrpcTcp.0xcde_2`). */
+  abstract requestDbDecryptKey(meta: Uint8Array): Promise<Uint8Array>;
+
+  /** Fetches the lossless raw `CommonMessage` protobuf bytes for a friend or group message by `(peer, seq)`. */
+  abstract getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array | null>;
 }

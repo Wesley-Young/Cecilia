@@ -319,29 +319,33 @@ async function rasterizeToPngDataUrl(dataUrl: string): Promise<string> {
  */
 export async function copyImage(input: CopyImageInput): Promise<void> {
   const { src, fileId, summary, subType } = input;
-  const htmlSrc = (fileId && src.startsWith('data:')) || src.startsWith('/') ? undefined : src;
-  const html = partsToHtml([
-    {
-      type: 'image',
-      ...(fileId ? { fileId } : {}),
-      ...(htmlSrc ? { src: htmlSrc } : {}),
-      summary: summary || '[图片]',
-      ...(subType ? { subType } : {}),
-    },
-  ]);
+  const htmlSrc =
+    (fileId && src.startsWith('data:')) || src.startsWith('/') || src.startsWith('blob:') ? undefined : src;
+  const html =
+    fileId || htmlSrc
+      ? partsToHtml([
+          {
+            type: 'image',
+            ...(fileId ? { fileId } : {}),
+            ...(htmlSrc ? { src: htmlSrc } : {}),
+            summary: summary || '[图片]',
+            ...(subType ? { subType } : {}),
+          },
+        ])
+      : undefined;
 
-  // Avoid shipping non-PNG/JPEG data URLs (e.g. local outgoing GIFs) to main only to bounce them back for decoding.
-  if (src.startsWith('data:') && !nativeImageDataUrl.test(src)) {
+  // Avoid shipping non-PNG/JPEG data URLs (e.g. local outgoing GIFs) or renderer-only blob URLs to main.
+  if (src.startsWith('blob:') || (src.startsWith('data:') && !nativeImageDataUrl.test(src))) {
     const pngDataUrl = await rasterizeToPngDataUrl(src);
-    const result = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, html });
+    const result = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, ...(html ? { html } : {}) });
     if (result.status !== 'copied') throw new Error('无法复制这种格式的图片');
     return;
   }
 
-  const first = await shellClient.clipboard.copyImage.mutate({ src, html });
+  const first = await shellClient.clipboard.copyImage.mutate({ src, ...(html ? { html } : {}) });
   if (first.status === 'copied') return;
 
   const pngDataUrl = await rasterizeToPngDataUrl(first.dataUrl ?? src);
-  const second = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, html });
+  const second = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, ...(html ? { html } : {}) });
   if (second.status !== 'copied') throw new Error('无法复制这种格式的图片');
 }

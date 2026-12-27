@@ -54,7 +54,7 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
-import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
+import { useHasMessageMenuHeader, useRowMessageMenuItems } from '@/lib/extensions/message-context';
 import {
   useDisplayTextTransform,
   useLinkResolution,
@@ -72,7 +72,7 @@ import {
   useChatImageProgress,
 } from '@/lib/image-cache';
 import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
-import { core, errorMessage } from '@/lib/rpc';
+import { core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
 import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
 
 export { isPicture, type PictureSegment };
@@ -213,6 +213,7 @@ function Picture(props: {
   } = props;
   const copy = useMutation({ mutationFn: copyImage });
   const hasMenuHeader = useHasMessageMenuHeader();
+  const extMenuItems = useRowMessageMenuItems();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -257,7 +258,8 @@ function Picture(props: {
   };
   const hasPrimary = Boolean(ready || onReply || showPlusOne || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
-  const hasItems = hasPrimary || hasDanger;
+  const hasExt = extMenuItems.length > 0;
+  const hasItems = hasPrimary || hasExt || hasDanger;
   const hasMenu = hasItems || hasMenuHeader;
   const menu = hasMenu && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
@@ -278,6 +280,7 @@ function Picture(props: {
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
             if (key === 'delete') onDelete?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
@@ -291,7 +294,17 @@ function Picture(props: {
           {ready && onFavorite && (
             <ContextMenuItem id="favorite" icon={<Heart className="size-3.5" />} label="存表情" />
           )}
-          {hasPrimary && hasDanger && <Separator />}
+          {hasPrimary && hasExt && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
+          {(hasPrimary || hasExt) && hasDanger && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}
@@ -565,13 +578,13 @@ export function VideoView({
   onRecall?: () => void;
 }) {
   const openVideo = useVideoViewer();
-  const url = useQuery(
-    core.media.videoThumbnailUrl.queryOptions(
-      { fileId: segment.fileId, ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}) },
-      { staleTime: imageUrlLifetime },
-    ),
-  );
+  const videoThumbInput = {
+    fileId: segment.fileId,
+    ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}),
+  };
+  const url = useQuery(core.media.videoThumbnailUrl.queryOptions(videoThumbInput, { staleTime: imageUrlLifetime }));
   const imageRef = useRef<HTMLImageElement>(null);
+  const refreshedUrlRef = useRef<string | undefined>(undefined);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -585,6 +598,8 @@ export function VideoView({
     const element = imageRef.current;
     if (src && element?.complete && element.naturalWidth > 0) setLoaded(src);
   }, [src]);
+
+  const extMenuItems = useRowMessageMenuItems(menuAt !== undefined);
 
   const openMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -629,7 +644,23 @@ export function VideoView({
             alt="视频封面"
             draggable={false}
             onLoad={() => setLoaded(src)}
-            onError={() => setBroken(src)}
+            onError={() => {
+              if (/^https?:\/\//.test(src) && /[?&]rkey=[^&#]+/.test(src) && refreshedUrlRef.current !== src) {
+                refreshedUrlRef.current = src;
+                void coreClient.media.videoThumbnailUrl
+                  .query({ ...videoThumbInput, refresh: true })
+                  .then((freshUrl) => {
+                    if (freshUrl && freshUrl !== src) {
+                      queryClient.setQueryData(core.media.videoThumbnailUrl.queryKey(videoThumbInput), freshUrl);
+                    } else {
+                      setBroken(src);
+                    }
+                  })
+                  .catch(() => setBroken(src));
+                return;
+              }
+              setBroken(src);
+            }}
             className={`size-full object-cover transition-opacity duration-150 ${ready ? 'opacity-100' : 'opacity-0'}`}
           />
         )}
@@ -666,15 +697,26 @@ export function VideoView({
             if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
           <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
-          {(onReply || onForward || onSelect || onRecall) && <Separator />}
+          {(onReply || onForward || onSelect || extMenuItems.length > 0 || onRecall) && <Separator />}
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
-          {(onReply || onForward || onSelect) && onRecall && <Separator />}
+          {(onReply || onForward || onSelect) && extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
+          {(onReply || onForward || onSelect || extMenuItems.length > 0) && onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}

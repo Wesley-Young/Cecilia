@@ -17,6 +17,17 @@ export interface ChatImageProgress {
 
 const progressByFileId = new Map<string, ChatImageProgress>();
 const listenersByFileId = new Map<string, Set<() => void>>();
+/** One-shot `fileId`s whose next `imageUrl` fetch should bypass any cached `rkey` template. */
+const pendingRefreshFileIds = new Set<string>();
+const rkeyParamPattern = /[?&]rkey=[^&#]+/;
+
+function abortError(): DOMException {
+  return new DOMException('Aborted', 'AbortError');
+}
+
+function hasRKeyParam(url: string): boolean {
+  return /^https?:\/\//.test(url) && rkeyParamPattern.test(url);
+}
 
 function notifyFileId(fileId: string) {
   const listeners = listenersByFileId.get(fileId);
@@ -78,8 +89,14 @@ export function useChatImageProgress(fileId: string | undefined): ChatImageProgr
   return useSyncExternalStore(subscribe, () => (fileId ? progressByFileId.get(fileId) : undefined));
 }
 
+/** Marks `fileId` so its next remote URL lookup bypasses any cached `rkey` template. */
+export function markChatImageRefresh(fileId: string) {
+  pendingRefreshFileIds.add(fileId);
+}
+
 /** Resets a failed or broken chat image query back to pending so it fetches a fresh URL and retries caching. */
 export function retryChatImage(fileId: string): Promise<void> {
+  pendingRefreshFileIds.add(fileId);
   return queryClient.resetQueries({ queryKey: [...chatImageKey, fileId], exact: true });
 }
 
@@ -94,17 +111,44 @@ async function activeAccountId(): Promise<string> {
 /**
  * Where to show the image of a message from. The main process keeps every image it has fetched, so the server is
  * asked for an address only the first time; an image that cannot be kept is shown from the server as before.
+ * Passes `signal` through so images scrolled out of view cancel queued/in-flight downloads, and refreshes a stale
+ * cached `rkey` once if the CDN rejects the synthesized URL.
  */
-async function resolveChatImage(fileId: string): Promise<string> {
+async function resolveChatImage(fileId: string, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) throw abortError();
   const accountId = await activeAccountId();
-  const cached = await shellClient.media.imageCached.query({ accountId, fileId });
+  if (signal?.aborted) throw abortError();
+  const cached = await shellClient.media.imageCached.query({ accountId, fileId }, { signal });
   if (cached) return cached.src;
-  const url = await coreClient.media.imageUrl.query({ fileId });
+  if (signal?.aborted) throw abortError();
+
+  const forceRefresh = pendingRefreshFileIds.delete(fileId);
+  const url = await coreClient.media.imageUrl.query(forceRefresh ? { fileId, refresh: true } : { fileId }, { signal });
+  if (signal?.aborted) throw abortError();
   // Not a server address: an image sent from here that the server does not hold yet comes as a data URL.
   if (!/^https?:/.test(url)) return url;
+
   try {
-    return (await shellClient.media.cacheImage.mutate({ accountId, fileId, url })).src;
-  } catch {
+    return (await shellClient.media.cacheImage.mutate({ accountId, fileId, url }, { signal })).src;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (!forceRefresh && hasRKeyParam(url)) {
+      try {
+        const freshUrl = await coreClient.media.imageUrl.query({ fileId, refresh: true }, { signal });
+        if (signal?.aborted) throw abortError();
+        if (!/^https?:/.test(freshUrl)) return freshUrl;
+        if (freshUrl !== url) {
+          try {
+            return (await shellClient.media.cacheImage.mutate({ accountId, fileId, url: freshUrl }, { signal })).src;
+          } catch (retryError) {
+            if (signal?.aborted) throw retryError;
+            return freshUrl;
+          }
+        }
+      } catch (refreshError) {
+        if (signal?.aborted) throw refreshError;
+      }
+    }
     return url;
   }
 }
@@ -113,6 +157,6 @@ async function resolveChatImage(fileId: string): Promise<string> {
 export const chatImageOptions = (fileId: string) =>
   queryOptions({
     queryKey: [...chatImageKey, fileId],
-    queryFn: () => resolveChatImage(fileId),
+    queryFn: ({ signal }) => resolveChatImage(fileId, signal),
     staleTime: imageUrlLifetime,
   });

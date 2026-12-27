@@ -20,9 +20,16 @@ import { TRPCError } from '@trpc/server';
 import { MessageChannelMain, type WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
-import { bridgePortToHttp2, Http2FileUploadTransport } from './h2-bridge.ts';
+import { type CoreRpcSubscribeHandlers, callHttp2Core, mapCoreRpcError } from './core-rpc.ts';
+import { bridgePortToHttp2, Http2FileUploadTransport, Http2HistoryImportTransport } from './h2-bridge.ts';
 import { corePortChannel } from './local.ts';
-import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import type {
+  AccountAlertEvent,
+  AccountRunner,
+  FileUploadProgressCallback,
+  FileUploadTransport,
+  HistoryImportTransport,
+} from './service.ts';
 
 const remoteResumeReconnectThresholdMs = 15_000;
 
@@ -70,6 +77,12 @@ export class RemoteAccountBackend implements AccountRunner {
   private readonly onDisposeHook: (() => Promise<void>) | undefined;
 
   private readonly windowBridges = new Map<WebContents, () => void>();
+  private readonly coreSubscriptions = new Set<{
+    path: string;
+    input: unknown;
+    handlers: CoreRpcSubscribeHandlers<unknown>;
+    stop?: (() => void) | undefined;
+  }>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
   private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
@@ -297,6 +310,58 @@ export class RemoteAccountBackend implements AccountRunner {
     return new Http2FileUploadTransport(this.client);
   }
 
+  openHistoryImportTransport(): HistoryImportTransport | undefined {
+    if (this.stopping) return undefined;
+    return new Http2HistoryImportTransport(this.client);
+  }
+
+  queryCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput> {
+    if (this.stopping) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号连接已断开' }));
+    }
+    return callHttp2Core<TOutput>(this.client, 'query', path, input, signal);
+  }
+
+  mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput> {
+    if (this.stopping) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号连接已断开' }));
+    }
+    return callHttp2Core<TOutput>(this.client, 'mutation', path, input, signal);
+  }
+
+  subscribeCore<TData = unknown>(path: string, input: unknown, handlers: CoreRpcSubscribeHandlers<TData>): () => void {
+    if (this.stopping) return () => {};
+    const entry: {
+      path: string;
+      input: unknown;
+      handlers: CoreRpcSubscribeHandlers<unknown>;
+      stop?: (() => void) | undefined;
+    } = {
+      path,
+      input,
+      handlers: handlers as CoreRpcSubscribeHandlers<unknown>,
+    };
+    this.coreSubscriptions.add(entry);
+    entry.stop = this.attachRemoteSubscription(entry);
+    return () => {
+      if (!this.coreSubscriptions.delete(entry)) return;
+      entry.stop?.();
+      entry.stop = undefined;
+    };
+  }
+
+  private attachRemoteSubscription(entry: {
+    path: string;
+    input: unknown;
+    handlers: CoreRpcSubscribeHandlers<unknown>;
+  }): () => void {
+    return this.client.subscribe(entry.path, entry.input, {
+      onData: (data) => entry.handlers.onData(data),
+      onError: (error) => entry.handlers.onError?.(mapCoreRpcError(error, '远端连接异常')),
+      onReset: () => entry.handlers.onReset?.(),
+    });
+  }
+
   async fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {
     if (this.stopping) {
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号连接已断开' });
@@ -325,6 +390,8 @@ export class RemoteAccountBackend implements AccountRunner {
 
     for (const close of this.windowBridges.values()) close();
     this.windowBridges.clear();
+    for (const entry of this.coreSubscriptions) entry.stop?.();
+    this.coreSubscriptions.clear();
 
     this.statusListeners.clear();
     this.alertListeners.clear();
@@ -364,6 +431,11 @@ export class RemoteAccountBackend implements AccountRunner {
 
     if (hadSnapshot && previousActiveId !== next.activeId) {
       for (const window of this.windowBridges.keys()) this.connectTo(window);
+      for (const entry of [...this.coreSubscriptions]) {
+        entry.stop?.();
+        entry.stop = this.attachRemoteSubscription(entry);
+        entry.handlers.onReset?.();
+      }
     }
   }
 

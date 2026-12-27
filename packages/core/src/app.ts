@@ -9,6 +9,7 @@ import { ChatContext } from '#core/context.ts';
 import { ConversationsPlugin } from '#core/conversations/index.ts';
 import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
+import { ImportPlugin } from '#core/import/index.ts';
 import type { AccountConfig } from '#core/model/settings.ts';
 import { QzonePlugin } from '#core/qzone/index.ts';
 import { HostSecretsPlugin } from '#core/secrets/index.ts';
@@ -51,7 +52,7 @@ export function createAccount(
   if (installClient) installClient(ctx);
   else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl });
   ctx.install(FacesPlugin, { cacheDir: config.profileDir });
-  ctx.install(ContactsPlugin);
+  ctx.install(ContactsPlugin, { profileDir: config.profileDir });
   ctx.install(ChatStorePlugin, {
     mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
     uploadsDir: config.profileDir ? join(config.profileDir, 'outgoing-files') : '',
@@ -60,6 +61,7 @@ export function createAccount(
   ctx.install(SyncPlugin);
   ctx.install(QzonePlugin);
   ctx.install(CollectionsPlugin);
+  ctx.install(ImportPlugin);
   ctx.install(AccountPlugin);
   return ctx;
 }

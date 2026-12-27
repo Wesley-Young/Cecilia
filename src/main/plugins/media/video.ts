@@ -179,6 +179,10 @@ export class VideoCache {
     return join(this.profilesDir, profileId, 'video-cache');
   }
 
+  private importedDirOf(profileId: string): string {
+    return join(this.profilesDir, profileId, 'imported-media', 'video');
+  }
+
   private publicUrlOf(profileId: string, hash: string, ext: VideoExt): string {
     return `${videoUrlPrefix}/${encodeURIComponent(profileId)}/${hash}.${ext}`;
   }
@@ -198,7 +202,79 @@ export class VideoCache {
         // Check next extension.
       }
     }
+    const importedDir = this.importedDirOf(profileId);
+    for (const ext of videoExts) {
+      const filePath = join(importedDir, `${hash}.${ext}`);
+      try {
+        const info = await stat(filePath);
+        if (!info.isFile() || info.size <= 0) continue;
+        return { path: filePath, ext, mimeType: mimeByExt[ext], size: info.size, hash };
+      } catch {
+        // Check next extension.
+      }
+    }
     return null;
+  }
+
+  /**
+   * Copies a local historical video file into `profilesDir/<accountId>/imported-media/video/`, outside LRU eviction.
+   */
+  async importLocal(accountId: string, fileId: string, srcPath: string): Promise<boolean> {
+    const profileId = assertProfileId(accountId);
+    const hash = hashFileId(fileId);
+    const dir = this.importedDirOf(profileId);
+    for (const ext of videoExts) {
+      try {
+        const existing = await stat(join(dir, `${hash}.${ext}`));
+        if (existing.isFile() && existing.size > 0) return false;
+      } catch {
+        // Not present under this extension.
+      }
+    }
+    let handle: FileHandle;
+    try {
+      handle = await open(srcPath, 'r');
+    } catch {
+      return false;
+    }
+    let ext: VideoExt;
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size <= 0 || info.size > maxVideoBytes) return false;
+      const head = Buffer.allocUnsafe(Math.min(64, info.size));
+      const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
+      ext = sniffVideoExt(head.subarray(0, bytesRead));
+    } finally {
+      await handle.close().catch(() => undefined);
+    }
+    const finalPath = join(dir, `${hash}.${ext}`);
+    const tmpPath = join(dir, `.tmp-${hash}-${randomBytes(4).toString('hex')}`);
+    try {
+      await mkdir(dir, { recursive: true });
+      await copyFile(srcPath, tmpPath);
+      await rename(tmpPath, finalPath);
+      return true;
+    } catch {
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      return false;
+    }
+  }
+
+  /** Removes all archived imported video files for `accountId`. */
+  async clearImported(accountId: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    const dir = this.importedDirOf(profileId);
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return;
+    }
+    await Promise.all(
+      names
+        .filter((name) => !name.startsWith('.'))
+        .map((name) => rm(join(dir, name), { force: true }).catch(() => undefined)),
+    );
   }
 
   /** Returns the `/video/` descriptor if this `fileId` is already cached on disk, or null on cache miss. */

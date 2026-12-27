@@ -279,6 +279,83 @@ export function sniffImageFormat(data: Uint8Array): ImageFormat | undefined {
   return undefined;
 }
 
+/** Reads pixel dimensions from PNG, GIF, JPEG, WebP, or BMP headers; undefined when unreadable. */
+export function sniffImageDimensions(data: Uint8Array): { width: number; height: number } | undefined {
+  const format = sniffImageFormat(data);
+  if (!format) return undefined;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  switch (format) {
+    case 'png': {
+      if (data.byteLength < 24) return undefined;
+      const width = view.getUint32(16, false);
+      const height = view.getUint32(20, false);
+      return width > 0 && height > 0 ? { width, height } : undefined;
+    }
+    case 'gif': {
+      if (data.byteLength < 10) return undefined;
+      const width = view.getUint16(6, true);
+      const height = view.getUint16(8, true);
+      return width > 0 && height > 0 ? { width, height } : undefined;
+    }
+    case 'bmp': {
+      if (data.byteLength < 26) return undefined;
+      const width = view.getInt32(18, true);
+      const height = Math.abs(view.getInt32(22, true));
+      return width > 0 && height > 0 ? { width, height } : undefined;
+    }
+    case 'webp': {
+      if (data.byteLength < 30) return undefined;
+      const chunk = String.fromCharCode(data[12] ?? 0, data[13] ?? 0, data[14] ?? 0, data[15] ?? 0);
+      if (chunk === 'VP8X') {
+        const width = 1 + ((data[24] ?? 0) | ((data[25] ?? 0) << 8) | ((data[26] ?? 0) << 16));
+        const height = 1 + ((data[27] ?? 0) | ((data[28] ?? 0) << 8) | ((data[29] ?? 0) << 16));
+        return width > 0 && height > 0 ? { width, height } : undefined;
+      }
+      if (chunk === 'VP8 ') {
+        const width = view.getUint16(26, true) & 0x3fff;
+        const height = view.getUint16(28, true) & 0x3fff;
+        return width > 0 && height > 0 ? { width, height } : undefined;
+      }
+      if (chunk === 'VP8L' && data.byteLength >= 25) {
+        const bits = view.getUint32(21, true);
+        const width = (bits & 0x3fff) + 1;
+        const height = ((bits >> 14) & 0x3fff) + 1;
+        return width > 0 && height > 0 ? { width, height } : undefined;
+      }
+      return undefined;
+    }
+    case 'jpeg': {
+      let offset = 2;
+      while (offset + 4 <= data.byteLength) {
+        if (data[offset] !== 0xff) break;
+        while (offset < data.byteLength && data[offset] === 0xff) offset += 1;
+        if (offset >= data.byteLength) break;
+        const marker = data[offset] ?? 0;
+        offset += 1;
+        if (marker === 0xd9 || marker === 0xda) break;
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+        if (offset + 2 > data.byteLength) break;
+        const length = view.getUint16(offset, false);
+        if (length < 2 || offset + length > data.byteLength) break;
+        const isSof =
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf);
+        if (isSof && offset + 7 <= data.byteLength) {
+          const height = view.getUint16(offset + 3, false);
+          const width = view.getUint16(offset + 5, false);
+          return width > 0 && height > 0 ? { width, height } : undefined;
+        }
+        offset += length;
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
 /** The largest image that can be sent, in bytes. */
 export const maxImageSize = 30 * 1024 * 1024;
 
@@ -635,6 +712,14 @@ export function copyableText(segments: readonly Segment[]): string {
       return segmentText(segment);
     })
     .join('');
+}
+
+/** Highest classic QQ system face ID representable in Dataline's 1-byte (`0x14 <id>`) escape encoding. */
+export const maxDatalineFaceId = 255;
+
+/** Whether `faceId` can be encoded into a Dataline text/face message (`0..255`). */
+export function isDatalineSupportedFaceId(faceId: number): boolean {
+  return Number.isInteger(faceId) && faceId >= 0 && faceId <= maxDatalineFaceId;
 }
 
 /** What an outgoing message looks like locally before the server echoes it back. */

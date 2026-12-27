@@ -5,22 +5,29 @@ import type { ChatClient } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { foldTraditionalChinese } from '#core/model/cjk-fold.ts';
+import { friendName, memberName } from '#core/model/contact.ts';
 import { lightAppSummary, parseLightApp } from '#core/model/light-app.ts';
 import { markdownSummary } from '#core/model/markdown.ts';
 import { isDeletedPlaceholder } from '#core/model/message.ts';
-import type { Peer, Scene } from '#core/model/peer.ts';
+import { datalineNameOf, type Peer, type Scene } from '#core/model/peer.ts';
 import {
   type MessageSearchCursor,
   type MessageSearchHit,
+  type MessageSearchIndexState,
   type MessageSearchPage,
+  type MessageSearchSender,
   maxSearchQueryLength,
   maxSearchQueryTerms,
+  maxSearchSenderFilters,
+  type SearchActiveDatesResult,
+  type SearchDateWindow,
+  type SearchMessageType,
 } from '#core/model/search.ts';
-import { defaultImageSummary, type Segment, visibleSegments } from '#core/model/segment.ts';
+import { defaultImageSummary, mergeAdjacentTextSegments, type Segment, visibleSegments } from '#core/model/segment.ts';
 import type { MessageRow } from './schema.ts';
 
 /** Bump whenever the tokenization or segment extraction rules change to trigger an automatic background rebuild. */
-export const searchIndexVersion = 1;
+export const searchIndexVersion = 2;
 
 /** Default page size for message search results. */
 export const defaultSearchPageSize = 30;
@@ -31,6 +38,8 @@ export const maxSearchPageSize = 50;
 const backfillBatchSize = 200;
 /** Pause between backfill batches (ms) so protocol heartbeats and live RPC calls are never starved. */
 const backfillYieldMs = 16;
+/** Minimum interval between progress broadcasts during background backfill (ms). */
+const indexStateEmitIntervalMs = 200;
 /** Maximum characters extracted per message for FTS indexing. */
 const maxIndexedTextLength = 10_000;
 /** Maximum non-CJK sub-tokens joined into one phrase expression per search term. */
@@ -50,14 +59,89 @@ const suffixDigitsPattern = /^\d+$/;
 const ignoredImageSummaries = new Set([defaultImageSummary('normal'), defaultImageSummary('sticker')]);
 const ignoredMarketFaceSummaries = new Set(['[商城表情]', '[动画表情]', '[表情]']);
 const genericBracketOnlyPattern = /^\[[^\s[\]]+\]$/;
+const urlScanPattern = /(?<![A-Za-z])https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
+const trailingUrlPunctuation = /[.,;:!?]+$/;
+const validHostnamePattern = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/i;
+
+type IndexedMessageType = Exclude<SearchMessageType, 'all'>;
+
+function textHasHttpUrl(text: string): boolean {
+  if (!text) return false;
+  for (const match of text.matchAll(urlScanPattern)) {
+    const candidate = match[0].replace(trailingUrlPunctuation, '');
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && validHostnamePattern.test(parsed.hostname)) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed URL candidates.
+    }
+  }
+  return false;
+}
+
+/** Extracts the indexable filter categories present in a sent message's visible segments. */
+export function extractSearchMessageTypes(senderUin: number, segments: readonly Segment[]): IndexedMessageType[] {
+  if (isDeletedPlaceholder(senderUin, segments)) return [];
+  const shown = visibleSegments(segments);
+  const found = new Set<IndexedMessageType>();
+  for (const segment of shown) {
+    switch (segment.type) {
+      case 'image':
+        found.add('image');
+        break;
+      case 'video':
+        found.add('video');
+        break;
+      case 'file':
+        found.add('file');
+        break;
+      case 'record':
+        found.add('record');
+        break;
+      case 'forward':
+        found.add('forward');
+        break;
+      case 'light-app': {
+        const parsed = parseLightApp(segment.appName, segment.payload);
+        if (parsed?.kind === 'card' && !parsed.groupCard && !parsed.groupInvite) {
+          found.add('link');
+        }
+        break;
+      }
+      case 'text':
+        if (textHasHttpUrl(segment.text)) found.add('link');
+        break;
+      case 'markdown':
+        if (textHasHttpUrl(segment.content)) found.add('link');
+        break;
+      case 'mention':
+      case 'face':
+      case 'market-face':
+      case 'reply':
+      case 'unknown':
+      case 'nudge':
+      case 'group-member-increase':
+      case 'group-mute':
+      case 'group-whole-mute':
+      case 'group-essence':
+        break;
+      default:
+        unreachable(segment);
+    }
+  }
+  return [...found];
+}
 
 const unreachable = (value: never): never => {
   throw new Error(`Unhandled segment ${JSON.stringify(value)}`);
 };
 
-/** Atomic alphanumeric FTS5 token for a conversation (`f12345` / `g67890`), avoiding separators under `unicode61`. */
+/** Atomic alphanumeric FTS5 token for a conversation (`f12345` / `g67890` / `d1`), avoiding separators under `unicode61`. */
 export function searchPeerToken(peer: Peer): string {
-  return `${peer.scene === 'group' ? 'g' : 'f'}${peer.uin}`;
+  const prefix = peer.scene === 'group' ? 'g' : peer.scene === 'dataline' ? 'd' : 'f';
+  return `${prefix}${peer.uin}`;
 }
 
 function extractLightAppText(appName: string, payload: string): string {
@@ -305,7 +389,10 @@ export function compileFtsQuery(rawQuery: string, peer?: Peer): string | null {
 
 type SqlExecutor = KyselyService['db'];
 
-type IndexableRow = Pick<MessageRow, 'id' | 'scene' | 'peer_uin' | 'seq' | 'sender_uin' | 'segments' | 'status'>;
+type IndexableRow = Pick<
+  MessageRow,
+  'id' | 'scene' | 'peer_uin' | 'seq' | 'time' | 'sender_uin' | 'segments' | 'status'
+>;
 
 interface SearchHitRow {
   id: number;
@@ -322,8 +409,27 @@ interface SearchHitRow {
 export interface SearchMessagesOptions {
   peer?: Peer;
   query: string;
+  type?: SearchMessageType;
+  startTime?: number;
+  endTime?: number;
+  senderUins?: readonly number[];
   cursor?: MessageSearchCursor;
   limit?: number;
+}
+
+const maxListedSearchSenders = 2000;
+
+function normalizeSenderUins(raw: readonly number[] | undefined): number[] {
+  if (!raw || raw.length === 0) return [];
+  const unique: number[] = [];
+  const seen = new Set<number>();
+  for (const uin of raw) {
+    if (!Number.isSafeInteger(uin) || uin <= 0 || seen.has(uin)) continue;
+    seen.add(uin);
+    unique.push(uin);
+    if (unique.length >= maxSearchSenderFilters) break;
+  }
+  return unique;
 }
 
 function isFtsCorruptionError(error: unknown): boolean {
@@ -344,6 +450,8 @@ export class MessageSearchIndex {
   private readonly client: ChatClient;
   private readonly contacts: ContactService;
   private indexing = false;
+  private remaining = 0;
+  private lastEmitAt = 0;
   private disposed = false;
   private recoveredOnce = false;
   private backfillTimer: ReturnType<typeof setTimeout> | undefined;
@@ -365,15 +473,44 @@ export class MessageSearchIndex {
     return this.indexing;
   }
 
-  /** Upserts or removes one message row in `cecilia_messages_fts` according to its current status and segments. */
+  getIndexState(): MessageSearchIndexState {
+    return { indexing: this.indexing, remaining: this.indexing ? this.remaining : 0 };
+  }
+
+  private emitIndexState(force = false): void {
+    if (this.disposed) return;
+    const now = Date.now();
+    if (!force && now - this.lastEmitAt < indexStateEmitIntervalMs) return;
+    this.lastEmitAt = now;
+    this.ctx.emit('store/search-index', this.getIndexState());
+  }
+
+  /** Upserts or removes one message row in `cecilia_messages_fts` and `cecilia_message_types`. */
   async syncRow(row: IndexableRow, executor: SqlExecutor = this.db): Promise<void> {
     await sql`delete from cecilia_messages_fts where rowid = ${row.id}`.execute(executor);
+    await executor.deleteFrom('cecilia_message_types').where('message_id', '=', row.id).execute();
     if (row.status !== 'sent' || row.seq === null) return;
     let segments: Segment[];
     try {
-      segments = JSON.parse(row.segments) as Segment[];
+      segments = mergeAdjacentTextSegments(JSON.parse(row.segments) as Segment[]);
     } catch {
       return;
+    }
+    const types = extractSearchMessageTypes(row.sender_uin, segments);
+    if (types.length > 0) {
+      await executor
+        .insertInto('cecilia_message_types')
+        .values(
+          types.map((type) => ({
+            scene: row.scene,
+            peer_uin: row.peer_uin,
+            type,
+            time: row.time,
+            message_id: row.id,
+          })),
+        )
+        .onConflict((conflict) => conflict.columns(['message_id', 'type']).doNothing())
+        .execute();
     }
     const text = extractSearchableText(row.sender_uin, segments);
     if (!text) return;
@@ -386,9 +523,10 @@ export class MessageSearchIndex {
     `.execute(executor);
   }
 
-  /** Removes a single message row from `cecilia_messages_fts` (no-op if not present). */
+  /** Removes a single message row from `cecilia_messages_fts` and `cecilia_message_types`. */
   async removeRow(id: number, executor: SqlExecutor = this.db): Promise<void> {
     await sql`delete from cecilia_messages_fts where rowid = ${id}`.execute(executor);
+    await executor.deleteFrom('cecilia_message_types').where('message_id', '=', id).execute();
   }
 
   /** Starts non-blocking, crash-resumable background backfill of existing messages (newest first). */
@@ -408,8 +546,11 @@ export class MessageSearchIndex {
       })
       .finally(() => {
         if (this.backfillPromise === promise) {
+          const wasIndexing = this.indexing;
           this.indexing = false;
+          this.remaining = 0;
           this.backfillPromise = undefined;
+          if (wasIndexing) this.emitIndexState(true);
           if (shouldRequeue && !this.disposed) this.startBackfill();
         }
       });
@@ -418,6 +559,7 @@ export class MessageSearchIndex {
 
   private async resetState(executor: SqlExecutor): Promise<void> {
     await sql`insert into cecilia_messages_fts(cecilia_messages_fts) values('delete-all')`.execute(executor);
+    await executor.deleteFrom('cecilia_message_types').execute();
     await executor
       .insertInto('cecilia_message_search_state')
       .values({ id: 1, index_version: searchIndexVersion, cursor_id: null, completed: 0 })
@@ -429,6 +571,17 @@ export class MessageSearchIndex {
         }),
       )
       .execute();
+  }
+
+  /** Resets the FTS5 index state and starts a non-blocking background rebuild (used after bulk history import). */
+  async scheduleRebuild(): Promise<boolean> {
+    if (this.disposed) return false;
+    if (this.backfillPromise) {
+      await this.backfillPromise.catch(() => undefined);
+    }
+    const ok = await this.resetForRebuild();
+    if (ok && !this.disposed) this.startBackfill();
+    return ok;
   }
 
   private async resetForRebuild(): Promise<boolean> {
@@ -459,6 +612,11 @@ export class MessageSearchIndex {
 
     this.indexing = true;
     let cursorId = state.cursor_id;
+    let countQuery = this.db.selectFrom('cecilia_messages').select((eb) => eb.fn.countAll<number>().as('count'));
+    if (cursorId !== null) countQuery = countQuery.where('id', '<', cursorId);
+    const countRow = await countQuery.executeTakeFirst();
+    this.remaining = Number(countRow?.count ?? 0);
+    this.emitIndexState(true);
     let processed = 0;
 
     while (!this.disposed) {
@@ -467,7 +625,7 @@ export class MessageSearchIndex {
       const step = await this.db.transaction().execute(async (trx) => {
         let query = trx
           .selectFrom('cecilia_messages')
-          .select(['id', 'scene', 'peer_uin', 'seq', 'sender_uin', 'segments', 'status'])
+          .select(['id', 'scene', 'peer_uin', 'seq', 'time', 'sender_uin', 'segments', 'status'])
           .orderBy('id', 'desc')
           .limit(backfillBatchSize);
         if (cursorId !== null) query = query.where('id', '<', cursorId);
@@ -498,6 +656,7 @@ export class MessageSearchIndex {
 
       processed += step.count;
       cursorId = step.oldestId;
+      this.remaining = step.done ? 0 : Math.max(0, this.remaining - step.count);
 
       if (step.done) {
         await this.mergeIndex();
@@ -506,6 +665,8 @@ export class MessageSearchIndex {
         }
         return;
       }
+
+      this.emitIndexState(false);
 
       if (this.disposed) return;
       await this.yieldBackfill();
@@ -536,14 +697,113 @@ export class MessageSearchIndex {
 
   /** Searches indexed sent messages in reverse chronological order (`time DESC, id DESC`). */
   async search(options: SearchMessagesOptions): Promise<MessageSearchPage> {
+    const type = options.type ?? 'all';
+    const hasQuery = options.query.trim().length > 0;
+    const limit = Math.min(Math.max(1, Math.floor(options.limit ?? defaultSearchPageSize)), maxSearchPageSize);
+    const hasRange = options.startTime !== undefined && options.endTime !== undefined;
+    const senderUins = normalizeSenderUins(options.senderUins);
+    const senderList = senderUins.length > 0 ? sql.join(senderUins) : undefined;
+
+    if (!hasQuery) {
+      if (type === 'all') {
+        const peerFilter = options.peer
+          ? sql`and scene = ${options.peer.scene} and peer_uin = ${options.peer.uin}`
+          : sql``;
+        const timeFilter = hasRange ? sql`and time >= ${options.startTime} and time < ${options.endTime}` : sql``;
+        const cursorFilter = options.cursor
+          ? sql`and (time < ${options.cursor.time} or (time = ${options.cursor.time} and id < ${options.cursor.id}))`
+          : sql``;
+
+        let result: { rows: SearchHitRow[] };
+        if (senderUins.length > 1) {
+          // Union per-sender top-K slices so each branch hits `(scene, peer_uin, sender_uin, time, id)` directly.
+          const branches = sql.join(
+            senderUins.map(
+              (uin) => sql`
+                select * from (
+                  select id, scene, peer_uin, seq, time, sender_uin, sender_name, segments, outgoing
+                  from cecilia_messages
+                  where status = 'sent'
+                    and seq is not null
+                    ${peerFilter}
+                    and sender_uin = ${uin}
+                    ${timeFilter}
+                    ${cursorFilter}
+                  order by time desc, id desc
+                  limit ${limit + 1}
+                )
+              `,
+            ),
+            sql`union all`,
+          );
+          result = await sql<SearchHitRow>`
+            select * from (${branches})
+            order by time desc, id desc
+            limit ${limit + 1}
+          `.execute(this.db);
+        } else {
+          const senderFilter = senderUins.length === 1 ? sql`and sender_uin = ${senderUins[0]}` : sql``;
+          result = await sql<SearchHitRow>`
+            select id, scene, peer_uin, seq, time, sender_uin, sender_name, segments, outgoing
+            from cecilia_messages
+            where status = 'sent'
+              and seq is not null
+              ${peerFilter}
+              ${senderFilter}
+              ${timeFilter}
+              ${cursorFilter}
+            order by time desc, id desc
+            limit ${limit + 1}
+          `.execute(this.db);
+        }
+        const hasMore = result.rows.length > limit;
+        const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
+        const items = await this.hydrateHits(pageRows, true);
+        const last = pageRows.at(-1);
+        const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
+        return { items, nextCursor, indexing: this.indexing };
+      }
+      const peerFilter = options.peer
+        ? sql`and t.scene = ${options.peer.scene} and t.peer_uin = ${options.peer.uin}`
+        : sql``;
+      const timeFilter = hasRange ? sql`and t.time >= ${options.startTime} and t.time < ${options.endTime}` : sql``;
+      const senderFilter = senderList ? sql`and m.sender_uin in (${senderList})` : sql``;
+      const cursorFilter = options.cursor
+        ? sql`and (t.time < ${options.cursor.time} or (t.time = ${options.cursor.time} and t.message_id < ${options.cursor.id}))`
+        : sql``;
+      const result = await sql<SearchHitRow>`
+        select m.id, m.scene, m.peer_uin, m.seq, m.time, m.sender_uin, m.sender_name, m.segments, m.outgoing
+        from cecilia_message_types t
+        join cecilia_messages m on m.id = t.message_id
+        where t.type = ${type}
+          and m.status = 'sent'
+          and m.seq is not null
+          ${peerFilter}
+          ${senderFilter}
+          ${timeFilter}
+          ${cursorFilter}
+        order by t.time desc, t.message_id desc
+        limit ${limit + 1}
+      `.execute(this.db);
+      const hasMore = result.rows.length > limit;
+      const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
+      const items = await this.hydrateHits(pageRows, true);
+      const last = pageRows.at(-1);
+      const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
+      return { items, nextCursor, indexing: this.indexing };
+    }
+
     const ftsMatch = compileFtsQuery(options.query, options.peer);
     if (!ftsMatch) {
       return { items: [], nextCursor: null, indexing: this.indexing };
     }
-    const limit = Math.min(Math.max(1, Math.floor(options.limit ?? defaultSearchPageSize)), maxSearchPageSize);
+    const typeJoin =
+      type !== 'all' ? sql`join cecilia_message_types t on t.message_id = m.id and t.type = ${type}` : sql``;
     const peerFilter = options.peer
       ? sql`and m.scene = ${options.peer.scene} and m.peer_uin = ${options.peer.uin}`
       : sql``;
+    const senderFilter = senderList ? sql`and m.sender_uin in (${senderList})` : sql``;
+    const timeFilter = hasRange ? sql`and m.time >= ${options.startTime} and m.time < ${options.endTime}` : sql``;
     const cursorFilter = options.cursor
       ? sql`and (m.time < ${options.cursor.time} or (m.time = ${options.cursor.time} and m.id < ${options.cursor.id}))`
       : sql``;
@@ -554,10 +814,13 @@ export class MessageSearchIndex {
         select m.id, m.scene, m.peer_uin, m.seq, m.time, m.sender_uin, m.sender_name, m.segments, m.outgoing
         from cecilia_messages_fts f
         join cecilia_messages m on m.id = f.rowid
+        ${typeJoin}
         where cecilia_messages_fts match ${ftsMatch}
           and m.status = 'sent'
           and m.seq is not null
           ${peerFilter}
+          ${senderFilter}
+          ${timeFilter}
           ${cursorFilter}
         order by m.time desc, m.id desc
         limit ${limit + 1}
@@ -574,13 +837,329 @@ export class MessageSearchIndex {
 
     const hasMore = result.rows.length > limit;
     const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
-    const items = await this.hydrateHits(pageRows);
+    const items = await this.hydrateHits(pageRows, false);
     const last = pageRows.at(-1);
     const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
     return { items, nextCursor, indexing: this.indexing };
   }
 
-  private async hydrateHits(rows: readonly SearchHitRow[]): Promise<MessageSearchHit[]> {
+  /** Lists distinct speakers with sent local messages in `peer`, ordered by most recent message first. */
+  async getSenders(peer: Peer): Promise<MessageSearchSender[]> {
+    if (peer.scene === 'group' && this.client.loginState.kind === 'online') {
+      await this.contacts.loadMembers(peer.uin).catch(() => undefined);
+    }
+    const rowsResult = await sql<{ sender_uin: number; last_time: number | null; sender_name: string | null }>`
+      with recursive s(u) as (
+        select (
+          select sender_uin
+          from cecilia_messages
+          where scene = ${peer.scene} and peer_uin = ${peer.uin} and sender_uin > 0
+          order by sender_uin asc
+          limit 1
+        )
+        union all
+        select (
+          select sender_uin
+          from cecilia_messages
+          where scene = ${peer.scene} and peer_uin = ${peer.uin} and sender_uin > s.u
+          order by sender_uin asc
+          limit 1
+        )
+        from s
+        where s.u is not null
+        limit ${maxListedSearchSenders}
+      )
+      select
+        s.u as sender_uin,
+        (
+          select time
+          from cecilia_messages
+          where scene = ${peer.scene}
+            and peer_uin = ${peer.uin}
+            and sender_uin = s.u
+            and status = 'sent'
+            and seq is not null
+          order by time desc, id desc
+          limit 1
+        ) as last_time,
+        (
+          select sender_name
+          from cecilia_messages
+          where scene = ${peer.scene}
+            and peer_uin = ${peer.uin}
+            and sender_uin = s.u
+            and status = 'sent'
+            and seq is not null
+          order by time desc, id desc
+          limit 1
+        ) as sender_name
+      from s
+      where s.u is not null
+    `.execute(this.db);
+
+    const self = this.client.self;
+    const cachedMembers = peer.scene === 'group' ? this.contacts.cachedGroupMembers(peer.uin) : undefined;
+    const senders: MessageSearchSender[] = [];
+
+    for (const row of rowsResult.rows) {
+      if (row.last_time === null) continue;
+      const uin = row.sender_uin;
+      const isSelf = self?.uin !== undefined && uin === self.uin;
+      const storedName = row.sender_name?.trim() || '';
+      const aliasSet = new Set<string>();
+      const pushAlias = (value: string | undefined) => {
+        const trimmed = value?.trim();
+        if (trimmed) aliasSet.add(trimmed);
+      };
+
+      let primaryName = '';
+      if (peer.scene === 'group') {
+        const member = cachedMembers?.get(uin);
+        const friend = this.contacts.friend(uin);
+        if (member) {
+          primaryName = memberName(member);
+          pushAlias(member.card);
+          pushAlias(member.nickname);
+        }
+        if (friend) {
+          if (!primaryName) primaryName = friendName(friend);
+          pushAlias(friend.remark);
+          pushAlias(friend.nickname);
+        }
+        if (!primaryName && isSelf && self?.nickname) primaryName = self.nickname;
+        pushAlias(isSelf ? self?.nickname : undefined);
+      } else if (peer.scene === 'dataline') {
+        primaryName = isSelf ? self?.nickname || storedName || '我' : datalineNameOf(peer.uin);
+        pushAlias(primaryName);
+      } else {
+        const friend = this.contacts.friend(uin);
+        if (isSelf) {
+          primaryName = self?.nickname || storedName || '我';
+        } else if (friend) {
+          primaryName = friendName(friend);
+          pushAlias(friend.remark);
+          pushAlias(friend.nickname);
+        } else {
+          primaryName = this.contacts.nameOf({ scene: 'friend', uin }) || '';
+        }
+      }
+
+      pushAlias(storedName);
+      const name = primaryName || storedName || String(uin);
+      pushAlias(name);
+
+      senders.push({
+        uin,
+        name,
+        searchNames: [...aliasSet],
+        lastTime: row.last_time,
+        isSelf,
+      });
+    }
+
+    senders.sort((a, b) => b.lastTime - a.lastTime || a.uin - b.uin);
+    return senders;
+  }
+
+  /** Returns earliest/latest sent message bounds and which requested local-day windows contain at least one message. */
+  async getActiveDates(
+    peer: Peer,
+    windows: readonly SearchDateWindow[],
+    type: SearchMessageType = 'all',
+    rawSenderUins?: readonly number[],
+  ): Promise<SearchActiveDatesResult> {
+    const senderUins = normalizeSenderUins(rawSenderUins);
+    const senderList = senderUins.length > 0 ? sql.join(senderUins) : undefined;
+
+    let minTime: number | null = null;
+    let maxTime: number | null = null;
+
+    if (type === 'all') {
+      if (senderUins.length > 0) {
+        const bounds = await Promise.all(
+          senderUins.map(async (uin) => {
+            const [first, last] = await Promise.all([
+              this.db
+                .selectFrom('cecilia_messages')
+                .select('time')
+                .where('scene', '=', peer.scene)
+                .where('peer_uin', '=', peer.uin)
+                .where('sender_uin', '=', uin)
+                .where('status', '=', 'sent')
+                .where('seq', 'is not', null)
+                .orderBy('time', 'asc')
+                .orderBy('id', 'asc')
+                .limit(1)
+                .executeTakeFirst(),
+              this.db
+                .selectFrom('cecilia_messages')
+                .select('time')
+                .where('scene', '=', peer.scene)
+                .where('peer_uin', '=', peer.uin)
+                .where('sender_uin', '=', uin)
+                .where('status', '=', 'sent')
+                .where('seq', 'is not', null)
+                .orderBy('time', 'desc')
+                .orderBy('id', 'desc')
+                .limit(1)
+                .executeTakeFirst(),
+            ]);
+            return { min: first?.time ?? null, max: last?.time ?? null };
+          }),
+        );
+        for (const entry of bounds) {
+          if (entry.min !== null && (minTime === null || entry.min < minTime)) minTime = entry.min;
+          if (entry.max !== null && (maxTime === null || entry.max > maxTime)) maxTime = entry.max;
+        }
+      } else {
+        const [earliest, latest] = await Promise.all([
+          this.db
+            .selectFrom('cecilia_messages')
+            .select('time')
+            .where('scene', '=', peer.scene)
+            .where('peer_uin', '=', peer.uin)
+            .where('status', '=', 'sent')
+            .where('seq', 'is not', null)
+            .orderBy('time', 'asc')
+            .orderBy('id', 'asc')
+            .limit(1)
+            .executeTakeFirst(),
+          this.db
+            .selectFrom('cecilia_messages')
+            .select('time')
+            .where('scene', '=', peer.scene)
+            .where('peer_uin', '=', peer.uin)
+            .where('status', '=', 'sent')
+            .where('seq', 'is not', null)
+            .orderBy('time', 'desc')
+            .orderBy('id', 'desc')
+            .limit(1)
+            .executeTakeFirst(),
+        ]);
+        minTime = earliest?.time ?? null;
+        maxTime = latest?.time ?? null;
+      }
+    } else if (senderUins.length > 0) {
+      const [earliest, latest] = await Promise.all([
+        this.db
+          .selectFrom('cecilia_message_types as t')
+          .innerJoin('cecilia_messages as m', 'm.id', 't.message_id')
+          .select('t.time')
+          .where('t.scene', '=', peer.scene)
+          .where('t.peer_uin', '=', peer.uin)
+          .where('t.type', '=', type)
+          .where('m.sender_uin', 'in', senderUins)
+          .where('m.status', '=', 'sent')
+          .where('m.seq', 'is not', null)
+          .orderBy('t.time', 'asc')
+          .orderBy('t.message_id', 'asc')
+          .limit(1)
+          .executeTakeFirst(),
+        this.db
+          .selectFrom('cecilia_message_types as t')
+          .innerJoin('cecilia_messages as m', 'm.id', 't.message_id')
+          .select('t.time')
+          .where('t.scene', '=', peer.scene)
+          .where('t.peer_uin', '=', peer.uin)
+          .where('t.type', '=', type)
+          .where('m.sender_uin', 'in', senderUins)
+          .where('m.status', '=', 'sent')
+          .where('m.seq', 'is not', null)
+          .orderBy('t.time', 'desc')
+          .orderBy('t.message_id', 'desc')
+          .limit(1)
+          .executeTakeFirst(),
+      ]);
+      minTime = earliest?.time ?? null;
+      maxTime = latest?.time ?? null;
+    } else {
+      const [earliest, latest] = await Promise.all([
+        this.db
+          .selectFrom('cecilia_message_types')
+          .select('time')
+          .where('scene', '=', peer.scene)
+          .where('peer_uin', '=', peer.uin)
+          .where('type', '=', type)
+          .orderBy('time', 'asc')
+          .orderBy('message_id', 'asc')
+          .limit(1)
+          .executeTakeFirst(),
+        this.db
+          .selectFrom('cecilia_message_types')
+          .select('time')
+          .where('scene', '=', peer.scene)
+          .where('peer_uin', '=', peer.uin)
+          .where('type', '=', type)
+          .orderBy('time', 'desc')
+          .orderBy('message_id', 'desc')
+          .limit(1)
+          .executeTakeFirst(),
+      ]);
+      minTime = earliest?.time ?? null;
+      maxTime = latest?.time ?? null;
+    }
+
+    if (minTime === null || maxTime === null || windows.length === 0) {
+      return { minTime, maxTime, activeDates: [] };
+    }
+
+    const overlapping = windows.filter((window) => window.endTime > minTime && window.startTime <= maxTime);
+    if (overlapping.length === 0) {
+      return { minTime, maxTime, activeDates: [] };
+    }
+
+    const valueTuples = sql.join(
+      overlapping.map((window) => sql`(${window.date}, ${window.startTime}, ${window.endTime})`),
+      sql`, `,
+    );
+    const senderFilter = senderList ? sql`and m.sender_uin in (${senderList})` : sql``;
+    const result =
+      type === 'all'
+        ? await sql<{ date: string }>`
+            with windows(date, start_time, end_time) as (values ${valueTuples})
+            select windows.date
+            from windows
+            where exists (
+              select 1
+              from cecilia_messages m
+              where m.scene = ${peer.scene}
+                and m.peer_uin = ${peer.uin}
+                ${senderFilter}
+                and m.status = 'sent'
+                and m.seq is not null
+                and m.time >= windows.start_time
+                and m.time < windows.end_time
+              limit 1
+            )
+          `.execute(this.db)
+        : await sql<{ date: string }>`
+            with windows(date, start_time, end_time) as (values ${valueTuples})
+            select windows.date
+            from windows
+            where exists (
+              select 1
+              from cecilia_message_types t
+              join cecilia_messages m on m.id = t.message_id
+              where t.scene = ${peer.scene}
+                and t.peer_uin = ${peer.uin}
+                and t.type = ${type}
+                and t.time >= windows.start_time
+                and t.time < windows.end_time
+                ${senderFilter}
+                and m.status = 'sent'
+                and m.seq is not null
+              limit 1
+            )
+          `.execute(this.db);
+
+    return {
+      minTime,
+      maxTime,
+      activeDates: result.rows.map((row) => row.date),
+    };
+  }
+
+  private async hydrateHits(rows: readonly SearchHitRow[], allowEmptyText: boolean): Promise<MessageSearchHit[]> {
     if (rows.length === 0) return [];
     const self = this.client.self;
     const groupMemberNames = new Map<string, string | undefined>();
@@ -593,6 +1172,9 @@ export class MessageSearchIndex {
         }
         return groupMemberNames.get(cacheKey);
       }
+      if (peer.scene === 'dataline') {
+        return outgoing ? self?.nickname : datalineNameOf(peer.uin);
+      }
       return outgoing ? self?.nickname : this.contacts.nameOf({ scene: 'friend', uin: senderUin });
     };
 
@@ -602,12 +1184,13 @@ export class MessageSearchIndex {
       const outgoing = row.outgoing === 1;
       let segments: Segment[];
       try {
-        segments = JSON.parse(row.segments) as Segment[];
+        segments = mergeAdjacentTextSegments(JSON.parse(row.segments) as Segment[]);
       } catch {
         continue;
       }
+      if (isDeletedPlaceholder(row.sender_uin, segments)) continue;
       const text = extractSearchableText(row.sender_uin, segments);
-      if (!text) continue;
+      if (!text && !allowEmptyText) continue;
       const liveName = await resolveName(peer, row.sender_uin, outgoing);
       hits.push({
         id: row.id,
@@ -617,6 +1200,7 @@ export class MessageSearchIndex {
         sender: { uin: row.sender_uin, name: liveName || row.sender_name || String(row.sender_uin) },
         outgoing,
         text,
+        segments: [...visibleSegments(segments)],
       });
     }
     return hits;

@@ -11,6 +11,8 @@ const userAgent =
 const allowedHostSuffixes = [
   'qpic.cn',
   'photo.store.qq.com',
+  'photo.qq.com',
+  'qzonepic.com',
   'gtimg.cn',
   'imgcache.qq.com',
   'qlogo.cn',

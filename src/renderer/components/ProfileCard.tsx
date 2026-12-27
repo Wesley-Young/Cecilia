@@ -381,29 +381,36 @@ export function AccountLevel({ level }: { level: number }) {
   );
 }
 
+/** Full-width clickable navigation row inside a profile or group popover card. */
+export function CardNavRow({ icon, label, onPress }: { icon: ReactNode; label: string; onPress: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPress}
+      className="group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+    >
+      <span className="flex min-w-0 items-center gap-2 text-foreground">
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 text-muted transition-colors group-hover:text-foreground [&_svg]:size-4"
+        >
+          {icon}
+        </span>
+        <span className="truncate">{label}</span>
+      </span>
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+      />
+    </button>
+  );
+}
+
 /** Clickable Qzone entry in the profile area; structured as a block so previews can be placed underneath later. */
 function SpaceSection({ onPress }: { onPress: () => void }) {
   return (
     <div className="border-separator border-t p-1.5">
-      <button
-        type="button"
-        onClick={onPress}
-        className="group flex w-full cursor-pointer flex-col gap-2 rounded-xl px-2.5 py-1.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        <span className="flex w-full items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-foreground">
-            <Compass
-              className="size-4 shrink-0 text-muted transition-colors group-hover:text-foreground"
-              aria-hidden="true"
-            />
-            <span>QQ 空间</span>
-          </span>
-          <ChevronRight
-            aria-hidden="true"
-            className="size-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
-          />
-        </span>
-      </button>
+      <CardNavRow icon={<Compass />} label="QQ 空间" onPress={onPress} />
     </div>
   );
 }
@@ -461,7 +468,7 @@ export function FriendCard({ uin, name, onDone }: { uin: number; name: string; o
         {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
         {friend?.category && <Field label="分组">{friend.category}</Field>}
       </Fields>
-      {onDone && !notFriend && !isRobotUin(uin) && (
+      {onDone && uin > 0 && !isRobotUin(uin) && (
         <SpaceSection
           onPress={() => {
             onDone();
@@ -474,20 +481,16 @@ export function FriendCard({ uin, name, onDone }: { uin: number; name: string; o
 }
 
 /** Someone who is not a friend, such as this account itself: only what their public profile says. */
-export function UserCard({ uin, name }: { uin: number; name: string }) {
+export function UserCard({ uin, name, onDone }: { uin: number; name: string; onDone?: () => void }) {
   const profile = useProfile(uin);
   const { data } = profile;
   const loading = profile.isPending;
+  const displayName = data?.nickname || name;
   const location = locationOf(data);
   const level = data?.level ?? 0;
   return (
     <>
-      <CardHeader
-        peer={{ scene: 'friend', uin }}
-        name={data?.nickname || name}
-        subtitle={undefined}
-        copyLabel="复制 QQ 号"
-      />
+      <CardHeader peer={{ scene: 'friend', uin }} name={displayName} subtitle={undefined} copyLabel="复制 QQ 号" />
       <Badges>
         {loading && <PendingChip />}
         {data && <GenderAgeChip gender={data.gender} age={data.age} />}
@@ -502,6 +505,14 @@ export function UserCard({ uin, name }: { uin: number; name: string }) {
         {(loading || location) && <Field label="所在地">{loading ? <Pending /> : location}</Field>}
         {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
       </Fields>
+      {onDone && uin > 0 && !isRobotUin(uin) && (
+        <SpaceSection
+          onPress={() => {
+            onDone();
+            openQzoneView({ kind: 'user', uin, name: displayName });
+          }}
+        />
+      )}
     </>
   );
 }
@@ -517,14 +528,15 @@ interface MemberCardProps {
   onMention: (() => void) | undefined;
   /** Opens the chat with the member; absent when they are not a friend. */
   onOpenChat: (() => void) | undefined;
-  /** Opens the member's Qzone space; absent when unavailable or not a friend. */
-  onOpenSpace?: (() => void) | undefined;
+  /** Closes the card after navigating away (e.g. to Qzone). */
+  onDone?: (() => void) | undefined;
 }
 
 /** A group member: their place in the group first, then their public profile. */
-export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpenChat, onOpenSpace }: MemberCardProps) {
+export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpenChat, onDone }: MemberCardProps) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const member = members.data?.find((candidate) => candidate.uin === uin);
+  const friend = useFriend(uin).data ?? undefined;
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000));
   const muted = isMemberMuted(member, nowSeconds);
   useEffect(() => {
@@ -538,6 +550,7 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
   const loading = profile.isPending;
   const location = locationOf(data);
   const display = member ? memberName(member) : name;
+  const spaceName = friend ? friendName(friend) : data?.nickname || member?.nickname || display;
   return (
     <>
       <CardHeader
@@ -585,7 +598,14 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
         {member && member.joinedAt > 0 && <Field label="入群时间">{fullDate(member.joinedAt)}</Field>}
         {member && member.lastSpokeAt > 0 && <Field label="最后发言">{messageTime(member.lastSpokeAt)}</Field>}
       </Fields>
-      {onOpenSpace && <SpaceSection onPress={onOpenSpace} />}
+      {onDone && uin > 0 && !isRobotUin(uin) && (
+        <SpaceSection
+          onPress={() => {
+            onDone();
+            openQzoneView({ kind: 'user', uin, name: spaceName });
+          }}
+        />
+      )}
       {(onMention || onOpenChat) && (
         <div className="flex gap-1 border-separator border-t p-1.5">
           {onMention && (

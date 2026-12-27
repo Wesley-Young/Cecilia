@@ -3,7 +3,7 @@ import type { KyselyService } from '@fraqjs/plugin-kysely';
 
 import { defaultAppInfo } from '#core/acidify/app-info.ts';
 import type { NotificationReadCursor } from '#core/model/notification.ts';
-import type { AccountSettings } from '#core/model/settings.ts';
+import { type AccountSettings, parseCustomAppInfo } from '#core/model/settings.ts';
 import type { SyncCursor } from '#core/model/sync.ts';
 // Declares the table on FraqDatabase; without it, programs that reach this file only through types lose it.
 import type {} from './schema.ts';
@@ -39,22 +39,41 @@ export class SettingsStore {
     // A missing or mistyped value falls back to its default rather than break login.
     const text = (key: 'signUrl' | 'signToken' | 'appInfo') =>
       typeof stored[key] === 'string' ? stored[key] : defaults[key];
+    const customAppInfo = parseCustomAppInfo(stored.customAppInfo);
     return {
       uin: typeof stored.uin === 'number' ? stored.uin : (this.fallbackUin ?? defaults.uin),
       signUrl: text('signUrl'),
       signToken: text('signToken'),
       appInfo: text('appInfo'),
+      ...(customAppInfo ? { customAppInfo } : {}),
     };
   }
 
   async save(settings: AccountSettings) {
     await this.kysely.db.transaction().execute(async (trx) => {
-      for (const [key, value] of Object.entries(settings)) {
+      const entries: Array<[string, unknown]> = [
+        ['uin', settings.uin],
+        ['signUrl', settings.signUrl],
+        ['signToken', settings.signToken],
+        ['appInfo', settings.appInfo],
+      ];
+      for (const [key, value] of entries) {
+        const serialized = JSON.stringify(value);
         await trx
           .insertInto('cecilia_settings')
-          .values({ key, value: JSON.stringify(value) })
-          .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: JSON.stringify(value) }))
+          .values({ key, value: serialized })
+          .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: serialized }))
           .execute();
+      }
+      if (settings.customAppInfo) {
+        const serialized = JSON.stringify(settings.customAppInfo);
+        await trx
+          .insertInto('cecilia_settings')
+          .values({ key: 'customAppInfo', value: serialized })
+          .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: serialized }))
+          .execute();
+      } else {
+        await trx.deleteFrom('cecilia_settings').where('key', '=', 'customAppInfo').execute();
       }
     });
   }

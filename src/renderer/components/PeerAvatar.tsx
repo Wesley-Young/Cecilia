@@ -1,5 +1,6 @@
-import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { type DatalineDevice, datalineDeviceOf, type Peer } from '@acidify/cecilia-core/model/peer';
 import { Avatar } from '@heroui/react';
+import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react';
 import { createContext, memo, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
 
 import { useImageViewer } from '@/components/ImageViewer';
@@ -50,18 +51,50 @@ interface PeerAvatarProps {
   size?: '2xs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   /** Clicking opens the high-resolution avatar in the image viewer (skipped in mock mode). */
   previewable?: boolean;
+  /** Adapts fallback/icon colors when rendered on top of a solid `bg-accent` surface (e.g. a selected sidebar row). */
+  onAccent?: boolean;
   className?: string;
 }
 
+const datalineIcons = {
+  phone: Smartphone,
+  pad: Tablet,
+  pc: Monitor,
+  unknown: Laptop,
+} as const satisfies Record<DatalineDevice, typeof Smartphone>;
+
+const datalineIconSizes = {
+  '2xs': 'size-2.5',
+  xs: 'size-3.5',
+  sm: 'size-4',
+  md: 'size-5',
+  lg: 'size-5',
+  xl: 'size-7',
+} as const satisfies Record<NonNullable<PeerAvatarProps['size']>, string>;
+
 const PeerAvatar = memo(
-  function PeerAvatar({ peer, name, size = 'md', previewable = false, className = '' }: PeerAvatarProps) {
+  function PeerAvatar({
+    peer,
+    name,
+    size = 'md',
+    previewable = false,
+    onAccent = false,
+    className = '',
+  }: PeerAvatarProps) {
     // The mock's made-up uins belong to real accounts, whose avatars it should not show.
     const { mode, version } = useContext(AvatarModeContext);
     const openViewer = useImageViewer();
+    const isDataline = peer.scene === 'dataline';
     const isMock = mode === 'mock';
     const remote = mode === 'remote';
-    const canPreview = previewable && remote && openViewer !== undefined;
-    const src = remote ? avatarUrl(peer, 100, version) : isMock ? mockAvatarUrl(peer, name) : undefined;
+    const canPreview = previewable && remote && !isDataline && openViewer !== undefined;
+    const src = isDataline
+      ? undefined
+      : remote
+        ? avatarUrl(peer, 100, version)
+        : isMock
+          ? mockAvatarUrl(peer, name)
+          : undefined;
     const heroSize = size === '2xs' || size === 'xs' ? 'sm' : size === 'xl' ? 'lg' : size;
     const extraClass =
       size === '2xs'
@@ -71,6 +104,7 @@ const PeerAvatar = memo(
           : size === 'xl'
             ? 'size-16 text-xl'
             : '';
+    const DatalineIcon = isDataline ? datalineIcons[datalineDeviceOf(peer.uin)] : undefined;
     const avatar = (
       <Avatar
         size={heroSize}
@@ -79,7 +113,9 @@ const PeerAvatar = memo(
         className={`shrink-0 ${extraClass} ${canPreview ? '' : className}`}
       >
         {src && <Avatar.Image src={src} alt="" loading="lazy" />}
-        <Avatar.Fallback>{initial(name)}</Avatar.Fallback>
+        <Avatar.Fallback className={onAccent ? 'bg-accent-foreground/20 text-accent-foreground' : undefined}>
+          {DatalineIcon ? <DatalineIcon className={datalineIconSizes[size]} aria-hidden="true" /> : initial(name)}
+        </Avatar.Fallback>
       </Avatar>
     );
     if (!canPreview) return avatar;
@@ -107,6 +143,7 @@ const PeerAvatar = memo(
     prev.name === next.name &&
     prev.size === next.size &&
     prev.previewable === next.previewable &&
+    prev.onAccent === next.onAccent &&
     prev.className === next.className,
 );
 

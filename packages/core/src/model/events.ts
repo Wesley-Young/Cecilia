@@ -1,5 +1,14 @@
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from './alert.ts';
-import type { Conversation, Friend, FriendCategory, Group, GroupMember, GroupMsgMask, MemberRole } from './contact.ts';
+import type {
+  Conversation,
+  Friend,
+  FriendCategory,
+  Group,
+  GroupCategoriesState,
+  GroupMember,
+  GroupMsgMask,
+  MemberRole,
+} from './contact.ts';
 import type { LoginState } from './login.ts';
 import type {
   ChatMessage,
@@ -8,13 +17,15 @@ import type {
   GroupMuteEvent,
   GroupWholeMuteEvent,
   NudgeEvent,
+  RemoteDatalineMessage,
   RemoteMessage,
 } from './message.ts';
 import type { NotificationUnreadCounts } from './notification.ts';
 import type { Peer } from './peer.ts';
 import type { GroupReactionEvent, MessageReaction } from './reaction.ts';
+import type { MessageSearchIndexState } from './search.ts';
 
-export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' | 'invitation';
+export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' | 'invitation' | 'disband';
 
 /**
  * Every event on a ChatContext. `client/*` come from the ChatClient, as the server reports them; `contacts/*` and
@@ -23,6 +34,7 @@ export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' 
 export type ChatEvents = {
   'client/login': LoginState;
   'client/message': RemoteMessage;
+  'client/dataline-message': RemoteDatalineMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
   /** Cross-device read receipt pushed by the server; `readTime` is Unix seconds (0 when omitted or for groups). */
   'client/read': { peer: Peer; readSeq: number; readTime: number };
@@ -48,6 +60,8 @@ export type ChatEvents = {
   'contacts/updated': { friends: Friend[]; groups: Group[]; scope?: 'friends' | 'groups' };
   /** The ordered server friend category list changed or was refreshed. */
   'contacts/categories': FriendCategory[];
+  /** The local group categories or group-to-category assignments changed. */
+  'contacts/group-categories': GroupCategoriesState;
   /** One friend's metadata changed (e.g. do-not-disturb, special care, remark, or category). */
   'contacts/friend': Friend;
   /** One friend was deleted from the account's friend list. */
@@ -75,6 +89,8 @@ export type ChatEvents = {
   'store/message': ChatMessage;
   /** Non-live messages landed in SQLite via RegisterProxy info sync or gap-fill; cached histories for these peers are stale. */
   'store/messages-synced': { peers: Peer[] };
+  /** Background FTS5 search index backfill status changed. */
+  'store/search-index': MessageSearchIndexState;
   /** Whether post-online RegisterProxy info sync (including gap-fill) is currently running. */
   'sync/state': { syncing: boolean };
   /** A locally unsent (failed or duplicate pending) message was removed; `latest` is the peer's newest remaining message. */

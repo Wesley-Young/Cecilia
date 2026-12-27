@@ -27,11 +27,12 @@ export function standaloneVisualClasses(input: {
   inForward?: boolean;
 }): StandaloneVisualClasses {
   if (input.inForward) {
+    const cornerClassName = corners.in[input.grouped ? 'joined' : 'end'];
     return {
-      cornerClassName: 'rounded-tl-md',
+      cornerClassName,
       dimClassName: '',
-      mediaClassName: 'rounded-2xl',
-      cardClassName: 'rounded-2xl rounded-tl-md shadow-xs',
+      mediaClassName: `rounded-(--bubble-radius) ${cornerClassName}`,
+      cardClassName: `rounded-(--bubble-radius) shadow-xs ${cornerClassName}`,
     };
   }
   const cornerClassName = corners[input.outgoing ? 'out' : 'in'][input.grouped ? 'joined' : 'end'];

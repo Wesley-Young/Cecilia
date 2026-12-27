@@ -8,7 +8,7 @@ import {
   isFoldedInShielded,
 } from '@acidify/cecilia-core/model/contact';
 import { chordOf } from '@acidify/cecilia-core/model/keybinding';
-import { type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
+import { isSendableDatalinePeer, type Peer, peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
 import { Avatar, Button, Chip, Dropdown, SearchField, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck, ChevronLeft, Inbox, MessageSquareOff, Pin, PinOff, UserX } from 'lucide-react';
@@ -36,7 +36,7 @@ import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { isFriendListReady } from '@/lib/contacts';
 import { hasComposerDropHandlers, useMenuItems } from '@/lib/extensions/registry';
 import { listTime } from '@/lib/format';
-import { carriesDroppableFiles, type DroppedPayload, readDroppedFiles } from '@/lib/image-drop';
+import { carriesDraggedImage, carriesDroppableFiles, type DroppedPayload, readDroppedFiles } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
 import { useReducedMotion } from '@/lib/media';
 import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
@@ -174,7 +174,7 @@ const ConversationRow = memo(function ConversationRow({
   highlightSeq: number;
   draft: string | undefined;
   onSelect: (peer: Peer) => void;
-  onDragOver: (key: string, event: DragEvent<HTMLButtonElement>, disabled?: boolean) => void;
+  onDragOver: (key: string, event: DragEvent<HTMLButtonElement>, disabled?: boolean, isDataline?: boolean) => void;
   onDragLeave: (key: string, event: DragEvent<HTMLButtonElement>) => void;
   onDrop: (peer: Peer, event: DragEvent<HTMLButtonElement>, disabled?: boolean) => void;
   onTogglePin: (peer: Peer, pinned: boolean) => void;
@@ -184,6 +184,8 @@ const ConversationRow = memo(function ConversationRow({
   const mention = mentionPrefix(conversation);
   const unreadIncreases = useIncreaseCount(conversation.unread);
   const msgMask = conversation.peer.scene === 'group' ? msgMaskOf(conversation) : undefined;
+  const isDataline = conversation.peer.scene === 'dataline';
+  const dropDisabled = readOnly || (isDataline && !isSendableDatalinePeer(conversation.peer));
   const canTogglePin = !readOnly || conversation.pinned;
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const extMenuItems = useMenuItems('menu.conversation', menuAt ? { conversation, online } : undefined);
@@ -203,9 +205,9 @@ const ConversationRow = memo(function ConversationRow({
           type="button"
           onClick={() => onSelect(conversation.peer)}
           onContextMenu={onContextMenu}
-          onDragOver={(event) => onDragOver(key, event, readOnly)}
+          onDragOver={(event) => onDragOver(key, event, dropDisabled, isDataline)}
           onDragLeave={(event) => onDragLeave(key, event)}
-          onDrop={(event) => onDrop(conversation.peer, event, readOnly)}
+          onDrop={(event) => onDrop(conversation.peer, event, dropDisabled)}
           className={`relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
             active
               ? dropping
@@ -223,7 +225,7 @@ const ConversationRow = memo(function ConversationRow({
               className="pointer-events-none absolute inset-0 animate-flash rounded-xl bg-accent-foreground/25"
             />
           )}
-          <PeerAvatar peer={conversation.peer} name={conversation.name} />
+          <PeerAvatar peer={conversation.peer} name={conversation.name} onAccent={active} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-2">
               <span className="truncate font-medium text-sm">{conversation.name}</span>
@@ -498,7 +500,7 @@ const ContactRow = memo(function ContactRow({
               : 'hover:bg-default-hover'
         }`}
       >
-        <PeerAvatar peer={peer} name={name} />
+        <PeerAvatar peer={peer} name={name} onAccent={active} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-medium text-sm">{name}</span>
           <span className={`h-5 truncate font-mono text-xs leading-5 ${active ? 'opacity-80' : 'text-muted'}`}>
@@ -1049,6 +1051,12 @@ export default function ConversationList({
           tier,
         };
       }
+      if (conversation.peer.scene === 'dataline') {
+        return {
+          names: [conversation.name],
+          tier,
+        };
+      }
       const friend = friendsByUin.get(conversation.peer.uin);
       return {
         names: friend
@@ -1224,11 +1232,11 @@ export default function ConversationList({
     [onSelect],
   );
   const onRowDragOver = useCallback(
-    (key: string, event: DragEvent<HTMLButtonElement>, disabled = false) => {
+    (key: string, event: DragEvent<HTMLButtonElement>, disabled = false, isDataline = false) => {
       if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return;
       if (!carriesDroppableFiles(event.dataTransfer)) return;
       event.preventDefault();
-      const droppable = online && !disabled;
+      const droppable = online && !disabled && !(isDataline && carriesDraggedImage(event.dataTransfer));
       event.dataTransfer.dropEffect = droppable ? 'copy' : 'none';
       if (!dragging.current) {
         dragging.current = true;
@@ -1248,7 +1256,7 @@ export default function ConversationList({
       if (!carriesDroppableFiles(event.dataTransfer)) return;
       event.preventDefault();
       endDrag();
-      if (!online || disabled) return;
+      if (!online || disabled || (peer.scene === 'dataline' && carriesDraggedImage(event.dataTransfer))) return;
       const result = readDroppedFiles(event.dataTransfer);
       if (!result) return;
       if (

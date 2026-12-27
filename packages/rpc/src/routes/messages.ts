@@ -1,5 +1,5 @@
 import type { ChatStore } from '@acidify/cecilia-core/chat-store/service';
-import { maxSearchQueryLength } from '@acidify/cecilia-core/model/search';
+import { maxSearchQueryLength, maxSearchSenderFilters, searchMessageTypes } from '@acidify/cecilia-core/model/search';
 import {
   imageFormats,
   maxForwardMessages,
@@ -95,26 +95,64 @@ export function messageRoutes(store: ChatStore) {
       }),
     search: publicProcedure
       .input(
-        z.object({
-          peer: peerInput.optional(),
-          query: z.string().max(maxSearchQueryLength),
-          cursor: z
-            .object({
-              time: z.number().int(),
-              id: z.number().int().positive(),
-            })
-            .nullish(),
-          limit: z.number().int().min(1).max(50).default(30),
-        }),
+        z
+          .object({
+            peer: peerInput.optional(),
+            query: z.string().max(maxSearchQueryLength),
+            type: z.enum(searchMessageTypes).default('all'),
+            startTime: z.number().int().optional(),
+            endTime: z.number().int().optional(),
+            senderUins: z.array(z.number().int().positive()).max(maxSearchSenderFilters).optional(),
+            cursor: z
+              .object({
+                time: z.number().int(),
+                id: z.number().int().positive(),
+              })
+              .nullish(),
+            limit: z.number().int().min(1).max(50).default(30),
+          })
+          .refine(
+            (input) =>
+              (input.startTime === undefined && input.endTime === undefined) ||
+              (input.startTime !== undefined && input.endTime !== undefined && input.endTime > input.startTime),
+            '无效的日期范围',
+          ),
       )
       .query(({ input }) =>
         store.searchMessages({
           peer: input.peer,
           query: input.query,
+          type: input.type,
+          ...(input.startTime !== undefined && input.endTime !== undefined
+            ? { startTime: input.startTime, endTime: input.endTime }
+            : {}),
+          ...(input.senderUins && input.senderUins.length > 0 ? { senderUins: input.senderUins } : {}),
           cursor: input.cursor ?? undefined,
           limit: input.limit,
         }),
       ),
+    searchIndexState: publicProcedure.query(() => store.getSearchIndexState()),
+    searchActiveDates: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          type: z.enum(searchMessageTypes).default('all'),
+          senderUins: z.array(z.number().int().positive()).max(maxSearchSenderFilters).optional(),
+          windows: z
+            .array(
+              z.object({
+                date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+                startTime: z.number().int(),
+                endTime: z.number().int(),
+              }),
+            )
+            .max(62),
+        }),
+      )
+      .query(({ input }) => store.getSearchActiveDates(input.peer, input.windows, input.type, input.senderUins)),
+    searchSenders: publicProcedure
+      .input(z.object({ peer: peerInput }))
+      .query(({ input }) => store.getSearchSenders(input.peer)),
     send: publicProcedure
       .input(
         z.object({
@@ -135,6 +173,9 @@ export function messageRoutes(store: ChatStore) {
     forwarded: publicProcedure
       .input(z.object({ resId: z.string().min(1) }))
       .query(({ input }) => store.forwarded(input.resId)),
+    rawProtobuf: publicProcedure
+      .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
+      .query(({ input }) => store.getRawMessageProtobuf(input.peer, input.seq)),
     essence: publicProcedure
       .input(
         z.object({

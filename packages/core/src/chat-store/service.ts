@@ -8,6 +8,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { FaceService } from '#core/faces/service.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
+import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import {
   type ChatMessage,
@@ -18,11 +19,19 @@ import {
   type GroupMuteEvent,
   type GroupWholeMuteEvent,
   type NudgeEvent,
+  type RemoteDatalineMessage,
   type RemoteMessage,
 } from '#core/model/message.ts';
-import type { Peer } from '#core/model/peer.ts';
+import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
-import type { MessageSearchPage } from '#core/model/search.ts';
+import type {
+  MessageSearchIndexState,
+  MessageSearchPage,
+  MessageSearchSender,
+  SearchActiveDatesResult,
+  SearchDateWindow,
+  SearchMessageType,
+} from '#core/model/search.ts';
 import {
   type GroupEssenceSegment,
   type GroupMemberIncreaseSegment,
@@ -99,6 +108,7 @@ export class ChatStore {
   private readonly reactions: ReactionCoordinator;
   private readonly searchIndex: MessageSearchIndex;
   private readonly outgoing: OutgoingCoordinator;
+  private readonly datalineQueues = new Map<number, Promise<void>>();
 
   constructor(
     ctx: ChatContext,
@@ -115,9 +125,14 @@ export class ChatStore {
     this.contacts = contacts;
     this.faces = faces;
     this.images = new ImageTransfer(ctx, kysely, client, mediaDir);
-    this.files = new FileUploadTransfer(ctx, client, contacts, uploadsDir, (peer, fileId) => {
-      this.syncUploadedFileMessage(peer, fileId).catch((error: unknown) =>
-        this.ctx.logger.warn(`Cannot sync uploaded file message ${fileId} for ${peer.scene} ${peer.uin}`, error),
+    this.files = new FileUploadTransfer(ctx, client, contacts, uploadsDir, async (peer, result) => {
+      if (result.datalineMessage) {
+        await this.receiveDataline(result.datalineMessage, true);
+        return;
+      }
+      if (peer.scene === 'dataline') return;
+      this.syncUploadedFileMessage(peer, result.fileId).catch((error: unknown) =>
+        this.ctx.logger.warn(`Cannot sync uploaded file message ${result.fileId} for ${peer.scene} ${peer.uin}`, error),
       );
     });
     this.quotes = new QuoteResolver(ctx, kysely, client);
@@ -129,6 +144,7 @@ export class ChatStore {
       latestSeq: (peer) => this.latestSeq(peer),
       latestMessage: (peer) => this.latestMessage(peer),
       syncSearchRow: (row) => this.searchIndex.syncRow(row),
+      finalizeSentDataline: (id, peer, time, dedupKey) => this.finalizeSentDataline(id, peer, time, dedupKey),
     });
   }
 
@@ -244,6 +260,198 @@ export class ChatStore {
     return saved;
   }
 
+  private enqueueDataline<T>(deviceUin: number, task: () => Promise<T>): Promise<T> {
+    const previous = this.datalineQueues.get(deviceUin) ?? Promise.resolve();
+    const next = previous.then(task);
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.datalineQueues.set(deviceUin, tail);
+    void tail.finally(() => {
+      if (this.datalineQueues.get(deviceUin) === tail) this.datalineQueues.delete(deviceUin);
+    });
+    return next;
+  }
+
+  /**
+   * Saves a cross-device Dataline message under a locally synthesized monotonic `seq`, deduplicated via
+   * `cecilia_dataline_dedup` so live pushes, local sends, and post-online info sync never create duplicate rows.
+   */
+  receiveDataline(message: RemoteDatalineMessage, live: boolean): Promise<ChatMessage | undefined> {
+    const { peer } = message;
+    const dedupKeys =
+      message.sessionDedupKey && message.sessionDedupKey !== message.dedupKey
+        ? [message.dedupKey, message.sessionDedupKey]
+        : [message.dedupKey];
+    return this.enqueueDataline(peer.uin, async () => {
+      const existing = await this.db
+        .selectFrom('cecilia_dataline_dedup')
+        .select('seq')
+        .where('peer_uin', '=', peer.uin)
+        .where('dedup_key', 'in', dedupKeys)
+        .executeTakeFirst();
+      if (existing) return undefined;
+
+      const segments = mergeAdjacentTextSegments(message.segments);
+      if (segments.length === 0) return undefined;
+      const self = this.client.self;
+      const senderUin = message.outgoing ? (self?.uin ?? peer.uin) : peer.uin;
+      const senderName = message.outgoing ? self?.nickname || '我' : datalineNameOf(peer.uin);
+
+      const row = await this.db.transaction().execute(async (trx) => {
+        const dup = await trx
+          .selectFrom('cecilia_dataline_dedup')
+          .select('seq')
+          .where('peer_uin', '=', peer.uin)
+          .where('dedup_key', 'in', dedupKeys)
+          .executeTakeFirst();
+        if (dup) return undefined;
+
+        const latest = await trx
+          .selectFrom('cecilia_messages')
+          .select('seq')
+          .where('scene', '=', 'dataline')
+          .where('peer_uin', '=', peer.uin)
+          .where('seq', 'is not', null)
+          .orderBy('seq', 'desc')
+          .limit(1)
+          .executeTakeFirst();
+        const seq = (latest?.seq ?? 0) + 1;
+
+        const inserted = await trx
+          .insertInto('cecilia_messages')
+          .values({
+            scene: 'dataline',
+            peer_uin: peer.uin,
+            seq,
+            anchor_seq: null,
+            time: message.time,
+            sender_uin: senderUin,
+            sender_name: senderName,
+            segments: JSON.stringify(segments),
+            status: 'sent',
+            outgoing: message.outgoing ? 1 : 0,
+            client_seq: null,
+            random: null,
+            recall_operator_uin: null,
+            recall_operator_name: null,
+            recall_by_self: null,
+          })
+          .returningAll()
+          .executeTakeFirst();
+        if (!inserted) return undefined;
+
+        await trx
+          .insertInto('cecilia_dataline_dedup')
+          .values(dedupKeys.map((dedup_key) => ({ peer_uin: peer.uin, dedup_key, seq })))
+          .onConflict((conflict) => conflict.columns(['peer_uin', 'dedup_key']).doNothing())
+          .execute();
+        return inserted;
+      });
+      if (!row) return undefined;
+
+      await this.searchIndex.syncRow(row);
+      const saved = toChatMessage(row);
+      if (live) {
+        const [named] = await this.withSenderNames(peer, [saved]);
+        this.ctx.emit('store/message', named ?? saved);
+      }
+      return saved;
+    });
+  }
+
+  /**
+   * Assigns a locally synthesized monotonic `seq` to a pending outgoing Dataline message once `DatalineApi` confirms
+   * delivery, and registers its session dedup key so any live echo or subsequent InfoSync replay is skipped.
+   */
+  private finalizeSentDataline(id: number, peer: Peer, time: number, dedupKey?: string): Promise<void> {
+    return this.enqueueDataline(peer.uin, async () => {
+      const outcome = await this.db.transaction().execute(async (trx) => {
+        if (dedupKey) {
+          const existing = await trx
+            .selectFrom('cecilia_dataline_dedup')
+            .select('seq')
+            .where('peer_uin', '=', peer.uin)
+            .where('dedup_key', '=', dedupKey)
+            .executeTakeFirst();
+          if (existing) {
+            const deleted = await trx
+              .deleteFrom('cecilia_messages')
+              .where('id', '=', id)
+              .where('seq', 'is', null)
+              .returning('id')
+              .executeTakeFirst();
+            return { kind: 'dropped' as const, deleted: deleted !== undefined };
+          }
+        }
+        const latest = await trx
+          .selectFrom('cecilia_messages')
+          .select('seq')
+          .where('scene', '=', 'dataline')
+          .where('peer_uin', '=', peer.uin)
+          .where('seq', 'is not', null)
+          .orderBy('seq', 'desc')
+          .limit(1)
+          .executeTakeFirst();
+        const seq = (latest?.seq ?? 0) + 1;
+        const row = await trx
+          .updateTable('cecilia_messages')
+          .set({
+            seq,
+            anchor_seq: null,
+            time,
+            status: 'sent',
+          })
+          .where('id', '=', id)
+          .where('scene', '=', 'dataline')
+          .where('peer_uin', '=', peer.uin)
+          .where('seq', 'is', null)
+          .returningAll()
+          .executeTakeFirst();
+        if (!row) return { kind: 'noop' as const };
+        if (dedupKey) {
+          await trx
+            .insertInto('cecilia_dataline_dedup')
+            .values({ peer_uin: peer.uin, dedup_key: dedupKey, seq })
+            .onConflict((conflict) => conflict.columns(['peer_uin', 'dedup_key']).doNothing())
+            .execute();
+        }
+        return { kind: 'saved' as const, row };
+      });
+      if (outcome.kind === 'dropped') {
+        if (outcome.deleted) {
+          const latest = await this.latestMessage(peer);
+          this.ctx.emit('store/message-deleted', { peer, id, latest });
+        }
+        return;
+      }
+      if (outcome.kind !== 'saved') return;
+      await this.searchIndex.syncRow(outcome.row);
+      const saved = toChatMessage(outcome.row);
+      const [named] = await this.withSenderNames(peer, [saved]);
+      this.ctx.emit('store/message', named ?? saved);
+    });
+  }
+
+  /**
+   * Saves a batch of synced Dataline messages without emitting live-push events, returning the newly inserted rows
+   * (oldest first) alongside the conversation's latest stored message.
+   */
+  async ingestSyncedDataline(
+    peer: Peer,
+    messages: readonly RemoteDatalineMessage[],
+  ): Promise<{ insertedMessages: ChatMessage[]; latest: ChatMessage | undefined; inserted: boolean }> {
+    const insertedMessages: ChatMessage[] = [];
+    for (const message of messages) {
+      const saved = await this.receiveDataline(message, false);
+      if (saved) insertedMessages.push(saved);
+    }
+    const named = insertedMessages.length > 0 ? await this.withSenderNames(peer, insertedMessages) : [];
+    const latest = await this.latestSentMessage(peer);
+    return { insertedMessages: named, latest, inserted: insertedMessages.length > 0 };
+  }
+
   /**
    * Saves a batch of synced server messages without emitting live-push events. Returns the hydrated messages
    * corresponding to the batch (oldest first, including rows already in SQLite) along with the peer's latest message.
@@ -280,6 +488,22 @@ export class ChatStore {
     const named = ordered.length > 0 ? await this.withSenderNames(peer, ordered) : [];
     const latest = await this.latestSentMessage(peer);
     return { messages: named, latest, inserted };
+  }
+
+  /** Loads locally stored messages by row ID within one conversation, ordered chronologically with sender names resolved. */
+  async getMessagesByIds(peer: Peer, messageIds: readonly number[]): Promise<ChatMessage[]> {
+    const unique = [...new Set(messageIds.filter((id) => Number.isInteger(id) && id > 0))];
+    if (unique.length === 0) return [];
+    const rows = await this.db
+      .selectFrom('cecilia_messages')
+      .selectAll()
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('id', 'in', unique)
+      .execute();
+    if (rows.length === 0) return [];
+    const messages = rows.map(toChatMessage).sort(compareMessages);
+    return this.withSenderNames(peer, messages);
   }
 
   /** Saves the message as sending and returns it right away; the outcome follows as a `store/message` event. */
@@ -322,9 +546,24 @@ export class ChatStore {
     this.searchIndex.startBackfill();
   }
 
-  /** Searches locally persisted sent messages via SQLite FTS5, newest first. */
+  /** Searches locally persisted sent messages via SQLite FTS5 and/or type filters, newest first. */
   searchMessages(options: SearchMessagesOptions): Promise<MessageSearchPage> {
     return this.searchIndex.search(options);
+  }
+
+  /** Returns earliest/latest message timestamps and active local-day keys for a peer's date-filter calendar. */
+  getSearchActiveDates(
+    peer: Peer,
+    windows: readonly SearchDateWindow[],
+    type: SearchMessageType = 'all',
+    senderUins?: readonly number[],
+  ): Promise<SearchActiveDatesResult> {
+    return this.searchIndex.getActiveDates(peer, windows, type, senderUins);
+  }
+
+  /** Lists distinct speakers with sent local messages in `peer`, ordered by most recent message first. */
+  getSearchSenders(peer: Peer): Promise<MessageSearchSender[]> {
+    return this.searchIndex.getSenders(peer);
   }
 
   /** Loads the messages inside a forwarded bundle from the server. */
@@ -332,9 +571,28 @@ export class ChatStore {
     return this.client.getForwardedMessages(resId);
   }
 
+  /** Fetches the lossless raw `CommonMessage` protobuf bytes for a single friend or group message. */
+  async getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array> {
+    const raw = await this.client.getRawMessageProtobuf(peer, seq);
+    if (!raw || raw.byteLength === 0) {
+      throw new AppError('not_found', '服务端未返回该消息的原始 Protobuf');
+    }
+    return raw;
+  }
+
   /** Lists one page of folders and files in one directory of a group's shared file system. */
   groupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
     return this.client.getGroupFiles(group, folderId, startIndex, limit);
+  }
+
+  /** Lists one page of photo albums belonging to a group. */
+  groupAlbums(group: number, attachInfo?: string): Promise<GroupAlbumPage> {
+    return this.client.getGroupAlbums(group, attachInfo);
+  }
+
+  /** Lists one page of upload batches and media items inside a group photo album. */
+  groupAlbumMedia(group: number, albumId: string, attachInfo?: string): Promise<GroupAlbumMediaPage> {
+    return this.client.getGroupAlbumMedia(group, albumId, attachInfo);
   }
 
   /**
@@ -397,6 +655,7 @@ export class ChatStore {
 
   /** Asks the server to recall a sent message, then marks the local copy recalled. */
   async recallMessage(peer: Peer, seq: number) {
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持撤回消息');
     if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法撤回消息');
     const row = await this.db
       .selectFrom('cecilia_messages')
@@ -591,6 +850,7 @@ export class ChatStore {
   async sendNudge(peer: Peer, targetUin: number): Promise<void> {
     const self = this.client.self;
     if (!self) throw new AppError('precondition_failed', '尚未登录');
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持戳一戳');
     if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法戳一戳');
     if (peer.scene === 'friend' && targetUin !== peer.uin && targetUin !== self.uin) {
       throw new AppError('bad_request', '只能戳一戳当前好友或自己');
@@ -622,14 +882,16 @@ export class ChatStore {
    */
   async history(peer: Peer, before?: number): Promise<HistoryPage> {
     const online = this.client.loginState.kind === 'online';
+    const allowRemote = online && peer.scene !== 'dataline';
     // Fetched alongside the history; the names looked up below wait for it.
-    if (online) {
+    if (allowRemote) {
       if (before === undefined) void this.contacts.ensurePeer(peer);
       if (peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
     }
     let sent = await this.localSentPage(peer, before);
     let remoteCount: number | undefined;
-    if (online && (before === undefined || this.incomplete(peer, sent, before))) {
+    const canFetchRemoteOlder = before === undefined || before > 1;
+    if (allowRemote && canFetchRemoteOlder && (before === undefined || this.incomplete(peer, sent, before))) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const remote = await this.client.getHistory(
@@ -646,8 +908,10 @@ export class ChatStore {
     }
     const oldest = sent[0]?.seq ?? undefined;
     // Without an answer from the server, only a full local page suggests there is more.
+    // Imported legacy rows without server seqs live at negative synthetic seqs, so allow paginating past seq 1 when present.
     const more = remoteCount === undefined ? sent.length === historyPageSize : remoteCount > 0;
-    const hasMore = more && oldest !== undefined && oldest > 1;
+    const hasMore =
+      oldest !== undefined && ((more && oldest > 1) || (oldest <= 1 && (await this.hasLocalOlderSent(peer, oldest))));
     // Each unsent row falls into the unique page whose [oldest, before) range covers its anchor_seq; the oldest page
     // (`!hasMore`) omits the lower bound so rows anchored before the first sent message are always included.
     const unsent = await this.localUnsentRange(peer, hasMore ? oldest : undefined, before);
@@ -668,7 +932,8 @@ export class ChatStore {
    */
   async historyAround(peer: Peer, targetSeq: number): Promise<HistoryWindowPage> {
     const online = this.client.loginState.kind === 'online';
-    if (online) {
+    const allowRemote = online && peer.scene !== 'dataline';
+    if (allowRemote) {
       void this.contacts.ensurePeer(peer);
       if (peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
     }
@@ -694,7 +959,7 @@ export class ChatStore {
     const desiredUpper = Math.max(targetSeq + (historyPageSize - half), historyPageSize);
     const startSeq = latest > 0 ? Math.max(targetSeq, Math.min(latest, desiredUpper)) : desiredUpper;
 
-    if (online && this.incompleteAround(peer, sent, targetSeq, wantOlder, half, latest)) {
+    if (allowRemote && this.incompleteAround(peer, sent, targetSeq, wantOlder, half, latest)) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const remote = await this.client.getHistory(peer, historyPageSize, startSeq);
@@ -711,8 +976,8 @@ export class ChatStore {
     const newest = sent.at(-1)?.seq ?? undefined;
     const hasOlder =
       oldest !== undefined &&
-      oldest > 1 &&
-      (moreOlderLocal || (remoteCount === undefined ? online || sent.length === historyPageSize : remoteCount > 0));
+      (moreOlderLocal ||
+        (oldest > 1 && (remoteCount === undefined ? allowRemote || sent.length === historyPageSize : remoteCount > 0)));
     const hasNewer = newest !== undefined && (moreNewerLocal || latest > newest);
     const unsent = await this.localUnsentRange(
       peer,
@@ -736,13 +1001,14 @@ export class ChatStore {
    */
   async historyAfter(peer: Peer, after: number): Promise<HistoryWindowPage> {
     const online = this.client.loginState.kind === 'online';
-    if (online && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
+    const allowRemote = online && peer.scene !== 'dataline';
+    if (allowRemote && peer.scene === 'group') void this.contacts.loadMembers(peer.uin);
     let latest = await this.latestSeq(peer);
     const upper = latest > after ? Math.min(latest, after + historyPageSize) : after;
-    const maxSeq = online && upper < latest ? upper : undefined;
+    const maxSeq = allowRemote && upper < latest ? upper : undefined;
     let sent = await this.localSentAfter(peer, after, historyPageSize, maxSeq);
 
-    if (online && upper > after && this.incompleteAfter(peer, sent, after, upper, latest)) {
+    if (allowRemote && upper > after && this.incompleteAfter(peer, sent, after, upper, latest)) {
       const snapshotRev = this.reactions.beginSnapshot();
       try {
         const limit = Math.min(historyPageSize, upper - after);
@@ -790,6 +1056,7 @@ export class ChatStore {
   private async senderName(peer: Peer, uin: number): Promise<string | undefined> {
     // Recalled messages fetched from the server come from uin 0; looking it up would refetch the member list.
     if (uin === 0) return undefined;
+    if (peer.scene === 'dataline') return datalineNameOf(peer.uin);
     if (peer.scene === 'group') return this.contacts.memberName(peer.uin, uin);
     return this.contacts.nameOf({ scene: 'friend', uin });
   }
@@ -825,6 +1092,9 @@ export class ChatStore {
           const operatorName = await nameOf(recalledBy.uin);
           if (operatorName) recalledBy = { ...recalledBy, name: operatorName };
         }
+      } else if (peer.scene === 'dataline') {
+        const name = message.outgoing ? self?.nickname || sender.name || '我' : datalineNameOf(peer.uin);
+        if (name) sender = { ...sender, name };
       } else {
         const name = message.outgoing ? self?.nickname : await nameOf(sender.uin);
         if (name) sender = { ...sender, name };
@@ -1078,6 +1348,29 @@ export class ChatStore {
     if (upper !== undefined) query = query.where('anchor_seq', '<', upper);
     const rows = await query.orderBy('anchor_seq', 'asc').orderBy('id', 'asc').execute();
     return rows.map(toChatMessage);
+  }
+
+  /** Resets and schedules a non-blocking background rebuild of the FTS5 message search index. */
+  scheduleSearchRebuild(): Promise<boolean> {
+    return this.searchIndex.scheduleRebuild();
+  }
+
+  /** Returns the current background FTS5 search index backfill status and remaining row count. */
+  getSearchIndexState(): MessageSearchIndexState {
+    return this.searchIndex.getIndexState();
+  }
+
+  private async hasLocalOlderSent(peer: Peer, oldestSeq: number): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('cecilia_messages')
+      .select('id')
+      .where('scene', '=', peer.scene)
+      .where('peer_uin', '=', peer.uin)
+      .where('seq', 'is not', null)
+      .where('seq', '<', oldestSeq)
+      .limit(1)
+      .executeTakeFirst();
+    return row !== undefined;
   }
 
   async dispose(): Promise<void> {

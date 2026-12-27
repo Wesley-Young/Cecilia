@@ -82,14 +82,19 @@ export function createVideoHandler(profilesDir: string, prefix: string) {
     if (!safeProfile.test(profileId) || !safeFile.test(fileName)) return notFound();
 
     const target = resolve(root, profileId, 'video-cache', fileName);
-    if (!target.startsWith(root + sep)) return notFound();
+    const fallbackTarget = resolve(root, profileId, 'imported-media', 'video', fileName);
+    if (!target.startsWith(root + sep) || !fallbackTarget.startsWith(root + sep)) return notFound();
     const contentType = videoMimeTypes[extname(fileName)] ?? 'video/mp4';
 
     let handle: FileHandle;
     try {
       handle = await open(target, 'r');
     } catch {
-      return notFound();
+      try {
+        handle = await open(fallbackTarget, 'r');
+      } catch {
+        return notFound();
+      }
     }
 
     let total: number;

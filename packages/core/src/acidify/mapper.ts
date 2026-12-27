@@ -24,7 +24,21 @@ import {
   type FaceDetail as AcidifyFaceDetail,
   type ForwardedMessage as AcidifyForwardedMessage,
   type FriendCategory as AcidifyFriendCategory,
+  type GroupAlbum as AcidifyGroupAlbum,
+  type GroupAlbumBatch as AcidifyGroupAlbumBatch,
+  type GroupAlbumImage as AcidifyGroupAlbumImage,
+  type GroupAlbumLbs as AcidifyGroupAlbumLbs,
+  type GroupAlbumLikeInfo as AcidifyGroupAlbumLikeInfo,
+  type GroupAlbumMedia as AcidifyGroupAlbumMedia,
+  type GroupAlbumMediaPage as AcidifyGroupAlbumMediaPage,
+  type GroupAlbumMediaType as AcidifyGroupAlbumMediaType,
+  type GroupAlbumPage as AcidifyGroupAlbumPage,
+  type GroupAlbumPhotoSpec as AcidifyGroupAlbumPhotoSpec,
+  type GroupAlbumPicUrl as AcidifyGroupAlbumPicUrl,
+  type GroupAlbumUser as AcidifyGroupAlbumUser,
+  type GroupAlbumVideo as AcidifyGroupAlbumVideo,
   type GroupAnnouncement as AcidifyGroupAnnouncement,
+  type GroupInvitationWaitStatus as AcidifyGroupInvitationWaitStatus,
   type GroupNotification as AcidifyGroupNotification,
   type MarketFace as AcidifyMarketFace,
   type MarketFacePackage as AcidifyMarketFacePackage,
@@ -47,10 +61,13 @@ import {
   type CollectionContentInput,
   type CollectionFileInfoInput,
   type CollectionItemInput,
+  type CollectionMediaAttachmentInput,
   CollectionOrderType,
   type CollectionPicInfoInput,
   type CollectionSummaryInput,
   CollectionType,
+  DatalineDeviceType,
+  type DatalineMessage,
   type EssenceMessage,
   type EssenceMessageResult,
   EssenceSegmentFace,
@@ -69,10 +86,16 @@ import {
   type GroupMessageReactionUser,
   GroupMsgMask,
   GroupNotificationAdminChange,
+  GroupNotificationDisband,
+  GroupNotificationInvitation,
+  GroupNotificationInvitationRefused,
   GroupNotificationInvitedJoinRequest,
+  GroupNotificationJoined,
   GroupNotificationJoinRequest,
+  GroupNotificationJoinRequestRefused,
   GroupNotificationKick,
   GroupNotificationQuit,
+  GroupNotificationTransfer,
   ImageFormat,
   ImageSubType,
   type IncomingMessage,
@@ -116,6 +139,7 @@ import {
 } from '@acidify/core';
 
 import type { RecallReceipt } from '#core/client/service.ts';
+import { AppError } from '#core/errors.ts';
 import type {
   CollectionAuthor,
   CollectionContent,
@@ -131,6 +155,7 @@ import type {
   CollectionGroupMappingPage,
   CollectionItem,
   CollectionKind,
+  CollectionMediaUpload,
   CollectionOrder,
   CollectionPage,
   CollectionPicInfo,
@@ -160,17 +185,40 @@ import {
   type MarketFaceTabType,
   marketFacePackageCoverUrl,
 } from '#core/model/face.ts';
+import type {
+  GroupAlbum,
+  GroupAlbumBatch,
+  GroupAlbumImage,
+  GroupAlbumLbs,
+  GroupAlbumLikeInfo,
+  GroupAlbumMedia,
+  GroupAlbumMediaPage,
+  GroupAlbumMediaType,
+  GroupAlbumPage,
+  GroupAlbumPhotoSpec,
+  GroupAlbumPicUrl,
+  GroupAlbumUser,
+  GroupAlbumVideo,
+} from '#core/model/group-album.ts';
 import type { GroupFile, GroupFileList, GroupFolder } from '#core/model/group-file.ts';
 import type { DisconnectNotice, KickReason, QrCodeState } from '#core/model/login.ts';
-import type { ForwardedMessage, NudgeEvent, RemoteMessage } from '#core/model/message.ts';
-import type {
-  FriendNotification,
-  GroupNotification,
-  GroupNotificationPage,
-  GroupRequestType,
-  RequestState,
+import {
+  datalineSessionDedupKey,
+  type ForwardedMessage,
+  type NudgeEvent,
+  type RemoteDatalineMessage,
+  type RemoteMessage,
+} from '#core/model/message.ts';
+import {
+  type FriendNotification,
+  type GroupInvitationWaitStatus,
+  type GroupNotification,
+  type GroupNotificationPage,
+  type GroupRequestType,
+  groupNotificationTime,
+  type RequestState,
 } from '#core/model/notification.ts';
-import type { Peer, Scene } from '#core/model/peer.ts';
+import { type DatalineDevice, datalineDeviceOf, datalinePeer, type Peer, type Scene } from '#core/model/peer.ts';
 import {
   hasQzoneFeedRef,
   normalizeQzoneNickname,
@@ -189,6 +237,7 @@ import { type MessageReaction, type ReactionUser, reactionKey } from '#core/mode
 import {
   defaultImageSummary,
   type ImageFormat as Format,
+  isDatalineSupportedFaceId,
   mergeAdjacentTextSegments,
   type OutgoingSegment,
   type Segment,
@@ -254,7 +303,43 @@ export function toPeerInput(peer: Peer, uid?: string): PeerInput {
   if (peer.scene === 'friend') {
     return { type: 'friend', uin: BigInt(peer.uin), ...(uid ? { uid } : {}) };
   }
-  return { type: 'group', uin: BigInt(peer.uin) };
+  if (peer.scene === 'group') {
+    return { type: 'group', uin: BigInt(peer.uin) };
+  }
+  throw new AppError('bad_request', '此设备会话暂不支持该操作');
+}
+
+export function toDatalineDeviceType(uin: number): DatalineDeviceType {
+  switch (datalineDeviceOf(uin)) {
+    case 'phone':
+      return DatalineDeviceType.PHONE;
+    case 'pad':
+      return DatalineDeviceType.PAD;
+    case 'pc':
+      return DatalineDeviceType.PC;
+    default:
+      throw new AppError('bad_request', '暂不支持向此设备发送消息');
+  }
+}
+
+/** Validates and converts outgoing segments for QQ Dataline (`0x211_0x7`), which only supports text and classic faces (`0..255`). */
+export function toDatalineOutgoingSegments(segments: readonly OutgoingSegment[]): OutgoingSegmentInput[] {
+  return segments.map((segment): OutgoingSegmentInput => {
+    if (segment.type === 'text') return { type: 'text', text: segment.text };
+    if (segment.type === 'face') {
+      if (segment.isLarge || !isDatalineSupportedFaceId(segment.faceId)) {
+        throw new AppError('bad_request', '此设备会话暂不支持该表情');
+      }
+      return { type: 'face', faceId: segment.faceId, isLarge: false };
+    }
+    if (segment.type === 'reply') {
+      throw new AppError('bad_request', '此设备会话暂不支持引用回复');
+    }
+    if (segment.type === 'image') {
+      throw new AppError('bad_request', '此设备会话请以文件方式发送图片');
+    }
+    throw new AppError('bad_request', '此设备会话仅支持发送文字、经典表情和文件');
+  });
 }
 
 export function fromRecallReceipt(receipt: RecallReceipt): MessageRecallReceiptInput {
@@ -466,6 +551,84 @@ function toMessageReactions(reactions: readonly IncomingMessageReaction[]): Mess
 
 export function toReactionUser(user: GroupMessageReactionUser): ReactionUser {
   return { uin: Number(user.uin), nickname: user.nickname };
+}
+
+/** Official QQ NT virtual UIDs (`com.tencent.qqnt.kernel.nativeinterface.PeerUid`). */
+const datalinePcUid = 'u_rK7NMsbv2ZjEGPdCuOiCfw';
+const datalinePhoneUid = 'u_Wcc5rknRRqRO8y5gxMD6sA';
+const datalinePadUid = 'u_l7jpPIZxQo0mzJwoEt-SKw';
+
+function toDatalineDevice(device: DatalineDeviceType): DatalineDevice {
+  switch (device.name) {
+    case 'PHONE':
+      return 'phone';
+    case 'PAD':
+      return 'pad';
+    case 'PC':
+      return 'pc';
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * Workaround for `@acidify/core` 2.0.0-rc.99 (`DatalineDeviceType.kt`), which rotated `terType` / `clientType` /
+ * `virtualUid` across `PC` (1) -> `PHONE`, `PHONE` (2) -> `PAD`, and `PAD` (3) -> `PC`.
+ * Detects the mismatch via `peerUid` so this automatically becomes a no-op once upstream fixes the enum.
+ */
+function hasRotatedDatalineDeviceEnum(message: DatalineMessage): boolean {
+  const name = message.peerDevice.name;
+  return (
+    (name === 'PHONE' && message.peerUid === datalinePcUid) ||
+    (name === 'PAD' && message.peerUid === datalinePhoneUid) ||
+    (name === 'PC' && message.peerUid === datalinePadUid)
+  );
+}
+
+function unrotateDatalineDevice(device: DatalineDeviceType): DatalineDevice {
+  switch (device.name) {
+    case 'PHONE':
+      return 'pc';
+    case 'PAD':
+      return 'phone';
+    case 'PC':
+      return 'pad';
+    default:
+      return 'unknown';
+  }
+}
+
+export function toDatalineMessage(message: DatalineMessage): RemoteDatalineMessage | undefined {
+  // Ignore thumbnail (`subCmd = 9 / 10`) and NFC LAN file (`subCmd = 2`) notifications, which carry no segments.
+  if (message.isThumb || message.segments.length === 0) return undefined;
+  const segments = toSegments(message.segments);
+  if (segments.length === 0) return undefined;
+  let peerDevice: DatalineDevice;
+  let outgoing: boolean;
+  if (hasRotatedDatalineDeviceEnum(message)) {
+    const srcDevice = unrotateDatalineDevice(message.header.srcDevice);
+    const dstDevice = unrotateDatalineDevice(message.header.dstDevice);
+    outgoing = srcDevice === 'pc';
+    peerDevice = outgoing ? dstDevice : srcDevice;
+  } else {
+    peerDevice = toDatalineDevice(message.peerDevice);
+    outgoing = message.isSelfSend;
+  }
+  const uidPart =
+    message.messageUid !== 0n
+      ? `uid:${message.messageUid.toString()}`
+      : `seq:${message.sequence.toString()}:r:${message.random}:t:${message.timestamp.toString()}`;
+  const dedupKey = `${uidPart}:c:${message.subCmd}:s:${message.sessionId.toString()}`;
+  const sessionDedupKey =
+    message.sessionId !== 0n ? datalineSessionDedupKey(message.subCmd, message.sessionId) : undefined;
+  return {
+    peer: datalinePeer(peerDevice),
+    dedupKey,
+    ...(sessionDedupKey ? { sessionDedupKey } : {}),
+    time: Number(message.timestamp) || Math.floor(Date.now() / 1000),
+    outgoing,
+    segments,
+  };
 }
 
 export function toRemoteMessage(message: IncomingMessage): RemoteMessage | undefined {
@@ -689,12 +852,34 @@ const requestStates = {
   PENDING: 'pending',
   ACCEPTED: 'accepted',
   REJECTED: 'rejected',
+  IGNORED: 'ignored',
+  HANDLED: 'handled',
 } satisfies Record<AcidifyRequestState['name'], RequestState>;
+
+const invitationWaitStates = {
+  INIT: 'init',
+  WAIT_TO_APPROVE: 'wait-to-approve',
+  JOINED: 'joined',
+  REFUSED_BY_ADMIN: 'refused-by-admin',
+  AUTO_JOINED: 'auto-joined',
+} satisfies Record<AcidifyGroupInvitationWaitStatus['name'], GroupInvitationWaitStatus>;
 
 function toOptionalUin(uin: bigint | null | undefined): number | null {
   if (uin == null) return null;
   const value = Number(uin);
   return value > 0 ? value : null;
+}
+
+function toGroupNotificationTime(time: bigint, seq: string): number {
+  const seconds = Number(time);
+  if (seconds >= 946_684_800 && seconds <= 4_102_444_800) return seconds;
+  return groupNotificationTime(seq);
+}
+
+function toInvitationWaitStatus(
+  ext: { waitStatus: AcidifyGroupInvitationWaitStatus } | null | undefined,
+): GroupInvitationWaitStatus | null {
+  return ext ? invitationWaitStates[ext.waitStatus.name] : null;
 }
 
 export function toFriendNotification(request: FriendRequest): FriendNotification {
@@ -724,12 +909,20 @@ function toGroupNotification(
   notification: AcidifyGroupNotification,
   isFiltered: boolean,
 ): GroupNotification | undefined {
+  const seq = notification.notificationSeq.toString();
+  const base = {
+    groupUin: Number(notification.groupUin),
+    groupName: notification.groupName,
+    seq,
+    time: toGroupNotificationTime(notification.time, seq),
+    isFiltered: notification.isFiltered || isFiltered,
+    warningTips: notification.warningTips,
+  };
+
   if (notification instanceof GroupNotificationJoinRequest) {
     return {
+      ...base,
       type: 'join-request',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
-      isFiltered: notification.isFiltered,
       initiatorUin: Number(notification.initiatorUin),
       state: requestStates[notification.state.name],
       operatorUin: toOptionalUin(notification.operatorUin),
@@ -738,41 +931,94 @@ function toGroupNotification(
   }
   if (notification instanceof GroupNotificationInvitedJoinRequest) {
     return {
+      ...base,
       type: 'invited-join-request',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
-      isFiltered,
       initiatorUin: Number(notification.initiatorUin),
       targetUin: Number(notification.targetUserUin),
       state: requestStates[notification.state.name],
       operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+      waitStatus: toInvitationWaitStatus(notification.invitationExt),
+    };
+  }
+  if (notification instanceof GroupNotificationInvitation) {
+    return {
+      ...base,
+      type: 'invitation',
+      initiatorUin: Number(notification.initiatorUin),
+      state: requestStates[notification.state.name],
+      operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+      waitStatus: toInvitationWaitStatus(notification.invitationExt),
+    };
+  }
+  if (notification instanceof GroupNotificationJoined) {
+    return {
+      ...base,
+      type: 'joined',
+      targetUin: Number(notification.targetUserUin),
+      byAdministrator: notification.byAdministrator,
+      invitorUin: toOptionalUin(notification.invitorUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+      waitStatus: toInvitationWaitStatus(notification.invitationExt),
+    };
+  }
+  if (notification instanceof GroupNotificationJoinRequestRefused) {
+    return {
+      ...base,
+      type: 'join-request-refused',
+      targetUin: Number(notification.targetUserUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
+      comment: notification.comment,
+    };
+  }
+  if (notification instanceof GroupNotificationInvitationRefused) {
+    return {
+      ...base,
+      type: 'invitation-refused',
+      targetUin: Number(notification.targetUserUin),
+      initiatorUin: toOptionalUin(notification.initiatorUin),
+      comment: notification.comment,
     };
   }
   if (notification instanceof GroupNotificationAdminChange) {
     return {
+      ...base,
       type: 'admin-change',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
       targetUin: Number(notification.targetUserUin),
       isSet: notification.isSet,
-      operatorUin: Number(notification.operatorUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
     };
   }
   if (notification instanceof GroupNotificationKick) {
     return {
+      ...base,
       type: 'kick',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
       targetUin: Number(notification.targetUserUin),
-      operatorUin: Number(notification.operatorUin),
+      operatorUin: toOptionalUin(notification.operatorUin),
     };
   }
   if (notification instanceof GroupNotificationQuit) {
     return {
+      ...base,
       type: 'quit',
-      groupUin: Number(notification.groupUin),
-      seq: notification.notificationSeq.toString(),
       targetUin: Number(notification.targetUserUin),
+    };
+  }
+  if (notification instanceof GroupNotificationDisband) {
+    return {
+      ...base,
+      type: 'disband',
+      operatorUin: toOptionalUin(notification.operatorUin),
+    };
+  }
+  if (notification instanceof GroupNotificationTransfer) {
+    return {
+      ...base,
+      type: 'transfer',
+      oldOwnerUin: Number(notification.oldOwnerUin),
+      newOwnerUin: Number(notification.newOwnerUin),
     };
   }
   return undefined;
@@ -1173,6 +1419,185 @@ export function toQzoneReplyPage(page: AcidifyQzoneReplyPage, identities?: Qzone
   };
 }
 
+const groupAlbumMediaTypes: Record<AcidifyGroupAlbumMediaType['name'], GroupAlbumMediaType> = {
+  IMAGE: 'image',
+  VIDEO: 'video',
+  UNKNOWN: 'unknown',
+};
+
+const groupAlbumPhotoSpecs: Record<AcidifyGroupAlbumPhotoSpec['name'], GroupAlbumPhotoSpec> = {
+  ORIGIN: 'origin',
+  BIG: 'big',
+  MEDIUM: 'medium',
+  SMALL: 'small',
+  THUMB: 'thumb',
+  CURRENT: 'current',
+  DOWNLOAD: 'download',
+  UNKNOWN: 'unknown',
+};
+
+function parsePositiveUin(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return 0;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function toGroupAlbumUser(
+  user: AcidifyGroupAlbumUser | null | undefined,
+  fallbackUin: number,
+  identities?: QzoneIdentityHooks,
+): GroupAlbumUser | null {
+  if (!user && fallbackUin <= 0) return null;
+  const uid = user?.uid.trim() ?? '';
+  let uin = user ? Number(user.uin) : 0;
+  if (uin <= 0 && fallbackUin > 0) uin = fallbackUin;
+  if (uin > 0 && uid) {
+    identities?.recordIdentity?.(uin, uid);
+  } else if (uin <= 0 && uid) {
+    uin = identities?.resolveUin?.(uid) ?? 0;
+  }
+  const nickname = normalizeQzoneNickname(user?.nickname);
+  if (uin <= 0 && !uid && !nickname) return null;
+  return { uin, ...(uid ? { uid } : {}), nickname };
+}
+
+function toGroupAlbumPicUrl(item: AcidifyGroupAlbumPicUrl): GroupAlbumPicUrl | null {
+  const url = normalizeRemoteImageUrl(item.url);
+  if (!url) return null;
+  return {
+    spec: groupAlbumPhotoSpecs[item.spec.name],
+    url,
+    width: item.width,
+    height: item.height,
+  };
+}
+
+function toGroupAlbumImage(image: AcidifyGroupAlbumImage): GroupAlbumImage {
+  const urls = image.urls.flatMap((entry) => {
+    const mapped = toGroupAlbumPicUrl(entry);
+    return mapped ? [mapped] : [];
+  });
+  const defaultUrl = image.defaultUrl ? toGroupAlbumPicUrl(image.defaultUrl) : null;
+  return {
+    name: image.name,
+    sloc: image.sloc,
+    lloc: image.lloc,
+    urls,
+    defaultUrl,
+    isGif: image.isGif,
+    hasRaw: image.hasRaw,
+  };
+}
+
+function toGroupAlbumVideo(video: AcidifyGroupAlbumVideo): GroupAlbumVideo {
+  const urls = video.urls.flatMap((entry) => {
+    const mapped = toGroupAlbumPicUrl(entry);
+    return mapped ? [mapped] : [];
+  });
+  return {
+    id: video.id,
+    url: normalizeRemoteImageUrl(video.url),
+    cover: video.cover ? toGroupAlbumImage(video.cover) : null,
+    width: video.width,
+    height: video.height,
+    duration: Number(video.duration),
+    urls,
+  };
+}
+
+function toGroupAlbumLbs(lbs: AcidifyGroupAlbumLbs): GroupAlbumLbs | null {
+  const location = lbs.location.trim();
+  const address = lbs.address.trim();
+  if (!location && !address) return null;
+  return { location, address };
+}
+
+function toGroupAlbumLikeInfo(like: AcidifyGroupAlbumLikeInfo): GroupAlbumLikeInfo {
+  return {
+    key: like.key,
+    count: like.count,
+    liked: like.liked,
+  };
+}
+
+function toGroupAlbumMedia(media: AcidifyGroupAlbumMedia, identities?: QzoneIdentityHooks): GroupAlbumMedia {
+  const fallbackUin = parsePositiveUin(media.uploader);
+  return {
+    type: groupAlbumMediaTypes[media.type.name],
+    image: media.image ? toGroupAlbumImage(media.image) : null,
+    video: media.video ? toGroupAlbumVideo(media.video) : null,
+    desc: media.desc.trim(),
+    lbs: media.lbs ? toGroupAlbumLbs(media.lbs) : null,
+    uploader: media.uploader,
+    uploadUser: toGroupAlbumUser(media.uploadUser, fallbackUin, identities),
+    batchId: String(media.batchId),
+    uploadTime: Number(media.uploadTime),
+    uploadOrder: media.uploadOrder,
+    shootTime: Number(media.shootTime),
+    like: media.like ? toGroupAlbumLikeInfo(media.like) : null,
+    commentCount: media.commentCount,
+    isLivePhoto: media.isLivePhoto,
+    clientKey: media.clientKey,
+    fileSize: Number(media.fileSize),
+  };
+}
+
+function toGroupAlbum(album: AcidifyGroupAlbum, identities?: QzoneIdentityHooks): GroupAlbum {
+  return {
+    albumId: album.albumId,
+    owner: album.owner,
+    name: album.name,
+    desc: album.desc.trim(),
+    createTime: Number(album.createTime),
+    modifyTime: Number(album.modifyTime),
+    lastUploadTime: Number(album.lastUploadTime),
+    uploadNumber: Number(album.uploadNumber),
+    cover: album.cover ? toGroupAlbumMedia(album.cover, identities) : null,
+    creator: toGroupAlbumUser(album.creator, 0, identities),
+    topFlag: Number(album.topFlag),
+    allowShare: album.allowShare,
+    sortType: album.sortType,
+  };
+}
+
+function toGroupAlbumBatch(batch: AcidifyGroupAlbumBatch, identities?: QzoneIdentityHooks): GroupAlbumBatch {
+  return {
+    batchId: String(batch.batchId),
+    desc: batch.desc.trim(),
+    showTime: batch.showTime.trim(),
+    user: toGroupAlbumUser(batch.user, 0, identities),
+    lbs: batch.lbs ? toGroupAlbumLbs(batch.lbs) : null,
+    medias: batch.medias.map((media) => toGroupAlbumMedia(media, identities)),
+    originUploadNumber: Number(batch.originUploadNumber),
+    uploadNumber: Number(batch.uploadNumber),
+    subTitle: batch.subTitle.trim(),
+    dayTime: Number(batch.dayTime),
+  };
+}
+
+export function toGroupAlbumPage(page: AcidifyGroupAlbumPage, identities?: QzoneIdentityHooks): GroupAlbumPage {
+  return {
+    albums: page.albums.map((album) => toGroupAlbum(album, identities)),
+    nextAttachInfo: page.nextAttachInfo ?? null,
+  };
+}
+
+export function toGroupAlbumMediaPage(
+  page: AcidifyGroupAlbumMediaPage,
+  identities?: QzoneIdentityHooks,
+): GroupAlbumMediaPage {
+  return {
+    album: page.album ? toGroupAlbum(page.album, identities) : null,
+    batches: page.batches.map((batch) => toGroupAlbumBatch(batch, identities)),
+    medias: page.medias.map((media) => toGroupAlbumMedia(media, identities)),
+    prevAttachInfo: page.prevAttachInfo ?? null,
+    nextAttachInfo: page.nextAttachInfo ?? null,
+    mediaIndex: page.mediaIndex,
+    totalCount: page.totalCount,
+  };
+}
+
 export function toUinList(uins: readonly bigint[]): number[] {
   return uins.map(Number);
 }
@@ -1278,6 +1703,7 @@ export function toInfoSyncSnapshot(result: InfoSyncResult): InfoSyncSnapshot {
     groupNodes: result.groupNodes.map(toSyncGroupNode),
     groupMessages: result.groupMessages.map(toSyncGroupMessages),
     friendSessions: result.friendSessions.map(toSyncFriendSession),
+    datalineMessages: result.datalineMessages.flatMap((message) => toDatalineMessage(message) ?? []),
     pinnedChats: pinned ? { friends: toUinList(pinned.friendUins), groups: toUinList(pinned.groupUins) } : null,
     onlineDevices: result.onlineDevices.map(toOnlineDevice),
     suggestSyncInterval: result.suggestSyncInterval,
@@ -1358,6 +1784,47 @@ export function toDataUrl(png: Int8Array): string {
 
 export function fromCollectionOrder(order?: CollectionOrder): CollectionOrderType {
   return order === 'asc' ? CollectionOrderType.ASCENDING : CollectionOrderType.DESCENDING;
+}
+
+export function fromCollectionMediaUpload(media: CollectionMediaUpload): CollectionMediaAttachmentInput {
+  switch (media.type) {
+    case 'image':
+      return {
+        type: 'image',
+        source: fromBytesMediaSource(media.data),
+        width: Math.max(1, Math.trunc(media.width)),
+        height: Math.max(1, Math.trunc(media.height)),
+        fileName: media.fileName ?? '',
+        note: media.note ?? '',
+      };
+    case 'file':
+      return {
+        type: 'file',
+        source: fromBytesMediaSource(media.data),
+        fileName: media.fileName,
+      };
+    case 'video':
+      return {
+        type: 'video',
+        source: fromBytesMediaSource(media.data),
+        fileName: media.fileName,
+        duration: Math.max(0, Math.trunc(media.duration)),
+        cover: media.cover ? fromBytesMediaSource(media.cover) : null,
+        coverWidth: media.coverWidth ?? 0,
+        coverHeight: media.coverHeight ?? 0,
+        format: media.format ?? 0,
+        title: media.title ?? '',
+      };
+    case 'audio':
+      return {
+        type: 'audio',
+        source: fromBytesMediaSource(media.data),
+        duration: Math.max(0, Math.trunc(media.duration)),
+        fileName: media.fileName ?? '',
+        note: media.note ?? '',
+        stt: media.stt ?? '',
+      };
+  }
 }
 
 function toCollectionKind(type: CollectionType): CollectionKind {

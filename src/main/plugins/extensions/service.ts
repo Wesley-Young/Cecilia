@@ -1,4 +1,5 @@
 import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
+import type { Conversation, Friend, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
 import {
   type ExtensionCacheCategory,
   type ExtensionEvent,
@@ -13,6 +14,10 @@ import {
   extensionIdPattern,
   extensionMethodPattern,
 } from '@acidify/cecilia-core/model/extension';
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import { samePeer } from '@acidify/cecilia-core/model/peer';
+import type { MessagePage } from '@acidify/cecilia-plugin-sdk/model';
+import type { ChatUpdate } from '@acidify/cecilia-rpc/router';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { dialog, shell } from 'electron';
@@ -47,9 +52,14 @@ import {
   type BundledMainExtensionDefinition,
   type Disposable,
   DisposableBag,
+  type ExtensionAccountSnapshot,
+  type ExtensionDomainEventMap,
+  type ExtensionDomainEventName,
   type ExtensionMenuItemInput,
   type MainExtensionContext,
   type MainExtensionRpcHandler,
+  type MessageAroundPage,
+  type MessageSearchPage,
 } from './types.ts';
 
 import { randomBytes } from 'node:crypto';
@@ -307,6 +317,14 @@ export class ExtensionHostService {
   private readonly cssEntries: RegisteredCssEntry[] = [];
   private readonly cssListeners = new Set<() => void>();
   private readonly windowFocusListeners = new Set<() => void>();
+  private readonly domainEventListeners = new Map<
+    ExtensionDomainEventName,
+    Set<{ extensionId: string; listener: (payload: unknown) => void }>
+  >();
+  private stopCoreUpdates: (() => void) | undefined;
+  private offAccountStatus: (() => void) | undefined;
+  private offAccountProfiles: (() => void) | undefined;
+  private lastAccountSnapshot: ExtensionAccountSnapshot | undefined;
   private readonly pendingInstalls = new Map<string, PendingExternalInstall>();
   private readonly kvQueues = new Map<string, Promise<unknown>>();
   private persistedState: PersistedHostState;
@@ -1535,6 +1553,16 @@ export class ExtensionHostService {
           keys: (prefix) => this.storageKeys(id, 'profile', prefix),
           clear: () => this.storageClear(id, 'profile'),
         },
+        getGlobalDir: () => {
+          assertPermission(manifest, 'storage');
+          return join(this.options.dataDir, id, 'files');
+        },
+        getProfileDir: () => {
+          assertPermission(manifest, 'storage');
+          const activeProfileId = this.accounts.getAccountsState().activeId;
+          if (!activeProfileId) return null;
+          return join(this.options.profilesDir, activeProfileId, 'extensions', id, 'files');
+        },
       },
       net: {
         fetch: (url, init) => {
@@ -1644,8 +1672,295 @@ export class ExtensionHostService {
           });
           return bag.add(off);
         },
+        getActiveProfileId: () => this.accounts.getAccountsState().activeId,
+        getSnapshot: () => this.computeAccountSnapshot(),
+      },
+      chat: {
+        listConversations: async (signal) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<Conversation[]>('conversations.list', undefined, signal);
+        },
+        getConversation: async (peer, signal) => {
+          assertPermission(manifest, 'chat:read');
+          const list = await this.accounts.queryCore<Conversation[]>('conversations.list', undefined, signal);
+          return list.find((item) => samePeer(item.peer, peer)) ?? null;
+        },
+        getMessages: async (peer, options) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<MessagePage>(
+            'messages.history',
+            {
+              peer: { scene: peer.scene, uin: peer.uin },
+              ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+            },
+            options?.signal,
+          );
+        },
+        getMessagesAround: async (peer, seq, options) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<MessageAroundPage>(
+            'messages.historyAround',
+            {
+              peer: { scene: peer.scene, uin: peer.uin },
+              seq,
+              ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+              ...(options?.direction !== undefined ? { direction: options.direction } : {}),
+            },
+            options?.signal,
+          );
+        },
+        searchMessages: async (options) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<MessageSearchPage>(
+            'messages.search',
+            {
+              query: options.query,
+              ...(options.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
+              ...(options.type !== undefined ? { type: options.type } : {}),
+              ...(options.startTime !== undefined ? { startTime: options.startTime } : {}),
+              ...(options.endTime !== undefined ? { endTime: options.endTime } : {}),
+              ...(options.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+              ...(options.cursor != null ? { cursor: options.cursor } : {}),
+              ...(options.limit !== undefined ? { limit: options.limit } : {}),
+            },
+            options.signal,
+          );
+        },
+        send: async (peer, content, options) => {
+          assertPermission(manifest, 'chat:write');
+          return await this.accounts.mutateCore<ChatMessage>(
+            'messages.send',
+            {
+              peer: { scene: peer.scene, uin: peer.uin },
+              content,
+              ...(options?.reply != null ? { reply: options.reply } : {}),
+            },
+            options?.signal,
+          );
+        },
+        toggleReaction: async (peer, seq, code, type, isAdd, signal) => {
+          assertPermission(manifest, 'chat:write');
+          await this.accounts.mutateCore<void>(
+            'messages.setReaction',
+            {
+              peer: { scene: peer.scene, uin: peer.uin },
+              seq,
+              code,
+              type,
+              isAdd,
+            },
+            signal,
+          );
+        },
+        recall: async (peer, seq, signal) => {
+          assertPermission(manifest, 'chat:write');
+          await this.accounts.mutateCore<void>(
+            'messages.recall',
+            { peer: { scene: peer.scene, uin: peer.uin }, seq },
+            signal,
+          );
+        },
+      },
+      contacts: {
+        listFriends: async (signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<Friend[]>('contacts.friends', undefined, signal);
+        },
+        getFriend: async (uin, signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<Friend | null>('contacts.friend', { uin }, signal);
+        },
+        listGroups: async (signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<Group[]>('contacts.groups', undefined, signal);
+        },
+        getGroup: async (uin, signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<Group | null>('contacts.group', { uin }, signal);
+        },
+        getGroupMembers: async (group, signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<GroupMember[]>('contacts.members', { group }, signal);
+        },
+      },
+      media: {
+        resolveUrl: async (segment, context) => {
+          assertPermission(manifest, 'media:read');
+          switch (segment.type) {
+            case 'image':
+              return await this.accounts.queryCore<string | null>(
+                'media.imageUrl',
+                { fileId: segment.fileId },
+                context?.signal,
+              );
+            case 'video':
+              return await this.accounts.queryCore<string | null>(
+                'media.videoUrl',
+                { fileId: segment.fileId },
+                context?.signal,
+              );
+            case 'record':
+              return await this.accounts.queryCore<string | null>(
+                'media.recordUrl',
+                { fileId: segment.fileId },
+                context?.signal,
+              );
+            case 'file':
+              if (!context?.peer) {
+                throw new AppError('bad_request', '解析文件链接需要提供会话 context.peer');
+              }
+              return await this.accounts.queryCore<string | null>(
+                'media.fileUrl',
+                {
+                  peer: { scene: context.peer.scene, uin: context.peer.uin },
+                  fileId: segment.fileId,
+                  hash: segment.hash,
+                  outgoing: context.outgoing ?? false,
+                },
+                context.signal,
+              );
+          }
+        },
+      },
+      events: {
+        on: (event, listener) => {
+          if (event !== 'account:changed') {
+            assertPermission(manifest, 'chat:read');
+          }
+          return bag.add(
+            this.subscribeDomainEvent(id, event, listener as (payload: ExtensionDomainEventMap[typeof event]) => void),
+          );
+        },
       },
     };
+  }
+
+  private computeAccountSnapshot(): ExtensionAccountSnapshot {
+    const status = this.accounts.getStatus();
+    const profileId = this.accounts.getAccountsState().activeId;
+    const online = status.login === 'online';
+    const self = online && status.uin !== undefined ? { uin: status.uin, nickname: status.nickname ?? '' } : null;
+    return Object.freeze({ online, self, profileId });
+  }
+
+  private subscribeDomainEvent<K extends ExtensionDomainEventName>(
+    extensionId: string,
+    event: K,
+    listener: (payload: ExtensionDomainEventMap[K]) => void,
+  ): Disposable {
+    let set = this.domainEventListeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.domainEventListeners.set(event, set);
+    }
+    const entry = { extensionId, listener: listener as (payload: unknown) => void };
+    set.add(entry);
+    this.syncDomainEventSubscriptions();
+
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      const current = this.domainEventListeners.get(event);
+      current?.delete(entry);
+      if (current && current.size === 0) {
+        this.domainEventListeners.delete(event);
+      }
+      this.syncDomainEventSubscriptions();
+    };
+  }
+
+  private emitDomainEvent<K extends ExtensionDomainEventName>(event: K, payload: ExtensionDomainEventMap[K]) {
+    const listeners = this.domainEventListeners.get(event);
+    if (!listeners || listeners.size === 0) return;
+    for (const entry of [...listeners]) {
+      try {
+        entry.listener(payload);
+      } catch (error) {
+        this.logger.warn(`Extension ${entry.extensionId} domain event "${event}" listener threw`, error);
+      }
+    }
+  }
+
+  private hasChatDomainEventListeners(): boolean {
+    for (const [event, set] of this.domainEventListeners) {
+      if (event !== 'account:changed' && set.size > 0) return true;
+    }
+    return false;
+  }
+
+  private syncDomainEventSubscriptions() {
+    if (this.disposed) return;
+
+    const wantsAccount = (this.domainEventListeners.get('account:changed')?.size ?? 0) > 0;
+    if (wantsAccount && !this.offAccountStatus) {
+      this.lastAccountSnapshot = this.computeAccountSnapshot();
+      const checkAndEmit = () => {
+        const next = this.computeAccountSnapshot();
+        const prev = this.lastAccountSnapshot;
+        if (
+          prev &&
+          prev.online === next.online &&
+          prev.profileId === next.profileId &&
+          prev.self?.uin === next.self?.uin &&
+          prev.self?.nickname === next.self?.nickname
+        ) {
+          return;
+        }
+        this.lastAccountSnapshot = next;
+        this.emitDomainEvent('account:changed', next);
+      };
+      this.offAccountStatus = this.accounts.onStatusChange(checkAndEmit);
+      this.offAccountProfiles = this.accounts.onAccountsChange(() => checkAndEmit());
+    } else if (!wantsAccount && this.offAccountStatus) {
+      this.offAccountStatus();
+      this.offAccountStatus = undefined;
+      this.offAccountProfiles?.();
+      this.offAccountProfiles = undefined;
+      this.lastAccountSnapshot = undefined;
+    }
+
+    const wantsCoreUpdates = this.hasChatDomainEventListeners();
+    if (wantsCoreUpdates && !this.stopCoreUpdates) {
+      this.stopCoreUpdates = this.accounts.subscribeCore<ChatUpdate>('updates', undefined, {
+        onData: (update) => this.dispatchCoreUpdate(update),
+        onError: (error) => {
+          this.logger.warn('Main extension host core updates subscription error', error);
+        },
+      });
+    } else if (!wantsCoreUpdates && this.stopCoreUpdates) {
+      this.stopCoreUpdates();
+      this.stopCoreUpdates = undefined;
+    }
+  }
+
+  private dispatchCoreUpdate(update: ChatUpdate) {
+    switch (update.type) {
+      case 'conversation':
+        this.emitDomainEvent('conversation:updated', { conversation: update.conversation });
+        break;
+      case 'conversation-deleted':
+        this.emitDomainEvent('conversation:deleted', { peer: update.peer });
+        break;
+      case 'message':
+        if (update.message.status === 'recalled') {
+          this.emitDomainEvent('message:recalled', { peer: update.message.peer, message: update.message });
+        } else if (update.message.outgoing && update.message.status === 'sent') {
+          this.emitDomainEvent('message:sent', { peer: update.message.peer, message: update.message });
+        } else if (!update.message.outgoing && update.message.status === 'sent') {
+          this.emitDomainEvent('message:received', { peer: update.message.peer, message: update.message });
+        }
+        break;
+      case 'reactions':
+        this.emitDomainEvent('message:reaction', {
+          peer: update.peer,
+          seq: update.seq,
+          reactions: update.reactions,
+        });
+        break;
+      default:
+        break;
+    }
   }
 
   private createBundledContext(record: ExtensionRecord, bag: DisposableBag): BundledMainExtensionContext {
@@ -1804,6 +2119,13 @@ export class ExtensionHostService {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.stopCoreUpdates?.();
+    this.stopCoreUpdates = undefined;
+    this.offAccountStatus?.();
+    this.offAccountStatus = undefined;
+    this.offAccountProfiles?.();
+    this.offAccountProfiles = undefined;
+    this.domainEventListeners.clear();
     this.offPrefs?.();
     this.offPrefs = undefined;
     for (const id of [...this.devWatchers.keys()]) {

@@ -403,7 +403,7 @@ export default function MessageList({
   const cannotSend = muted || readOnly;
   const onMention = online && !cannotSend && peer.scene === 'group' ? actions?.mention : undefined;
   const canRecall = (message: ChatMessage) => {
-    if (readOnly || !canReply(message)) return false;
+    if (readOnly || peer.scene === 'dataline' || !canReply(message)) return false;
     if (message.outgoing) return unlimitedRecall || now < (message.time + recallWindow) * 1000;
     if (peer.scene !== 'group' || selfRole === undefined) return false;
     const senderRole = membersByUin.get(message.sender.uin)?.role;
@@ -1150,7 +1150,7 @@ export default function MessageList({
   );
 
   const recallLatestForReedit = useCallback((): boolean => {
-    if (!online || cannotSend || inContextMode || !recentSent || !onReedit) return false;
+    if (!online || cannotSend || peer.scene === 'dataline' || inContextMode || !recentSent || !onReedit) return false;
     let trailingOthers = 0;
     let candidate: ChatMessage | undefined;
     for (let index = liveMessages.length - 1; index >= 0; index -= 1) {
@@ -1180,7 +1180,17 @@ export default function MessageList({
     if (!startRecall(candidate.id, candidate.peer, candidate.seq)) return false;
     onReedit(resolveReeditDraft(draft));
     return true;
-  }, [cannotSend, inContextMode, liveMessages, onReedit, online, recentSent, resolveReeditDraft, startRecall]);
+  }, [
+    cannotSend,
+    inContextMode,
+    liveMessages,
+    onReedit,
+    online,
+    peer.scene,
+    recentSent,
+    resolveReeditDraft,
+    startRecall,
+  ]);
 
   const isAtLiveBottom = useCallback(() => atBottom.current && atLiveTailRef.current, []);
 
@@ -1981,7 +1991,11 @@ export default function MessageList({
                             ? undefined
                             : () => void jumpToReply(effectiveMessage, replySeq, rowIndex),
                         onReply:
-                          !selecting && !cannotSend && !effectiveRecalling && canReply(effectiveMessage)
+                          !selecting &&
+                          !cannotSend &&
+                          peer.scene !== 'dataline' &&
+                          !effectiveRecalling &&
+                          canReply(effectiveMessage)
                             ? () => {
                                 const liveName = resolveSenderName?.(effectiveMessage.sender.uin);
                                 onReply(

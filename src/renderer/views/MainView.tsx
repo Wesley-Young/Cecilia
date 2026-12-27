@@ -8,7 +8,14 @@ import {
 } from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
-import { type Peer, peerKey, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
+import {
+  datalineNameOf,
+  isSendableDatalinePeer,
+  type NotificationScene,
+  type Peer,
+  peerKey,
+  samePeer,
+} from '@acidify/cecilia-core/model/peer';
 import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -56,18 +63,20 @@ import SidebarTabs, {
   type SidebarTab,
   tabLabels,
 } from '@/components/SidebarTabs';
-import { chatSearchPanelId } from '@/extensions/chat-search';
+import { useCollectMessages } from '@/components/useCollect';
 import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
-import {
-  formatMessagesForCollection,
-  invalidateCollectionsQueries,
-  registerCollectionsOpener,
-  setCollectionsAccount,
-} from '@/lib/collections';
+import { registerCollectionsOpener, setCollectionsAccount } from '@/lib/collections';
 import { isFriendListReady } from '@/lib/contacts';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
-import { executeCommand, resolveMessageRowKind, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
+import {
+  executeCommand,
+  type RegisteredNavView,
+  resolveMessageRowKind,
+  useChatSidePanels,
+  useNavViews,
+} from '@/lib/extensions/registry';
+import { registerWorkspaceController, setActiveWorkspaceView } from '@/lib/extensions/workspace';
 import { muteComposerNotice, muteUntilTime } from '@/lib/format';
 import { carriesExternalFiles, type DroppedPayload } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
@@ -77,6 +86,7 @@ import {
   togglePinnedNavModule,
   useComposerMessageFlow,
   useMemberPanelOpen,
+  useMentionOnReply,
   usePinnedNavModules,
   useShowMoreInNavBar,
 } from '@/lib/preferences';
@@ -190,16 +200,11 @@ const ChatPane = memo(function ChatPane({
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
-  const collectSelected = useMutation({
-    ...core.collections.createText.mutationOptions(),
-    onSuccess: (result) => {
-      invalidateCollectionsQueries(result.cid);
-      exitSelect();
-      toast('已添加到收藏');
-    },
-    onError: (error) => toast.danger(errorMessage(error)),
+  const collectSelected = useCollectMessages({
+    onSuccess: () => exitSelect(),
   });
   const composerMessageFlow = useComposerMessageFlow();
+  const mentionOnReply = useMentionOnReply();
   const sidePanels = useChatSidePanels();
   const membersOpen = useMemberPanelOpen();
   const [customSidePanel, setCustomSidePanel] = useState<string | null>(null);
@@ -342,12 +347,15 @@ const ChatPane = memo(function ChatPane({
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
+  const dataline = peer.scene === 'dataline';
+  const unsupportedDataline = dataline && !isSendableDatalinePeer(peer);
+  const isFriend = peer.scene === 'friend';
   const friends = useQuery({
     ...core.contacts.friends.queryOptions(),
-    enabled: online && !group,
+    enabled: online && isFriend,
   });
   const isDeletedFriend =
-    !group &&
+    isFriend &&
     peer.uin !== selfUin &&
     isFriendListReady(online, friends.data, friends.isFetching) &&
     !friends.data.some((friend) => friend.uin === peer.uin);
@@ -373,9 +381,17 @@ const ChatPane = memo(function ChatPane({
       : undefined;
   const selfMuteTooltip =
     !selfWholeMuted && selfIndividuallyMuted ? `至 ${muteUntilTime(selfMutedUntil)} 解禁` : undefined;
-  const composerDisabledNotice = selfMuteNotice ?? (isDeletedFriend ? '已不是好友' : undefined);
-  const composerDisabledKind = selfMuted ? 'muted' : isDeletedFriend ? 'readonly' : undefined;
-  const canCompose = online && !selfMuted && !isDeletedFriend;
+  const isReadOnly = isDeletedFriend || unsupportedDataline;
+  const composerDisabledNotice =
+    selfMuteNotice ?? (isDeletedFriend ? '已不是好友' : unsupportedDataline ? '暂不支持向此设备发送消息' : undefined);
+  const composerDisabledKind = selfMuted
+    ? 'muted'
+    : isDeletedFriend
+      ? 'readonly'
+      : unsupportedDataline
+        ? 'dataline'
+        : undefined;
+  const canCompose = online && !selfMuted && !isReadOnly;
   const refreshFriendStatus = useMutation(core.contacts.refresh.mutationOptions());
   const { mutate: refreshFriendStatusMutate, isPending: refreshingFriendStatus } = refreshFriendStatus;
   const lastReadOnlyRefreshRef = useRef(0);
@@ -491,23 +507,11 @@ const ChatPane = memo(function ChatPane({
   }, [atAllSeq, atMeSeq, mutate, peer, replyMeSeq, unread, windowFocused]);
   const handleCollectSelected = useCallback(() => {
     if (!online || selectedIds.size === 0 || collectSelected.isPending) return;
-    const cached = queryClient.getQueryData(core.messages.history.infiniteQueryKey(historyInput({ scene, uin })));
-    const picked: ChatMessage[] = [];
-    const seen = new Set<number>();
-    for (const page of cached?.pages ?? []) {
-      for (const msg of page.messages) {
-        if (!selectedIds.has(msg.id) || seen.has(msg.id)) continue;
-        seen.add(msg.id);
-        picked.push(msg);
-      }
-    }
-    if (picked.length === 0) {
-      toast.danger('未能读取所选消息内容');
-      return;
-    }
-    picked.sort((a, b) => a.time - b.time || a.id - b.id);
-    const payload = formatMessagesForCollection(conversation.name, picked);
-    collectSelected.mutate(payload);
+    collectSelected.mutate({
+      peer: { scene, uin },
+      messageIds: [...selectedIds],
+      conversationName: conversation.name,
+    });
   }, [collectSelected, conversation.name, online, scene, selectedIds, uin]);
 
   const handleSend = useCallback(() => {
@@ -581,6 +585,24 @@ const ChatPane = memo(function ChatPane({
   if (forwardModal) {
     lastForwardHeadingRef.current = forwardModal.kind === 'single' ? '转发消息' : `合并转发 ${selectedIds.size} 条消息`;
   }
+  const handleReply = useCallback(
+    (message: ChatMessage) => {
+      if (dataline) return;
+      setReplyTo(message);
+      if (
+        mentionOnReply &&
+        group &&
+        canCompose &&
+        !message.outgoing &&
+        message.sender.uin > 0 &&
+        message.sender.uin !== selfUin
+      ) {
+        const name = message.sender.name.replace(/^@/, '') || String(message.sender.uin);
+        composer.current?.mention(message.sender.uin, name);
+      }
+    },
+    [canCompose, dataline, group, mentionOnReply, selfUin],
+  );
   const reedit = useCallback(
     (draft: ComposerDraft) => {
       if (!canCompose) return;
@@ -597,7 +619,7 @@ const ChatPane = memo(function ChatPane({
       mention: (targetUin, name) => composer.current?.mention(targetUin, name),
       openChat: (targetUin) => onOpenChat({ scene: 'friend', uin: targetUin }),
       nudge:
-        online && !isDeletedFriend
+        online && !isReadOnly && !dataline
           ? (targetUin) =>
               nudgeMutate(
                 { peer: { scene, uin }, targetUin },
@@ -619,6 +641,10 @@ const ChatPane = memo(function ChatPane({
             toast.danger('已不是好友');
             return;
           }
+          if (unsupportedDataline) {
+            toast.danger('暂不支持向此设备发送消息');
+            return;
+          }
           const targetPeer: Peer = { scene, uin };
           const content = mentionBot
             ? [
@@ -631,7 +657,7 @@ const ChatPane = memo(function ChatPane({
               ]
             : [{ type: 'text' as const, text: command }];
           sendBotCommandMutate(
-            { peer: targetPeer, content, reply: reply && message ? message.seq : undefined },
+            { peer: targetPeer, content, reply: !dataline && reply && message ? message.seq : undefined },
             {
               onSuccess: () => {
                 dismissUnread();
@@ -644,14 +670,16 @@ const ChatPane = memo(function ChatPane({
           return;
         }
         if (!canCompose) return;
-        if (reply && message) setReplyTo(message);
+        if (!dataline && reply && message) setReplyTo(message);
         composer.current?.insertCommand(command, mentionBot);
       },
     }),
     [
       canCompose,
+      dataline,
       dismissUnread,
       isDeletedFriend,
+      isReadOnly,
       nudgeMutate,
       onOpenChat,
       onSendMessage,
@@ -661,6 +689,7 @@ const ChatPane = memo(function ChatPane({
       selfMuteNotice,
       sendBotCommandMutate,
       uin,
+      unsupportedDataline,
     ],
   );
   const activeSidePanel = customSidePanel ?? (group && membersOpen ? groupMembersPanelId : null);
@@ -786,8 +815,8 @@ const ChatPane = memo(function ChatPane({
               onDismissUnread={dismissUnread}
               onReachEnd={onReachEnd}
               muted={selfMuted}
-              readOnly={isDeletedFriend}
-              onReply={setReplyTo}
+              readOnly={isReadOnly}
+              onReply={handleReply}
               onSend={handleSend}
               recentSent={recentSent}
               onRecordSent={recordSent}
@@ -818,7 +847,7 @@ const ChatPane = memo(function ChatPane({
               onCancelReply={cancelReply}
               onSend={handleSend}
               onRecordSent={recordSent}
-              onUpToReedit={upToReedit}
+              onUpToReedit={dataline ? undefined : upToReedit}
               onHeightChange={setComposerHeight}
             />
             <div
@@ -878,7 +907,9 @@ const ChatPane = memo(function ChatPane({
                 <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
                   <Upload className="size-5" strokeWidth={1.75} />
                 </span>
-                <p className="font-medium text-foreground text-sm">松开以插入图片或发送文件</p>
+                <p className="font-medium text-foreground text-sm">
+                  {dataline ? '松开以发送文件' : '松开以插入图片或发送文件'}
+                </p>
               </div>
             </div>
           </div>
@@ -886,7 +917,7 @@ const ChatPane = memo(function ChatPane({
             if (entry.panel.when && !entry.panel.when({ conversation, online })) return null;
             const isOpen = activeSidePanel === entry.id;
             // Built-in panels with width-transition wrappers stay mounted when closed; unmount other extension panels.
-            if (!isOpen && entry.id !== groupMembersPanelId && entry.id !== chatSearchPanelId) return null;
+            if (!isOpen && entry.id !== groupMembersPanelId) return null;
             return (
               <ExtensionErrorBoundary key={`${entry.extensionId}:${entry.id}`} extensionId={entry.extensionId}>
                 {entry.panel.render({
@@ -922,6 +953,45 @@ const builtinTabOrder: Record<BuiltinSidebarTab, number> = {
   collections: 3,
   settings: 98,
 };
+
+function renderNavViewSidebar(entry: RegisteredNavView) {
+  return (
+    <ExtensionErrorBoundary extensionId={entry.extensionId}>
+      {entry.view.renderSidebar ? (
+        entry.view.renderSidebar()
+      ) : (
+        <div className="px-4 py-3 font-medium text-muted text-xs">{entry.view.title}</div>
+      )}
+    </ExtensionErrorBoundary>
+  );
+}
+
+function renderNavViewMain(entry: RegisteredNavView) {
+  if (entry.view.layout === 'custom') {
+    return (
+      <ExtensionErrorBoundary extensionId={entry.extensionId}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">{entry.view.renderMain()}</div>
+      </ExtensionErrorBoundary>
+    );
+  }
+  return (
+    <ExtensionErrorBoundary extensionId={entry.extensionId}>
+      <section className="flex min-w-0 flex-1 flex-col bg-background">
+        <header
+          className={`app-drag flex h-14 shrink-0 items-center justify-between gap-2 border-separator border-b pl-5 ${
+            hasCustomWindowControls ? 'pr-[152px]' : 'pr-5'
+          }`}
+        >
+          <h2 className="min-w-0 truncate font-semibold text-base">{entry.view.title}</h2>
+          {entry.view.renderHeaderActions ? (
+            <div className="app-no-drag flex shrink-0 items-center gap-1.5">{entry.view.renderHeaderActions()}</div>
+          ) : null}
+        </header>
+        <div className="min-h-0 flex-1 overflow-auto">{entry.view.renderMain()}</div>
+      </section>
+    </ExtensionErrorBoundary>
+  );
+}
 
 export default function MainView({
   state,
@@ -961,6 +1031,39 @@ export default function MainView({
     [tabIndexOf],
   );
   const activeNavView = navViews.find((entry) => navViewTabId(entry) === tab);
+  const activeKeepAliveTabId = activeNavView?.view.keepAlive ? navViewTabId(activeNavView) : undefined;
+  const [visitedKeepAliveIds, setVisitedKeepAliveIds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!activeKeepAliveTabId) return;
+    setVisitedKeepAliveIds((prev) => {
+      if (prev.has(activeKeepAliveTabId)) return prev;
+      const next = new Set(prev);
+      next.add(activeKeepAliveTabId);
+      return next;
+    });
+  }, [activeKeepAliveTabId]);
+  const mountedKeepAliveNavViews = useMemo(
+    () =>
+      navViews.filter((entry) => {
+        if (!entry.view.keepAlive) return false;
+        const id = navViewTabId(entry);
+        return id === activeKeepAliveTabId || visitedKeepAliveIds.has(id);
+      }),
+    [activeKeepAliveTabId, navViews, visitedKeepAliveIds],
+  );
+  const navViewsRef = useRef(navViews);
+  navViewsRef.current = navViews;
+  useEffect(() => {
+    if (activeNavView) {
+      setActiveWorkspaceView({
+        kind: 'nav-view',
+        extensionId: activeNavView.extensionId,
+        viewId: activeNavView.id,
+      });
+    } else if (tab in builtinTabOrder) {
+      setActiveWorkspaceView({ kind: 'builtin', tab: tab as BuiltinSidebarTab });
+    }
+  }, [activeNavView, tab]);
   useEffect(() => registerQzoneOpener(() => setTab('qzone')), [setTab]);
   useEffect(() => registerCollectionsOpener(() => setTab('collections')), [setTab]);
   const selfUin = state.kind === 'online' ? state.self.uin : null;
@@ -1116,7 +1219,7 @@ export default function MainView({
     [setTab, switchChat],
   );
   const openNotifications = useCallback(
-    (scene: Scene) => {
+    (scene: NotificationScene) => {
       setSelectedContact({ kind: 'notifications', scene });
       setTab('contacts');
     },
@@ -1154,6 +1257,18 @@ export default function MainView({
     inList((list) => list.selectNextUnread()),
   );
   useRegisterPeerOpener(openChat);
+  useEffect(
+    () =>
+      registerWorkspaceController({
+        openChat,
+        openNavView: (extensionId, viewId) => {
+          const target = navViewsRef.current.find((entry) => entry.extensionId === extensionId && entry.id === viewId);
+          if (!target) return;
+          setTab(navViewTabId(target));
+        },
+      }),
+    [openChat, setTab],
+  );
   useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
   useSubscription(shell.window.openNotificationsEvents.subscriptionOptions(undefined, { onData: openNotifications }));
   useEffect(() => subscribeForwardFailure(({ targetName }) => toast.danger(`转发给 ${targetName} 失败`)), []);
@@ -1170,7 +1285,14 @@ export default function MainView({
     ...core.contacts.group.queryOptions({ uin: unlistedGroup ?? 0 }),
     enabled: unlistedGroup !== undefined,
   }).data;
-  const unlistedName = friend ? friendName(friend) : group ? groupName(group) : undefined;
+  const unlistedName =
+    activeChat?.scene === 'dataline'
+      ? datalineNameOf(activeChat.uin)
+      : friend
+        ? friendName(friend)
+        : group
+          ? groupName(group)
+          : undefined;
   const unlistedMuted = friend ? friend.doNotDisturb : group ? isGroupMuted(group) : false;
   const unlistedAssistant = group ? isGroupAssistant(group) : false;
   const unlistedShielded = group ? isGroupShielded(group) : false;
@@ -1233,44 +1355,54 @@ export default function MainView({
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
         <SidebarHeader state={state} />
         {/* Keyed by tab, so each tab's list glides in the direction of the sliding indicator. */}
-        <div key={tab} className={`flex min-h-0 flex-1 flex-col ${sidebarMotion}`}>
-          {tab === 'chats' ? (
-            <ConversationList
-              ref={conversationList}
-              conversations={conversations}
-              online={online}
-              selfUin={selfUin}
-              selected={selectedChat}
-              draftPreviews={draftPreviews}
-              promoted={promoted}
-              onSelect={selectChat}
-              onDropFiles={dropFilesOnChat}
-              onFolderNavigate={closeChat}
-            />
-          ) : tab === 'contacts' ? (
-            <ContactList
-              online={online}
-              selected={selectedContact}
-              notificationUnread={notificationUnread}
-              onSelect={setSelectedContact}
-              onOpenChat={openChat}
-            />
-          ) : tab === 'qzone' ? (
-            <QzoneSidebar />
-          ) : tab === 'collections' ? (
-            <CollectionsSidebar />
-          ) : tab === 'settings' ? (
-            <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
-          ) : activeNavView ? (
-            <ExtensionErrorBoundary extensionId={activeNavView.extensionId}>
-              {activeNavView.view.renderSidebar ? (
-                activeNavView.view.renderSidebar()
-              ) : (
-                <div className="px-4 py-3 font-medium text-muted text-xs">{activeNavView.view.title}</div>
-              )}
-            </ExtensionErrorBoundary>
-          ) : null}
-        </div>
+        {!activeKeepAliveTabId && (
+          <div key={tab} className={`flex min-h-0 flex-1 flex-col ${sidebarMotion}`}>
+            {tab === 'chats' ? (
+              <ConversationList
+                ref={conversationList}
+                conversations={conversations}
+                online={online}
+                selfUin={selfUin}
+                selected={selectedChat}
+                draftPreviews={draftPreviews}
+                promoted={promoted}
+                onSelect={selectChat}
+                onDropFiles={dropFilesOnChat}
+                onFolderNavigate={closeChat}
+              />
+            ) : tab === 'contacts' ? (
+              <ContactList
+                online={online}
+                selected={selectedContact}
+                notificationUnread={notificationUnread}
+                onSelect={setSelectedContact}
+                onOpenChat={openChat}
+              />
+            ) : tab === 'qzone' ? (
+              <QzoneSidebar />
+            ) : tab === 'collections' ? (
+              <CollectionsSidebar />
+            ) : tab === 'settings' ? (
+              <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
+            ) : activeNavView ? (
+              renderNavViewSidebar(activeNavView)
+            ) : null}
+          </div>
+        )}
+        {mountedKeepAliveNavViews.map((entry) => {
+          const id = navViewTabId(entry);
+          const isActive = id === activeKeepAliveTabId;
+          return (
+            <div
+              key={id}
+              hidden={!isActive}
+              inert={!isActive}
+              className={isActive ? `flex min-h-0 flex-1 flex-col ${sidebarMotion}` : 'hidden'}
+            >
+              {renderNavViewSidebar(entry)}
+            </div>
+          );
+        })}
         <SidebarTabs
           active={tab}
           modules={navModules}
@@ -1285,70 +1417,79 @@ export default function MainView({
         />
       </aside>
       {/* Keyed by top-level pane (not peer) so switching between chats keeps the header frame & composer anchored while content glides. */}
-      <div
-        key={tab === 'chats' ? (current ? 'chat' : 'empty') : tab}
-        className={`flex min-w-0 flex-1 ${mainPaneMotion}`}
-      >
-        {activeNavView ? (
-          <ExtensionErrorBoundary extensionId={activeNavView.extensionId}>
-            <section className="flex min-w-0 flex-1 flex-col bg-background">
-              <div className="app-drag flex h-14 shrink-0 items-center border-separator border-b px-5">
-                <h2 className="font-semibold text-base">{activeNavView.view.title}</h2>
-              </div>
-              <div className="min-h-0 flex-1 overflow-auto">{activeNavView.view.renderMain()}</div>
-            </section>
-          </ExtensionErrorBoundary>
-        ) : tab === 'qzone' ? (
-          <QzonePane />
-        ) : tab === 'collections' ? (
-          <CollectionsPane />
-        ) : tab === 'settings' ? (
-          <SettingsPane
-            section={settingsSection}
-            state={state}
-            titleValues={titleValues}
-            onLogout={() => setLogoutOpen(true)}
-          />
-        ) : tab === 'contacts' ? (
-          selectedContact?.kind === 'notifications' ? (
-            <NotificationsPane
-              key={selectedContact.scene}
-              scene={selectedContact.scene}
+      {!activeKeepAliveTabId && (
+        <div
+          key={tab === 'chats' ? (current ? 'chat' : 'empty') : tab}
+          className={`flex min-w-0 flex-1 ${mainPaneMotion}`}
+        >
+          {activeNavView ? (
+            renderNavViewMain(activeNavView)
+          ) : tab === 'qzone' ? (
+            <QzonePane />
+          ) : tab === 'collections' ? (
+            <CollectionsPane />
+          ) : tab === 'settings' ? (
+            <SettingsPane
+              section={settingsSection}
+              state={state}
+              titleValues={titleValues}
+              onLogout={() => setLogoutOpen(true)}
+            />
+          ) : tab === 'contacts' ? (
+            selectedContact?.kind === 'notifications' ? (
+              <NotificationsPane
+                key={selectedContact.scene}
+                scene={selectedContact.scene}
+                online={state.kind === 'online'}
+                windowFocused={windowFocused}
+                unreadCount={notificationUnread[selectedContact.scene]}
+                onSelectGroup={selectGroupContact}
+              />
+            ) : (
+              <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
+            )
+          ) : current ? (
+            // Everything in it, from the draft to the message being replied to, belongs to one conversation.
+            <ChatPane
+              key={peerKey(current.peer)}
+              conversation={current}
               online={state.kind === 'online'}
+              selfUin={selfUin}
               windowFocused={windowFocused}
-              unreadCount={notificationUnread[selectedContact.scene]}
-              onSelectGroup={selectGroupContact}
+              enterDirection={activeSelection.direction}
+              initialDraft={drafts.get(peerKey(current.peer))}
+              pendingDropSeq={pendingDropSeq}
+              takePendingDrop={takePendingDrop}
+              onDraftChange={setDraft}
+              onOpenChat={openChat}
+              onSendMessage={promotePeer}
             />
           ) : (
-            <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
-          )
-        ) : current ? (
-          // Everything in it, from the draft to the message being replied to, belongs to one conversation.
-          <ChatPane
-            key={peerKey(current.peer)}
-            conversation={current}
-            online={state.kind === 'online'}
-            selfUin={selfUin}
-            windowFocused={windowFocused}
-            enterDirection={activeSelection.direction}
-            initialDraft={drafts.get(peerKey(current.peer))}
-            pendingDropSeq={pendingDropSeq}
-            takePendingDrop={takePendingDrop}
-            onDraftChange={setDraft}
-            onOpenChat={openChat}
-            onSendMessage={promotePeer}
-          />
-        ) : (
-          <section className="flex flex-1 flex-col">
-            {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
-            <div className="app-drag h-14 shrink-0" />
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
-              <AppLogo size="lg" trackPointer className="shadow-sm" />
-              <p className="text-sm">选择一个会话</p>
-            </div>
-          </section>
-        )}
-      </div>
+            <section className="flex flex-1 flex-col">
+              {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
+              <div className="app-drag h-14 shrink-0" />
+              <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
+                <AppLogo size="lg" trackPointer className="shadow-sm" />
+                <p className="text-sm">选择一个会话</p>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+      {mountedKeepAliveNavViews.map((entry) => {
+        const id = navViewTabId(entry);
+        const isActive = id === activeKeepAliveTabId;
+        return (
+          <div
+            key={id}
+            hidden={!isActive}
+            inert={!isActive}
+            className={isActive ? `flex min-w-0 flex-1 ${mainPaneMotion}` : 'hidden'}
+          >
+            {renderNavViewMain(entry)}
+          </div>
+        );
+      })}
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
       <CommandPalette isOpen={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
     </div>

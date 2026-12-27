@@ -4,7 +4,9 @@ import {
   $createRangeSelection,
   $createTextNode,
   $getNodeByKey,
+  $getRoot,
   $getSelection,
+  $isElementNode,
   $isRangeSelection,
   $setSelection,
   CLICK_COMMAND,
@@ -15,10 +17,11 @@ import {
   type LexicalNode,
   type NodeKey,
 } from 'lexical';
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { type GalleryItem, useImageViewer } from '@/components/ImageViewer';
 import { imageFileIdAttr, imageSrcAttr, imageSubTypeAttr, imageSummaryAttr } from '@/lib/clipboard';
-import { ComposerImages, type ImageLoadProgress, type PendingImage } from '@/lib/composer-images';
+import { type ComposerImage, ComposerImages, type ImageLoadProgress, type PendingImage } from '@/lib/composer-images';
 import { fileSize } from '@/lib/format';
 
 /** What the composer shows in place of an image, and what one reads as when copied out as text. */
@@ -80,7 +83,78 @@ function useSelectableImageNode<T extends HTMLElement>(nodeKey: NodeKey) {
   return { element, selected };
 }
 
-function PastedImageView({ nodeKey, url }: { nodeKey: NodeKey; url: string }) {
+/** Stable gallery id for an inline image node in the composer. */
+export const composerImageItemId = (nodeKey: NodeKey) => `composer-image:${nodeKey}`;
+
+/** Builds a viewer gallery item for a composer image when it has a displayable source. */
+export function composerImageGalleryItem(
+  nodeKey: NodeKey,
+  image: ComposerImage,
+  options?: { ignorePreviewUrl?: boolean },
+): GalleryItem | undefined {
+  if (image.status === 'ready') {
+    return {
+      id: composerImageItemId(nodeKey),
+      segment: {
+        type: 'url',
+        url: image.url,
+        summary: image.image.subType === 'sticker' ? '[动画表情]' : imageSummary,
+      },
+    };
+  }
+  const { pending } = image;
+  const summary = pending.summary ?? (pending.subType === 'sticker' ? '[动画表情]' : imageSummary);
+  if (pending.fileId) {
+    return {
+      id: composerImageItemId(nodeKey),
+      segment: {
+        type: 'image',
+        fileId: pending.fileId,
+        width: 0,
+        height: 0,
+        summary,
+        ...(pending.subType ? { subType: pending.subType } : {}),
+      },
+    };
+  }
+  if (pending.previewUrl && !options?.ignorePreviewUrl) {
+    return {
+      id: composerImageItemId(nodeKey),
+      segment: {
+        type: 'url',
+        url: pending.previewUrl,
+        summary,
+      },
+    };
+  }
+  return undefined;
+}
+
+/** Collects previewable composer images in document order for the image viewer gallery. */
+export function readComposerGalleryItems(editor: LexicalEditor, store: ComposerImages): GalleryItem[] {
+  if (store.isEmpty()) return [];
+  const items: GalleryItem[] = [];
+  editor.getEditorState().read(() => {
+    for (const block of $getRoot().getChildren()) {
+      if (!$isElementNode(block)) continue;
+      for (const node of block.getChildren()) {
+        if (!$isImageNode(node)) continue;
+        const image = store.get(node.getId());
+        if (!image) continue;
+        const item = composerImageGalleryItem(node.getKey(), image);
+        if (item) items.push(item);
+      }
+    }
+  });
+  return items;
+}
+
+/** Stops `contenteditable`'s native double-click word selection from expanding into neighboring text. */
+function preventDoubleClickSelection(event: MouseEvent) {
+  if (event.button === 0 && event.detail >= 2) event.preventDefault();
+}
+
+function PastedImageView({ nodeKey, url, onOpen }: { nodeKey: NodeKey; url: string; onOpen?: () => void }) {
   const { element, selected } = useSelectableImageNode<HTMLImageElement>(nodeKey);
   return (
     <img
@@ -88,7 +162,17 @@ function PastedImageView({ nodeKey, url }: { nodeKey: NodeKey; url: string }) {
       src={url}
       alt={imageSummary}
       draggable={false}
-      className={`block max-h-24 max-w-40 rounded-lg ${selected ? 'ring-2 ring-focus' : ''}`}
+      onMouseDown={onOpen ? preventDoubleClickSelection : undefined}
+      onDoubleClick={
+        onOpen
+          ? (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onOpen();
+            }
+          : undefined
+      }
+      className={`block max-h-24 max-w-40 cursor-default rounded-lg ${selected ? 'ring-2 ring-focus' : ''}`}
     />
   );
 }
@@ -97,10 +181,12 @@ function PendingImageView({
   nodeKey,
   pending,
   progress,
+  onOpen,
 }: {
   nodeKey: NodeKey;
   pending: PendingImage;
   progress: ImageLoadProgress | undefined;
+  onOpen?: (options?: { ignorePreviewUrl?: boolean }) => void;
 }) {
   const { element, selected } = useSelectableImageNode<HTMLSpanElement>(nodeKey);
   const [previewBroken, setPreviewBroken] = useState(false);
@@ -115,6 +201,14 @@ function PendingImageView({
         ? `图片加载中（已接收 ${receivedLabel}）`
         : '图片加载中';
   const showPreview = Boolean(pending.previewUrl) && !previewBroken;
+  const canOpen = Boolean(onOpen && (pending.fileId || showPreview));
+  const handleDoubleClick = canOpen
+    ? (event: MouseEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onOpen?.({ ignorePreviewUrl: previewBroken });
+      }
+    : undefined;
 
   const progressText =
     percent !== undefined ? (
@@ -144,7 +238,9 @@ function PendingImageView({
         role="status"
         aria-busy="true"
         aria-label={label}
-        className={`relative flex min-h-12 min-w-12 select-none items-center justify-center overflow-hidden rounded-lg bg-default ${
+        onMouseDown={canOpen ? preventDoubleClickSelection : undefined}
+        onDoubleClick={handleDoubleClick}
+        className={`relative flex min-h-12 min-w-12 cursor-default select-none items-center justify-center overflow-hidden rounded-lg bg-default ${
           selected ? 'ring-2 ring-focus' : ''
         }`}
       >
@@ -173,7 +269,9 @@ function PendingImageView({
       role="status"
       aria-busy="true"
       aria-label={label}
-      className={`relative flex h-16 w-20 select-none flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-default text-muted ${
+      onMouseDown={canOpen ? preventDoubleClickSelection : undefined}
+      onDoubleClick={handleDoubleClick}
+      className={`relative flex h-16 w-20 cursor-default select-none flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-default text-muted ${
         selected ? 'ring-2 ring-focus' : ''
       }`}
     >
@@ -187,13 +285,34 @@ function PendingImageView({
 /** Shows the picture a node names, as far as it has come; nothing once the picture is gone. */
 function ImageView({ nodeKey, id }: { nodeKey: NodeKey; id: string }) {
   const [editor] = useLexicalComposerContext();
+  const openViewer = useImageViewer();
   const images = imagesOf(editor);
   const image = useSyncExternalStore(images.subscribe, () => images.get(id));
   if (!image) return null;
-  return image.status === 'ready' ? (
-    <PastedImageView nodeKey={nodeKey} url={image.url} />
-  ) : (
-    <PendingImageView nodeKey={nodeKey} pending={image.pending} progress={image.progress} />
+  if (image.status === 'ready') {
+    const item = composerImageGalleryItem(nodeKey, image);
+    return (
+      <PastedImageView
+        nodeKey={nodeKey}
+        url={image.url}
+        onOpen={openViewer && item ? () => openViewer(item) : undefined}
+      />
+    );
+  }
+  return (
+    <PendingImageView
+      nodeKey={nodeKey}
+      pending={image.pending}
+      progress={image.progress}
+      onOpen={
+        openViewer
+          ? (options) => {
+              const item = composerImageGalleryItem(nodeKey, image, options);
+              if (item) openViewer(item);
+            }
+          : undefined
+      }
+    />
   );
 }
 

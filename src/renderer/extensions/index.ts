@@ -9,6 +9,7 @@ import { composerSuperFaceEssentialExtension } from './composer-super-face';
 import { fileMessagesEssentialExtension } from './file-messages';
 import { forwardMessagesEssentialExtension } from './forward-messages';
 import { githubPreviewRendererExtension } from './github-preview';
+import { groupAlbumsEssentialExtension } from './group-albums';
 import { groupAnnouncementsEssentialExtension } from './group-announcements';
 import { groupEssenceEssentialExtension } from './group-essence';
 import { groupFilesEssentialExtension } from './group-files';
@@ -17,6 +18,7 @@ import { imageSummaryRendererExtension } from './image-summary';
 import { lightAppEssentialExtension } from './light-app';
 import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
+import { messagePbRendererExtension } from './message-pb';
 import { noticesEssentialExtension } from './notices';
 import { qmPreviewRendererExtension } from './qm-preview';
 import { quickLoginRendererExtension } from './quick-login';
@@ -30,6 +32,7 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
   groupAnnouncementsEssentialExtension,
   groupEssenceEssentialExtension,
   groupFilesEssentialExtension,
+  groupAlbumsEssentialExtension,
   composerFileEssentialExtension,
   composerFaceEssentialExtension,
   composerSuperFaceEssentialExtension,
@@ -50,4 +53,5 @@ export const bundledRendererExtensions: readonly RendererExtensionDefinition[] =
   imageSummaryRendererExtension,
   qmPreviewRendererExtension,
   quickLoginRendererExtension,
+  messagePbRendererExtension,
 ];

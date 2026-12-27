@@ -1,9 +1,9 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
-import { Button } from '@heroui/react';
 import { FolderOpen } from 'lucide-react';
 
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
+import { CardNavRow } from '@/components/ProfileCard';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const groupFilesEssentialExtension: RendererExtensionDefinition = {
@@ -20,6 +20,7 @@ export const groupFilesEssentialExtension: RendererExtensionDefinition = {
     ctx.commands.register({
       id: 'group.files.open',
       title: '查看群文件',
+      when: () => ctx.workspace.getActiveChat()?.peer.scene === 'group',
       run: (groupUin) => {
         const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
         if (typeof uin === 'number') open(uin);
@@ -31,18 +32,14 @@ export const groupFilesEssentialExtension: RendererExtensionDefinition = {
       priority: 90,
       render: ({ conversation, closePopover }) =>
         conversation.peer.scene === 'group' ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="flex-1"
+          <CardNavRow
+            icon={<FolderOpen />}
+            label="群文件"
             onPress={() => {
               closePopover();
               open(conversation.peer.uin);
             }}
-          >
-            <FolderOpen className="size-4" />
-            群文件
-          </Button>
+          />
         ) : null,
     });
   },

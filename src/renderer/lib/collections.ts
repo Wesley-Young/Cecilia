@@ -1,10 +1,12 @@
 import {
+  type CollectionFileInfo,
   type CollectionItem,
   type CollectionKind,
+  type CollectionPicInfo,
   collectionTimeSeconds,
 } from '@acidify/cecilia-core/model/collection';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
-import { summarize } from '@acidify/cecilia-core/model/segment';
+import { summarize, visibleSegments } from '@acidify/cecilia-core/model/segment';
 import { useSyncExternalStore } from 'react';
 
 import { fullDate, messageTime } from '@/lib/format';
@@ -20,9 +22,12 @@ export type CollectionTransition = 'none' | 'up' | 'down' | 'forward' | 'back' |
 export interface CollectionEditorState {
   mode: 'create' | 'edit';
   cid?: string | undefined;
+  itemType?: 'text' | 'rich_media' | undefined;
   initialTitle?: string | undefined;
   initialText?: string | undefined;
   initialGroupId?: number | undefined;
+  initialPics?: readonly CollectionPicInfo[] | undefined;
+  initialFiles?: readonly CollectionFileInfo[] | undefined;
 }
 
 export interface CollectionsState {
@@ -246,6 +251,27 @@ export function resolveRichMediaHeading(
 export function collectionDisplayTime(ms: number): string {
   const seconds = collectionTimeSeconds(ms);
   return seconds > 0 ? fullDate(seconds) : '';
+}
+
+/** Whether a chat message has collectable text or media content (excluding recalled messages and grey-tip notices). */
+export function canCollectMessage(message: ChatMessage): boolean {
+  if (message.status === 'recalled') return false;
+  const shown = visibleSegments(message.segments);
+  return shown.some((segment) => {
+    switch (segment.type) {
+      case 'reply':
+      case 'nudge':
+      case 'group-member-increase':
+      case 'group-mute':
+      case 'group-whole-mute':
+      case 'group-essence':
+        return false;
+      case 'text':
+        return segment.text.trim().length > 0;
+      default:
+        return true;
+    }
+  });
 }
 
 /** Extracts readable plain text from one chat message for saving into QQ Collections. */

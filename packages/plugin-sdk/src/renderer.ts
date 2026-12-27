@@ -7,20 +7,38 @@ import type { Disposable, DisposableBag, ExtensionCache, ExtensionStorage, Plugi
 import type {
   ChatMessage,
   Conversation,
+  ExtensionAccountSnapshot,
+  ExtensionDomainEventMap,
+  ExtensionDomainEventName,
   Friend,
   Group,
   GroupMember,
+  MessageAroundOptions,
+  MessageAroundPage,
   MessagePage,
-  MessageReaction,
+  MessageSearchOptions,
+  MessageSearchPage,
   MessageStatus,
   NoticeSegment,
   OutgoingContentSegment,
   Peer,
+  ResolvableMediaSegment,
   Segment,
   SelfInfo,
   VideoSegment,
 } from './model.ts';
 import type { CeciliaUiBridge } from './ui.ts';
+
+export type {
+  ExtensionAccountSnapshot,
+  ExtensionDomainEventMap,
+  ExtensionDomainEventName,
+  MessageAroundOptions,
+  MessageAroundPage,
+  MessageSearchOptions,
+  MessageSearchPage,
+  ResolvableMediaSegment,
+};
 
 /** Named UI slots and their strongly typed props contract. */
 export interface SlotPropsMap {
@@ -284,11 +302,10 @@ export interface ActiveChatSnapshot {
   readonly activeSidePanel: string | null;
 }
 
-/** Current signed-in account state visible to renderer extensions. */
-export interface ExtensionAccountSnapshot {
-  readonly online: boolean;
-  readonly self: SelfInfo | null;
-}
+/** Currently selected top-level view in the main window. */
+export type ActiveWorkspaceView =
+  | { readonly kind: 'builtin'; readonly tab: 'chats' | 'contacts' | 'qzone' | 'collections' | 'settings' }
+  | { readonly kind: 'nav-view'; readonly extensionId: string; readonly viewId: string };
 
 /** Options for sending a message via `ctx.chat.send`. */
 export interface ChatSendOptions {
@@ -296,20 +313,10 @@ export interface ChatSendOptions {
   source?: OutgoingMessageSource;
 }
 
-export type ResolvableMediaSegment = Extract<Segment, { type: 'image' | 'video' | 'record' | 'file' }>;
-
-/** Live domain events dispatched to renderer extensions from the active account session. */
-export interface ExtensionDomainEventMap {
-  'message:received': { peer: Peer; message: ChatMessage };
-  'message:sent': { peer: Peer; message: ChatMessage };
-  'message:recalled': { peer: Peer; message: ChatMessage };
-  'message:reaction': { peer: Peer; seq: number; reactions: readonly MessageReaction[] };
-  'conversation:updated': { conversation: Conversation };
-  'conversation:deleted': { peer: Peer };
-  'account:changed': ExtensionAccountSnapshot;
+/** Optional call controls passed to renderer-to-main plugin RPC calls. */
+export interface RendererRpcCallOptions {
+  signal?: AbortSignal;
 }
-
-export type ExtensionDomainEventName = keyof ExtensionDomainEventMap;
 
 export type TextTransform = (text: string) => string;
 
@@ -426,12 +433,28 @@ export interface ChatSidePanelContribution {
   render: (ctx: { conversation: Conversation; isOpen: boolean; close: () => void }) => ReactNode;
 }
 
+/** Shell layout mode for a top-level navigation view's right-hand main pane. */
+export type NavViewLayout = 'standard' | 'custom';
+
 /** Top-level navigation tab registered in the main sidebar tab bar alongside Chats / Contacts / Settings. */
 export interface NavViewContribution {
   id: string;
   title: string;
   icon: ReactNode;
   priority?: number;
+  /**
+   * `'standard'` (default) renders Cecilia's `h-14` header bar and scrollable container around `renderMain()`.
+   * `'custom'` hands the entire right-hand pane to `renderMain()` (matching Qzone / Collections), ideal for
+   * full-bleed multi-column or agentic workspaces.
+   */
+  layout?: NavViewLayout;
+  /** Optional action controls mounted on the right side of the standard header bar (ignored when `layout === 'custom'`). */
+  renderHeaderActions?: () => ReactNode;
+  /**
+   * Keeps `renderSidebar()` and `renderMain()` mounted (hidden + inert) after first visit so switching tabs
+   * preserves drafts, scroll positions, and live UI state. Defaults to `false`.
+   */
+  keepAlive?: boolean;
   /** Optional sidebar pane rendered when this view is active (defaults to a compact header if omitted). */
   renderSidebar?: () => ReactNode;
   /** Main right-hand pane rendered when this view is active. */
@@ -542,8 +565,8 @@ export interface RendererExtensionContext {
   readonly subscriptions: DisposableBag;
 
   readonly rpc: {
-    query<TOutput = unknown>(method: string, payload?: unknown): Promise<TOutput>;
-    mutate<TOutput = unknown>(method: string, payload?: unknown): Promise<TOutput>;
+    query<TOutput = unknown>(method: string, payload?: unknown, options?: RendererRpcCallOptions): Promise<TOutput>;
+    mutate<TOutput = unknown>(method: string, payload?: unknown, options?: RendererRpcCallOptions): Promise<TOutput>;
     queryKey(method?: string, payload?: unknown): readonly unknown[];
     invalidate(method?: string): Promise<void>;
     /** Subscribes to push events emitted by this extension's main-process entrypoint via `ctx.rpc.emit(event, payload)`. */
@@ -576,6 +599,11 @@ export interface RendererExtensionContext {
     getActiveChat(): ActiveChatSnapshot | null;
     useActiveChat(): ActiveChatSnapshot | null;
     onActiveChatChange(listener: (chat: ActiveChatSnapshot | null) => void): Disposable;
+    getActiveView(): ActiveWorkspaceView;
+    useActiveView(): ActiveWorkspaceView;
+    onActiveViewChange(listener: (view: ActiveWorkspaceView) => void): Disposable;
+    /** Switches the main window to a registered top-level nav view (defaults to this extension's own `extensionId`). */
+    openNavView(viewId: string, options?: { extensionId?: string }): void;
     openChat(peer: Peer): void;
     jumpToMessage(peer: Peer, seq: number): Promise<boolean>;
     openSidePanel(id: string): void;
@@ -590,6 +618,10 @@ export interface RendererExtensionContext {
     getConversation(peer: Peer): Promise<Conversation | null>;
     /** Requires `chat:read`. */
     getMessages(peer: Peer, options?: { cursor?: number | null }): Promise<MessagePage>;
+    /** Requires `chat:read`. */
+    getMessagesAround(peer: Peer, seq: number, options?: MessageAroundOptions): Promise<MessageAroundPage>;
+    /** Requires `chat:read`. */
+    searchMessages(options: MessageSearchOptions): Promise<MessageSearchPage>;
     /** Requires `chat:write`. Runs `beforeSend` and `afterSend` pipelines. */
     send(peer: Peer, content: OutgoingContentSegment[], options?: ChatSendOptions): Promise<ChatMessage | undefined>;
     /** Requires `chat:write`. */
@@ -732,6 +764,8 @@ export interface CeciliaRendererSdk {
     getTheme(): HostTheme;
     onThemeChange(listener: (theme: HostTheme) => void): Disposable;
     readonly platform: HostPlatform;
+    /** True on Windows/Linux where Cecilia draws custom top-right caption buttons (reserve `152px` on the right of custom headers). */
+    readonly hasCustomWindowControls: boolean;
   };
   readonly clipboard: {
     writeText(text: string): Promise<void>;

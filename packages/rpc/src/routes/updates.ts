@@ -1,10 +1,18 @@
 import type { ChatContext } from '@acidify/cecilia-core/context';
-import type { Conversation, Friend, FriendCategory, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
+import type {
+  Conversation,
+  Friend,
+  FriendCategory,
+  Group,
+  GroupCategoriesState,
+  GroupMember,
+} from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import type { NotificationUnreadCounts } from '@acidify/cecilia-core/model/notification';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { MessageReaction } from '@acidify/cecilia-core/model/reaction';
+import type { MessageSearchIndexState } from '@acidify/cecilia-core/model/search';
 
 import { publicProcedure } from '../procedures.ts';
 
@@ -16,6 +24,8 @@ export type ChatUpdate =
   | { type: 'message'; message: ChatMessage }
   /** Non-live messages were synced into SQLite for these peers; cached history queries should refresh. */
   | { type: 'messages-synced'; peers: Peer[] }
+  /** Background FTS5 search index backfill progress changed. */
+  | { type: 'search-index'; state: MessageSearchIndexState }
   | { type: 'message-deleted'; peer: Peer; id: number }
   | {
       type: 'reactions';
@@ -34,6 +44,8 @@ export type ChatUpdate =
   | { type: 'contacts'; scope?: 'friends' | 'groups' }
   /** The ordered server friend category list changed or was refreshed. */
   | { type: 'friend-categories'; categories: FriendCategory[] }
+  /** The local group categories or group-to-category assignments changed. */
+  | { type: 'group-categories'; state: GroupCategoriesState }
   /** One friend's metadata changed (e.g. do-not-disturb, special care, remark, or category). */
   | { type: 'friend'; friend: Friend }
   /** One group's metadata changed (name, member count, or message mask). */
@@ -64,6 +76,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('sync/state', ({ syncing }) => push({ type: 'sync', syncing })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
     ctx.on('store/messages-synced', ({ peers }) => push({ type: 'messages-synced', peers })),
+    ctx.on('store/search-index', (state) => push({ type: 'search-index', state })),
     ctx.on('store/message-deleted', ({ peer, id }) => push({ type: 'message-deleted', peer, id })),
     ctx.on('store/reactions', (payload) => push({ type: 'reactions', ...payload })),
     ctx.on('store/conversation', (conversation) => push({ type: 'conversation', conversation })),
@@ -72,6 +85,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('store/group-files', ({ group }) => push({ type: 'group-files', group })),
     ctx.on('contacts/updated', ({ scope }) => push(scope ? { type: 'contacts', scope } : { type: 'contacts' })),
     ctx.on('contacts/categories', (categories) => push({ type: 'friend-categories', categories })),
+    ctx.on('contacts/group-categories', (state) => push({ type: 'group-categories', state })),
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),
     ctx.on('contacts/group', (group) => push({ type: 'group', group })),
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),

@@ -1,4 +1,5 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { maxDatalineFaceId } from '@acidify/cecilia-core/model/segment';
 import { Smile } from 'lucide-react';
 
 import FacePicker from '@/components/FacePicker';
@@ -13,10 +14,11 @@ export const composerFaceEssentialExtension: RendererExtensionDefinition = {
       defaultSide: 'right',
       priority: 90,
       renderIcon: (sizeClass) => <Smile className={sizeClass} aria-hidden="true" />,
-      render: ({ disabled, placement, insert }) => (
+      render: ({ peer, disabled, placement, insert }) => (
         <FacePicker
           disabled={disabled}
           placement={placement}
+          maxFaceId={peer.scene === 'dataline' ? maxDatalineFaceId : undefined}
           onSelect={({ faceId, summary }, { keepOpen }) =>
             insert([{ type: 'face', faceId, summary }], { focus: !keepOpen })
           }

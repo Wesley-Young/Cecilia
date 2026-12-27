@@ -19,7 +19,12 @@ function GroupCard(props: {
   const { peer, name } = conversation;
   const uin = peer.uin;
   const groupQuery = useQuery(core.contacts.group.queryOptions({ uin }));
+  const groupCategoriesQuery = useQuery(core.contacts.groupCategories.queryOptions());
   const group = groupQuery.data ?? undefined;
+  const assignedCategoryId = groupCategoriesQuery.data?.assignments[String(uin)];
+  const groupCategory = assignedCategoryId
+    ? groupCategoriesQuery.data?.categories.find((category) => category.id === assignedCategoryId)
+    : undefined;
   const title = group ? groupName(group) : name;
   const groupTitle = group?.name && group.name !== title ? group.name : undefined;
   return (
@@ -54,6 +59,7 @@ function GroupCard(props: {
           </Field>
         )}
         {group && group.createdAt > 0 && <Field label="创建于">{fullDate(group.createdAt)}</Field>}
+        {groupCategory && <Field label="分组">{groupCategory.name}</Field>}
       </Fields>
     </>
   );
@@ -75,6 +81,9 @@ export default function ChatTitle({ conversation, onShowMembers, openSidePanel }
   const { peer, name } = conversation;
   const trigger = useRef<HTMLButtonElement>(null);
   const popover = useProfilePopover(peer.uin, trigger, peer.scene === 'friend');
+  if (peer.scene === 'dataline') {
+    return <span className="min-w-0 max-w-full truncate px-2 font-semibold text-base">{name}</span>;
+  }
   return (
     <Popover isOpen={popover.isOpen} onOpenChange={popover.onOpenChange}>
       <Button
@@ -118,7 +127,7 @@ export default function ChatTitle({ conversation, onShowMembers, openSidePanel }
               />
             </>
           )}
-          <div className="flex gap-1 border-separator border-t p-1.5 empty:hidden">
+          <div className="flex flex-col gap-0.5 border-separator border-t p-1.5 empty:hidden">
             <ExtensionSlot
               name="chat.title.card-actions"
               props={{ conversation, closePopover: popover.close, openSidePanel }}

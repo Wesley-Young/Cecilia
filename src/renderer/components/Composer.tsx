@@ -1,7 +1,13 @@
 import { chordLabel, chordOf } from '@acidify/cecilia-core/model/keybinding';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
-import { type ImageSubType, maxImageSize, type Segment } from '@acidify/cecilia-core/model/segment';
+import {
+  type ImageSubType,
+  isDatalineSupportedFaceId,
+  maxDatalineFaceId,
+  maxImageSize,
+  type Segment,
+} from '@acidify/cecilia-core/model/segment';
 import { Button, Dropdown, Spinner, toast } from '@heroui/react';
 import { HistoryExtension } from '@lexical/history';
 import { PlainTextExtension } from '@lexical/plain-text';
@@ -37,7 +43,7 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { ArrowUp, MicOff, Quote, RefreshCw, UserX, X } from 'lucide-react';
+import { ArrowUp, MicOff, MonitorSmartphone, Quote, RefreshCw, UserX, X } from 'lucide-react';
 import {
   type MouseEvent,
   type Ref,
@@ -60,7 +66,8 @@ import ExtensionTriggerMenu from '@/components/ExtensionTriggerMenu';
 import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import { InlineSummary } from '@/components/FaceView';
-import { $createImageNode, $isImageNode, ImageNode, imagesOf } from '@/components/ImageNode';
+import { $createImageNode, $isImageNode, ImageNode, imagesOf, readComposerGalleryItems } from '@/components/ImageNode';
+import { type GalleryItem, ImageViewerProvider } from '@/components/ImageViewer';
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
@@ -88,7 +95,7 @@ import {
   resolveCustomFaceSendPayload,
   resolveMarketFaceSendPayload,
 } from '@/lib/faces';
-import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
+import { chatImageOptions, imageUrlLifetime, markChatImageRefresh } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
   type DroppedPayload,
@@ -183,6 +190,14 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
       </Button>
     </div>
   );
+}
+
+/** Ensures a pasted/dropped file sent as an attachment has a non-empty display name (e.g. unnamed clipboard images). */
+function ensureNamedFile(file: File): File {
+  if (file.name.trim()) return file;
+  const format = imageFormatOf(file.type);
+  const ext = format === 'jpeg' ? 'jpg' : (format ?? 'bin');
+  return new File([file], `image.${ext}`, { type: file.type, lastModified: file.lastModified });
 }
 
 /** Reads a pasted file as an image, or says why it cannot be sent. */
@@ -461,7 +476,7 @@ interface Props {
   /** Reason shown when disabled while online (e.g. muted in a group or deleted friend). */
   disabledNotice?: string;
   /** Visual category of `disabledNotice`; defaults to `'muted'`. */
-  disabledReasonKind?: 'muted' | 'readonly';
+  disabledReasonKind?: 'muted' | 'readonly' | 'dataline';
   /** Hover tooltip paired with `disabledNotice` (e.g. exact unmute time). */
   disabledTooltip?: string;
   /** Re-checks friend status for a read-only conversation (e.g. after re-adding on another device). */
@@ -632,6 +647,7 @@ async function resolveRemoteImage(
       // Temporary CDN URLs can expire; retry once with a fresh URL for the same fileId.
       try {
         onProgress({ received: 0, total: 0 });
+        markChatImageRefresh(source.fileId);
         const fresh = await fetchImageUrl(source.fileId, { signal, staleTime: 0 });
         if (signal.aborted) return '';
         if (fresh === source.src) return errorMessage(error);
@@ -675,6 +691,7 @@ function Editor({
   ref,
 }: Props) {
   const [editor] = useLexicalComposerContext();
+  const isDataline = peer.scene === 'dataline';
   const send = useMutation(core.messages.send.mutationOptions());
   const bindings = useKeybindings();
   const slashFaceMenu = useSlashFaceMenuEnabled();
@@ -829,31 +846,34 @@ function Editor({
   );
 
   /**
-   * Takes what a paste or drop carried: the pictures go into the text, at the caret unless `$placeCaret` moves it, and
-   * the other files wait for the user to confirm sending them.
+   * Takes what a paste or drop carried: in friend/group chats, pictures go into the text (at the caret unless
+   * `$placeCaret` moves it) and other files wait for confirmation; in dataline chats, all files (including images) are
+   * sent as file attachments because dataline does not carry inline images.
    */
   const takeFiles = useCallback(
     ({ images, files, skippedDirectories }: SortedFiles, $placeCaret?: () => void): boolean => {
       if (skippedDirectories > 0) toast.danger('不支持发送文件夹');
-      const sendable = files.filter((file) => {
+      const inlineImages = isDataline ? [] : images;
+      const candidateFiles = isDataline ? [...images.map(ensureNamedFile), ...files] : files;
+      const sendable = candidateFiles.filter((file) => {
         if (file.size > 0) return true;
         toast.danger(`${file.name} 是空文件`);
         return false;
       });
       const busy = hasPeerUpload(peer, 'chat');
-      const focusEditor = images.length > 0 && (sendable.length === 0 || busy);
-      if (images.length > 0) {
+      const focusEditor = inlineImages.length > 0 && (sendable.length === 0 || busy);
+      if (inlineImages.length > 0) {
         if ($placeCaret) editor.update($placeCaret);
         // The dialog about to open takes the focus instead.
         if (focusEditor) editor.focus();
-        void insertImages(images);
+        void insertImages(inlineImages);
       }
       if (sendable.length === 0) return focusEditor;
       if (busy) toast('正在发送文件');
       else setPendingDropFiles(sendable.map((file) => ({ id: ++nextDropFileId.current, file })));
       return focusEditor;
     },
-    [editor, insertImages, peer],
+    [editor, insertImages, isDataline, peer],
   );
 
   /** Inserts a picture dragged out of a message right away as a loading placeholder, then streams its bytes. */
@@ -886,7 +906,7 @@ function Editor({
 
   const focusEditorLater = useCallback(() => {
     requestAnimationFrame(() => {
-      if (editor.getRootElement()?.isConnected) editor.focus();
+      if (editor.isEditable() && editor.getRootElement()?.isConnected) editor.focus();
     });
   }, [editor]);
 
@@ -905,17 +925,21 @@ function Editor({
               if (line) nodes.push($createTextNode(line));
             }
           } else if (item.type === 'face') {
-            nodes.push($createFaceNode(item.faceId, item.summary));
+            if (isDataline && !isDatalineSupportedFaceId(item.faceId)) {
+              nodes.push($createTextNode(item.summary || '[表情]'));
+            } else {
+              nodes.push($createFaceNode(item.faceId, item.summary));
+            }
           } else if (item.type === 'mention') {
             const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
-            nodes.push($createMentionNode(item.uin, name));
+            nodes.push(isDataline ? $createTextNode(name) : $createMentionNode(item.uin, name));
           }
         }
         if (nodes.length > 0) selection.insertNodes(nodes);
       });
       if (options?.focus !== false) focusEditorLater();
     },
-    [disabled, editor, focusEditorLater],
+    [disabled, editor, focusEditorLater, isDataline],
   );
 
   /** Runs extension drop hooks before falling back to inline image insertion and file upload confirmation. */
@@ -952,6 +976,8 @@ function Editor({
           selection.insertNodes([$createMentionNode(uin, `@${name}`), $createTextNode(' ')]);
         });
         editor.focus();
+        // When invoked from a closing context menu, `#root` may still be `inert` until unmount commits.
+        if (document.activeElement !== editor.getRootElement()) focusEditorLater();
       },
       insertText(text) {
         if (disabled || !text) return;
@@ -1001,6 +1027,7 @@ function Editor({
       insertDroppedFiles(payload) {
         if (disabled) return false;
         if (payload.kind === 'shown-image') {
+          if (isDataline) return false;
           insertShownImage(payload.src, payload.fileId, payload.subType);
           return true;
         }
@@ -1014,7 +1041,7 @@ function Editor({
         }
       },
     }),
-    [disabled, editor, handleDroppedFiles, insertShownImage, populateEditor],
+    [disabled, editor, focusEditorLater, handleDroppedFiles, insertShownImage, isDataline, populateEditor],
   );
 
   useEffect(() => {
@@ -1414,13 +1441,19 @@ function Editor({
         };
         for (const part of parts) {
           if (part.type === 'face') {
-            nodes.push($createFaceNode(part.faceId, part.summary));
+            if (isDataline && !isDatalineSupportedFaceId(part.faceId)) {
+              appendText(part.summary || '[表情]');
+            } else {
+              nodes.push($createFaceNode(part.faceId, part.summary));
+            }
           } else if (part.type === 'mention') {
-            if (part.peer && part.peer === currentPeer) {
+            if (!isDataline && part.peer && part.peer === currentPeer) {
               nodes.push($createMentionNode(part.uin, part.name));
             } else {
               appendText(part.name);
             }
+          } else if (part.type === 'image' && isDataline) {
+            appendText(part.summary || '[图片]');
           } else if (part.type === 'image' && part.src?.startsWith('blob:')) {
             const copied = copiedImages.get(part.src);
             if (copied) nodes.push($createImageNode(store.add(copied)));
@@ -1674,8 +1707,9 @@ function Editor({
         onDragOver={(event) => {
           if (!carriesDraggedImage(event.dataTransfer)) return;
           event.preventDefault();
-          event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
-          if (!disabled) setDropping(true);
+          const imageDropDisabled = disabled || isDataline;
+          event.dataTransfer.dropEffect = imageDropDisabled ? 'none' : 'copy';
+          if (!imageDropDisabled) setDropping(true);
         }}
         onDragLeave={(event) => {
           if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)))
@@ -1685,7 +1719,7 @@ function Editor({
           if (!carriesDraggedImage(event.dataTransfer)) return;
           event.preventDefault();
           setDropping(false);
-          if (disabled) return;
+          if (disabled || isDataline) return;
           const dragged = readDraggedImage(event.dataTransfer);
           if (!dragged) return;
           insertShownImage(dragged.src, dragged.fileId, dragged.subType, { x: event.clientX, y: event.clientY });
@@ -1732,6 +1766,8 @@ function Editor({
                         disabledNotice &&
                         (disabledReasonKind === 'readonly' ? (
                           <UserX className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                        ) : disabledReasonKind === 'dataline' ? (
+                          <MonitorSmartphone className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
                         ) : (
                           <MicOff className="size-3.5 shrink-0 text-warning-soft-foreground" aria-hidden="true" />
                         ))}
@@ -1748,11 +1784,15 @@ function Editor({
               <p
                 title={disabledTooltip}
                 className={`flex shrink-0 items-center gap-1.5 px-4 pb-1 text-xs tabular-nums ${
-                  disabledReasonKind === 'readonly' ? 'text-muted' : 'text-warning-soft-foreground'
+                  disabledReasonKind === 'readonly' || disabledReasonKind === 'dataline'
+                    ? 'text-muted'
+                    : 'text-warning-soft-foreground'
                 }`}
               >
                 {disabledReasonKind === 'readonly' ? (
                   <UserX className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : disabledReasonKind === 'dataline' ? (
+                  <MonitorSmartphone className="size-3.5 shrink-0" aria-hidden="true" />
                 ) : (
                   <MicOff className="size-3.5 shrink-0" aria-hidden="true" />
                 )}
@@ -1811,9 +1851,11 @@ function Editor({
           </div>
         </div>
         {!disabled && peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
-        {!disabled && slashFaceMenu && <FaceMenu active={pickingFace} />}
+        {!disabled && slashFaceMenu && (
+          <FaceMenu active={pickingFace} maxFaceId={isDataline ? maxDatalineFaceId : undefined} />
+        )}
         {!disabled && <ExtensionTriggerMenu peer={peer} active={pickingTrigger} />}
-        {!disabled && customFaceSuggest && (
+        {!disabled && !isDataline && customFaceSuggest && (
           <CustomFaceSuggestStrip
             suppressedRefs={typeaheadMenuRefs}
             hasReply={Boolean(replyTo)}
@@ -1868,12 +1910,60 @@ const composerExtension = defineExtension({
   },
 });
 
+function sameViewerImage(a: GalleryItem['segment'], b: GalleryItem['segment']): boolean {
+  if (a.type !== b.type || a.summary !== b.summary) return false;
+  if (a.type === 'url' && b.type === 'url') return a.url === b.url;
+  if (a.type === 'image' && b.type === 'image') return a.fileId === b.fileId && a.subType === b.subType;
+  if (a.type === 'market-face' && b.type === 'market-face') return a.url === b.url && a.emojiId === b.emojiId;
+  return false;
+}
+
+function sameGalleryItems(a: readonly GalleryItem[], b: readonly GalleryItem[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index++) {
+    const left = a[index];
+    const right = b[index];
+    if (!left || !right || left.id !== right.id || !sameViewerImage(left.segment, right.segment)) return false;
+  }
+  return true;
+}
+
+/** Keeps the enclosing composer `ImageViewerProvider` synced with inline images in document order. */
+function ComposerImageGallerySync({ onChange }: { onChange: (items: readonly GalleryItem[]) => void }) {
+  const [editor] = useLexicalComposerContext();
+  const store = imagesOf(editor);
+  const lastRef = useRef<readonly GalleryItem[]>([]);
+
+  useEffect(() => {
+    const sync = () => {
+      const next = readComposerGalleryItems(editor, store);
+      if (sameGalleryItems(lastRef.current, next)) return;
+      lastRef.current = next;
+      onChange(next);
+    };
+    sync();
+    const unregisterEditor = editor.registerUpdateListener(sync);
+    const unregisterStore = store.subscribe(sync);
+    return () => {
+      unregisterEditor();
+      unregisterStore();
+    };
+  }, [editor, onChange, store]);
+
+  return null;
+}
+
 /** Text with mentions, faces, and images among it: sends per the send shortcut preference, Backspace at the start or Esc drops the reply. */
 export default function Composer(props: Props) {
-  // The editor is placed by `Editor`, below the reply, rather than first in the composer.
+  const [galleryItems, setGalleryItems] = useState<readonly GalleryItem[]>([]);
+  // `ImageViewerProvider` wraps `LexicalExtensionComposer` so `ImageNode` decorator portals inherit it, and the editor
+  // is placed by `Editor`, below the reply, rather than first in the composer.
   return (
-    <LexicalExtensionComposer extension={composerExtension} contentEditable={null}>
-      <Editor {...props} />
-    </LexicalExtensionComposer>
+    <ImageViewerProvider items={galleryItems} registerGlobal={false}>
+      <LexicalExtensionComposer extension={composerExtension} contentEditable={null}>
+        <ComposerImageGallerySync onChange={setGalleryItems} />
+        <Editor {...props} />
+      </LexicalExtensionComposer>
+    </ImageViewerProvider>
   );
 }

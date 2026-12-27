@@ -1,5 +1,12 @@
 import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
+import type {
+  ImportAccountContext,
+  ImportBatchInput,
+  ImportBatchResult,
+  ImportedConversationMeta,
+  ImportFinalizeResult,
+} from '@acidify/cecilia-core/model/import';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import type { Http2ConnectionState } from '@acidify/cecilia-rpc/h2-client';
@@ -8,6 +15,9 @@ import type { WebContents } from 'electron';
 
 import type { AccountStatus, LocalFileUploadRequest } from '#account/control.ts';
 import type { AccountsSession, BackendSession } from '#main/shell-rpc.ts';
+import type { CoreRpcClient, CoreRpcSubscribeHandlers } from './core-rpc.ts';
+
+export type { CoreRpcClient, CoreRpcSubscribeHandlers };
 
 /** How the desktop shell connects to the active account backend. */
 export type AccountBackendMode = 'local' | 'remote';
@@ -73,6 +83,18 @@ export interface FileUploadTransport {
   close(): void;
 }
 
+/**
+ * Transport-agnostic channel for historical chat import (local MessagePort or remote HTTP/2) to request NTQQ DB
+ * decryption keys and stream normalized message batches to the active account backend.
+ */
+export interface HistoryImportTransport {
+  getAccountContext(): Promise<ImportAccountContext>;
+  requestDbKey(meta: Uint8Array): Promise<Uint8Array>;
+  ingestBatch(input: ImportBatchInput): Promise<ImportBatchResult>;
+  finalize(conversations?: ImportedConversationMeta[]): Promise<ImportFinalizeResult>;
+  close(): void;
+}
+
 /** Desktop alert signal forwarded from the active account backend to the main process. */
 export type AccountAlertEvent =
   | { kind: 'show'; profileId: string | null; alert: MessageAlert }
@@ -94,6 +116,10 @@ export interface AccountRunner extends AccountsSession {
     onProgress?: FileUploadProgressCallback,
   ): Promise<{ fileId: string }>;
   openFileUploadTransport(): FileUploadTransport | undefined;
+  openHistoryImportTransport(): HistoryImportTransport | undefined;
+  queryCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+  mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+  subscribeCore<TData = unknown>(path: string, input: unknown, handlers: CoreRpcSubscribeHandlers<TData>): () => void;
   fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
   onSystemResume(sleepMs?: number): void;
   dispose(): Promise<void>;
@@ -139,6 +165,25 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
 
   /** Opens a dedicated chunked upload transport to the active account backend, or undefined when unavailable. */
   abstract openFileUploadTransport(): FileUploadTransport | undefined;
+
+  /** Opens a dedicated history-import transport to the active account backend, or undefined when unavailable. */
+  abstract openHistoryImportTransport(): HistoryImportTransport | undefined;
+
+  /** Calls a query procedure on the active account's core router across local or remote transport. */
+  abstract queryCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+
+  /** Calls a mutation procedure on the active account's core router across local or remote transport. */
+  abstract mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
+
+  /**
+   * Subscribes to a core-router subscription on the active account backend. Re-attaches automatically across account
+   * restarts, account switches, and local/remote backend swaps, invoking `handlers.onReset` after each re-attachment.
+   */
+  abstract subscribeCore<TData = unknown>(
+    path: string,
+    input: unknown,
+    handlers: CoreRpcSubscribeHandlers<TData>,
+  ): () => void;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey from the active account backend. */
   abstract fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;

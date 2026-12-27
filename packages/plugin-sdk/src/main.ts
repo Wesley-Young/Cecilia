@@ -6,9 +6,40 @@ import type {
   ExtensionManifest,
   ExtensionStorage,
 } from './index.ts';
-import type { AccountStatus, MessageAlert } from './model.ts';
+import type {
+  AccountStatus,
+  ChatMessage,
+  Conversation,
+  ExtensionAccountSnapshot,
+  ExtensionDomainEventMap,
+  ExtensionDomainEventName,
+  Friend,
+  Group,
+  GroupMember,
+  MessageAlert,
+  MessageAroundOptions,
+  MessageAroundPage,
+  MessagePage,
+  MessageSearchOptions,
+  MessageSearchPage,
+  OutgoingContentSegment,
+  Peer,
+  ResolvableMediaSegment,
+} from './model.ts';
 
-export type { ExtensionCache, ExtensionCacheCategory, ExtensionStorage };
+export type {
+  ExtensionAccountSnapshot,
+  ExtensionCache,
+  ExtensionCacheCategory,
+  ExtensionDomainEventMap,
+  ExtensionDomainEventName,
+  ExtensionStorage,
+  MessageAroundOptions,
+  MessageAroundPage,
+  MessageSearchOptions,
+  MessageSearchPage,
+  ResolvableMediaSegment,
+};
 
 /** Minimal structured logger handed to main-process extensions (structurally compatible with `@fraqjs/kernel` Logger). */
 export interface ExtensionLogger {
@@ -54,6 +85,14 @@ export interface ExtensionMenuItemInput {
   click?: () => void | Promise<void>;
 }
 
+/** Main-process storage facade extending KV storage with persistent file directories (not wiped by cache clearing). */
+export interface MainExtensionStorage extends ExtensionStorage {
+  /** Requires `storage`. Returns a persistent device-wide directory dedicated to this plugin's files (e.g. SQLite/JSONL). */
+  getGlobalDir(): string;
+  /** Requires `storage`. Returns a persistent per-account directory for the active profile, or `null` when none is active. */
+  getProfileDir(): string | null;
+}
+
 /** Main-process cache facade combining managed KV cache with optional custom disk cache cleaners. */
 export interface MainExtensionCache extends ExtensionCache {
   readonly dir: string;
@@ -62,6 +101,12 @@ export interface MainExtensionCache extends ExtensionCache {
     cleaner: () => Promise<void>,
     getPaths: () => readonly string[],
   ): Disposable;
+}
+
+/** Options for sending a message from a main-process extension via `ctx.chat.send`. */
+export interface MainChatSendOptions {
+  reply?: number | null;
+  signal?: AbortSignal;
 }
 
 /** Capability facade handed to an extension's main-process `activate()` entrypoint. */
@@ -86,7 +131,7 @@ export interface MainExtensionContext {
     onChange(listener: (config: Record<string, unknown>) => void): Disposable;
   };
 
-  readonly storage: ExtensionStorage;
+  readonly storage: MainExtensionStorage;
 
   readonly net: {
     fetch(url: string, init?: RequestInit): Promise<Response>;
@@ -120,6 +165,70 @@ export interface MainExtensionContext {
   readonly account: {
     getStatus(): AccountStatus;
     onStatusChange(listener: (status: AccountStatus) => void): Disposable;
+    getActiveProfileId(): string | null;
+    getSnapshot(): ExtensionAccountSnapshot;
+  };
+
+  readonly chat: {
+    /** Requires `chat:read`. */
+    listConversations(signal?: AbortSignal): Promise<Conversation[]>;
+    /** Requires `chat:read`. */
+    getConversation(peer: Peer, signal?: AbortSignal): Promise<Conversation | null>;
+    /** Requires `chat:read`. */
+    getMessages(peer: Peer, options?: { cursor?: number | null; signal?: AbortSignal }): Promise<MessagePage>;
+    /** Requires `chat:read`. */
+    getMessagesAround(
+      peer: Peer,
+      seq: number,
+      options?: MessageAroundOptions & { signal?: AbortSignal },
+    ): Promise<MessageAroundPage>;
+    /** Requires `chat:read`. */
+    searchMessages(options: MessageSearchOptions & { signal?: AbortSignal }): Promise<MessageSearchPage>;
+    /**
+     * Requires `chat:write`. Sends directly through the active account backend without depending on a renderer window
+     * (does not invoke renderer-only `beforeSend` composer hooks).
+     */
+    send(peer: Peer, content: OutgoingContentSegment[], options?: MainChatSendOptions): Promise<ChatMessage>;
+    /** Requires `chat:write`. */
+    toggleReaction(
+      peer: Peer,
+      seq: number,
+      code: string,
+      type: number,
+      isAdd: boolean,
+      signal?: AbortSignal,
+    ): Promise<void>;
+    /** Requires `chat:write`. */
+    recall(peer: Peer, seq: number, signal?: AbortSignal): Promise<void>;
+  };
+
+  readonly contacts: {
+    /** Requires `contacts:read`. */
+    listFriends(signal?: AbortSignal): Promise<Friend[]>;
+    /** Requires `contacts:read`. */
+    getFriend(uin: number, signal?: AbortSignal): Promise<Friend | null>;
+    /** Requires `contacts:read`. */
+    listGroups(signal?: AbortSignal): Promise<Group[]>;
+    /** Requires `contacts:read`. */
+    getGroup(uin: number, signal?: AbortSignal): Promise<Group | null>;
+    /** Requires `contacts:read`. */
+    getGroupMembers(groupUin: number, signal?: AbortSignal): Promise<GroupMember[]>;
+  };
+
+  readonly media: {
+    /** Requires `media:read`. Resolves a temporary media URL for an image, video, record, or file segment. */
+    resolveUrl(
+      segment: ResolvableMediaSegment,
+      context?: { peer?: Peer; outgoing?: boolean; signal?: AbortSignal },
+    ): Promise<string | null>;
+  };
+
+  readonly events: {
+    /** Subscribes to live domain events (`account:changed` needs no extra permission; chat events require `chat:read`). */
+    on<K extends ExtensionDomainEventName>(
+      event: K,
+      listener: (payload: ExtensionDomainEventMap[K]) => void,
+    ): Disposable;
   };
 }
 

@@ -7,8 +7,9 @@ export const ContactsPlugin = definePlugin({
   name: 'contacts',
   inject: { client: ChatClient, settings: SettingsStore },
   provides: [ContactService],
-  apply(ctx) {
-    const contacts = new ContactService(ctx, ctx.client, ctx.settings);
+  async apply(ctx, options: { profileDir?: string | null } = {}) {
+    const contacts = new ContactService(ctx, ctx.client, ctx.settings, options.profileDir ?? null);
+    await contacts.loadLocalState();
     ctx.provide(ContactService, contacts);
     ctx.on('client/login', async (state) => {
       if (state.kind === 'online') {
@@ -47,7 +48,10 @@ export const ContactsPlugin = definePlugin({
       ctx.emit('contacts/group-notifications', undefined);
     });
     ctx.on('client/group-title', ({ group, uin, title }) => contacts.applyGroupTitle(group, uin, title));
-    ctx.on('client/group-member-increase', ({ group }) => contacts.applyGroupMemberIncrease(group));
+    ctx.on('client/group-member-increase', ({ group }) => {
+      contacts.applyGroupMemberIncrease(group);
+      ctx.emit('contacts/group-notifications', undefined);
+    });
     ctx.on('client/group-member-decrease', ({ group, uin }) => {
       contacts.applyGroupMemberDecrease(group, uin);
       ctx.emit('contacts/group-notifications', undefined);

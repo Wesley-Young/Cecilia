@@ -116,7 +116,7 @@ export class AvatarCache {
    * 1 hour from CDN (falling back to stale cached bytes when offline or unreachable).
    */
   async resolve(peer: Peer, size: AvatarSize, ifNoneMatch?: string): Promise<AvatarResponse | undefined> {
-    if (this.mock || this.controller.signal.aborted) return undefined;
+    if (this.mock || this.controller.signal.aborted || peer.scene === 'dataline') return undefined;
     if (!Number.isSafeInteger(peer.uin) || peer.uin <= 0) return undefined;
 
     const key = avatarKey(peer, size);

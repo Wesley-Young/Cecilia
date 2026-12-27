@@ -102,7 +102,7 @@ const backendLabels = {
   remote: '远程',
 } satisfies Record<ShellOutputs['backend']['state']['mode'], string>;
 
-const sceneLabels = { friend: '好友', group: '群聊' } satisfies Record<Scene, string>;
+const sceneLabels = { friend: '好友', group: '群聊', dataline: '我的设备' } satisfies Record<Scene, string>;
 
 /** What the window shows right now, as far as the title can tell it. */
 export interface TitleSource {

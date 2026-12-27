@@ -1,6 +1,9 @@
-export type RequestState = 'pending' | 'accepted' | 'rejected' | 'default';
+export type RequestState = 'pending' | 'accepted' | 'rejected' | 'ignored' | 'handled' | 'default';
 
 export type GroupRequestType = 'join-request' | 'invited-join-request';
+
+/** Invitation approval progress reported by QQ's `InvitationExt.waitStatus`. */
+export type GroupInvitationWaitStatus = 'init' | 'wait-to-approve' | 'joined' | 'refused-by-admin' | 'auto-joined';
 
 /** One friend request notification (incoming or outgoing). */
 export interface FriendNotification {
@@ -17,49 +20,92 @@ export interface FriendNotification {
   isFiltered: boolean;
 }
 
+interface GroupNotificationBase {
+  groupUin: number;
+  /** Group name reported by the server; may be empty when omitted. */
+  groupName: string;
+  /** 64-bit server notification sequence; stored as a string because it can exceed 2^53. */
+  seq: string;
+  /** Unix time in seconds; 0 when unknown. */
+  time: number;
+  isFiltered: boolean;
+  /** Server-supplied risk or anti-fraud warning text; empty when none. */
+  warningTips: string;
+}
+
 export type GroupNotification =
-  | {
+  | (GroupNotificationBase & {
       type: 'join-request';
-      groupUin: number;
-      /** 64-bit server notification sequence; stored as a string because it can exceed 2^53. */
-      seq: string;
-      isFiltered: boolean;
       initiatorUin: number;
       state: RequestState;
       operatorUin: number | null;
       comment: string;
-    }
-  | {
+    })
+  | (GroupNotificationBase & {
       type: 'invited-join-request';
-      groupUin: number;
-      seq: string;
-      isFiltered: boolean;
       initiatorUin: number;
       targetUin: number;
       state: RequestState;
       operatorUin: number | null;
-    }
-  | {
+      comment: string;
+      waitStatus: GroupInvitationWaitStatus | null;
+    })
+  | (GroupNotificationBase & {
+      type: 'invitation';
+      initiatorUin: number;
+      state: RequestState;
+      operatorUin: number | null;
+      comment: string;
+      waitStatus: GroupInvitationWaitStatus | null;
+    })
+  | (GroupNotificationBase & {
+      type: 'joined';
+      targetUin: number;
+      byAdministrator: boolean;
+      invitorUin: number | null;
+      operatorUin: number | null;
+      comment: string;
+      waitStatus: GroupInvitationWaitStatus | null;
+    })
+  | (GroupNotificationBase & {
+      type: 'join-request-refused';
+      targetUin: number;
+      operatorUin: number | null;
+      comment: string;
+    })
+  | (GroupNotificationBase & {
+      type: 'invitation-refused';
+      targetUin: number;
+      initiatorUin: number | null;
+      comment: string;
+    })
+  | (GroupNotificationBase & {
       type: 'admin-change';
-      groupUin: number;
-      seq: string;
       targetUin: number;
       isSet: boolean;
-      operatorUin: number;
-    }
-  | {
+      operatorUin: number | null;
+    })
+  | (GroupNotificationBase & {
       type: 'kick';
-      groupUin: number;
-      seq: string;
       targetUin: number;
-      operatorUin: number;
-    }
-  | {
+      operatorUin: number | null;
+    })
+  | (GroupNotificationBase & {
       type: 'quit';
-      groupUin: number;
-      seq: string;
       targetUin: number;
-    };
+    })
+  | (GroupNotificationBase & {
+      type: 'disband';
+      operatorUin: number | null;
+    })
+  | (GroupNotificationBase & {
+      type: 'transfer';
+      oldOwnerUin: number;
+      newOwnerUin: number;
+    });
+
+/** Group notifications that can be accepted or rejected by the signed-in user. */
+export type ActionableGroupNotification = Extract<GroupNotification, { type: GroupRequestType | 'invitation' }>;
 
 /** One page of group notifications returned by the server. */
 export interface GroupNotificationPage {
@@ -99,16 +145,24 @@ export function isActionableFriendRequest(item: FriendNotification, selfUin: num
   );
 }
 
-/** Whether a regular group notification is an incoming pending join/invited-join request the user can act on. */
+/** Whether a regular group notification is an incoming pending join request or invitation the user can act on. */
 export function isActionableGroupRequest(
   item: GroupNotification,
   selfUin: number | undefined,
-): item is Extract<GroupNotification, { type: GroupRequestType }> {
+): item is ActionableGroupNotification {
   if (item.type === 'join-request') {
     return !item.isFiltered && item.state === 'pending' && (selfUin === undefined || item.initiatorUin !== selfUin);
   }
   if (item.type === 'invited-join-request') {
     return !item.isFiltered && item.state === 'pending' && (selfUin === undefined || item.targetUin !== selfUin);
+  }
+  if (item.type === 'invitation') {
+    return (
+      !item.isFiltered &&
+      item.state === 'pending' &&
+      (item.waitStatus === null || item.waitStatus === 'init') &&
+      (selfUin === undefined || item.initiatorUin !== selfUin)
+    );
   }
   return false;
 }

@@ -18,6 +18,7 @@ import {
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useInViewport, useWindowActive } from '@/lib/animation';
 import { copyParts, faceIdAttr, faceSummaryAttr, writePartsToDataTransfer } from '@/lib/clipboard';
+import { useRowMessageMenuItems } from '@/lib/extensions/message-context';
 import { isIdentityTextTransform } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
 import { faceAdvInput, faceBaseInput, useAnimatedFace, useFaceDetail } from '@/lib/faces';
@@ -188,6 +189,7 @@ export function SuperFaceView({
   const [brokenLottieUrl, setBrokenLottieUrl] = useState<string | null>(null);
   const [replay, setReplay] = useState(0);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const extMenuItems = useRowMessageMenuItems(standalone && menuAt !== undefined);
 
   const isBroken = (src: string | null | undefined): src is string =>
     typeof src === 'string' && brokenSrcs.includes(src);
@@ -313,6 +315,7 @@ export function SuperFaceView({
           if (key === 'retry') onRetry?.();
           if (key === 'recall') onRecall?.();
           if (key === 'delete') onDelete?.();
+          extMenuItems.find((item) => item.key === key)?.run();
         }}
       >
         <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />
@@ -321,6 +324,16 @@ export function SuperFaceView({
         {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
         {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
         {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+        {extMenuItems.length > 0 && <Separator />}
+        {extMenuItems.map((item) => (
+          <ContextMenuItem
+            key={item.key}
+            id={item.key}
+            variant={item.variant === 'danger' ? 'danger' : 'default'}
+            icon={item.icon ?? <span className="size-3.5" />}
+            label={item.label}
+          />
+        ))}
         {(onRecall || onDelete) && <Separator />}
         {onRecall && (
           <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

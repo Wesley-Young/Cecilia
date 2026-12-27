@@ -1,11 +1,4 @@
-import {
-  canMuteMember,
-  friendName,
-  type GroupMember,
-  isMemberMuted,
-  isRobotUin,
-  memberName,
-} from '@acidify/cecilia-core/model/contact';
+import { canMuteMember, type GroupMember, isMemberMuted, memberName } from '@acidify/cecilia-core/model/contact';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Dropdown, Popover, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -18,7 +11,6 @@ import EditCardDialog from '@/components/EditCardDialog';
 import EditTitleDialog from '@/components/EditTitleDialog';
 import MuteMemberDialog from '@/components/MuteMemberDialog';
 import { FriendCard, MemberCard, UserCard, useFriend, useProfilePopover } from '@/components/ProfileCard';
-import { openQzoneView } from '@/lib/qzone';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** The owner can change anyone's group card, an admin those of ordinary members, and everyone their own. */
@@ -63,20 +55,21 @@ function PersonCard({ chat, uin, name, onDone }: Target & { onDone: () => void }
   const actions = useChatActions();
   const { group, isSelf, member, friend } = usePerson(chat, uin);
   if (group === undefined) {
-    return uin === chat.uin ? <FriendCard uin={uin} name={name} onDone={onDone} /> : <UserCard uin={uin} name={name} />;
+    return uin === chat.uin ? (
+      <FriendCard uin={uin} name={name} onDone={onDone} />
+    ) : (
+      <UserCard uin={uin} name={name} onDone={onDone} />
+    );
   }
   const mention = actions ? () => actions.mention(uin, member ? memberName(member) : name) : undefined;
   const openChat = actions && friend && !isSelf ? () => actions.openChat(uin) : undefined;
-  const openSpace =
-    friend && !isSelf && !isRobotUin(uin)
-      ? () => openQzoneView({ kind: 'user', uin, name: friendName(friend) })
-      : undefined;
   return (
     <MemberCard
       group={group}
       uin={uin}
       name={name}
       isSelf={isSelf}
+      onDone={onDone}
       onMention={
         mention &&
         (() => {
@@ -89,13 +82,6 @@ function PersonCard({ chat, uin, name, onDone }: Target & { onDone: () => void }
         (() => {
           onDone();
           openChat();
-        })
-      }
-      onOpenSpace={
-        openSpace &&
-        (() => {
-          onDone();
-          openSpace();
         })
       }
     />

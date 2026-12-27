@@ -18,7 +18,6 @@ import {
   Forward,
   Link2,
   MapPin,
-  Mic,
   Pencil,
   Plus,
   RefreshCw,
@@ -36,6 +35,7 @@ import {
   useState,
 } from 'react';
 
+import CollectionAudioPlayer from '@/components/CollectionAudioPlayer';
 import CollectionDetailView, { CollectionSourceMeta } from '@/components/CollectionDetailView';
 import CollectionEditorDialog from '@/components/CollectionEditorDialog';
 import CollectionFileRow from '@/components/CollectionFileRow';
@@ -60,7 +60,7 @@ import {
   saveCollectionScrollTop,
   useCollectionsState,
 } from '@/lib/collections';
-import { videoDuration, voiceDuration } from '@/lib/format';
+import { videoDuration } from '@/lib/format';
 import { hasCustomWindowControls } from '@/lib/preferences';
 import { core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
 
@@ -150,7 +150,7 @@ function CollectionCard({
     (item.type === 'rich_media' && Boolean(richResolved.body)) ||
     (item.type === 'link' && Boolean(summary?.link)) ||
     (item.type === 'gallery' && Boolean(summary?.gallery?.notes)) ||
-    (item.type === 'audio' && Boolean(summary?.audio)) ||
+    (item.type === 'audio' && Boolean(summary?.audio?.stt || summary?.audio?.note)) ||
     (item.type === 'location' && Boolean(summary?.location));
 
   const hasSource = Boolean(item.author.strId.trim() || item.author.numId > 0 || item.author.groupName.trim());
@@ -213,22 +213,8 @@ function CollectionCard({
             <p className="line-clamp-2 text-sm leading-relaxed">{summary.gallery.notes}</p>
           )}
 
-          {item.type === 'audio' && summary?.audio && (
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-soft-foreground">
-                <Mic className="size-3.5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                {audioSeconds > 0 && (
-                  <span className="font-medium text-xs tabular-nums">{voiceDuration(audioSeconds)}</span>
-                )}
-                {(summary.audio.stt || summary.audio.note) && (
-                  <p className="mt-0.5 line-clamp-2 text-muted text-xs leading-relaxed">
-                    {summary.audio.stt || summary.audio.note}
-                  </p>
-                )}
-              </div>
-            </div>
+          {item.type === 'audio' && (summary?.audio?.stt || summary?.audio?.note) && (
+            <p className="line-clamp-2 text-muted text-xs leading-relaxed">{summary.audio.stt || summary.audio.note}</p>
           )}
 
           {item.type === 'location' && summary?.location && (
@@ -292,6 +278,10 @@ function CollectionCard({
             <CollectionFileRow cid={item.cid} fileInfo={summary.video.storeFileInfo} online={online} compact />
           )}
         </div>
+      )}
+
+      {item.type === 'audio' && (
+        <CollectionAudioPlayer cid={item.cid} durationSeconds={audioSeconds} disabled={!online} compact />
       )}
 
       {item.type === 'file' && fileInfo && (
@@ -493,12 +483,19 @@ export default function CollectionsPane() {
           // Fall back to summary brief when full content lookup fails.
         }
       }
+      const initialPics = resolvedContent?.richMedia?.picList.length
+        ? resolvedContent.richMedia.picList
+        : (item.summary?.richMedia?.picList ?? []);
+      const initialFiles = resolvedContent?.richMedia?.fileList ?? [];
       openCollectionEditor({
         mode: 'edit',
         cid: item.cid,
+        itemType: item.type === 'text' ? 'text' : 'rich_media',
         initialTitle: item.summary?.richMedia?.title ?? '',
         initialText: extractCollectionPlainText(item, resolvedContent),
         initialGroupId: item.customGroupId,
+        initialPics,
+        initialFiles,
       });
     },
     [online],

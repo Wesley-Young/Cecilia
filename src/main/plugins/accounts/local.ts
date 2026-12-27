@@ -1,6 +1,11 @@
 import type { AppErrorKind } from '@acidify/cecilia-core/errors';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
-import type { AccountSettings } from '@acidify/cecilia-core/model/settings';
+import {
+  type AccountSettings,
+  customAppInfoId,
+  parseCustomAppInfo,
+  validateSignUrl,
+} from '@acidify/cecilia-core/model/settings';
 import {
   type AccountsState,
   type AddAccountInput,
@@ -22,8 +27,15 @@ import type {
 import { writeForwardedLog } from '#main/logging.ts';
 import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';
-import { callPortMutation, PortFileUploadTransport } from './port-upload.ts';
-import type { AccountAlertEvent, AccountRunner, FileUploadProgressCallback, FileUploadTransport } from './service.ts';
+import { type CoreRpcSubscribeHandlers, PortCoreRpcSession } from './core-rpc.ts';
+import { callPortMutation, PortFileUploadTransport, PortHistoryImportTransport } from './port-upload.ts';
+import type {
+  AccountAlertEvent,
+  AccountRunner,
+  FileUploadProgressCallback,
+  FileUploadTransport,
+  HistoryImportTransport,
+} from './service.ts';
 
 import { join } from 'node:path';
 
@@ -70,6 +82,13 @@ export class LocalAccountBackend implements AccountRunner {
   private readonly network: NetworkService;
   private readonly logger: Logger;
   private child: UtilityProcess | undefined;
+  private coreSession: PortCoreRpcSession | undefined;
+  private readonly coreSubscriptions = new Set<{
+    path: string;
+    input: unknown;
+    handlers: CoreRpcSubscribeHandlers<unknown>;
+    stop?: (() => void) | undefined;
+  }>();
   private readonly stoppedChildren = new WeakSet<UtilityProcess>();
   private readonly windows = new Set<WebContents>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
@@ -160,7 +179,16 @@ export class LocalAccountBackend implements AccountRunner {
     if (this.options.mock) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '模拟模式不支持添加账号' });
     }
-    if (this.validAppInfos.size > 0 && !this.validAppInfos.has(input.appInfo)) {
+    const signUrl = input.signUrl.trim();
+    const signUrlError = validateSignUrl(signUrl);
+    if (signUrlError) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: signUrlError });
+    }
+    if (input.appInfo === customAppInfoId) {
+      if (!parseCustomAppInfo(input.customAppInfo)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '自定义协议版本参数不正确' });
+      }
+    } else if (this.validAppInfos.size > 0 && !this.validAppInfos.has(input.appInfo)) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '所选的协议版本不存在' });
     }
     const id = profileIdOf(input.uin);
@@ -174,7 +202,7 @@ export class LocalAccountBackend implements AccountRunner {
       }
       await this.stopCurrentChild();
 
-      const initialSettings = this.profiles.resolveInitialSettings(input);
+      const initialSettings = this.profiles.resolveInitialSettings({ ...input, signUrl });
       await this.profiles.add(input.uin);
       await this.startCurrentChild(initialSettings);
       this.emitAccounts();
@@ -278,7 +306,10 @@ export class LocalAccountBackend implements AccountRunner {
     child.once('exit', (code) => {
       settleReady?.(new Error(`Account process exited with code ${code}`));
       this.rejectPendingLocalUploads(child);
-      if (this.child === child) this.child = undefined;
+      if (this.child === child) {
+        this.child = undefined;
+        this.closeCoreSession();
+      }
       if (this.stopping || this.stoppedChildren.has(child)) return;
       this.setStatus({ login: 'offline', unread: 0 });
       const delay = restartDelays[Math.min(this.restarts, restartDelays.length - 1)] ?? 30_000;
@@ -301,12 +332,14 @@ export class LocalAccountBackend implements AccountRunner {
     };
     child.postMessage({ type: 'init', config } satisfies HostMessage);
     for (const window of this.windows) this.connectTo(window);
+    this.reattachCoreSubscriptions();
     return readyPromise;
   }
 
   private async stopCurrentChild() {
     clearTimeout(this.restartTimer);
     this.restarts = 0;
+    this.closeCoreSession();
     const child = this.child;
     if (!child) return;
     this.child = undefined;
@@ -456,6 +489,89 @@ export class LocalAccountBackend implements AccountRunner {
     return new PortFileUploadTransport(port2);
   }
 
+  openHistoryImportTransport(): HistoryImportTransport | undefined {
+    if (!this.child) return undefined;
+    const { port1, port2 } = new MessageChannelMain();
+    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    return new PortHistoryImportTransport(port2);
+  }
+
+  queryCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput> {
+    const session = this.ensureCoreSession();
+    if (!session) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' }));
+    }
+    return session.query<TOutput>(path, input, signal);
+  }
+
+  mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput> {
+    const session = this.ensureCoreSession();
+    if (!session) {
+      return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' }));
+    }
+    return session.mutate<TOutput>(path, input, signal);
+  }
+
+  subscribeCore<TData = unknown>(path: string, input: unknown, handlers: CoreRpcSubscribeHandlers<TData>): () => void {
+    const entry: {
+      path: string;
+      input: unknown;
+      handlers: CoreRpcSubscribeHandlers<unknown>;
+      stop?: (() => void) | undefined;
+    } = {
+      path,
+      input,
+      handlers: handlers as CoreRpcSubscribeHandlers<unknown>,
+    };
+    this.coreSubscriptions.add(entry);
+    const session = this.ensureCoreSession();
+    if (session) {
+      entry.stop = session.subscribe(path, input, entry.handlers);
+    }
+    return () => {
+      if (!this.coreSubscriptions.delete(entry)) return;
+      entry.stop?.();
+      entry.stop = undefined;
+    };
+  }
+
+  private ensureCoreSession(): PortCoreRpcSession | undefined {
+    if (this.stopping || !this.child) return undefined;
+    if (this.coreSession && !this.coreSession.isClosed) return this.coreSession;
+    const { port1, port2 } = new MessageChannelMain();
+    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    const session = new PortCoreRpcSession(port2, () => {
+      if (this.coreSession === session) {
+        this.coreSession = undefined;
+      }
+      for (const entry of this.coreSubscriptions) {
+        entry.stop = undefined;
+      }
+    });
+    this.coreSession = session;
+    return session;
+  }
+
+  private closeCoreSession() {
+    const session = this.coreSession;
+    this.coreSession = undefined;
+    for (const entry of this.coreSubscriptions) {
+      entry.stop = undefined;
+    }
+    session?.close();
+  }
+
+  private reattachCoreSubscriptions() {
+    if (this.coreSubscriptions.size === 0) return;
+    const session = this.ensureCoreSession();
+    if (!session) return;
+    for (const entry of [...this.coreSubscriptions]) {
+      entry.stop?.();
+      entry.stop = session.subscribe(entry.path, entry.input, entry.handlers);
+      entry.handlers.onReset?.();
+    }
+  }
+
   fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {
     if (!this.child) {
       return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
@@ -505,6 +621,8 @@ export class LocalAccountBackend implements AccountRunner {
 
   async dispose() {
     this.stopping = true;
+    this.coreSubscriptions.clear();
+    this.closeCoreSession();
     this.statusListeners.clear();
     this.alertListeners.clear();
     for (const listener of this.accountsListeners) listener(null);

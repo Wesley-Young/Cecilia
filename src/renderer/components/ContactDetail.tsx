@@ -4,18 +4,21 @@ import {
   friendCategoryLabel,
   friendName,
   type Group,
+  type GroupCategoriesState,
   groupName,
   isRobotUin,
   robotCategoryName,
+  sortGroupCategories,
 } from '@acidify/cecilia-core/model/contact';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
-import { Button, Chip, Dropdown, Input, Label, Skeleton, Spinner, TextField, toast } from '@heroui/react';
+import { Button, Chip, Dropdown, Input, Label, Separator, Skeleton, Spinner, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Check,
   ChevronDown,
   ChevronRight,
   Compass,
+  FolderCog,
   Heart,
   Megaphone,
   MessageCircle,
@@ -25,8 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
-import type { Selection } from 'react-aria-components';
 
+import CategoriesDialog from '@/components/CategoriesDialog';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { AccountLevel, CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
@@ -177,11 +180,13 @@ function CategoryRow({
   friends,
   serverCategories,
   online,
+  onManageCategories,
 }: {
   friend: Friend;
   friends: readonly Friend[];
   serverCategories: readonly FriendCategory[] | undefined;
   online: boolean;
+  onManageCategories: () => void;
 }) {
   const categories = useMemo(() => friendCategories(friends, serverCategories), [friends, serverCategories]);
   const setCategory = useMutation(core.contacts.setFriendCategory.mutationOptions());
@@ -196,11 +201,14 @@ function CategoryRow({
     categories.find((category) => category.id === selectedCategoryId)?.name ??
     friendCategoryLabel(selectedCategoryId, friend.category);
 
-  const handleSelectionChange = (keys: Selection) => {
-    if (keys === 'all' || !online || setCategory.isPending) return;
-    const [selected] = keys;
-    if (selected === undefined) return;
-    const nextId = Number(selected);
+  const handleAction = (key: string | number) => {
+    const action = String(key);
+    if (action === manageCategoriesActionId) {
+      onManageCategories();
+      return;
+    }
+    if (!online || setCategory.isPending) return;
+    const nextId = Number(action);
     if (nextId === friend.categoryId) return;
     setCategory.mutate(
       { uin: friend.uin, categoryId: nextId },
@@ -230,26 +238,32 @@ function CategoryRow({
               />
             )}
           </Dropdown.Trigger>
-          <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag max-h-64 min-w-36 rounded-xl">
-            <Dropdown.Menu
-              aria-label="选择好友分组"
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={new Set([String(selectedCategoryId)])}
-              onSelectionChange={handleSelectionChange}
-              className="gap-0.5"
-            >
+          <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag max-h-64 min-w-40 rounded-xl">
+            <Dropdown.Menu aria-label="选择好友分组" onAction={handleAction} className="gap-0.5">
               {categories.map((category) => (
                 <Dropdown.Item
                   key={category.id}
                   id={String(category.id)}
                   textValue={category.name}
-                  className="min-h-8 rounded-lg py-1 text-sm"
+                  className="min-h-8 gap-2 rounded-lg py-1 text-sm"
                 >
-                  <Dropdown.ItemIndicator />
+                  {selectedCategoryId === category.id ? (
+                    <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span className="size-3.5 shrink-0" aria-hidden="true" />
+                  )}
                   <Label className="min-w-0 flex-1 truncate">{category.name}</Label>
                 </Dropdown.Item>
               ))}
+              <Separator />
+              <Dropdown.Item
+                id={manageCategoriesActionId}
+                textValue="管理分组"
+                className="min-h-8 gap-2 rounded-lg py-1 text-sm"
+              >
+                <FolderCog className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                <Label className="min-w-0 flex-1 truncate">管理分组</Label>
+              </Dropdown.Item>
             </Dropdown.Menu>
           </Dropdown.Popover>
         </Dropdown>
@@ -271,6 +285,8 @@ function FriendDetail({
   online: boolean;
   onOpenChat: (peer: Peer) => void;
 }) {
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const closeCategories = useCallback(() => setCategoriesOpen(false), []);
   const profile = useProfile(friend.uin);
   const loading = profile.isPending;
   const location = locationOf(profile.data);
@@ -328,7 +344,13 @@ function FriendDetail({
 
           <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm">
             <RemarkRow friend={friend} online={online} />
-            <CategoryRow friend={friend} friends={friends} serverCategories={serverCategories} online={online} />
+            <CategoryRow
+              friend={friend}
+              friends={friends}
+              serverCategories={serverCategories}
+              online={online}
+              onManageCategories={() => setCategoriesOpen(true)}
+            />
             {qid && (
               <DetailRow label="QID">
                 <span className="inline-flex items-center gap-0.5">
@@ -348,13 +370,137 @@ function FriendDetail({
           </dl>
         </div>
       </div>
+      <CategoriesDialog isOpen={categoriesOpen} initialTab="friend" online={online} onClose={closeCategories} />
     </section>
   );
 }
 
-function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: Peer) => void }) {
+const ungroupedGroupActionId = '__ungrouped__';
+const manageCategoriesActionId = '__manage__';
+
+function GroupCategoryRow({
+  group,
+  groupCategories,
+  onManageCategories,
+}: {
+  group: Group;
+  groupCategories: GroupCategoriesState | undefined;
+  onManageCategories: () => void;
+}) {
+  const categories = useMemo(
+    () => sortGroupCategories(groupCategories?.categories ?? []),
+    [groupCategories?.categories],
+  );
+  const setGroupCategory = useMutation(core.contacts.setGroupCategory.mutationOptions());
+
+  const assignedId = groupCategories?.assignments[String(group.uin)] ?? null;
+  const currentCategoryId = assignedId && categories.some((category) => category.id === assignedId) ? assignedId : null;
+  const selectedCategoryId =
+    setGroupCategory.isPending && setGroupCategory.variables
+      ? setGroupCategory.variables.categoryId
+      : currentCategoryId;
+  const categoryName = categories.find((category) => category.id === selectedCategoryId)?.name ?? '未分组';
+
+  const handleAction = (key: string | number) => {
+    const action = String(key);
+    if (action === manageCategoriesActionId) {
+      onManageCategories();
+      return;
+    }
+    if (setGroupCategory.isPending) return;
+    const nextId = action === ungroupedGroupActionId ? null : action;
+    if (nextId === currentCategoryId) return;
+    setGroupCategory.mutate(
+      { group: group.uin, categoryId: nextId },
+      {
+        onError: (error) => toast.danger(errorMessage(error)),
+      },
+    );
+  };
+
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-4 py-1.5">
+      <dt className="shrink-0 text-muted">分组</dt>
+      <dd className="flex min-w-0 flex-1 items-center justify-end">
+        <Dropdown>
+          <Dropdown.Trigger
+            isDisabled={setGroupCategory.isPending}
+            aria-label={`修改群聊分组：${categoryName}`}
+            className="group -mr-2 inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 text-right text-foreground outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default disabled:hover:bg-transparent"
+          >
+            <span className={`min-w-0 truncate ${selectedCategoryId ? 'text-foreground' : 'text-muted'}`}>
+              {categoryName}
+            </span>
+            {setGroupCategory.isPending ? (
+              <Spinner size="sm" color="current" className="size-3.5 shrink-0 text-muted" />
+            ) : (
+              <ChevronDown
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-muted transition-[color,transform] duration-200 ease-spring-gentle group-hover:text-foreground group-aria-expanded:rotate-180 group-disabled:opacity-40"
+              />
+            )}
+          </Dropdown.Trigger>
+          <Dropdown.Popover placement="bottom end" offset={4} className="app-no-drag max-h-64 min-w-40 rounded-xl">
+            <Dropdown.Menu aria-label="选择群聊分组" onAction={handleAction} className="gap-0.5">
+              {categories.map((category) => (
+                <Dropdown.Item
+                  key={category.id}
+                  id={category.id}
+                  textValue={category.name}
+                  className="min-h-8 gap-2 rounded-lg py-1 text-sm"
+                >
+                  {selectedCategoryId === category.id ? (
+                    <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span className="size-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <Label className="min-w-0 flex-1 truncate">{category.name}</Label>
+                </Dropdown.Item>
+              ))}
+              <Dropdown.Item
+                id={ungroupedGroupActionId}
+                textValue="未分组"
+                className="min-h-8 gap-2 rounded-lg py-1 text-sm"
+              >
+                {selectedCategoryId === null ? (
+                  <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <span className="size-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <Label className="min-w-0 flex-1 truncate">未分组</Label>
+              </Dropdown.Item>
+              <Separator />
+              <Dropdown.Item
+                id={manageCategoriesActionId}
+                textValue="管理分组"
+                className="min-h-8 gap-2 rounded-lg py-1 text-sm"
+              >
+                <FolderCog className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                <Label className="min-w-0 flex-1 truncate">管理分组</Label>
+              </Dropdown.Item>
+            </Dropdown.Menu>
+          </Dropdown.Popover>
+        </Dropdown>
+      </dd>
+    </div>
+  );
+}
+
+function GroupDetail({
+  group,
+  groupCategories,
+  online,
+  onOpenChat,
+}: {
+  group: Group;
+  groupCategories: GroupCategoriesState | undefined;
+  online: boolean;
+  onOpenChat: (peer: Peer) => void;
+}) {
   const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
   const closeAnnouncements = useCallback(() => setAnnouncementsOpen(false), []);
+  const closeCategories = useCallback(() => setCategoriesOpen(false), []);
   const announcement = group.announcement.trim();
   const name = groupName(group);
   const groupTitle = group.name && group.name !== name ? group.name : undefined;
@@ -420,6 +566,11 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
           )}
 
           <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm">
+            <GroupCategoryRow
+              group={group}
+              groupCategories={groupCategories}
+              onManageCategories={() => setCategoriesOpen(true)}
+            />
             <DetailRow label="成员">
               {group.memberCount} / {group.capacity}
             </DetailRow>
@@ -428,6 +579,7 @@ function GroupDetail({ group, onOpenChat }: { group: Group; onOpenChat: (peer: P
         </div>
       </div>
       <GroupAnnouncementsDialog group={group.uin} isOpen={announcementsOpen} onClose={closeAnnouncements} />
+      <CategoriesDialog isOpen={categoriesOpen} initialTab="group" online={online} onClose={closeCategories} />
     </section>
   );
 }
@@ -450,6 +602,10 @@ export default function ContactDetail({ selected, online, onOpenChat }: Props) {
   });
   const groups = useQuery({
     ...core.contacts.groups.queryOptions(),
+    enabled: selected?.scene === 'group',
+  });
+  const groupCategories = useQuery({
+    ...core.contacts.groupCategories.queryOptions(),
     enabled: selected?.scene === 'group',
   });
 
@@ -486,5 +642,13 @@ export default function ContactDetail({ selected, online, onOpenChat }: Props) {
   }
   const group = groups.data?.find((candidate) => candidate.uin === selected.uin);
   if (!group) return <EmptyDetail />;
-  return <GroupDetail key={group.uin} group={group} onOpenChat={onOpenChat} />;
+  return (
+    <GroupDetail
+      key={group.uin}
+      group={group}
+      groupCategories={groupCategories.data}
+      online={online}
+      onOpenChat={onOpenChat}
+    />
+  );
 }

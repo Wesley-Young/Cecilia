@@ -1,5 +1,5 @@
 import type { GroupMsgMask } from './contact.ts';
-import type { RemoteMessage } from './message.ts';
+import type { RemoteDatalineMessage, RemoteMessage } from './message.ts';
 
 /** Incremental RegisterProxy sync cursor persisted per profile. */
 export interface SyncCursor {
@@ -72,6 +72,7 @@ export interface InfoSyncSnapshot {
   groupNodes: SyncGroupNode[];
   groupMessages: SyncGroupMessages[];
   friendSessions: SyncFriendSession[];
+  datalineMessages: RemoteDatalineMessage[];
   pinnedChats: SyncPinnedChats | null;
   onlineDevices: OnlineDevice[];
   suggestSyncInterval: number;

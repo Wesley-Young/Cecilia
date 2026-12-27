@@ -142,8 +142,77 @@ async function resolveAudioUrl(fileId: string): Promise<string> {
     return cached.src;
   }
   const remoteUrl = await coreClient.media.recordUrl.query({ fileId });
-  const stored = await shellClient.media.cacheVoice.mutate({ accountId, fileId, url: remoteUrl });
+  let stored: { src: string };
+  try {
+    stored = await shellClient.media.cacheVoice.mutate({ accountId, fileId, url: remoteUrl });
+  } catch (error) {
+    if (!/^https?:\/\//.test(remoteUrl) || !/[?&]rkey=[^&#]+/.test(remoteUrl)) throw error;
+    const freshUrl = await coreClient.media.recordUrl.query({ fileId, refresh: true });
+    if (freshUrl === remoteUrl) throw error;
+    stored = await shellClient.media.cacheVoice.mutate({ accountId, fileId, url: freshUrl });
+  }
   rememberUrl(fileId, stored.src);
+  return stored.src;
+}
+
+function sniffNativeAudioMime(base64: string): string | undefined {
+  let bytes: Uint8Array;
+  try {
+    const sample = atob(base64.slice(0, 64));
+    bytes = new Uint8Array(sample.length);
+    for (let i = 0; i < sample.length; i += 1) bytes[i] = sample.charCodeAt(i);
+  } catch {
+    return undefined;
+  }
+  if (bytes.byteLength < 4) return undefined;
+  // OggS
+  if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) return 'audio/ogg';
+  // ID3 or MPEG frame sync (MP3)
+  if (
+    (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+    (bytes[0] === 0xff && (bytes[1] === 0xfb || bytes[1] === 0xf3 || bytes[1] === 0xf2))
+  ) {
+    return 'audio/mpeg';
+  }
+  // ISO BMFF / M4A (`....ftyp`)
+  if (bytes.byteLength >= 8 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    return 'audio/mp4';
+  }
+  // WebM / Matroska
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return 'audio/webm';
+  return undefined;
+}
+
+async function resolveCollectionAudioUrl(cid: string, knownDataBase64?: string): Promise<string> {
+  const cacheKey = `collection-audio:${cid}`;
+  const inMemory = getCachedUrl(cacheKey);
+  if (inMemory) return inMemory;
+  const accountId = await activeAccountId();
+  const cached = await shellClient.media.voiceCached.query({ accountId, fileId: cacheKey });
+  if (cached) {
+    rememberUrl(cacheKey, cached.src);
+    return cached.src;
+  }
+  let dataBase64 = knownDataBase64?.trim() ?? '';
+  if (!dataBase64) {
+    const full = await coreClient.collections.detail.query({ cid });
+    dataBase64 = full?.content?.audio?.dataBase64?.trim() ?? '';
+  }
+  if (!dataBase64) throw new Error('该语音收藏暂无可播放的音频数据');
+
+  const nativeMime = sniffNativeAudioMime(dataBase64);
+  if (nativeMime) {
+    const dataUrl = `data:${nativeMime};base64,${dataBase64}`;
+    rememberUrl(cacheKey, dataUrl);
+    return dataUrl;
+  }
+
+  const stored = await shellClient.media.cacheVoice.mutate({
+    accountId,
+    fileId: cacheKey,
+    url: `data:application/octet-stream;base64,${dataBase64}`,
+  });
+  rememberUrl(cacheKey, stored.src);
   return stored.src;
 }
 
@@ -169,7 +238,11 @@ function waitForMetadata(element: HTMLAudioElement): Promise<void> {
   });
 }
 
-async function startTrack(id: string, fileId: string, hintDuration: number): Promise<void> {
+async function startTrackWithResolver(
+  id: string,
+  hintDuration: number,
+  resolveUrl: () => Promise<string>,
+): Promise<void> {
   const token = ++generation;
   stopTicker();
   if (audio) {
@@ -180,7 +253,7 @@ async function startTrack(id: string, fileId: string, hintDuration: number): Pro
 
   let url: string;
   try {
-    url = await resolveAudioUrl(fileId);
+    url = await resolveUrl();
   } catch (error) {
     if (token === generation) emit(idleState);
     throw error;
@@ -230,8 +303,7 @@ export function clearVoiceCache() {
   urlCache.clear();
 }
 
-/** Plays, pauses, or resumes a voice bubble; starting a new one stops any previously playing voice. */
-export async function toggleVoicePlayback(id: string, fileId: string, hintDuration: number): Promise<void> {
+async function toggleTrack(id: string, hintDuration: number, resolveUrl: () => Promise<string>): Promise<void> {
   if (state.activeId === id) {
     if (state.status === 'loading') {
       stopVoicePlayback();
@@ -247,7 +319,22 @@ export async function toggleVoicePlayback(id: string, fileId: string, hintDurati
       return;
     }
   }
-  await startTrack(id, fileId, hintDuration);
+  await startTrackWithResolver(id, hintDuration, resolveUrl);
+}
+
+/** Plays, pauses, or resumes a voice bubble; starting a new one stops any previously playing voice. */
+export function toggleVoicePlayback(id: string, fileId: string, hintDuration: number): Promise<void> {
+  return toggleTrack(id, hintDuration, () => resolveAudioUrl(fileId));
+}
+
+/** Plays, pauses, or resumes a QQ Collection voice item using the shared single-instance audio player. */
+export function toggleCollectionVoicePlayback(
+  id: string,
+  cid: string,
+  hintDuration: number,
+  knownDataBase64?: string,
+): Promise<void> {
+  return toggleTrack(id, hintDuration, () => resolveCollectionAudioUrl(cid, knownDataBase64));
 }
 
 /** Seeks the currently playing voice bubble to `ratio` (0..1). */

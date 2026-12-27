@@ -136,7 +136,7 @@ function applyConversation(conversation: Conversation) {
       existing.assistant !== conversation.assistant ||
       existing.shielded !== conversation.shielded);
   const urgentAttention =
-    (conversation.peer.scene === 'friend' &&
+    ((conversation.peer.scene === 'friend' || conversation.peer.scene === 'dataline') &&
       (existing === undefined
         ? conversation.time > 0
         : conversation.time > existing.time ||
@@ -243,12 +243,18 @@ function applyMessage(message: ChatMessage) {
     },
   );
   if (message.seq !== null && (message.status === 'sent' || message.status === 'recalled')) {
+    const matchesSearchPeer = (query: { queryKey: readonly unknown[] }) => {
+      const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+      return !meta?.input?.peer || samePeer(meta.input.peer, message.peer);
+    };
+    void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey(), predicate: matchesSearchPeer });
     void queryClient.invalidateQueries({
-      queryKey: core.messages.search.pathKey(),
-      predicate: (query) => {
-        const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
-        return !meta?.input?.peer || samePeer(meta.input.peer, message.peer);
-      },
+      queryKey: core.messages.searchActiveDates.pathKey(),
+      predicate: matchesSearchPeer,
+    });
+    void queryClient.invalidateQueries({
+      queryKey: core.messages.searchSenders.pathKey(),
+      predicate: matchesSearchPeer,
     });
   }
 }
@@ -406,15 +412,29 @@ export function applyUpdate(update: ChatUpdate) {
       };
       void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey(), predicate: matchesPeer });
       void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey(), predicate: matchesPeer });
+      const matchesSearchPeer = (query: { queryKey: readonly unknown[] }) => {
+        const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
+        return !meta?.input?.peer || peerKeys.has(peerKey(meta.input.peer));
+      };
+      void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey(), predicate: matchesSearchPeer });
       void queryClient.invalidateQueries({
-        queryKey: core.messages.search.pathKey(),
-        predicate: (query) => {
-          const meta = query.queryKey[1] as { input?: { peer?: Peer } } | undefined;
-          return !meta?.input?.peer || peerKeys.has(peerKey(meta.input.peer));
-        },
+        queryKey: core.messages.searchActiveDates.pathKey(),
+        predicate: matchesSearchPeer,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: core.messages.searchSenders.pathKey(),
+        predicate: matchesSearchPeer,
       });
       break;
     }
+    case 'search-index':
+      queryClient.setQueryData(core.messages.searchIndexState.queryKey(), update.state);
+      if (!update.state.indexing) {
+        void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.searchActiveDates.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.searchSenders.pathKey() });
+      }
+      break;
     case 'message-deleted':
       applyMessageDeleted(update.peer, update.id);
       break;
@@ -460,6 +480,9 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'friend-categories':
       queryClient.setQueryData(core.contacts.categories.queryKey(), update.categories);
+      break;
+    case 'group-categories':
+      queryClient.setQueryData(core.contacts.groupCategories.queryKey(), update.state);
       break;
     case 'friend':
       queryClient.setQueryData(core.contacts.friend.queryKey({ uin: update.friend.uin }), (current) =>

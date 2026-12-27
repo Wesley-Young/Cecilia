@@ -180,8 +180,18 @@ export class StorageService {
     let otherFiles = 0;
     let otherAccountCount = 0;
     for (const usage of otherMediaList) {
-      const profileBytes = usage.images.bytes + usage.video.bytes + usage.voice.bytes + usage.customFaces.bytes;
-      const profileFiles = usage.images.count + usage.video.count + usage.voice.count + usage.customFaces.count;
+      const profileBytes =
+        usage.images.bytes +
+        usage.video.bytes +
+        usage.voice.bytes +
+        usage.customFaces.bytes +
+        usage.importedMedia.bytes;
+      const profileFiles =
+        usage.images.count +
+        usage.video.count +
+        usage.voice.count +
+        usage.customFaces.count +
+        usage.importedMedia.count;
       if (profileBytes > 0 || profileFiles > 0) {
         otherAccountCount += 1;
         otherBytes += profileBytes;
@@ -217,6 +227,12 @@ export class StorageService {
         id: 'custom-faces',
         bytes: activeMedia?.customFaces.bytes ?? 0,
         count: activeMedia?.customFaces.count ?? 0,
+        scope: 'account',
+      },
+      {
+        id: 'imported-media',
+        bytes: activeMedia?.importedMedia.bytes ?? 0,
+        count: activeMedia?.importedMedia.count ?? 0,
         scope: 'account',
       },
       {
@@ -282,7 +298,9 @@ export class StorageService {
 
   private async runClear(categories?: readonly ClearableCacheCategoryId[]): Promise<ClearCacheResult> {
     const targets = new Set<ClearableCacheCategoryId>(
-      categories && categories.length > 0 ? categories : clearableCacheCategoryIds,
+      categories && categories.length > 0
+        ? categories
+        : clearableCacheCategoryIds.filter((id) => id !== 'imported-media'),
     );
     const before = await this.getStats();
     const beforeBytes = before.categories
@@ -305,6 +323,9 @@ export class StorageService {
     }
     if (targets.has('custom-faces') && activeProfileId) {
       tasks.push(this.media.clearCustomFaces(activeProfileId));
+    }
+    if (targets.has('imported-media') && activeProfileId) {
+      tasks.push(this.media.clearImportedMedia(activeProfileId));
     }
     if (targets.has('faces')) {
       tasks.push(this.media.clearFaces());
@@ -358,15 +379,29 @@ export class StorageService {
     video: DirUsage;
     voice: DirUsage;
     customFaces: DirUsage;
+    importedMedia: DirUsage;
   }> {
     const profileDir = join(this.options.profilesDir, profileId);
-    const [images, video, voice, customFaces] = await Promise.all([
+    const importedRoot = join(profileDir, 'imported-media');
+    const [images, video, voice, customFaces, importedImages, importedVoice, importedVideo] = await Promise.all([
       this.media.getImageCacheUsage(profileId),
       scanFlatDir(join(profileDir, 'video-cache')),
       scanFlatDir(join(profileDir, 'voice-cache')),
       scanFlatDir(join(profileDir, 'custom-faces'), isCachedCustomFaceFile),
+      scanFlatDir(join(importedRoot, 'images')),
+      scanFlatDir(join(importedRoot, 'voice')),
+      scanFlatDir(join(importedRoot, 'video')),
     ]);
-    return { images, video, voice, customFaces };
+    return {
+      images,
+      video,
+      voice,
+      customFaces,
+      importedMedia: {
+        bytes: importedImages.bytes + importedVoice.bytes + importedVideo.bytes,
+        count: importedImages.count + importedVoice.count + importedVideo.count,
+      },
+    };
   }
 
   private async getWebCacheBytes(): Promise<number> {

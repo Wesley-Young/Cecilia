@@ -1,6 +1,5 @@
 import {
   AcidifyClient as AcidifyProtocolClient,
-  type BundledAppInfo,
   ConnectionStateDisconnected,
   ConnectionStateOnline,
   CoroutineScope,
@@ -10,6 +9,7 @@ import {
   LagrangeUrlSignProvider,
   PeerFriend,
   type ProtocolEvent,
+  ProtocolEventDatalineMessageReceived,
   ProtocolEventDisconnected,
   ProtocolEventFriendCategoriesChanged,
   ProtocolEventFriendDeleted,
@@ -18,6 +18,7 @@ import {
   ProtocolEventFriendRequestReceived,
   ProtocolEventFriendSpecialCareChanged,
   ProtocolEventGroupAdminChanged,
+  ProtocolEventGroupDisbanded,
   ProtocolEventGroupEssenceMessageChanged,
   ProtocolEventGroupFileUploaded,
   ProtocolEventGroupInvitationPush,
@@ -42,6 +43,7 @@ import {
   QrCodePollResultPending,
   QrCodeStatus,
   RecordFormat,
+  type SignProvider,
   TicketRenewalResultRejected,
   TicketRenewalResultSuccess,
   TicketRenewalResultUnusualDevice,
@@ -51,9 +53,12 @@ import {
 import {
   ChatClient,
   type FaceDetailLookup,
+  type FileDownloadLink,
   type FileDownloadTarget,
+  type FileUploadResult,
   type FileUploadTarget,
   type LogoutOptions,
+  type MediaUrlOptions,
   type PinnedPeers,
   type RecallReceipt,
   type SendResult,
@@ -66,6 +71,7 @@ import {
   type CollectionCustomGroupList,
   type CollectionDeleteResult,
   type CollectionEditResult,
+  type CollectionEmbeddedMediaUpload,
   type CollectionFileDownloadInfo,
   type CollectionFileInfo,
   type CollectionFullItem,
@@ -74,6 +80,7 @@ import {
   type CollectionListOptions,
   type CollectionPage,
   type CollectionUserInfo,
+  type CreateMediaCollectionInput,
   type CreateTextCollectionInput,
   collectionKindToRawType,
 } from '#core/model/collection.ts';
@@ -91,11 +98,19 @@ import {
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
 import type { AddCustomFaceResult, CustomFace, FaceDetail, MarketFace, MarketFacePackage } from '#core/model/face.ts';
+import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteMessage } from '#core/model/message.ts';
+import { datalineSessionDedupKey, type ForwardedMessage, type RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
+import {
+  encodeSsoGetC2cMsgReq,
+  encodeSsoGetGroupMsgReq,
+  extractC2cRawMessages,
+  extractGroupRawMessages,
+  selectRawMessageBySeq,
+} from '#core/model/protobuf.ts';
 import type {
   QzoneCommentPage,
   QzoneCommentRef,
@@ -108,7 +123,7 @@ import type {
 } from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
-import { type AccountSettings, isComplete } from '#core/model/settings.ts';
+import { type AccountSettings, isComplete, isFileSignUrl } from '#core/model/settings.ts';
 import type {
   FriendSyncRange,
   GroupSyncRange,
@@ -119,12 +134,14 @@ import type {
 } from '#core/model/sync.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
-import { bundledAppInfo } from './app-info.ts';
+import { resolveAppInfoJson } from './app-info.ts';
+import { createFileSignProvider } from './file-sign.ts';
 import type { IdentityCache } from './identities.ts';
 import {
   fromCollectionContent,
   fromCollectionFileInfo,
   fromCollectionItem,
+  fromCollectionMediaUpload,
   fromCollectionOrder,
   fromGroupMsgMask,
   fromGroupRequestType,
@@ -143,6 +160,9 @@ import {
   toCollectionPage,
   toCollectionUserInfo,
   toCustomFace,
+  toDatalineDeviceType,
+  toDatalineMessage,
+  toDatalineOutgoingSegments,
   toDataUrl,
   toDisconnectNotice,
   toFaceDetail,
@@ -152,6 +172,8 @@ import {
   toFriendNotification,
   toFriendNudgeEvent,
   toGroup,
+  toGroupAlbumMediaPage,
+  toGroupAlbumPage,
   toGroupAnnouncement,
   toGroupEssencePage,
   toGroupFileList,
@@ -177,6 +199,7 @@ import {
   toUinList,
   toUserProfile,
 } from './mapper.ts';
+import { MediaRKeyCache } from './rkey-cache.ts';
 import {
   createFaceDetailProvider,
   createIdentityResolver,
@@ -184,6 +207,25 @@ import {
   createStreamMediaSource,
   toInt8Array,
 } from './spi.ts';
+
+/** Structural view of `AcidifyClient.sendPacket` exported by `@acidify/core` (v2 raw packet binding). */
+interface RawSsoPacketClient {
+  sendPacket?: (
+    cmd: string,
+    payload: Int8Array,
+    timeoutMillis?: bigint,
+  ) => Promise<{
+    retCode: number;
+    command: string;
+    response: Int8Array;
+    sequence: number;
+    extra?: string | null;
+  }>;
+}
+
+const ssoGetC2cMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetC2cMsg';
+const ssoGetGroupMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetGroupMsg';
+const rawMessageFetchTimeoutMs = 10_000n;
 
 const sessionKey = 'session';
 /** `ImgStore.BDHExpressionRoam` error code returned when the image is already in the account's favorite faces. */
@@ -292,7 +334,7 @@ interface ClientOptionsConfig {
   uin: number;
   signUrl: string;
   signToken: string;
-  appInfo: BundledAppInfo;
+  appInfoJson: string;
 }
 
 const voiceTranscriptionTimeoutMs = 30_000;
@@ -336,6 +378,7 @@ export class AcidifyClient extends ChatClient {
   private generation = 0;
   private retries = 0;
   private readonly lastCustomFaceDescs = new Map<string, string>();
+  private readonly rkeys = new MediaRKeyCache();
   private retryTimer: NodeJS.Timeout | undefined;
   private lastDisconnectNoticeAt = 0;
   private transcriptionRequestSeq = Math.floor(Math.random() * 0x7fff_0000);
@@ -366,6 +409,22 @@ export class AcidifyClient extends ChatClient {
     return this.state;
   }
 
+  override get selfUid(): string | undefined {
+    const client = this.connection?.client;
+    if (!client || this.state.kind !== 'online') return undefined;
+    try {
+      return client.uid || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  override recordIdentities(entries: readonly { uin: number; uid: string }[]): void {
+    for (const entry of entries) {
+      this.identities.record(entry.uin, entry.uid);
+    }
+  }
+
   override setFaceDetailLookup(lookup: FaceDetailLookup): void {
     this.faceDetailLookup = lookup;
   }
@@ -382,14 +441,14 @@ export class AcidifyClient extends ChatClient {
     await this.disconnect();
     if (this.disposed || this.generation !== generation) return;
 
-    const appInfo = bundledAppInfo(settings.appInfo);
+    const appInfoJson = resolveAppInfoJson(settings.appInfo, settings.customAppInfo);
     if (!isComplete(settings) || settings.uin === null) {
       this.config = undefined;
       this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '请先完成账号设置' });
       return;
     }
-    if (!appInfo) {
+    if (!appInfoJson) {
       this.config = undefined;
       this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '所选的协议版本已不可用，请重新选择' });
@@ -400,7 +459,7 @@ export class AcidifyClient extends ChatClient {
       uin: settings.uin,
       signUrl: settings.signUrl,
       signToken: settings.signToken,
-      appInfo,
+      appInfoJson,
     };
     const saved = await this.loadSession(settings.uin);
     const autoLogin = await this.settings.isAutoLogin();
@@ -447,14 +506,21 @@ export class AcidifyClient extends ChatClient {
     await this.secrets.set(sessionKey, clearSessionCredentialsJson(existing));
   }
 
-  private createConnection(config: ClientOptionsConfig, sessionJson?: string): Connection {
-    const scope = new CoroutineScope(true);
-    const signUrl = this.signBridgeUrl
-      ? `${this.signBridgeUrl}/${Buffer.from(config.signUrl, 'utf8').toString('base64url')}`
-      : config.signUrl;
-    const signProvider = new LagrangeUrlSignProvider(scope, signUrl, config.signToken, BigInt(config.uin));
+  private async createConnection(config: ClientOptionsConfig, sessionJson?: string): Promise<Connection> {
+    let scope: CoroutineScope;
+    let signProvider: SignProvider;
+    if (isFileSignUrl(config.signUrl)) {
+      signProvider = await createFileSignProvider(config.signUrl, config.uin, this.ctx.logger);
+      scope = new CoroutineScope(true);
+    } else {
+      scope = new CoroutineScope(true);
+      const signUrl = this.signBridgeUrl
+        ? `${this.signBridgeUrl}/${Buffer.from(config.signUrl, 'utf8').toString('base64url')}`
+        : config.signUrl;
+      signProvider = new LagrangeUrlSignProvider(scope, signUrl, config.signToken, BigInt(config.uin));
+    }
     const client = AcidifyProtocolClient.createPc({
-      appInfoJson: config.appInfo.json,
+      appInfoJson: config.appInfoJson,
       sessionJson: sessionJson ?? null,
       signProvider,
       scope,
@@ -562,6 +628,12 @@ export class AcidifyClient extends ChatClient {
       return;
     }
 
+    if (event instanceof ProtocolEventDatalineMessageReceived) {
+      const message = toDatalineMessage(event.message);
+      if (message) this.ctx.emit('client/dataline-message', message);
+      return;
+    }
+
     if (event instanceof ProtocolEventMessageRecalled) {
       const peer = await this.resolvePeer(connection, event.peer);
       if (!peer || !current()) return;
@@ -642,6 +714,11 @@ export class AcidifyClient extends ChatClient {
 
     if (event instanceof ProtocolEventGroupInvitationPush) {
       this.ctx.emit('client/group-notification', { kind: 'invitation' });
+      return;
+    }
+
+    if (event instanceof ProtocolEventGroupDisbanded) {
+      this.ctx.emit('client/group-notification', { kind: 'disband' });
       return;
     }
 
@@ -832,7 +909,10 @@ export class AcidifyClient extends ChatClient {
 
   /** Goes offline (when requested), closes transport/HTTP resources, and cancels the coroutine scope. */
   private async destroyConnection(connection: Connection, sendOffline = true) {
-    if (this.connection === connection) this.connection = undefined;
+    if (this.connection === connection) {
+      this.connection = undefined;
+      this.rkeys.clear();
+    }
     connection.abortController.abort();
     connection.unsubscribeEvents();
     const disconnectError = new AppError('precondition_failed', '连接已断开');
@@ -1069,7 +1149,20 @@ export class AcidifyClient extends ChatClient {
     }
     this.setState({ kind: 'logging-in', withSession: this.hasSession });
 
-    const connection = this.createConnection(config, saved?.raw);
+    let connection: Connection;
+    try {
+      connection = await this.createConnection(config, saved?.raw);
+    } catch (error) {
+      if (this.disposed || this.generation !== generation) return;
+      this.ctx.logger.warn('Login failed', error);
+      this.retries = 0;
+      this.setState({ kind: 'failed', message: describe(error), withSession: this.hasSession });
+      return;
+    }
+    if (this.disposed || this.generation !== generation) {
+      await this.destroyConnection(connection, false);
+      return;
+    }
     this.connection = connection;
     const { client, uin } = connection;
 
@@ -1530,6 +1623,16 @@ export class AcidifyClient extends ChatClient {
 
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {
     const client = this.online();
+    if (peer.scene === 'dataline') {
+      const target = toDatalineDeviceType(peer.uin);
+      const outgoing = toDatalineOutgoingSegments(segments);
+      const result = await client.dataline.sendMessage(target, outgoing);
+      return {
+        seq: Number(result.sequence),
+        time: Number(result.sendTime) || Math.floor(Date.now() / 1000),
+        datalineDedupKey: datalineSessionDedupKey(4, result.sessionId),
+      };
+    }
     const result = await client.messages.send(toPeerInput(peer), toOutgoingSegments(segments), {
       clientSequence: BigInt(clientSeq),
       random,
@@ -1550,6 +1653,10 @@ export class AcidifyClient extends ChatClient {
 
   async markRead(peer: Peer, seq: number, time: number) {
     const client = this.online();
+    if (peer.scene === 'dataline') {
+      await client.dataline.markRead(toDatalineDeviceType(peer.uin), BigInt(time));
+      return;
+    }
     await client.messages.markRead(toPeerInput(peer), BigInt(seq), peer.scene === 'friend' ? BigInt(time) : null);
   }
 
@@ -1559,6 +1666,7 @@ export class AcidifyClient extends ChatClient {
   }
 
   async sendNudge(peer: Peer, targetUin: number) {
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持戳一戳');
     const client = this.online();
     const self = this.self;
     try {
@@ -1596,28 +1704,41 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  async getImageUrl(fileId: string): Promise<string> {
-    return this.online().media.getDownloadUrl(fileId);
+  async getImageUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    const client = this.online();
+    return this.rkeys.resolve('image', fileId, () => client.media.getDownloadUrl(fileId), options);
   }
 
-  async getVideoThumbnailUrl(fileId: string, thumbFileId?: string): Promise<string> {
+  async getVideoThumbnailUrl(fileId: string, thumbFileId?: string, options?: MediaUrlOptions): Promise<string> {
     const client = this.online();
     if (thumbFileId && thumbFileId !== fileId) {
       try {
-        return await client.media.getVideoThumbnailUrl(thumbFileId);
+        return await this.rkeys.resolve(
+          'video-thumb',
+          thumbFileId,
+          () => client.media.getVideoThumbnailUrl(thumbFileId),
+          options,
+        );
       } catch (error) {
         this.ctx.logger.warn('Cannot fetch video thumbnail via thumbFileId, falling back to fileId', error);
       }
     }
-    return client.media.getVideoThumbnailUrl(fileId);
+    return this.rkeys.resolve('video-thumb', fileId, () => client.media.getVideoThumbnailUrl(fileId), options);
   }
 
-  async getVideoUrl(fileId: string): Promise<string> {
-    return this.online().media.getDownloadUrl(fileId);
+  async getVideoUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    const client = this.online();
+    return this.rkeys.resolve('video', fileId, () => client.media.getDownloadUrl(fileId), options);
   }
 
-  async getRecordUrl(fileId: string): Promise<string> {
-    return this.online().media.getRecordDownloadUrl(fileId, RecordFormat.ORIGINAL_SILK);
+  async getRecordUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
+    const client = this.online();
+    return this.rkeys.resolve(
+      'record',
+      fileId,
+      () => client.media.getRecordDownloadUrl(fileId, RecordFormat.ORIGINAL_SILK),
+      options,
+    );
   }
 
   async transcribeVoice(peer: Peer, seq: number): Promise<string> {
@@ -1698,6 +1819,10 @@ export class AcidifyClient extends ChatClient {
   }
 
   async getFileUrl(target: FileDownloadTarget): Promise<string> {
+    return (await this.getFileDownload(target)).url;
+  }
+
+  override async getFileDownload(target: FileDownloadTarget): Promise<FileDownloadLink> {
     const client = this.online();
     const validUrl = (raw: string): string | null => {
       try {
@@ -1708,6 +1833,27 @@ export class AcidifyClient extends ChatClient {
       }
       return null;
     };
+
+    if (target.peer.scene === 'dataline') {
+      const ownerTypes = target.outgoing ? [1, 2] : [2, 1];
+      let lastError: unknown;
+      for (const ownerType of ownerTypes) {
+        try {
+          const info = await client.files.getDatalineFileDownloadInfo(target.fileId, ownerType);
+          const parsed = validUrl(info.url);
+          if (parsed) {
+            return { url: parsed, ...(info.cookie ? { cookie: info.cookie } : {}) };
+          }
+        } catch (error) {
+          if (error instanceof AppError) throw error;
+          lastError = error;
+        }
+      }
+      if (lastError !== undefined) {
+        this.ctx.logger.warn(`Cannot resolve dataline file download URL for ${target.fileId}`, lastError);
+      }
+      throw new AppError('bad_gateway', '无法获取文件，可能已过期');
+    }
 
     if (target.peer.scene === 'friend') {
       if (!target.hash) {
@@ -1726,14 +1872,14 @@ export class AcidifyClient extends ChatClient {
         throw new AppError('bad_gateway', '无法获取文件，可能已过期');
       }
       const parsed = validUrl(url);
-      if (parsed) return parsed;
+      if (parsed) return { url: parsed };
       throw new AppError('bad_gateway', '无法获取文件，可能已过期');
     }
 
     let groupError: unknown;
     try {
       const parsed = validUrl(await client.files.getGroupFileDownloadUrl(BigInt(target.peer.uin), target.fileId));
-      if (parsed) return parsed;
+      if (parsed) return { url: parsed };
     } catch (error) {
       if (error instanceof AppError) throw error;
       groupError = error;
@@ -1745,7 +1891,7 @@ export class AcidifyClient extends ChatClient {
         const parsed = validUrl(
           await client.files.getPrivateFileDownloadUrlByFriendUin(BigInt(target.peer.uin), target.fileId, target.hash),
         );
-        if (parsed) return parsed;
+        if (parsed) return { url: parsed };
       } catch (error) {
         if (error instanceof AppError) throw error;
         groupError = error;
@@ -1758,7 +1904,7 @@ export class AcidifyClient extends ChatClient {
     throw new AppError('bad_gateway', '无法获取文件，可能已过期');
   }
 
-  async uploadFile(target: FileUploadTarget): Promise<string> {
+  async uploadFile(target: FileUploadTarget): Promise<FileUploadResult> {
     const client = this.online();
     const fileName = target.fileName.trim();
     if (!fileName) throw new AppError('bad_request', '文件名不能为空');
@@ -1776,21 +1922,47 @@ export class AcidifyClient extends ChatClient {
         }
       : null;
     try {
+      if (target.peer.scene === 'dataline') {
+        const device = toDatalineDeviceType(target.peer.uin);
+        const result = await client.dataline.sendFileBySource(device, fileName, source, onProgress);
+        const dedupKey = datalineSessionDedupKey(1, result.sessionId);
+        return {
+          fileId: result.fileId,
+          datalineMessage: {
+            peer: { scene: 'dataline', uin: target.peer.uin },
+            dedupKey,
+            sessionDedupKey: dedupKey,
+            time: Number(result.sendTime) || Math.floor(Date.now() / 1000),
+            outgoing: true,
+            segments: [
+              {
+                type: 'file',
+                fileId: result.fileId,
+                name: result.fileName || fileName,
+                size: Number(result.fileSize) || target.size,
+                hash: result.fileMd5 || null,
+              },
+            ],
+          },
+        };
+      }
       if (target.peer.scene === 'friend') {
-        return await client.files.uploadPrivateFileByFriendUinAndSource(
+        const fileId = await client.files.uploadPrivateFileByFriendUinAndSource(
           BigInt(target.peer.uin),
           fileName,
           source,
           onProgress,
         );
+        return { fileId };
       }
-      return await client.files.uploadGroupFileBySource(
+      const fileId = await client.files.uploadGroupFileBySource(
         BigInt(target.peer.uin),
         fileName,
         source,
         target.folderId ?? '/',
         onProgress,
       );
+      return { fileId };
     } catch (error) {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot upload file "${fileName}" to ${target.peer.scene} ${target.peer.uin}`, error);
@@ -1812,6 +1984,30 @@ export class AcidifyClient extends ChatClient {
         error,
       );
       throw new AppError('bad_gateway', '无法获取群文件列表');
+    }
+  }
+
+  async getGroupAlbums(group: number, attachInfo?: string): Promise<GroupAlbumPage> {
+    const client = this.online();
+    try {
+      const result = await client.groupAlbum.fetchAlbums(BigInt(group), attachInfo ?? null);
+      return toGroupAlbumPage(result, this.qzoneIdentityHooks());
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch albums of group ${group}`, error);
+      throw new AppError('bad_gateway', '无法获取群相册列表');
+    }
+  }
+
+  async getGroupAlbumMedia(group: number, albumId: string, attachInfo?: string): Promise<GroupAlbumMediaPage> {
+    const client = this.online();
+    try {
+      const result = await client.groupAlbum.fetchMediaList(BigInt(group), albumId, attachInfo ?? null);
+      return toGroupAlbumMediaPage(result, this.qzoneIdentityHooks());
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch media of group ${group} album ${albumId}`, error);
+      throw new AppError('bad_gateway', '无法获取相册内容');
     }
   }
 
@@ -2095,12 +2291,14 @@ export class AcidifyClient extends ChatClient {
   async createTextCollection(input: CreateTextCollectionInput): Promise<CollectionCreateResult> {
     const { collections } = this.online();
     try {
+      const uploads =
+        input.mediaUploads && input.mediaUploads.length > 0 ? input.mediaUploads.map(fromCollectionMediaUpload) : null;
       const result = await collections.createTextItem(
         input.text,
         input.title ?? '',
         input.customGroupId ?? 0,
         input.needShareUrl ?? false,
-        null,
+        uploads,
       );
       return toCollectionCreateResult(result);
     } catch (error) {
@@ -2108,10 +2306,28 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  async editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult> {
+  async createMediaCollection(input: CreateMediaCollectionInput): Promise<CollectionCreateResult> {
     const { collections } = this.online();
     try {
-      const result = await collections.editItem(fromCollectionItem(item), fromCollectionContent(content), null);
+      const result = await collections.createMediaItem(
+        fromCollectionMediaUpload(input.media),
+        input.customGroupId ?? 0,
+      );
+      return toCollectionCreateResult(result);
+    } catch (error) {
+      throw this.collectionError(error, '上传媒体收藏失败');
+    }
+  }
+
+  async editCollectionItem(
+    item: CollectionItem,
+    content: CollectionContent,
+    mediaUploads?: readonly CollectionEmbeddedMediaUpload[],
+  ): Promise<CollectionEditResult> {
+    const { collections } = this.online();
+    try {
+      const uploads = mediaUploads && mediaUploads.length > 0 ? mediaUploads.map(fromCollectionMediaUpload) : null;
+      const result = await collections.editItem(fromCollectionItem(item), fromCollectionContent(content), uploads);
       return toCollectionEditResult(result);
     } catch (error) {
       throw this.collectionError(error, '编辑收藏失败');
@@ -2154,6 +2370,86 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn('Cannot fetch quick-login credentials', error);
       throw new AppError('bad_gateway', '无法获取快捷登录凭据');
+    }
+  }
+
+  async requestDbDecryptKey(meta: Uint8Array): Promise<Uint8Array> {
+    const client = this.online();
+    try {
+      const int8Meta = new Int8Array(meta.buffer, meta.byteOffset, meta.byteLength);
+      const rawKey = await client.database.requestDecryptKey(int8Meta);
+      return new Uint8Array(rawKey.buffer, rawKey.byteOffset, rawKey.byteLength).slice();
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn('Cannot fetch NTQQ database decrypt key', error);
+      throw new AppError('bad_gateway', '无法获取原版 QQ 数据库解密密钥');
+    }
+  }
+
+  private async resolveFriendUid(client: AcidifyProtocolClient, uin: number): Promise<string> {
+    const cached = this.identities.getUid(uin);
+    if (cached) return cached;
+    if (this.self?.uin === uin && this.selfUid) return this.selfUid;
+
+    const friends = await client.contacts.fetchFriends();
+    for (const friend of friends) {
+      const friendUin = Number(friend.uin);
+      if (friendUin > 0 && friend.uid) {
+        this.identities.record(friendUin, friend.uid);
+      }
+    }
+    const resolved = this.identities.getUid(uin);
+    if (!resolved) {
+      throw new AppError('not_found', `无法解析好友 ${uin} 的 UID`);
+    }
+    return resolved;
+  }
+
+  async getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array | null> {
+    if (peer.scene === 'dataline') {
+      throw new AppError('bad_request', '暂不支持获取文件传输助手消息的 Protobuf');
+    }
+    const client = this.online();
+    const packetClient = client as unknown as RawSsoPacketClient;
+    if (typeof packetClient.sendPacket !== 'function') {
+      throw new AppError('bad_gateway', '当前 @acidify/core 版本暂不支持原始协议包接口，请升级依赖');
+    }
+
+    try {
+      const isFriend = peer.scene === 'friend';
+      const cmd = isFriend ? ssoGetC2cMsgCmd : ssoGetGroupMsgCmd;
+      const reqBytes = isFriend
+        ? encodeSsoGetC2cMsgReq(await this.resolveFriendUid(client, peer.uin), seq, seq)
+        : encodeSsoGetGroupMsgReq(peer.uin, seq, seq);
+
+      const ssoResponse = await packetClient.sendPacket(cmd, toInt8Array(reqBytes), rawMessageFetchTimeoutMs);
+      if (ssoResponse.retCode !== 0) {
+        const detail = ssoResponse.extra?.trim();
+        throw new AppError(
+          'bad_gateway',
+          detail ? `协议返回错误（${ssoResponse.retCode}）：${detail}` : `协议返回错误（${ssoResponse.retCode}）`,
+        );
+      }
+
+      const rawResp = new Uint8Array(
+        ssoResponse.response.buffer,
+        ssoResponse.response.byteOffset,
+        ssoResponse.response.byteLength,
+      );
+      const envelope = isFriend ? extractC2cRawMessages(rawResp) : extractGroupRawMessages(rawResp);
+      if (envelope.retcode !== 0) {
+        const detail = envelope.errorMsg.trim();
+        throw new AppError(
+          'bad_gateway',
+          detail ? `拉取原始消息失败（${envelope.retcode}）：${detail}` : `拉取原始消息失败（${envelope.retcode}）`,
+        );
+      }
+
+      return selectRawMessageBySeq(envelope.messages, peer.scene, seq);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch raw protobuf for ${peer.scene} ${peer.uin}#${seq}`, error);
+      throw new AppError('bad_gateway', '拉取原始消息 Protobuf 失败');
     }
   }
 

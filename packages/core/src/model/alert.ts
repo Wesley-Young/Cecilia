@@ -1,4 +1,6 @@
-import type { AlertMentionKind, MessageAlert, Peer, Scene } from '@acidify/cecilia-plugin-sdk/model';
+import type { AlertMentionKind, MessageAlert, Peer } from '@acidify/cecilia-plugin-sdk/model';
+
+import type { NotificationScene } from './peer.ts';
 
 export type { AlertMentionKind, MessageAlert };
 
@@ -9,12 +11,16 @@ export interface AlertDismiss {
   seq?: number | undefined;
 }
 
-export type RequestAlertKind = 'friend-request' | 'group-join-request' | 'group-invited-join-request';
+export type RequestAlertKind =
+  | 'friend-request'
+  | 'group-join-request'
+  | 'group-invited-join-request'
+  | 'group-invitation';
 
 /** A live incoming friend or group request that qualified for a desktop OS notification. */
 export interface RequestAlert {
   kind: RequestAlertKind;
-  scene: Scene;
+  scene: NotificationScene;
   /** Deduplication identifier for the request (friend `${uid}:${time}` or group `${groupUin}:${seq}`). */
   id: string;
   /** Peer whose avatar represents the notification on Windows/Linux (applicant for friend, group for group). */
@@ -33,5 +39,5 @@ export interface RequestAlert {
 
 /** Signals the desktop shell to dismiss delivered friend or group request notifications for one scene. */
 export interface RequestAlertDismiss {
-  scene: Scene;
+  scene: NotificationScene;
 }
