@@ -1,4 +1,6 @@
-import type { ImageFormat } from './segment.ts';
+import type { CustomFace, CustomFaceAsset, MarketFace } from '@acidify/cecilia-plugin-sdk/model';
+
+export type { CustomFace, CustomFaceAsset, MarketFace };
 
 /** Static metadata for one QQ system face from the server's `fetchSystemFaceCatalog` / `fetchSystemFace` APIs. */
 export interface FaceDetail {
@@ -185,27 +187,6 @@ export interface FaceAdvAsset {
 /** Maximum character length for a favorited custom face remark (`desc`). */
 export const maxCustomFaceDescLength = 64;
 
-/** One favorited custom face (sticker) entry for an account. */
-export interface CustomFace {
-  url: string;
-  resId: string;
-  md5: string;
-  /** Personal remark / description assigned to this favorite sticker, or `""` when unset. */
-  desc: string;
-  isMarketFace: boolean;
-  emojiPackageId: number | null;
-  emojiId: string | null;
-  /** Official market face name resolved from its package metadata when `isMarketFace` is true. */
-  marketName?: string;
-}
-
-/** Locally cached image asset for one favorited custom face (sticker). */
-export interface CustomFaceAsset {
-  /** URL path served by the app protocol (`/custom-faces/<profileId>/<hash>.<ext>`). */
-  src: string;
-  format: ImageFormat;
-}
-
 /** Result of adding an image to the account's favorited custom faces. */
 export interface AddCustomFaceResult {
   resId: string;
@@ -227,19 +208,6 @@ export interface MarketFacePackage {
   isHide: boolean;
   /** Cover image URL used for the package tab icon. */
   coverUrl: string;
-}
-
-/** One sticker inside an owned QQ market face package from `getMarketFaces`. */
-export interface MarketFace {
-  emojiPackageId: number;
-  emojiId: string;
-  name: string;
-  key: string;
-  width: number;
-  height: number;
-  isApng: boolean;
-  /** Full-size sticker image URL (`raw300.gif`). */
-  url: string;
 }
 
 /** Canonical cover image URL for a market face package (`200x200.png`). */

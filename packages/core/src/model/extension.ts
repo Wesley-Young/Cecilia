@@ -367,7 +367,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     essential: false,
     toggleable: true,
     defaultEnabled: false,
-    permissions: [],
+    permissions: ['media:read'],
   },
   {
     id: bundledExtensionIds.githubPreview,

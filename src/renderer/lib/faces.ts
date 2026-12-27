@@ -2,19 +2,159 @@ import {
   type CustomFace,
   type CustomFaceAsset,
   type FaceDetail,
+  faceLabel,
+  faceSummary,
   indexSystemFaceCatalog,
+  isFaceActiveAt,
+  isFaceVisibleInPicker,
   isOnDemandFaceId,
   type MarketFace,
   marketFaceSummary,
   type SystemFaceCatalog,
 } from '@acidify/cecilia-core/model/face';
 import { extractMarketFaceEmojiId, type ImageFormat, maxImageSize } from '@acidify/cecilia-core/model/segment';
-import { useQuery } from '@tanstack/react-query';
-import { useState, useSyncExternalStore } from 'react';
+import { marketFacePreviewUrl, type SystemFaceItem } from '@acidify/cecilia-plugin-sdk/model';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 
 import { useInViewport, useWindowActive } from './animation.ts';
 import { useReducedMotion } from './media.ts';
 import { type CoreInputs, core, queryClient, shell, shellClient } from './rpc.ts';
+
+export { marketFacePreviewUrl };
+
+const numericFaceId = /^\d+$/;
+const recentNormalFacesKey = 'cecilia:recent-faces';
+const maxRecentNormalFaces = 16;
+const recentNormalFaceListeners = new Set<() => void>();
+
+function readRecentNormalFaces(): readonly number[] {
+  try {
+    const raw = localStorage.getItem(recentNormalFacesKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const ids: number[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'number' && Number.isInteger(item) && item >= 0 && !ids.includes(item)) {
+        ids.push(item);
+        if (ids.length >= maxRecentNormalFaces) break;
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+let recentNormalFaces: readonly number[] = readRecentNormalFaces();
+
+function subscribeRecentNormalFaces(listener: () => void): () => void {
+  recentNormalFaceListeners.add(listener);
+  return () => {
+    recentNormalFaceListeners.delete(listener);
+  };
+}
+
+export function getRecentNormalFaces(): readonly number[] {
+  return recentNormalFaces;
+}
+
+export function recordRecentNormalFace(faceId: number): void {
+  const next = [faceId, ...recentNormalFaces.filter((id) => id !== faceId)].slice(0, maxRecentNormalFaces);
+  recentNormalFaces = next;
+  try {
+    localStorage.setItem(recentNormalFacesKey, JSON.stringify(next));
+  } catch {
+    // Keep the in-memory list when storage is unavailable.
+  }
+  for (const listener of recentNormalFaceListeners) listener();
+}
+
+export function useRecentNormalFaces(): readonly number[] {
+  return useSyncExternalStore(subscribeRecentNormalFaces, () => recentNormalFaces);
+}
+
+interface SystemFaceItemsCache {
+  catalog: SystemFaceCatalog;
+  maxFaceId: number | undefined;
+  minuteBucket: number;
+  items: readonly SystemFaceItem[];
+}
+
+let cachedSystemFaceItems: SystemFaceItemsCache | undefined;
+
+/** Extracts active, picker-visible normal system faces in server order, memoized per catalog and minute bucket. */
+export function toSystemFaceItems(
+  catalog: SystemFaceCatalog,
+  maxFaceId?: number,
+  nowSec = Math.floor(Date.now() / 1000),
+): readonly SystemFaceItem[] {
+  const minuteBucket = Math.floor(nowSec / 60);
+  if (
+    cachedSystemFaceItems &&
+    cachedSystemFaceItems.catalog === catalog &&
+    cachedSystemFaceItems.maxFaceId === maxFaceId &&
+    cachedSystemFaceItems.minuteBucket === minuteBucket
+  ) {
+    return cachedSystemFaceItems.items;
+  }
+  const items: SystemFaceItem[] = [];
+  const seen = new Set<number>();
+  for (const group of catalog.normalPanel.groups) {
+    if (!isFaceActiveAt(group, nowSec)) continue;
+    for (const detail of group.emojis) {
+      if (!numericFaceId.test(detail.qSid) || !isFaceVisibleInPicker(detail, nowSec) || !detail.baseUrl) continue;
+      const faceId = Number(detail.qSid);
+      if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId) || seen.has(faceId)) {
+        continue;
+      }
+      seen.add(faceId);
+      items.push({
+        faceId,
+        label: faceLabel(detail),
+        summary: faceSummary(detail),
+        aliases: [...detail.emojiNameAlias],
+      });
+    }
+  }
+  cachedSystemFaceItems = { catalog, maxFaceId, minuteBucket, items };
+  return items;
+}
+
+/** Resolves and caches a local display URL for one favorited custom face, with explicit reload support. */
+export function useCustomFaceAsset(url: string, enabled = true) {
+  const [attempt, setAttempt] = useState(0);
+  const accountsQuery = useQuery(shell.accounts.state.queryOptions(undefined, { enabled }));
+  const accountId = accountsQuery.data?.activeId ?? null;
+  const assetQuery = useQuery(
+    shell.media.customFace.queryOptions(
+      { accountId: accountId ?? '', url },
+      { enabled: enabled && accountId !== null },
+    ),
+  );
+  const reloadMutation = useMutation(
+    shell.media.reloadCustomFace.mutationOptions({
+      onSuccess: (next, variables) => {
+        queryClient.setQueryData(shell.media.customFace.queryKey({ accountId: variables.accountId, url }), next);
+        setAttempt((count) => count + 1);
+      },
+    }),
+  );
+
+  const asset = assetQuery.data;
+  const src = asset ? (attempt > 0 ? `${asset.src}?r=${attempt}` : asset.src) : undefined;
+  const isReloading = reloadMutation.isPending || (assetQuery.isFetching && !asset);
+  const isError = !isReloading && (reloadMutation.isError || assetQuery.isError);
+  const isPending = enabled && !isError && (isReloading || accountId === null || assetQuery.isPending);
+  const { mutate: triggerReload } = reloadMutation;
+  const reload = useCallback(() => {
+    if (!accountId || isReloading) return;
+    triggerReload({ accountId, url });
+  }, [accountId, isReloading, triggerReload, url]);
+
+  return { asset, src, isPending, isError, isReloading, reload };
+}
 
 const catalogIndex = new WeakMap<SystemFaceCatalog, Map<string, FaceDetail>>();
 const catalogEmCodeIndex = new WeakMap<SystemFaceCatalog, Map<string, FaceDetail>>();
@@ -162,11 +302,6 @@ function subscribeRecentCustomFaces(listener: () => void): () => void {
   return () => {
     recentCustomFaceListeners.delete(listener);
   };
-}
-
-/** Static PNG preview URL for a market face (`200x200.png`), falling back to the original URL when non-standard. */
-export function marketFacePreviewUrl(url: string): string {
-  return url.endsWith('/raw300.gif') ? `${url.slice(0, -'/raw300.gif'.length)}/200x200.png` : url;
 }
 
 /** Canonical dedup key (`<emojiPackageId>:<emojiIdLower>`) for identifying one market face across favorites and catalogs. */

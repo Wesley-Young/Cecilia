@@ -23,10 +23,19 @@ import {
 } from 'react';
 
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
-import { faceAdvInput, faceBaseInput, useFaceDetail } from '@/lib/faces';
+import {
+  faceAdvInput,
+  faceBaseInput,
+  getRecentNormalFaces,
+  recordRecentNormalFace,
+  useFaceDetail,
+  useRecentNormalFaces,
+} from '@/lib/faces';
 import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
+
+export { getRecentNormalFaces, recordRecentNormalFace, useRecentNormalFaces };
 
 const numericId = /^\d+$/;
 /** Brief delay before fetching uncached animated assets on pointer sweep. */
@@ -89,12 +98,12 @@ function createRecentStore(storageKey: string, limit: number): RecentStore {
   };
 }
 
-const recentNormalFaces = createRecentStore('cecilia:recent-faces', 16);
+const recentNormalFaces: RecentStore = {
+  get: getRecentNormalFaces,
+  record: recordRecentNormalFace,
+  useRecent: useRecentNormalFaces,
+};
 const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 5);
-
-export const getRecentNormalFaces = recentNormalFaces.get;
-export const recordRecentNormalFace = recentNormalFaces.record;
-export const useRecentNormalFaces = recentNormalFaces.useRecent;
 
 export interface FaceItem {
   faceId: number;

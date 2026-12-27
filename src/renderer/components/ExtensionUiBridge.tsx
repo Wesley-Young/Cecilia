@@ -10,6 +10,7 @@ import type {
   PluginChipProps,
   PluginContextMenuProps,
   PluginDialogProps,
+  PluginFaceViewProps,
   PluginMessageSegmentsProps,
   PluginPopoverProps,
   PluginQrCodeProps,
@@ -55,6 +56,7 @@ import {
 import { useState } from 'react';
 
 import { ContextMenu as HostContextMenu, ContextMenuItem as HostContextMenuItem } from '@/components/ContextMenu';
+import { FaceView as HostFaceView } from '@/components/FaceView';
 import HostQrCode from '@/components/QrCode';
 import { SegmentView } from '@/components/SegmentView';
 import { useDisplayTextTransform } from '@/lib/extensions/registry';
@@ -574,6 +576,10 @@ function PluginQrCode(props: PluginQrCodeProps) {
   return <HostQrCode {...props} />;
 }
 
+function PluginFaceView({ faceId, summary = '[表情]', mode = 'preview', size = 'md' }: PluginFaceViewProps) {
+  return <HostFaceView faceId={faceId} summary={summary} mode={mode} size={size} />;
+}
+
 function PluginMessageSegments({ segments, peer, outgoing, className }: PluginMessageSegmentsProps) {
   const transformText = useDisplayTextTransform();
   const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
@@ -636,5 +642,6 @@ export const extensionUiBridge: CeciliaUiBridge = Object.freeze({
   AlertDialog: PluginAlertDialog,
   ContextMenu: PluginContextMenu,
   QrCode: PluginQrCode,
+  FaceView: PluginFaceView,
   MessageSegments: PluginMessageSegments,
 });

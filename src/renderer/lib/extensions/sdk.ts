@@ -1,12 +1,14 @@
 import { pluginApiVersion } from '@acidify/cecilia-plugin-sdk';
-import type { CeciliaRendererSdk, HostPlatform, HostTheme } from '@acidify/cecilia-plugin-sdk/renderer';
+import type { CeciliaRendererSdk, HostPlatform, HostTheme, SearchFields } from '@acidify/cecilia-plugin-sdk/renderer';
 import type { CeciliaUiBridge } from '@acidify/cecilia-plugin-sdk/ui';
 import { toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
 
+import { getReducedMotion, useReducedMotion } from '@/lib/media';
 import { hasCustomWindowControls } from '@/lib/preferences';
+import { SearchIndex } from '@/lib/search';
 import { openExternalLink } from './registry';
 
 export type { CeciliaRendererSdk };
@@ -47,9 +49,12 @@ export function installRendererExtensionSdk(ui: CeciliaUiBridge): CeciliaRendere
         query.addEventListener('change', handler);
         return () => query.removeEventListener('change', handler);
       },
+      getReducedMotion,
+      useReducedMotion,
       platform,
       hasCustomWindowControls,
     }),
+    createSearchIndex: <T>(items: readonly T[], fields: (item: T) => SearchFields) => new SearchIndex(items, fields),
     clipboard: Object.freeze({
       writeText: (text: string) => navigator.clipboard.writeText(text),
     }),

@@ -1,10 +1,8 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { defineRendererPlugin } from '@acidify/cecilia-plugin-sdk/renderer';
 
-import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import CustomFaceSuggestStrip from './CustomFaceSuggestStrip';
 
-export const customFaceSuggestRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.customFaceSuggest,
+export const customFaceSuggestRendererPlugin = defineRendererPlugin({
   activate(ctx) {
     ctx.slots.register('composer.overlay', {
       id: 'custom-face-suggest',
@@ -12,4 +10,4 @@ export const customFaceSuggestRendererExtension: RendererExtensionDefinition = {
       render: (props) => <CustomFaceSuggestStrip ctx={ctx} {...props} />,
     });
   },
-};
+});

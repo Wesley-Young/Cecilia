@@ -7,6 +7,8 @@ import type { Disposable, DisposableBag, ExtensionCache, ExtensionStorage, Plugi
 import type {
   ChatMessage,
   Conversation,
+  CustomFace,
+  CustomFaceAsset,
   ExtensionAccountSnapshot,
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
@@ -15,6 +17,7 @@ import type {
   GroupMember,
   ImageFormat,
   ImageSubType,
+  MarketFace,
   MessageAroundOptions,
   MessageAroundPage,
   MessagePage,
@@ -27,6 +30,7 @@ import type {
   ResolvableMediaSegment,
   Segment,
   SelfInfo,
+  SystemFaceItem,
   VideoSegment,
 } from './model.ts';
 import type { CeciliaUiBridge } from './ui.ts';
@@ -324,6 +328,37 @@ export interface AfterSendEvent {
 
 export type AfterSendHook = (event: AfterSendEvent) => void | Promise<void>;
 
+/** Searchable fields for one item indexed by `createSearchIndex`. */
+export interface SearchFields {
+  /** Display names or aliases matched by substring and Chinese pinyin (initials, full, or mixed). */
+  readonly names: readonly string[];
+  /** Optional numeric identifier (e.g. UIN or group number) matched against numeric queries. */
+  readonly number?: number;
+  /** Optional priority bucket (lower sorts first, defaults to `0`). */
+  readonly tier?: number;
+}
+
+/** Reusable fuzzy + pinyin search index created by `createSearchIndex`. */
+export interface SearchMatcher<T> {
+  search(query: string): T[];
+}
+
+/** Outgoing send payload resolved from a favorited custom face or owned market face. */
+export interface ResolvedFaceSendPayload {
+  readonly content: OutgoingContentSegment[];
+  readonly source: 'custom-face' | 'market-face';
+}
+
+/** Reactive cache state and reload trigger for one favorited custom face image asset. */
+export interface CustomFaceAssetState {
+  readonly asset: CustomFaceAsset | undefined;
+  /** Cache-busted display URL ready for `<img src>`, or `undefined` while loading. */
+  readonly src: string | undefined;
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly isReloading: boolean;
+  reload(): void;
+}
 /** Snapshot of the currently focused chat pane in the renderer window. */
 export interface ActiveChatSnapshot {
   readonly conversation: Conversation;
@@ -804,6 +839,8 @@ export interface RendererExtensionContext {
   readonly composer: {
     registerToolbarButton(button: ComposerToolbarButtonContribution): Disposable;
     registerTrigger(trigger: ComposerTriggerContribution): Disposable;
+    /** Reactively returns the non-empty trigger prefixes registered by active extensions. */
+    useTriggerPrefixes(): readonly string[];
     onKeyDown(handler: ComposerKeyDownHandler, options?: { priority?: number }): Disposable;
     onPaste(handler: ComposerPasteHandler, options?: { priority?: number }): Disposable;
     onDrop(handler: ComposerDropHandler, options?: { priority?: number }): Disposable;
@@ -839,6 +876,38 @@ export interface RendererExtensionContext {
     registerStandaloneRenderer(renderer: StandaloneRendererContribution): Disposable;
     registerSegmentRenderer(renderer: SegmentRendererContribution): Disposable;
     registerGalleryExtractor(extractor: GalleryExtractorContribution): Disposable;
+  };
+
+  readonly faces: {
+    /** Synchronously reads active, picker-visible normal QQ system faces if already cached in memory. */
+    getCachedSystemFaces(options?: { peer?: Peer }): readonly SystemFaceItem[] | undefined;
+    /** Loads active, picker-visible normal QQ system faces (automatically filtered for `peer` when provided). */
+    listSystemFaces(options?: { peer?: Peer }): Promise<readonly SystemFaceItem[]>;
+    /** Returns recently used normal system face IDs, newest first. */
+    getRecentSystemFaces(): readonly number[];
+    /** Records a normal system face ID as recently used. */
+    recordRecentSystemFace(faceId: number): void;
+    /** Requires `media:read`. Reactively reads the account's favorited custom faces. */
+    useCustomFaces(options?: { enabled?: boolean }): readonly CustomFace[] | undefined;
+    /** Requires `media:read`. Reactively reads owned market faces across all packages. */
+    useMarketFaces(options?: { enabled?: boolean }): readonly MarketFace[] | undefined;
+    /** Requires `media:read`. Resolves and caches a local display URL for a favorited custom face, with reload support. */
+    useCustomFaceAsset(url: string, options?: { enabled?: boolean }): CustomFaceAssetState;
+    /** Reactively subscribes to recently used sticker keys (`resId` or `market:<pkgId>:<emojiId>`), newest first. */
+    useRecentStickers(): readonly string[];
+    /** Records a favorited custom face `resId` as recently used. */
+    recordRecentCustomFace(resId: string): void;
+    /** Records an owned market face as recently used. */
+    recordRecentMarketFace(face: Pick<MarketFace, 'emojiPackageId' | 'emojiId'>): void;
+    /** Requires `media:read`. Resolves outgoing segments for sending a favorited custom face. */
+    resolveCustomFaceSend(face: CustomFace, asset?: CustomFaceAsset): Promise<ResolvedFaceSendPayload>;
+    /** Requires `media:read`. Resolves outgoing segments for sending an owned market face. */
+    resolveMarketFaceSend(face: MarketFace): Promise<ResolvedFaceSendPayload>;
+    /** Requires `media:read`. Loads a favorited custom face as an inline image item ready for the composer. */
+    loadCustomFaceInlineImage(
+      face: CustomFace,
+      asset?: CustomFaceAsset,
+    ): Promise<Extract<ComposerInlineItem, { type: 'image' }>>;
   };
 
   readonly media: {
@@ -898,10 +967,13 @@ export interface CeciliaRendererSdk {
   readonly env: {
     getTheme(): HostTheme;
     onThemeChange(listener: (theme: HostTheme) => void): Disposable;
+    getReducedMotion(): boolean;
+    useReducedMotion(): boolean;
     readonly platform: HostPlatform;
     /** True on Windows/Linux where Cecilia draws custom top-right caption buttons (reserve `152px` on the right of custom headers). */
     readonly hasCustomWindowControls: boolean;
   };
+  createSearchIndex<T>(items: readonly T[], fields: (item: T) => SearchFields): SearchMatcher<T>;
   readonly clipboard: {
     writeText(text: string): Promise<void>;
   };
@@ -919,6 +991,11 @@ export function getCeciliaSdk(): CeciliaRendererSdk {
     throw new Error('Cecilia renderer SDK runtime bridge (`globalThis.__CECILIA_SDK__`) is not available.');
   }
   return sdk;
+}
+
+/** Creates a Chinese pinyin-aware search index backed by Cecilia's shared renderer runtime. */
+export function createSearchIndex<T>(items: readonly T[], fields: (item: T) => SearchFields): SearchMatcher<T> {
+  return getCeciliaSdk().createSearchIndex(items, fields);
 }
 
 /** Identity helper providing type checking and autocompletion for an external plugin's renderer-process entry module. */

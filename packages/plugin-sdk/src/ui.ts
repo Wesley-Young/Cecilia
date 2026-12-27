@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode, Ref } from 'react';
 
 import type { Peer, Segment } from './model.ts';
-import { getCeciliaSdk } from './renderer.ts';
+import { type ContentInlineFaceSize, getCeciliaSdk } from './renderer.ts';
 
 export type PluginButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost' | 'danger' | 'danger-soft';
 export type PluginControlSize = 'sm' | 'md' | 'lg';
@@ -216,6 +216,13 @@ export interface PluginAlertDialogProps {
   onConfirm: () => void;
 }
 
+export interface PluginFaceViewProps {
+  faceId: number;
+  summary?: string;
+  mode?: 'animated' | 'preview';
+  size?: ContentInlineFaceSize;
+}
+
 export interface PluginMessageSegmentsProps {
   segments: readonly Segment[];
   peer?: Peer;
@@ -304,6 +311,7 @@ export interface CeciliaUiBridge {
   readonly AlertDialog: ComponentType<PluginAlertDialogProps>;
   readonly ContextMenu: ComponentType<PluginContextMenuProps>;
   readonly QrCode: ComponentType<PluginQrCodeProps>;
+  readonly FaceView: ComponentType<PluginFaceViewProps>;
   readonly MessageSegments: ComponentType<PluginMessageSegmentsProps>;
 }
 
@@ -412,6 +420,12 @@ export function ContextMenu(props: PluginContextMenuProps): ReactNode {
 export function QrCode(props: PluginQrCodeProps): ReactNode {
   const sdk = getCeciliaSdk();
   return sdk.h(sdk.ui.QrCode, props);
+}
+
+/** Renders a QQ system face using Cecilia's cached face assets. */
+export function FaceView(props: PluginFaceViewProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.FaceView, props);
 }
 
 /** Renders read-only message segments using Cecilia's native segment renderers. */

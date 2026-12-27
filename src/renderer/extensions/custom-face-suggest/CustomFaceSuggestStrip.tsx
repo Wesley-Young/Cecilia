@@ -1,30 +1,49 @@
-import type { CustomFace, MarketFace } from '@acidify/cecilia-core/model/face';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  type CustomFace,
+  type CustomFaceAsset,
+  type MarketFace,
+  marketFacePreviewUrl,
+} from '@acidify/cecilia-plugin-sdk/model';
+import {
+  type ComposerDraftSnapshot,
+  createSearchIndex,
+  getCeciliaSdk,
+  type RendererExtensionContext,
+  type SlotPropsMap,
+} from '@acidify/cecilia-plugin-sdk/renderer';
 import { ImageOff } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
-import type { PickedCustomFace } from '@/components/CustomFacePicker';
-import { useComposerTriggers } from '@/lib/extensions/registry';
-import type { ComposerDraftSnapshot, RendererExtensionContext, SlotPropsMap } from '@/lib/extensions/types';
-import {
-  customFaceSearchNames,
-  loadCustomFaceImage,
-  marketFaceIdentityKey,
-  marketFacePreviewUrl,
-  marketFaceRecentKey,
-  recordRecentCustomFace,
-  recordRecentMarketFace,
-  resolveCustomFaceSendPayload,
-  resolveMarketFaceSendPayload,
-  useRecentCustomFaces,
-} from '@/lib/faces';
-import { useReducedMotion } from '@/lib/media';
-import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
-import { SearchIndex } from '@/lib/search';
+interface PickedCustomFace {
+  face: CustomFace;
+  asset?: CustomFaceAsset;
+}
 
 type SuggestedFace = { kind: 'custom'; picked: PickedCustomFace } | { kind: 'market'; face: MarketFace };
 
 type SuggestCandidate = { kind: 'custom'; face: CustomFace } | { kind: 'market'; face: MarketFace };
+
+const remarkTokenSeparator = /[\s,，、/;；|]+/;
+
+function customFaceSearchNames(desc: string): readonly string[] {
+  const trimmed = desc.trim();
+  if (!trimmed) return [];
+  const tokens = trimmed.split(remarkTokenSeparator).filter(Boolean);
+  if (tokens.length <= 1) return [trimmed];
+  return [...new Set([trimmed, ...tokens])];
+}
+
+function marketFaceIdentityKey(emojiPackageId: number, emojiId: string): string {
+  return `${emojiPackageId}:${emojiId.trim().toLowerCase()}`;
+}
+
+function marketFaceRecentKey(face: Pick<MarketFace, 'emojiPackageId' | 'emojiId'>): string {
+  return `market:${marketFaceIdentityKey(face.emojiPackageId, face.emojiId)}`;
+}
+
+function formatError(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : '操作失败，请稍后重试';
+}
 
 function candidateKey(candidate: SuggestCandidate): string {
   if (candidate.kind === 'custom') {
@@ -76,13 +95,13 @@ function extractShortPlainQuery(draft: ComposerDraftSnapshot, triggerPrefixes: r
 }
 
 function CustomSuggestTile({
-  accountId,
+  ctx,
   face,
   busy,
   onSend,
   onInsert,
 }: {
-  accountId: string | null;
+  ctx: RendererExtensionContext;
   face: CustomFace;
   busy: boolean;
   onSend: (item: SuggestedFace) => void;
@@ -91,32 +110,17 @@ function CustomSuggestTile({
   const { url } = face;
   const label = face.desc.trim() || (face.isMarketFace ? (face.marketName?.trim() ?? '') : '');
   const [brokenSrc, setBrokenSrc] = useState<string>();
-  const [attempt, setAttempt] = useState(0);
+  const { asset, src: imgSrc, isPending, isError, isReloading, reload } = ctx.faces.useCustomFaceAsset(url);
 
-  const assetQuery = useQuery(
-    shell.media.customFace.queryOptions({ accountId: accountId ?? '', url }, { enabled: accountId !== null }),
-  );
-  const reload = useMutation(
-    shell.media.reloadCustomFace.mutationOptions({
-      onSuccess: (next, variables) => {
-        queryClient.setQueryData(shell.media.customFace.queryKey({ accountId: variables.accountId, url }), next);
-        setBrokenSrc(undefined);
-        setAttempt((count) => count + 1);
-      },
-    }),
-  );
-
-  const asset = assetQuery.data;
-  const imgSrc = asset ? (attempt > 0 ? `${asset.src}?r=${attempt}` : asset.src) : undefined;
   const imgBroken = imgSrc !== undefined && brokenSrc === imgSrc;
-  const reloading = reload.isPending || (assetQuery.isFetching && (!asset || imgBroken));
-  const broken = !reloading && (reload.isError || assetQuery.isError || imgBroken);
-  const loading = !broken && (reloading || accountId === null || assetQuery.isPending);
+  const broken = !isReloading && (isError || imgBroken);
+  const loading = !broken && (isReloading || isPending);
 
   const trigger = (insert: boolean) => {
-    if (busy || reloading) return;
+    if (busy || isReloading) return;
     if (broken) {
-      if (accountId) reload.mutate({ accountId, url });
+      setBrokenSrc(undefined);
+      reload();
       return;
     }
     const picked: PickedCustomFace = { face, asset };
@@ -250,9 +254,8 @@ export default function CustomFaceSuggestStrip({
   setError,
   focus,
 }: Props) {
-  const reducedMotion = useReducedMotion();
-  const triggers = useComposerTriggers();
-  const triggerPrefixes = useMemo(() => triggers.map((entry) => entry.trigger.trigger).filter(Boolean), [triggers]);
+  const reducedMotion = getCeciliaSdk().env.useReducedMotion();
+  const triggerPrefixes = ctx.composer.useTriggerPrefixes();
 
   const [rawQuery, setRawQuery] = useState<string | null>(() =>
     draft.composing ? null : extractShortPlainQuery(draft, triggerPrefixes),
@@ -281,17 +284,15 @@ export default function CustomFaceSuggestStrip({
   }, [draft, triggerPrefixes]);
 
   const { online } = ctx.account.useAccount();
-  const accountsQuery = useQuery(shell.accounts.state.queryOptions());
-  const accountId = accountsQuery.data?.activeId ?? null;
-  const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: online }));
-  const marketCatalogQuery = useQuery(core.faces.marketCatalog.queryOptions(undefined, { enabled: online }));
-  const recentIds = useRecentCustomFaces();
+  const customFaces = ctx.faces.useCustomFaces({ enabled: online });
+  const marketFaces = ctx.faces.useMarketFaces({ enabled: online });
+  const recentIds = ctx.faces.useRecentStickers();
 
   // Order recently used stickers first within each source, then newest favorites / packages.
   // User remarks rank in tier 0, favorited market face names in tier 1, and owned market face names in tier 2.
   const index = useMemo(() => {
-    const rawCustom = customListQuery.data ?? [];
-    const rawMarket = marketCatalogQuery.data ?? [];
+    const rawCustom = customFaces ?? [];
+    const rawMarket = marketFaces ?? [];
     if (rawCustom.length === 0 && rawMarket.length === 0) return undefined;
 
     const recentRank = new Map<string, number>();
@@ -357,8 +358,8 @@ export default function CustomFaceSuggestStrip({
     }
 
     if (entries.length === 0) return undefined;
-    return new SearchIndex(entries, (entry) => ({ names: entry.names, tier: entry.tier }));
-  }, [customListQuery.data, marketCatalogQuery.data, recentIds]);
+    return createSearchIndex(entries, (entry) => ({ names: entry.names, tier: entry.tier }));
+  }, [customFaces, marketFaces, recentIds]);
 
   // Clear immediately when the draft is emptied or invalidated; debounce briefly while typing.
   useEffect(() => {
@@ -474,15 +475,15 @@ export default function CustomFaceSuggestStrip({
     try {
       const { content, source } =
         item.kind === 'custom'
-          ? await resolveCustomFaceSendPayload(item.picked.face, item.picked.asset)
-          : await resolveMarketFaceSendPayload(item.face);
+          ? await ctx.faces.resolveCustomFaceSend(item.picked.face, item.picked.asset)
+          : await ctx.faces.resolveMarketFaceSend(item.face);
       if (unmountedRef.current) return;
-      if (item.kind === 'custom') recordRecentCustomFace(item.picked.face.resId);
-      else recordRecentMarketFace(item.face);
+      if (item.kind === 'custom') ctx.faces.recordRecentCustomFace(item.picked.face.resId);
+      else ctx.faces.recordRecentMarketFace(item.face);
       clearDraft();
       await sendContent(content, { source });
     } catch (error) {
-      if (!unmountedRef.current) setError(errorMessage(error));
+      if (!unmountedRef.current) setError(formatError(error));
     }
   };
 
@@ -490,12 +491,12 @@ export default function CustomFaceSuggestStrip({
     if (disabled) return;
     setError(undefined);
     try {
-      const { blob, format, width, height } = await loadCustomFaceImage(face.url, asset);
+      const item = await ctx.faces.loadCustomFaceInlineImage(face, asset);
       if (unmountedRef.current) return;
-      recordRecentCustomFace(face.resId);
-      replaceDraft([{ type: 'image', file: blob, format, width, height, subType: 'sticker' }], { focus: true });
+      ctx.faces.recordRecentCustomFace(face.resId);
+      replaceDraft([item], { focus: true });
     } catch (error) {
-      if (!unmountedRef.current) setError(errorMessage(error));
+      if (!unmountedRef.current) setError(formatError(error));
     }
   };
 
@@ -531,7 +532,7 @@ export default function CustomFaceSuggestStrip({
           return candidate.kind === 'custom' ? (
             <CustomSuggestTile
               key={key}
-              accountId={accountId}
+              ctx={ctx}
               face={candidate.face}
               busy={busy}
               onSend={(item) => void runAction(item, handleSend)}

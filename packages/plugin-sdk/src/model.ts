@@ -553,6 +553,53 @@ export function memberName(member: Pick<GroupMember, 'card' | 'nickname' | 'uin'
   return member.card || member.nickname || String(member.uin);
 }
 
+/** One selectable normal QQ system face entry (filtered for active picker visibility). */
+export interface SystemFaceItem {
+  readonly faceId: number;
+  readonly label: string;
+  readonly summary: string;
+  readonly aliases: readonly string[];
+}
+
+/** One favorited custom face (sticker) entry for an account. */
+export interface CustomFace {
+  url: string;
+  resId: string;
+  md5: string;
+  /** Personal remark / description assigned to this favorite sticker, or `""` when unset. */
+  desc: string;
+  isMarketFace: boolean;
+  emojiPackageId: number | null;
+  emojiId: string | null;
+  /** Official market face name resolved from its package metadata when `isMarketFace` is true. */
+  marketName?: string;
+}
+
+/** Locally cached image asset for one favorited custom face (sticker). */
+export interface CustomFaceAsset {
+  /** URL path served by the app protocol (`/custom-faces/<profileId>/<hash>.<ext>`). */
+  src: string;
+  format: ImageFormat;
+}
+
+/** One sticker inside an owned QQ market face package. */
+export interface MarketFace {
+  emojiPackageId: number;
+  emojiId: string;
+  name: string;
+  key: string;
+  width: number;
+  height: number;
+  isApng: boolean;
+  /** Full-size sticker image URL (`raw300.gif`). */
+  url: string;
+}
+
+/** Static PNG preview URL for a market face (`200x200.png`), falling back to the original URL when non-standard. */
+export function marketFacePreviewUrl(url: string): string {
+  return url.endsWith('/raw300.gif') ? `${url.slice(0, -'/raw300.gif'.length)}/200x200.png` : url;
+}
+
 /** A piece of plain text or a detected http(s) link inside a message segment. */
 export type TextPart = { type: 'text'; text: string } | { type: 'link'; text: string; href: string };
 

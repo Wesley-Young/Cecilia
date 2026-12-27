@@ -8,7 +8,7 @@ import { composerCustomFaceEssentialExtension } from './composer-custom-face';
 import { composerFaceEssentialExtension } from './composer-face';
 import { composerFileEssentialExtension } from './composer-file';
 import { composerSuperFaceEssentialExtension } from './composer-super-face';
-import { customFaceSuggestRendererExtension } from './custom-face-suggest';
+import { customFaceSuggestRendererPlugin } from './custom-face-suggest';
 import { fileMessagesEssentialExtension } from './file-messages';
 import { forwardMessagesEssentialExtension } from './forward-messages';
 import { githubPreviewRendererPlugin } from './github-preview';
@@ -28,7 +28,7 @@ import { qmPreviewRendererPlugin } from './qm-preview';
 import { quickLoginRendererPlugin } from './quick-login';
 import { qzoneRendererExtension } from './qzone';
 import { reactionsEssentialExtension } from './reactions';
-import { slashFaceRendererExtension } from './slash-face';
+import { slashFaceRendererPlugin } from './slash-face';
 import { windowTitleRendererPlugin } from './window-title';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
@@ -57,8 +57,8 @@ export const bundledRendererExtensions: readonly RendererExtensionDefinition[] =
   qzoneRendererExtension,
   collectionsRendererExtension,
   { id: bundledExtensionIds.plusOne, ...plusOneRendererPlugin },
-  slashFaceRendererExtension,
-  customFaceSuggestRendererExtension,
+  { id: bundledExtensionIds.slashFace, ...slashFaceRendererPlugin },
+  { id: bundledExtensionIds.customFaceSuggest, ...customFaceSuggestRendererPlugin },
   { id: bundledExtensionIds.githubPreview, ...githubPreviewRendererPlugin },
   { id: bundledExtensionIds.autoPangu, ...autoPanguRendererPlugin },
   { id: bundledExtensionIds.imageSummary, ...imageSummaryRendererPlugin },

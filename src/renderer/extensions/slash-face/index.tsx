@@ -1,21 +1,12 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
-import type { SystemFaceCatalog } from '@acidify/cecilia-core/model/face';
-import { maxDatalineFaceId } from '@acidify/cecilia-core/model/segment';
-
+import type { SystemFaceItem } from '@acidify/cecilia-plugin-sdk/model';
 import {
-  type FaceItem,
-  getRecentNormalFaces,
-  recordRecentNormalFace,
-  toNormalFaceItems,
-} from '@/components/FacePicker';
-import { FaceView } from '@/components/FaceView';
-import type {
-  ComposerTriggerMatch,
-  ComposerTriggerSuggestion,
-  RendererExtensionDefinition,
-} from '@/lib/extensions/types';
-import { core, queryClient } from '@/lib/rpc';
-import { SearchIndex } from '@/lib/search';
+  type ComposerTriggerMatch,
+  type ComposerTriggerSuggestion,
+  createSearchIndex,
+  defineRendererPlugin,
+  type SearchMatcher,
+} from '@acidify/cecilia-plugin-sdk/renderer';
+import { FaceView } from '@acidify/cecilia-plugin-sdk/ui';
 
 /** The menu lists at most this many faces; typing more of the name or pinyin narrows it down. */
 const maxOptions = 30;
@@ -34,32 +25,20 @@ function matchSlashFaceTrigger(text: string): ComposerTriggerMatch | null {
 }
 
 interface CachedIndex {
-  catalog: SystemFaceCatalog;
-  maxFaceId: number | undefined;
+  items: readonly SystemFaceItem[];
   recentIds: readonly number[];
-  minuteBucket: number;
-  index: SearchIndex<FaceItem>;
+  index: SearchMatcher<SystemFaceItem>;
 }
 
 let cachedIndex: CachedIndex | undefined;
 
 function getFaceSearchIndex(
-  catalog: SystemFaceCatalog,
-  maxFaceId: number | undefined,
+  items: readonly SystemFaceItem[],
   recentIds: readonly number[],
-): SearchIndex<FaceItem> {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const minuteBucket = Math.floor(nowSec / 60);
-  if (
-    cachedIndex &&
-    cachedIndex.catalog === catalog &&
-    cachedIndex.maxFaceId === maxFaceId &&
-    cachedIndex.recentIds === recentIds &&
-    cachedIndex.minuteBucket === minuteBucket
-  ) {
+): SearchMatcher<SystemFaceItem> {
+  if (cachedIndex && cachedIndex.items === items && cachedIndex.recentIds === recentIds) {
     return cachedIndex.index;
   }
-  const items = toNormalFaceItems(catalog, maxFaceId, nowSec);
   let ordered = items;
   if (recentIds.length > 0 && items.length > 0) {
     const byId = new Map(items.map((item) => [item.faceId, item]));
@@ -72,32 +51,27 @@ function getFaceSearchIndex(
       ordered = [...recents, ...items.filter((item) => !recentSet.has(item.faceId))];
     }
   }
-  const index = new SearchIndex(ordered, (item) => ({ names: item.searchNames }));
-  cachedIndex = { catalog, maxFaceId, recentIds, minuteBucket, index };
+  const index = createSearchIndex(ordered, (item) => ({ names: [item.label, ...item.aliases] }));
+  cachedIndex = { items, recentIds, index };
   return index;
 }
 
-function buildSuggestions(
-  catalog: SystemFaceCatalog,
-  maxFaceId: number | undefined,
-  query: string,
-): ComposerTriggerSuggestion[] {
-  const index = getFaceSearchIndex(catalog, maxFaceId, getRecentNormalFaces());
-  return index
-    .search(query)
-    .slice(0, maxOptions)
-    .map((item) => ({
-      id: String(item.faceId),
-      label: item.label,
-      icon: <FaceView faceId={item.faceId} summary={item.summary} mode="preview" size="md" />,
-      insert: [{ type: 'face', faceId: item.faceId, summary: item.summary }],
-      onSelect: () => recordRecentNormalFace(item.faceId),
-    }));
-}
-
-export const slashFaceRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.slashFace,
+export const slashFaceRendererPlugin = defineRendererPlugin({
   activate(ctx) {
+    const buildSuggestions = (items: readonly SystemFaceItem[], query: string): ComposerTriggerSuggestion[] => {
+      const index = getFaceSearchIndex(items, ctx.faces.getRecentSystemFaces());
+      return index
+        .search(query)
+        .slice(0, maxOptions)
+        .map((item) => ({
+          id: String(item.faceId),
+          label: item.label,
+          icon: <FaceView faceId={item.faceId} summary={item.summary} mode="preview" size="md" />,
+          insert: [{ type: 'face', faceId: item.faceId, summary: item.summary }],
+          onSelect: () => ctx.faces.recordRecentSystemFace(item.faceId),
+        }));
+    };
+
     ctx.composer.registerTrigger({
       id: 'slash-face',
       trigger: '/',
@@ -105,15 +79,12 @@ export const slashFaceRendererExtension: RendererExtensionDefinition = {
       priority: -10,
       match: matchSlashFaceTrigger,
       getSuggestions: (query, { peer }) => {
-        const maxFaceId = peer.scene === 'dataline' ? maxDatalineFaceId : undefined;
-        const cached = queryClient.getQueryData(core.faces.catalog.queryKey());
+        const cached = ctx.faces.getCachedSystemFaces({ peer });
         if (cached) {
-          return buildSuggestions(cached, maxFaceId, query);
+          return buildSuggestions(cached, query);
         }
-        return queryClient
-          .ensureQueryData(core.faces.catalog.queryOptions())
-          .then((catalog) => buildSuggestions(catalog, maxFaceId, query));
+        return ctx.faces.listSystemFaces({ peer }).then((items) => buildSuggestions(items, query));
       },
     });
   },
-};
+});

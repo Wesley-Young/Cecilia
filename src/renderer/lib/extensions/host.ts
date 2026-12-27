@@ -5,9 +5,22 @@ import type {
   ExtensionsState,
 } from '@acidify/cecilia-core/model/extension';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
+import { maxDatalineFaceId } from '@acidify/cecilia-core/model/segment';
 import { hashKey, useQuery } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
+import {
+  getRecentNormalFaces,
+  loadCustomFaceImage,
+  recordRecentCustomFace,
+  recordRecentMarketFace,
+  recordRecentNormalFace,
+  resolveCustomFaceSendPayload,
+  resolveMarketFaceSendPayload,
+  toSystemFaceItems,
+  useCustomFaceAsset,
+  useRecentCustomFaces,
+} from '@/lib/faces';
 import { core, coreClient, queryClient, shell, shellClient } from '@/lib/rpc';
 import {
   getActiveChatSession,
@@ -54,6 +67,7 @@ import {
   registerStandaloneRenderer,
   runAfterSend,
   runBeforeSend,
+  useComposerTriggers,
 } from './registry';
 import {
   type Disposable,
@@ -588,6 +602,10 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     composer: {
       registerToolbarButton: (button) => bag.add(registerComposerToolbarButton(id, button)),
       registerTrigger: (trigger) => bag.add(registerComposerTrigger(id, trigger)),
+      useTriggerPrefixes: () => {
+        const triggers = useComposerTriggers();
+        return useMemo(() => triggers.map((entry) => entry.trigger.trigger).filter(Boolean), [triggers]);
+      },
       onKeyDown: (handler, options) => bag.add(registerComposerKeyDown(id, handler, options?.priority ?? 0)),
       onPaste: (handler, options) => bag.add(registerComposerPaste(id, handler, options?.priority ?? 0)),
       onDrop: (handler, options) => bag.add(registerComposerDrop(id, handler, options?.priority ?? 0)),
@@ -629,6 +647,56 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       registerStandaloneRenderer: (renderer) => bag.add(registerStandaloneRenderer(id, renderer)),
       registerSegmentRenderer: (renderer) => bag.add(registerSegmentRenderer(id, renderer)),
       registerGalleryExtractor: (extractor) => bag.add(registerGalleryExtractor(id, extractor)),
+    },
+    faces: {
+      getCachedSystemFaces: (options) => {
+        const catalog = queryClient.getQueryData(core.faces.catalog.queryKey());
+        if (!catalog) return undefined;
+        const maxFaceId = options?.peer?.scene === 'dataline' ? maxDatalineFaceId : undefined;
+        return toSystemFaceItems(catalog, maxFaceId);
+      },
+      listSystemFaces: async (options) => {
+        const catalog = await queryClient.ensureQueryData(core.faces.catalog.queryOptions());
+        const maxFaceId = options?.peer?.scene === 'dataline' ? maxDatalineFaceId : undefined;
+        return toSystemFaceItems(catalog, maxFaceId);
+      },
+      getRecentSystemFaces: () => getRecentNormalFaces(),
+      recordRecentSystemFace: (faceId) => recordRecentNormalFace(faceId),
+      useCustomFaces: (options) => {
+        assertExtensionPermission(id, 'media:read');
+        return useQuery(core.faces.customList.queryOptions(undefined, { enabled: options?.enabled ?? true })).data;
+      },
+      useMarketFaces: (options) => {
+        assertExtensionPermission(id, 'media:read');
+        return useQuery(core.faces.marketCatalog.queryOptions(undefined, { enabled: options?.enabled ?? true })).data;
+      },
+      useCustomFaceAsset: (url, options) => {
+        assertExtensionPermission(id, 'media:read');
+        return useCustomFaceAsset(url, options?.enabled ?? true);
+      },
+      useRecentStickers: () => useRecentCustomFaces(),
+      recordRecentCustomFace: (resId) => recordRecentCustomFace(resId),
+      recordRecentMarketFace: (face) => recordRecentMarketFace(face),
+      resolveCustomFaceSend: async (face, asset) => {
+        assertExtensionPermission(id, 'media:read');
+        return await resolveCustomFaceSendPayload(face, asset);
+      },
+      resolveMarketFaceSend: async (face) => {
+        assertExtensionPermission(id, 'media:read');
+        return await resolveMarketFaceSendPayload(face);
+      },
+      loadCustomFaceInlineImage: async (face, asset) => {
+        assertExtensionPermission(id, 'media:read');
+        const loaded = await loadCustomFaceImage(face.url, asset);
+        return {
+          type: 'image',
+          file: loaded.blob,
+          format: loaded.format,
+          width: loaded.width,
+          height: loaded.height,
+          subType: 'sticker',
+        };
+      },
     },
     media: {
       openImage: (image) => openMediaImage(image),
