@@ -20,7 +20,7 @@ import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { Forward, Upload } from 'lucide-react';
+import { Forward, MessageSquareDot, MessagesSquare, Settings, Upload, Users, X } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import AppLogo from '@/components/AppLogo';
@@ -66,6 +66,7 @@ import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-se
 import {
   executeCommand,
   type RegisteredNavView,
+  registerCommand,
   resolveMessageRowKind,
   useChatSidePanels,
   useNavViews,
@@ -1309,6 +1310,77 @@ export default function MainView({
     () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
     [conversations],
   );
+  const workspaceCommandRef = useRef({
+    hasActiveChat: false,
+    unreadCount: 0,
+    setTab,
+    closeChat,
+    nextUnread: () => {},
+  });
+  workspaceCommandRef.current = {
+    hasActiveChat: tab === 'chats' && selectedChat !== undefined,
+    unreadCount,
+    setTab,
+    closeChat,
+    nextUnread: () => {
+      if (conversationList.current) conversationList.current.selectNextUnread();
+      else setTab('chats');
+    },
+  };
+  useEffect(() => {
+    const disposers = [
+      registerCommand('cecilia.workspace', {
+        id: 'workspace.nav.chats',
+        title: '切到会话页',
+        category: '导航',
+        keywords: ['会话', '聊天', 'chats'],
+        icon: <MessagesSquare className="size-4" aria-hidden="true" />,
+        priority: 100,
+        run: () => workspaceCommandRef.current.setTab('chats'),
+      }),
+      registerCommand('cecilia.workspace', {
+        id: 'workspace.nav.contacts',
+        title: '切到联系人页',
+        category: '导航',
+        keywords: ['联系人', '好友', '群聊', 'contacts'],
+        icon: <Users className="size-4" aria-hidden="true" />,
+        priority: 90,
+        run: () => workspaceCommandRef.current.setTab('contacts'),
+      }),
+      registerCommand('cecilia.workspace', {
+        id: 'workspace.nav.settings',
+        title: '切到设置页',
+        category: '导航',
+        keywords: ['设置', '偏好', 'settings'],
+        icon: <Settings className="size-4" aria-hidden="true" />,
+        priority: 60,
+        run: () => workspaceCommandRef.current.setTab('settings'),
+      }),
+      registerCommand('cecilia.workspace', {
+        id: 'workspace.chat.nextUnread',
+        title: '下一个未读会话',
+        category: '当前会话',
+        keywords: ['未读', 'unread'],
+        icon: <MessageSquareDot className="size-4" aria-hidden="true" />,
+        priority: 20,
+        when: () => workspaceCommandRef.current.unreadCount > 0,
+        run: () => workspaceCommandRef.current.nextUnread(),
+      }),
+      registerCommand('cecilia.workspace', {
+        id: 'workspace.chat.close',
+        title: '关闭当前会话',
+        category: '当前会话',
+        keywords: ['关闭', '退出会话', 'close'],
+        icon: <X className="size-4" aria-hidden="true" />,
+        priority: 10,
+        when: () => workspaceCommandRef.current.hasActiveChat,
+        run: () => workspaceCommandRef.current.closeChat(),
+      }),
+    ];
+    return () => {
+      for (const dispose of disposers) dispose();
+    };
+  }, []);
   const lastConversationRef = useRef<Conversation>(undefined);
   if (listed) lastConversationRef.current = listed;
   const current = useMemo<Conversation | undefined>(() => {

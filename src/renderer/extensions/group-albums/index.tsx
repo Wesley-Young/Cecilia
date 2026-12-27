@@ -20,10 +20,15 @@ export const groupAlbumsEssentialExtension: RendererExtensionDefinition = {
     ctx.commands.register({
       id: 'group.albums.open',
       title: '查看群相册',
-      icon: <Images className="size-3.5" aria-hidden="true" />,
+      category: '当前会话',
+      keywords: ['群相册', '相册', 'albums'],
+      icon: <Images className="size-4" aria-hidden="true" />,
+      priority: 50,
       when: () => ctx.workspace.getActiveChat()?.peer.scene === 'group',
       run: (groupUin) => {
-        const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
+        const active = ctx.workspace.getActiveChat();
+        const uin =
+          typeof groupUin === 'number' ? groupUin : active?.peer.scene === 'group' ? active.peer.uin : undefined;
         if (typeof uin === 'number') open(uin);
       },
     });

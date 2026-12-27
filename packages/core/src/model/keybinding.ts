@@ -119,6 +119,33 @@ export function platformChord(chord: string, mac: boolean): string {
 }
 
 /**
+ * Normalizes an extension-declared shortcut string (accepting both `'Mod+Shift+KeyK'` and shorthand `'Mod+Shift+K'`
+ * / `'Mod+1'`) into a canonical window-scoped chord, returning `undefined` if malformed, reserved, or missing a
+ * modifier.
+ */
+export function normalizeCommandShortcut(shortcut: string, mac: boolean): string | undefined {
+  const rawParts = shortcut
+    .split('+')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (rawParts.length === 0) return undefined;
+  const rawKey = rawParts.pop() ?? '';
+  let code = rawKey;
+  if (/^[A-Za-z]$/.test(rawKey)) code = `Key${rawKey.toUpperCase()}`;
+  else if (/^\d$/.test(rawKey)) code = `Digit${rawKey}`;
+
+  const held = new Set<Modifier>();
+  for (const part of rawParts) {
+    const mapped = part === 'Mod' ? (mac ? 'Meta' : 'Ctrl') : part;
+    if (!(modifiers as readonly string[]).includes(mapped) || held.has(mapped as Modifier)) return undefined;
+    held.add(mapped as Modifier);
+  }
+  if (!keyCode.test(code)) return undefined;
+  const chord = formatChord(held, code);
+  return chordProblem(chord, 'window', mac) === undefined ? chord : undefined;
+}
+
+/**
  * The chord a key press makes: the held modifiers in the order Ctrl, Alt, Shift, Meta and the key's `code`, joined by
  * `+`, such as `Ctrl+Shift+Tab`. The code names the physical key, so a chord does not change with Shift or with an
  * input method. `undefined` for a modifier pressed alone and for keys that cannot be bound.

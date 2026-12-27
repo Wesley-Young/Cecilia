@@ -49,7 +49,11 @@ export const chatSearchEssentialExtension: RendererExtensionDefinition = {
 
     ctx.commands.register({
       id: 'chat.search.toggle',
-      title: '搜索当前会话记录',
+      title: '搜索聊天记录',
+      category: '当前会话',
+      keywords: ['搜索', '聊天记录', '消息', 'search'],
+      icon: <Search className="size-4" aria-hidden="true" />,
+      priority: 100,
       when: () => ctx.workspace.getActiveChat() !== null,
       run: () => toggle(),
     });

@@ -404,8 +404,12 @@ export interface CommandContribution {
   title: string;
   description?: string;
   category?: string;
+  /** Optional extra search terms (aliases or English names) matched by the command palette. */
+  keywords?: readonly string[];
   icon?: ReactNode;
-  /** Optional default keyboard chord (e.g. `'Mod+Shift+K'`). */
+  /** Optional ordering weight within the same category (higher appears first, defaults to `0`). */
+  priority?: number;
+  /** Optional default keyboard chord (e.g. `'Mod+Shift+KeyK'` or `'Mod+Shift+K'`). */
   defaultShortcut?: string;
   /** Optional predicate controlling visibility in the command palette and shortcut activation. */
   when?: () => boolean;

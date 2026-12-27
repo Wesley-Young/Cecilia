@@ -1,61 +1,199 @@
-import { chordLabel, platformChord } from '@acidify/cecilia-core/model/keybinding';
-import { Input, Modal, TextField } from '@heroui/react';
-import { Search, Terminal } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useMemo, useState } from 'react';
+import { chordLabel, chordOf, normalizeCommandShortcut } from '@acidify/cecilia-core/model/keybinding';
+import { CloseButton, Kbd, Modal, toast } from '@heroui/react';
+import { Command, Search } from 'lucide-react';
+import { type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { executeCommand, useCommands } from '@/lib/extensions/registry';
+import { compareNames } from '@/lib/collate';
+import { type RegisteredCommand, runRegisteredCommand, useCommands } from '@/lib/extensions/registry';
+import { commandKeybindingActions, useKeybindings } from '@/lib/keybindings';
 import { isMac } from '@/lib/preferences';
+import { errorMessage } from '@/lib/rpc';
+import { SearchIndex } from '@/lib/search';
 
-/** Searchable command palette listing all available extension commands (opened with Cmd/Ctrl+K). */
+const categoryOrder: Readonly<Record<string, number>> = {
+  当前会话: 0,
+  导航: 1,
+  收藏: 2,
+};
+
+const uncategorizedLabel = '其他';
+
+function categoryOf(entry: RegisteredCommand): string {
+  return entry.command.category?.trim() ?? '';
+}
+
+function compareCategories(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  const orderA = categoryOrder[a];
+  const orderB = categoryOrder[b];
+  if (orderA !== undefined && orderB !== undefined) return orderA - orderB;
+  if (orderA !== undefined) return -1;
+  if (orderB !== undefined) return 1;
+  return compareNames(a, b);
+}
+
+function evaluateVisibleCommands(allCommands: readonly RegisteredCommand[]): RegisteredCommand[] {
+  const visible = allCommands.filter((entry) => {
+    if (!entry.command.when) return true;
+    try {
+      return entry.command.when();
+    } catch {
+      return false;
+    }
+  });
+  return visible.sort((a, b) => compareCategories(categoryOf(a), categoryOf(b)));
+}
+
+/** Searchable command palette listing core and extension commands (toggled with `nav.commands`, default Cmd/Ctrl+K). */
 export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const allCommands = useCommands();
+  const bindings = useKeybindings();
+  const listboxId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const optionRefs = useRef(new Map<string, HTMLButtonElement>());
+  const pointerRef = useRef({ x: Number.NaN, y: Number.NaN });
+  const shouldScrollActiveRef = useRef(false);
+
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
+  const [prevAllCommands, setPrevAllCommands] = useState(allCommands);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  // Keep the last visible command snapshot intact while the modal plays its exit animation so it never flashes empty.
+  const [visibleCommands, setVisibleCommands] = useState<readonly RegisteredCommand[]>(() =>
+    isOpen ? evaluateVisibleCommands(allCommands) : [],
+  );
+
+  if (isOpen !== prevIsOpen || (isOpen && allCommands !== prevAllCommands)) {
+    setPrevIsOpen(isOpen);
+    setPrevAllCommands(allCommands);
+    if (isOpen) {
+      if (!prevIsOpen) {
+        setQuery('');
+        setSelectedIndex(0);
+      }
+      setVisibleCommands(evaluateVisibleCommands(allCommands));
+    }
+  }
 
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-    }
+    if (!isOpen) return;
+    pointerRef.current = { x: Number.NaN, y: Number.NaN };
+    inputRef.current?.focus();
   }, [isOpen]);
 
-  const available = useMemo(() => {
-    if (!isOpen) return [];
-    const visible = allCommands.filter((entry) => {
-      if (!entry.command.when) return true;
-      try {
-        return entry.command.when();
-      } catch {
-        return false;
-      }
-    });
-    const needle = query.trim().toLowerCase();
-    if (!needle) return visible;
-    return visible.filter((entry) => {
-      const hay = [entry.command.title, entry.command.category, entry.command.description, entry.command.id]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(needle);
-    });
-  }, [allCommands, isOpen, query]);
+  const searchIndex = useMemo(
+    () =>
+      new SearchIndex(visibleCommands, (entry) => ({
+        names: [
+          entry.command.title,
+          ...(entry.command.keywords ?? []),
+          categoryOf(entry),
+          entry.command.description ?? '',
+          entry.command.id,
+        ],
+      })),
+    [visibleCommands],
+  );
 
-  const activeIndex = available.length === 0 ? -1 : Math.min(selectedIndex, available.length - 1);
+  const trimmedQuery = query.trim();
+  const searching = trimmedQuery.length > 0;
+  const items = useMemo(
+    () => (searching ? searchIndex.search(trimmedQuery) : visibleCommands),
+    [searching, searchIndex, trimmedQuery, visibleCommands],
+  );
+
+  const hasNamedCategories = useMemo(
+    () => visibleCommands.some((entry) => categoryOf(entry).length > 0),
+    [visibleCommands],
+  );
+
+  const activeIndex = items.length === 0 ? -1 : Math.min(selectedIndex, items.length - 1);
+  const activeEntry = activeIndex >= 0 ? items[activeIndex] : undefined;
+  const activeOptionId = activeEntry ? `${listboxId}-opt-${activeEntry.command.id}` : undefined;
+
+  useLayoutEffect(() => {
+    if (!shouldScrollActiveRef.current || !activeEntry) return;
+    shouldScrollActiveRef.current = false;
+    const container = listboxRef.current;
+    const option = optionRefs.current.get(activeEntry.command.id);
+    if (!container || !option) return;
+
+    if (activeIndex === 0) {
+      container.scrollTop = 0;
+      return;
+    }
+
+    // Match the listbox's `p-1.5` (6px) inset so the revealed row never clips against the scrollport edge.
+    const inset = 6;
+    const containerRect = container.getBoundingClientRect();
+    const topTarget = option.previousElementSibling ?? option;
+    const topRect = topTarget.getBoundingClientRect();
+    const optionRect = option.getBoundingClientRect();
+    const topEdge = containerRect.top + inset;
+    const bottomEdge = containerRect.bottom - inset;
+
+    if (topRect.top < topEdge) {
+      container.scrollTop -= topEdge - topRect.top;
+    } else if (optionRect.bottom > bottomEdge) {
+      container.scrollTop += optionRect.bottom - bottomEdge;
+    }
+  }, [activeEntry, activeIndex]);
+
+  const resolveShortcutLabel = useCallback(
+    (entry: RegisteredCommand): string | undefined => {
+      const action = commandKeybindingActions[entry.command.id];
+      const configuredChord = action ? bindings[action][0] : undefined;
+      if (configuredChord) return chordLabel(configuredChord, isMac);
+      const raw = entry.command.defaultShortcut;
+      if (!raw) return undefined;
+      const normalized = normalizeCommandShortcut(raw, isMac);
+      return normalized ? chordLabel(normalized, isMac) : undefined;
+    },
+    [bindings],
+  );
 
   const runSelected = (index: number) => {
-    const picked = available[index];
+    const picked = items[index];
     if (!picked) return;
     onClose();
-    void executeCommand(picked.command.id);
+    requestAnimationFrame(() => {
+      void runRegisteredCommand(picked.command.id).catch((error: unknown) => {
+        console.error(`[extension:${picked.extensionId}] command "${picked.command.id}" failed`, error);
+        toast.danger(errorMessage(error));
+      });
+    });
+  };
+
+  const clearQuery = () => {
+    setQuery('');
+    setSelectedIndex(0);
+    inputRef.current?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const chord = chordOf(event.nativeEvent);
+    if (chord && bindings['nav.commands'].includes(chord)) {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      if (available.length > 0) setSelectedIndex((prev) => (prev + 1) % available.length);
+      if (items.length > 0) {
+        shouldScrollActiveRef.current = true;
+        setSelectedIndex((prev) => (prev + 1) % items.length);
+      }
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      if (available.length > 0) setSelectedIndex((prev) => (prev - 1 + available.length) % available.length);
+      if (items.length > 0) {
+        shouldScrollActiveRef.current = true;
+        setSelectedIndex((prev) => (prev - 1 + items.length) % items.length);
+      }
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (activeIndex >= 0) runSelected(activeIndex);
@@ -64,72 +202,132 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
 
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
-      <Modal.Container placement="top">
-        <Modal.Dialog aria-label="命令面板" className="mt-16 w-[30rem] max-w-[calc(100vw-2rem)] overflow-hidden p-0">
-          <div onKeyDown={onKeyDown}>
-            <div className="flex items-center gap-2 border-separator border-b px-3.5 py-2.5">
+      <Modal.Container
+        placement="top"
+        scroll="inside"
+        className="px-4 pt-12 pb-6 sm:px-6 sm:pt-[min(14vh,5.5rem)] sm:pb-8"
+      >
+        <Modal.Dialog
+          aria-label="命令面板"
+          className="flex max-h-[min(28rem,calc(100vh-5rem))] w-[min(32rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-separator bg-overlay p-0 shadow-overlay"
+        >
+          <div onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col">
+            <div className="flex h-12 shrink-0 items-center gap-2.5 border-separator border-b px-4">
               <Search className="size-4 shrink-0 text-muted" aria-hidden="true" />
-              <TextField
+              <input
+                ref={inputRef}
+                autoFocus
+                type="text"
+                role="combobox"
                 aria-label="搜索命令"
+                aria-expanded={true}
+                aria-autocomplete="list"
+                aria-controls={listboxId}
+                aria-activedescendant={activeOptionId}
+                spellCheck={false}
+                autoComplete="off"
                 value={query}
-                onChange={(next) => {
-                  setQuery(next);
+                onChange={(event) => {
+                  setQuery(event.target.value);
                   setSelectedIndex(0);
+                  shouldScrollActiveRef.current = true;
                 }}
-                className="flex-1"
-              >
-                <Input
-                  autoFocus
-                  placeholder="输入命令名称…"
-                  className="border-0 bg-transparent px-0 py-0 text-sm shadow-none outline-none ring-0 focus:ring-0"
-                />
-              </TextField>
+                placeholder="搜索命令…"
+                className="min-w-0 flex-1 bg-transparent text-foreground text-sm outline-none placeholder:text-muted"
+              />
+              {query.length > 0 && (
+                <CloseButton aria-label="清空搜索" onPress={clearQuery} className="size-6 shrink-0" />
+              )}
             </div>
-            <div role="listbox" aria-label="可用命令" className="max-h-72 overflow-y-auto p-1.5">
-              {available.length === 0 ? (
-                <p className="px-3 py-6 text-center text-muted text-xs">
-                  {query.trim() ? '未找到匹配的命令' : '暂无可用命令'}
-                </p>
+
+            <div
+              ref={listboxRef}
+              id={listboxId}
+              role="listbox"
+              aria-label="可用命令"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5"
+            >
+              {items.length === 0 ? (
+                <div className="px-4 py-10 text-center text-muted text-sm">
+                  {searching ? '未找到匹配的命令' : '暂无可用命令'}
+                </div>
               ) : (
-                available.map((entry, index) => {
-                  const selected = index === activeIndex;
-                  const shortcut = entry.command.defaultShortcut
-                    ? chordLabel(platformChord(entry.command.defaultShortcut, isMac), isMac)
-                    : undefined;
-                  return (
-                    <button
-                      key={entry.command.id}
-                      type="button"
-                      role="option"
-                      aria-selected={selected}
-                      onMouseEnter={() => setSelectedIndex(index)}
-                      onClick={() => runSelected(index)}
-                      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
-                        selected ? 'bg-accent-soft text-accent-soft-foreground' : 'hover:bg-default-hover'
-                      }`}
-                    >
-                      <span className="flex size-5 shrink-0 items-center justify-center text-muted">
-                        {entry.command.icon ?? <Terminal className="size-3.5" aria-hidden="true" />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          {entry.command.category && (
-                            <span className="shrink-0 text-muted text-xs">{entry.command.category}</span>
-                          )}
-                          <span className="truncate font-medium">{entry.command.title}</span>
-                        </span>
-                        {entry.command.description && (
-                          <span className="mt-0.5 block truncate text-muted text-xs">{entry.command.description}</span>
+                <div className="space-y-0.5">
+                  {items.map((entry, index) => {
+                    const selected = index === activeIndex;
+                    const category = categoryOf(entry);
+                    const prevItem = index > 0 ? items[index - 1] : undefined;
+                    const prevCategory = prevItem ? categoryOf(prevItem) : undefined;
+                    const showSection = !searching && hasNamedCategories && (index === 0 || prevCategory !== category);
+                    const shortcut = resolveShortcutLabel(entry);
+                    const optionId = `${listboxId}-opt-${entry.command.id}`;
+
+                    return (
+                      <div key={entry.command.id}>
+                        {showSection && (
+                          <div
+                            className={`px-2.5 pb-1 font-medium text-[11px] text-muted ${index > 0 ? 'pt-2.5' : 'pt-1'}`}
+                          >
+                            {category || uncategorizedLabel}
+                          </div>
                         )}
-                      </span>
-                      {shortcut && (
-                        <kbd className="shrink-0 rounded-md bg-default px-1.5 py-0.5 font-mono text-[11px] text-muted">
-                          {shortcut}
-                        </kbd>
-                      )}
-                    </button>
-                  );
-                })
+                        <button
+                          ref={(element) => {
+                            if (element) optionRefs.current.set(entry.command.id, element);
+                            else optionRefs.current.delete(entry.command.id);
+                          }}
+                          id={optionId}
+                          type="button"
+                          role="option"
+                          tabIndex={-1}
+                          aria-selected={selected}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseMove={(event) => {
+                            if (event.clientX === pointerRef.current.x && event.clientY === pointerRef.current.y) {
+                              return;
+                            }
+                            pointerRef.current = { x: event.clientX, y: event.clientY };
+                            if (activeIndex !== index) setSelectedIndex(index);
+                          }}
+                          onClick={() => runSelected(index)}
+                          className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm outline-none ${
+                            selected ? 'bg-accent-soft text-accent-soft-foreground' : 'text-foreground'
+                          }`}
+                        >
+                          <span
+                            className={`flex size-5 shrink-0 items-center justify-center [&_svg]:size-4 ${
+                              selected ? 'text-accent-soft-foreground' : 'text-muted'
+                            }`}
+                          >
+                            {entry.command.icon ?? <Command className="size-4" aria-hidden="true" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{entry.command.title}</span>
+                            {entry.command.description && (
+                              <span
+                                className={`mt-0.5 block truncate text-xs ${
+                                  selected ? 'text-accent-soft-foreground/75' : 'text-muted'
+                                }`}
+                              >
+                                {entry.command.description}
+                              </span>
+                            )}
+                          </span>
+                          {searching && category && (
+                            <span
+                              className={`shrink-0 text-xs ${
+                                selected ? 'text-accent-soft-foreground/75' : 'text-muted'
+                              }`}
+                            >
+                              {category}
+                            </span>
+                          )}
+                          {shortcut && <Kbd className="shrink-0 font-mono text-[11px]">{shortcut}</Kbd>}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>

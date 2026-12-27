@@ -20,9 +20,15 @@ export const groupFilesEssentialExtension: RendererExtensionDefinition = {
     ctx.commands.register({
       id: 'group.files.open',
       title: '查看群文件',
+      category: '当前会话',
+      keywords: ['群文件', '文件', 'files'],
+      icon: <FolderOpen className="size-4" aria-hidden="true" />,
+      priority: 60,
       when: () => ctx.workspace.getActiveChat()?.peer.scene === 'group',
       run: (groupUin) => {
-        const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
+        const active = ctx.workspace.getActiveChat();
+        const uin =
+          typeof groupUin === 'number' ? groupUin : active?.peer.scene === 'group' ? active.peer.uin : undefined;
         if (typeof uin === 'number') open(uin);
       },
     });

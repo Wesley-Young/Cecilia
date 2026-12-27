@@ -34,7 +34,9 @@ export const qzoneRendererExtension: RendererExtensionDefinition = {
       id: 'qzone.open',
       title: '打开 QQ 空间',
       category: '导航',
-      icon: <Compass className="size-3.5" aria-hidden="true" />,
+      keywords: ['空间', '动态', 'qzone'],
+      icon: <Compass className="size-4" aria-hidden="true" />,
+      priority: 80,
       run: () => openQzoneView(),
     });
 

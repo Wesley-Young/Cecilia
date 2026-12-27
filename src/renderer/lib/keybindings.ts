@@ -6,7 +6,7 @@ import {
   type Keybindings,
   keybindingActions,
   keybindingContexts,
-  platformChord,
+  normalizeCommandShortcut,
   resolveKeybindings,
 } from '@acidify/cecilia-core/model/keybinding';
 import { useQuery } from '@tanstack/react-query';
@@ -92,6 +92,17 @@ export const keybindingGroups: readonly { label: string; hint?: string; actions:
   },
   { label: '全局', hint: '窗口在后台时也生效', actions: ['window.toggle'] },
 ];
+
+/** Built-in command IDs whose displayed shortcut follows the user's configured keybinding action. */
+export const commandKeybindingActions: Readonly<Partial<Record<string, KeybindingAction>>> = {
+  'chat.search.toggle': 'chat.search',
+  'group.members.toggle': 'chat.members',
+  'workspace.nav.chats': 'nav.chats',
+  'workspace.nav.contacts': 'nav.contacts',
+  'workspace.nav.settings': 'nav.settings',
+  'workspace.chat.close': 'chat.close',
+  'workspace.chat.nextUnread': 'chat.nextUnread',
+};
 
 const defaults = defaultKeybindings(isMac);
 
@@ -185,7 +196,7 @@ export function useKeybindingDispatcher() {
         for (const entry of getCommands()) {
           const shortcut = entry.command.defaultShortcut;
           if (!shortcut) continue;
-          if (platformChord(shortcut, isMac) !== chord) continue;
+          if (normalizeCommandShortcut(shortcut, isMac) !== chord) continue;
           if (entry.command.when) {
             try {
               if (!entry.command.when()) continue;

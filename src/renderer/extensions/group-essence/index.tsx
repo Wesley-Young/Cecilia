@@ -27,9 +27,15 @@ export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
     ctx.commands.register({
       id: 'group.essence.open',
       title: '查看群精华',
+      category: '当前会话',
+      keywords: ['群精华', '精华消息', 'essence'],
+      icon: <Sparkles className="size-4" aria-hidden="true" />,
+      priority: 70,
       when: () => ctx.workspace.getActiveChat()?.peer.scene === 'group',
       run: (groupUin) => {
-        const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
+        const active = ctx.workspace.getActiveChat();
+        const uin =
+          typeof groupUin === 'number' ? groupUin : active?.peer.scene === 'group' ? active.peer.uin : undefined;
         if (typeof uin === 'number') open(uin);
       },
     });

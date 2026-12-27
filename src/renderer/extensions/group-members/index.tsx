@@ -37,6 +37,11 @@ export const groupMembersEssentialExtension: RendererExtensionDefinition = {
     ctx.commands.register({
       id: 'group.members.toggle',
       title: '显示 / 隐藏群成员',
+      category: '当前会话',
+      keywords: ['群成员', '成员列表', 'members'],
+      icon: <Users className="size-4" aria-hidden="true" />,
+      priority: 90,
+      when: () => ctx.workspace.getActiveChat()?.peer.scene === 'group',
       run: () => {
         const chat = ctx.workspace.getActiveChat();
         if (chat?.peer.scene === 'group') ctx.workspace.toggleSidePanel(groupMembersPanelId);

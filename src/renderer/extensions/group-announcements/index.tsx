@@ -57,8 +57,15 @@ export const groupAnnouncementsEssentialExtension: RendererExtensionDefinition =
     ctx.commands.register({
       id: 'group.announcements.open',
       title: '查看群公告',
+      category: '当前会话',
+      keywords: ['群公告', '公告', 'announcements'],
+      icon: <Megaphone className="size-4" aria-hidden="true" />,
+      priority: 80,
+      when: () => ctx.workspace.getActiveChat()?.peer.scene === 'group',
       run: (groupUin, highlightId) => {
-        const uin = typeof groupUin === 'number' ? groupUin : ctx.workspace.getActiveChat()?.peer.uin;
+        const active = ctx.workspace.getActiveChat();
+        const uin =
+          typeof groupUin === 'number' ? groupUin : active?.peer.scene === 'group' ? active.peer.uin : undefined;
         const targetId = typeof highlightId === 'string' && highlightId.trim() ? highlightId.trim() : undefined;
         if (typeof uin === 'number') open(uin, targetId);
       },

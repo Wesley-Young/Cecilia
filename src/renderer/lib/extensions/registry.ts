@@ -2,6 +2,7 @@ import { type ChatMessage, noticeSegment, recallNotice } from '@acidify/cecilia-
 import type { NoticeSegment, Segment, VideoSegment } from '@acidify/cecilia-core/model/segment';
 import { useSyncExternalStore } from 'react';
 
+import { compareNames } from '@/lib/collate';
 import type {
   AfterSendEvent,
   AfterSendHook,
@@ -128,22 +129,50 @@ export interface RegisteredCommand {
   command: CommandContribution;
 }
 
-const commandMap = new Map<string, RegisteredCommand>();
+const commandStacks = new Map<string, RegisteredCommand[]>();
 const commandListeners = new Set<() => void>();
 let commandSnapshot: readonly RegisteredCommand[] = [];
 
+function activeCommand(id: string): RegisteredCommand | undefined {
+  return commandStacks.get(id)?.at(-1);
+}
+
 function notifyCommands() {
-  commandSnapshot = [...commandMap.values()].sort((a, b) => a.command.title.localeCompare(b.command.title));
+  const entries: RegisteredCommand[] = [];
+  for (const stack of commandStacks.values()) {
+    const top = stack.at(-1);
+    if (top) entries.push(top);
+  }
+  entries.sort(
+    (a, b) =>
+      (b.command.priority ?? 0) - (a.command.priority ?? 0) ||
+      compareNames(a.command.title, b.command.title) ||
+      a.extensionId.localeCompare(b.extensionId) ||
+      a.command.id.localeCompare(b.command.id),
+  );
+  commandSnapshot = entries;
   for (const listener of commandListeners) listener();
 }
 
 export function registerCommand(extensionId: string, command: CommandContribution): Disposable {
   const entry: RegisteredCommand = { extensionId, command };
-  commandMap.set(command.id, entry);
+  const stack = commandStacks.get(command.id) ?? [];
+  const previous = stack.at(-1);
+  if (previous) {
+    console.warn(
+      `[extension:${extensionId}] command "${command.id}" overrides existing command from "${previous.extensionId}"`,
+    );
+  }
+  stack.push(entry);
+  commandStacks.set(command.id, stack);
   notifyCommands();
   return () => {
-    if (commandMap.get(command.id) === entry) {
-      commandMap.delete(command.id);
+    const current = commandStacks.get(command.id);
+    if (!current) return;
+    const index = current.lastIndexOf(entry);
+    if (index !== -1) {
+      current.splice(index, 1);
+      if (current.length === 0) commandStacks.delete(command.id);
       notifyCommands();
     }
   };
@@ -166,11 +195,18 @@ export function useCommands(): readonly RegisteredCommand[] {
 }
 
 export function hasCommand(id: string): boolean {
-  return commandMap.has(id);
+  return activeCommand(id) !== undefined;
+}
+
+/** Runs a registered command and propagates any rejection to the caller (used by UI triggers like CommandPalette). */
+export async function runRegisteredCommand<T = unknown>(id: string, ...args: unknown[]): Promise<T | undefined> {
+  const entry = activeCommand(id);
+  if (!entry) return undefined;
+  return (await entry.command.run(...args)) as T;
 }
 
 export async function executeCommand<T = unknown>(id: string, ...args: unknown[]): Promise<T | undefined> {
-  const entry = commandMap.get(id);
+  const entry = activeCommand(id);
   if (!entry) return undefined;
   try {
     return (await entry.command.run(...args)) as T;

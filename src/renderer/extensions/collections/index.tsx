@@ -79,7 +79,9 @@ export const collectionsRendererExtension: RendererExtensionDefinition = {
       id: 'collections.open',
       title: '打开 QQ 收藏',
       category: '导航',
-      icon: <Bookmark className="size-3.5" aria-hidden="true" />,
+      keywords: ['收藏', 'collections'],
+      icon: <Bookmark className="size-4" aria-hidden="true" />,
+      priority: 70,
       run: () => openCollectionsView(),
     });
 
@@ -87,7 +89,9 @@ export const collectionsRendererExtension: RendererExtensionDefinition = {
       id: 'collections.create',
       title: '新建收藏',
       category: '收藏',
-      icon: <Plus className="size-3.5" aria-hidden="true" />,
+      keywords: ['创建收藏', '笔记', 'collections'],
+      icon: <Plus className="size-4" aria-hidden="true" />,
+      priority: 50,
       run: () => openCollectionsView({ create: true }),
     });
 
