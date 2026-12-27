@@ -1,6 +1,6 @@
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-import { decode as decodeSilk } from 'silk-wasm';
+import { decode as decodeSilk, isSilk, isWav } from 'silk-wasm';
 
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -15,19 +15,11 @@ const maxRecordBytes = 10 * 1024 * 1024;
 const defaultMaxCacheBytes = 100 * 1024 * 1024;
 const pruneTargetRatio = 0.8;
 
-/** Tencent SILK V3 magic header: leading `0x02` followed by `#!SILK_V3`. */
-const tencentSilkHeader = [0x02, 0x23, 0x21, 0x53, 0x49, 0x4c, 0x4b, 0x5f, 0x56, 0x33] as const;
-
 function assertProfileId(accountId: string): string {
   if (!safeProfile.test(accountId)) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
   return accountId;
-}
-
-function isTencentSilk(data: Uint8Array): boolean {
-  if (data.byteLength <= tencentSilkHeader.length) return false;
-  return tencentSilkHeader.every((byte, index) => data[index] === byte);
 }
 
 /** Wraps signed 16-bit little-endian mono PCM samples in a standard 44-byte RIFF/WAVE header. */
@@ -157,19 +149,9 @@ export class VoiceCache {
       // Not archived yet.
     }
     let wav: Uint8Array;
-    if (
-      raw.byteLength > 44 &&
-      raw[0] === 0x52 &&
-      raw[1] === 0x49 &&
-      raw[2] === 0x46 &&
-      raw[3] === 0x46 &&
-      raw[8] === 0x57 &&
-      raw[9] === 0x41 &&
-      raw[10] === 0x56 &&
-      raw[11] === 0x45
-    ) {
+    if (isWav(raw)) {
       wav = raw;
-    } else if (isTencentSilk(raw)) {
+    } else if (isSilk(raw)) {
       try {
         const decoded = await decodeSilk(raw, silkSampleRate);
         if (decoded.data.byteLength === 0) return false;
@@ -296,7 +278,8 @@ export class VoiceCache {
   }
 
   private async decodeRaw(raw: Uint8Array): Promise<Uint8Array> {
-    if (!isTencentSilk(raw)) {
+    if (isWav(raw)) return raw;
+    if (!isSilk(raw)) {
       const head = Buffer.from(raw.subarray(0, 16)).toString('hex');
       this.logger.warn(`Unsupported voice payload (${raw.byteLength} bytes, head=${head})`);
       throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的语音格式' });

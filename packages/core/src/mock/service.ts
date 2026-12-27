@@ -1866,12 +1866,27 @@ export class MockClient extends ChatClient {
 
   async getCollectionContents(cids: string[]): Promise<CollectionContent[]> {
     this.ensureOnline();
-    return this.collectionStore.contents(cids);
+    const items = await this.getCollectionFullItems(cids);
+    return items.map((entry) => entry.content).filter((content): content is CollectionContent => content !== null);
   }
 
   async getCollectionFullItems(cids: string[]): Promise<CollectionFullItem[]> {
     this.ensureOnline();
-    return this.collectionStore.fullItems(cids);
+    const items = this.collectionStore.fullItems(cids);
+    return Promise.all(
+      items.map(async (entry) => {
+        if (entry.item?.type !== 'audio' || entry.content?.audio?.dataBase64) return entry;
+        const durationSec = Math.max(1, Math.min(8, Math.round((entry.item.summary?.audio?.duration ?? 4000) / 1000)));
+        const silk = await synthesizeMockSilk(durationSec, entry.item.cid.length);
+        const dataBase64 = Buffer.from(silk.buffer, silk.byteOffset, silk.byteLength).toString('base64');
+        const content: CollectionContent = {
+          text: entry.content?.text ?? null,
+          audio: { dataBase64 },
+          richMedia: entry.content?.richMedia ?? null,
+        };
+        return { item: entry.item, content };
+      }),
+    );
   }
 
   async applyCollectionFileDownload(cid: string, fileInfo: CollectionFileInfo): Promise<CollectionFileDownloadInfo> {

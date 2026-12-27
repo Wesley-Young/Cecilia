@@ -11,9 +11,10 @@ import {
 } from '@acidify/cecilia-core/model/collection';
 import { Button, Skeleton, toast } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
-import { Copy, ExternalLink, Film, Folder, Forward, MapPin, Mic, Pencil, Trash2, User, Users } from 'lucide-react';
+import { Copy, ExternalLink, Film, Folder, Forward, MapPin, Pencil, Trash2, User, Users } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 
+import CollectionAudioPlayer from '@/components/CollectionAudioPlayer';
 import CollectionFileRow from '@/components/CollectionFileRow';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type GalleryItem, useImageViewer } from '@/components/ImageViewer';
@@ -25,7 +26,7 @@ import {
   collectionMediaUrl,
   resolveRichMediaHeading,
 } from '@/lib/collections';
-import { videoDuration, voiceDuration } from '@/lib/format';
+import { videoDuration } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** Displays the sender (and group chat, when collected from a group) with clear visual hierarchy. */
@@ -496,23 +497,18 @@ export default function CollectionDetailView({
           })()}
 
         {item.type === 'audio' &&
-          summary?.audio &&
+          (summary?.audio || content?.audio) &&
           (() => {
-            const audioSeconds = collectionAudioSeconds(summary.audio.duration);
+            const audioSeconds = summary?.audio ? collectionAudioSeconds(summary.audio.duration) : 0;
             return (
               <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex size-9 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">
-                    <Mic className="size-4" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <p className="font-medium text-sm">语音收藏</p>
-                    {audioSeconds > 0 && (
-                      <p className="text-muted text-xs tabular-nums">{voiceDuration(audioSeconds)}</p>
-                    )}
-                  </div>
-                </div>
-                {summary.audio.stt && (
+                <CollectionAudioPlayer
+                  cid={item.cid}
+                  durationSeconds={audioSeconds}
+                  dataBase64={content?.audio?.dataBase64}
+                  disabled={!online && !content?.audio?.dataBase64}
+                />
+                {summary?.audio?.stt && (
                   <div className="rounded-xl bg-default/50 p-3.5">
                     <p className="mb-1 font-medium text-muted text-xs">转写文字</p>
                     <p className="selectable whitespace-pre-wrap break-words text-sm leading-relaxed">
@@ -520,7 +516,7 @@ export default function CollectionDetailView({
                     </p>
                   </div>
                 )}
-                {summary.audio.note && (
+                {summary?.audio?.note && (
                   <p className="selectable whitespace-pre-wrap break-words text-muted text-sm">{summary.audio.note}</p>
                 )}
               </div>
