@@ -16,6 +16,7 @@ import type {
   CollectionCustomGroupList,
   CollectionDeleteResult,
   CollectionEditResult,
+  CollectionEmbeddedMediaUpload,
   CollectionFileDownloadInfo,
   CollectionFileInfo,
   CollectionFullItem,
@@ -24,6 +25,7 @@ import type {
   CollectionListOptions,
   CollectionPage,
   CollectionUserInfo,
+  CreateMediaCollectionInput,
   CreateTextCollectionInput,
 } from '#core/model/collection.ts';
 import {
@@ -1882,9 +1884,18 @@ export class MockClient extends ChatClient {
     return this.collectionStore.createText(input);
   }
 
-  async editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult> {
+  async createMediaCollection(input: CreateMediaCollectionInput): Promise<CollectionCreateResult> {
     this.ensureOnline();
-    return this.collectionStore.editItem(item, content);
+    return this.collectionStore.createMedia(input);
+  }
+
+  async editCollectionItem(
+    item: CollectionItem,
+    content: CollectionContent,
+    mediaUploads?: readonly CollectionEmbeddedMediaUpload[],
+  ): Promise<CollectionEditResult> {
+    this.ensureOnline();
+    return this.collectionStore.editItem(item, content, mediaUploads);
   }
 
   async deleteCollectionItems(cids: string[]): Promise<CollectionDeleteResult> {

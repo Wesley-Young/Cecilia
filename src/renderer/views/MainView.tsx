@@ -63,14 +63,10 @@ import SidebarTabs, {
   type SidebarTab,
   tabLabels,
 } from '@/components/SidebarTabs';
+import { useCollectMessages } from '@/components/useCollect';
 import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
-import {
-  formatMessagesForCollection,
-  invalidateCollectionsQueries,
-  registerCollectionsOpener,
-  setCollectionsAccount,
-} from '@/lib/collections';
+import { registerCollectionsOpener, setCollectionsAccount } from '@/lib/collections';
 import { isFriendListReady } from '@/lib/contacts';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
 import {
@@ -204,14 +200,8 @@ const ChatPane = memo(function ChatPane({
   const sendBotCommand = useMutation(core.messages.send.mutationOptions());
   const forwardMerged = useMutation(core.messages.forward.mutationOptions());
   const forwardSingle = useMutation(core.messages.forwardSingle.mutationOptions());
-  const collectSelected = useMutation({
-    ...core.collections.createText.mutationOptions(),
-    onSuccess: (result) => {
-      invalidateCollectionsQueries(result.cid);
-      exitSelect();
-      toast('已添加到收藏');
-    },
-    onError: (error) => toast.danger(errorMessage(error)),
+  const collectSelected = useCollectMessages({
+    onSuccess: () => exitSelect(),
   });
   const composerMessageFlow = useComposerMessageFlow();
   const mentionOnReply = useMentionOnReply();
@@ -517,23 +507,11 @@ const ChatPane = memo(function ChatPane({
   }, [atAllSeq, atMeSeq, mutate, peer, replyMeSeq, unread, windowFocused]);
   const handleCollectSelected = useCallback(() => {
     if (!online || selectedIds.size === 0 || collectSelected.isPending) return;
-    const cached = queryClient.getQueryData(core.messages.history.infiniteQueryKey(historyInput({ scene, uin })));
-    const picked: ChatMessage[] = [];
-    const seen = new Set<number>();
-    for (const page of cached?.pages ?? []) {
-      for (const msg of page.messages) {
-        if (!selectedIds.has(msg.id) || seen.has(msg.id)) continue;
-        seen.add(msg.id);
-        picked.push(msg);
-      }
-    }
-    if (picked.length === 0) {
-      toast.danger('未能读取所选消息内容');
-      return;
-    }
-    picked.sort((a, b) => a.time - b.time || a.id - b.id);
-    const payload = formatMessagesForCollection(conversation.name, picked);
-    collectSelected.mutate(payload);
+    collectSelected.mutate({
+      peer: { scene, uin },
+      messageIds: [...selectedIds],
+      conversationName: conversation.name,
+    });
   }, [collectSelected, conversation.name, online, scene, selectedIds, uin]);
 
   const handleSend = useCallback(() => {

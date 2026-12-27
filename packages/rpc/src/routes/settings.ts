@@ -4,6 +4,7 @@ import {
   customAppInfoId,
   isValidSubAppId,
   parseAppInfoBuild,
+  validateSignUrl,
 } from '@acidify/cecilia-core/model/settings';
 import { z } from 'zod';
 
@@ -24,11 +25,10 @@ const settingsInput = z
     signUrl: z
       .string()
       .trim()
-      .min(1, '请填写签名服务地址')
-      .refine(
-        (value) => /^https?:\/\//.test(value) && URL.canParse(value),
-        '签名服务地址应以 http:// 或 https:// 开头',
-      ),
+      .superRefine((value, ctx) => {
+        const error = validateSignUrl(value);
+        if (error) ctx.addIssue({ code: 'custom', message: error });
+      }),
     /** Omitted or empty to keep the saved token. */
     signToken: z
       .string()

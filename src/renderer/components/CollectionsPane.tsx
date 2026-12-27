@@ -493,12 +493,19 @@ export default function CollectionsPane() {
           // Fall back to summary brief when full content lookup fails.
         }
       }
+      const initialPics = resolvedContent?.richMedia?.picList.length
+        ? resolvedContent.richMedia.picList
+        : (item.summary?.richMedia?.picList ?? []);
+      const initialFiles = resolvedContent?.richMedia?.fileList ?? [];
       openCollectionEditor({
         mode: 'edit',
         cid: item.cid,
+        itemType: item.type === 'text' ? 'text' : 'rich_media',
         initialTitle: item.summary?.richMedia?.title ?? '',
         initialText: extractCollectionPlainText(item, resolvedContent),
         initialGroupId: item.customGroupId,
+        initialPics,
+        initialFiles,
       });
     },
     [online],

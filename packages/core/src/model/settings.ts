@@ -17,6 +17,39 @@ export interface CustomAppInfo {
 
 const maxInt32 = 2_147_483_647;
 const customVersionPattern = /^\d+(?:\.\d+)+-(\d+)$/;
+const httpSignUrlPattern = /^https?:\/\//i;
+const fileSignUrlPattern = /^file:\/\//i;
+const fileSignExtensionPattern = /\.(?:mjs|node)$/i;
+
+/** Reports whether `value` is a `file://` local sign module URL. */
+export function isFileSignUrl(value: string): boolean {
+  return fileSignUrlPattern.test(value.trim());
+}
+
+/**
+ * Validates a sign service URL. Accepts `http://` / `https://` Lagrange V2 sign servers, or `file://` URLs pointing
+ * to a local `.mjs` ES module or `.node` native addon. Returns a validation error message, or `null` when valid.
+ */
+export function validateSignUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return '请填写签名服务地址';
+  if (httpSignUrlPattern.test(trimmed)) {
+    return URL.canParse(trimmed) ? null : '签名服务地址应以 http://、https:// 或 file:// 开头';
+  }
+  if (fileSignUrlPattern.test(trimmed)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return '本地签名模块地址应为指向 .mjs 或 .node 文件的 file:// URL';
+    }
+    if (parsed.protocol !== 'file:' || !fileSignExtensionPattern.test(parsed.pathname)) {
+      return '本地签名模块地址须指向 .mjs 或 .node 文件';
+    }
+    return null;
+  }
+  return '签名服务地址应以 http://、https:// 或 file:// 开头';
+}
 
 export function isAppInfoPlatform(value: unknown): value is AppInfoPlatform {
   return value === 'Linux' || value === 'Mac' || value === 'Windows';
@@ -50,7 +83,7 @@ export function parseCustomAppInfo(value: unknown): CustomAppInfo | undefined {
 export interface AccountSettings {
   /** The account to log in as. The sign service needs it before the QR code is scanned. */
   uin: number | null;
-  /** A Lagrange V2 sign service. */
+  /** A Lagrange V2 HTTP(S) sign service URL, or a `file://` URL pointing to a local `.mjs` or `.node` module. */
   signUrl: string;
   signToken: string;
   /** Bundled PC AppInfo id (such as `Linux_39038`), or `'custom'` when using `customAppInfo`. */

@@ -151,6 +151,19 @@ export default function CollectionDetailView({
   const timeText = collectionDisplayTime(item.modifyTime || item.collectTime || item.createTime);
   const richMediaSections = content?.richMedia?.sections ?? [];
   const hasRichSections = richMediaSections.some((section) => section.items.length > 0);
+  const inlinePicKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const section of richMediaSections) {
+      for (const entry of section.items) {
+        if (entry.picInfo?.uri) keys.add(entry.picInfo.picId || entry.picInfo.uri);
+      }
+    }
+    return keys;
+  }, [richMediaSections]);
+  const trailingPics = useMemo(
+    () => allPics.filter((pic) => !inlinePicKeys.has(pic.picId || pic.uri)),
+    [allPics, inlinePicKeys],
+  );
   const richSectionText = useMemo(
     () =>
       richMediaSections
@@ -331,9 +344,9 @@ export default function CollectionDetailView({
               )
             )}
 
-            {!hasRichSections && allPics.length > 0 && (
+            {trailingPics.length > 0 && (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {allPics.map((pic, index) => (
+                {trailingPics.map((pic, index) => (
                   <button
                     key={pic.picId || index}
                     type="button"

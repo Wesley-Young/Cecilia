@@ -43,6 +43,7 @@ import {
   QrCodePollResultPending,
   QrCodeStatus,
   RecordFormat,
+  type SignProvider,
   TicketRenewalResultRejected,
   TicketRenewalResultSuccess,
   TicketRenewalResultUnusualDevice,
@@ -70,6 +71,7 @@ import {
   type CollectionCustomGroupList,
   type CollectionDeleteResult,
   type CollectionEditResult,
+  type CollectionEmbeddedMediaUpload,
   type CollectionFileDownloadInfo,
   type CollectionFileInfo,
   type CollectionFullItem,
@@ -78,6 +80,7 @@ import {
   type CollectionListOptions,
   type CollectionPage,
   type CollectionUserInfo,
+  type CreateMediaCollectionInput,
   type CreateTextCollectionInput,
   collectionKindToRawType,
 } from '#core/model/collection.ts';
@@ -113,7 +116,7 @@ import type {
 } from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
 import type { OutgoingSegment } from '#core/model/segment.ts';
-import { type AccountSettings, isComplete } from '#core/model/settings.ts';
+import { type AccountSettings, isComplete, isFileSignUrl } from '#core/model/settings.ts';
 import type {
   FriendSyncRange,
   GroupSyncRange,
@@ -125,11 +128,13 @@ import type {
 import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 import { resolveAppInfoJson } from './app-info.ts';
+import { createFileSignProvider } from './file-sign.ts';
 import type { IdentityCache } from './identities.ts';
 import {
   fromCollectionContent,
   fromCollectionFileInfo,
   fromCollectionItem,
+  fromCollectionMediaUpload,
   fromCollectionOrder,
   fromGroupMsgMask,
   fromGroupRequestType,
@@ -475,12 +480,19 @@ export class AcidifyClient extends ChatClient {
     await this.secrets.set(sessionKey, clearSessionCredentialsJson(existing));
   }
 
-  private createConnection(config: ClientOptionsConfig, sessionJson?: string): Connection {
-    const scope = new CoroutineScope(true);
-    const signUrl = this.signBridgeUrl
-      ? `${this.signBridgeUrl}/${Buffer.from(config.signUrl, 'utf8').toString('base64url')}`
-      : config.signUrl;
-    const signProvider = new LagrangeUrlSignProvider(scope, signUrl, config.signToken, BigInt(config.uin));
+  private async createConnection(config: ClientOptionsConfig, sessionJson?: string): Promise<Connection> {
+    let scope: CoroutineScope;
+    let signProvider: SignProvider;
+    if (isFileSignUrl(config.signUrl)) {
+      signProvider = await createFileSignProvider(config.signUrl, config.uin, this.ctx.logger);
+      scope = new CoroutineScope(true);
+    } else {
+      scope = new CoroutineScope(true);
+      const signUrl = this.signBridgeUrl
+        ? `${this.signBridgeUrl}/${Buffer.from(config.signUrl, 'utf8').toString('base64url')}`
+        : config.signUrl;
+      signProvider = new LagrangeUrlSignProvider(scope, signUrl, config.signToken, BigInt(config.uin));
+    }
     const client = AcidifyProtocolClient.createPc({
       appInfoJson: config.appInfoJson,
       sessionJson: sessionJson ?? null,
@@ -1111,7 +1123,20 @@ export class AcidifyClient extends ChatClient {
     }
     this.setState({ kind: 'logging-in', withSession: this.hasSession });
 
-    const connection = this.createConnection(config, saved?.raw);
+    let connection: Connection;
+    try {
+      connection = await this.createConnection(config, saved?.raw);
+    } catch (error) {
+      if (this.disposed || this.generation !== generation) return;
+      this.ctx.logger.warn('Login failed', error);
+      this.retries = 0;
+      this.setState({ kind: 'failed', message: describe(error), withSession: this.hasSession });
+      return;
+    }
+    if (this.disposed || this.generation !== generation) {
+      await this.destroyConnection(connection, false);
+      return;
+    }
     this.connection = connection;
     const { client, uin } = connection;
 
@@ -2240,12 +2265,14 @@ export class AcidifyClient extends ChatClient {
   async createTextCollection(input: CreateTextCollectionInput): Promise<CollectionCreateResult> {
     const { collections } = this.online();
     try {
+      const uploads =
+        input.mediaUploads && input.mediaUploads.length > 0 ? input.mediaUploads.map(fromCollectionMediaUpload) : null;
       const result = await collections.createTextItem(
         input.text,
         input.title ?? '',
         input.customGroupId ?? 0,
         input.needShareUrl ?? false,
-        null,
+        uploads,
       );
       return toCollectionCreateResult(result);
     } catch (error) {
@@ -2253,10 +2280,28 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  async editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult> {
+  async createMediaCollection(input: CreateMediaCollectionInput): Promise<CollectionCreateResult> {
     const { collections } = this.online();
     try {
-      const result = await collections.editItem(fromCollectionItem(item), fromCollectionContent(content), null);
+      const result = await collections.createMediaItem(
+        fromCollectionMediaUpload(input.media),
+        input.customGroupId ?? 0,
+      );
+      return toCollectionCreateResult(result);
+    } catch (error) {
+      throw this.collectionError(error, '上传媒体收藏失败');
+    }
+  }
+
+  async editCollectionItem(
+    item: CollectionItem,
+    content: CollectionContent,
+    mediaUploads?: readonly CollectionEmbeddedMediaUpload[],
+  ): Promise<CollectionEditResult> {
+    const { collections } = this.online();
+    try {
+      const uploads = mediaUploads && mediaUploads.length > 0 ? mediaUploads.map(fromCollectionMediaUpload) : null;
+      const result = await collections.editItem(fromCollectionItem(item), fromCollectionContent(content), uploads);
       return toCollectionEditResult(result);
     } catch (error) {
       throw this.collectionError(error, '编辑收藏失败');

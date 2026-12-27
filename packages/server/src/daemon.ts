@@ -7,6 +7,7 @@ import {
   type AccountSettings,
   customAppInfoId,
   parseCustomAppInfo,
+  validateSignUrl,
 } from '@acidify/cecilia-core/model/settings';
 import { type AccountsState, type AddAccountInput, ProfileStore, profileIdOf } from '@acidify/cecilia-core/profiles';
 import { trackAccountAlerts, trackAccountStatus } from '@acidify/cecilia-core/status';
@@ -441,6 +442,9 @@ export class CeciliaDaemon {
   private async addAccount(input: AddAccountInput): Promise<AccountsState> {
     if (this.options.mock) throw new ControlError('BAD_REQUEST', '模拟模式不支持添加账号');
     if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
+    const signUrl = input.signUrl.trim();
+    const signUrlError = validateSignUrl(signUrl);
+    if (signUrlError) throw new ControlError('BAD_REQUEST', signUrlError);
     if (input.appInfo === customAppInfoId) {
       if (!parseCustomAppInfo(input.customAppInfo)) {
         throw new ControlError('BAD_REQUEST', '自定义协议版本参数不正确');
@@ -458,7 +462,7 @@ export class CeciliaDaemon {
       if (this.profiles.has(id)) throw new ControlError('CONFLICT', '该 QQ 号已添加，请直接切换');
 
       await this.stopActiveAccount();
-      const initialSettings = this.profiles.resolveInitialSettings(input);
+      const initialSettings = this.profiles.resolveInitialSettings({ ...input, signUrl });
       await this.profiles.add(input.uin);
       await this.startActiveAccount(initialSettings);
       this.emitAccounts();

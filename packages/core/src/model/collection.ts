@@ -1,3 +1,5 @@
+import type { Peer } from './peer.ts';
+
 /** Normalized QQ Collection item kind corresponding to protocol `CollectionType`. */
 export type CollectionKind =
   | 'unknown'
@@ -319,11 +321,66 @@ export interface CollectionListOptions {
   category?: number | undefined;
 }
 
+/** Maximum byte size for a single direct RPC media upload (stays under the 64 MiB HTTP/2 CBOR frame cap). */
+export const maxCollectionRpcMediaBytes = 50 * 1024 * 1024;
+/** Maximum byte size when collecting a chat file attachment directly inside the account process. */
+export const maxCollectionFileBytes = 100 * 1024 * 1024;
+/** Maximum number of embedded attachments in a single rich-media collection create/edit call. */
+export const maxCollectionEmbeddedUploads = 20;
+/** Maximum number of chat messages collected in one batch. */
+export const maxCollectMessages = 100;
+
+/** Binary media attachment uploaded into a standalone media collection or embedded in a rich-media note. */
+export type CollectionMediaUpload =
+  | {
+      type: 'image';
+      data: Uint8Array;
+      width: number;
+      height: number;
+      fileName?: string | undefined;
+      note?: string | undefined;
+    }
+  | {
+      type: 'file';
+      data: Uint8Array;
+      fileName: string;
+    }
+  | {
+      type: 'video';
+      data: Uint8Array;
+      fileName: string;
+      /** Video duration in seconds. */
+      duration: number;
+      cover?: Uint8Array | undefined;
+      coverWidth?: number | undefined;
+      coverHeight?: number | undefined;
+      format?: number | undefined;
+      title?: string | undefined;
+    }
+  | {
+      type: 'audio';
+      data: Uint8Array;
+      /** Audio duration in milliseconds. */
+      duration: number;
+      fileName?: string | undefined;
+      note?: string | undefined;
+      stt?: string | undefined;
+    };
+
+/** Embedded attachments accepted by rich-media collections (`createTextItem` / `editItem`). */
+export type CollectionEmbeddedMediaUpload = Extract<CollectionMediaUpload, { type: 'image' | 'file' }>;
+
 export interface CreateTextCollectionInput {
   text: string;
   title?: string | undefined;
   customGroupId?: number | undefined;
   needShareUrl?: boolean | undefined;
+  mediaUploads?: readonly CollectionEmbeddedMediaUpload[] | undefined;
+}
+
+export interface CreateMediaCollectionInput {
+  media: CollectionMediaUpload;
+  customGroupId?: number | undefined;
 }
 
 export interface UpdateTextCollectionInput {
@@ -331,11 +388,43 @@ export interface UpdateTextCollectionInput {
   title?: string | undefined;
   text: string;
   customGroupId?: number | undefined;
+  /** Existing picture identifiers (`picId || uri`) to keep; when omitted, all existing pictures are kept. */
+  keepPicIds?: readonly string[] | undefined;
+  /** Existing file IDs (`fid`) to keep; when omitted, all existing files are kept. */
+  keepFileIds?: readonly string[] | undefined;
+  /** New images or files to upload and append to this rich-media collection. */
+  mediaUploads?: readonly CollectionEmbeddedMediaUpload[] | undefined;
 }
 
-/** Escapes plain text into QQ Collection rich-media section HTML matching acidify's createTextItem format. */
-export function buildCollectionRawHtml(text: string): string {
-  const escaped = text
+export interface CollectMessagesInput {
+  peer: Peer;
+  messageIds: readonly number[];
+  /** Optional partial plain-text selection from a single message. */
+  selectedText?: string | undefined;
+  /** Display name of the conversation, used in the title when collecting multiple messages. */
+  conversationName?: string | undefined;
+  customGroupId?: number | undefined;
+}
+
+export type CollectImageInput =
+  | {
+      type: 'image';
+      fileId: string;
+      width?: number | undefined;
+      height?: number | undefined;
+      fileName?: string | undefined;
+      note?: string | undefined;
+      customGroupId?: number | undefined;
+    }
+  | {
+      type: 'market-face';
+      emojiId: string;
+      note?: string | undefined;
+      customGroupId?: number | undefined;
+    };
+
+function escapeCollectionHtmlText(text: string): string {
+  return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -343,7 +432,62 @@ export function buildCollectionRawHtml(text: string): string {
     .replace(/'/g, '&#39;')
     .replace(/\r\n/g, '<br/>')
     .replace(/\n/g, '<br/>');
-  return `<div class="section last">${escaped}</div>`;
+}
+
+function escapeCollectionHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatCollectionPicUriForHtml(uri: string): string {
+  if (!uri) return '';
+  if (uri.startsWith('data:')) return uri;
+  if (uri.endsWith('/0')) return uri;
+  return uri.endsWith('/') ? `${uri}0` : `${uri}/0`;
+}
+
+function wrapCollectionSections(fragments: readonly string[]): string {
+  if (fragments.length === 0) return '';
+  return fragments
+    .map((fragment, index) =>
+      index === fragments.length - 1
+        ? `<div class="section last">${fragment}</div>`
+        : `<div class="section">${fragment}</div>`,
+    )
+    .join('');
+}
+
+/** Escapes plain text into QQ Collection rich-media section HTML matching acidify's createTextItem format. */
+export function buildCollectionRawHtml(text: string): string {
+  return wrapCollectionSections([escapeCollectionHtmlText(text)]);
+}
+
+/** Rebuilds QQ Collection rich-media HTML from plain text plus existing kept pictures and files. */
+export function buildCollectionRichMediaHtml(
+  text: string,
+  pics: readonly CollectionPicInfo[] = [],
+  files: readonly CollectionFileInfo[] = [],
+): string {
+  const fragments: string[] = [];
+  if (text.length > 0) fragments.push(escapeCollectionHtmlText(text));
+  for (const pic of pics) {
+    const src = escapeCollectionHtmlAttr(formatCollectionPicUriForHtml(pic.uri));
+    fragments.push(`<img src="${src}" style="max-width:100%" />`);
+  }
+  for (const file of files) {
+    const fid = escapeCollectionHtmlAttr(file.fid);
+    const name = escapeCollectionHtmlAttr(file.name);
+    const md5 = escapeCollectionHtmlAttr(file.md5.toLowerCase());
+    const sha1 = escapeCollectionHtmlAttr(file.sha1.toLowerCase());
+    fragments.push(
+      `<object fid="${fid}" name="${name}" customtype="file" class='file-wrapper' src="${file.src}" uid="${file.uid}" bid="${file.bid}" size="${file.size}" md5="${md5}" sha1="${sha1}" category="${file.category}" path="" duration='0' type="QQ/GFCtrlWrapper"><span>${name}</span></object>`,
+    );
+  }
+  return wrapCollectionSections(fragments);
 }
 
 /** Extracts readable plain text from QQ Collection raw HTML (e.g. `<div class="section">...<br/>...</div>`). */

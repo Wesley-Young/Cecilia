@@ -1,6 +1,11 @@
 import type { AppErrorKind } from '@acidify/cecilia-core/errors';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
-import { type AccountSettings, customAppInfoId, parseCustomAppInfo } from '@acidify/cecilia-core/model/settings';
+import {
+  type AccountSettings,
+  customAppInfoId,
+  parseCustomAppInfo,
+  validateSignUrl,
+} from '@acidify/cecilia-core/model/settings';
 import {
   type AccountsState,
   type AddAccountInput,
@@ -174,6 +179,11 @@ export class LocalAccountBackend implements AccountRunner {
     if (this.options.mock) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '模拟模式不支持添加账号' });
     }
+    const signUrl = input.signUrl.trim();
+    const signUrlError = validateSignUrl(signUrl);
+    if (signUrlError) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: signUrlError });
+    }
     if (input.appInfo === customAppInfoId) {
       if (!parseCustomAppInfo(input.customAppInfo)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: '自定义协议版本参数不正确' });
@@ -192,7 +202,7 @@ export class LocalAccountBackend implements AccountRunner {
       }
       await this.stopCurrentChild();
 
-      const initialSettings = this.profiles.resolveInitialSettings(input);
+      const initialSettings = this.profiles.resolveInitialSettings({ ...input, signUrl });
       await this.profiles.add(input.uin);
       await this.startCurrentChild(initialSettings);
       this.emitAccounts();

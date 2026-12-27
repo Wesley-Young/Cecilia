@@ -2,10 +2,11 @@ import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { toast } from '@heroui/react';
 import { Bookmark, Compass, Plus } from 'lucide-react';
 
-import { extractChatMessageText, invalidateCollectionsQueries, openCollectionsView } from '@/lib/collections';
+import { runWithCollectToast } from '@/components/useCollect';
+import { canCollectMessage, openCollectionsView } from '@/lib/collections';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { openQzoneView } from '@/lib/qzone';
-import { coreClient, errorMessage } from '@/lib/rpc';
+import { coreClient } from '@/lib/rpc';
 
 export const collectionsEssentialExtension: RendererExtensionDefinition = {
   id: essentialExtensionIds.collections,
@@ -42,23 +43,27 @@ export const collectionsEssentialExtension: RendererExtensionDefinition = {
       when: ({ message, selectedText }) => {
         if (selectedText?.trim()) return true;
         if (!message) return false;
-        return Boolean(extractChatMessageText(message));
+        return canCollectMessage(message);
       },
-      onAction: async ({ message, selectedText }) => {
-        const text = selectedText?.trim() || (message ? extractChatMessageText(message) : '');
-        if (!text) {
-          toast.danger('当前消息没有可收藏的文字内容');
+      onAction: async ({ message, peer, selectedText }) => {
+        const trimmedSelection = selectedText?.trim();
+        if (trimmedSelection) {
+          const senderName = message?.sender.name?.trim();
+          const title = senderName ? `来自 ${senderName}` : undefined;
+          await runWithCollectToast(() => coreClient.collections.createText.mutate({ title, text: trimmedSelection }));
           return;
         }
-        const senderName = message?.sender.name?.trim();
-        const title = senderName ? `来自 ${senderName}` : undefined;
-        try {
-          const result = await coreClient.collections.createText.mutate({ title, text });
-          invalidateCollectionsQueries(result.cid);
-          toast('已添加到收藏');
-        } catch (error) {
-          toast.danger(errorMessage(error));
+        const targetPeer = peer ?? message?.peer;
+        if (!message || !targetPeer) {
+          toast.danger('当前消息无法添加到收藏');
+          return;
         }
+        await runWithCollectToast(() =>
+          coreClient.collections.collectMessages.mutate({
+            peer: targetPeer,
+            messageIds: [message.id],
+          }),
+        );
       },
     });
   },

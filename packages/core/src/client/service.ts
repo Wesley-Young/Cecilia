@@ -6,6 +6,7 @@ import type {
   CollectionCustomGroupList,
   CollectionDeleteResult,
   CollectionEditResult,
+  CollectionEmbeddedMediaUpload,
   CollectionFileDownloadInfo,
   CollectionFileInfo,
   CollectionFullItem,
@@ -14,6 +15,7 @@ import type {
   CollectionListOptions,
   CollectionPage,
   CollectionUserInfo,
+  CreateMediaCollectionInput,
   CreateTextCollectionInput,
 } from '#core/model/collection.ts';
 import type {
@@ -365,7 +367,12 @@ export abstract class ChatClient {
     options?: { needThumb?: boolean; thumbSize?: number },
   ): Promise<CollectionFileDownloadInfo>;
   abstract createTextCollection(input: CreateTextCollectionInput): Promise<CollectionCreateResult>;
-  abstract editCollectionItem(item: CollectionItem, content: CollectionContent): Promise<CollectionEditResult>;
+  abstract createMediaCollection(input: CreateMediaCollectionInput): Promise<CollectionCreateResult>;
+  abstract editCollectionItem(
+    item: CollectionItem,
+    content: CollectionContent,
+    mediaUploads?: readonly CollectionEmbeddedMediaUpload[],
+  ): Promise<CollectionEditResult>;
   abstract deleteCollectionItems(cids: string[]): Promise<CollectionDeleteResult>;
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey for the desktop web quick-login relay. */

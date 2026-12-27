@@ -9,6 +9,7 @@ import {
   customAppInfoId,
   parseCustomAppInfo,
   type SettingsView,
+  validateSignUrl,
 } from '#core/model/settings.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 
@@ -40,6 +41,11 @@ export class AccountService {
    * stays fixed; switching to another account happens at the profile level in the main process.
    */
   async update(input: SettingsInput): Promise<SettingsView> {
+    const signUrl = input.signUrl.trim();
+    const signUrlError = validateSignUrl(signUrl);
+    if (signUrlError) {
+      throw new AppError('bad_request', signUrlError);
+    }
     let customAppInfo: CustomAppInfo | undefined;
     if (input.appInfo === customAppInfoId) {
       customAppInfo = parseCustomAppInfo(input.customAppInfo);
@@ -56,7 +62,7 @@ export class AccountService {
     const nextCustomAppInfo = input.appInfo === customAppInfoId ? customAppInfo : previous.customAppInfo;
     const next: AccountSettings = {
       uin: previous.uin,
-      signUrl: input.signUrl,
+      signUrl,
       signToken: input.signToken ?? previous.signToken,
       appInfo: input.appInfo,
       ...(nextCustomAppInfo ? { customAppInfo: nextCustomAppInfo } : {}),

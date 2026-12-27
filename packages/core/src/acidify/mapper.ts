@@ -61,6 +61,7 @@ import {
   type CollectionContentInput,
   type CollectionFileInfoInput,
   type CollectionItemInput,
+  type CollectionMediaAttachmentInput,
   CollectionOrderType,
   type CollectionPicInfoInput,
   type CollectionSummaryInput,
@@ -154,6 +155,7 @@ import type {
   CollectionGroupMappingPage,
   CollectionItem,
   CollectionKind,
+  CollectionMediaUpload,
   CollectionOrder,
   CollectionPage,
   CollectionPicInfo,
@@ -1782,6 +1784,47 @@ export function toDataUrl(png: Int8Array): string {
 
 export function fromCollectionOrder(order?: CollectionOrder): CollectionOrderType {
   return order === 'asc' ? CollectionOrderType.ASCENDING : CollectionOrderType.DESCENDING;
+}
+
+export function fromCollectionMediaUpload(media: CollectionMediaUpload): CollectionMediaAttachmentInput {
+  switch (media.type) {
+    case 'image':
+      return {
+        type: 'image',
+        source: fromBytesMediaSource(media.data),
+        width: Math.max(1, Math.trunc(media.width)),
+        height: Math.max(1, Math.trunc(media.height)),
+        fileName: media.fileName ?? '',
+        note: media.note ?? '',
+      };
+    case 'file':
+      return {
+        type: 'file',
+        source: fromBytesMediaSource(media.data),
+        fileName: media.fileName,
+      };
+    case 'video':
+      return {
+        type: 'video',
+        source: fromBytesMediaSource(media.data),
+        fileName: media.fileName,
+        duration: Math.max(0, Math.trunc(media.duration)),
+        cover: media.cover ? fromBytesMediaSource(media.cover) : null,
+        coverWidth: media.coverWidth ?? 0,
+        coverHeight: media.coverHeight ?? 0,
+        format: media.format ?? 0,
+        title: media.title ?? '',
+      };
+    case 'audio':
+      return {
+        type: 'audio',
+        source: fromBytesMediaSource(media.data),
+        duration: Math.max(0, Math.trunc(media.duration)),
+        fileName: media.fileName ?? '',
+        note: media.note ?? '',
+        stt: media.stt ?? '',
+      };
+  }
 }
 
 function toCollectionKind(type: CollectionType): CollectionKind {

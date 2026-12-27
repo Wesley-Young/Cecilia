@@ -1,4 +1,4 @@
-import { customAppInfoId, type SettingsView } from '@acidify/cecilia-core/model/settings';
+import { customAppInfoId, isFileSignUrl, type SettingsView } from '@acidify/cecilia-core/model/settings';
 import { Button, Description, FieldError, Input, Label, ListBox, Select, TextField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
@@ -66,6 +66,7 @@ export default function SettingsForm({
   const updatePrefs = useMutation(shell.prefs.update.mutationOptions());
   const errors = fieldErrors(update.error);
   const pending = update.isPending || updatePrefs.isPending;
+  const fileSign = isFileSignUrl(signUrl);
   const formError = (update.error && Object.keys(errors).length === 0 ? update.error : undefined) ?? updatePrefs.error;
 
   const submit = async (event: FormEvent) => {
@@ -96,7 +97,7 @@ export default function SettingsForm({
     try {
       const next = await update.mutateAsync({
         signUrl,
-        signToken,
+        signToken: fileSign ? '' : signToken,
         appInfo,
         ...(validatedCustomAppInfo ? { customAppInfo: validatedCustomAppInfo } : {}),
       });
@@ -135,13 +136,15 @@ export default function SettingsForm({
         isInvalid={errors.signUrl !== undefined}
       >
         <Label>签名服务地址</Label>
-        <Input className="font-mono" placeholder="https://" spellCheck={false} autoFocus={autoFocus} />
+        <Input className="font-mono" placeholder="https:// 或 file://" spellCheck={false} autoFocus={autoFocus} />
         <FieldError>{errors.signUrl}</FieldError>
       </TextField>
-      <TextField variant={variant} type="password" value={signToken} onChange={setSignToken} isDisabled={pending}>
-        <Label>签名服务 Token</Label>
-        <Input placeholder={settings.hasSignToken ? '已设置，留空不变' : ''} />
-      </TextField>
+      {!fileSign && (
+        <TextField variant={variant} type="password" value={signToken} onChange={setSignToken} isDisabled={pending}>
+          <Label>签名服务 Token</Label>
+          <Input placeholder={settings.hasSignToken ? '已设置，留空不变' : ''} />
+        </TextField>
+      )}
       <AppInfoField
         options={settings.appInfoOptions}
         value={appInfo}

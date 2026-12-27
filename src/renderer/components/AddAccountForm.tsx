@@ -1,4 +1,4 @@
-import { customAppInfoId, type SettingsView } from '@acidify/cecilia-core/model/settings';
+import { customAppInfoId, isFileSignUrl, type SettingsView } from '@acidify/cecilia-core/model/settings';
 import { Button, FieldError, Input, Label, TextField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
@@ -53,8 +53,13 @@ export default function AddAccountForm({
     },
   });
   const errors = fieldErrors(add.error);
+  const fileSign = isFileSignUrl(signUrl);
   const canReuseToken =
-    Boolean(sourceProfileId) && settings.hasSignToken && signUrl.trim() !== '' && signUrl.trim() === settings.signUrl;
+    !fileSign &&
+    Boolean(sourceProfileId) &&
+    settings.hasSignToken &&
+    signUrl.trim() !== '' &&
+    signUrl.trim() === settings.signUrl;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -75,7 +80,7 @@ export default function AddAccountForm({
     add.mutate({
       uin: uin === '' ? Number.NaN : Number(uin),
       signUrl,
-      signToken,
+      signToken: fileSign ? '' : signToken,
       ...(canReuseToken && signToken.trim() === '' && sourceProfileId ? { copySignTokenFrom: sourceProfileId } : {}),
       appInfo,
       ...(validatedCustomAppInfo ? { customAppInfo: validatedCustomAppInfo } : {}),
@@ -103,13 +108,21 @@ export default function AddAccountForm({
         isInvalid={errors.signUrl !== undefined}
       >
         <Label>签名服务地址</Label>
-        <Input className="font-mono" placeholder="https://" spellCheck={false} />
+        <Input className="font-mono" placeholder="https:// 或 file://" spellCheck={false} />
         <FieldError>{errors.signUrl}</FieldError>
       </TextField>
-      <TextField variant={variant} type="password" value={signToken} onChange={setSignToken} isDisabled={add.isPending}>
-        <Label>签名服务 Token</Label>
-        <Input placeholder={canReuseToken ? '留空沿用当前 Token' : ''} />
-      </TextField>
+      {!fileSign && (
+        <TextField
+          variant={variant}
+          type="password"
+          value={signToken}
+          onChange={setSignToken}
+          isDisabled={add.isPending}
+        >
+          <Label>签名服务 Token</Label>
+          <Input placeholder={canReuseToken ? '留空沿用当前 Token' : ''} />
+        </TextField>
+      )}
       <AppInfoField
         options={settings.appInfoOptions}
         value={appInfo}
