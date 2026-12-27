@@ -93,12 +93,13 @@ export const essentialExtensionIds = {
   mediaMessages: 'cecilia.essential.media-messages',
   forwardMessages: 'cecilia.essential.forward-messages',
   fileMessages: 'cecilia.essential.file-messages',
-  collections: 'cecilia.essential.collections',
 } as const;
 
 export type EssentialExtensionId = (typeof essentialExtensionIds)[keyof typeof essentialExtensionIds];
 
 export const bundledExtensionIds = {
+  qzone: 'cecilia.qzone',
+  collections: 'cecilia.collections',
   githubPreview: 'cecilia.github-preview',
   autoPangu: 'cecilia.auto-pangu',
   imageSummary: 'cecilia.image-summary',
@@ -113,17 +114,6 @@ export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundl
 export const defaultCustomImageSummary = '[发自我的 Cecilia]';
 
 export const essentialExtensionManifests: readonly ExtensionManifest[] = [
-  {
-    id: essentialExtensionIds.collections,
-    name: 'QQ 收藏',
-    description: '在聊天中快捷收藏消息，并通过命令面板直达 QQ 收藏与空间',
-    version: '1.0.0',
-    source: 'bundled',
-    essential: true,
-    toggleable: false,
-    defaultEnabled: true,
-    permissions: [],
-  },
   {
     id: essentialExtensionIds.chatSearch,
     name: '聊天记录搜索',
@@ -315,6 +305,28 @@ export const essentialExtensionManifests: readonly ExtensionManifest[] = [
 
 export const bundledExtensionManifests: readonly ExtensionManifest[] = [
   {
+    id: bundledExtensionIds.qzone,
+    name: 'QQ 空间',
+    description: '浏览好友动态、空友爱看与个人空间',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: bundledExtensionIds.collections,
+    name: 'QQ 收藏',
+    description: '浏览与管理 QQ 收藏',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
     id: bundledExtensionIds.githubPreview,
     name: 'GitHub 链接内联预览',
     description: '预览 GitHub 仓库、Issue、PR 等',
@@ -396,7 +408,7 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
   {
     id: bundledExtensionIds.messagePb,
     name: '消息 Protobuf 查看器',
-    description: '在消息右键菜单中拉取并查看原始 Protobuf 结构与 Elem 列表',
+    description: '在右键菜单中拉取并查看原始 Protobuf 结构',
     version: '1.0.0',
     source: 'bundled',
     essential: false,
@@ -407,6 +419,8 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
 ];
 
 export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string, unknown>> = {
+  [bundledExtensionIds.qzone]: {},
+  [bundledExtensionIds.collections]: {},
   [bundledExtensionIds.githubPreview]: { enhanced: false },
   [bundledExtensionIds.autoPangu]: { outgoing: true, incoming: true },
   [bundledExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },

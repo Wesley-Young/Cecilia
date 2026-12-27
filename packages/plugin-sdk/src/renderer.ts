@@ -86,6 +86,24 @@ export interface SlotPropsMap {
     closePopover: () => void;
     openSidePanel: (id: string) => void;
   };
+  'chat.selection.actions': {
+    conversation: Conversation;
+    selectedIds: readonly number[];
+    online: boolean;
+    exitSelection: () => void;
+  };
+  'profile.card.sections': {
+    uin: number;
+    name: string;
+    kind: 'friend' | 'user' | 'member';
+    groupUin?: number;
+    closePopover: () => void;
+  };
+  'contact.detail.actions': {
+    friend: Friend;
+    name: string;
+    online: boolean;
+  };
   'composer.above': {
     peer: Peer;
     online: boolean;
@@ -304,7 +322,7 @@ export interface ActiveChatSnapshot {
 
 /** Currently selected top-level view in the main window. */
 export type ActiveWorkspaceView =
-  | { readonly kind: 'builtin'; readonly tab: 'chats' | 'contacts' | 'qzone' | 'collections' | 'settings' }
+  | { readonly kind: 'builtin'; readonly tab: 'chats' | 'contacts' | 'settings' }
   | { readonly kind: 'nav-view'; readonly extensionId: string; readonly viewId: string };
 
 /** Options for sending a message via `ctx.chat.send`. */
@@ -398,6 +416,11 @@ export interface MenuContextMap {
     peer: Peer;
     selectedText?: string;
     draftText: string;
+  };
+  'menu.image-viewer': {
+    image: MediaViewerImage;
+    ready: boolean;
+    online: boolean;
   };
 }
 

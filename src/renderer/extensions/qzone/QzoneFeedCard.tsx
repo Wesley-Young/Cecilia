@@ -18,11 +18,11 @@ import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type InlineFaceSize, inlineFaceSizeClass } from '@/components/FaceView';
 import { type GalleryItem, useImageViewer } from '@/components/ImageViewer';
 import PeerAvatar from '@/components/PeerAvatar';
-import { QzoneUserLink, useQzoneUserDisplay } from '@/components/QzoneUserLabel';
 import { useAnimatedFace, useFaceDetailByEmCode } from '@/lib/faces';
 import { messageTime, videoDuration } from '@/lib/format';
+import { qzoneMediaUrl } from '@/lib/image-cache';
 import { getReducedMotion } from '@/lib/media';
-import { qzoneMediaUrl } from '@/lib/qzone';
+import { QzoneUserLink, useQzoneUserDisplay } from './QzoneUserLabel';
 
 const defaultVisibleComments = 4;
 const defaultVisibleReplies = 2;

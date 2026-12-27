@@ -1,5 +1,5 @@
 import { Dropdown, Popover, toast } from '@heroui/react';
-import { Bookmark, Check, CircleEllipsis, Compass, MessagesSquare, PinOff, Settings, Users } from 'lucide-react';
+import { Check, CircleEllipsis, MessagesSquare, PinOff, Settings, Users } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useRef, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
@@ -7,14 +7,12 @@ import { useIncreaseCount } from '@/components/useIncreaseCount';
 import type { RegisteredNavView } from '@/lib/extensions/registry';
 import { maxPinnedNavModules } from '@/lib/preferences';
 
-export type BuiltinSidebarTab = 'chats' | 'contacts' | 'qzone' | 'collections' | 'settings';
+export type BuiltinSidebarTab = 'chats' | 'contacts' | 'settings';
 export type SidebarTab = BuiltinSidebarTab | (string & {});
 
 export const tabLabels = {
   chats: '会话',
   contacts: '联系人',
-  qzone: '空间',
-  collections: '收藏',
   settings: '设置',
 } satisfies Record<BuiltinSidebarTab, string>;
 
@@ -28,17 +26,13 @@ export function navViewTabId(view: Pick<RegisteredNavView, 'extensionId' | 'id'>
   return `ext:${view.extensionId}:${view.id}`;
 }
 
-/** Builds the unified pool of pinnable standalone modules (built-in QQ modules + extension nav views). */
+/** Builds the unified pool of pinnable standalone modules contributed by registered extension nav views. */
 export function buildNavModules(extraViews: readonly RegisteredNavView[]): SidebarNavModule[] {
-  return [
-    { id: 'qzone', title: tabLabels.qzone, icon: <Compass className="size-5" aria-hidden="true" /> },
-    { id: 'collections', title: tabLabels.collections, icon: <Bookmark className="size-5" aria-hidden="true" /> },
-    ...extraViews.map((entry) => ({
-      id: navViewTabId(entry),
-      title: entry.view.title,
-      icon: entry.view.icon,
-    })),
-  ];
+  return extraViews.map((entry) => ({
+    id: navViewTabId(entry),
+    title: entry.view.title,
+    icon: entry.view.icon,
+  }));
 }
 
 interface Props {

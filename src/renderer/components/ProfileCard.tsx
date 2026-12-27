@@ -14,7 +14,6 @@ import {
   Cake,
   Check,
   ChevronRight,
-  Compass,
   Copy,
   Crown,
   Heart,
@@ -29,11 +28,11 @@ import {
 } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
+import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { isFriendListReady } from '@/lib/contacts';
 import { fullDate, messageTime, muteRemaining, muteUntilTime, roleLabels } from '@/lib/format';
-import { openQzoneView } from '@/lib/qzone';
 import { core, queryClient } from '@/lib/rpc';
 
 /** Profiles change rarely; one this old is fetched again the next time a card opens. */
@@ -406,15 +405,6 @@ export function CardNavRow({ icon, label, onPress }: { icon: ReactNode; label: s
   );
 }
 
-/** Clickable Qzone entry in the profile area; structured as a block so previews can be placed underneath later. */
-function SpaceSection({ onPress }: { onPress: () => void }) {
-  return (
-    <div className="border-separator border-t p-1.5">
-      <CardNavRow icon={<Compass />} label="QQ 空间" onPress={onPress} />
-    </div>
-  );
-}
-
 export function FriendCard({ uin, name, onDone }: { uin: number; name: string; onDone?: () => void }) {
   const login = useQuery(core.login.state.queryOptions());
   const online = login.data?.kind === 'online';
@@ -468,12 +458,10 @@ export function FriendCard({ uin, name, onDone }: { uin: number; name: string; o
         {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
         {friend?.category && <Field label="分组">{friend.category}</Field>}
       </Fields>
-      {onDone && uin > 0 && !isRobotUin(uin) && (
-        <SpaceSection
-          onPress={() => {
-            onDone();
-            openQzoneView({ kind: 'user', uin, name: displayName });
-          }}
+      {onDone && (
+        <ExtensionSlot
+          name="profile.card.sections"
+          props={{ uin, name: displayName, kind: 'friend', closePopover: onDone }}
         />
       )}
     </>
@@ -505,12 +493,10 @@ export function UserCard({ uin, name, onDone }: { uin: number; name: string; onD
         {(loading || location) && <Field label="所在地">{loading ? <Pending /> : location}</Field>}
         {(loading || level > 0) && <Field label="等级">{loading ? <Pending /> : <AccountLevel level={level} />}</Field>}
       </Fields>
-      {onDone && uin > 0 && !isRobotUin(uin) && (
-        <SpaceSection
-          onPress={() => {
-            onDone();
-            openQzoneView({ kind: 'user', uin, name: displayName });
-          }}
+      {onDone && (
+        <ExtensionSlot
+          name="profile.card.sections"
+          props={{ uin, name: displayName, kind: 'user', closePopover: onDone }}
         />
       )}
     </>
@@ -598,12 +584,10 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
         {member && member.joinedAt > 0 && <Field label="入群时间">{fullDate(member.joinedAt)}</Field>}
         {member && member.lastSpokeAt > 0 && <Field label="最后发言">{messageTime(member.lastSpokeAt)}</Field>}
       </Fields>
-      {onDone && uin > 0 && !isRobotUin(uin) && (
-        <SpaceSection
-          onPress={() => {
-            onDone();
-            openQzoneView({ kind: 'user', uin, name: spaceName });
-          }}
+      {onDone && (
+        <ExtensionSlot
+          name="profile.card.sections"
+          props={{ uin, name: spaceName, kind: 'member', groupUin: group, closePopover: onDone }}
         />
       )}
       {(onMention || onOpenChat) && (

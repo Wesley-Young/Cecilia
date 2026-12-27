@@ -14,11 +14,11 @@ import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState
 
 import type { GalleryItem } from '@/components/ImageViewer';
 import PeerAvatar from '@/components/PeerAvatar';
-import { QzoneInlineNodes, QzoneMediaGrid, QzoneQuoteBlock } from '@/components/QzoneFeedCard';
-import { QzoneUserLink, useQzoneUserDisplay } from '@/components/QzoneUserLabel';
 import { messageTime } from '@/lib/format';
 import { getReducedMotion } from '@/lib/media';
 import { core, errorMessage } from '@/lib/rpc';
+import { QzoneInlineNodes, QzoneMediaGrid, QzoneQuoteBlock } from './QzoneFeedCard';
+import { QzoneUserLink, useQzoneUserDisplay } from './QzoneUserLabel';
 
 const staleTimeMs = 2 * 60_000;
 const commentLoadThreshold = 240;

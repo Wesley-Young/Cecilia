@@ -14,20 +14,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Copy, ExternalLink, Film, Folder, Forward, MapPin, Pencil, Trash2, User, Users } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 
-import CollectionAudioPlayer from '@/components/CollectionAudioPlayer';
-import CollectionFileRow from '@/components/CollectionFileRow';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type GalleryItem, useImageViewer } from '@/components/ImageViewer';
 import { LinkedText } from '@/components/LinkedText';
 import PeerAvatar from '@/components/PeerAvatar';
-import {
-  collectionAudioSeconds,
-  collectionDisplayTime,
-  collectionMediaUrl,
-  resolveRichMediaHeading,
-} from '@/lib/collections';
 import { videoDuration } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
+import CollectionAudioPlayer from './CollectionAudioPlayer';
+import CollectionFileRow from './CollectionFileRow';
+import { collectionAudioSeconds, collectionDisplayTime, collectionMediaUrl, resolveRichMediaHeading } from './state';
 
 /** Displays the sender (and group chat, when collected from a group) with clear visual hierarchy. */
 export function CollectionSourceMeta({ author }: { author: CollectionAuthor }) {

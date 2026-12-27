@@ -17,7 +17,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Compass,
   FolderCog,
   Heart,
   Megaphone,
@@ -30,12 +29,12 @@ import {
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import CategoriesDialog from '@/components/CategoriesDialog';
+import { ExtensionSlot } from '@/components/ExtensionSlot';
 import GroupAnnouncementsDialog from '@/components/GroupAnnouncementsDialog';
 import PeerAvatar from '@/components/PeerAvatar';
 import { AccountLevel, CopyButton, GenderAgeChip, locationOf, useProfile } from '@/components/ProfileCard';
 import { friendCategories } from '@/lib/contacts';
 import { fullDate } from '@/lib/format';
-import { openQzoneView } from '@/lib/qzone';
 import { core, errorMessage } from '@/lib/rpc';
 
 function EmptyDetail() {
@@ -327,12 +326,7 @@ function FriendDetail({
               <MessageCircle className="size-4" />
               发消息
             </Button>
-            {!isRobotUin(friend.uin) && (
-              <Button variant="secondary" onPress={() => openQzoneView({ kind: 'user', uin: friend.uin, name })}>
-                <Compass className="size-4" />
-                查看空间
-              </Button>
-            )}
+            <ExtensionSlot name="contact.detail.actions" props={{ friend, name, online }} />
           </div>
 
           {bio && (

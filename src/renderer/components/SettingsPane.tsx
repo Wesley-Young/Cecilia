@@ -307,49 +307,51 @@ function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
         </RadioGroup>
       </div>
 
-      <div className="flex flex-col gap-3.5 rounded-2xl border border-separator bg-surface p-5">
-        <Switch isSelected={showMoreInNavBar} onChange={setShowMoreInNavBar} className="w-full">
-          <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-semibold text-sm">在导航栏显示「更多」按钮</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
-        <Separator />
-        <div className="flex flex-col gap-0.5">
-          <span className="font-semibold text-sm">导航栏固定项</span>
-          <span className="text-muted text-xs">最多固定 {maxPinnedNavModules} 个到导航栏</span>
+      {navModules.length > 0 && (
+        <div className="flex flex-col gap-3.5 rounded-2xl border border-separator bg-surface p-5">
+          <Switch isSelected={showMoreInNavBar} onChange={setShowMoreInNavBar} className="w-full">
+            <Switch.Content className="flex w-full items-center justify-between gap-4">
+              <Label className="font-semibold text-sm">在导航栏显示「更多」按钮</Label>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+          </Switch>
+          <Separator />
+          <div className="flex flex-col gap-0.5">
+            <span className="font-semibold text-sm">导航栏固定项</span>
+            <span className="text-muted text-xs">最多固定 {maxPinnedNavModules} 个到导航栏</span>
+          </div>
+          <div className="flex flex-col gap-3">
+            {navModules.map((module) => {
+              const pinned = pinnedNavModules.includes(module.id);
+              const atLimit = !pinned && activePinnedCount >= maxPinnedNavModules;
+              return (
+                <Switch
+                  key={module.id}
+                  isSelected={pinned}
+                  isDisabled={atLimit}
+                  onChange={() => {
+                    const result = togglePinnedNavModule(module.id, validModuleIds);
+                    if (!result.ok) toast(`最多固定 ${maxPinnedNavModules} 个到导航栏`);
+                  }}
+                  className="w-full"
+                >
+                  <Switch.Content className="flex w-full items-center justify-between gap-4">
+                    <Label className="flex items-center gap-2 font-medium text-sm">
+                      <span className="inline-flex text-muted [&_svg]:size-4">{module.icon}</span>
+                      {module.title}
+                    </Label>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                  </Switch.Content>
+                </Switch>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex flex-col gap-3">
-          {navModules.map((module) => {
-            const pinned = pinnedNavModules.includes(module.id);
-            const atLimit = !pinned && activePinnedCount >= maxPinnedNavModules;
-            return (
-              <Switch
-                key={module.id}
-                isSelected={pinned}
-                isDisabled={atLimit}
-                onChange={() => {
-                  const result = togglePinnedNavModule(module.id, validModuleIds);
-                  if (!result.ok) toast(`最多固定 ${maxPinnedNavModules} 个到导航栏`);
-                }}
-                className="w-full"
-              >
-                <Switch.Content className="flex w-full items-center justify-between gap-4">
-                  <Label className="flex items-center gap-2 font-medium text-sm">
-                    <span className="inline-flex text-muted [&_svg]:size-4">{module.icon}</span>
-                    {module.title}
-                  </Label>
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                </Switch.Content>
-              </Switch>
-            );
-          })}
-        </div>
-      </div>
+      )}
 
       <WindowTitleCard values={titleValues} />
 

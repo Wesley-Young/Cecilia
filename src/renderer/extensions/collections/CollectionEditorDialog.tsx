@@ -22,10 +22,10 @@ import {
 } from 'react';
 
 import { FileIcon } from '@/components/FileIcon';
-import { type CollectionEditorState, collectionMediaUrl, invalidateCollectionsQueries } from '@/lib/collections';
 import { fileSize } from '@/lib/format';
 import { isInlineImage } from '@/lib/image-drop';
 import { core, errorMessage } from '@/lib/rpc';
+import { type CollectionEditorState, collectionMediaUrl, invalidateCollectionsQueries } from './state';
 
 interface Props {
   editor: CollectionEditorState | null;

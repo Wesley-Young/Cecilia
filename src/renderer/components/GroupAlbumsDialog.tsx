@@ -52,7 +52,7 @@ import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { copyImage } from '@/lib/clipboard';
 import { fullDate, listTime, messageTime, videoDuration } from '@/lib/format';
-import { qzoneMediaUrl } from '@/lib/qzone';
+import { qzoneMediaUrl } from '@/lib/image-cache';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** Album lists and media pages stay fresh briefly so stepping back does not flash a spinner. */

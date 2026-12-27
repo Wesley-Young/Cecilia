@@ -35,14 +35,17 @@ import {
   useState,
 } from 'react';
 
-import CollectionAudioPlayer from '@/components/CollectionAudioPlayer';
-import CollectionDetailView, { CollectionSourceMeta } from '@/components/CollectionDetailView';
-import CollectionEditorDialog from '@/components/CollectionEditorDialog';
-import CollectionFileRow from '@/components/CollectionFileRow';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import ForwardTargetDialog, { type ForwardTargetPeer } from '@/components/ForwardTargetDialog';
 import { type GalleryItem, ImageViewerProvider, useImageViewer } from '@/components/ImageViewer';
+import { videoDuration } from '@/lib/format';
+import { hasCustomWindowControls } from '@/lib/preferences';
+import { core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
+import CollectionAudioPlayer from './CollectionAudioPlayer';
+import CollectionDetailView, { CollectionSourceMeta } from './CollectionDetailView';
+import CollectionEditorDialog from './CollectionEditorDialog';
+import CollectionFileRow from './CollectionFileRow';
 import {
   type CollectionTransition,
   closeCollectionDetail,
@@ -59,10 +62,7 @@ import {
   resolveRichMediaHeading,
   saveCollectionScrollTop,
   useCollectionsState,
-} from '@/lib/collections';
-import { videoDuration } from '@/lib/format';
-import { hasCustomWindowControls } from '@/lib/preferences';
-import { core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
+} from './state';
 
 const staleTimeMs = 2 * 60_000;
 const loadThreshold = 240;

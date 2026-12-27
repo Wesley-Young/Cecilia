@@ -8,10 +8,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type GalleryItem, ImageViewerProvider } from '@/components/ImageViewer';
 import PeerAvatar from '@/components/PeerAvatar';
-import QzoneDetailView from '@/components/QzoneDetailView';
-import QzoneFeedCard from '@/components/QzoneFeedCard';
-import { QzoneDirectoryProvider } from '@/components/QzoneUserLabel';
 import { hasCustomWindowControls } from '@/lib/preferences';
+import { core, errorMessage } from '@/lib/rpc';
+import QzoneDetailView from './QzoneDetailView';
+import QzoneFeedCard from './QzoneFeedCard';
+import { QzoneDirectoryProvider } from './QzoneUserLabel';
 import {
   getQzoneScrollTop,
   goBackQzone,
@@ -24,8 +25,7 @@ import {
   selectQzoneFeed,
   selectQzoneUser,
   useQzoneState,
-} from '@/lib/qzone';
-import { core, errorMessage } from '@/lib/rpc';
+} from './state';
 
 const staleTimeMs = 2 * 60_000;
 const loadThreshold = 240;

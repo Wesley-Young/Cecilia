@@ -38,6 +38,20 @@ export const defaultWindowTitleTemplate = '{app}';
 export const maxWindowTitleTemplateLength = 200;
 export const maxPinnedNavModules = 2;
 
+const qzoneNavModuleId = 'ext:cecilia.qzone:qzone';
+const collectionsNavModuleId = 'ext:cecilia.collections:collections';
+
+/**
+ * Maps legacy built-in nav module IDs (`'qzone'`, `'collections'`) to their bundled extension `NavView` tab IDs.
+ *
+ * Migration introduced in v0.26.0 (2026-12-27): Qzone and Collections were extracted from hardcoded `MainView` tabs
+ * into toggleable bundled extensions registering standard `NavView` tabs.
+ */
+const legacyPinnedNavModuleMap: Readonly<Record<string, string>> = {
+  qzone: qzoneNavModuleId,
+  collections: collectionsNavModuleId,
+};
+
 export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
   left: ['file'],
   right: ['face', 'superFace', 'customFace'],
@@ -59,7 +73,7 @@ export const defaultUiPrefs: UiPrefs = {
   upToReedit: false,
   mentionOnReply: false,
   composerButtons: defaultComposerToolbarLayout,
-  pinnedNavModules: ['qzone'],
+  pinnedNavModules: [qzoneNavModuleId],
   showMoreInNavBar: true,
 };
 
@@ -117,7 +131,8 @@ function normalizePinnedNavModules(raw: unknown, fallback: readonly string[]): s
   const result: string[] = [];
   for (const item of raw) {
     if (typeof item !== 'string') continue;
-    const trimmed = item.trim();
+    const rawTrimmed = item.trim();
+    const trimmed = legacyPinnedNavModuleMap[rawTrimmed] ?? rawTrimmed;
     if (!trimmed || trimmed.length > 128 || seen.has(trimmed)) continue;
     seen.add(trimmed);
     result.push(trimmed);

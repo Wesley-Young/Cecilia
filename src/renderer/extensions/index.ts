@@ -1,7 +1,7 @@
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { autoPanguRendererExtension } from './auto-pangu';
 import { chatSearchEssentialExtension } from './chat-search';
-import { collectionsEssentialExtension } from './collections';
+import { collectionsRendererExtension } from './collections';
 import { composerCustomFaceEssentialExtension } from './composer-custom-face';
 import { composerFaceEssentialExtension } from './composer-face';
 import { composerFileEssentialExtension } from './composer-file';
@@ -22,11 +22,11 @@ import { messagePbRendererExtension } from './message-pb';
 import { noticesEssentialExtension } from './notices';
 import { qmPreviewRendererExtension } from './qm-preview';
 import { quickLoginRendererExtension } from './quick-login';
+import { qzoneRendererExtension } from './qzone';
 import { reactionsEssentialExtension } from './reactions';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
 export const essentialRendererExtensions: readonly RendererExtensionDefinition[] = [
-  collectionsEssentialExtension,
   chatSearchEssentialExtension,
   groupMembersEssentialExtension,
   groupAnnouncementsEssentialExtension,
@@ -48,6 +48,8 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
 
 /** User-toggleable bundled extensions synchronized with Main's ExtensionHostService. */
 export const bundledRendererExtensions: readonly RendererExtensionDefinition[] = [
+  qzoneRendererExtension,
+  collectionsRendererExtension,
   githubPreviewRendererExtension,
   autoPanguRendererExtension,
   imageSummaryRendererExtension,

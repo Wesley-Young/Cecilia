@@ -75,6 +75,20 @@ export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
 
 export const maxPinnedNavModules = 2;
 
+const qzoneNavModuleId = 'ext:cecilia.qzone:qzone';
+const collectionsNavModuleId = 'ext:cecilia.collections:collections';
+
+/**
+ * Maps legacy built-in nav module IDs (`'qzone'`, `'collections'`) to their bundled extension `NavView` tab IDs.
+ *
+ * Migration introduced in v0.26.0 (2026-12-27): Qzone and Collections were extracted from hardcoded `MainView` tabs
+ * into toggleable bundled extensions registering standard `NavView` tabs.
+ */
+const legacyPinnedNavModuleMap: Readonly<Record<string, string>> = {
+  qzone: qzoneNavModuleId,
+  collections: collectionsNavModuleId,
+};
+
 const defaultUiPrefs: UiPrefs = {
   sidebarHeader: 'account',
   composerMessageFlow: 'passthrough',
@@ -94,7 +108,7 @@ const defaultUiPrefs: UiPrefs = {
     hidden: [...defaultComposerToolbarLayout.hidden],
     showSend: defaultComposerToolbarLayout.showSend,
   },
-  pinnedNavModules: ['qzone'],
+  pinnedNavModules: [qzoneNavModuleId],
   showMoreInNavBar: true,
 };
 
@@ -479,7 +493,8 @@ function normalizePinnedNavModules(raw: readonly string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const id of raw) {
-    const trimmed = id.trim();
+    const rawTrimmed = id.trim();
+    const trimmed = legacyPinnedNavModuleMap[rawTrimmed] ?? rawTrimmed;
     if (!trimmed || trimmed.length > 128 || seen.has(trimmed)) continue;
     seen.add(trimmed);
     result.push(trimmed);
@@ -633,7 +648,7 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch } {
   } else {
     const legacyQzone = localStorage.getItem(legacyKeys.legacyShowQzoneInNavBar);
     if (legacyQzone === '0' || legacyQzone === 'false') patch.pinnedNavModules = [];
-    else if (legacyQzone === '1' || legacyQzone === 'true') patch.pinnedNavModules = ['qzone'];
+    else if (legacyQzone === '1' || legacyQzone === 'true') patch.pinnedNavModules = [qzoneNavModuleId];
   }
 
   const showMoreRaw = localStorage.getItem(legacyKeys.showMoreInNavBar);

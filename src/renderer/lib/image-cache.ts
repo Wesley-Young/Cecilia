@@ -9,6 +9,13 @@ export const imageUrlLifetime = 30 * 60 * 1000;
 /** Prefix of every query made by `chatImageOptions`. */
 export const chatImageKey = ['chat-image'] as const;
 
+/** Routes Qzone / group-album CDN image URLs through the main-process `/qzone-media` proxy while leaving `data:` URIs intact. */
+export function qzoneMediaUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  if (rawUrl.startsWith('data:image/')) return rawUrl;
+  return `/qzone-media?url=${encodeURIComponent(rawUrl)}`;
+}
+
 export interface ChatImageProgress {
   phase: 'queued' | 'downloading';
   received: number;

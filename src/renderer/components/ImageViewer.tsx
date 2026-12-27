@@ -1,8 +1,8 @@
 import { chordOf } from '@acidify/cecilia-core/model/keybinding';
-import { extractMarketFaceEmojiId, type Segment } from '@acidify/cecilia-core/model/segment';
-import { Button, Dropdown, Modal, Spinner, toast } from '@heroui/react';
+import type { Segment } from '@acidify/cecilia-core/model/segment';
+import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, Copy, FoldVertical, Heart, ImageOff, LocateFixed, UnfoldVertical, X } from 'lucide-react';
+import { Copy, FoldVertical, Heart, ImageOff, LocateFixed, UnfoldVertical, X } from 'lucide-react';
 import {
   createContext,
   type MouseEvent,
@@ -12,6 +12,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -24,9 +25,8 @@ import {
   useDelayedVisible,
 } from '@/components/ImageProgressRing';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
-import { type CollectImageTarget, useCollectImage } from '@/components/useCollect';
 import { copyImage } from '@/lib/clipboard';
-import { extractGalleryImages, registerImageViewerOpener } from '@/lib/extensions/registry';
+import { extractGalleryImages, registerImageViewerOpener, useMenuItems } from '@/lib/extensions/registry';
 import { customFaceSourceOf } from '@/lib/faces';
 import { fileSize } from '@/lib/format';
 import { chatImageOptions, retryChatImage, useChatImageProgress } from '@/lib/image-cache';
@@ -476,23 +476,6 @@ function Stage({
   const online = loginState.data?.kind === 'online';
   const favoriteSource = online ? customFaceSourceOf(item.segment) : undefined;
   const addCustomFace = useAddCustomFace(favoriteSource);
-  const collectTarget: CollectImageTarget | undefined = (() => {
-    if (!online) return undefined;
-    if (item.segment.type === 'image') {
-      return {
-        type: 'image',
-        fileId: item.segment.fileId,
-        ...(item.segment.width > 0 ? { width: item.segment.width } : {}),
-        ...(item.segment.height > 0 ? { height: item.segment.height } : {}),
-      };
-    }
-    if (item.segment.type === 'market-face') {
-      const emojiId = extractMarketFaceEmojiId(item.segment);
-      if (emojiId) return { type: 'market-face', emojiId };
-    }
-    return undefined;
-  })();
-  const collectImage = useCollectImage(collectTarget);
 
   const imageFileId = item.segment.type === 'image' ? item.segment.fileId : undefined;
   const imageQuery = useQuery({
@@ -520,7 +503,10 @@ function Stage({
     naturalSize.height / naturalSize.width >= longImageAspect;
   const longMode = isLongImage && exitedLongId !== item.id;
   const longDisplayWidth = naturalSize ? Math.min(naturalSize.width, longImageWidth) : longImageWidth;
-  const hasMenuActions = ready || onJumpToMessage !== undefined;
+  const menuContext = useMemo(() => ({ image: item.segment, ready, online }), [item.segment, online, ready]);
+  const extMenuItems = useMenuItems('menu.image-viewer', menuContext);
+  const hasPrimaryMenuActions = ready || onJumpToMessage !== undefined;
+  const hasMenuActions = hasPrimaryMenuActions || extMenuItems.length > 0;
   const menuAt = !exiting && hasMenuActions && menuState?.id === item.id ? menuState.at : undefined;
 
   const focusViewer = useCallback(() => {
@@ -882,23 +868,23 @@ function Stage({
           aria-label="图片操作"
           autoFocus="first"
           className="gap-0.5"
-          disabledKeys={[
-            ...(addCustomFace.isPending ? ['favorite'] : []),
-            ...(collectImage.isPending ? ['collect'] : []),
-          ]}
+          disabledKeys={addCustomFace.isPending ? ['favorite'] : undefined}
           onAction={(key) => {
             if (key === 'copy') {
               closeMenu();
               copyPicture();
-            } else if (key === 'collect' && collectTarget) {
-              closeMenu();
-              collectImage.mutate(collectTarget);
             } else if (key === 'favorite' && favoriteSource) {
               closeMenu();
               addCustomFace.mutate(favoriteSource);
             } else if (key === 'jump' && onJumpToMessage) {
               setMenuState(undefined);
               onJumpToMessage();
+            } else {
+              const extItem = extMenuItems.find((entry) => entry.key === key);
+              if (extItem) {
+                closeMenu();
+                extItem.run();
+              }
             }
           }}
         >
@@ -906,12 +892,19 @@ function Stage({
           {onJumpToMessage && (
             <ContextMenuItem id="jump" icon={<LocateFixed className="size-3.5" />} label="跳转到原消息" />
           )}
-          {ready && collectTarget && (
-            <ContextMenuItem id="collect" icon={<Bookmark className="size-3.5" />} label="收藏" />
-          )}
           {ready && favoriteSource && (
             <ContextMenuItem id="favorite" icon={<Heart className="size-3.5" />} label="存表情" />
           )}
+          {hasPrimaryMenuActions && extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((entry) => (
+            <ContextMenuItem
+              key={entry.key}
+              id={entry.key}
+              variant={entry.variant === 'danger' ? 'danger' : 'default'}
+              icon={entry.icon ?? <span className="size-3.5" />}
+              label={entry.label}
+            />
+          ))}
         </Dropdown.Menu>
       </ContextMenu>
     </div>

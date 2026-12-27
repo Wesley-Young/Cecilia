@@ -6,6 +6,7 @@ import { type MouseEvent, useDeferredValue, useLayoutEffect, useMemo, useRef, us
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
+import { core } from '@/lib/rpc';
 import {
   qzoneSectionNames,
   qzoneSections,
@@ -14,8 +15,7 @@ import {
   selectQzoneSection,
   selectQzoneUser,
   useQzoneState,
-} from '@/lib/qzone';
-import { core } from '@/lib/rpc';
+} from './state';
 
 const sectionIcons = { friends: Compass, recommended: Sparkles, self: User };
 

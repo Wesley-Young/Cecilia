@@ -158,13 +158,6 @@ function setState(next: QzoneState) {
   emit();
 }
 
-/** Routes Qzone CDN image URLs through the main-process `/qzone-media` proxy while leaving mock `data:` URIs intact. */
-export function qzoneMediaUrl(rawUrl: string): string {
-  if (!rawUrl) return '';
-  if (rawUrl.startsWith('data:image/')) return rawUrl;
-  return `/qzone-media?url=${encodeURIComponent(rawUrl)}`;
-}
-
 export function registerQzoneOpener(opener: () => void): () => void {
   qzoneOpener = opener;
   return () => {

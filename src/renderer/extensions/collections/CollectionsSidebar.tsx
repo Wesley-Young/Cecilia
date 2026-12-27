@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { fileSize } from '@/lib/format';
+import { core } from '@/lib/rpc';
 import {
   type CollectionFilter,
   collectionFilterKey,
@@ -26,9 +28,7 @@ import {
   setCollectionSearchQuery,
   sidebarCollectionKinds,
   useCollectionsState,
-} from '@/lib/collections';
-import { fileSize } from '@/lib/format';
-import { core } from '@/lib/rpc';
+} from './state';
 
 const kindIcons = {
   unknown: Bookmark,

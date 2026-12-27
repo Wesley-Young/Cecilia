@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { getActiveChatSession, subscribeActiveChatSession } from './chat-session';
 import type { ActiveWorkspaceView, Disposable } from './types';
 
-/** MainView-level navigation controller available across all tabs (chats, contacts, qzone, collections, and nav views). */
+/** MainView-level navigation controller available across all tabs (chats, contacts, settings, and nav views). */
 export interface WorkspaceController {
   openChat(peer: Peer): void;
   openNavView(extensionId: string, viewId: string): void;

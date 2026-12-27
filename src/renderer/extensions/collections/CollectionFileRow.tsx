@@ -4,9 +4,9 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, FolderOpen } from 'lucide-react';
 
 import { FileIcon } from '@/components/FileIcon';
-import { collectionDownloadKey } from '@/lib/collections';
 import { fileSize } from '@/lib/format';
 import { coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
+import { collectionDownloadKey } from './state';
 
 interface Props {
   cid: string;
