@@ -441,6 +441,11 @@ export class ContactService {
     return this.groups.get(uin);
   }
 
+  /** Returns the currently cached member map for a group without triggering a network fetch. */
+  cachedGroupMembers(group: number): ReadonlyMap<number, GroupMember> | undefined {
+    return this.members.get(group);
+  }
+
   /** The display name of a conversation, when the contact or fallback profile is known. */
   nameOf(peer: Peer): string | undefined {
     if (peer.scene === 'dataline') return datalineNameOf(peer.uin);

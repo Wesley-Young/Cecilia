@@ -402,6 +402,9 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           query: options.query,
           ...(options.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
           ...(options.type !== undefined ? { type: options.type } : {}),
+          ...(options.startTime !== undefined ? { startTime: options.startTime } : {}),
+          ...(options.endTime !== undefined ? { endTime: options.endTime } : {}),
+          ...(options.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
           ...(options.cursor != null ? { cursor: options.cursor } : {}),
           ...(options.limit !== undefined ? { limit: options.limit } : {}),
         });

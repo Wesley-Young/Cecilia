@@ -16,6 +16,21 @@ export {
   searchMessageTypes,
 };
 
+/** Maximum number of distinct speakers selected in one message search filter. */
+export const maxSearchSenderFilters = 20;
+
+/** One speaker who has sent local messages in a conversation, for multi-select search filtering. */
+export interface MessageSearchSender {
+  uin: number;
+  name: string;
+  /** Searchable aliases (live card/remark/nickname plus stored fallback name) for client-side filtering. */
+  searchNames: string[];
+  /** Unix time in seconds of the speaker's latest sent local message in this conversation. */
+  lastTime: number;
+  /** Whether this speaker is the signed-in account. */
+  isSelf: boolean;
+}
+
 /** One day-bucket window in the user's local timezone for querying message activity. */
 export interface SearchDateWindow {
   /** Calendar date key (`YYYY-MM-DD`). */

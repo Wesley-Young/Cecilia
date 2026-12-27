@@ -284,5 +284,13 @@ export const messageSchema: SchemaDefinition = {
         `.execute(db);
       },
     },
+    '011_message_search_senders': {
+      async up(db) {
+        await sql`
+          create index cecilia_messages_peer_sender_time
+          on cecilia_messages (scene, peer_uin, sender_uin, time desc, id desc)
+        `.execute(db);
+      },
+    },
   },
 };

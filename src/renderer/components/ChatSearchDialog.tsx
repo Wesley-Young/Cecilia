@@ -1,9 +1,12 @@
+import { isRobotUin } from '@acidify/cecilia-core/model/contact';
 import { parseLightApp } from '@acidify/cecilia-core/model/light-app';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import {
   buildSearchSnippet,
   type MessageSearchHit,
+  type MessageSearchSender,
   maxSearchQueryLength,
+  maxSearchSenderFilters,
   type SearchDateWindow,
   type SearchMessageType,
   searchMessageTypes,
@@ -21,16 +24,29 @@ import {
   today,
 } from '@internationalized/date';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { CalendarDays, Image as ImageIcon, Link2, MessagesSquare, Mic, Play, Video, X } from 'lucide-react';
+import {
+  CalendarDays,
+  Check,
+  Image as ImageIcon,
+  Link2,
+  MessagesSquare,
+  Mic,
+  Play,
+  User,
+  Video,
+  X,
+} from 'lucide-react';
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { I18nProvider } from 'react-aria-components';
 import { VList, type VListHandle } from 'virtua';
 
 import { FileIcon } from '@/components/FileIcon';
+import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fileSize, listTime, videoDuration, voiceDuration } from '@/lib/format';
 import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
 import { core, errorMessage } from '@/lib/rpc';
+import { SearchIndex } from '@/lib/search';
 
 /** Debounce interval before issuing an FTS5 search RPC while typing. */
 const searchDebounceMs = 180;
@@ -461,6 +477,9 @@ function ChatSearchContent({
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [messageType, setMessageType] = useState<SearchMessageType>('all');
+  const [selectedSenderUins, setSelectedSenderUins] = useState<number[]>([]);
+  const [senderPopoverOpen, setSenderPopoverOpen] = useState(false);
+  const [senderQuery, setSenderQuery] = useState('');
   const [selectedDate, setSelectedDate] = useState<CalendarDate | null>(null);
   const [datePopoverOpen, setDatePopoverOpen] = useState(false);
   const listRef = useRef<VListHandle>(null);
@@ -501,6 +520,7 @@ function ChatSearchContent({
         query: trimmedQuery,
         type: messageType,
         ...(selectedRange ?? {}),
+        ...(selectedSenderUins.length > 0 ? { senderUins: selectedSenderUins } : {}),
       },
       {
         getNextPageParam: (page) => page.nextCursor,
@@ -509,6 +529,24 @@ function ChatSearchContent({
     placeholderData: keepPreviousData,
   });
 
+  const sendersQuery = useQuery(core.messages.searchSenders.queryOptions({ peer: peerInput }));
+  const senders = sendersQuery.data ?? [];
+  const selectedSenderSet = useMemo(() => new Set(selectedSenderUins), [selectedSenderUins]);
+  const senderByUin = useMemo(() => new Map(senders.map((sender) => [sender.uin, sender] as const)), [senders]);
+
+  const trimmedSenderQuery = senderQuery.trim();
+  const senderSearchIndex = useMemo(
+    () =>
+      trimmedSenderQuery && senders.length > 0
+        ? new SearchIndex(senders, (sender) => ({ names: sender.searchNames, number: sender.uin }))
+        : undefined,
+    [senders, trimmedSenderQuery],
+  );
+  const filteredSenders = useMemo(
+    () => (senderSearchIndex ? senderSearchIndex.search(trimmedSenderQuery) : senders),
+    [senderSearchIndex, senders, trimmedSenderQuery],
+  );
+
   const focusedYear = focusedDate.year;
   const focusedMonth = focusedDate.month;
   const calendarWindows = useMemo(
@@ -516,7 +554,12 @@ function ChatSearchContent({
     [focusedYear, focusedMonth, timeZone],
   );
   const activeDatesQuery = useQuery({
-    ...core.messages.searchActiveDates.queryOptions({ peer: peerInput, type: messageType, windows: calendarWindows }),
+    ...core.messages.searchActiveDates.queryOptions({
+      peer: peerInput,
+      type: messageType,
+      ...(selectedSenderUins.length > 0 ? { senderUins: selectedSenderUins } : {}),
+      windows: calendarWindows,
+    }),
     placeholderData: keepPreviousData,
   });
 
@@ -576,6 +619,35 @@ function ChatSearchContent({
     },
     [onJumpToMessage],
   );
+
+  const toggleSender = useCallback((uin: number) => {
+    let hitLimit = false;
+    setSelectedSenderUins((prev) => {
+      if (prev.includes(uin)) return prev.filter((item) => item !== uin);
+      if (prev.length >= maxSearchSenderFilters) {
+        hitLimit = true;
+        return prev;
+      }
+      return [...prev, uin];
+    });
+    if (hitLimit) {
+      toast(`最多同时选择 ${maxSearchSenderFilters} 位发言人`);
+      return;
+    }
+    userNavigatedCalendarRef.current = false;
+    listRef.current?.scrollTo(0);
+  }, []);
+
+  const clearSelectedSenders = useCallback(() => {
+    setSelectedSenderUins([]);
+    userNavigatedCalendarRef.current = false;
+    listRef.current?.scrollTo(0);
+  }, []);
+
+  const handleSenderPopoverOpenChange = useCallback((nextOpen: boolean) => {
+    setSenderPopoverOpen(nextOpen);
+    if (!nextOpen) setSenderQuery('');
+  }, []);
 
   const handleSelectDate = useCallback((dateValue: DateValue) => {
     const picked = toCalendarDate(dateValue);
@@ -643,13 +715,24 @@ function ChatSearchContent({
 
   const emptyMessage = hasQuery
     ? '没有找到相关消息'
-    : selectedDate !== null
+    : selectedDate !== null || selectedSenderUins.length > 0
       ? messageType === 'all'
-        ? '该日暂无本地聊天记录'
-        : `该日暂无${searchTypeLabels[messageType]}记录`
+        ? '没有符合筛选条件的消息'
+        : `暂无符合筛选条件的${searchTypeLabels[messageType]}记录`
       : messageType === 'all'
         ? '暂无本地聊天记录'
         : `暂无${searchTypeLabels[messageType]}记录`;
+
+  const singleSelectedSender =
+    selectedSenderUins.length === 1 && selectedSenderUins[0] !== undefined
+      ? senderByUin.get(selectedSenderUins[0])
+      : undefined;
+  const senderFilterLabel =
+    selectedSenderUins.length === 0
+      ? '发言人'
+      : selectedSenderUins.length === 1
+        ? singleSelectedSender?.name || String(selectedSenderUins[0])
+        : `${selectedSenderUins.length}人`;
 
   let body: ReactNode;
   if (search.isPending) {
@@ -745,7 +828,7 @@ function ChatSearchContent({
         </div>
       </header>
       <div className="flex shrink-0 flex-col gap-2.5 border-separator border-b bg-surface/50 px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <SearchField
             variant="secondary"
             aria-label="搜索聊天记录"
@@ -763,19 +846,146 @@ function ChatSearchContent({
               <SearchField.ClearButton />
             </SearchField.Group>
           </SearchField>
-          <div className="flex shrink-0 items-center gap-1">
+          <div
+            className={`flex h-9 shrink-0 items-center overflow-hidden rounded-full ${
+              selectedSenderUins.length > 0 ? 'bg-accent-soft text-accent-soft-foreground' : ''
+            }`}
+          >
+            <Popover isOpen={senderPopoverOpen} onOpenChange={handleSenderPopoverOpenChange}>
+              <Button
+                variant={selectedSenderUins.length > 0 ? 'ghost' : 'secondary'}
+                size="sm"
+                isDisabled={jumping}
+                aria-label={selectedSenderUins.length > 0 ? `筛选发言人：${senderFilterLabel}` : '按发言人筛选'}
+                className={`h-9 shrink-0 gap-1.5 text-xs ${
+                  selectedSenderUins.length > 0
+                    ? 'rounded-none pr-2 pl-2.5 text-accent-soft-foreground hover:bg-accent-soft-hover'
+                    : 'px-2.5'
+                }`}
+              >
+                <User className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="max-w-20 truncate tabular-nums">{senderFilterLabel}</span>
+              </Button>
+              <Popover.Content placement="bottom end" offset={6} className="app-no-drag w-72">
+                <Popover.Dialog aria-label="按发言人筛选" className="flex flex-col overflow-hidden p-0 text-sm">
+                  <div className="shrink-0 border-separator border-b p-2.5">
+                    <SearchField
+                      variant="secondary"
+                      aria-label="搜索发言人"
+                      value={senderQuery}
+                      onChange={setSenderQuery}
+                    >
+                      <SearchField.Group>
+                        <SearchField.SearchIcon />
+                        <SearchField.Input placeholder="搜索发言人或 QQ 号" autoFocus />
+                        <SearchField.ClearButton />
+                      </SearchField.Group>
+                    </SearchField>
+                  </div>
+                  {sendersQuery.isPending ? (
+                    <div className="flex h-56 items-center justify-center">
+                      <Spinner />
+                    </div>
+                  ) : sendersQuery.isError ? (
+                    <div className="flex h-44 flex-col items-center justify-center gap-2.5 px-4 text-center">
+                      <p className="text-danger text-xs">{errorMessage(sendersQuery.error)}</p>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => void sendersQuery.refetch()}
+                        isPending={sendersQuery.isFetching}
+                      >
+                        重试
+                      </Button>
+                    </div>
+                  ) : filteredSenders.length === 0 ? (
+                    <div className="flex h-40 items-center justify-center px-4 text-center text-muted text-xs">
+                      {trimmedSenderQuery ? '没有匹配的发言人' : '暂无本地聊天记录'}
+                    </div>
+                  ) : (
+                    <div
+                      style={{ height: Math.min(256, Math.max(48, filteredSenders.length * 40 + 12)) }}
+                      className="w-full shrink-0"
+                    >
+                      <VList data={filteredSenders} role="listbox" aria-multiselectable="true" className="py-1.5">
+                        {(sender: MessageSearchSender) => {
+                          const checked = selectedSenderSet.has(sender.uin);
+                          const avatarPeer: Peer =
+                            peer.scene === 'dataline' && !sender.isSelf ? peer : { scene: 'friend', uin: sender.uin };
+                          return (
+                            <div key={sender.uin} className="px-1.5 pb-0.5">
+                              <button
+                                type="button"
+                                role="option"
+                                aria-selected={checked}
+                                onClick={() => toggleSender(sender.uin)}
+                                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+                              >
+                                <PeerAvatar peer={avatarPeer} name={sender.name} size="xs" />
+                                <span className="flex min-w-0 flex-1 items-center gap-1">
+                                  {isRobotUin(sender.uin) && <RobotIcon />}
+                                  <span className="min-w-0 truncate font-medium text-foreground text-xs">
+                                    {sender.name}
+                                  </span>
+                                  {sender.isSelf && <span className="shrink-0 text-[11px] text-muted">我</span>}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className={`flex size-4 shrink-0 items-center justify-center rounded-full transition-colors ${
+                                    checked ? 'bg-accent text-accent-foreground' : 'border border-separator'
+                                  }`}
+                                >
+                                  {checked && <Check className="size-2.5" strokeWidth={2.5} />}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        }}
+                      </VList>
+                    </div>
+                  )}
+                  {selectedSenderUins.length > 0 && (
+                    <div className="flex shrink-0 items-center justify-between border-separator border-t px-3 py-2 text-xs">
+                      <span className="text-muted tabular-nums">已选 {selectedSenderUins.length} 人</span>
+                      <Button size="sm" variant="ghost" onPress={clearSelectedSenders} className="h-7 px-2.5 text-xs">
+                        清除
+                      </Button>
+                    </div>
+                  )}
+                </Popover.Dialog>
+              </Popover.Content>
+            </Popover>
+            {selectedSenderUins.length > 0 && (
+              <button
+                type="button"
+                disabled={jumping}
+                aria-label="清除发言人筛选"
+                onClick={clearSelectedSenders}
+                className="flex h-9 cursor-pointer items-center border-accent-soft-foreground/15 border-l px-2 text-accent-soft-foreground outline-none transition-colors hover:bg-accent-soft-hover focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div
+            className={`flex h-9 shrink-0 items-center overflow-hidden rounded-full ${
+              selectedDate ? 'bg-accent-soft text-accent-soft-foreground' : ''
+            }`}
+          >
             <Popover isOpen={datePopoverOpen} onOpenChange={handleDatePopoverOpenChange}>
               <Button
-                variant="secondary"
+                variant={selectedDate ? 'ghost' : 'secondary'}
                 size="sm"
                 isDisabled={jumping}
                 aria-label={selectedDate ? `筛选日期 ${selectedDate.toString()}` : '按日期筛选'}
-                className={`h-9 shrink-0 gap-1.5 px-3 text-xs tabular-nums ${
-                  selectedDate ? 'bg-accent-soft text-accent-soft-foreground hover:bg-accent-soft-hover' : ''
+                className={`h-9 shrink-0 gap-1.5 text-xs tabular-nums ${
+                  selectedDate
+                    ? 'rounded-none pr-2 pl-2.5 text-accent-soft-foreground hover:bg-accent-soft-hover'
+                    : 'px-2.5'
                 }`}
               >
-                <CalendarDays className="size-3.5" aria-hidden="true" />
-                <span>{selectedDate ? formatSelectedDate(selectedDate, initialDate.year) : '按日期'}</span>
+                <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{selectedDate ? formatSelectedDate(selectedDate, initialDate.year) : '日期'}</span>
               </Button>
               <Popover.Content placement="bottom end" offset={6} className="app-no-drag w-auto">
                 <Popover.Dialog aria-label="按日期筛选" className="p-3 text-sm">
@@ -797,7 +1007,13 @@ function ChatSearchContent({
                     </div>
                   ) : activeDatesQuery.data.minTime === null ? (
                     <div className="flex h-40 w-63 items-center justify-center text-muted text-xs">
-                      {messageType === 'all' ? '暂无本地聊天记录' : `暂无${searchTypeLabels[messageType]}记录`}
+                      {selectedSenderUins.length > 0
+                        ? messageType === 'all'
+                          ? '所选发言人暂无本地聊天记录'
+                          : `所选发言人暂无${searchTypeLabels[messageType]}记录`
+                        : messageType === 'all'
+                          ? '暂无本地聊天记录'
+                          : `暂无${searchTypeLabels[messageType]}记录`}
                     </div>
                   ) : (
                     <>
@@ -850,16 +1066,15 @@ function ChatSearchContent({
               </Popover.Content>
             </Popover>
             {selectedDate && (
-              <Button
-                variant="secondary"
-                size="sm"
-                isIconOnly
+              <button
+                type="button"
+                disabled={jumping}
                 aria-label="清除日期筛选"
-                onPress={clearSelectedDate}
-                className="size-9 shrink-0"
+                onClick={clearSelectedDate}
+                className="flex h-9 cursor-pointer items-center border-accent-soft-foreground/15 border-l px-2 text-accent-soft-foreground outline-none transition-colors hover:bg-accent-soft-hover focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60"
               >
                 <X className="size-3.5" aria-hidden="true" />
-              </Button>
+              </button>
             )}
           </div>
         </div>

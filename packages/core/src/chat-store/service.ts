@@ -27,6 +27,7 @@ import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import type {
   MessageSearchIndexState,
   MessageSearchPage,
+  MessageSearchSender,
   SearchActiveDatesResult,
   SearchDateWindow,
   SearchMessageType,
@@ -555,8 +556,14 @@ export class ChatStore {
     peer: Peer,
     windows: readonly SearchDateWindow[],
     type: SearchMessageType = 'all',
+    senderUins?: readonly number[],
   ): Promise<SearchActiveDatesResult> {
-    return this.searchIndex.getActiveDates(peer, windows, type);
+    return this.searchIndex.getActiveDates(peer, windows, type, senderUins);
+  }
+
+  /** Lists distinct speakers with sent local messages in `peer`, ordered by most recent message first. */
+  getSearchSenders(peer: Peer): Promise<MessageSearchSender[]> {
+    return this.searchIndex.getSenders(peer);
   }
 
   /** Loads the messages inside a forwarded bundle from the server. */

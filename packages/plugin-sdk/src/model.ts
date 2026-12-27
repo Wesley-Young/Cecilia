@@ -366,6 +366,9 @@ export interface MessageSearchOptions {
   query: string;
   peer?: Peer;
   type?: SearchMessageType;
+  startTime?: number;
+  endTime?: number;
+  senderUins?: readonly number[];
   cursor?: MessageSearchCursor | null;
   limit?: number;
 }

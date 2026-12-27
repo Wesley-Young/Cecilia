@@ -252,6 +252,10 @@ function applyMessage(message: ChatMessage) {
       queryKey: core.messages.searchActiveDates.pathKey(),
       predicate: matchesSearchPeer,
     });
+    void queryClient.invalidateQueries({
+      queryKey: core.messages.searchSenders.pathKey(),
+      predicate: matchesSearchPeer,
+    });
   }
 }
 
@@ -417,6 +421,10 @@ export function applyUpdate(update: ChatUpdate) {
         queryKey: core.messages.searchActiveDates.pathKey(),
         predicate: matchesSearchPeer,
       });
+      void queryClient.invalidateQueries({
+        queryKey: core.messages.searchSenders.pathKey(),
+        predicate: matchesSearchPeer,
+      });
       break;
     }
     case 'search-index':
@@ -424,6 +432,7 @@ export function applyUpdate(update: ChatUpdate) {
       if (!update.state.indexing) {
         void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.messages.searchActiveDates.pathKey() });
+        void queryClient.invalidateQueries({ queryKey: core.messages.searchSenders.pathKey() });
       }
       break;
     case 'message-deleted':

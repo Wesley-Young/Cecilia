@@ -1,5 +1,5 @@
 import type { ChatStore } from '@acidify/cecilia-core/chat-store/service';
-import { maxSearchQueryLength, searchMessageTypes } from '@acidify/cecilia-core/model/search';
+import { maxSearchQueryLength, maxSearchSenderFilters, searchMessageTypes } from '@acidify/cecilia-core/model/search';
 import {
   imageFormats,
   maxForwardMessages,
@@ -102,6 +102,7 @@ export function messageRoutes(store: ChatStore) {
             type: z.enum(searchMessageTypes).default('all'),
             startTime: z.number().int().optional(),
             endTime: z.number().int().optional(),
+            senderUins: z.array(z.number().int().positive()).max(maxSearchSenderFilters).optional(),
             cursor: z
               .object({
                 time: z.number().int(),
@@ -125,6 +126,7 @@ export function messageRoutes(store: ChatStore) {
           ...(input.startTime !== undefined && input.endTime !== undefined
             ? { startTime: input.startTime, endTime: input.endTime }
             : {}),
+          ...(input.senderUins && input.senderUins.length > 0 ? { senderUins: input.senderUins } : {}),
           cursor: input.cursor ?? undefined,
           limit: input.limit,
         }),
@@ -135,6 +137,7 @@ export function messageRoutes(store: ChatStore) {
         z.object({
           peer: peerInput,
           type: z.enum(searchMessageTypes).default('all'),
+          senderUins: z.array(z.number().int().positive()).max(maxSearchSenderFilters).optional(),
           windows: z
             .array(
               z.object({
@@ -146,7 +149,10 @@ export function messageRoutes(store: ChatStore) {
             .max(62),
         }),
       )
-      .query(({ input }) => store.getSearchActiveDates(input.peer, input.windows, input.type)),
+      .query(({ input }) => store.getSearchActiveDates(input.peer, input.windows, input.type, input.senderUins)),
+    searchSenders: publicProcedure
+      .input(z.object({ peer: peerInput }))
+      .query(({ input }) => store.getSearchSenders(input.peer)),
     send: publicProcedure
       .input(
         z.object({
