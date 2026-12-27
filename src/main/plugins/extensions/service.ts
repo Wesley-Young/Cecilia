@@ -452,6 +452,27 @@ export class ExtensionHostService {
       hostStateDirty = true;
     }
 
+    // Migration introduced in v0.26.0 (2026-12-27): move legacy `shell-prefs.json -> ui.slashFaceMenu` and
+    // `ui.customFaceSuggest` into `cecilia.slash-face` and `cecilia.custom-face-suggest` enablement.
+    const legacyComposer = prefs.consumeLegacyComposerExtensions();
+    if (legacyComposer.slashFace && persistedState.enabled[bundledExtensionIds.slashFace] === undefined) {
+      persistedState = {
+        ...persistedState,
+        enabled: { ...persistedState.enabled, [bundledExtensionIds.slashFace]: true },
+      };
+      hostStateDirty = true;
+    }
+    if (
+      legacyComposer.customFaceSuggest &&
+      persistedState.enabled[bundledExtensionIds.customFaceSuggest] === undefined
+    ) {
+      persistedState = {
+        ...persistedState,
+        enabled: { ...persistedState.enabled, [bundledExtensionIds.customFaceSuggest]: true },
+      };
+      hostStateDirty = true;
+    }
+
     const host = new ExtensionHostService(
       options,
       network,

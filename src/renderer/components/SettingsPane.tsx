@@ -88,12 +88,10 @@ import {
   maxPinnedNavModules,
   setComposerMessageFlow,
   setConfirmExternalLinks,
-  setCustomFaceSuggestEnabled,
   setFocusComposerOnOpen,
   setMentionOnReply,
   setShowMoreInNavBar,
   setSidebarHeaderMode,
-  setSlashFaceMenuEnabled,
   setTypeToFocusComposer,
   setUpToReeditEnabled,
   sidebarHeaderModeLabels,
@@ -101,13 +99,11 @@ import {
   togglePinnedNavModule,
   useComposerMessageFlow,
   useConfirmExternalLinks,
-  useCustomFaceSuggestEnabled,
   useFocusComposerOnOpen,
   useMentionOnReply,
   usePinnedNavModules,
   useShowMoreInNavBar,
   useSidebarHeaderMode,
-  useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
   useUpToReeditEnabled,
 } from '@/lib/preferences';
@@ -376,8 +372,6 @@ function GeneralSection() {
 function ChatSection() {
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
-  const slashFaceMenu = useSlashFaceMenuEnabled();
-  const customFaceSuggest = useCustomFaceSuggestEnabled();
   const upToReedit = useUpToReeditEnabled();
   const mentionOnReply = useMentionOnReply();
   const composerMessageFlow = useComposerMessageFlow();
@@ -410,24 +404,6 @@ function ChatSection() {
           </Switch.Content>
         </Switch>
         <Separator />
-        <Switch isSelected={slashFaceMenu} onChange={setSlashFaceMenuEnabled} className="w-full">
-          <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-medium text-sm">斜杠快捷输入表情</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-          <Description className="ps-0">输入 / 后按名称或拼音搜索表情</Description>
-        </Switch>
-        <Switch isSelected={customFaceSuggest} onChange={setCustomFaceSuggestEnabled} className="w-full">
-          <Switch.Content className="flex w-full items-center justify-between gap-4">
-            <Label className="font-medium text-sm">表情联想</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-          <Description className="ps-0">输入简短文字时，按备注或名称推荐收藏与市场表情</Description>
-        </Switch>
         <Switch isSelected={upToReedit} onChange={setUpToReeditEnabled} className="w-full">
           <Switch.Content className="flex w-full items-center justify-between gap-4">
             <Label className="font-medium text-sm">消息快速撤回</Label>

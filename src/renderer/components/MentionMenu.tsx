@@ -106,13 +106,15 @@ interface Props {
   group: number;
   /** Set while the menu shows members, when Enter picks one instead of sending and Esc closes it. */
   active: RefObject<boolean>;
+  /** Notified whenever the menu's visible state flips. */
+  onActiveChange?: (open: boolean) => void;
 }
 
 /**
  * Typing @ in a group lists its members, found by the same search as the member panel; picking one puts a mention in
  * the text. Admins and the owner can also mention everyone.
  */
-export default function MentionMenu({ group, active }: Props) {
+export default function MentionMenu({ group, active, onActiveChange }: Props) {
   const [editor] = useLexicalComposerContext();
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const friends = useQuery(core.contacts.friends.queryOptions());
@@ -149,11 +151,14 @@ export default function MentionMenu({ group, active }: Props) {
   );
 
   useEffect(() => {
-    active.current = options.length > 0;
+    const isOpen = options.length > 0;
+    active.current = isOpen;
+    onActiveChange?.(isOpen);
     return () => {
       active.current = false;
+      onActiveChange?.(false);
     };
-  }, [active, options]);
+  }, [active, onActiveChange, options]);
 
   const select = (option: MentionOption, typed: TextNode | null, close: () => void) => {
     editor.update(() => {

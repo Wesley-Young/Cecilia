@@ -720,8 +720,6 @@ export function createShellRouter(
               .object({
                 sidebarHeader: z.enum(['account', 'brand']),
                 composerMessageFlow: z.enum(['passthrough', 'clip']),
-                slashFaceMenu: z.boolean(),
-                customFaceSuggest: z.boolean(),
                 confirmExternalLinks: z.boolean(),
                 focusComposerOnOpen: z.boolean(),
                 typeToFocusComposer: z.boolean(),

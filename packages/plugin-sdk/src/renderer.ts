@@ -13,6 +13,8 @@ import type {
   Friend,
   Group,
   GroupMember,
+  ImageFormat,
+  ImageSubType,
   MessageAroundOptions,
   MessageAroundPage,
   MessagePage,
@@ -107,6 +109,17 @@ export interface SlotPropsMap {
   'composer.above': {
     peer: Peer;
     online: boolean;
+  };
+  'composer.overlay': {
+    peer: Peer;
+    online: boolean;
+    disabled: boolean;
+    draft: ComposerDraftSnapshot;
+    clearDraft: () => void;
+    replaceDraft: (items: readonly ComposerInlineItem[], options?: { focus?: boolean }) => void;
+    sendContent: (content: OutgoingContentSegment[], options?: ComposerSendOptions) => Promise<void>;
+    setError: (message: string | undefined) => void;
+    focus: () => void;
   };
   'conversation.item.badges': {
     conversation: Conversation;
@@ -490,7 +503,26 @@ export type ComposerToolbarSide = 'left' | 'right';
 export type ComposerInlineItem =
   | { type: 'text'; text: string }
   | { type: 'face'; faceId: number; summary: string }
-  | { type: 'mention'; uin: number | null; name: string };
+  | { type: 'mention'; uin: number | null; name: string }
+  | { type: 'image'; file: Blob; format: ImageFormat; width: number; height: number; subType?: ImageSubType };
+
+/** Live snapshot of the active chat composer's editing state, without exposing Lexical internals. */
+export interface ComposerDraftSnapshot {
+  readonly peer: Peer;
+  readonly text: string;
+  /** True when the draft contains only a single line of plain text (no inline faces, mentions, images, or newlines). */
+  readonly plainTextOnly: boolean;
+  /** True while an IME composition session is active. */
+  readonly composing: boolean;
+  /** True when the composer editor or its floating overlay currently holds focus. */
+  readonly focused: boolean;
+  /** True when the composer is disabled (offline, muted, or read-only). */
+  readonly disabled: boolean;
+  /** True when a reply quote is currently attached to the composer. */
+  readonly hasReply: boolean;
+  /** True when a built-in or extension typeahead menu (`@`, triggers) is currently open. */
+  readonly typeaheadOpen: boolean;
+}
 
 export interface ComposerSendOptions {
   /** Origin tag passed to `beforeSend` hooks (defaults to `'extension'`). */
@@ -546,16 +578,33 @@ export interface ComposerTriggerSuggestion {
   onSelect?: () => void | Promise<void>;
 }
 
+export interface ComposerTriggerMatch {
+  /** Character offset in the text node where the replaceable trigger token begins. */
+  leadOffset: number;
+  /** Query text passed to `getSuggestions` (excluding the trigger prefix). */
+  matchingString: string;
+  /** Exact substring replaced when a suggestion is selected. */
+  replaceableString: string;
+}
+
 export interface ComposerTriggerContribution {
   id: string;
   /** Prefix string that activates this trigger menu (e.g. `'/qr'`, `'::'`, `'!'`). */
   trigger: string;
   priority?: number;
+  /**
+   * Optional custom matcher replacing the default whitespace-bounded `trigger` matcher
+   * (e.g. to trigger inline after CJK text or punctuation while excluding URLs or paths).
+   */
+  match?: (text: string) => ComposerTriggerMatch | null;
   getSuggestions: (
     query: string,
     ctx: { peer: Peer },
   ) => readonly ComposerTriggerSuggestion[] | Promise<readonly ComposerTriggerSuggestion[]>;
 }
+
+/** Low-priority keydown interceptor on the active composer editor; return `true` to mark the key handled. */
+export type ComposerKeyDownHandler = (event: KeyboardEvent) => boolean;
 
 export interface ComposerPasteContext {
   readonly peer: Peer;
@@ -704,10 +753,21 @@ export interface RendererExtensionContext {
   readonly composer: {
     registerToolbarButton(button: ComposerToolbarButtonContribution): Disposable;
     registerTrigger(trigger: ComposerTriggerContribution): Disposable;
+    onKeyDown(handler: ComposerKeyDownHandler, options?: { priority?: number }): Disposable;
     onPaste(handler: ComposerPasteHandler, options?: { priority?: number }): Disposable;
     onDrop(handler: ComposerDropHandler, options?: { priority?: number }): Disposable;
     /** Returns the plain text currently in the active chat composer, or empty string if none. */
     getDraftText(): string;
+    /** Returns a snapshot of the active chat composer's editing state, or null if none is mounted. */
+    getDraft(): ComposerDraftSnapshot | null;
+    /** React hook subscribing to the active chat composer's editing state. */
+    useDraft(): ComposerDraftSnapshot | null;
+    /** Subscribes to active chat composer editing state changes. */
+    onDraftChange(listener: (draft: ComposerDraftSnapshot | null) => void): Disposable;
+    /** Requires `chat:write`. Clears the active chat composer draft. */
+    clearDraft(): void;
+    /** Requires `chat:write`. Replaces the active chat composer draft with the given inline items. */
+    replaceDraft(items: readonly ComposerInlineItem[], options?: { focus?: boolean }): void;
     /** Requires `chat:write`. Inserts inline items into the active chat composer. */
     insert(items: readonly ComposerInlineItem[], options?: { focus?: boolean }): void;
     /** Requires `chat:write`. Inserts plain text into the active chat composer. */

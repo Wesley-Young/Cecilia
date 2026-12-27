@@ -26,6 +26,16 @@ const plusOneMainExtension: BundledMainExtensionDefinition = {
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.plusOne],
 };
 
+const slashFaceMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.slashFace),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.slashFace],
+};
+
+const customFaceSuggestMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.customFaceSuggest),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.customFaceSuggest],
+};
+
 const autoPanguMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.autoPangu),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.autoPangu],
@@ -57,6 +67,8 @@ export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = 
   qzoneMainExtension,
   collectionsMainExtension,
   plusOneMainExtension,
+  slashFaceMainExtension,
+  customFaceSuggestMainExtension,
   githubPreviewMainExtension,
   autoPanguMainExtension,
   imageSummaryMainExtension,

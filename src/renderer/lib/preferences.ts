@@ -93,8 +93,6 @@ const legacyPinnedNavModuleMap: Readonly<Record<string, string>> = {
 const defaultUiPrefs: UiPrefs = {
   sidebarHeader: 'account',
   composerMessageFlow: 'passthrough',
-  slashFaceMenu: false,
-  customFaceSuggest: false,
   confirmExternalLinks: true,
   focusComposerOnOpen: true,
   typeToFocusComposer: true,
@@ -167,8 +165,6 @@ async function saveUiPrefs(): Promise<void> {
 
 const selectSidebarHeader = (prefs: ShellPrefsOutput) => prefs.ui.sidebarHeader;
 const selectComposerMessageFlow = (prefs: ShellPrefsOutput) => prefs.ui.composerMessageFlow;
-const selectSlashFaceMenu = (prefs: ShellPrefsOutput) => prefs.ui.slashFaceMenu;
-const selectCustomFaceSuggest = (prefs: ShellPrefsOutput) => prefs.ui.customFaceSuggest;
 const selectConfirmExternalLinks = (prefs: ShellPrefsOutput) => prefs.ui.confirmExternalLinks;
 const selectFocusComposerOnOpen = (prefs: ShellPrefsOutput) => prefs.ui.focusComposerOnOpen;
 const selectTypeToFocusComposer = (prefs: ShellPrefsOutput) => prefs.ui.typeToFocusComposer;
@@ -204,33 +200,6 @@ export function useComposerMessageFlow(): ComposerMessageFlow {
   return (
     useQuery({ ...shell.prefs.get.queryOptions(), select: selectComposerMessageFlow }).data ??
     defaultUiPrefs.composerMessageFlow
-  );
-}
-
-/** Toggles typing `/` in the composer to open an inline face typeahead menu, persisted in `shell-prefs.json`. */
-export function setSlashFaceMenuEnabled(next: boolean): void {
-  if (next === getUiPrefs().slashFaceMenu) return;
-  saveUiPrefsFireAndForget({ slashFaceMenu: next });
-}
-
-/** Whether typing `/` in the composer opens the inline face menu (disabled by default). */
-export function useSlashFaceMenuEnabled(): boolean {
-  return (
-    useQuery({ ...shell.prefs.get.queryOptions(), select: selectSlashFaceMenu }).data ?? defaultUiPrefs.slashFaceMenu
-  );
-}
-
-/** Toggles suggesting favorited custom faces by remark above the composer, persisted in `shell-prefs.json`. */
-export function setCustomFaceSuggestEnabled(next: boolean): void {
-  if (next === getUiPrefs().customFaceSuggest) return;
-  saveUiPrefsFireAndForget({ customFaceSuggest: next });
-}
-
-/** Whether typing short matching text shows a favorited custom face suggestion strip above the composer. */
-export function useCustomFaceSuggestEnabled(): boolean {
-  return (
-    useQuery({ ...shell.prefs.get.queryOptions(), select: selectCustomFaceSuggest }).data ??
-    defaultUiPrefs.customFaceSuggest
   );
 }
 
@@ -562,7 +531,12 @@ function parseLegacyBoolean(raw: string | null): boolean | undefined {
   return undefined;
 }
 
-function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch; windowTitle?: string } {
+function readLegacyUiPrefs(): {
+  hasLegacy: boolean;
+  patch: UiPrefsPatch;
+  windowTitle?: string;
+  slashFaceMenu?: boolean;
+} {
   const hasDirectKey = Object.values(legacyKeys).some((key) => localStorage.getItem(key) !== null);
   if (!hasDirectKey) {
     return { hasLegacy: false, patch: {} };
@@ -586,7 +560,6 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch; windowT
       : undefined;
 
   const slashFaceMenu = parseLegacyBoolean(localStorage.getItem(legacyKeys.slashFaceMenu));
-  if (slashFaceMenu !== undefined) patch.slashFaceMenu = slashFaceMenu;
 
   const confirmExternalLinks = parseLegacyBoolean(localStorage.getItem(legacyKeys.confirmExternalLinks));
   if (confirmExternalLinks !== undefined) patch.confirmExternalLinks = confirmExternalLinks;
@@ -648,7 +621,12 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch; windowT
   if (showMoreRaw === '0' || showMoreRaw === 'false') patch.showMoreInNavBar = false;
   else if (showMoreRaw === '1' || showMoreRaw === 'true') patch.showMoreInNavBar = true;
 
-  return { hasLegacy: true, patch, ...(windowTitle !== undefined ? { windowTitle } : {}) };
+  return {
+    hasLegacy: true,
+    patch,
+    ...(windowTitle !== undefined ? { windowTitle } : {}),
+    ...(slashFaceMenu === true ? { slashFaceMenu: true } : {}),
+  };
 }
 
 /**
@@ -658,7 +636,7 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch; windowT
  * into main-process `data/shell-prefs.json` (`ui`) so settings survive origin changes and back up cleanly with `data/`.
  */
 export async function migrateLegacyUiPrefs(): Promise<void> {
-  let legacy: { hasLegacy: boolean; patch: UiPrefsPatch; windowTitle?: string };
+  let legacy: { hasLegacy: boolean; patch: UiPrefsPatch; windowTitle?: string; slashFaceMenu?: boolean };
   try {
     legacy = readLegacyUiPrefs();
   } catch {
@@ -672,7 +650,7 @@ export async function migrateLegacyUiPrefs(): Promise<void> {
       // Ignore storage write failures.
     }
   };
-  if (Object.keys(legacy.patch).length === 0 && legacy.windowTitle === undefined) {
+  if (Object.keys(legacy.patch).length === 0 && legacy.windowTitle === undefined && !legacy.slashFaceMenu) {
     forget();
     return;
   }
@@ -689,6 +667,14 @@ export async function migrateLegacyUiPrefs(): Promise<void> {
       });
       await shellClient.extensions.setEnabled.mutate({
         id: bundledExtensionIds.windowTitle,
+        enabled: true,
+      });
+    }
+    if (legacy.slashFaceMenu) {
+      // Migration introduced in v0.26.0 (2026-12-27): forward legacy localStorage `cecilia:slash-face-menu`
+      // directly into `cecilia.slash-face` bundled extension enablement.
+      await shellClient.extensions.setEnabled.mutate({
+        id: bundledExtensionIds.slashFace,
         enabled: true,
       });
     }

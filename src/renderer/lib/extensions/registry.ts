@@ -11,6 +11,7 @@ import type {
   ComposerDropContext,
   ComposerDropHandler,
   ComposerInputInterceptResult,
+  ComposerKeyDownHandler,
   ComposerPasteContext,
   ComposerPasteHandler,
   ComposerToolbarButtonContribution,
@@ -484,6 +485,13 @@ export function useComposerTriggers(): readonly RegisteredComposerTrigger[] {
   );
 }
 
+interface RegisteredComposerKeyDown {
+  id: string;
+  extensionId: string;
+  priority: number;
+  handler: ComposerKeyDownHandler;
+}
+
 interface RegisteredComposerPaste {
   id: string;
   extensionId: string;
@@ -498,8 +506,34 @@ interface RegisteredComposerDrop {
   handler: ComposerDropHandler;
 }
 
+const composerKeyDownHandlers: RegisteredComposerKeyDown[] = [];
 const composerPasteHandlers: RegisteredComposerPaste[] = [];
 const composerDropHandlers: RegisteredComposerDrop[] = [];
+
+export function registerComposerKeyDown(
+  extensionId: string,
+  handler: ComposerKeyDownHandler,
+  priority = 0,
+): Disposable {
+  const entry: RegisteredComposerKeyDown = { id: String(nextHookId++), extensionId, priority, handler };
+  composerKeyDownHandlers.push(entry);
+  composerKeyDownHandlers.sort(comparePriority);
+  return () => {
+    const index = composerKeyDownHandlers.indexOf(entry);
+    if (index !== -1) composerKeyDownHandlers.splice(index, 1);
+  };
+}
+
+export function runComposerKeyDown(event: KeyboardEvent): boolean {
+  for (const entry of [...composerKeyDownHandlers]) {
+    try {
+      if (entry.handler(event)) return true;
+    } catch (error) {
+      console.error(`[extension:${entry.extensionId}] composer keydown handler failed`, error);
+    }
+  }
+  return false;
+}
 
 export function registerComposerPaste(extensionId: string, handler: ComposerPasteHandler, priority = 0): Disposable {
   const entry: RegisteredComposerPaste = { id: String(nextHookId++), extensionId, priority, handler };

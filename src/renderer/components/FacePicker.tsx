@@ -24,6 +24,7 @@ const numericId = /^\d+$/;
 const hoverFetchDelayMs = 80;
 
 interface RecentStore {
+  get: () => readonly number[];
   record: (faceId: number) => void;
   useRecent: () => readonly number[];
 }
@@ -60,6 +61,9 @@ function createRecentStore(storageKey: string, limit: number): RecentStore {
   };
 
   return {
+    get() {
+      return current;
+    },
     record(faceId: number) {
       const next = [faceId, ...current.filter((id) => id !== faceId)].slice(0, limit);
       current = next;
@@ -79,6 +83,7 @@ function createRecentStore(storageKey: string, limit: number): RecentStore {
 const recentNormalFaces = createRecentStore('cecilia:recent-faces', 16);
 const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 5);
 
+export const getRecentNormalFaces = recentNormalFaces.get;
 export const recordRecentNormalFace = recentNormalFaces.record;
 export const useRecentNormalFaces = recentNormalFaces.useRecent;
 

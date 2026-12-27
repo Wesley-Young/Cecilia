@@ -17,8 +17,6 @@ export interface ComposerToolbarLayout {
 export interface UiPrefs {
   sidebarHeader: SidebarHeaderMode;
   composerMessageFlow: ComposerMessageFlow;
-  slashFaceMenu: boolean;
-  customFaceSuggest: boolean;
   confirmExternalLinks: boolean;
   focusComposerOnOpen: boolean;
   typeToFocusComposer: boolean;
@@ -59,8 +57,6 @@ export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
 export const defaultUiPrefs: UiPrefs = {
   sidebarHeader: 'account',
   composerMessageFlow: 'passthrough',
-  slashFaceMenu: false,
-  customFaceSuggest: false,
   confirmExternalLinks: true,
   focusComposerOnOpen: true,
   typeToFocusComposer: true,
@@ -162,9 +158,6 @@ export function mergeUiPrefs(base: UiPrefs, raw: unknown): UiPrefs {
     composerMessageFlow: isComposerMessageFlow(record.composerMessageFlow)
       ? record.composerMessageFlow
       : base.composerMessageFlow,
-    slashFaceMenu: typeof record.slashFaceMenu === 'boolean' ? record.slashFaceMenu : base.slashFaceMenu,
-    customFaceSuggest:
-      typeof record.customFaceSuggest === 'boolean' ? record.customFaceSuggest : base.customFaceSuggest,
     confirmExternalLinks:
       typeof record.confirmExternalLinks === 'boolean' ? record.confirmExternalLinks : base.confirmExternalLinks,
     focusComposerOnOpen:
@@ -204,8 +197,6 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
   return (
     a.sidebarHeader === b.sidebarHeader &&
     a.composerMessageFlow === b.composerMessageFlow &&
-    a.slashFaceMenu === b.slashFaceMenu &&
-    a.customFaceSuggest === b.customFaceSuggest &&
     a.confirmExternalLinks === b.confirmExternalLinks &&
     a.focusComposerOnOpen === b.focusComposerOnOpen &&
     a.typeToFocusComposer === b.typeToFocusComposer &&

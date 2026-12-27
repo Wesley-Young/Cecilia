@@ -421,12 +421,16 @@ export class ShellPrefsStore {
   private readonly listeners = new Set<(prefs: ShellPrefs) => void>();
   private current: ShellPrefs;
   private legacyWindowTitle: string | undefined;
+  private legacySlashFaceMenu: boolean | undefined;
+  private legacyCustomFaceSuggest: boolean | undefined;
   private pendingWrite: Promise<void> = Promise.resolve();
 
-  constructor(file: string, initial: ShellPrefs, legacyWindowTitle: string | undefined, logger: Logger) {
+  constructor(file: string, initial: ShellPrefs, legacy: LegacyExtensionPrefs, logger: Logger) {
     this.file = file;
     this.current = initial;
-    this.legacyWindowTitle = legacyWindowTitle;
+    this.legacyWindowTitle = legacy.windowTitle;
+    this.legacySlashFaceMenu = legacy.slashFaceMenu;
+    this.legacyCustomFaceSuggest = legacy.customFaceSuggest;
     this.logger = logger;
   }
 
@@ -435,8 +439,8 @@ export class ShellPrefsStore {
       ...defaultPrefs,
       allowPrerelease: options.defaultAllowPrerelease ?? defaultPrefs.allowPrerelease,
     };
-    const { prefs: initial, legacyWindowTitle } = await loadPrefs(options.file, defaults, logger);
-    return new ShellPrefsStore(options.file, initial, legacyWindowTitle, logger);
+    const { prefs: initial, legacy } = await loadPrefs(options.file, defaults, logger);
+    return new ShellPrefsStore(options.file, initial, legacy, logger);
   }
 
   /**
@@ -452,6 +456,23 @@ export class ShellPrefsStore {
     this.legacyWindowTitle = undefined;
     void this.persist();
     return value;
+  }
+
+  /**
+   * Returns and clears legacy `ui.slashFaceMenu` / `ui.customFaceSuggest` booleans loaded from `shell-prefs.json`
+   * before they moved to toggleable bundled extensions, rewriting `shell-prefs.json` so the legacy keys are pruned.
+   *
+   * Migration introduced in v0.26.0 (2026-12-27): slash face typeahead and custom face suggestion moved from
+   * `ShellPrefs.ui` into `cecilia.slash-face` and `cecilia.custom-face-suggest`.
+   */
+  consumeLegacyComposerExtensions(): { slashFace: boolean; customFaceSuggest: boolean } {
+    const slashFace = this.legacySlashFaceMenu === true;
+    const customFaceSuggest = this.legacyCustomFaceSuggest === true;
+    const hadAny = this.legacySlashFaceMenu !== undefined || this.legacyCustomFaceSuggest !== undefined;
+    this.legacySlashFaceMenu = undefined;
+    this.legacyCustomFaceSuggest = undefined;
+    if (hadAny) void this.persist();
+    return { slashFace, customFaceSuggest };
   }
 
   get(): ShellPrefs {
@@ -554,33 +575,55 @@ export class ShellPrefsStore {
   }
 }
 
+interface LegacyExtensionPrefs {
+  windowTitle?: string;
+  slashFaceMenu?: boolean;
+  customFaceSuggest?: boolean;
+}
+
 /**
- * Extracts a legacy non-default `ui.windowTitle` value from raw `shell-prefs.json` for one-time migration.
+ * Extracts legacy `ui.*` settings moved out of `shell-prefs.json` into bundled extensions for one-time migration.
  *
- * Migration introduced in v0.26.0 (2026-12-27): window title templating moved from `ShellPrefs.ui.windowTitle` into
- * the toggleable `cecilia.window-title` bundled extension.
+ * Migrations introduced in v0.26.0 (2026-12-27):
+ * - `ui.windowTitle` -> `cecilia.window-title`
+ * - `ui.slashFaceMenu` -> `cecilia.slash-face`
+ * - `ui.customFaceSuggest` -> `cecilia.custom-face-suggest`
  */
-function extractLegacyWindowTitle(raw: unknown): string | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
+function extractLegacyExtensionPrefs(raw: unknown): LegacyExtensionPrefs {
+  if (!raw || typeof raw !== 'object') return {};
   const ui = (raw as Record<string, unknown>).ui;
-  if (!ui || typeof ui !== 'object') return undefined;
-  const value = (ui as Record<string, unknown>).windowTitle;
-  if (typeof value !== 'string' || value.length > maxWindowTitleTemplateLength) return undefined;
-  if (!value.trim() || value === defaultWindowTitleTemplate) return undefined;
-  return value;
+  if (!ui || typeof ui !== 'object') return {};
+  const record = ui as Record<string, unknown>;
+  const result: LegacyExtensionPrefs = {};
+  const value = record.windowTitle;
+  if (
+    typeof value === 'string' &&
+    value.length <= maxWindowTitleTemplateLength &&
+    value.trim() &&
+    value !== defaultWindowTitleTemplate
+  ) {
+    result.windowTitle = value;
+  }
+  if (typeof record.slashFaceMenu === 'boolean') {
+    result.slashFaceMenu = record.slashFaceMenu;
+  }
+  if (typeof record.customFaceSuggest === 'boolean') {
+    result.customFaceSuggest = record.customFaceSuggest;
+  }
+  return result;
 }
 
 async function loadPrefs(
   file: string,
   defaults: ShellPrefs,
   logger: Logger,
-): Promise<{ prefs: ShellPrefs; legacyWindowTitle: string | undefined }> {
+): Promise<{ prefs: ShellPrefs; legacy: LegacyExtensionPrefs }> {
   try {
     const text = await readFile(file, 'utf8');
     const parsed: unknown = JSON.parse(text);
     return {
       prefs: parsePrefs(parsed, defaults),
-      legacyWindowTitle: extractLegacyWindowTitle(parsed),
+      legacy: extractLegacyExtensionPrefs(parsed),
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
@@ -595,7 +638,7 @@ async function loadPrefs(
         keybindings: { ...defaults.keybindings },
         ui: cloneUiPrefs(defaults.ui),
       },
-      legacyWindowTitle: undefined,
+      legacy: {},
     };
   }
 }

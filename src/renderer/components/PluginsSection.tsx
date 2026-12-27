@@ -38,6 +38,8 @@ import {
   SeparatorVertical,
   Settings,
   ShieldAlert,
+  Smile,
+  Sparkles,
   Terminal,
   Trash2,
   TriangleAlert,
@@ -55,6 +57,8 @@ import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const extensionIcons: Partial<Record<string, LucideIcon>> = {
   [bundledExtensionIds.plusOne]: MessageCirclePlus,
+  [bundledExtensionIds.slashFace]: Smile,
+  [bundledExtensionIds.customFaceSuggest]: Sparkles,
   [bundledExtensionIds.githubPreview]: FolderGit2,
   [bundledExtensionIds.autoPangu]: SeparatorVertical,
   [bundledExtensionIds.imageSummary]: Captions,

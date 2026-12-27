@@ -1,41 +1,28 @@
 import type { CustomFace, MarketFace } from '@acidify/cecilia-core/model/face';
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import {
-  $getRoot,
-  $isElementNode,
-  $isTextNode,
-  COMMAND_PRIORITY_LOW,
-  KEY_DOWN_COMMAND,
-  type LexicalEditor,
-} from 'lexical';
 import { ImageOff } from 'lucide-react';
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type KeyboardEvent, type MouseEvent, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import type { PickedCustomFace } from '@/components/CustomFacePicker';
 import { useComposerTriggers } from '@/lib/extensions/registry';
+import type { ComposerDraftSnapshot, RendererExtensionContext, SlotPropsMap } from '@/lib/extensions/types';
 import {
   customFaceSearchNames,
+  loadCustomFaceImage,
   marketFaceIdentityKey,
   marketFacePreviewUrl,
   marketFaceRecentKey,
+  recordRecentCustomFace,
+  recordRecentMarketFace,
+  resolveCustomFaceSendPayload,
+  resolveMarketFaceSendPayload,
   useRecentCustomFaces,
 } from '@/lib/faces';
 import { useReducedMotion } from '@/lib/media';
-import { core, queryClient, shell } from '@/lib/rpc';
+import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
-export type SuggestedFace = { kind: 'custom'; picked: PickedCustomFace } | { kind: 'market'; face: MarketFace };
+type SuggestedFace = { kind: 'custom'; picked: PickedCustomFace } | { kind: 'market'; face: MarketFace };
 
 type SuggestCandidate = { kind: 'custom'; face: CustomFace } | { kind: 'market'; face: MarketFace };
 
@@ -75,19 +62,10 @@ const maxSuggestions = 8;
 /** Brief debounce while typing so suggestions settle smoothly without flashing on every keystroke. */
 const suggestDebounceMs = 120;
 
-function $readShortPlainText(triggerPrefixes: readonly string[]): string | null {
-  const root = $getRoot();
-  const children = root.getChildren();
-  if (children.length !== 1) return null;
-  const paragraph = children[0];
-  if (!$isElementNode(paragraph)) return null;
-  let raw = '';
-  for (const child of paragraph.getChildren()) {
-    if (!$isTextNode(child)) return null;
-    raw += child.getTextContent();
-  }
-  if (raw.includes('\n')) return null;
-  const trimmed = raw.trim();
+function extractShortPlainQuery(draft: ComposerDraftSnapshot, triggerPrefixes: readonly string[]): string | null {
+  if (!draft.plainTextOnly) return null;
+  if (draft.text.includes('\n')) return null;
+  const trimmed = draft.text.trim();
   if (!trimmed) return null;
   if (Array.from(trimmed).length > maxQueryLength) return null;
   if (trimmed.startsWith('@') || trimmed.startsWith('/')) return null;
@@ -95,10 +73,6 @@ function $readShortPlainText(triggerPrefixes: readonly string[]): string | null 
     if (prefix && trimmed.startsWith(prefix)) return null;
   }
   return trimmed;
-}
-
-function readShortPlainText(editor: LexicalEditor, triggerPrefixes: readonly string[]): string | null {
-  return editor.getEditorState().read(() => $readShortPlainText(triggerPrefixes));
 }
 
 function CustomSuggestTile({
@@ -256,16 +230,9 @@ function MarketSuggestTile({
   );
 }
 
-interface Props {
-  /** Whether any other composer typeahead menu (`@`, `/`, or extension trigger) is currently open. */
-  suppressedRefs: readonly RefObject<boolean>[];
-  /** Whether the composer currently has an active reply target (so bare Esc still cancels reply first). */
-  hasReply: boolean;
-  /** Sends the picked sticker immediately, clearing the short query text from the draft. */
-  onSend: (item: SuggestedFace) => Promise<void>;
-  /** Replaces the short query text with an inline sticker node so the user can keep editing. */
-  onInsert: (picked: PickedCustomFace) => Promise<void>;
-}
+type Props = SlotPropsMap['composer.overlay'] & {
+  ctx: RendererExtensionContext;
+};
 
 /**
  * Non-intrusive horizontal suggestion strip above the composer that matches favorited custom faces (by remark or
@@ -273,28 +240,47 @@ interface Props {
  * Never hijacks Enter: click to send immediately, Shift+click to insert favorited stickers inline, or press Tab
  * from the editor to navigate suggestions by keyboard.
  */
-export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSend, onInsert }: Props) {
-  const [editor] = useLexicalComposerContext();
+export default function CustomFaceSuggestStrip({
+  ctx,
+  disabled,
+  draft,
+  clearDraft,
+  replaceDraft,
+  sendContent,
+  setError,
+  focus,
+}: Props) {
   const reducedMotion = useReducedMotion();
   const triggers = useComposerTriggers();
   const triggerPrefixes = useMemo(() => triggers.map((entry) => entry.trigger.trigger).filter(Boolean), [triggers]);
-  const triggerPrefixesRef = useRef(triggerPrefixes);
-  triggerPrefixesRef.current = triggerPrefixes;
 
-  const [rawQuery, setRawQuery] = useState<string | null>(null);
+  const [rawQuery, setRawQuery] = useState<string | null>(() =>
+    draft.composing ? null : extractShortPlainQuery(draft, triggerPrefixes),
+  );
   const [query, setQuery] = useState<string | null>(null);
   const [dismissedQuery, setDismissedQuery] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stripEl, setStripEl] = useState<HTMLDivElement | null>(null);
   const [rowEl, setRowEl] = useState<HTMLDivElement | null>(null);
   const stripElRef = useRef<HTMLDivElement | null>(null);
   stripElRef.current = stripEl;
-  const composingRef = useRef(false);
   const busyRef = useRef(false);
+  const unmountedRef = useRef(false);
 
-  const loginState = useQuery(core.login.state.queryOptions());
-  const online = loginState.data?.kind === 'online';
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
+  // Pause query updates while an IME composition is active so suggestions stay stable until committed.
+  useEffect(() => {
+    if (draft.composing) return;
+    setRawQuery(extractShortPlainQuery(draft, triggerPrefixes));
+  }, [draft, triggerPrefixes]);
+
+  const { online } = ctx.account.useAccount();
   const accountsQuery = useQuery(shell.accounts.state.queryOptions());
   const accountId = accountsQuery.data?.activeId ?? null;
   const customListQuery = useQuery(core.faces.customList.queryOptions(undefined, { enabled: online }));
@@ -374,91 +360,6 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
     return new SearchIndex(entries, (entry) => ({ names: entry.names, tier: entry.tier }));
   }, [customListQuery.data, marketCatalogQuery.data, recentIds]);
 
-  const syncRawQuery = useCallback(() => {
-    if (composingRef.current || editor.isComposing()) return;
-    setRawQuery(readShortPlainText(editor, triggerPrefixesRef.current));
-  }, [editor]);
-
-  // Track editor text changes while pausing during IME composition.
-  useEffect(() => {
-    syncRawQuery();
-    return editor.registerUpdateListener(({ editorState }) => {
-      if (composingRef.current || editor.isComposing()) return;
-      const next = editorState.read(() => $readShortPlainText(triggerPrefixesRef.current));
-      setRawQuery(next);
-    });
-  }, [editor, syncRawQuery]);
-
-  // Track IME composition and focus on the editor root so the strip only shows while actively typing or focused in it.
-  useEffect(() => {
-    const checkFocus = () => {
-      const active = document.activeElement;
-      const root = editor.getRootElement();
-      const inEditor = root !== null && (active === root || root.contains(active));
-      const inStrip = stripElRef.current?.contains(active) ?? false;
-      setFocused(inEditor || inStrip);
-    };
-    const onCompositionStart = () => {
-      composingRef.current = true;
-    };
-    const onCompositionEnd = () => {
-      composingRef.current = false;
-      syncRawQuery();
-    };
-    const onFocusIn = () => setFocused(true);
-    const onFocusOut = (event: FocusEvent) => {
-      const next = event.relatedTarget;
-      const root = editor.getRootElement();
-      if (next instanceof Node) {
-        if ((root !== null && (next === root || root.contains(next))) || stripElRef.current?.contains(next)) {
-          return;
-        }
-      }
-      requestAnimationFrame(checkFocus);
-    };
-
-    return editor.registerRootListener((rootElement, prevRootElement) => {
-      if (prevRootElement) {
-        prevRootElement.removeEventListener('compositionstart', onCompositionStart);
-        prevRootElement.removeEventListener('compositionend', onCompositionEnd);
-        prevRootElement.removeEventListener('focusin', onFocusIn);
-        prevRootElement.removeEventListener('focusout', onFocusOut);
-      }
-      if (rootElement) {
-        rootElement.addEventListener('compositionstart', onCompositionStart);
-        rootElement.addEventListener('compositionend', onCompositionEnd);
-        rootElement.addEventListener('focusin', onFocusIn);
-        rootElement.addEventListener('focusout', onFocusOut);
-        checkFocus();
-      } else {
-        setFocused(false);
-      }
-    });
-  }, [editor, syncRawQuery]);
-
-  // Also track focus leaving the strip itself (e.g. Tab out or clicking elsewhere while focused on a tile).
-  useEffect(() => {
-    if (!stripEl) return;
-    const onFocusOut = (event: FocusEvent) => {
-      const next = event.relatedTarget;
-      const root = editor.getRootElement();
-      if (next instanceof Node) {
-        if ((root !== null && (next === root || root.contains(next))) || stripEl.contains(next)) {
-          return;
-        }
-      }
-      requestAnimationFrame(() => {
-        const active = document.activeElement;
-        const currentRoot = editor.getRootElement();
-        const inEditor = currentRoot !== null && (active === currentRoot || currentRoot.contains(active));
-        const inStrip = stripEl.contains(active);
-        setFocused(inEditor || inStrip);
-      });
-    };
-    stripEl.addEventListener('focusout', onFocusOut);
-    return () => stripEl.removeEventListener('focusout', onFocusOut);
-  }, [editor, stripEl]);
-
   // Clear immediately when the draft is emptied or invalidated; debounce briefly while typing.
   useEffect(() => {
     if (rawQuery === null) {
@@ -477,9 +378,8 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
     }
   }, [query, dismissedQuery]);
 
-  const suppressed = suppressedRefs.some((ref) => ref.current);
   const suggestions = useMemo(() => {
-    if (!focused || !query || query === dismissedQuery || suppressed || !index) return [];
+    if (!draft.focused || !query || query === dismissedQuery || draft.typeaheadOpen || !index) return [];
     const seen = new Set<string>();
     const results: SuggestCandidate[] = [];
     for (const entry of index.search(query)) {
@@ -490,7 +390,7 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
       if (results.length >= maxSuggestions) break;
     }
     return results;
-  }, [dismissedQuery, focused, index, query, suppressed]);
+  }, [dismissedQuery, draft.focused, draft.typeaheadOpen, index, query]);
 
   const visible = suggestions.length > 0;
 
@@ -514,8 +414,7 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
 
   // Non-intrusive keyboard entry from the editor: Tab moves focus into the strip; bare Esc dismisses when no reply is active.
   const onEditorKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (!visible || event.isComposing || event.key === 'Process') return false;
-    if (suppressedRefs.some((ref) => ref.current)) return false;
+    if (!visible || event.isComposing || event.key === 'Process' || draft.typeaheadOpen) return false;
     if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const firstTile = stripElRef.current?.querySelector<HTMLButtonElement>('[data-suggest-tile]');
       if (!firstTile) return false;
@@ -523,7 +422,14 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
       firstTile.focus();
       return true;
     }
-    if (event.key === 'Escape' && !hasReply && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (
+      event.key === 'Escape' &&
+      !draft.hasReply &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
       event.preventDefault();
       setDismissedQuery(query);
       return true;
@@ -531,10 +437,7 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
     return false;
   });
 
-  useEffect(
-    () => editor.registerCommand(KEY_DOWN_COMMAND, (event) => onEditorKeyDown(event), COMMAND_PRIORITY_LOW),
-    [editor],
-  );
+  useEffect(() => ctx.composer.onKeyDown((event) => onEditorKeyDown(event)), [ctx]);
 
   const onStripKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const container = stripElRef.current;
@@ -542,12 +445,12 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
     if (event.key === 'Escape') {
       event.preventDefault();
       setDismissedQuery(query);
-      editor.focus();
+      focus();
       return;
     }
     if (event.key === 'Tab' && event.shiftKey) {
       event.preventDefault();
-      editor.focus();
+      focus();
       return;
     }
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') {
@@ -563,6 +466,37 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
     else if (event.key === 'ArrowLeft') tiles[currentIndex - 1]?.focus();
     else if (event.key === 'Home') tiles[0]?.focus();
     else if (event.key === 'End') tiles.at(-1)?.focus();
+  };
+
+  const handleSend = async (item: SuggestedFace) => {
+    if (disabled) return;
+    setError(undefined);
+    try {
+      const { content, source } =
+        item.kind === 'custom'
+          ? await resolveCustomFaceSendPayload(item.picked.face, item.picked.asset)
+          : await resolveMarketFaceSendPayload(item.face);
+      if (unmountedRef.current) return;
+      if (item.kind === 'custom') recordRecentCustomFace(item.picked.face.resId);
+      else recordRecentMarketFace(item.face);
+      clearDraft();
+      await sendContent(content, { source });
+    } catch (error) {
+      if (!unmountedRef.current) setError(errorMessage(error));
+    }
+  };
+
+  const handleInsert = async ({ face, asset }: PickedCustomFace) => {
+    if (disabled) return;
+    setError(undefined);
+    try {
+      const { blob, format, width, height } = await loadCustomFaceImage(face.url, asset);
+      if (unmountedRef.current) return;
+      recordRecentCustomFace(face.resId);
+      replaceDraft([{ type: 'image', file: blob, format, width, height, subType: 'sticker' }], { focus: true });
+    } catch (error) {
+      if (!unmountedRef.current) setError(errorMessage(error));
+    }
   };
 
   const runAction = async <T,>(payload: T, action: (value: T) => Promise<void>) => {
@@ -600,8 +534,8 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
               accountId={accountId}
               face={candidate.face}
               busy={busy}
-              onSend={(item) => void runAction(item, onSend)}
-              onInsert={(picked) => void runAction(picked, onInsert)}
+              onSend={(item) => void runAction(item, handleSend)}
+              onInsert={(picked) => void runAction(picked, handleInsert)}
             />
           ) : (
             <MarketSuggestTile
@@ -609,7 +543,7 @@ export default function CustomFaceSuggestStrip({ suppressedRefs, hasReply, onSen
               face={candidate.face}
               busy={busy}
               reducedMotion={reducedMotion}
-              onSend={(item) => void runAction(item, onSend)}
+              onSend={(item) => void runAction(item, handleSend)}
             />
           );
         })}

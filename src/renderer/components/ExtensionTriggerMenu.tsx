@@ -1,13 +1,16 @@
 import type { Peer } from '@acidify/cecilia-core/model/peer';
+import { isDatalineSupportedFaceId } from '@acidify/cecilia-core/model/segment';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { LexicalTypeaheadMenuPlugin, MenuOption, type TriggerFn } from '@lexical/react/LexicalTypeaheadMenuPlugin';
 import { $createLineBreakNode, $createTextNode, $insertNodes, type LexicalNode, type TextNode } from 'lexical';
 import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { $createFaceNode } from '@/components/FaceNode';
+import { $createImageNode, imagesOf } from '@/components/ImageNode';
 import { $createMentionNode } from '@/components/MentionNode';
+import type { ComposerImages } from '@/lib/composer-images';
 import { type RegisteredComposerTrigger, useComposerTriggers } from '@/lib/extensions/registry';
-import type { ComposerInlineItem, ComposerTriggerSuggestion } from '@/lib/extensions/types';
+import type { ComposerInlineItem, ComposerTriggerMatch, ComposerTriggerSuggestion } from '@/lib/extensions/types';
 
 class TriggerOption extends MenuOption {
   readonly suggestion: ComposerTriggerSuggestion;
@@ -24,7 +27,11 @@ function escapeRegExp(raw: string): string {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function toLexicalNodes(insert: string | readonly ComposerInlineItem[]): LexicalNode[] {
+function toLexicalNodes(
+  insert: string | readonly ComposerInlineItem[],
+  isDataline: boolean,
+  store: ComposerImages,
+): LexicalNode[] {
   const items: readonly ComposerInlineItem[] = typeof insert === 'string' ? [{ type: 'text', text: insert }] : insert;
   const nodes: LexicalNode[] = [];
   for (const item of items) {
@@ -35,10 +42,26 @@ function toLexicalNodes(insert: string | readonly ComposerInlineItem[]): Lexical
         if (line) nodes.push($createTextNode(line));
       }
     } else if (item.type === 'face') {
-      nodes.push($createFaceNode(item.faceId, item.summary));
+      if (isDataline && !isDatalineSupportedFaceId(item.faceId)) {
+        nodes.push($createTextNode(item.summary || '[表情]'));
+      } else {
+        nodes.push($createFaceNode(item.faceId, item.summary));
+      }
     } else if (item.type === 'mention') {
       const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
-      nodes.push($createMentionNode(item.uin, name));
+      nodes.push(isDataline ? $createTextNode(name) : $createMentionNode(item.uin, name));
+    } else if (item.type === 'image' && !isDataline) {
+      nodes.push(
+        $createImageNode(
+          store.add({
+            file: item.file,
+            format: item.format,
+            width: item.width,
+            height: item.height,
+            ...(item.subType ? { subType: item.subType } : {}),
+          }),
+        ),
+      );
     }
   }
   return nodes;
@@ -97,9 +120,19 @@ function TriggerList({
 }
 
 /** Floating typeahead popup for composer input triggers registered via `ctx.composer.registerTrigger(...)`. */
-export default function ExtensionTriggerMenu({ peer, active }: { peer: Peer; active: RefObject<boolean> }) {
+export default function ExtensionTriggerMenu({
+  peer,
+  active,
+  onActiveChange,
+}: {
+  peer: Peer;
+  active: RefObject<boolean>;
+  onActiveChange?: (open: boolean) => void;
+}) {
   const triggers = useComposerTriggers();
   const [editor] = useLexicalComposerContext();
+  const store = imagesOf(editor);
+  const isDataline = peer.scene === 'dataline';
   const [matched, setMatched] = useState<{ entry: RegisteredComposerTrigger; query: string } | null>(null);
   const [options, setOptions] = useState<TriggerOption[]>([]);
 
@@ -107,6 +140,20 @@ export default function ExtensionTriggerMenu({ peer, active }: { peer: Peer; act
     (text) => {
       if (triggers.length === 0) return null;
       for (const entry of triggers) {
+        if (entry.trigger.match) {
+          let customMatch: ComposerTriggerMatch | null = null;
+          try {
+            customMatch = entry.trigger.match(text);
+          } catch (error) {
+            console.error(`[extension:${entry.extensionId}] composer trigger "${entry.id}" match failed`, error);
+          }
+          if (!customMatch) continue;
+          return {
+            leadOffset: customMatch.leadOffset,
+            matchingString: `${entry.extensionId}\0${entry.id}\0${customMatch.matchingString}`,
+            replaceableString: customMatch.replaceableString,
+          };
+        }
         const prefix = entry.trigger.trigger;
         if (!prefix) continue;
         const regex = new RegExp(`(?:^|(\\s))(${escapeRegExp(prefix)}([^\\s]{0,64}))$`);
@@ -156,17 +203,29 @@ export default function ExtensionTriggerMenu({ peer, active }: { peer: Peer; act
     }
     let cancelled = false;
     const { entry, query } = matched;
-    void Promise.resolve()
-      .then(() => entry.trigger.getSuggestions(query, { peer: peerRef }))
-      .then((suggestions) => {
-        if (cancelled) return;
-        setOptions(suggestions.slice(0, 30).map((suggestion) => new TriggerOption(entry.extensionId, suggestion)));
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return;
-        console.error(`[extension:${entry.extensionId}] composer trigger "${entry.id}" failed`, error);
-        setOptions([]);
-      });
+    const apply = (suggestions: readonly ComposerTriggerSuggestion[]) => {
+      setOptions(suggestions.slice(0, 30).map((suggestion) => new TriggerOption(entry.extensionId, suggestion)));
+    };
+    try {
+      const result = entry.trigger.getSuggestions(query, { peer: peerRef });
+      if (Array.isArray(result)) {
+        apply(result);
+        return;
+      }
+      void Promise.resolve(result)
+        .then((suggestions) => {
+          if (cancelled) return;
+          apply(suggestions);
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          console.error(`[extension:${entry.extensionId}] composer trigger "${entry.id}" failed`, error);
+          setOptions([]);
+        });
+    } catch (error: unknown) {
+      console.error(`[extension:${entry.extensionId}] composer trigger "${entry.id}" failed`, error);
+      setOptions([]);
+    }
     return () => {
       cancelled = true;
     };
@@ -175,15 +234,23 @@ export default function ExtensionTriggerMenu({ peer, active }: { peer: Peer; act
   const onSelectOption = useCallback(
     (option: TriggerOption, nodeToReplace: TextNode | null, closeMenu: () => void) => {
       editor.update(() => {
-        if (nodeToReplace) {
-          nodeToReplace.select();
-          if (option.suggestion.insert !== undefined) {
-            const nodes = toLexicalNodes(option.suggestion.insert);
-            if (nodes.length > 0) $insertNodes(nodes);
-            else nodeToReplace.remove();
-          } else {
-            nodeToReplace.remove();
+        if (option.suggestion.insert !== undefined) {
+          const nodes = toLexicalNodes(option.suggestion.insert, isDataline, store);
+          if (nodeToReplace) {
+            if (nodes.length === 1 && nodes[0]) {
+              nodeToReplace.replace(nodes[0]);
+              nodes[0].selectEnd();
+            } else if (nodes.length > 0) {
+              nodeToReplace.select();
+              $insertNodes(nodes);
+            } else {
+              nodeToReplace.remove();
+            }
+          } else if (nodes.length > 0) {
+            $insertNodes(nodes);
           }
+        } else if (nodeToReplace) {
+          nodeToReplace.remove();
         }
       });
       closeMenu();
@@ -194,10 +261,18 @@ export default function ExtensionTriggerMenu({ peer, active }: { peer: Peer; act
         });
       }
     },
-    [editor],
+    [editor, isDataline, store],
   );
 
-  active.current = matched !== null && options.length > 0;
+  const isOpen = matched !== null && options.length > 0;
+  active.current = isOpen;
+
+  useEffect(() => {
+    onActiveChange?.(isOpen);
+    return () => {
+      onActiveChange?.(false);
+    };
+  }, [isOpen, onActiveChange]);
 
   if (triggers.length === 0) return null;
 

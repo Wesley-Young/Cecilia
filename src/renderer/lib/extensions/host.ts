@@ -14,7 +14,12 @@ import {
   subscribeActiveChatSnapshot,
   useActiveChatSnapshot,
 } from './chat-session';
-import { getActiveComposerController } from './composer-controller';
+import {
+  getActiveComposerController,
+  getActiveComposerDraft,
+  subscribeActiveComposerDraft,
+  useActiveComposerDraft,
+} from './composer-controller';
 import { getExtensionAccountSnapshot, subscribeDomainEvent, useExtensionAccountSnapshot } from './domain-events';
 import {
   closeOverlay,
@@ -30,6 +35,7 @@ import {
   registerBeforeSend,
   registerCommand,
   registerComposerDrop,
+  registerComposerKeyDown,
   registerComposerPaste,
   registerComposerToolbarButton,
   registerComposerTrigger,
@@ -511,9 +517,21 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     composer: {
       registerToolbarButton: (button) => bag.add(registerComposerToolbarButton(id, button)),
       registerTrigger: (trigger) => bag.add(registerComposerTrigger(id, trigger)),
+      onKeyDown: (handler, options) => bag.add(registerComposerKeyDown(id, handler, options?.priority ?? 0)),
       onPaste: (handler, options) => bag.add(registerComposerPaste(id, handler, options?.priority ?? 0)),
       onDrop: (handler, options) => bag.add(registerComposerDrop(id, handler, options?.priority ?? 0)),
       getDraftText: () => getActiveComposerController()?.getDraftText() ?? '',
+      getDraft: () => getActiveComposerDraft(),
+      useDraft: () => useActiveComposerDraft(),
+      onDraftChange: (listener) => bag.add(subscribeActiveComposerDraft(listener)),
+      clearDraft: () => {
+        assertExtensionPermission(id, 'chat:write');
+        getActiveComposerController()?.clearDraft();
+      },
+      replaceDraft: (items, options) => {
+        assertExtensionPermission(id, 'chat:write');
+        getActiveComposerController()?.replaceDraft(items, options);
+      },
       insert: (items, options) => {
         assertExtensionPermission(id, 'chat:write');
         getActiveComposerController()?.insert(items, options);

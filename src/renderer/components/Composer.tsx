@@ -4,7 +4,6 @@ import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import {
   type ImageSubType,
   isDatalineSupportedFaceId,
-  maxDatalineFaceId,
   maxImageSize,
   type Segment,
 } from '@acidify/cecilia-core/model/segment';
@@ -26,10 +25,12 @@ import {
   $getSelection,
   $isElementNode,
   $isRangeSelection,
+  $isTextNode,
   $nodesOfType,
   $setSelection,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
+  COMMAND_PRIORITY_LOW,
   COPY_COMMAND,
   CUT_COMMAND,
   defineExtension,
@@ -58,12 +59,9 @@ import {
 } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import type { PickedCustomFace } from '@/components/CustomFacePicker';
-import CustomFaceSuggestStrip, { type SuggestedFace } from '@/components/CustomFaceSuggestStrip';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import ExtensionTriggerMenu from '@/components/ExtensionTriggerMenu';
-import FaceMenu from '@/components/FaceMenu';
 import { $createFaceNode, $isFaceNode, FaceExtension } from '@/components/FaceNode';
 import { InlineSummary } from '@/components/FaceView';
 import { $createImageNode, $isImageNode, ImageNode, imagesOf, readComposerGalleryItems } from '@/components/ImageNode';
@@ -75,26 +73,20 @@ import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import type { ComposerImages, ImageLoadProgress, PastedImage } from '@/lib/composer-images';
 import { getActiveChatSession } from '@/lib/extensions/chat-session';
-import { setActiveComposerController } from '@/lib/extensions/composer-controller';
+import { setActiveComposerController, setActiveComposerDraft } from '@/lib/extensions/composer-controller';
 import {
   hasComposerDropHandlers,
   hasComposerPasteHandlers,
   runAfterSend,
   runBeforeSend,
   runComposerDrop,
+  runComposerKeyDown,
   runComposerPaste,
   useComposerToolbarButtons,
   useDisplayTextTransform,
   useMenuItems,
 } from '@/lib/extensions/registry';
-import type { ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
-import {
-  loadCustomFaceImage,
-  recordRecentCustomFace,
-  recordRecentMarketFace,
-  resolveCustomFaceSendPayload,
-  resolveMarketFaceSendPayload,
-} from '@/lib/faces';
+import type { ComposerDraftSnapshot, ComposerInlineItem, ComposerSendOptions } from '@/lib/extensions/types';
 import { chatImageOptions, imageUrlLifetime, markChatImageRefresh } from '@/lib/image-cache';
 import {
   carriesDraggedImage,
@@ -111,9 +103,7 @@ import {
   isMac,
   resolveComposerToolbarLayout,
   useComposerToolbarLayout,
-  useCustomFaceSuggestEnabled,
   useFocusComposerOnOpen,
-  useSlashFaceMenuEnabled,
   useTypeToFocusComposer,
   useUpToReeditEnabled,
 } from '@/lib/preferences';
@@ -694,14 +684,18 @@ function Editor({
   const isDataline = peer.scene === 'dataline';
   const send = useMutation(core.messages.send.mutationOptions());
   const bindings = useKeybindings();
-  const slashFaceMenu = useSlashFaceMenuEnabled();
-  const customFaceSuggest = useCustomFaceSuggestEnabled();
   const focusOnOpen = useFocusComposerOnOpen();
   const typeToFocus = useTypeToFocusComposer();
   const toolbar = useComposerToolbarLayout();
   const upToReedit = useUpToReeditEnabled();
   const [hasContent, setHasContent] = useState(false);
   const [isEmpty, setIsEmpty] = useState(true);
+  const [draftText, setDraftText] = useState('');
+  const [plainTextOnly, setPlainTextOnly] = useState(true);
+  const [composing, setComposing] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
+  const [mentionOpen, setMentionOpen] = useState(false);
+  const [triggerOpen, setTriggerOpen] = useState(false);
   const store = imagesOf(editor);
   const hasPendingImages = useSyncExternalStore(store.subscribe, store.hasLoading);
   const [pasteError, setPasteError] = useState<string>();
@@ -710,15 +704,14 @@ function Editor({
   const nextDropFileId = useRef(0);
   const uploadingFile = usePeerUpload(peer, 'chat');
   const containerRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const onHeightChangeRef = useRef(onHeightChange);
   onHeightChangeRef.current = onHeightChange;
   const uploadingFileRef = useRef(uploadingFile);
   uploadingFileRef.current = uploadingFile;
   const unmounted = useRef(false);
   const mentioning = useRef(false);
-  const pickingFace = useRef(false);
   const pickingTrigger = useRef(false);
-  const typeaheadMenuRefs = useMemo(() => [mentioning, pickingFace, pickingTrigger], []);
   const [composerMenu, setComposerMenu] = useState<{ at: MenuPosition; selectedText?: string; draftText: string }>();
   const composerMenuItems = useMenuItems(
     'menu.composer',
@@ -910,36 +903,101 @@ function Editor({
     });
   }, [editor]);
 
-  /** Inserts typed inline items (text, faces, mentions) at the caret without exposing Lexical internals. */
+  /** Converts typed inline items (text, faces, mentions, images) into Lexical nodes. */
+  const buildInlineNodes = useCallback(
+    (items: readonly ComposerInlineItem[]): LexicalNode[] => {
+      const nodes: LexicalNode[] = [];
+      for (const item of items) {
+        if (item.type === 'text') {
+          const lines = item.text.split('\n');
+          for (const [index, line] of lines.entries()) {
+            if (index > 0) nodes.push($createLineBreakNode());
+            if (line) nodes.push($createTextNode(line));
+          }
+        } else if (item.type === 'face') {
+          if (isDataline && !isDatalineSupportedFaceId(item.faceId)) {
+            nodes.push($createTextNode(item.summary || '[表情]'));
+          } else {
+            nodes.push($createFaceNode(item.faceId, item.summary));
+          }
+        } else if (item.type === 'mention') {
+          const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
+          nodes.push(isDataline ? $createTextNode(name) : $createMentionNode(item.uin, name));
+        } else if (item.type === 'image' && !isDataline) {
+          nodes.push(
+            $createImageNode(
+              store.add({
+                file: item.file,
+                format: item.format,
+                width: item.width,
+                height: item.height,
+                ...(item.subType ? { subType: item.subType } : {}),
+              }),
+            ),
+          );
+        }
+      }
+      return nodes;
+    },
+    [isDataline, store],
+  );
+
+  /** Inserts typed inline items (text, faces, mentions, images) at the caret without exposing Lexical internals. */
   const insertInlineItems = useCallback(
     (items: readonly ComposerInlineItem[], options?: { focus?: boolean }) => {
       if (disabled || items.length === 0) return;
       editor.update(() => {
         const selection = $getSelection() ?? $getRoot().selectEnd();
-        const nodes: LexicalNode[] = [];
-        for (const item of items) {
-          if (item.type === 'text') {
-            const lines = item.text.split('\n');
-            for (const [index, line] of lines.entries()) {
-              if (index > 0) nodes.push($createLineBreakNode());
-              if (line) nodes.push($createTextNode(line));
-            }
-          } else if (item.type === 'face') {
-            if (isDataline && !isDatalineSupportedFaceId(item.faceId)) {
-              nodes.push($createTextNode(item.summary || '[表情]'));
-            } else {
-              nodes.push($createFaceNode(item.faceId, item.summary));
-            }
-          } else if (item.type === 'mention') {
-            const name = item.name.startsWith('@') ? item.name : `@${item.name}`;
-            nodes.push(isDataline ? $createTextNode(name) : $createMentionNode(item.uin, name));
-          }
-        }
+        const nodes = buildInlineNodes(items);
         if (nodes.length > 0) selection.insertNodes(nodes);
       });
       if (options?.focus !== false) focusEditorLater();
     },
-    [disabled, editor, focusEditorLater, isDataline],
+    [buildInlineNodes, disabled, editor, focusEditorLater],
+  );
+
+  /** Clears the active composer draft and its undo history. */
+  const clearDraft = useCallback(() => {
+    if (disabled) return;
+    editor.update(
+      () => {
+        const root = $getRoot();
+        const selection = $getSelection();
+        const paragraph = $createParagraphNode();
+        root.clear().append(paragraph);
+        if (selection !== null) paragraph.select();
+      },
+      {
+        discrete: true,
+        onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
+      },
+    );
+    onDraftChangeRef.current?.(undefined);
+  }, [disabled, editor]);
+
+  /** Replaces the entire composer draft with the given inline items. */
+  const replaceDraft = useCallback(
+    (items: readonly ComposerInlineItem[], options?: { focus?: boolean }) => {
+      if (disabled) return;
+      if (items.length === 0) {
+        clearDraft();
+        if (options?.focus !== false) focusEditorLater();
+        return;
+      }
+      editor.update(
+        () => {
+          const root = $getRoot();
+          const paragraph = $createParagraphNode();
+          const nodes = buildInlineNodes(items);
+          if (nodes.length > 0) paragraph.append(...nodes);
+          root.clear().append(paragraph);
+          paragraph.selectEnd();
+        },
+        { discrete: true },
+      );
+      if (options?.focus !== false) focusEditorLater();
+    },
+    [buildInlineNodes, clearDraft, disabled, editor, focusEditorLater],
   );
 
   /** Runs extension drop hooks before falling back to inline image insertion and file upload confirmation. */
@@ -1057,12 +1115,86 @@ function Editor({
     () =>
       editor.registerUpdateListener(({ editorState }) => {
         editorState.read(() => {
-          setHasContent($getRoot().getTextContent().trim().length > 0);
+          const root = $getRoot();
+          const text = root.getTextContent();
+          setHasContent(text.trim().length > 0);
           setIsEmpty($isEditorEmpty());
+          setDraftText(text);
+          const children = root.getChildren();
+          const paragraph = children.length === 1 ? children[0] : undefined;
+          const isPlain =
+            paragraph !== undefined &&
+            $isElementNode(paragraph) &&
+            paragraph.getChildren().every((child) => $isTextNode(child)) &&
+            !text.includes('\n');
+          setPlainTextOnly(isPlain);
         });
       }),
     [editor],
   );
+  // Track IME composition and focus across the editor root and floating extension overlays.
+  useEffect(() => {
+    const syncFocus = () => {
+      const active = document.activeElement;
+      const root = editor.getRootElement();
+      const inEditor = root !== null && (active === root || root.contains(active));
+      const inOverlay = overlayRef.current?.contains(active) ?? false;
+      setEditorFocused(inEditor || inOverlay);
+    };
+    const onCompositionStart = () => setComposing(true);
+    const onCompositionEnd = () => {
+      setComposing(false);
+      editor.getEditorState().read(() => {
+        const root = $getRoot();
+        const text = root.getTextContent();
+        setDraftText(text);
+        const children = root.getChildren();
+        const paragraph = children.length === 1 ? children[0] : undefined;
+        const isPlain =
+          paragraph !== undefined &&
+          $isElementNode(paragraph) &&
+          paragraph.getChildren().every((child) => $isTextNode(child)) &&
+          !text.includes('\n');
+        setPlainTextOnly(isPlain);
+      });
+    };
+    const onFocusIn = () => setEditorFocused(true);
+    const onFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget;
+      const root = editor.getRootElement();
+      if (next instanceof Node) {
+        if ((root !== null && (next === root || root.contains(next))) || overlayRef.current?.contains(next)) {
+          return;
+        }
+      }
+      requestAnimationFrame(syncFocus);
+    };
+    const unregisterRoot = editor.registerRootListener((rootElement, prevRootElement) => {
+      if (prevRootElement) {
+        prevRootElement.removeEventListener('compositionstart', onCompositionStart);
+        prevRootElement.removeEventListener('compositionend', onCompositionEnd);
+        prevRootElement.removeEventListener('focusin', onFocusIn);
+        prevRootElement.removeEventListener('focusout', onFocusOut);
+      }
+      if (rootElement) {
+        rootElement.addEventListener('compositionstart', onCompositionStart);
+        rootElement.addEventListener('compositionend', onCompositionEnd);
+        rootElement.addEventListener('focusin', onFocusIn);
+        rootElement.addEventListener('focusout', onFocusOut);
+        syncFocus();
+      } else {
+        setEditorFocused(false);
+      }
+    });
+    const overlayElement = overlayRef.current;
+    overlayElement?.addEventListener('focusin', onFocusIn);
+    overlayElement?.addEventListener('focusout', onFocusOut);
+    return () => {
+      unregisterRoot();
+      overlayElement?.removeEventListener('focusin', onFocusIn);
+      overlayElement?.removeEventListener('focusout', onFocusOut);
+    };
+  }, [editor]);
   // Deleting a loading placeholder cancels its download, and undo cannot bring back one whose picture is gone.
   useEffect(
     () =>
@@ -1300,69 +1432,6 @@ function Editor({
     [disabled, focusEditorLater, onCancelReply, onRecordSent, onSend, peer, replyTo, send],
   );
 
-  /** Clears the short query text and sends a suggested favorited custom face or owned market face immediately. */
-  const sendSuggestedFace = useCallback(
-    async (item: SuggestedFace) => {
-      if (disabled) return;
-      setPasteError(undefined);
-      try {
-        const { content, source } =
-          item.kind === 'custom'
-            ? await resolveCustomFaceSendPayload(item.picked.face, item.picked.asset)
-            : await resolveMarketFaceSendPayload(item.face);
-        if (unmounted.current) return;
-        if (item.kind === 'custom') recordRecentCustomFace(item.picked.face.resId);
-        else recordRecentMarketFace(item.face);
-        editor.update(
-          () => {
-            const root = $getRoot();
-            const selection = $getSelection();
-            const paragraph = $createParagraphNode();
-            root.clear().append(paragraph);
-            if (selection !== null) paragraph.select();
-          },
-          {
-            discrete: true,
-            onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
-          },
-        );
-        onDraftChangeRef.current?.(undefined);
-        await sendExternalContent(content, { source });
-      } catch (error) {
-        if (!unmounted.current) setPasteError(errorMessage(error));
-      }
-    },
-    [disabled, editor, sendExternalContent],
-  );
-
-  /** Replaces the short query text with an inline sticker image node so the user can keep composing. */
-  const insertSuggestedCustomFace = useCallback(
-    async ({ face, asset }: PickedCustomFace) => {
-      if (disabled) return;
-      setPasteError(undefined);
-      try {
-        const { blob, format, width, height } = await loadCustomFaceImage(face.url, asset);
-        if (unmounted.current) return;
-        recordRecentCustomFace(face.resId);
-        const image: PastedImage = { file: blob, format, width, height, subType: 'sticker' };
-        editor.update(
-          () => {
-            const root = $getRoot();
-            const paragraph = $createParagraphNode();
-            paragraph.append($createImageNode(store.add(image)));
-            root.clear().append(paragraph);
-            paragraph.selectEnd();
-          },
-          { discrete: true },
-        );
-        focusEditorLater();
-      } catch (error) {
-        if (!unmounted.current) setPasteError(errorMessage(error));
-      }
-    },
-    [disabled, editor, focusEditorLater, store],
-  );
-
   /** Sequentially uploads a batch of files in the shared upload store so progress survives conversation switches. */
   const runFileUploads = async (items: readonly UploadBatchItem[], initialPhase: UploadProgress['phase']) => {
     const result = await startUploadBatch({
@@ -1487,14 +1556,7 @@ function Editor({
   // The composer's own actions, on the keys the settings give them. An open typeahead list keeps Enter, Esc and the
   // arrows for itself, and Enter while an IME is composing picks a candidate.
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      disabled ||
-      event.isComposing ||
-      event.key === 'Process' ||
-      mentioning.current ||
-      pickingFace.current ||
-      pickingTrigger.current
-    ) {
+    if (disabled || event.isComposing || event.key === 'Process' || mentioning.current || pickingTrigger.current) {
       return false;
     }
     const chord = chordOf(event);
@@ -1575,9 +1637,16 @@ function Editor({
     takeFiles(carried);
     return true;
   });
+  const onExtensionKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (disabled || event.isComposing || event.key === 'Process' || mentioning.current || pickingTrigger.current) {
+      return false;
+    }
+    return runComposerKeyDown(event);
+  });
   useEffect(() => {
     const unregister = [
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => onKeyDown(event), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(KEY_DOWN_COMMAND, (event) => onExtensionKeyDown(event), COMMAND_PRIORITY_LOW),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, (event) => onBackspace(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, (event) => onPaste(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(COPY_COMMAND, () => $rememberCopiedImages(store), COMMAND_PRIORITY_HIGH),
@@ -1620,6 +1689,8 @@ function Editor({
   useEffect(() => {
     const controller = {
       getDraftText: () => editor.getEditorState().read(() => $getRoot().getTextContent()),
+      clearDraft,
+      replaceDraft,
       insert: insertInlineItems,
       insertText,
       setReply: (message: ChatMessage | undefined) => {
@@ -1631,7 +1702,24 @@ function Editor({
     return () => {
       setActiveComposerController(null);
     };
-  }, [editor, focusEditorLater, insertInlineItems, insertText]);
+  }, [clearDraft, editor, focusEditorLater, insertInlineItems, insertText, replaceDraft]);
+  const draftSnapshot = useMemo<ComposerDraftSnapshot>(
+    () => ({
+      peer,
+      text: draftText,
+      plainTextOnly,
+      composing,
+      focused: editorFocused,
+      disabled,
+      hasReply: Boolean(replyTo),
+      typeaheadOpen: mentionOpen || triggerOpen,
+    }),
+    [composing, disabled, draftText, editorFocused, mentionOpen, peer, plainTextOnly, replyTo, triggerOpen],
+  );
+  useEffect(() => {
+    setActiveComposerDraft(draftSnapshot);
+  }, [draftSnapshot]);
+  useEffect(() => () => setActiveComposerDraft(null), []);
   const notifySent = useCallback(() => {
     if (!unmounted.current) onSend?.();
   }, [onSend]);
@@ -1850,19 +1938,28 @@ function Editor({
             )}
           </div>
         </div>
-        {!disabled && peer.scene === 'group' && <MentionMenu group={peer.uin} active={mentioning} />}
-        {!disabled && slashFaceMenu && (
-          <FaceMenu active={pickingFace} maxFaceId={isDataline ? maxDatalineFaceId : undefined} />
+        {!disabled && peer.scene === 'group' && (
+          <MentionMenu group={peer.uin} active={mentioning} onActiveChange={setMentionOpen} />
         )}
-        {!disabled && <ExtensionTriggerMenu peer={peer} active={pickingTrigger} />}
-        {!disabled && !isDataline && customFaceSuggest && (
-          <CustomFaceSuggestStrip
-            suppressedRefs={typeaheadMenuRefs}
-            hasReply={Boolean(replyTo)}
-            onSend={sendSuggestedFace}
-            onInsert={insertSuggestedCustomFace}
-          />
-        )}
+        {!disabled && <ExtensionTriggerMenu peer={peer} active={pickingTrigger} onActiveChange={setTriggerOpen} />}
+        <div ref={overlayRef} className="empty:hidden">
+          {!disabled && (
+            <ExtensionSlot
+              name="composer.overlay"
+              props={{
+                peer,
+                online: online ?? !disabled,
+                disabled,
+                draft: draftSnapshot,
+                clearDraft,
+                replaceDraft,
+                sendContent: sendExternalContent,
+                setError: setPasteError,
+                focus: focusEditorLater,
+              }}
+            />
+          )}
+        </div>
       </div>
       <ContextMenu at={composerMenu?.at} onClose={() => setComposerMenu(undefined)} reactions={false}>
         <Dropdown.Menu
