@@ -34,11 +34,28 @@ async function existsDir(dirPath: string): Promise<boolean> {
   }
 }
 
+function matchesAccountDir(rootDir: string, expectedDirName: string | null, expectedUin: number | null): boolean {
+  const dirName = basename(rootDir).toLowerCase();
+  if (expectedDirName !== null && dirName === expectedDirName.toLowerCase()) {
+    return true;
+  }
+  if (expectedUin !== null) {
+    const uinStr = String(expectedUin);
+    if (dirName === uinStr) return true;
+    if (dirName === 'nt_qq' && basename(dirname(rootDir)) === uinStr) return true;
+  }
+  return false;
+}
+
 /**
- * Inspects a user-selected or auto-detected path (accepts `nt_qq_<hash>`, `nt_db`, or `nt_msg.db` directly) and
- * validates the `QQ_NT DB` 1024-byte header.
+ * Inspects a user-selected or auto-detected path (accepts `nt_qq_<hash>`, `<uin>/nt_qq`, `nt_db`, or `nt_msg.db`
+ * directly) and validates the `QQ_NT DB` 1024-byte header.
  */
-export async function inspectNtqqSource(rawPath: string, expectedDirName: string | null): Promise<NtqqSourceInfo> {
+export async function inspectNtqqSource(
+  rawPath: string,
+  expectedDirName: string | null,
+  expectedUin: number | null = null,
+): Promise<NtqqSourceInfo> {
   const abs = resolve(rawPath);
   let rootDir: string;
   let msgDbPath: string;
@@ -60,6 +77,19 @@ export async function inspectNtqqSource(rawPath: string, expectedDirName: string
   } else if (expectedDirName && (await existsFile(join(abs, expectedDirName, 'nt_db', 'nt_msg.db')))) {
     rootDir = join(abs, expectedDirName);
     msgDbPath = join(rootDir, 'nt_db', 'nt_msg.db');
+  } else if (
+    expectedUin !== null &&
+    (await existsFile(join(abs, String(expectedUin), 'nt_qq', 'nt_db', 'nt_msg.db')))
+  ) {
+    rootDir = join(abs, String(expectedUin), 'nt_qq');
+    msgDbPath = join(rootDir, 'nt_db', 'nt_msg.db');
+  } else if (
+    expectedUin !== null &&
+    expectedDirName &&
+    (await existsFile(join(abs, String(expectedUin), expectedDirName, 'nt_db', 'nt_msg.db')))
+  ) {
+    rootDir = join(abs, String(expectedUin), expectedDirName);
+    msgDbPath = join(rootDir, 'nt_db', 'nt_msg.db');
   } else {
     throw new Error('所选目录中未找到原版 QQ 聊天记录数据库 (nt_db/nt_msg.db)');
   }
@@ -73,8 +103,7 @@ export async function inspectNtqqSource(rawPath: string, expectedDirName: string
     existsDir(join(rootDir, 'nt_data')),
   ]);
 
-  const matchesActiveAccount =
-    expectedDirName === null ? false : basename(rootDir).toLowerCase() === expectedDirName.toLowerCase();
+  const matchesActiveAccount = matchesAccountDir(rootDir, expectedDirName, expectedUin);
 
   return {
     rootDir,
@@ -110,7 +139,7 @@ export async function detectLocalNtqqSource(uin: number, uid: string): Promise<N
   const expectedDirName = computeNtQqDirName(uid);
   for (const candidate of defaultNtqqCandidatePaths(uin, uid)) {
     try {
-      return await inspectNtqqSource(candidate, expectedDirName);
+      return await inspectNtqqSource(candidate, expectedDirName, uin);
     } catch {
       // Try next candidate path.
     }
