@@ -6,7 +6,11 @@ import { Captions, ChevronUp, Copy, Forward, ListChecks, Pause, Play, Quote, Und
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { useHasMessageMenuHeader, useMessageRowContext } from '@/lib/extensions/message-context';
+import {
+  useHasMessageMenuHeader,
+  useMessageRowContext,
+  useRowMessageMenuItems,
+} from '@/lib/extensions/message-context';
 import { voiceDuration } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
 import { seekVoicePlayback, toggleVoicePlayback, useVoicePlayback } from '@/lib/voice-player';
@@ -187,8 +191,10 @@ export function VoiceMessage({
     }
   };
 
+  const extMenuItems = useRowMessageMenuItems(!embedded);
   const hasPrimary = Boolean(transcribeTarget || onReply || onForward || onSelect);
-  const hasItems = Boolean(hasPrimary || onRecall);
+  const hasExt = extMenuItems.length > 0;
+  const hasItems = Boolean(hasPrimary || hasExt || onRecall);
   const hasMenu = !embedded && (hasItems || hasMenuHeader);
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -374,6 +380,7 @@ export function VoiceMessage({
                 if (key === 'forward') onForward?.();
                 if (key === 'select') onSelect?.();
                 if (key === 'recall') onRecall?.();
+                extMenuItems.find((item) => item.key === key)?.run();
               }}
             >
               {transcribeTarget && (
@@ -385,7 +392,17 @@ export function VoiceMessage({
               {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
               {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
               {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
-              {hasPrimary && onRecall && <Separator />}
+              {hasPrimary && hasExt && <Separator />}
+              {extMenuItems.map((item) => (
+                <ContextMenuItem
+                  key={item.key}
+                  id={item.key}
+                  variant={item.variant === 'danger' ? 'danger' : 'default'}
+                  icon={item.icon ?? <span className="size-3.5" />}
+                  label={item.label}
+                />
+              ))}
+              {(hasPrimary || hasExt) && onRecall && <Separator />}
               {onRecall && (
                 <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
               )}

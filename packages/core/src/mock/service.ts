@@ -69,6 +69,7 @@ import type {
   GroupRequestType,
 } from '#core/model/notification.ts';
 import { isSendableDatalinePeer, type Peer, peerKey } from '#core/model/peer.ts';
+import { concatBytes, encodeBytesField, encodeStringField, encodeVarintField } from '#core/model/protobuf.ts';
 import type {
   QzoneCommentPage,
   QzoneCommentRef,
@@ -1926,6 +1927,18 @@ export class MockClient extends ChatClient {
     return Promise.reject(new AppError('precondition_failed', '模拟账号不支持导入本机原版 QQ 聊天记录'));
   }
 
+  async getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array | null> {
+    this.ensureOnline();
+    if (peer.scene === 'dataline') {
+      throw new AppError('bad_request', '暂不支持获取文件传输助手消息的 Protobuf');
+    }
+    await delay(120);
+    const message = this.recent.get(`${peerKey(peer)}:${seq}`) ?? this.generated(peer, seq);
+    const groupName =
+      peer.scene === 'group' ? this.groupList.find((candidate) => candidate.uin === peer.uin)?.name : undefined;
+    return encodeMockCommonMessage(peer, message, this.self?.uin ?? 10001, groupName);
+  }
+
   private setState(state: LoginState) {
     this.state = state;
     this.ctx.emit('client/login', state);
@@ -1935,4 +1948,185 @@ export class MockClient extends ChatClient {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
   }
+}
+
+function encodeMockElem(segment: Segment): Uint8Array {
+  switch (segment.type) {
+    case 'text':
+      return encodeBytesField(1, encodeStringField(1, segment.text));
+    case 'mention': {
+      const label = segment.uin === null ? '@全体成员' : `@${segment.name}`;
+      const pbReserve = concatBytes([
+        encodeVarintField(3, segment.uin === null ? 1 : 2),
+        ...(segment.uin !== null
+          ? [encodeVarintField(4, segment.uin), encodeStringField(9, `u_mock_${segment.uin}`)]
+          : []),
+      ]);
+      return encodeBytesField(1, concatBytes([encodeStringField(1, label), encodeBytesField(12, pbReserve)]));
+    }
+    case 'face':
+      if (segment.isLarge) {
+        const pbElem = concatBytes([
+          encodeVarintField(1, 1),
+          encodeVarintField(2, segment.faceId),
+          encodeStringField(3, segment.summary || `[${segment.faceId}]`),
+        ]);
+        return encodeBytesField(
+          53,
+          concatBytes([encodeVarintField(1, 37), encodeBytesField(2, pbElem), encodeVarintField(3, 1)]),
+        );
+      }
+      return encodeBytesField(2, encodeVarintField(1, segment.faceId));
+    case 'reply': {
+      const srcMsg = concatBytes([
+        encodeVarintField(1, segment.seq),
+        encodeVarintField(2, segment.senderUin),
+        encodeVarintField(3, segment.time),
+        encodeBytesField(6, encodeBytesField(1, encodeStringField(1, summarize(segment.segments)))),
+      ]);
+      return encodeBytesField(45, srcMsg);
+    }
+    case 'image': {
+      const msgInfo = concatBytes([
+        encodeBytesField(
+          1,
+          concatBytes([
+            encodeStringField(1, segment.fileId),
+            encodeVarintField(3, segment.width),
+            encodeVarintField(4, segment.height),
+          ]),
+        ),
+        encodeBytesField(2, encodeStringField(1, segment.summary || defaultImageSummary(segment.subType))),
+      ]);
+      return encodeBytesField(
+        53,
+        concatBytes([encodeVarintField(1, 48), encodeBytesField(2, msgInfo), encodeVarintField(3, 20)]),
+      );
+    }
+    case 'market-face': {
+      const market = concatBytes([
+        encodeStringField(1, segment.summary || '[表情]'),
+        encodeVarintField(2, 1),
+        encodeVarintField(3, 3),
+        ...(segment.emojiId ? [encodeStringField(4, segment.emojiId)] : []),
+        ...(segment.emojiPackageId !== undefined ? [encodeVarintField(5, segment.emojiPackageId)] : []),
+        ...(segment.key ? [encodeStringField(7, segment.key)] : []),
+      ]);
+      return encodeBytesField(6, market);
+    }
+    case 'light-app':
+      return encodeBytesField(51, encodeStringField(1, segment.payload));
+    case 'forward': {
+      const inner = concatBytes([
+        encodeStringField(1, segment.resId),
+        encodeStringField(2, segment.title),
+        encodeStringField(3, segment.summary),
+      ]);
+      return encodeBytesField(
+        53,
+        concatBytes([encodeVarintField(1, 35), encodeBytesField(2, inner), encodeVarintField(3, 1)]),
+      );
+    }
+    case 'file': {
+      const inner = concatBytes([
+        encodeStringField(1, segment.fileId),
+        encodeStringField(2, segment.name),
+        encodeVarintField(3, segment.size),
+      ]);
+      return encodeBytesField(
+        53,
+        concatBytes([encodeVarintField(1, 48), encodeBytesField(2, inner), encodeVarintField(3, 30)]),
+      );
+    }
+    case 'video': {
+      const inner = concatBytes([
+        encodeStringField(1, segment.fileId),
+        encodeVarintField(2, segment.width),
+        encodeVarintField(3, segment.height),
+        encodeVarintField(4, segment.duration),
+      ]);
+      return encodeBytesField(
+        53,
+        concatBytes([encodeVarintField(1, 48), encodeBytesField(2, inner), encodeVarintField(3, 21)]),
+      );
+    }
+    case 'record': {
+      const inner = concatBytes([encodeStringField(1, segment.fileId), encodeVarintField(2, segment.duration)]);
+      return encodeBytesField(
+        53,
+        concatBytes([encodeVarintField(1, 48), encodeBytesField(2, inner), encodeVarintField(3, 22)]),
+      );
+    }
+    case 'markdown':
+      return encodeBytesField(
+        53,
+        concatBytes([
+          encodeVarintField(1, 45),
+          encodeBytesField(2, encodeStringField(1, segment.content)),
+          encodeVarintField(3, 1),
+        ]),
+      );
+    default:
+      return encodeBytesField(1, encodeStringField(1, `[${segment.type}]`));
+  }
+}
+
+function encodeMockCommonMessage(peer: Peer, message: RemoteMessage, selfUin: number, groupName?: string): Uint8Array {
+  const isGroup = peer.scene === 'group';
+  const toUin = isGroup ? selfUin : message.sender.uin === selfUin ? peer.uin : selfUin;
+  const routingParts: Uint8Array[] = [
+    encodeVarintField(1, message.sender.uin),
+    encodeStringField(2, `u_mock_${message.sender.uin}`),
+    encodeVarintField(3, 10001),
+    encodeVarintField(4, 1),
+    encodeVarintField(5, toUin),
+    encodeStringField(6, `u_mock_${toUin}`),
+  ];
+  if (isGroup) {
+    const groupParts: Uint8Array[] = [
+      encodeVarintField(1, peer.uin),
+      encodeVarintField(2, 1),
+      ...(message.senderMember?.card || message.sender.name
+        ? [encodeStringField(4, message.senderMember?.card || message.sender.name)]
+        : []),
+      ...(message.senderMember?.level ? [encodeVarintField(6, message.senderMember.level)] : []),
+      ...(groupName ? [encodeStringField(7, groupName)] : []),
+    ];
+    routingParts.push(encodeBytesField(8, concatBytes(groupParts)));
+  } else {
+    routingParts.push(encodeBytesField(7, concatBytes([encodeVarintField(1, 1), encodeVarintField(2, 0)])));
+  }
+
+  const contentParts: Uint8Array[] = [
+    encodeVarintField(1, isGroup ? 82 : 166),
+    encodeVarintField(2, 0),
+    encodeVarintField(4, message.random),
+    encodeVarintField(5, isGroup ? message.seq : message.clientSeq),
+    encodeVarintField(6, message.time),
+    encodeVarintField(7, 1),
+    encodeVarintField(8, 0),
+    encodeVarintField(11, isGroup ? message.clientSeq : message.seq),
+    encodeVarintField(12, BigInt(`${message.time}${String(message.seq).padStart(6, '0')}`)),
+  ];
+
+  const elemBytes: Uint8Array[] = message.segments.map((segment) => encodeBytesField(2, encodeMockElem(segment)));
+  // Include a trailing GeneralFlags elem (field 37) to mirror real NTQQ messages.
+  elemBytes.push(
+    encodeBytesField(
+      2,
+      encodeBytesField(
+        37,
+        concatBytes([encodeVarintField(1, 0), encodeVarintField(14, 0), encodeBytesField(19, encodeVarintField(1, 1))]),
+      ),
+    ),
+  );
+
+  const richText = concatBytes([encodeBytesField(1, encodeVarintField(1, 0)), ...elemBytes]);
+  const body = encodeBytesField(1, richText);
+
+  return concatBytes([
+    encodeBytesField(1, concatBytes(routingParts)),
+    encodeBytesField(2, concatBytes(contentParts)),
+    encodeBytesField(3, body),
+  ]);
 }

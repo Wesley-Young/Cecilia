@@ -8,6 +8,7 @@ import { type MouseEvent, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon } from '@/components/FileIcon';
+import { useRowMessageMenuItems } from '@/lib/extensions/message-context';
 import { fileSize } from '@/lib/format';
 import { coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
 
@@ -139,8 +140,10 @@ export function FileCard({
     else startDownload();
   };
 
+  const extMenuItems = useRowMessageMenuItems();
   const hasPrimary = activeContext !== undefined || onReply !== undefined;
-  const hasMenu = hasPrimary || onRecall !== undefined;
+  const hasExt = extMenuItems.length > 0;
+  const hasMenu = hasPrimary || hasExt || onRecall !== undefined;
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();
@@ -234,6 +237,7 @@ export function FileCard({
               if (key === 'reveal') revealSaved();
               if (key === 'reply') onReply?.();
               if (key === 'recall') onRecall?.();
+              extMenuItems.find((item) => item.key === key)?.run();
             }}
           >
             {activeContext && saved && (
@@ -247,7 +251,17 @@ export function FileCard({
               />
             )}
             {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
-            {hasPrimary && onRecall && <Separator />}
+            {hasPrimary && hasExt && <Separator />}
+            {extMenuItems.map((item) => (
+              <ContextMenuItem
+                key={item.key}
+                id={item.key}
+                variant={item.variant === 'danger' ? 'danger' : 'default'}
+                icon={item.icon ?? <span className="size-3.5" />}
+                label={item.label}
+              />
+            ))}
+            {(hasPrimary || hasExt) && onRecall && <Separator />}
             {onRecall && (
               <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
             )}

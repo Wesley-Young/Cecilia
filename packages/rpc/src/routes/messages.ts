@@ -173,6 +173,9 @@ export function messageRoutes(store: ChatStore) {
     forwarded: publicProcedure
       .input(z.object({ resId: z.string().min(1) }))
       .query(({ input }) => store.forwarded(input.resId)),
+    rawProtobuf: publicProcedure
+      .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
+      .query(({ input }) => store.getRawMessageProtobuf(input.peer, input.seq)),
     essence: publicProcedure
       .input(
         z.object({

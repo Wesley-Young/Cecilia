@@ -18,6 +18,7 @@ import { imageSummaryRendererExtension } from './image-summary';
 import { lightAppEssentialExtension } from './light-app';
 import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
+import { messagePbRendererExtension } from './message-pb';
 import { noticesEssentialExtension } from './notices';
 import { qmPreviewRendererExtension } from './qm-preview';
 import { quickLoginRendererExtension } from './quick-login';
@@ -52,4 +53,5 @@ export const bundledRendererExtensions: readonly RendererExtensionDefinition[] =
   imageSummaryRendererExtension,
   qmPreviewRendererExtension,
   quickLoginRendererExtension,
+  messagePbRendererExtension,
 ];

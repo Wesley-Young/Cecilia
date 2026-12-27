@@ -571,6 +571,15 @@ export class ChatStore {
     return this.client.getForwardedMessages(resId);
   }
 
+  /** Fetches the lossless raw `CommonMessage` protobuf bytes for a single friend or group message. */
+  async getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array> {
+    const raw = await this.client.getRawMessageProtobuf(peer, seq);
+    if (!raw || raw.byteLength === 0) {
+      throw new AppError('not_found', '服务端未返回该消息的原始 Protobuf');
+    }
+    return raw;
+  }
+
   /** Lists one page of folders and files in one directory of a group's shared file system. */
   groupFiles(group: number, folderId = '/', startIndex = 0, limit = 100): Promise<GroupFileList> {
     return this.client.getGroupFiles(group, folderId, startIndex, limit);

@@ -21,6 +21,11 @@ const imageSummaryMainExtension: BundledMainExtensionDefinition = {
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.imageSummary],
 };
 
+const messagePbMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.messagePb),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.messagePb],
+};
+
 /** Essential renderer-side extensions exposed in main state so the Plugins page has one authoritative registry. */
 const essentialMainExtensions: readonly BundledMainExtensionDefinition[] = essentialExtensionManifests.map(
   (manifest) => ({
@@ -34,5 +39,6 @@ export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = 
   imageSummaryMainExtension,
   qmPreviewMainExtension,
   quickLoginMainExtension,
+  messagePbMainExtension,
   ...essentialMainExtensions,
 ];

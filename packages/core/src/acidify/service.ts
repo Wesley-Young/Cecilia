@@ -104,6 +104,13 @@ import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/
 import { datalineSessionDedupKey, type ForwardedMessage, type RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
+import {
+  encodeSsoGetC2cMsgReq,
+  encodeSsoGetGroupMsgReq,
+  extractC2cRawMessages,
+  extractGroupRawMessages,
+  selectRawMessageBySeq,
+} from '#core/model/protobuf.ts';
 import type {
   QzoneCommentPage,
   QzoneCommentRef,
@@ -200,6 +207,25 @@ import {
   createStreamMediaSource,
   toInt8Array,
 } from './spi.ts';
+
+/** Structural view of `AcidifyClient.sendPacket` exported by `@acidify/core` (v2 raw packet binding). */
+interface RawSsoPacketClient {
+  sendPacket?: (
+    cmd: string,
+    payload: Int8Array,
+    timeoutMillis?: bigint,
+  ) => Promise<{
+    retCode: number;
+    command: string;
+    response: Int8Array;
+    sequence: number;
+    extra?: string | null;
+  }>;
+}
+
+const ssoGetC2cMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetC2cMsg';
+const ssoGetGroupMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetGroupMsg';
+const rawMessageFetchTimeoutMs = 10_000n;
 
 const sessionKey = 'session';
 /** `ImgStore.BDHExpressionRoam` error code returned when the image is already in the account's favorite faces. */
@@ -2357,6 +2383,73 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn('Cannot fetch NTQQ database decrypt key', error);
       throw new AppError('bad_gateway', '无法获取原版 QQ 数据库解密密钥');
+    }
+  }
+
+  private async resolveFriendUid(client: AcidifyProtocolClient, uin: number): Promise<string> {
+    const cached = this.identities.getUid(uin);
+    if (cached) return cached;
+    if (this.self?.uin === uin && this.selfUid) return this.selfUid;
+
+    const friends = await client.contacts.fetchFriends();
+    for (const friend of friends) {
+      const friendUin = Number(friend.uin);
+      if (friendUin > 0 && friend.uid) {
+        this.identities.record(friendUin, friend.uid);
+      }
+    }
+    const resolved = this.identities.getUid(uin);
+    if (!resolved) {
+      throw new AppError('not_found', `无法解析好友 ${uin} 的 UID`);
+    }
+    return resolved;
+  }
+
+  async getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array | null> {
+    if (peer.scene === 'dataline') {
+      throw new AppError('bad_request', '暂不支持获取文件传输助手消息的 Protobuf');
+    }
+    const client = this.online();
+    const packetClient = client as unknown as RawSsoPacketClient;
+    if (typeof packetClient.sendPacket !== 'function') {
+      throw new AppError('bad_gateway', '当前 @acidify/core 版本暂不支持原始协议包接口，请升级依赖');
+    }
+
+    try {
+      const isFriend = peer.scene === 'friend';
+      const cmd = isFriend ? ssoGetC2cMsgCmd : ssoGetGroupMsgCmd;
+      const reqBytes = isFriend
+        ? encodeSsoGetC2cMsgReq(await this.resolveFriendUid(client, peer.uin), seq, seq)
+        : encodeSsoGetGroupMsgReq(peer.uin, seq, seq);
+
+      const ssoResponse = await packetClient.sendPacket(cmd, toInt8Array(reqBytes), rawMessageFetchTimeoutMs);
+      if (ssoResponse.retCode !== 0) {
+        const detail = ssoResponse.extra?.trim();
+        throw new AppError(
+          'bad_gateway',
+          detail ? `协议返回错误（${ssoResponse.retCode}）：${detail}` : `协议返回错误（${ssoResponse.retCode}）`,
+        );
+      }
+
+      const rawResp = new Uint8Array(
+        ssoResponse.response.buffer,
+        ssoResponse.response.byteOffset,
+        ssoResponse.response.byteLength,
+      );
+      const envelope = isFriend ? extractC2cRawMessages(rawResp) : extractGroupRawMessages(rawResp);
+      if (envelope.retcode !== 0) {
+        const detail = envelope.errorMsg.trim();
+        throw new AppError(
+          'bad_gateway',
+          detail ? `拉取原始消息失败（${envelope.retcode}）：${detail}` : `拉取原始消息失败（${envelope.retcode}）`,
+        );
+      }
+
+      return selectRawMessageBySeq(envelope.messages, peer.scene, seq);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot fetch raw protobuf for ${peer.scene} ${peer.uin}#${seq}`, error);
+      throw new AppError('bad_gateway', '拉取原始消息 Protobuf 失败');
     }
   }
 

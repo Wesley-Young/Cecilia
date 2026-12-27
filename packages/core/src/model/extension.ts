@@ -104,6 +104,7 @@ export const bundledExtensionIds = {
   imageSummary: 'cecilia.image-summary',
   qmPreview: 'cecilia.qm-preview',
   quickLogin: 'cecilia.quick-login',
+  messagePb: 'cecilia.message-pb',
 } as const;
 
 export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundledExtensionIds];
@@ -392,6 +393,17 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     defaultEnabled: false,
     permissions: ['network'],
   },
+  {
+    id: bundledExtensionIds.messagePb,
+    name: '消息 Protobuf 查看器',
+    description: '在消息右键菜单中拉取并查看原始 Protobuf 结构与 Elem 列表',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: false,
+    permissions: [],
+  },
 ];
 
 export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string, unknown>> = {
@@ -400,6 +412,7 @@ export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string,
   [bundledExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },
   [bundledExtensionIds.qmPreview]: {},
   [bundledExtensionIds.quickLogin]: {},
+  [bundledExtensionIds.messagePb]: {},
 };
 
 export function findBundledManifest(id: BundledExtensionId): ExtensionManifest {

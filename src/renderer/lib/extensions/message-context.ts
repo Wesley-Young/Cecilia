@@ -1,7 +1,8 @@
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { createContext, useContext } from 'react';
 
-import { filterSlotEntries, useSlotEntries } from './registry';
+import { filterSlotEntries, useMenuItems, useSlotEntries } from './registry';
+import type { ResolvedMenuItem } from './types';
 
 /** Message-level context supplied by `MessageBubble` so context menus and floating headers stay decoupled from features. */
 export interface MessageRowContextValue {
@@ -29,5 +30,24 @@ export function useHasMessageMenuHeader(): boolean {
       at: probePoint,
       onClose: noop,
     }).length > 0
+  );
+}
+
+/** Resolves `menu.message` extension items for the enclosing message row, or an empty list outside a message row. */
+export function useRowMessageMenuItems(
+  enabled = true,
+  extra?: { linkHref?: string; selectedText?: string },
+): readonly ResolvedMenuItem[] {
+  const row = useMessageRowContext();
+  return useMenuItems(
+    'menu.message',
+    enabled && row
+      ? {
+          message: row.message,
+          peer: row.message.peer,
+          ...(extra?.selectedText ? { selectedText: extra.selectedText } : {}),
+          ...(extra?.linkHref ? { linkHref: extra.linkHref } : {}),
+        }
+      : undefined,
   );
 }

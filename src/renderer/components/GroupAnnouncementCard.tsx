@@ -5,6 +5,7 @@ import { type MouseEvent, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { copyParts } from '@/lib/clipboard';
+import { useRowMessageMenuItems } from '@/lib/extensions/message-context';
 
 /**
  * Message card for `com.tencent.mannounce` group announcement LightApp payloads. Always renders on the neutral card
@@ -31,6 +32,7 @@ export function GroupAnnouncementCard({
 }) {
   const [brokenImage, setBrokenImage] = useState<string>();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const extMenuItems = useRowMessageMenuItems(menuAt !== undefined);
   const imageUrl = announcement.image?.url;
   const imageBroken = imageUrl !== undefined && brokenImage === imageUrl;
   const showImage = imageUrl !== undefined && !imageBroken;
@@ -149,6 +151,7 @@ export function GroupAnnouncementCard({
             if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           {onOpen && <ContextMenuItem id="open" icon={<Megaphone className="size-3.5" />} label="查看详情" />}
@@ -158,6 +161,16 @@ export function GroupAnnouncementCard({
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
+          {extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
           {onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

@@ -380,4 +380,7 @@ export abstract class ChatClient {
 
   /** Exchanges an NTQQ local database header `ps_key` for its plaintext SQLCipher key (`OidbSvcTrpcTcp.0xcde_2`). */
   abstract requestDbDecryptKey(meta: Uint8Array): Promise<Uint8Array>;
+
+  /** Fetches the lossless raw `CommonMessage` protobuf bytes for a friend or group message by `(peer, seq)`. */
+  abstract getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array | null>;
 }

@@ -54,7 +54,7 @@ import {
   selectedPartsIn,
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
-import { useHasMessageMenuHeader } from '@/lib/extensions/message-context';
+import { useHasMessageMenuHeader, useRowMessageMenuItems } from '@/lib/extensions/message-context';
 import {
   useDisplayTextTransform,
   useLinkResolution,
@@ -213,6 +213,7 @@ function Picture(props: {
   } = props;
   const copy = useMutation({ mutationFn: copyImage });
   const hasMenuHeader = useHasMessageMenuHeader();
+  const extMenuItems = useRowMessageMenuItems();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -257,7 +258,8 @@ function Picture(props: {
   };
   const hasPrimary = Boolean(ready || onReply || showPlusOne || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
-  const hasItems = hasPrimary || hasDanger;
+  const hasExt = extMenuItems.length > 0;
+  const hasItems = hasPrimary || hasExt || hasDanger;
   const hasMenu = hasItems || hasMenuHeader;
   const menu = hasMenu && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
@@ -278,6 +280,7 @@ function Picture(props: {
             if (key === 'retry') onRetry?.();
             if (key === 'recall') onRecall?.();
             if (key === 'delete') onDelete?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
@@ -291,7 +294,17 @@ function Picture(props: {
           {ready && onFavorite && (
             <ContextMenuItem id="favorite" icon={<Heart className="size-3.5" />} label="存表情" />
           )}
-          {hasPrimary && hasDanger && <Separator />}
+          {hasPrimary && hasExt && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
+          {(hasPrimary || hasExt) && hasDanger && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}
@@ -586,6 +599,8 @@ export function VideoView({
     if (src && element?.complete && element.naturalWidth > 0) setLoaded(src);
   }, [src]);
 
+  const extMenuItems = useRowMessageMenuItems(menuAt !== undefined);
+
   const openMenu = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -682,15 +697,26 @@ export function VideoView({
             if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
           <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
-          {(onReply || onForward || onSelect || onRecall) && <Separator />}
+          {(onReply || onForward || onSelect || extMenuItems.length > 0 || onRecall) && <Separator />}
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
-          {(onReply || onForward || onSelect) && onRecall && <Separator />}
+          {(onReply || onForward || onSelect) && extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
+          {(onReply || onForward || onSelect || extMenuItems.length > 0) && onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}

@@ -28,6 +28,7 @@ import { type MouseEvent, useState } from 'react';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { copyParts } from '@/lib/clipboard';
+import { useRowMessageMenuItems } from '@/lib/extensions/message-context';
 import { useLinkResolution } from '@/lib/extensions/registry';
 
 const sourceIcons = {
@@ -87,6 +88,7 @@ export function LightAppCard({
   const openLink = useExternalLink();
   const [brokenImage, setBrokenImage] = useState<string>();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
+  const extMenuItems = useRowMessageMenuItems(menuAt !== undefined, { linkHref: card.url });
   const showImage = card.image !== undefined && brokenImage !== card.image;
   const groupCard = card.groupCard;
   const groupInvite = card.groupInvite;
@@ -269,6 +271,7 @@ export function LightAppCard({
             if (key === 'forward') onForward?.();
             if (key === 'select') onSelect?.();
             if (key === 'recall') onRecall?.();
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           {hasGroupCardAction && (
@@ -298,6 +301,16 @@ export function LightAppCard({
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
+          {extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
           {onRecall && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
