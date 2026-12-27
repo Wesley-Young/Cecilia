@@ -17,7 +17,7 @@ import { type NtMsgElementModel, NtMsgElements, NtMsgReactions, type NtReplyChil
 
 import { type Dirent, existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export interface LocalMediaJob {
@@ -76,6 +76,12 @@ interface RawMsgRow {
 }
 
 const md5InFilenamePattern = /([0-9a-f]{32})/i;
+const thumbFilenamePattern = /(?:_thumb|[0-9a-f]{32}_\d+)(?:\.[a-z0-9]+)?$/i;
+const thumbDirSegmentPattern = /(?:^|[/\\])thumb(?:temp)?(?:[/\\]|$)/i;
+
+function isThumbImagePath(filePath: string): boolean {
+  return thumbDirSegmentPattern.test(filePath) || thumbFilenamePattern.test(basename(filePath));
+}
 const xmlTagPattern = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'gi');
 
 function unescapeXml(raw: string): string {
@@ -375,8 +381,8 @@ export function loadIdentityData(
 }
 
 /**
- * Indexes offline media files under `<rootDir>/nt_data/{Pic,Ptt,Video}` by lowercase MD5 and filename so imported
- * messages can archive local pictures, voices, and videos without hitting expired QQ CDN URLs.
+ * Indexes offline media files under `<rootDir>/nt_data/{Pic,Emoji,Ptt,Video}` by lowercase MD5 and filename so
+ * imported messages can archive local pictures, stickers, voices, and videos without hitting expired QQ CDN URLs.
  */
 export class LocalMediaIndex {
   private readonly imagesByMd5 = new Map<string, { path: string; isThumb: boolean }>();
@@ -388,6 +394,8 @@ export class LocalMediaIndex {
     if (!ntDataDir || !existsSync(ntDataDir)) return index;
     await Promise.all([
       index.scanDir(join(ntDataDir, 'Pic'), 'image', 0, false, signal),
+      index.scanDir(join(ntDataDir, 'Emoji', 'emoji-recv'), 'image', 0, false, signal),
+      index.scanDir(join(ntDataDir, 'Emoji', 'personal_emoji'), 'image', 0, false, signal),
       index.scanDir(join(ntDataDir, 'Ptt'), 'voice', 0, false, signal),
       index.scanDir(join(ntDataDir, 'Video'), 'video', 0, false, signal),
     ]);
@@ -413,7 +421,13 @@ export class LocalMediaIndex {
       const fullPath = join(dir, entry.name);
       if (entry.isDirectory()) {
         const lowerDir = entry.name.toLowerCase();
-        await this.scanDir(fullPath, kind, depth + 1, inThumbDir || lowerDir === 'thumb', signal);
+        await this.scanDir(
+          fullPath,
+          kind,
+          depth + 1,
+          inThumbDir || lowerDir === 'thumb' || lowerDir === 'thumbtemp',
+          signal,
+        );
         continue;
       }
       if (!entry.isFile()) continue;
@@ -422,7 +436,7 @@ export class LocalMediaIndex {
       const md5 = md5Match?.[1];
       if (kind === 'image') {
         if (!md5) continue;
-        const isThumb = inThumbDir || lowerName.includes('_thumb') || lowerName.endsWith('_0.jpg');
+        const isThumb = inThumbDir || lowerName.includes('_thumb') || thumbFilenamePattern.test(lowerName);
         const prev = this.imagesByMd5.get(md5);
         if (!prev || (prev.isThumb && !isThumb)) {
           this.imagesByMd5.set(md5, { path: fullPath, isThumb });
@@ -442,9 +456,12 @@ export class LocalMediaIndex {
   }
 
   findImage(localPath: string | undefined, md5Hex: string): string | undefined {
-    if (localPath && existsSync(localPath)) return localPath;
-    if (md5Hex) return this.imagesByMd5.get(md5Hex)?.path;
-    return undefined;
+    const indexed = md5Hex ? this.imagesByMd5.get(md5Hex) : undefined;
+    const localExists = Boolean(localPath && existsSync(localPath));
+    if (localExists && localPath && !isThumbImagePath(localPath)) return localPath;
+    if (indexed && !indexed.isThumb) return indexed.path;
+    if (localExists && localPath) return localPath;
+    return indexed?.path;
   }
 
   findVoice(fileName: string | undefined, md5Hex: string): string | undefined {
