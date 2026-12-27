@@ -32,6 +32,10 @@ function assertProfileId(accountId: string): string {
   return accountId;
 }
 
+function fileIdFallbackKey(fileId: string): string {
+  return createHash('sha256').update(fileId).digest('hex');
+}
+
 /**
  * What an image is cached under. The fileId the server gives a picture is a protobuf message that starts with the
  * SHA-1 of the picture's bytes: sending the same picture again yields a new fileId with the same 20 bytes. Keyed by
@@ -44,7 +48,7 @@ function cacheKey(fileId: string): string {
     // Tag 0x12 is field 2 as a byte string, followed by its length.
     if (message.length > 22 && message[0] === 0x12 && message[1] === 20) return message.toString('hex', 2, 22);
   }
-  return createHash('sha256').update(fileId).digest('hex');
+  return fileIdFallbackKey(fileId);
 }
 
 async function sweep<T>(items: readonly T[], visit: (item: T) => Promise<void>) {
@@ -174,13 +178,14 @@ export class ImageCache {
       }
     }
     const imported = await this.importedIndexOf(profileId);
-    const archivedName = imported.names.get(key);
-    if (!archivedName) return null;
+    const archivedKey = imported.names.has(key) ? key : key.length === 40 ? fileIdFallbackKey(fileId) : undefined;
+    const archivedName = archivedKey ? imported.names.get(archivedKey) : undefined;
+    if (!archivedKey || !archivedName) return null;
     try {
       await stat(join(this.importedDirOf(profileId), archivedName));
       return { src: this.publicUrlOf(profileId, archivedName) };
     } catch {
-      this.forget(imported, key);
+      this.forget(imported, archivedKey);
       return null;
     }
   }
@@ -188,6 +193,10 @@ export class ImageCache {
   /**
    * Archives a local historical image file under `profilesDir/<accountId>/imported-media/images/`, outside LRU
    * eviction so expired CDN images remain readable offline. Returns true when a new file was written.
+   *
+   * When `fileId` carries a 40-hex SHA-1 content key, only bytes whose SHA-1 matches are stored under that shared key;
+   * non-matching files (such as static 1-frame GIF thumbnails from NTQQ's `Thumb/` directory) are scoped to the
+   * per-`fileId` SHA-256 key so they cannot poison future messages carrying the same original image.
    */
   async importLocal(accountId: string, fileId: string, data: Uint8Array): Promise<boolean> {
     const profileId = assertProfileId(accountId);
@@ -197,15 +206,18 @@ export class ImageCache {
     const key = cacheKey(fileId);
     const imported = await this.importedIndexOf(profileId);
     if (imported.names.has(key)) return false;
-    const name = `${key}-${data.byteLength}.${format}`;
+    const storageKey =
+      key.length === 40 && createHash('sha1').update(data).digest('hex') !== key ? fileIdFallbackKey(fileId) : key;
+    if (storageKey !== key && imported.names.has(storageKey)) return false;
+    const name = `${storageKey}-${data.byteLength}.${format}`;
     const dir = this.importedDirOf(profileId);
     const finalPath = join(dir, name);
-    const tmpPath = join(dir, `.tmp-${key}-${randomBytes(4).toString('hex')}`);
+    const tmpPath = join(dir, `.tmp-${storageKey}-${randomBytes(4).toString('hex')}`);
     try {
       await mkdir(dir, { recursive: true });
       await writeFile(tmpPath, data);
       await rename(tmpPath, finalPath);
-      imported.names.set(key, name);
+      imported.names.set(storageKey, name);
       imported.bytes += data.byteLength;
       return true;
     } catch {
