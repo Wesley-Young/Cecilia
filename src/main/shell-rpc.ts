@@ -65,7 +65,6 @@ import {
   maxPinnedNavModules,
   maxVideoCacheMb,
   maxVoiceCacheMb,
-  maxWindowTitleTemplateLength,
   maxZoom,
   minFaceCachePackages,
   minImageCacheMb,
@@ -721,7 +720,6 @@ export function createShellRouter(
               .object({
                 sidebarHeader: z.enum(['account', 'brand']),
                 composerMessageFlow: z.enum(['passthrough', 'clip']),
-                windowTitle: z.string().max(maxWindowTitleTemplateLength),
                 slashFaceMenu: z.boolean(),
                 customFaceSuggest: z.boolean(),
                 confirmExternalLinks: z.boolean(),

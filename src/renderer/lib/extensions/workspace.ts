@@ -1,3 +1,4 @@
+import type { Conversation } from '@acidify/cecilia-core/model/contact';
 import { type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
 import { useSyncExternalStore } from 'react';
 
@@ -8,6 +9,13 @@ import type { ActiveWorkspaceView, Disposable } from './types';
 export interface WorkspaceController {
   openChat(peer: Peer): void;
   openNavView(extensionId: string, viewId: string): void;
+}
+
+/** Snapshot of the main window's current view and selected conversation (even while viewing another tab). */
+export interface WorkspaceWindowContext {
+  readonly inMainView: boolean;
+  readonly tabLabel: string;
+  readonly selectedChat: Conversation | null;
 }
 
 const pendingJumpTimeoutMs = 5_000;
@@ -23,6 +31,13 @@ let controller: WorkspaceController | null = null;
 let activeView: ActiveWorkspaceView = Object.freeze({ kind: 'builtin', tab: 'chats' });
 const viewStoreListeners = new Set<() => void>();
 const viewChangeListeners = new Set<(view: ActiveWorkspaceView) => void>();
+let windowContext: WorkspaceWindowContext = Object.freeze({
+  inMainView: false,
+  tabLabel: '',
+  selectedChat: null,
+});
+const windowContextStoreListeners = new Set<() => void>();
+const windowContextChangeListeners = new Set<(ctx: WorkspaceWindowContext) => void>();
 let pendingJump: PendingJump | null = null;
 
 function clearPendingJump(result: boolean) {
@@ -98,6 +113,47 @@ export function subscribeActiveWorkspaceView(listener: (view: ActiveWorkspaceVie
   viewChangeListeners.add(listener);
   return () => {
     viewChangeListeners.delete(listener);
+  };
+}
+
+function sameWindowContext(a: WorkspaceWindowContext, b: WorkspaceWindowContext): boolean {
+  return a.inMainView === b.inMainView && a.tabLabel === b.tabLabel && a.selectedChat === b.selectedChat;
+}
+
+/** Publishes the main window's current view label and selected conversation for extensions such as window-title. */
+export function setWorkspaceWindowContext(next: WorkspaceWindowContext) {
+  if (sameWindowContext(windowContext, next)) return;
+  windowContext = Object.freeze(next);
+  for (const listener of windowContextStoreListeners) listener();
+  for (const listener of [...windowContextChangeListeners]) {
+    try {
+      listener(windowContext);
+    } catch (error) {
+      console.error('[extension] workspace window context listener failed', error);
+    }
+  }
+}
+
+export function getWorkspaceWindowContext(): WorkspaceWindowContext {
+  return windowContext;
+}
+
+export function useWorkspaceWindowContext(): WorkspaceWindowContext {
+  return useSyncExternalStore(
+    (listener) => {
+      windowContextStoreListeners.add(listener);
+      return () => {
+        windowContextStoreListeners.delete(listener);
+      };
+    },
+    () => windowContext,
+  );
+}
+
+export function subscribeWorkspaceWindowContext(listener: (ctx: WorkspaceWindowContext) => void): Disposable {
+  windowContextChangeListeners.add(listener);
+  return () => {
+    windowContextChangeListeners.delete(listener);
   };
 }
 

@@ -24,6 +24,7 @@ import { qmPreviewRendererExtension } from './qm-preview';
 import { quickLoginRendererExtension } from './quick-login';
 import { qzoneRendererExtension } from './qzone';
 import { reactionsEssentialExtension } from './reactions';
+import { windowTitleRendererExtension } from './window-title';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
 export const essentialRendererExtensions: readonly RendererExtensionDefinition[] = [
@@ -53,6 +54,7 @@ export const bundledRendererExtensions: readonly RendererExtensionDefinition[] =
   githubPreviewRendererExtension,
   autoPanguRendererExtension,
   imageSummaryRendererExtension,
+  windowTitleRendererExtension,
   qmPreviewRendererExtension,
   quickLoginRendererExtension,
   messagePbRendererExtension,

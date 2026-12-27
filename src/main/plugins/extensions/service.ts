@@ -1,6 +1,7 @@
 import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
 import type { Conversation, Friend, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
 import {
+  bundledExtensionIds,
   type ExtensionCacheCategory,
   type ExtensionEvent,
   type ExtensionManifest,
@@ -431,6 +432,26 @@ export class ExtensionHostService {
       }),
     );
 
+    let hostStateDirty = Boolean(crashedPluginId);
+    let migratedWindowTitleConfig: Record<string, unknown> | undefined;
+    // Migration introduced in v0.26.0 (2026-12-27): move legacy `shell-prefs.json -> ui.windowTitle` into the
+    // `cecilia.window-title` bundled extension config and auto-enable it for users who customized the title.
+    const legacyWindowTitle = prefs.consumeLegacyWindowTitle();
+    const windowTitleId = bundledExtensionIds.windowTitle;
+    if (
+      legacyWindowTitle !== undefined &&
+      persistedState.enabled[windowTitleId] === undefined &&
+      !initialConfigs.has(windowTitleId)
+    ) {
+      migratedWindowTitleConfig = { template: legacyWindowTitle };
+      initialConfigs.set(windowTitleId, migratedWindowTitleConfig);
+      persistedState = {
+        ...persistedState,
+        enabled: { ...persistedState.enabled, [windowTitleId]: true },
+      };
+      hostStateDirty = true;
+    }
+
     const host = new ExtensionHostService(
       options,
       network,
@@ -444,8 +465,11 @@ export class ExtensionHostService {
       discoveredDevLinks,
       crashedPluginId,
     );
-    if (crashedPluginId) {
+    if (hostStateDirty) {
       await host.persistHostState();
+    }
+    if (migratedWindowTitleConfig) {
+      await host.persistExtensionConfig(windowTitleId, migratedWindowTitleConfig);
     }
     return host;
   }

@@ -31,6 +31,11 @@ const imageSummaryMainExtension: BundledMainExtensionDefinition = {
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.imageSummary],
 };
 
+const windowTitleMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.windowTitle),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.windowTitle],
+};
+
 const messagePbMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.messagePb),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.messagePb],
@@ -49,6 +54,7 @@ export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = 
   githubPreviewMainExtension,
   autoPanguMainExtension,
   imageSummaryMainExtension,
+  windowTitleMainExtension,
   qmPreviewMainExtension,
   quickLoginMainExtension,
   messagePbMainExtension,

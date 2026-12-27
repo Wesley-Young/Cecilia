@@ -1,3 +1,4 @@
+import { defaultWindowTitleTemplate, maxWindowTitleTemplateLength } from '@acidify/cecilia-core/model/extension';
 import {
   type KeybindingOverrides,
   normalizeKeybindingOverrides,
@@ -13,7 +14,6 @@ import {
   cloneUiPrefs,
   defaultUiPrefs,
   maxPinnedNavModules,
-  maxWindowTitleTemplateLength,
   mergeUiPrefs,
   type SidebarHeaderMode,
   sameUiPrefs,
@@ -29,7 +29,6 @@ export {
   type ComposerMessageFlow,
   type ComposerToolbarLayout,
   maxPinnedNavModules,
-  maxWindowTitleTemplateLength,
   type SidebarHeaderMode,
   type UiPrefs,
   type UiPrefsPatch,
@@ -421,11 +420,13 @@ export class ShellPrefsStore {
   private readonly logger: Logger;
   private readonly listeners = new Set<(prefs: ShellPrefs) => void>();
   private current: ShellPrefs;
+  private legacyWindowTitle: string | undefined;
   private pendingWrite: Promise<void> = Promise.resolve();
 
-  constructor(file: string, initial: ShellPrefs, logger: Logger) {
+  constructor(file: string, initial: ShellPrefs, legacyWindowTitle: string | undefined, logger: Logger) {
     this.file = file;
     this.current = initial;
+    this.legacyWindowTitle = legacyWindowTitle;
     this.logger = logger;
   }
 
@@ -434,8 +435,23 @@ export class ShellPrefsStore {
       ...defaultPrefs,
       allowPrerelease: options.defaultAllowPrerelease ?? defaultPrefs.allowPrerelease,
     };
-    const initial = await loadPrefs(options.file, defaults, logger);
-    return new ShellPrefsStore(options.file, initial, logger);
+    const { prefs: initial, legacyWindowTitle } = await loadPrefs(options.file, defaults, logger);
+    return new ShellPrefsStore(options.file, initial, legacyWindowTitle, logger);
+  }
+
+  /**
+   * Returns and clears a legacy custom `ui.windowTitle` loaded from `shell-prefs.json` before it moved to the
+   * `cecilia.window-title` bundled extension, rewriting `shell-prefs.json` so the legacy key is pruned.
+   *
+   * Migration introduced in v0.26.0 (2026-12-27): window title templating moved from `ShellPrefs.ui.windowTitle` into
+   * the toggleable `cecilia.window-title` bundled extension.
+   */
+  consumeLegacyWindowTitle(): string | undefined {
+    const value = this.legacyWindowTitle;
+    if (value === undefined) return undefined;
+    this.legacyWindowTitle = undefined;
+    void this.persist();
+    return value;
   }
 
   get(): ShellPrefs {
@@ -513,6 +529,11 @@ export class ShellPrefsStore {
     }
     this.current = next;
     for (const listener of this.listeners) listener(this.get());
+    await this.persist();
+    return this.get();
+  }
+
+  private persist(): Promise<void> {
     this.pendingWrite = this.pendingWrite.then(async () => {
       const dir = dirname(this.file);
       const tmpPath = join(dir, `.${basename(this.file)}.${randomBytes(6).toString('hex')}.tmp`);
@@ -525,8 +546,7 @@ export class ShellPrefsStore {
         this.logger.warn('Failed to save shell preferences', error);
       }
     });
-    await this.pendingWrite;
-    return this.get();
+    return this.pendingWrite;
   }
 
   dispose() {
@@ -534,21 +554,48 @@ export class ShellPrefsStore {
   }
 }
 
-async function loadPrefs(file: string, defaults: ShellPrefs, logger: Logger): Promise<ShellPrefs> {
+/**
+ * Extracts a legacy non-default `ui.windowTitle` value from raw `shell-prefs.json` for one-time migration.
+ *
+ * Migration introduced in v0.26.0 (2026-12-27): window title templating moved from `ShellPrefs.ui.windowTitle` into
+ * the toggleable `cecilia.window-title` bundled extension.
+ */
+function extractLegacyWindowTitle(raw: unknown): string | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const ui = (raw as Record<string, unknown>).ui;
+  if (!ui || typeof ui !== 'object') return undefined;
+  const value = (ui as Record<string, unknown>).windowTitle;
+  if (typeof value !== 'string' || value.length > maxWindowTitleTemplateLength) return undefined;
+  if (!value.trim() || value === defaultWindowTitleTemplate) return undefined;
+  return value;
+}
+
+async function loadPrefs(
+  file: string,
+  defaults: ShellPrefs,
+  logger: Logger,
+): Promise<{ prefs: ShellPrefs; legacyWindowTitle: string | undefined }> {
   try {
     const text = await readFile(file, 'utf8');
-    return parsePrefs(JSON.parse(text), defaults);
+    const parsed: unknown = JSON.parse(text);
+    return {
+      prefs: parsePrefs(parsed, defaults),
+      legacyWindowTitle: extractLegacyWindowTitle(parsed),
+    };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       logger.warn('Failed to read shell preferences; using defaults', error);
     }
     return {
-      ...defaults,
-      appearance: { ...defaults.appearance },
-      notifications: { ...defaults.notifications },
-      cacheLimits: { ...defaults.cacheLimits },
-      keybindings: { ...defaults.keybindings },
-      ui: cloneUiPrefs(defaults.ui),
+      prefs: {
+        ...defaults,
+        appearance: { ...defaults.appearance },
+        notifications: { ...defaults.notifications },
+        cacheLimits: { ...defaults.cacheLimits },
+        keybindings: { ...defaults.keybindings },
+        ui: cloneUiPrefs(defaults.ui),
+      },
+      legacyWindowTitle: undefined,
     };
   }
 }

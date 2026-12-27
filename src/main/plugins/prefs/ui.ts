@@ -17,7 +17,6 @@ export interface ComposerToolbarLayout {
 export interface UiPrefs {
   sidebarHeader: SidebarHeaderMode;
   composerMessageFlow: ComposerMessageFlow;
-  windowTitle: string;
   slashFaceMenu: boolean;
   customFaceSuggest: boolean;
   confirmExternalLinks: boolean;
@@ -34,8 +33,6 @@ export interface UiPrefs {
 
 export type UiPrefsPatch = Partial<UiPrefs>;
 
-export const defaultWindowTitleTemplate = '{app}';
-export const maxWindowTitleTemplateLength = 200;
 export const maxPinnedNavModules = 2;
 
 const qzoneNavModuleId = 'ext:cecilia.qzone:qzone';
@@ -62,7 +59,6 @@ export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
 export const defaultUiPrefs: UiPrefs = {
   sidebarHeader: 'account',
   composerMessageFlow: 'passthrough',
-  windowTitle: defaultWindowTitleTemplate,
   slashFaceMenu: false,
   customFaceSuggest: false,
   confirmExternalLinks: true,
@@ -161,16 +157,11 @@ export function cloneUiPrefs(ui: UiPrefs): UiPrefs {
 export function mergeUiPrefs(base: UiPrefs, raw: unknown): UiPrefs {
   if (!raw || typeof raw !== 'object') return cloneUiPrefs(base);
   const record = raw as Record<string, unknown>;
-  const windowTitle =
-    typeof record.windowTitle === 'string' && record.windowTitle.length <= maxWindowTitleTemplateLength
-      ? record.windowTitle
-      : base.windowTitle;
   return {
     sidebarHeader: isSidebarHeaderMode(record.sidebarHeader) ? record.sidebarHeader : base.sidebarHeader,
     composerMessageFlow: isComposerMessageFlow(record.composerMessageFlow)
       ? record.composerMessageFlow
       : base.composerMessageFlow,
-    windowTitle,
     slashFaceMenu: typeof record.slashFaceMenu === 'boolean' ? record.slashFaceMenu : base.slashFaceMenu,
     customFaceSuggest:
       typeof record.customFaceSuggest === 'boolean' ? record.customFaceSuggest : base.customFaceSuggest,
@@ -213,7 +204,6 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
   return (
     a.sidebarHeader === b.sidebarHeader &&
     a.composerMessageFlow === b.composerMessageFlow &&
-    a.windowTitle === b.windowTitle &&
     a.slashFaceMenu === b.slashFaceMenu &&
     a.customFaceSuggest === b.customFaceSuggest &&
     a.confirmExternalLinks === b.confirmExternalLinks &&

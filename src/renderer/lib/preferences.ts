@@ -1,3 +1,8 @@
+import {
+  bundledExtensionIds,
+  defaultWindowTitleTemplate,
+  maxWindowTitleTemplateLength,
+} from '@acidify/cecilia-core/model/extension';
 import { useQuery } from '@tanstack/react-query';
 
 import { queryClient, type ShellInputs, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
@@ -39,10 +44,6 @@ export const composerMessageFlowLabels = {
 export function isComposerMessageFlow(value: string): value is ComposerMessageFlow {
   return value === 'passthrough' || value === 'clip';
 }
-
-/** The window title template the app starts with: its name alone. `@/lib/window-title` defines the syntax. */
-export const defaultWindowTitleTemplate = '{app}';
-export const maxWindowTitleTemplateLength = 200;
 
 /** Movable tool button ID (built-in or extension-contributed) arranged on either side of the composer toolbar or hidden. */
 export type ComposerToolButton = string;
@@ -92,7 +93,6 @@ const legacyPinnedNavModuleMap: Readonly<Record<string, string>> = {
 const defaultUiPrefs: UiPrefs = {
   sidebarHeader: 'account',
   composerMessageFlow: 'passthrough',
-  windowTitle: defaultWindowTitleTemplate,
   slashFaceMenu: false,
   customFaceSuggest: false,
   confirmExternalLinks: true,
@@ -167,7 +167,6 @@ async function saveUiPrefs(): Promise<void> {
 
 const selectSidebarHeader = (prefs: ShellPrefsOutput) => prefs.ui.sidebarHeader;
 const selectComposerMessageFlow = (prefs: ShellPrefsOutput) => prefs.ui.composerMessageFlow;
-const selectWindowTitle = (prefs: ShellPrefsOutput) => prefs.ui.windowTitle;
 const selectSlashFaceMenu = (prefs: ShellPrefsOutput) => prefs.ui.slashFaceMenu;
 const selectCustomFaceSuggest = (prefs: ShellPrefsOutput) => prefs.ui.customFaceSuggest;
 const selectConfirmExternalLinks = (prefs: ShellPrefsOutput) => prefs.ui.confirmExternalLinks;
@@ -206,18 +205,6 @@ export function useComposerMessageFlow(): ComposerMessageFlow {
     useQuery({ ...shell.prefs.get.queryOptions(), select: selectComposerMessageFlow }).data ??
     defaultUiPrefs.composerMessageFlow
   );
-}
-
-/** Updates the window title template and persists it in `shell-prefs.json`. */
-export function setWindowTitleTemplate(next: string): void {
-  const clamped = next.length > maxWindowTitleTemplateLength ? next.slice(0, maxWindowTitleTemplateLength) : next;
-  if (clamped === getUiPrefs().windowTitle) return;
-  saveUiPrefsFireAndForget({ windowTitle: clamped });
-}
-
-/** Current window title template, following changes across components. */
-export function useWindowTitleTemplate(): string {
-  return useQuery({ ...shell.prefs.get.queryOptions(), select: selectWindowTitle }).data ?? defaultUiPrefs.windowTitle;
 }
 
 /** Toggles typing `/` in the composer to open an inline face typeahead menu, persisted in `shell-prefs.json`. */
@@ -575,7 +562,7 @@ function parseLegacyBoolean(raw: string | null): boolean | undefined {
   return undefined;
 }
 
-function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch } {
+function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch; windowTitle?: string } {
   const hasDirectKey = Object.values(legacyKeys).some((key) => localStorage.getItem(key) !== null);
   if (!hasDirectKey) {
     return { hasLegacy: false, patch: {} };
@@ -589,8 +576,14 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch } {
   const flow = localStorage.getItem(legacyKeys.composerMessageFlow);
   if (flow !== null && isComposerMessageFlow(flow)) patch.composerMessageFlow = flow;
 
-  const windowTitle = localStorage.getItem(legacyKeys.windowTitle);
-  if (windowTitle !== null && windowTitle.length <= maxWindowTitleTemplateLength) patch.windowTitle = windowTitle;
+  const rawWindowTitle = localStorage.getItem(legacyKeys.windowTitle);
+  const windowTitle =
+    rawWindowTitle !== null &&
+    rawWindowTitle.trim() !== '' &&
+    rawWindowTitle !== defaultWindowTitleTemplate &&
+    rawWindowTitle.length <= maxWindowTitleTemplateLength
+      ? rawWindowTitle
+      : undefined;
 
   const slashFaceMenu = parseLegacyBoolean(localStorage.getItem(legacyKeys.slashFaceMenu));
   if (slashFaceMenu !== undefined) patch.slashFaceMenu = slashFaceMenu;
@@ -655,7 +648,7 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch } {
   if (showMoreRaw === '0' || showMoreRaw === 'false') patch.showMoreInNavBar = false;
   else if (showMoreRaw === '1' || showMoreRaw === 'true') patch.showMoreInNavBar = true;
 
-  return { hasLegacy: true, patch };
+  return { hasLegacy: true, patch, ...(windowTitle !== undefined ? { windowTitle } : {}) };
 }
 
 /**
@@ -665,7 +658,7 @@ function readLegacyUiPrefs(): { hasLegacy: boolean; patch: UiPrefsPatch } {
  * into main-process `data/shell-prefs.json` (`ui`) so settings survive origin changes and back up cleanly with `data/`.
  */
 export async function migrateLegacyUiPrefs(): Promise<void> {
-  let legacy: { hasLegacy: boolean; patch: UiPrefsPatch };
+  let legacy: { hasLegacy: boolean; patch: UiPrefsPatch; windowTitle?: string };
   try {
     legacy = readLegacyUiPrefs();
   } catch {
@@ -679,12 +672,26 @@ export async function migrateLegacyUiPrefs(): Promise<void> {
       // Ignore storage write failures.
     }
   };
-  if (Object.keys(legacy.patch).length === 0) {
+  if (Object.keys(legacy.patch).length === 0 && legacy.windowTitle === undefined) {
     forget();
     return;
   }
   try {
-    await updateUiPrefs(legacy.patch);
+    if (Object.keys(legacy.patch).length > 0) {
+      await updateUiPrefs(legacy.patch);
+    }
+    if (legacy.windowTitle !== undefined) {
+      // Migration introduced in v0.26.0 (2026-12-27): forward legacy localStorage `cecilia:window-title`
+      // directly into the `cecilia.window-title` bundled extension config and enablement.
+      await shellClient.extensions.updateConfig.mutate({
+        id: bundledExtensionIds.windowTitle,
+        patch: { template: legacy.windowTitle },
+      });
+      await shellClient.extensions.setEnabled.mutate({
+        id: bundledExtensionIds.windowTitle,
+        enabled: true,
+      });
+    }
     forget();
   } catch {
     // Keep the legacy keys and try again on the next start.

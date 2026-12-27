@@ -103,6 +103,7 @@ export const bundledExtensionIds = {
   githubPreview: 'cecilia.github-preview',
   autoPangu: 'cecilia.auto-pangu',
   imageSummary: 'cecilia.image-summary',
+  windowTitle: 'cecilia.window-title',
   qmPreview: 'cecilia.qm-preview',
   quickLogin: 'cecilia.quick-login',
   messagePb: 'cecilia.message-pb',
@@ -112,6 +113,12 @@ export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundl
 
 /** Default custom summary text used when the image-summary extension is enabled. */
 export const defaultCustomImageSummary = '[发自我的 Cecilia]';
+
+/** Default template for the window-title extension (`{app}` renders the app name alone). */
+export const defaultWindowTitleTemplate = '{app}';
+
+/** Maximum accepted length for a window title template. */
+export const maxWindowTitleTemplateLength = 200;
 
 export const essentialExtensionManifests: readonly ExtensionManifest[] = [
   {
@@ -384,6 +391,17 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     },
   },
   {
+    id: bundledExtensionIds.windowTitle,
+    name: '自定义窗口标题',
+    description: '用模板变量自定义窗口标题显示内容',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: false,
+    permissions: [],
+  },
+  {
     id: bundledExtensionIds.qmPreview,
     name: 'QQ 分享链接名片',
     description: '在应用内解析 qm.qq.com 分享链接',
@@ -424,6 +442,7 @@ export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string,
   [bundledExtensionIds.githubPreview]: { enhanced: false },
   [bundledExtensionIds.autoPangu]: { outgoing: true, incoming: true },
   [bundledExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },
+  [bundledExtensionIds.windowTitle]: { template: defaultWindowTitleTemplate },
   [bundledExtensionIds.qmPreview]: {},
   [bundledExtensionIds.quickLogin]: {},
   [bundledExtensionIds.messagePb]: {},

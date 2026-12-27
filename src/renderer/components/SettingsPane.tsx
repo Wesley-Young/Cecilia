@@ -75,7 +75,6 @@ import { type SettingsSection, settingsSectionLabels } from '@/components/Settin
 import { buildNavModules } from '@/components/SidebarTabs';
 import StorageSection from '@/components/StorageSection';
 import UpdateCard from '@/components/UpdateCard';
-import WindowTitleCard from '@/components/WindowTitleCard';
 import { useNavViews } from '@/lib/extensions/registry';
 import { useKeybindings } from '@/lib/keybindings';
 import { isMotionMode, type MotionMode, motionModeLabels, motionModes } from '@/lib/media';
@@ -139,7 +138,6 @@ import {
   useDarkMode,
   zoomStep,
 } from '@/lib/theme';
-import type { TitleValues } from '@/lib/window-title';
 
 const colorModeIcons = {
   system: Monitor,
@@ -193,7 +191,7 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
+function GeneralSection() {
   const sidebarHeader = useSidebarHeaderMode();
   const navViews = useNavViews();
   const navModules = buildNavModules(navViews);
@@ -352,8 +350,6 @@ function GeneralSection({ titleValues }: { titleValues: TitleValues }) {
           </div>
         </div>
       )}
-
-      <WindowTitleCard values={titleValues} />
 
       <NetworkProxyCard />
 
@@ -1597,12 +1593,10 @@ function AboutSection() {
 interface Props {
   section: SettingsSection;
   state: LoginState;
-  /** What the window title's variables stand for right now. */
-  titleValues: TitleValues;
   onLogout: () => void;
 }
 
-export default function SettingsPane({ section, state, titleValues, onLogout }: Props) {
+export default function SettingsPane({ section, state, onLogout }: Props) {
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <header
@@ -1619,7 +1613,7 @@ export default function SettingsPane({ section, state, titleValues, onLogout }: 
           className={`mx-auto w-full px-6 py-6 motion-safe:animate-view-enter ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}
         >
           {section === 'general' ? (
-            <GeneralSection titleValues={titleValues} />
+            <GeneralSection />
           ) : section === 'chat' ? (
             <ChatSection />
           ) : section === 'appearance' ? (

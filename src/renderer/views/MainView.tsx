@@ -70,7 +70,11 @@ import {
   useChatSidePanels,
   useNavViews,
 } from '@/lib/extensions/registry';
-import { registerWorkspaceController, setActiveWorkspaceView } from '@/lib/extensions/workspace';
+import {
+  registerWorkspaceController,
+  setActiveWorkspaceView,
+  setWorkspaceWindowContext,
+} from '@/lib/extensions/workspace';
 import { muteComposerNotice, muteUntilTime } from '@/lib/format';
 import { carriesExternalFiles, type DroppedPayload } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
@@ -86,7 +90,6 @@ import {
 } from '@/lib/preferences';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
-import { useWindowTitle } from '@/lib/window-title';
 
 /** Starts fetching a conversation's newest history page (and group members) immediately on click, before `ChatPane` mounts. */
 function prefetchPeer(peer: Peer) {
@@ -1313,7 +1316,19 @@ export default function MainView({
   }, [listed, activeChat, unlistedName, unlistedMuted, unlistedAssistant, unlistedShielded]);
   const currentTabLabel =
     tab in tabLabels ? tabLabels[tab as BuiltinSidebarTab] : (activeNavView?.view.title ?? tabLabels.chats);
-  const titleValues = useWindowTitle({ state, conversations, chat: current, tab: currentTabLabel });
+  useEffect(() => {
+    setWorkspaceWindowContext({
+      inMainView: true,
+      tabLabel: currentTabLabel,
+      selectedChat: current ?? null,
+    });
+  }, [currentTabLabel, current]);
+  useEffect(
+    () => () => {
+      setWorkspaceWindowContext({ inMainView: false, tabLabel: '', selectedChat: null });
+    },
+    [],
+  );
   const sidebarMotion =
     tabDirection > 0
       ? 'motion-safe:animate-slide-in-right'
@@ -1395,12 +1410,7 @@ export default function MainView({
           {activeNavView ? (
             renderNavViewMain(activeNavView)
           ) : tab === 'settings' ? (
-            <SettingsPane
-              section={settingsSection}
-              state={state}
-              titleValues={titleValues}
-              onLogout={() => setLogoutOpen(true)}
-            />
+            <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />
           ) : tab === 'contacts' ? (
             selectedContact?.kind === 'notifications' ? (
               <NotificationsPane

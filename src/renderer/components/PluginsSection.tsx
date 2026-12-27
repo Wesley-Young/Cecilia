@@ -8,6 +8,7 @@ import {
 import { AlertDialog, Button, Chip, Dropdown, Modal, Separator, Spinner, Switch, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
+  AppWindow,
   Bell,
   Captions,
   ChevronDown,
@@ -54,6 +55,7 @@ const extensionIcons: Partial<Record<string, LucideIcon>> = {
   [bundledExtensionIds.githubPreview]: FolderGit2,
   [bundledExtensionIds.autoPangu]: SeparatorVertical,
   [bundledExtensionIds.imageSummary]: Captions,
+  [bundledExtensionIds.windowTitle]: AppWindow,
   [bundledExtensionIds.qmPreview]: QrCode,
   [bundledExtensionIds.quickLogin]: KeyRound,
 };
@@ -949,33 +951,6 @@ export default function PluginsSection() {
         </div>
       )}
 
-      {bundledItems.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h3 className="px-1 font-medium text-muted text-xs">内置插件</h3>
-          <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
-            {bundledItems.map((item) => {
-              const hasConfig =
-                item.enabled &&
-                item.status === 'active' &&
-                (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
-              return (
-                <PluginRow
-                  key={item.manifest.id}
-                  item={item}
-                  hasConfig={hasConfig}
-                  developerMode={developerMode}
-                  rendererError={rendererErrors.get(item.manifest.id)}
-                  toggling={togglingId === item.manifest.id}
-                  onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
-                  onOpenDetails={() => setDetailsId(item.manifest.id)}
-                  onOpenConfig={() => setConfiguringId(item.manifest.id)}
-                />
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 px-1">
           <h3 className="font-medium text-muted text-xs">外部插件</h3>
@@ -1063,6 +1038,33 @@ export default function PluginsSection() {
           </div>
         )}
       </div>
+
+      {bundledItems.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="px-1 font-medium text-muted text-xs">内置插件</h3>
+          <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
+            {bundledItems.map((item) => {
+              const hasConfig =
+                item.enabled &&
+                item.status === 'active' &&
+                (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
+              return (
+                <PluginRow
+                  key={item.manifest.id}
+                  item={item}
+                  hasConfig={hasConfig}
+                  developerMode={developerMode}
+                  rendererError={rendererErrors.get(item.manifest.id)}
+                  toggling={togglingId === item.manifest.id}
+                  onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
+                  onOpenDetails={() => setDetailsId(item.manifest.id)}
+                  onOpenConfig={() => setConfiguringId(item.manifest.id)}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div
         aria-hidden="true"
