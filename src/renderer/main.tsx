@@ -15,7 +15,6 @@ import {
 import { installRendererExtensionSdk } from '@/lib/extensions/sdk';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { syncMotion } from '@/lib/media';
-import { migrateLegacyUiPrefs } from '@/lib/preferences';
 import { queryClient, shell } from '@/lib/rpc';
 import { syncTheme } from '@/lib/theme';
 
@@ -36,7 +35,6 @@ if (import.meta.hot) {
 
 async function bootstrap() {
   await queryClient.prefetchQuery({ ...shell.prefs.get.queryOptions(), retry: false });
-  await migrateLegacyUiPrefs();
   syncMotion();
 
   const root = document.getElementById('root');

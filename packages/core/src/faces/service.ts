@@ -109,71 +109,19 @@ function normalizeSystemFacePanel(raw: unknown, fallbackCategory: SystemFacePane
   };
 }
 
-function parseCachedCatalog(
-  parsed: unknown,
-): { catalog: SystemFaceCatalog; details: Map<string, FaceDetail>; structured: boolean } | null {
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    const obj = parsed as Partial<SystemFaceCatalog>;
-    if (obj.normalPanel || obj.superPanel || obj.redHeartPanel) {
-      const catalog: SystemFaceCatalog = {
-        normalPanel: normalizeSystemFacePanel(obj.normalPanel, 'normal'),
-        superPanel: normalizeSystemFacePanel(obj.superPanel, 'super'),
-        redHeartPanel: normalizeSystemFacePanel(obj.redHeartPanel, 'red-heart'),
-      };
-      return {
-        catalog,
-        details: indexSystemFaceCatalog(catalog),
-        structured: true,
-      };
-    }
-    return null;
-  }
-
-  // Legacy cache migration (v0.26.x, 2026-12-27): earlier versions persisted `catalog.json` as a flat `FaceDetail[]`
-  // array from `fetchSystemFaces()`. Keep reading it for offline rendering/picking until the first online sync
-  // replaces it with the structured `SystemFaceCatalog` from `fetchSystemFaceCatalog()`.
-  if (Array.isArray(parsed)) {
-    const list = parsed.map(normalizeFaceDetail).filter((detail): detail is FaceDetail => detail !== null);
-    const details = new Map<string, FaceDetail>();
-    for (const detail of list) details.set(detail.qSid, detail);
-    const normal = list.filter((detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1);
-    const superFaces = list.filter(
-      (detail) => Boolean(detail.advUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0,
-    );
-    return {
-      catalog: {
-        normalPanel: {
-          category: 'normal',
-          baseUrl: '',
-          advUrl: '',
-          groups: normal.length
-            ? [{ groupName: '', emojis: normal, extButton: null, startTime: 0, endTime: 0, groupType: 'unspecified' }]
-            : [],
-        },
-        superPanel: {
-          category: 'super',
-          baseUrl: '',
-          advUrl: '',
-          groups: superFaces.length
-            ? [
-                {
-                  groupName: '',
-                  emojis: superFaces,
-                  extButton: null,
-                  startTime: 0,
-                  endTime: 0,
-                  groupType: 'unspecified',
-                },
-              ]
-            : [],
-        },
-        redHeartPanel: { category: 'red-heart', baseUrl: '', advUrl: '', groups: [] },
-      },
-      details,
-      structured: false,
-    };
-  }
-  return null;
+function parseCachedCatalog(parsed: unknown): { catalog: SystemFaceCatalog; details: Map<string, FaceDetail> } | null {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const obj = parsed as Partial<SystemFaceCatalog>;
+  if (!obj.normalPanel && !obj.superPanel && !obj.redHeartPanel) return null;
+  const catalog: SystemFaceCatalog = {
+    normalPanel: normalizeSystemFacePanel(obj.normalPanel, 'normal'),
+    superPanel: normalizeSystemFacePanel(obj.superPanel, 'super'),
+    redHeartPanel: normalizeSystemFacePanel(obj.redHeartPanel, 'red-heart'),
+  };
+  return {
+    catalog,
+    details: indexSystemFaceCatalog(catalog),
+  };
 }
 
 /**
@@ -190,7 +138,6 @@ export class FaceService {
   private readonly market: MarketFaceCache;
 
   private catalogData: SystemFaceCatalog = emptySystemFaceCatalog();
-  private hasStructuredCatalog = false;
   private details = new Map<string, FaceDetail>();
   private readonly extras = new Map<string, FaceDetail>();
   private readonly missing = new Set<string>();
@@ -235,7 +182,6 @@ export class FaceService {
       const parsed = parseCachedCatalog(JSON.parse(raw) as unknown);
       if (!parsed) return;
       this.catalogData = parsed.catalog;
-      this.hasStructuredCatalog = parsed.structured;
       this.details = parsed.details;
     } catch (error) {
       this.ctx.logger.warn('Cannot read cached face catalog', error);
@@ -304,7 +250,6 @@ export class FaceService {
     if (indexed.size === 0) return;
 
     this.catalogData = next;
-    this.hasStructuredCatalog = true;
     this.details = indexed;
     this.missing.clear();
     let extrasPruned = false;
@@ -323,11 +268,7 @@ export class FaceService {
 
   /** Full structured system face catalog (`normalPanel`, `superPanel`, `redHeartPanel`) from cache or the server. */
   async catalog(): Promise<SystemFaceCatalog> {
-    if (
-      (!this.hasStructuredCatalog || this.details.size === 0) &&
-      !this.syncedThisSession &&
-      this.client.loginState.kind === 'online'
-    ) {
+    if (this.details.size === 0 && !this.syncedThisSession && this.client.loginState.kind === 'online') {
       await this.refreshCatalog();
     }
     return this.catalogData;

@@ -1,8 +1,3 @@
-import {
-  bundledExtensionIds,
-  defaultWindowTitleTemplate,
-  maxWindowTitleTemplateLength,
-} from '@acidify/cecilia-core/model/extension';
 import { useQuery } from '@tanstack/react-query';
 
 import { queryClient, type ShellInputs, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
@@ -77,18 +72,6 @@ export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
 export const maxPinnedNavModules = 2;
 
 const qzoneNavModuleId = 'ext:cecilia.qzone:qzone';
-const collectionsNavModuleId = 'ext:cecilia.collections:collections';
-
-/**
- * Maps legacy built-in nav module IDs (`'qzone'`, `'collections'`) to their bundled extension `NavView` tab IDs.
- *
- * Migration introduced in v0.26.0 (2026-12-27): Qzone and Collections were extracted from hardcoded `MainView` tabs
- * into toggleable bundled extensions registering standard `NavView` tabs.
- */
-const legacyPinnedNavModuleMap: Readonly<Record<string, string>> = {
-  qzone: qzoneNavModuleId,
-  collections: collectionsNavModuleId,
-};
 
 const defaultUiPrefs: UiPrefs = {
   sidebarHeader: 'account',
@@ -449,8 +432,7 @@ function normalizePinnedNavModules(raw: readonly string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const id of raw) {
-    const rawTrimmed = id.trim();
-    const trimmed = legacyPinnedNavModuleMap[rawTrimmed] ?? rawTrimmed;
+    const trimmed = id.trim();
     if (!trimmed || trimmed.length > 128 || seen.has(trimmed)) continue;
     seen.add(trimmed);
     result.push(trimmed);
@@ -504,182 +486,4 @@ export function useShowMoreInNavBar(): boolean {
     useQuery({ ...shell.prefs.get.queryOptions(), select: selectShowMoreInNavBar }).data ??
     defaultUiPrefs.showMoreInNavBar
   );
-}
-
-/** Where earlier versions kept UI preferences in this page's localStorage. */
-const legacyKeys = {
-  sidebarHeader: 'cecilia:sidebar-header',
-  composerMessageFlow: 'cecilia:composer-message-flow',
-  windowTitle: 'cecilia:window-title',
-  slashFaceMenu: 'cecilia:slash-face-menu',
-  confirmExternalLinks: 'cecilia:confirm-external-links',
-  focusComposerOnOpen: 'cecilia:focus-composer-on-open',
-  typeToFocusComposer: 'cecilia:type-to-focus-composer',
-  assistantPinned: 'cecilia:assistant-pinned',
-  memberPanelOpen: 'cecilia:member-panel-open',
-  upToReedit: 'cecilia:up-to-reedit',
-  composerButtons: 'cecilia:composer-buttons',
-  pinnedNavModules: 'cecilia:pinned-nav-modules',
-  // Legacy key from before v0.21.0 (2026-12-17), replaced by `pinnedNavModules` when navbar pinning was generalized.
-  legacyShowQzoneInNavBar: 'cecilia:show-qzone-in-navbar',
-  showMoreInNavBar: 'cecilia:show-more-in-navbar',
-} as const;
-
-function parseLegacyBoolean(raw: string | null): boolean | undefined {
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  return undefined;
-}
-
-function readLegacyUiPrefs(): {
-  hasLegacy: boolean;
-  patch: UiPrefsPatch;
-  windowTitle?: string;
-  slashFaceMenu?: boolean;
-} {
-  const hasDirectKey = Object.values(legacyKeys).some((key) => localStorage.getItem(key) !== null);
-  if (!hasDirectKey) {
-    return { hasLegacy: false, patch: {} };
-  }
-
-  const patch: UiPrefsPatch = {};
-
-  const sidebarHeader = localStorage.getItem(legacyKeys.sidebarHeader);
-  if (sidebarHeader !== null && isSidebarHeaderMode(sidebarHeader)) patch.sidebarHeader = sidebarHeader;
-
-  const flow = localStorage.getItem(legacyKeys.composerMessageFlow);
-  if (flow !== null && isComposerMessageFlow(flow)) patch.composerMessageFlow = flow;
-
-  const rawWindowTitle = localStorage.getItem(legacyKeys.windowTitle);
-  const windowTitle =
-    rawWindowTitle !== null &&
-    rawWindowTitle.trim() !== '' &&
-    rawWindowTitle !== defaultWindowTitleTemplate &&
-    rawWindowTitle.length <= maxWindowTitleTemplateLength
-      ? rawWindowTitle
-      : undefined;
-
-  const slashFaceMenu = parseLegacyBoolean(localStorage.getItem(legacyKeys.slashFaceMenu));
-
-  const confirmExternalLinks = parseLegacyBoolean(localStorage.getItem(legacyKeys.confirmExternalLinks));
-  if (confirmExternalLinks !== undefined) patch.confirmExternalLinks = confirmExternalLinks;
-
-  const focusComposerOnOpen = parseLegacyBoolean(localStorage.getItem(legacyKeys.focusComposerOnOpen));
-  if (focusComposerOnOpen !== undefined) patch.focusComposerOnOpen = focusComposerOnOpen;
-
-  const typeToFocusComposer = parseLegacyBoolean(localStorage.getItem(legacyKeys.typeToFocusComposer));
-  if (typeToFocusComposer !== undefined) patch.typeToFocusComposer = typeToFocusComposer;
-
-  const assistantPinned = parseLegacyBoolean(localStorage.getItem(legacyKeys.assistantPinned));
-  if (assistantPinned !== undefined) patch.assistantPinned = assistantPinned;
-
-  const memberPanelOpen = parseLegacyBoolean(localStorage.getItem(legacyKeys.memberPanelOpen));
-  if (memberPanelOpen !== undefined) patch.memberPanelOpen = memberPanelOpen;
-
-  const upToReedit = parseLegacyBoolean(localStorage.getItem(legacyKeys.upToReedit));
-  if (upToReedit !== undefined) patch.upToReedit = upToReedit;
-
-  const composerButtonsRaw = localStorage.getItem(legacyKeys.composerButtons);
-  if (composerButtonsRaw) {
-    try {
-      const parsed: unknown = JSON.parse(composerButtonsRaw);
-      if (parsed && typeof parsed === 'object') {
-        const record = parsed as Record<string, unknown>;
-        if (Array.isArray(record.left) || Array.isArray(record.right) || typeof record.showSend === 'boolean') {
-          patch.composerButtons = normalizeComposerToolbarLayout({
-            left: Array.isArray(record.left) ? record.left : defaultComposerToolbarLayout.left,
-            right: Array.isArray(record.right) ? record.right : defaultComposerToolbarLayout.right,
-            ...(Array.isArray(record.hidden) ? { hidden: record.hidden } : {}),
-            showSend: record.showSend,
-          });
-        }
-      }
-    } catch {
-      // Ignore malformed legacy composer layout.
-    }
-  }
-
-  const pinnedRaw = localStorage.getItem(legacyKeys.pinnedNavModules);
-  if (pinnedRaw !== null) {
-    try {
-      const parsed: unknown = JSON.parse(pinnedRaw);
-      if (Array.isArray(parsed)) {
-        patch.pinnedNavModules = normalizePinnedNavModules(
-          parsed.filter((item): item is string => typeof item === 'string'),
-        );
-      }
-    } catch {
-      // Ignore malformed legacy pinned modules.
-    }
-  } else {
-    const legacyQzone = localStorage.getItem(legacyKeys.legacyShowQzoneInNavBar);
-    if (legacyQzone === '0' || legacyQzone === 'false') patch.pinnedNavModules = [];
-    else if (legacyQzone === '1' || legacyQzone === 'true') patch.pinnedNavModules = [qzoneNavModuleId];
-  }
-
-  const showMoreRaw = localStorage.getItem(legacyKeys.showMoreInNavBar);
-  if (showMoreRaw === '0' || showMoreRaw === 'false') patch.showMoreInNavBar = false;
-  else if (showMoreRaw === '1' || showMoreRaw === 'true') patch.showMoreInNavBar = true;
-
-  return {
-    hasLegacy: true,
-    patch,
-    ...(windowTitle !== undefined ? { windowTitle } : {}),
-    ...(slashFaceMenu === true ? { slashFaceMenu: true } : {}),
-  };
-}
-
-/**
- * Moves UI preferences saved by earlier versions in localStorage into `shell-prefs.json` once, then clears them.
- *
- * Migration introduced in v0.21.1 (2026-12-18): consolidates renderer UI preferences from Chromium localStorage
- * into main-process `data/shell-prefs.json` (`ui`) so settings survive origin changes and back up cleanly with `data/`.
- */
-export async function migrateLegacyUiPrefs(): Promise<void> {
-  let legacy: { hasLegacy: boolean; patch: UiPrefsPatch; windowTitle?: string; slashFaceMenu?: boolean };
-  try {
-    legacy = readLegacyUiPrefs();
-  } catch {
-    return;
-  }
-  if (!legacy.hasLegacy) return;
-  const forget = () => {
-    try {
-      for (const key of Object.values(legacyKeys)) localStorage.removeItem(key);
-    } catch {
-      // Ignore storage write failures.
-    }
-  };
-  if (Object.keys(legacy.patch).length === 0 && legacy.windowTitle === undefined && !legacy.slashFaceMenu) {
-    forget();
-    return;
-  }
-  try {
-    if (Object.keys(legacy.patch).length > 0) {
-      await updateUiPrefs(legacy.patch);
-    }
-    if (legacy.windowTitle !== undefined) {
-      // Migration introduced in v0.26.0 (2026-12-27): forward legacy localStorage `cecilia:window-title`
-      // directly into the `cecilia.window-title` bundled extension config and enablement.
-      await shellClient.extensions.updateConfig.mutate({
-        id: bundledExtensionIds.windowTitle,
-        patch: { template: legacy.windowTitle },
-      });
-      await shellClient.extensions.setEnabled.mutate({
-        id: bundledExtensionIds.windowTitle,
-        enabled: true,
-      });
-    }
-    if (legacy.slashFaceMenu) {
-      // Migration introduced in v0.26.0 (2026-12-27): forward legacy localStorage `cecilia:slash-face-menu`
-      // directly into `cecilia.slash-face` bundled extension enablement.
-      await shellClient.extensions.setEnabled.mutate({
-        id: bundledExtensionIds.slashFace,
-        enabled: true,
-      });
-    }
-    forget();
-  } catch {
-    // Keep the legacy keys and try again on the next start.
-  }
 }

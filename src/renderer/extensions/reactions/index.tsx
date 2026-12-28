@@ -15,8 +15,8 @@ function canReactTo(message: ChatMessage, online: boolean): boolean {
   return online && message.peer.scene === 'group' && message.seq !== null && message.status === 'sent';
 }
 
-/** Fallback timeout matching `.collapsible-row` exit duration (150ms) in case `transitionend` does not fire. */
-const collapseFallbackMs = 200;
+/** Fallback timeout matching `.collapsible-row` exit duration (180ms) in case `transitionend` does not fire. */
+const collapseFallbackMs = 240;
 
 function MessageReactionsSlot({
   ext,

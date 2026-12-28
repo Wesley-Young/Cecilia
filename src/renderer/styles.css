@@ -260,7 +260,8 @@
   --motion-spring: cubic-bezier(0.22, 1.32, 0.36, 1);
   --motion-spring-gentle: cubic-bezier(0.22, 1.12, 0.36, 1);
   --motion-snappy: cubic-bezier(0.2, 0.9, 0.25, 1);
-  --motion-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* Decelerating ease-out without overshoot so collapses and exits respond immediately and settle softly. */
+  --motion-exit: cubic-bezier(0.22, 1, 0.36, 1);
   /* System fonts: Apple > Windows > other sans-serif > emoji. `--font-ui` falls back to this. */
   --font-system:
     -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI",
@@ -692,10 +693,10 @@ body {
   scale: 0.65;
   translate: 0 6px;
   transition:
-    opacity 110ms var(--motion-exit),
-    scale 120ms var(--motion-exit),
-    translate 120ms var(--motion-exit),
-    visibility 0s 120ms;
+    opacity 120ms var(--motion-exit),
+    scale 140ms var(--motion-exit),
+    translate 140ms var(--motion-exit),
+    visibility 0s 140ms;
 }
 
 /* Floating status or jump pills anchored near the top or bottom edge of a viewport. */
@@ -713,10 +714,10 @@ body {
   scale: 0.9;
   translate: 0 8px;
   transition:
-    opacity 110ms var(--motion-exit),
-    scale 120ms var(--motion-exit),
-    translate 120ms var(--motion-exit),
-    visibility 0s 120ms;
+    opacity 120ms var(--motion-exit),
+    scale 150ms var(--motion-exit),
+    translate 150ms var(--motion-exit),
+    visibility 0s 150ms;
 }
 
 .pill-toggle[data-edge="top"][data-hidden="true"] {
@@ -738,8 +739,8 @@ body {
   opacity: 0;
   pointer-events: none;
   transition:
-    grid-template-rows 150ms var(--motion-exit),
-    opacity 110ms var(--motion-exit);
+    grid-template-rows 180ms var(--motion-exit),
+    opacity 130ms var(--motion-exit);
 }
 
 .collapsible-row > .collapsible-row__inner {
@@ -754,7 +755,7 @@ body {
 }
 
 .collapsible-text[data-animating="true"][data-expanded="false"] {
-  transition: height 160ms var(--motion-exit);
+  transition: height 200ms var(--motion-exit);
 }
 
 /*
@@ -832,7 +833,7 @@ body {
 
 .modal__backdrop[data-exiting="true"],
 .alert-dialog__backdrop[data-exiting="true"] {
-  animation: heroui-overlay-fade-out 130ms var(--motion-exit);
+  animation: heroui-overlay-fade-out 150ms var(--motion-exit);
 }
 
 .modal__container:not(.modal__container--full):not(.viewer-zoom)[data-entering="true"],
@@ -846,7 +847,7 @@ body {
 .modal__container:not(.modal__container--full):not(.viewer-zoom)[data-exiting="true"][data-placement],
 .alert-dialog__container[data-exiting="true"],
 .alert-dialog__container[data-exiting="true"][data-placement] {
-  animation: cecilia-modal-out 130ms var(--motion-exit);
+  animation: cecilia-modal-out 160ms var(--motion-exit);
 }
 
 .popover[data-entering="true"],
@@ -878,7 +879,7 @@ body {
 .popover[data-exiting="true"][data-placement],
 .dropdown__popover[data-exiting="true"],
 .dropdown__popover[data-exiting="true"][data-placement] {
-  animation: cecilia-popover-out 115ms var(--motion-exit);
+  animation: cecilia-popover-out 140ms var(--motion-exit);
 }
 
 .tabs__indicator {
@@ -888,7 +889,7 @@ body {
 
 /* The image/video viewer grows out of the chat rather than dropping onto it like a dialog. */
 .modal__backdrop:has(.viewer-zoom)[data-exiting="true"] {
-  animation: viewer-backdrop-out 140ms var(--motion-exit) forwards;
+  animation: viewer-backdrop-out 160ms var(--motion-exit) forwards;
   pointer-events: none;
 }
 
@@ -901,7 +902,7 @@ body {
 }
 
 .modal__container.viewer-zoom[data-exiting="true"] {
-  animation: viewer-zoom-out 140ms var(--motion-exit) forwards;
+  animation: viewer-zoom-out 160ms var(--motion-exit) forwards;
 }
 
 @keyframes viewer-backdrop-out {
@@ -939,10 +940,10 @@ body {
   translate: 0 14px;
   scale: 0.985;
   transition:
-    opacity 120ms var(--motion-exit),
-    translate 150ms var(--motion-exit),
-    scale 150ms var(--motion-exit),
-    visibility 0s 150ms;
+    opacity 140ms var(--motion-exit),
+    translate 180ms var(--motion-exit),
+    scale 180ms var(--motion-exit),
+    visibility 0s 180ms;
 }
 
 :root[data-motion="reduce"] {

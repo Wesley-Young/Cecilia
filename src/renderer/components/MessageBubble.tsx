@@ -298,14 +298,16 @@ function MessageBubbleRow(
       )}
       <span
         aria-hidden="true"
-        className={`pointer-events-none mt-1.5 flex h-5 shrink-0 items-center justify-center overflow-hidden rounded-full border transition-[width,margin,opacity,scale,background-color,border-color] duration-220 ease-spring-gentle motion-reduce:transition-none ${
+        className={`pointer-events-none mt-1.5 flex h-5 shrink-0 items-center justify-center overflow-hidden rounded-full border transition-[width,margin,opacity,scale,background-color,border-color] motion-reduce:transition-none ${
           selecting
-            ? isRowSelected
-              ? 'mr-0 w-5 scale-100 border-accent bg-accent text-accent-foreground opacity-100'
-              : selectable
-                ? 'mr-0 w-5 scale-100 border-separator bg-surface opacity-100'
-                : 'mr-0 w-5 scale-100 border-separator/60 bg-default/40 opacity-100'
-            : '-mr-3 w-0 scale-50 border-transparent opacity-0'
+            ? `mr-0 w-5 scale-100 opacity-100 duration-220 ease-spring-gentle ${
+                isRowSelected
+                  ? 'border-accent bg-accent text-accent-foreground'
+                  : selectable
+                    ? 'border-separator bg-surface'
+                    : 'border-separator/60 bg-default/40'
+              }`
+            : '-mr-3 w-0 scale-50 border-transparent opacity-0 duration-160 ease-exit'
         }`}
       >
         {isRowSelected && <Check className="size-3 motion-safe:animate-pop" strokeWidth={2.5} />}

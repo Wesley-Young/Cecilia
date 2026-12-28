@@ -815,8 +815,10 @@ function VideoStage({
             setControlsVisible(true);
           }}
           onPointerLeave={scheduleHideControls}
-          className={`absolute inset-x-4 bottom-4 z-20 mx-auto flex max-w-2xl flex-col gap-2 rounded-2xl bg-viewer/80 px-4 py-2.5 text-viewer-foreground ring-1 ring-viewer-foreground/15 backdrop-blur-md transition-[opacity,translate] duration-220 ease-spring-gentle motion-reduce:transition-none ${
-            showChrome ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
+          className={`absolute inset-x-4 bottom-4 z-20 mx-auto flex max-w-2xl flex-col gap-2 rounded-2xl bg-viewer/80 px-4 py-2.5 text-viewer-foreground ring-1 ring-viewer-foreground/15 backdrop-blur-md transition-[opacity,translate] motion-reduce:transition-none ${
+            showChrome
+              ? 'translate-y-0 opacity-100 duration-220 ease-spring-gentle'
+              : 'pointer-events-none translate-y-2 opacity-0 duration-160 ease-exit'
           }`}
         >
           {/* Scrubbable progress bar */}
@@ -848,10 +850,10 @@ function VideoStage({
             </div>
             <span
               aria-hidden="true"
-              className={`pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-viewer-foreground shadow-sm transition-[opacity,scale] duration-180 ease-spring motion-reduce:transition-none ${
+              className={`pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-viewer-foreground shadow-sm transition-[opacity,scale] motion-reduce:transition-none ${
                 dragRatio !== null
-                  ? 'scale-110 opacity-100'
-                  : 'scale-50 opacity-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100'
+                  ? 'scale-110 opacity-100 duration-180 ease-spring'
+                  : 'scale-50 opacity-0 duration-140 ease-exit group-hover:scale-100 group-hover:opacity-100 group-hover:duration-180 group-hover:ease-spring group-focus-visible:scale-100 group-focus-visible:opacity-100 group-focus-visible:duration-180 group-focus-visible:ease-spring'
               }`}
               style={{ left: `${playedRatio * 100}%` }}
             />

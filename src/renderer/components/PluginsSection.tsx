@@ -1180,7 +1180,7 @@ export default function PluginsSection() {
       <div
         aria-hidden="true"
         data-visible={droppingZip}
-        className="pointer-events-none fixed inset-4 z-30 flex items-center justify-center rounded-3xl border-2 border-accent border-dashed bg-background/70 backdrop-blur-xs transition-[opacity,scale,visibility] duration-200 ease-spring-gentle data-[visible=false]:invisible data-[visible=false]:scale-[0.97] data-[visible=false]:opacity-0 data-[visible=false]:duration-120 data-[visible=false]:ease-exit motion-reduce:transition-none"
+        className="pointer-events-none fixed inset-4 z-30 flex items-center justify-center rounded-3xl border-2 border-accent border-dashed bg-background/70 backdrop-blur-xs transition-[opacity,scale,visibility] duration-200 ease-spring-gentle data-[visible=false]:invisible data-[visible=false]:scale-[0.97] data-[visible=false]:opacity-0 data-[visible=false]:duration-150 data-[visible=false]:ease-exit motion-reduce:transition-none"
       >
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-separator bg-surface/95 px-6 py-4 shadow-overlay">
           <span className="flex size-10 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground">

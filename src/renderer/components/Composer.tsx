@@ -1924,7 +1924,7 @@ function Editor({
                           if (editor.getRootElement()?.isConnected) editor.focus();
                         });
                       }}
-                      className={`${hasRightTools ? 'ml-1 ' : ''}size-8 rounded-full transition-[opacity,scale,background-color] duration-220 ease-spring data-[disabled=true]:scale-85`}
+                      className={`${hasRightTools ? 'ml-1 ' : ''}size-8 rounded-full transition-[opacity,scale,background-color] duration-220 ease-spring data-[disabled=true]:scale-85 data-[disabled=true]:duration-140 data-[disabled=true]:ease-exit`}
                     >
                       {hasPendingImages ? (
                         <Spinner size="sm" color="current" className="size-3.5" />
