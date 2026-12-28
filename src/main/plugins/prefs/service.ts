@@ -40,7 +40,7 @@ export type ColorMode = 'system' | 'light' | 'dark';
 /** Interface motion preference: follow OS, force full animations, or reduce motion. */
 export type MotionMode = 'system' | 'full' | 'reduce';
 
-/** Proxy routing strategy shared by updates, Sign API requests, and GitHub link previews. */
+/** Proxy routing strategy shared by app/plugin updates, local Sign API requests, and plugin network requests. */
 export type ProxyMode = 'system' | 'direct' | 'custom';
 
 /** Where the account core runs: colocated local process or a remote HTTP/2 daemon. */
@@ -313,7 +313,7 @@ export interface ShellPrefs {
   autoCheckUpdates: boolean;
   /** Whether to include GitHub prereleases when checking for updates. */
   allowPrerelease: boolean;
-  /** Global proxy mode used by updates, Sign API requests, and GitHub previews. */
+  /** Global proxy mode used by app/plugin updates, local Sign API requests, and plugin network requests. */
   proxyMode: ProxyMode;
   /** Custom proxy URL used when `proxyMode` is `'custom'`. */
   proxyUrl: string;

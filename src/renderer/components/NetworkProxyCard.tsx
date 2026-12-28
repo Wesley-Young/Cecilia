@@ -42,10 +42,12 @@ export function isValidProxyUrl(raw: string): boolean {
   return (!parsed.pathname || parsed.pathname === '/') && !parsed.search && !parsed.hash;
 }
 
-/** Configures the global HTTP/SOCKS proxy used by updates, Sign API requests, and GitHub link previews. */
+/** Configures the global HTTP/SOCKS proxy used by app/plugin updates, local Sign API requests, and plugin network requests. */
 export default function NetworkProxyCard() {
   const labelId = useId();
   const prefs = useQuery(shell.prefs.get.queryOptions());
+  const backend = useQuery(shell.backend.state.queryOptions());
+  const isRemote = backend.data?.mode === 'remote';
   const [editingCustom, setEditingCustom] = useState(false);
   const [proxyDraft, setProxyDraft] = useState<string>();
   const [proxyError, setProxyError] = useState<string>();
@@ -109,7 +111,9 @@ export default function NetworkProxyCard() {
         <span id={labelId} className="font-semibold text-sm">
           网络代理
         </span>
-        <span className="text-muted text-xs">用于更新、签名服务和 GitHub 预览</span>
+        <span className="text-muted text-xs">
+          {isRemote ? '用于更新和插件网络请求' : '用于更新、签名服务和插件网络请求'}
+        </span>
       </div>
       <ToggleButtonGroup
         aria-labelledby={labelId}
