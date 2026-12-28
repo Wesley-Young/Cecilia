@@ -1,5 +1,5 @@
 import type { LoginState } from '@acidify/cecilia-core/model/login';
-import { Button, Chip, Dropdown, Spinner, toast } from '@heroui/react';
+import { Button, Chip, Dropdown, Spinner, Tooltip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, RotateCw, WifiOff } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -27,6 +27,10 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
   const sync = useQuery({ ...core.sync.state.queryOptions(), enabled: state.kind === 'online' });
   const reconnect = useMutation({
     ...shell.backend.reconnect.mutationOptions(),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const retryLogin = useMutation({
+    ...core.login.reconnect.mutationOptions(),
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const switchAccount = useMutation({
@@ -123,6 +127,7 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
   } else {
     const offline = state.kind === 'offline';
     const loggingIn = state.kind === 'logging-in';
+    const reconnecting = offline || (loggingIn && state.withSession);
     const status = offline ? `连接已断开${state.retryAt ? '，正在重连' : ''}` : loggingIn ? '正在登录…' : '未登录';
     content = (
       <>
@@ -132,7 +137,30 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
           <span
             className={`flex items-center gap-1.5 text-[11px] leading-4 ${offline ? 'text-warning-soft-foreground' : 'text-muted'}`}
           >
-            {loggingIn ? (
+            {reconnecting ? (
+              <Tooltip delay={300}>
+                <Tooltip.Trigger
+                  role="button"
+                  tabIndex={0}
+                  aria-label="重连"
+                  onClick={() => retryLogin.mutate()}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return;
+                    event.preventDefault();
+                    retryLogin.mutate();
+                  }}
+                  className="app-no-drag group -m-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  <RotateCw
+                    className="size-3 animate-spin group-hover:[animation-play-state:paused]"
+                    aria-hidden="true"
+                  />
+                </Tooltip.Trigger>
+                <Tooltip.Content placement="top" className="text-xs">
+                  重连
+                </Tooltip.Content>
+              </Tooltip>
+            ) : loggingIn ? (
               <Spinner size="sm" color="current" className="size-3" />
             ) : (
               <WifiOff className="size-3 shrink-0" />

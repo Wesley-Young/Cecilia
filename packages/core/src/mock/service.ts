@@ -274,6 +274,8 @@ export class MockClient extends ChatClient {
 
   async applySettings() {}
 
+  async reconnect() {}
+
   async getFriends(): Promise<Friend[]> {
     return this.friendList.map((friend) => ({ ...friend }));
   }
