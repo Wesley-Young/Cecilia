@@ -1150,7 +1150,13 @@ export function ContentBubble({
 
   const onCopy = (event: ClipboardEvent<HTMLDivElement>) => {
     if (!event.clipboardData) return;
-    if (writePartsToDataTransfer(event.clipboardData, partsForCopy(event.currentTarget))) {
+    const parts = partsForCopy(event.currentTarget);
+    if (parts.some((part) => part.type === 'image')) {
+      event.preventDefault();
+      copySelection(parts);
+      return;
+    }
+    if (writePartsToDataTransfer(event.clipboardData, parts)) {
       event.preventDefault();
     }
   };

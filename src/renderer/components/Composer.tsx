@@ -24,6 +24,7 @@ import {
   $getRoot,
   $getSelection,
   $isElementNode,
+  $isLineBreakNode,
   $isRangeSelection,
   $isTextNode,
   $nodesOfType,
@@ -70,7 +71,7 @@ import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
-import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
+import { type ClipboardPart, clipboardPeerAttr, copyParts, parseClipboardHtml } from '@/lib/clipboard';
 import type { ComposerImages, ImageLoadProgress, PastedImage } from '@/lib/composer-images';
 import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import { setActiveComposerController, setActiveComposerDraft } from '@/lib/extensions/composer-controller';
@@ -147,6 +148,78 @@ function $rememberCopiedImages(store: ComposerImages): boolean {
   }
   copiedImages = copied;
   return false;
+}
+
+/**
+ * Extracts selected composer parts when the selection contains at least one inline image so copy/cut can stage the
+ * image files via the main-process clipboard pipeline instead of Lexical's text-only `<span>[图片]</span>` HTML.
+ */
+function $extractSelectedClipboardParts(store: ComposerImages, peer: string): ClipboardPart[] | null {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection) || selection.isCollapsed()) return null;
+  const nodes = selection.getNodes();
+  if (!nodes.some((node) => $isImageNode(node))) return null;
+
+  const isBackward = selection.isBackward();
+  const startPoint = isBackward ? selection.focus : selection.anchor;
+  const endPoint = isBackward ? selection.anchor : selection.focus;
+  const parts: ClipboardPart[] = [];
+  const appendText = (text: string) => {
+    if (!text) return;
+    const last = parts.at(-1);
+    if (last?.type === 'text') last.text += text;
+    else parts.push({ type: 'text', text });
+  };
+
+  let lastBlockKey: NodeKey | undefined;
+  for (const node of nodes) {
+    if ($isElementNode(node)) continue;
+    const blockKey = node.getTopLevelElement()?.getKey();
+    if (lastBlockKey !== undefined && blockKey !== lastBlockKey) appendText('\n');
+    lastBlockKey = blockKey;
+
+    if ($isImageNode(node)) {
+      const image = store.get(node.getId());
+      if (image?.status === 'ready') {
+        const subType = image.image.subType;
+        parts.push({
+          type: 'image',
+          src: image.url,
+          file: image.image.file,
+          summary: subType === 'sticker' ? '[动画表情]' : '[图片]',
+          ...(subType ? { subType } : {}),
+        });
+      } else if (image) {
+        const { pending } = image;
+        const summary = pending.summary ?? (pending.subType === 'sticker' ? '[动画表情]' : '[图片]');
+        if (pending.fileId || pending.previewUrl) {
+          parts.push({
+            type: 'image',
+            ...(pending.fileId ? { fileId: pending.fileId } : {}),
+            ...(pending.previewUrl ? { src: pending.previewUrl } : {}),
+            summary,
+            ...(pending.subType ? { subType: pending.subType } : {}),
+          });
+        } else {
+          appendText(summary);
+        }
+      }
+    } else if ($isFaceNode(node)) {
+      parts.push({ type: 'face', faceId: node.getFaceId(), summary: node.getSummary() });
+    } else if ($isMentionNode(node)) {
+      parts.push({ type: 'mention', uin: node.getUin(), name: node.getTextContent(), peer });
+    } else if ($isLineBreakNode(node)) {
+      appendText('\n');
+    } else if ($isTextNode(node)) {
+      const text = node.getTextContent();
+      const start = startPoint.type === 'text' && node.getKey() === startPoint.key ? startPoint.offset : 0;
+      const end = endPoint.type === 'text' && node.getKey() === endPoint.key ? endPoint.offset : text.length;
+      appendText(text.slice(start, end));
+    } else {
+      appendText(node.getTextContent());
+    }
+  }
+  return parts.length > 0 ? parts : null;
 }
 
 /** Estimates the floating composer overlay's idle height (`clamp(4.5rem, 11.25vh, 8rem)` + 14px bottom padding) without reading layout. */
@@ -1592,6 +1665,57 @@ function Editor({
     onCancelReply();
     return true;
   });
+  const takePastedFiles = (carried: SortedFiles) => {
+    if (carried.files.length > 0 || carried.skippedDirectories > 0 || carried.images.length === 0) {
+      takeFiles(carried);
+      return;
+    }
+    // Single images copied from Cecilia are written as OS file references (`text/uri-list`) plus a PNG bitmap
+    // fallback; resolve Cecilia metadata so pasting back preserves `fileId`/`subType` and avoids duplicating items.
+    void shellClient.clipboard.readCopiedImage
+      .query()
+      .then((meta) => {
+        if (unmounted.current) return;
+        if (!meta) {
+          takeFiles(carried);
+          return;
+        }
+        if (isDataline) {
+          const matched = carried.images.find((file) => file.name === meta.fileName) ?? carried.images[0];
+          takeFiles({ images: matched ? [matched] : [], files: [], skippedDirectories: 0 });
+          return;
+        }
+        if (meta.fileId || (meta.src && (!meta.src.startsWith('blob:') || copiedImages.has(meta.src)))) {
+          insertClipboardParts([
+            {
+              type: 'image',
+              ...(meta.fileId ? { fileId: meta.fileId } : {}),
+              ...(meta.src ? { src: meta.src } : {}),
+              summary: meta.summary,
+              ...(meta.subType ? { subType: meta.subType } : {}),
+            },
+          ]);
+          return;
+        }
+        const matched = carried.images.find((file) => file.name === meta.fileName) ?? carried.images[0];
+        if (matched) void insertImages([matched], meta.subType);
+      })
+      .catch(() => {
+        if (!unmounted.current) takeFiles(carried);
+      });
+  };
+  const onCopyOrCut = useEffectEvent((event: ClipboardEvent | KeyboardEvent | null, cut: boolean) => {
+    $rememberCopiedImages(store);
+    const parts = $extractSelectedClipboardParts(store, peerKey(peer));
+    if (!parts) return false;
+    if (event instanceof ClipboardEvent) event.preventDefault();
+    if (cut && editor.isEditable()) {
+      const selection = $getSelection();
+      if ($isRangeSelection(selection) && !selection.isCollapsed()) selection.removeText();
+    }
+    void copyParts(parts).catch(() => toast.danger('复制失败'));
+    return true;
+  });
   const onPaste = useEffectEvent((event: ClipboardEvent | InputEvent | KeyboardEvent) => {
     if (disabled || !(event instanceof ClipboardEvent) || !event.clipboardData) return false;
     const html = event.clipboardData.getData('text/html');
@@ -1617,7 +1741,7 @@ function Editor({
           return;
         }
         if (carried.images.length + carried.files.length + carried.skippedDirectories > 0) {
-          takeFiles(carried);
+          takePastedFiles(carried);
         }
       });
       return true;
@@ -1634,7 +1758,7 @@ function Editor({
     const carried = sortFiles(event.clipboardData);
     if (carried.images.length + carried.files.length + carried.skippedDirectories === 0) return false;
     event.preventDefault();
-    takeFiles(carried);
+    takePastedFiles(carried);
     return true;
   });
   const onExtensionKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -1649,13 +1773,13 @@ function Editor({
       editor.registerCommand(KEY_DOWN_COMMAND, (event) => onExtensionKeyDown(event), COMMAND_PRIORITY_LOW),
       editor.registerCommand(KEY_BACKSPACE_COMMAND, (event) => onBackspace(event), COMMAND_PRIORITY_HIGH),
       editor.registerCommand(PASTE_COMMAND, (event) => onPaste(event), COMMAND_PRIORITY_HIGH),
-      editor.registerCommand(COPY_COMMAND, () => $rememberCopiedImages(store), COMMAND_PRIORITY_HIGH),
-      editor.registerCommand(CUT_COMMAND, () => $rememberCopiedImages(store), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(COPY_COMMAND, (event) => onCopyOrCut(event, false), COMMAND_PRIORITY_HIGH),
+      editor.registerCommand(CUT_COMMAND, (event) => onCopyOrCut(event, true), COMMAND_PRIORITY_HIGH),
     ];
     return () => {
       for (const done of unregister) done();
     };
-  }, [editor, store]);
+  }, [editor]);
 
   const error = pasteError ?? (send.error ? errorMessage(send.error) : undefined);
   const [sendKey] = bindings['composer.send'];

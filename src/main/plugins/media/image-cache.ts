@@ -49,6 +49,12 @@ export interface CachedImageFile {
   mimeType: string;
 }
 
+export interface CachedImagePath {
+  path: string;
+  format: ImageFormat;
+  mimeType: string;
+}
+
 export interface ImageCacheUsage {
   bytes: number;
   count: number;
@@ -320,6 +326,66 @@ export class ImageCache {
         },
       );
     });
+  }
+
+  /** The local disk path of a file this cache serves; undefined when the name is not one of its own or the file is gone. */
+  async resolveFilePath(profileId: string, name: string): Promise<CachedImagePath | undefined> {
+    const match = safeProfile.test(profileId) ? cachedImageFile.exec(name) : null;
+    if (!match) return undefined;
+    const format = match[3] as ImageFormat;
+    const mimeType = mimeTypes[format];
+    const cachePath = join(this.cacheDirOf(profileId), name);
+    try {
+      await stat(cachePath);
+      return { path: cachePath, format, mimeType };
+    } catch {
+      const importedPath = join(this.importedDirOf(profileId), name);
+      try {
+        await stat(importedPath);
+        return { path: importedPath, format, mimeType };
+      } catch {
+        return undefined;
+      }
+    }
+  }
+
+  /** The local disk path of the cached image for `fileId`, or undefined on cache miss. */
+  async getCachedFilePath(accountId: string, fileId: string): Promise<CachedImagePath | undefined> {
+    const profileId = assertProfileId(accountId);
+    const key = ntFileCacheKey(fileId);
+    const index = await this.indexOf(profileId);
+    const name = index.names.get(key);
+    if (name) {
+      const filePath = join(this.cacheDirOf(profileId), name);
+      const match = cachedImageFile.exec(name);
+      if (match) {
+        try {
+          const info = await stat(filePath);
+          const now = Date.now();
+          if (now - info.mtimeMs > touchIntervalMs)
+            void utimes(filePath, new Date(now), new Date(now)).catch(() => undefined);
+          const format = match[3] as ImageFormat;
+          return { path: filePath, format, mimeType: mimeTypes[format] };
+        } catch {
+          this.forget(index, key);
+        }
+      }
+    }
+    const imported = await this.importedIndexOf(profileId);
+    const archivedKey = imported.names.has(key) ? key : key.length === 40 ? fileIdFallbackKey(fileId) : undefined;
+    const archivedName = archivedKey ? imported.names.get(archivedKey) : undefined;
+    if (!archivedKey || !archivedName) return undefined;
+    const match = cachedImageFile.exec(archivedName);
+    if (!match) return undefined;
+    const archivedPath = join(this.importedDirOf(profileId), archivedName);
+    try {
+      await stat(archivedPath);
+      const format = match[3] as ImageFormat;
+      return { path: archivedPath, format, mimeType: mimeTypes[format] };
+    } catch {
+      this.forget(imported, archivedKey);
+      return undefined;
+    }
   }
 
   /** The bytes of a file this cache serves; undefined when the name is not one of its own or the file is gone. */

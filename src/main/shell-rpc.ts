@@ -18,6 +18,7 @@ import type { NotificationScene, Peer } from '@acidify/cecilia-core/model/peer';
 import {
   type FileDownloadState,
   type ImageFormat,
+  type ImageSubType,
   maxImageSize,
   sniffImageFormat,
 } from '@acidify/cecilia-core/model/segment';
@@ -49,8 +50,14 @@ import type {
   LocalDownloadRequest,
 } from '#main/plugins/downloads/service.ts';
 import type { AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
+import type { CopiedImageMeta } from '#main/plugins/media/clipboard-cache.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
-import type { CachedImage, CachedImageFile, ImageCacheProgressUpdate } from '#main/plugins/media/image-cache.ts';
+import type {
+  CachedImage,
+  CachedImageFile,
+  CachedImagePath,
+  ImageCacheProgressUpdate,
+} from '#main/plugins/media/image-cache.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
@@ -101,6 +108,9 @@ import {
   storageFolderTargets,
 } from '#main/plugins/storage/schema.ts';
 import type { UpdateState } from '#main/plugins/updater/schema.ts';
+
+import { basename } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const t = initTRPC.create({
   isServer: true,
@@ -202,35 +212,161 @@ const imageMimeTypes = {
   tiff: 'image/tiff',
 } satisfies Record<ImageFormat, string>;
 
+const mimeToImageFormat: Record<string, ImageFormat> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpeg',
+  'image/jpg': 'jpeg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/bmp': 'bmp',
+  'image/tiff': 'tiff',
+};
+
+/** Max remote non-PNG/JPEG byte size sent back to renderer for first-frame PNG bitmap fallback rasterization. */
+const maxRendererRasterizeBytes = 16 * 1024 * 1024;
+
 export type CopyImageResult = { status: 'copied' } | { status: 'decode'; dataUrl?: string };
 
-async function writeClipboardImage(image: Electron.NativeImage, html?: string) {
-  // As PNG for external apps, plus optional Cecilia HTML metadata so pasting back preserves subType and animation.
-  const item: Record<string, Blob> = {
-    'image/png': new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' }),
-  };
-  if (html) item['text/html'] = new Blob([html], { type: 'text/html' });
-  await clipboard.write([new ClipboardItem(item)]);
+export interface ReadCopiedImageResult extends CopiedImageMeta {
+  fileName: string;
 }
 
-/**
- * Puts a picture the window shows on the clipboard: a data URL as it is, a cached one from its file, an https one
- * downloaded first.
- * Electron's `nativeImage` only decodes PNG and JPEG; for other formats (GIF, WebP, etc.) this returns the
- * downloaded bytes as a data URL so the renderer can rasterize the first frame to PNG and call back.
- */
-async function copyImage(
+type ClipboardPartInput =
+  | { type: 'text'; text: string }
+  | { type: 'face'; faceId: number; summary: string }
+  | { type: 'mention'; uin: number | null; name: string; peer?: string }
+  | {
+      type: 'image';
+      fileId?: string;
+      src?: string;
+      dataUrl?: string;
+      summary: string;
+      subType?: ImageSubType;
+    };
+
+const clipboardSrcPattern = /^(\/avatars\/|\/images\/|\/qzone-media\?|\/collection-media\?|https:|data:image\/)/;
+
+const clipboardPartInputSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('text'), text: z.string() }),
+  z.object({ type: z.literal('face'), faceId: z.number().int().nonnegative(), summary: z.string() }),
+  z.object({
+    type: z.literal('mention'),
+    uin: z.number().int().positive().nullable(),
+    name: z.string(),
+    peer: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('image'),
+    fileId: z.string().min(1).optional(),
+    src: z.string().optional(),
+    dataUrl: z
+      .string()
+      .regex(/^data:image\//i)
+      .optional(),
+    summary: z.string(),
+    subType: z.enum(['normal', 'sticker']).optional(),
+  }),
+]);
+
+function escapeClipboardHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function clipboardPartsPlainText(parts: readonly ClipboardPartInput[]): string {
+  return parts
+    .map((part) => {
+      if (part.type === 'text') return part.text;
+      if (part.type === 'mention') return part.name;
+      return part.summary;
+    })
+    .join('');
+}
+
+function buildClipboardHtml(
+  parts: readonly ClipboardPartInput[],
+  resolvedImageUris: ReadonlyMap<number, string>,
+): string {
+  const body = parts
+    .map((part, index) => {
+      if (part.type === 'face') {
+        const summary = escapeClipboardHtml(part.summary);
+        return `<span data-cecilia-face-id="${part.faceId}" data-cecilia-face-summary="${summary}">${summary}</span>`;
+      }
+      if (part.type === 'mention') {
+        const uin = part.uin === null ? 'all' : String(part.uin);
+        const name = escapeClipboardHtml(part.name);
+        const peer = part.peer ? ` data-cecilia-peer="${escapeClipboardHtml(part.peer)}"` : '';
+        return `<span data-cecilia-mention-uin="${uin}" data-cecilia-mention-name="${name}"${peer}>${name}</span>`;
+      }
+      if (part.type === 'image') {
+        const summary = escapeClipboardHtml(part.summary);
+        const fileId = part.fileId ? ` data-cecilia-image-file-id="${escapeClipboardHtml(part.fileId)}"` : '';
+        const reusableSrc =
+          part.src &&
+          (part.src.startsWith('blob:') ||
+            (!part.fileId && (part.src.startsWith('https:') || part.src.startsWith('data:image/'))))
+            ? part.src
+            : undefined;
+        const internalSrc = reusableSrc ? ` data-cecilia-image-src="${escapeClipboardHtml(reusableSrc)}"` : '';
+        const subType = part.subType ? ` data-cecilia-image-subtype="${part.subType}"` : '';
+        const externalUri = resolvedImageUris.get(index);
+        if (externalUri) {
+          return `<img src="${escapeClipboardHtml(externalUri)}" alt="${summary}"${fileId}${internalSrc}${subType} data-cecilia-image-summary="${summary}">`;
+        }
+        return `<span${fileId}${internalSrc}${subType} data-cecilia-image-summary="${summary}">${summary}</span>`;
+      }
+      return part.text.split('\n').map(escapeClipboardHtml).join('<br>');
+    })
+    .join('');
+  return `<span data-cecilia-clipboard="1">${body}</span>`;
+}
+
+function decodeImageDataUrl(dataUrl: string): { buffer: Buffer; format: ImageFormat; mimeType: string } {
+  const match = /^data:([^;,]*)(?:;charset=[^;,]*)?;base64,([A-Za-z0-9+/=\s]*)$/i.exec(dataUrl);
+  if (!match) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的图片地址' });
+  const buffer = Buffer.from(match[2] ?? '', 'base64');
+  if (buffer.byteLength === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
+  if (buffer.byteLength > maxImageSize) throw new TRPCError({ code: 'BAD_REQUEST', message: '图片不能超过 30 MB' });
+  const headerMime = match[1]?.trim().toLowerCase();
+  const format = sniffImageFormat(buffer) ?? (headerMime ? mimeToImageFormat[headerMime] : undefined);
+  if (!format) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
+  return { buffer, format, mimeType: imageMimeTypes[format] };
+}
+
+interface StagedClipboardImage {
+  stagedPath: string;
+  format: ImageFormat;
+  mimeType: string;
+  buffer?: Buffer;
+}
+
+async function stageImageSource(
   src: string,
   media: MediaCacheSession,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
   readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
-  html?: string,
-): Promise<CopyImageResult> {
+): Promise<StagedClipboardImage> {
   if (src.startsWith('data:')) {
-    const image = nativeImage.createFromDataURL(src);
-    if (image.isEmpty()) return { status: 'decode' };
-    await writeClipboardImage(image, html);
-    return { status: 'copied' };
+    const { buffer, format, mimeType } = decodeImageDataUrl(src);
+    const stagedPath = await media.stageClipboardImageFromBuffer(buffer, format);
+    return { stagedPath, format, mimeType, buffer };
+  }
+
+  if (src.startsWith(imagesPrefix)) {
+    const target = parseImagePath(src);
+    const cached = target && (await media.resolveCachedImagePath(target.profileId, target.name));
+    if (!cached) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片已不存在' });
+    const stagedPath = await media.stageClipboardImageFromFile(
+      cached.path,
+      cached.format,
+      `${target.profileId}:${target.name}`,
+    );
+    return { stagedPath, format: cached.format, mimeType: cached.mimeType };
   }
 
   let buffer: Buffer;
@@ -248,12 +384,6 @@ async function copyImage(
     if (!avatar) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片下载失败' });
     buffer = Buffer.from(avatar.data);
     headerMime = avatar.contentType;
-  } else if (src.startsWith(imagesPrefix)) {
-    const target = parseImagePath(src);
-    const image = target && (await media.readCachedImage(target.profileId, target.name));
-    if (!image) throw new TRPCError({ code: 'BAD_GATEWAY', message: '图片已不存在' });
-    buffer = image.data;
-    headerMime = image.mimeType;
   } else if (src.startsWith(`${qzoneMediaPath}?`)) {
     let parsed: URL;
     try {
@@ -299,16 +429,213 @@ async function copyImage(
     headerMime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
   }
 
-  const image = nativeImage.createFromBuffer(buffer);
-  if (!image.isEmpty()) {
-    await writeClipboardImage(image, html);
-    return { status: 'copied' };
+  const format = sniffImageFormat(buffer) ?? (headerMime ? mimeToImageFormat[headerMime] : undefined);
+  if (!format) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
+  const stagedPath = await media.stageClipboardImageFromBuffer(buffer, format);
+  return { stagedPath, format, mimeType: imageMimeTypes[format], buffer };
+}
+
+async function writeClipboardImageFile(filePath: string, pngImage?: Electron.NativeImage) {
+  // Write OS-native file reference (`text/uri-list` -> CF_HDROP / NSFilenamesPboardType) so file managers, IMs, and
+  // browsers get the original file (preserving up to 30 MB images and GIF/WebP animation), plus an `image/png` bitmap
+  // fallback for image editors and bitmap-only paste targets. Omit `text/html` so rich-text targets never degrade.
+  const item: Record<string, string | Blob> = {
+    'text/uri-list': pathToFileURL(filePath).href,
+  };
+  if (pngImage && !pngImage.isEmpty()) {
+    item['image/png'] = new Blob([new Uint8Array(pngImage.toPNG())], { type: 'image/png' });
+  }
+  await clipboard.write([new ClipboardItem(item)]);
+}
+
+/**
+ * Stages a displayed image in the neutral clipboard cache and writes it to the OS clipboard as a copied file
+ * (`text/uri-list`) with a PNG bitmap fallback.
+ * Electron's `nativeImage` only decodes PNG and JPEG; for other formats (GIF, WebP, etc.) this asks the renderer
+ * to rasterize a first-frame PNG fallback when feasible while keeping the original file intact on disk.
+ */
+async function copyImage(
+  input: {
+    src: string;
+    fileId?: string;
+    blobSrc?: string;
+    summary?: string;
+    subType?: ImageSubType;
+    pngDataUrl?: string;
+    skipPngFallback?: boolean;
+  },
+  media: MediaCacheSession,
+  readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
+  readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
+): Promise<CopyImageResult> {
+  const { src, fileId, blobSrc, summary, subType, pngDataUrl, skipPngFallback } = input;
+  const staged = await stageImageSource(src, media, readQzoneMedia, readCollectionMedia);
+
+  let pngImage: Electron.NativeImage | undefined;
+  if (pngDataUrl) {
+    const decoded = nativeImage.createFromDataURL(pngDataUrl);
+    if (!decoded.isEmpty()) pngImage = decoded;
+  } else if (!skipPngFallback) {
+    if (staged.format === 'png' || staged.format === 'jpeg') {
+      const decoded = staged.buffer
+        ? nativeImage.createFromBuffer(staged.buffer)
+        : nativeImage.createFromPath(staged.stagedPath);
+      if (!decoded.isEmpty()) pngImage = decoded;
+    } else if (src.startsWith('/') || src.startsWith('data:')) {
+      return { status: 'decode' };
+    } else if (staged.buffer && staged.buffer.byteLength <= maxRendererRasterizeBytes) {
+      return {
+        status: 'decode',
+        dataUrl: `data:${staged.mimeType};base64,${staged.buffer.toString('base64')}`,
+      };
+    }
   }
 
-  const format = sniffImageFormat(buffer);
-  const mimeType = format ? imageMimeTypes[format] : headerMime?.startsWith('image/') ? headerMime : undefined;
-  if (!mimeType) throw new TRPCError({ code: 'BAD_REQUEST', message: '无法复制这种格式的图片' });
-  return { status: 'decode', dataUrl: `data:${mimeType};base64,${buffer.toString('base64')}` };
+  const rememberedSrc = blobSrc ?? (src.startsWith('https:') ? src : undefined);
+  media.rememberCopiedImage(staged.stagedPath, {
+    ...(fileId ? { fileId } : {}),
+    ...(rememberedSrc ? { src: rememberedSrc } : {}),
+    summary: summary || '[图片]',
+    ...(subType ? { subType } : {}),
+  });
+  await writeClipboardImageFile(staged.stagedPath, pngImage);
+  return { status: 'copied' };
+}
+
+async function resolvePartImageToStaged(
+  part: Extract<ClipboardPartInput, { type: 'image' }>,
+  activeAccountId: string | null,
+  media: MediaCacheSession,
+  readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
+  readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
+): Promise<StagedClipboardImage | undefined> {
+  if (part.dataUrl) {
+    return stageImageSource(part.dataUrl, media, readQzoneMedia, readCollectionMedia);
+  }
+  if (part.src?.startsWith(imagesPrefix)) {
+    return stageImageSource(part.src, media, readQzoneMedia, readCollectionMedia);
+  }
+  if (part.fileId && activeAccountId) {
+    const cached = await media.getCachedImagePath(activeAccountId, part.fileId);
+    if (cached) {
+      const stagedPath = await media.stageClipboardImageFromFile(
+        cached.path,
+        cached.format,
+        `${activeAccountId}:${part.fileId}`,
+      );
+      return { stagedPath, format: cached.format, mimeType: cached.mimeType };
+    }
+  }
+  if (part.src && clipboardSrcPattern.test(part.src)) {
+    return stageImageSource(part.src, media, readQzoneMedia, readCollectionMedia);
+  }
+  return undefined;
+}
+
+async function copyParts(
+  parts: readonly ClipboardPartInput[],
+  accounts: AccountsSession,
+  media: MediaCacheSession,
+  readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
+  readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
+): Promise<void> {
+  const plain = clipboardPartsPlainText(parts);
+  if (!plain) return;
+  const activeAccountId = accounts.getAccountsState().activeId;
+
+  // A selection containing only one image is copied as a file, matching `copyImage`.
+  if (parts.length === 1 && parts[0]?.type === 'image') {
+    const only = parts[0];
+    try {
+      const staged = await resolvePartImageToStaged(only, activeAccountId, media, readQzoneMedia, readCollectionMedia);
+      if (staged) {
+        const pngImage =
+          staged.format === 'png' || staged.format === 'jpeg'
+            ? staged.buffer
+              ? nativeImage.createFromBuffer(staged.buffer)
+              : nativeImage.createFromPath(staged.stagedPath)
+            : undefined;
+        media.rememberCopiedImage(staged.stagedPath, {
+          ...(only.fileId ? { fileId: only.fileId } : {}),
+          ...(only.src && (only.src.startsWith('https:') || only.src.startsWith('blob:')) ? { src: only.src } : {}),
+          summary: only.summary || '[图片]',
+          ...(only.subType ? { subType: only.subType } : {}),
+        });
+        await writeClipboardImageFile(staged.stagedPath, pngImage);
+        return;
+      }
+    } catch {
+      // Fall back to structured HTML + plain text if the single image cannot be staged.
+    }
+  }
+
+  const hasRich = parts.some((part) => part.type !== 'text');
+  if (!hasRich) {
+    await clipboard.writeText(plain);
+    return;
+  }
+
+  const resolvedImageUris = new Map<number, string>();
+  await Promise.all(
+    parts.map(async (part, index) => {
+      if (part.type !== 'image') return;
+      try {
+        const staged = await resolvePartImageToStaged(
+          part,
+          activeAccountId,
+          media,
+          readQzoneMedia,
+          readCollectionMedia,
+        );
+        if (staged) {
+          resolvedImageUris.set(index, pathToFileURL(staged.stagedPath).href);
+          return;
+        }
+      } catch {
+        // Fall back to external https URL or summary span below.
+      }
+      if (part.src?.startsWith('https:')) {
+        resolvedImageUris.set(index, part.src);
+      }
+    }),
+  );
+
+  const html = buildClipboardHtml(parts, resolvedImageUris);
+  await clipboard.write([
+    new ClipboardItem({
+      'text/plain': new Blob([plain], { type: 'text/plain' }),
+      'text/html': new Blob([html], { type: 'text/html' }),
+    }),
+  ]);
+}
+
+async function readCopiedImage(media: MediaCacheSession): Promise<ReadCopiedImageResult | null> {
+  let items: Electron.ClipboardItem[];
+  try {
+    items = await clipboard.read();
+  } catch {
+    return null;
+  }
+  for (const item of items) {
+    if (!item.types.includes('text/uri-list')) continue;
+    try {
+      const blob = await item.getType('text/uri-list');
+      const text = await blob.text();
+      const uris = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#'));
+      if (uris.length !== 1) continue;
+      const uri = uris[0];
+      if (!uri?.startsWith('file:')) continue;
+      const filePath = fileURLToPath(uri);
+      const meta = media.lookupCopiedImage(filePath);
+      if (meta) return { ...meta, fileName: basename(filePath) };
+    } catch {
+      // Ignore unavailable or malformed uri-list payloads.
+    }
+  }
+  return null;
 }
 
 export interface WindowState {
@@ -447,6 +774,12 @@ export interface MediaCacheSession {
   /** Emits queue/download progress updates for chat images, or `null` when the service disposes. */
   onImageProgress(listener: (update: ImageCacheProgressUpdate | null) => void): () => void;
   readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined>;
+  resolveCachedImagePath(profileId: string, name: string): Promise<CachedImagePath | undefined>;
+  getCachedImagePath(accountId: string, fileId: string): Promise<CachedImagePath | undefined>;
+  stageClipboardImageFromFile(sourcePath: string, format: ImageFormat, keyHint?: string): Promise<string>;
+  stageClipboardImageFromBuffer(buffer: Uint8Array, format: ImageFormat): Promise<string>;
+  rememberCopiedImage(filePath: string, meta: CopiedImageMeta): void;
+  lookupCopiedImage(filePath: string): CopiedImageMeta | undefined;
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null>;
@@ -818,11 +1151,23 @@ export function createShellRouter(
       copyImage: t.procedure
         .input(
           z.object({
-            src: z.string().regex(/^(\/avatars\/|\/images\/|\/qzone-media\?|https:|data:image\/)/),
-            html: z.string().optional(),
+            src: z.string().regex(clipboardSrcPattern),
+            fileId: z.string().min(1).optional(),
+            blobSrc: z.string().startsWith('blob:').optional(),
+            summary: z.string().optional(),
+            subType: z.enum(['normal', 'sticker']).optional(),
+            pngDataUrl: z
+              .string()
+              .regex(/^data:image\/png[;,]/i)
+              .optional(),
+            skipPngFallback: z.boolean().optional(),
           }),
         )
-        .mutation(({ input }) => copyImage(input.src, media, readQzoneMedia, readCollectionMedia, input.html)),
+        .mutation(({ input }) => copyImage(input, media, readQzoneMedia, readCollectionMedia)),
+      copyParts: t.procedure
+        .input(z.object({ parts: z.array(clipboardPartInputSchema) }))
+        .mutation(({ input }) => copyParts(input.parts, accounts, media, readQzoneMedia, readCollectionMedia)),
+      readCopiedImage: t.procedure.query(() => readCopiedImage(media)),
     },
     media: {
       faceBase: t.procedure

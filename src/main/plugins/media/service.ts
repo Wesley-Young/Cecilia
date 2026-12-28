@@ -1,15 +1,18 @@
 import type { Peer } from '@acidify/cecilia-core/model/peer';
+import type { ImageFormat } from '@acidify/cecilia-core/model/segment';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CacheLimitPrefs, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
 import { AvatarCache, type AvatarResponse, type AvatarSize, type CachedAvatar } from './avatars.ts';
+import { ClipboardImageCache, type CopiedImageMeta } from './clipboard-cache.ts';
 import { CustomFaceAssetCache } from './custom-faces.ts';
 import { type FaceAdvRequest, FaceAssetCache, type FaceBaseRequest } from './faces.ts';
 import {
   type CachedImage,
   type CachedImageFile,
+  type CachedImagePath,
   ImageCache,
   type ImageCacheProgressUpdate,
   type ImageCacheUsage,
@@ -27,6 +30,7 @@ import { type CachedVoice, VoiceCache } from './voice.ts';
 export interface MediaCacheOptions {
   facesDir: string;
   avatarsDir: string;
+  clipboardDir: string;
   profilesDir: string;
   downloadsDir: string;
   mock: boolean;
@@ -46,6 +50,7 @@ export class MediaCacheService {
   private readonly accounts: AccountBackend;
   private readonly faces: FaceAssetCache;
   private readonly avatars: AvatarCache;
+  private readonly clipboardCache: ClipboardImageCache;
   private readonly customFaces: CustomFaceAssetCache;
   private readonly imageCache: ImageCache;
   private readonly voice: VoiceCache;
@@ -65,6 +70,7 @@ export class MediaCacheService {
     const limits = prefs.get().cacheLimits;
     this.faces = new FaceAssetCache(options.facesDir, logger, limits.faceMaxPackages);
     this.avatars = new AvatarCache(options.avatarsDir, options.mock, logger);
+    this.clipboardCache = new ClipboardImageCache(options.clipboardDir, logger);
     this.customFaces = new CustomFaceAssetCache(options.profilesDir, logger);
     this.imageCache = new ImageCache(options.profilesDir, logger, limits.imageMaxMb * bytesPerMiB);
     this.voice = new VoiceCache(options.profilesDir, logger, limits.voiceMaxMb * bytesPerMiB);
@@ -79,6 +85,7 @@ export class MediaCacheService {
   }
 
   start() {
+    this.clipboardCache.start();
     this.offPrefs = this.prefs.onChange((prefs) => {
       this.applyLimits(prefs.cacheLimits);
     });
@@ -96,6 +103,7 @@ export class MediaCacheService {
     await Promise.all([
       this.faces.waitForPruning(),
       this.avatars.waitForPruning(),
+      this.clipboardCache.waitForPruning(),
       this.imageCache.waitForPruning(),
       this.voice.waitForPruning(),
       this.video.waitForPruning(),
@@ -140,6 +148,30 @@ export class MediaCacheService {
 
   readCachedImage(profileId: string, name: string): Promise<CachedImageFile | undefined> {
     return this.imageCache.read(profileId, name);
+  }
+
+  resolveCachedImagePath(profileId: string, name: string): Promise<CachedImagePath | undefined> {
+    return this.imageCache.resolveFilePath(profileId, name);
+  }
+
+  getCachedImagePath(accountId: string, fileId: string): Promise<CachedImagePath | undefined> {
+    return this.imageCache.getCachedFilePath(accountId, fileId);
+  }
+
+  stageClipboardImageFromFile(sourcePath: string, format: ImageFormat, keyHint?: string): Promise<string> {
+    return this.clipboardCache.stageFromFile(sourcePath, format, keyHint);
+  }
+
+  stageClipboardImageFromBuffer(buffer: Uint8Array, format: ImageFormat): Promise<string> {
+    return this.clipboardCache.stageFromBuffer(buffer, format);
+  }
+
+  rememberCopiedImage(filePath: string, meta: CopiedImageMeta) {
+    this.clipboardCache.rememberCopiedImage(filePath, meta);
+  }
+
+  lookupCopiedImage(filePath: string): CopiedImageMeta | undefined {
+    return this.clipboardCache.lookupCopiedImage(filePath);
   }
 
   getImageCacheUsage(profileId: string): Promise<ImageCacheUsage> {

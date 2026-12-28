@@ -1,7 +1,9 @@
 import { copyableText, type ImageSubType, type Segment, visibleSegments } from '@acidify/cecilia-core/model/segment';
 
-import { shellClient } from '@/lib/rpc';
+import { chatImageKey } from '@/lib/image-cache';
+import { queryClient, shellClient } from '@/lib/rpc';
 
+export const clipboardWrapperAttr = 'data-cecilia-clipboard';
 export const faceIdAttr = 'data-cecilia-face-id';
 export const faceSummaryAttr = 'data-cecilia-face-summary';
 export const mentionUinAttr = 'data-cecilia-mention-uin';
@@ -16,7 +18,7 @@ export type ClipboardPart =
   | { type: 'text'; text: string }
   | { type: 'face'; faceId: number; summary: string }
   | { type: 'mention'; uin: number | null; name: string; peer?: string }
-  | { type: 'image'; fileId?: string; src?: string; summary: string; subType?: ImageSubType };
+  | { type: 'image'; fileId?: string; src?: string; summary: string; subType?: ImageSubType; file?: Blob };
 
 function pushText(parts: ClipboardPart[], text: string) {
   if (!text) return;
@@ -84,6 +86,10 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function isExternalImageSrc(src: string): boolean {
+  return src.startsWith('https:') || src.startsWith('data:image/');
+}
+
 /** HTML representation preserving structured face, mention, and image metadata for pasting into the composer. */
 export function partsToHtml(parts: readonly ClipboardPart[]): string {
   const body = parts
@@ -103,12 +109,15 @@ export function partsToHtml(parts: readonly ClipboardPart[]): string {
         const fileId = part.fileId ? ` ${imageFileIdAttr}="${escapeHtml(part.fileId)}"` : '';
         const src = part.src ? ` ${imageSrcAttr}="${escapeHtml(part.src)}"` : '';
         const subType = part.subType ? ` ${imageSubTypeAttr}="${part.subType}"` : '';
+        if (part.src && isExternalImageSrc(part.src)) {
+          return `<img src="${escapeHtml(part.src)}" alt="${summary}"${fileId}${src}${subType} ${imageSummaryAttr}="${summary}">`;
+        }
         return `<span${fileId}${src}${subType} ${imageSummaryAttr}="${summary}">${summary}</span>`;
       }
       return part.text.split('\n').map(escapeHtml).join('<br>');
     })
     .join('');
-  return `<span data-cecilia-clipboard="1">${body}</span>`;
+  return `<span ${clipboardWrapperAttr}="1">${body}</span>`;
 }
 
 const blockTags = new Set(['DIV', 'P', 'LI']);
@@ -151,10 +160,18 @@ function parseImageSubType(raw: string | null): ImageSubType | undefined {
 
 function parseImageAttr(element: Element): Extract<ClipboardPart, { type: 'image' }> | undefined {
   const fileId = element.getAttribute(imageFileIdAttr) || undefined;
-  const rawSrc = element.getAttribute(imageSrcAttr) || undefined;
+  const attrSrc = element.getAttribute(imageSrcAttr) || undefined;
+  // Ignore `<img src>` (which may point to a local `file://` clipboard copy) when `fileId` or `data-cecilia-image-src`
+  // already identifies the authoritative source, and validate any fallback against `isAllowedImageSrc`.
+  const rawSrc =
+    attrSrc ?? (!fileId && element.tagName === 'IMG' ? element.getAttribute('src') || undefined : undefined);
   const src = rawSrc && isAllowedImageSrc(rawSrc) ? rawSrc : undefined;
   if (!fileId && !src) return undefined;
-  const summary = element.getAttribute(imageSummaryAttr) || element.textContent || '[图片]';
+  const summary =
+    element.getAttribute(imageSummaryAttr) ||
+    (element.tagName === 'IMG' ? element.getAttribute('alt') : null) ||
+    element.textContent ||
+    '[图片]';
   const subType = parseImageSubType(element.getAttribute(imageSubTypeAttr));
   return {
     type: 'image',
@@ -214,6 +231,45 @@ function collectDomParts(root: ParentNode, skipBodyWhitespace: boolean): Clipboa
   return parts;
 }
 
+/**
+ * Strips Windows/Chromium CF_HTML (`<!--StartFragment-->...<!--EndFragment-->`) and unwraps a sole Cecilia clipboard
+ * container so outer document formatting newlines never leak into pasted text.
+ */
+function extractClipboardRoot(doc: Document): ParentNode {
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_COMMENT);
+  let start: Comment | null = null;
+  let end: Comment | null = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!start && node.nodeValue === 'StartFragment') start = node as Comment;
+    else if (start && node.nodeValue === 'EndFragment') end = node as Comment;
+  }
+  let root: ParentNode = doc.body;
+  if (start && end) {
+    const range = doc.createRange();
+    range.setStartAfter(start);
+    range.setEndBefore(end);
+    root = range.cloneContents();
+  }
+
+  let wrapper: Element | undefined;
+  for (const child of root.childNodes) {
+    if (child.nodeType === Node.COMMENT_NODE) continue;
+    if (child.nodeType === Node.TEXT_NODE) {
+      if (/^\s*$/.test(child.nodeValue ?? '')) continue;
+      return root;
+    }
+    if (child instanceof Element) {
+      if (ignoredTags.has(child.tagName)) continue;
+      if (!wrapper && child.getAttribute(clipboardWrapperAttr) === '1') {
+        wrapper = child;
+        continue;
+      }
+      return root;
+    }
+  }
+  return wrapper ?? root;
+}
+
 /** Extracts the selected text, face, mention, and inline image parts when the selection lies inside `container`. */
 export function selectedPartsIn(container: HTMLElement): ClipboardPart[] {
   const selection = window.getSelection();
@@ -234,15 +290,18 @@ export function selectedPartsIn(container: HTMLElement): ClipboardPart[] {
 /** Parses Cecilia clipboard HTML back into structured parts, or returns null when it carries no rich parts. */
 export function parseClipboardHtml(html: string): ClipboardPart[] | null {
   if (
+    !html.includes(clipboardWrapperAttr) &&
     !html.includes(faceIdAttr) &&
     !html.includes(mentionUinAttr) &&
     !html.includes(imageFileIdAttr) &&
-    !html.includes(imageSrcAttr)
+    !html.includes(imageSrcAttr) &&
+    !html.includes(imageSummaryAttr)
   ) {
     return null;
   }
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const parts = collectDomParts(doc.body, true);
+  const root = extractClipboardRoot(doc);
+  const parts = collectDomParts(root, true);
   return parts.some((part) => part.type !== 'text') ? parts : null;
 }
 
@@ -257,10 +316,74 @@ export function writePartsToDataTransfer(dataTransfer: DataTransfer, parts: read
   return true;
 }
 
-/** Copies plain text and (when rich parts are present) structured HTML to the system clipboard. */
-export function copyParts(parts: readonly ClipboardPart[]): Promise<void> {
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && reader.result.startsWith('data:image/')) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('无法复制这种格式的图片'));
+      }
+    };
+    reader.onerror = () => reject(new Error('无法复制这种格式的图片'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function cachedChatImageSrc(fileId: string): string | undefined {
+  const cached = queryClient.getQueryData<string>([...chatImageKey, fileId]);
+  return typeof cached === 'string' && cached ? cached : undefined;
+}
+
+/** Copies plain text and (when rich parts are present) structured HTML or staged image files to the system clipboard. */
+export async function copyParts(parts: readonly ClipboardPart[]): Promise<void> {
   const plain = partsPlainText(parts);
-  if (!plain) return Promise.resolve();
+  if (!plain) return;
+
+  const hasImages = parts.some((part) => part.type === 'image');
+  if (hasImages) {
+    if (parts.length === 1 && parts[0]?.type === 'image') {
+      const only = parts[0];
+      const src = only.src || (only.fileId ? cachedChatImageSrc(only.fileId) : undefined);
+      if (only.file || src) {
+        await copyImage({
+          src: src ?? '',
+          ...(only.file ? { file: only.file } : {}),
+          ...(only.fileId ? { fileId: only.fileId } : {}),
+          summary: only.summary,
+          ...(only.subType ? { subType: only.subType } : {}),
+        });
+        return;
+      }
+    }
+
+    const payload = await Promise.all(
+      parts.map(async (part) => {
+        if (part.type !== 'image') return part;
+        let dataUrl: string | undefined;
+        if (part.file) {
+          try {
+            dataUrl = await blobToDataUrl(part.file);
+          } catch {
+            // Fall back to `src` / `fileId` if reading the in-memory file fails.
+          }
+        }
+        const resolvedSrc = part.src || (part.fileId ? cachedChatImageSrc(part.fileId) : undefined);
+        return {
+          type: 'image' as const,
+          ...(part.fileId ? { fileId: part.fileId } : {}),
+          ...(resolvedSrc ? { src: resolvedSrc } : {}),
+          ...(dataUrl ? { dataUrl } : {}),
+          summary: part.summary,
+          ...(part.subType ? { subType: part.subType } : {}),
+        };
+      }),
+    );
+    await shellClient.clipboard.copyParts.mutate({ parts: payload });
+    return;
+  }
+
   const hasRich = parts.some((part) => part.type !== 'text');
   if (hasRich && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
     const html = partsToHtml(parts);
@@ -268,25 +391,24 @@ export function copyParts(parts: readonly ClipboardPart[]): Promise<void> {
       'text/plain': new Blob([plain], { type: 'text/plain' }),
       'text/html': new Blob([html], { type: 'text/html' }),
     });
-    return navigator.clipboard.write([item]).catch(() => navigator.clipboard.writeText(plain));
+    await navigator.clipboard.write([item]).catch(() => navigator.clipboard.writeText(plain));
+    return;
   }
-  return navigator.clipboard.writeText(plain);
+  await navigator.clipboard.writeText(plain);
 }
 
 export interface CopyImageInput {
   src: string;
+  file?: Blob;
   fileId?: string;
   summary?: string;
   subType?: ImageSubType;
 }
 
-/** Whether a data URL uses a format Electron's `nativeImage` decodes directly without renderer rasterization. */
-const nativeImageDataUrl = /^data:image\/(png|jpe?g)[;,]/i;
-
-/** Decodes an image data URL via Chromium and exports its first frame as a PNG data URL. */
-async function rasterizeToPngDataUrl(dataUrl: string): Promise<string> {
+/** Decodes an image URL via Chromium and exports its first frame as a PNG data URL. */
+async function rasterizeToPngDataUrl(src: string): Promise<string> {
   const image = new Image();
-  image.src = dataUrl;
+  image.src = src;
   try {
     await image.decode();
   } catch {
@@ -313,39 +435,51 @@ async function rasterizeToPngDataUrl(dataUrl: string): Promise<string> {
 }
 
 /**
- * Copies a displayed image to the system clipboard along with Cecilia's HTML metadata.
- * Formats Electron's `nativeImage` cannot decode (such as GIF and WebP) are rasterized to a first-frame PNG
- * in the renderer so pasting back into Cecilia restores the original animated image while external apps get PNG.
+ * Copies a displayed image to the system clipboard as a cached local file (`text/uri-list`) with a PNG bitmap
+ * fallback. Formats Electron's `nativeImage` cannot decode (such as GIF and WebP) keep their original bytes in the
+ * staged file while rasterizing a first-frame PNG fallback for bitmap-only targets.
  */
 export async function copyImage(input: CopyImageInput): Promise<void> {
-  const { src, fileId, summary, subType } = input;
-  const htmlSrc =
-    (fileId && src.startsWith('data:')) || src.startsWith('/') || src.startsWith('blob:') ? undefined : src;
-  const html =
-    fileId || htmlSrc
-      ? partsToHtml([
-          {
-            type: 'image',
-            ...(fileId ? { fileId } : {}),
-            ...(htmlSrc ? { src: htmlSrc } : {}),
-            summary: summary || '[图片]',
-            ...(subType ? { subType } : {}),
-          },
-        ])
-      : undefined;
+  const { src, file, fileId, summary, subType } = input;
+  const meta = {
+    ...(fileId ? { fileId } : {}),
+    ...(summary ? { summary } : {}),
+    ...(subType ? { subType } : {}),
+  };
 
-  // Avoid shipping non-PNG/JPEG data URLs (e.g. local outgoing GIFs) or renderer-only blob URLs to main.
-  if (src.startsWith('blob:') || (src.startsWith('data:') && !nativeImageDataUrl.test(src))) {
-    const pngDataUrl = await rasterizeToPngDataUrl(src);
-    const result = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, ...(html ? { html } : {}) });
-    if (result.status !== 'copied') throw new Error('无法复制这种格式的图片');
-    return;
+  let transportSrc = src;
+  let blobSrc: string | undefined;
+  let rasterSrc = src;
+
+  if (file) {
+    transportSrc = await blobToDataUrl(file);
+    if (src.startsWith('blob:')) blobSrc = src;
+    rasterSrc = src || transportSrc;
+  } else if (src.startsWith('blob:')) {
+    const response = await fetch(src);
+    if (!response.ok) throw new Error('无法复制这种格式的图片');
+    transportSrc = await blobToDataUrl(await response.blob());
+    blobSrc = src;
   }
 
-  const first = await shellClient.clipboard.copyImage.mutate({ src, ...(html ? { html } : {}) });
+  const first = await shellClient.clipboard.copyImage.mutate({
+    src: transportSrc,
+    ...(blobSrc ? { blobSrc } : {}),
+    ...meta,
+  });
   if (first.status === 'copied') return;
 
-  const pngDataUrl = await rasterizeToPngDataUrl(first.dataUrl ?? src);
-  const second = await shellClient.clipboard.copyImage.mutate({ src: pngDataUrl, ...(html ? { html } : {}) });
+  let pngDataUrl: string | undefined;
+  try {
+    pngDataUrl = await rasterizeToPngDataUrl(first.dataUrl ?? rasterSrc);
+  } catch {
+    // Still commit the original file reference even if first-frame PNG rasterization fails.
+  }
+  const second = await shellClient.clipboard.copyImage.mutate({
+    src: transportSrc,
+    ...(blobSrc ? { blobSrc } : {}),
+    ...meta,
+    ...(pngDataUrl ? { pngDataUrl } : { skipPngFallback: true }),
+  });
   if (second.status !== 'copied') throw new Error('无法复制这种格式的图片');
 }

@@ -38,6 +38,7 @@ export function createShell(config: AppConfig): ShellContext {
   const facesDir = join(config.dirs.data, 'faces');
   const secretsDir = config.account.mock ? join(profilesDir, 'mock', 'secrets') : join(config.dirs.data, 'secrets');
   const avatarsDir = join(config.dirs.data, 'cache', 'avatars');
+  const clipboardDir = join(config.dirs.data, 'cache', 'clipboard');
   const notificationAvatarsDir = join(config.dirs.data, 'cache', 'notification-avatars');
   const ctx = ShellContext.create(undefined);
   ctx.install(ShellPrefsPlugin, {
@@ -75,6 +76,7 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(MediaCachePlugin, {
     facesDir,
     avatarsDir,
+    clipboardDir,
     profilesDir,
     downloadsDir: config.dirs.downloads,
     mock: config.account.mock,
