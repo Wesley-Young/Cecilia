@@ -2,6 +2,8 @@ import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { shell } from 'electron';
 
+import { fileIdFallbackKey, ntFileCacheKey } from './cache-key.ts';
+
 import { createHash, randomBytes } from 'node:crypto';
 import { copyFile, type FileHandle, mkdir, open, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -14,10 +16,28 @@ const fetchTimeoutMs = 30_000;
 const maxVideoBytes = 512 * 1024 * 1024;
 const defaultMaxCacheBytes = 1024 * 1024 * 1024;
 const pruneTargetRatio = 0.8;
+const sweepBatchSize = 64;
+const copyChunkBytes = 256 * 1024;
 
 type VideoExt = 'mp4' | 'webm' | 'mov' | 'mkv';
 
 const videoExts: readonly VideoExt[] = ['mp4', 'webm', 'mov', 'mkv'];
+
+/**
+ * `<key>-<bytes>.<ext>`, matching `ImageCache`: 40-hex content SHA-1 from NTv2 `fileId` when verified, or 64-hex
+ * `SHA-256(fileId)` otherwise. Listing the directory is the entire index with no per-file `stat` needed.
+ */
+const cachedVideoFile = new RegExp(`^([0-9a-f]{40}|[0-9a-f]{64})-([1-9]\\d*)\\.(${videoExts.join('|')})$`);
+
+/**
+ * Legacy v0.27.0 and earlier video cache filename format (`<sha256(fileId)>.<ext>`), no longer served.
+ *
+ * Migration introduced after v0.27.0 (2026-12-28): video caching switched from per-`fileId` `<sha256>.<ext>` to
+ * content-deduplicated `<key>-<bytes>.<ext>` (40-hex NTv2 SHA-1 with 64-hex `SHA-256(fileId)` fallback). Legacy files
+ * in `video-cache/` are removed on first index load so they do not linger as orphans; legacy files in
+ * `imported-media/video/` are renamed in place to `<sha256>-<bytes>.<ext>` so offline imported videos remain playable.
+ */
+const legacyCachedVideoFile = new RegExp(`^([0-9a-f]{64})\\.(${videoExts.join('|')})$`);
 
 const mimeByExt: Record<VideoExt, string> = {
   mp4: 'video/mp4',
@@ -40,8 +60,18 @@ function assertProfileId(accountId: string): string {
   return accountId;
 }
 
-function hashFileId(fileId: string): string {
-  return createHash('sha256').update(fileId).digest('hex');
+function parseCachedVideoName(name: string): { key: string; size: number; ext: VideoExt } | null {
+  const match = cachedVideoFile.exec(name);
+  if (!match?.[1] || !match[2] || !match[3]) return null;
+  const size = Number(match[2]);
+  if (!Number.isFinite(size) || size <= 0) return null;
+  return { key: match[1], size, ext: match[3] as VideoExt };
+}
+
+async function sweep<T>(items: readonly T[], visit: (item: T) => Promise<void>) {
+  for (let start = 0; start < items.length; start += sweepBatchSize) {
+    await Promise.all(items.slice(start, start + sweepBatchSize).map(visit));
+  }
 }
 
 function sniffVideoExt(head: Uint8Array, headerContentType?: string | null): VideoExt {
@@ -89,10 +119,15 @@ function sanitizeFileName(raw: string, fallbackExt: VideoExt): string {
 }
 
 export interface CachedVideo {
-  /** URL path served by the app protocol (`/video/<profileId>/<sha256>.<ext>`). */
+  /** URL path served by the app protocol (`/video/<profileId>/<key>-<bytes>.<ext>`). */
   src: string;
   mimeType: string;
   size: number;
+}
+
+export interface VideoCacheUsage {
+  bytes: number;
+  count: number;
 }
 
 export type VideoCacheEvent =
@@ -114,10 +149,17 @@ export interface VideoSaveDialogHost {
 
 interface LocatedVideo {
   path: string;
+  name: string;
+  key: string;
   ext: VideoExt;
   mimeType: string;
   size: number;
-  hash: string;
+}
+
+interface ProfileIndex {
+  /** File name by cache key. */
+  names: Map<string, string>;
+  bytes: number;
 }
 
 interface ActiveVideoDownload {
@@ -132,8 +174,9 @@ interface ActiveVideoDownload {
 
 /**
  * Per-profile local disk cache for chat videos under `profilesDir/<accountId>/video-cache/`.
- * Streams directly from CDN without going through the proxy session, deduplicates concurrent downloads with
- * reference-counted cancellation, and serves cached files over `/video/<profileId>/<sha256>.<ext>`.
+ * Streams directly from CDN without going through the proxy session, deduplicates videos by NTv2 content SHA-1
+ * (falling back to per-`fileId` SHA-256 for non-NTv2 IDs or mismatched server streams), deduplicates concurrent
+ * downloads with reference-counted cancellation, and serves cached files over `/video/<profileId>/<key>-<bytes>.<ext>`.
  */
 export class VideoCache {
   private readonly profilesDir: string;
@@ -141,6 +184,8 @@ export class VideoCache {
   private readonly window: VideoSaveDialogHost;
   private readonly logger: Logger;
   private readonly controller = new AbortController();
+  private readonly indexes = new Map<string, Promise<ProfileIndex>>();
+  private readonly importedIndexes = new Map<string, Promise<ProfileIndex>>();
   private readonly inFlight = new Map<string, ActiveVideoDownload>();
   private readonly pruning = new Map<string, Promise<void>>();
   private maxCacheBytes: number;
@@ -165,7 +210,7 @@ export class VideoCache {
     const lowered = normalized < this.maxCacheBytes;
     this.maxCacheBytes = normalized;
     if (lowered && profileId && safeProfile.test(profileId)) {
-      this.schedulePrune(profileId, this.cacheDirOf(profileId));
+      this.schedulePrune(profileId);
     }
   }
 
@@ -173,6 +218,18 @@ export class VideoCache {
   async waitForPruning(): Promise<void> {
     if (this.pruning.size === 0) return;
     await Promise.all([...this.pruning.values()].map((task) => task.catch(() => undefined)));
+  }
+
+  /** Disk usage of a profile's cached chat videos. Reads no more than the directory listing. */
+  async usage(profileId: string): Promise<VideoCacheUsage> {
+    const index = await this.indexOf(profileId);
+    return { bytes: index.bytes, count: index.names.size };
+  }
+
+  /** Disk usage of a profile's archived imported videos (also triggering one-time legacy filename migration). */
+  async importedUsage(profileId: string): Promise<VideoCacheUsage> {
+    const index = await this.importedIndexOf(profileId);
+    return { bytes: index.bytes, count: index.names.size };
   }
 
   private cacheDirOf(profileId: string): string {
@@ -183,98 +240,285 @@ export class VideoCache {
     return join(this.profilesDir, profileId, 'imported-media', 'video');
   }
 
-  private publicUrlOf(profileId: string, hash: string, ext: VideoExt): string {
-    return `${videoUrlPrefix}/${encodeURIComponent(profileId)}/${hash}.${ext}`;
+  private publicUrlOf(profileId: string, name: string): string {
+    return `${videoUrlPrefix}/${encodeURIComponent(profileId)}/${name}`;
   }
 
-  private async locateCached(profileId: string, fileId: string): Promise<LocatedVideo | null> {
-    const hash = hashFileId(fileId);
+  private indexOf(profileId: string): Promise<ProfileIndex> {
+    let pending = this.indexes.get(profileId);
+    if (!pending) {
+      pending = this.loadCacheIndex(profileId);
+      this.indexes.set(profileId, pending);
+    }
+    return pending;
+  }
+
+  private importedIndexOf(profileId: string): Promise<ProfileIndex> {
+    let pending = this.importedIndexes.get(profileId);
+    if (!pending) {
+      pending = this.loadImportedIndex(profileId);
+      this.importedIndexes.set(profileId, pending);
+    }
+    return pending;
+  }
+
+  private async loadCacheIndex(profileId: string): Promise<ProfileIndex> {
+    const index: ProfileIndex = { names: new Map(), bytes: 0 };
     const cacheDir = this.cacheDirOf(profileId);
-    for (const ext of videoExts) {
-      const filePath = join(cacheDir, `${hash}.${ext}`);
-      try {
-        const info = await stat(filePath);
-        if (!info.isFile() || info.size <= 0) continue;
-        const now = new Date();
-        void utimes(filePath, now, now).catch(() => undefined);
-        return { path: filePath, ext, mimeType: mimeByExt[ext], size: info.size, hash };
-      } catch {
-        // Check next extension.
+    let listed: string[];
+    try {
+      listed = await readdir(cacheDir);
+    } catch {
+      return index;
+    }
+    const staleFiles: string[] = [];
+    for (const name of listed) {
+      const parsed = parseCachedVideoName(name);
+      if (parsed) {
+        const previous = index.names.get(parsed.key);
+        if (previous) {
+          this.forget(index, parsed.key);
+          staleFiles.push(previous);
+        }
+        index.names.set(parsed.key, name);
+        index.bytes += parsed.size;
+      } else if (name.startsWith('.tmp-') || legacyCachedVideoFile.test(name)) {
+        // Migration introduced after v0.27.0 (2026-12-28): discard legacy `<sha256(fileId)>.<ext>` video cache files
+        // alongside crash-left `.tmp-*` files instead of keeping them around as unreferenced orphans.
+        staleFiles.push(name);
       }
     }
-    const importedDir = this.importedDirOf(profileId);
-    for (const ext of videoExts) {
-      const filePath = join(importedDir, `${hash}.${ext}`);
+    if (staleFiles.length > 0) {
+      await sweep(staleFiles, (name) => rm(join(cacheDir, name), { force: true }).catch(() => undefined));
+    }
+    return index;
+  }
+
+  private async loadImportedIndex(profileId: string): Promise<ProfileIndex> {
+    const index: ProfileIndex = { names: new Map(), bytes: 0 };
+    const dir = this.importedDirOf(profileId);
+    let listed: string[];
+    try {
+      listed = await readdir(dir);
+    } catch {
+      return index;
+    }
+    const legacyEntries: { name: string; key: string; ext: VideoExt }[] = [];
+    const staleTmp: string[] = [];
+    for (const name of listed) {
+      const parsed = parseCachedVideoName(name);
+      if (parsed) {
+        const previous = index.names.get(parsed.key);
+        if (previous) this.forget(index, parsed.key);
+        index.names.set(parsed.key, name);
+        index.bytes += parsed.size;
+        continue;
+      }
+      const legacy = legacyCachedVideoFile.exec(name);
+      if (legacy?.[1] && legacy[2]) {
+        legacyEntries.push({ name, key: legacy[1], ext: legacy[2] as VideoExt });
+      } else if (name.startsWith('.tmp-')) {
+        staleTmp.push(name);
+      }
+    }
+    if (staleTmp.length > 0) {
+      await sweep(staleTmp, (name) => rm(join(dir, name), { force: true }).catch(() => undefined));
+    }
+    // Migration introduced after v0.27.0 (2026-12-28): rename legacy `<sha256(fileId)>.<ext>` files under
+    // `imported-media/video/` to `<sha256(fileId)>-<bytes>.<ext>` in place so offline NTQQ-imported videos remain
+    // reachable through the per-`fileId` fallback lookup without re-reading video bytes or preserving the old format.
+    if (legacyEntries.length > 0) {
+      await sweep(legacyEntries, async ({ name, key, ext }) => {
+        const oldPath = join(dir, name);
+        if (index.names.has(key)) {
+          await rm(oldPath, { force: true }).catch(() => undefined);
+          return;
+        }
+        try {
+          const info = await stat(oldPath);
+          if (!info.isFile() || info.size <= 0) {
+            await rm(oldPath, { force: true }).catch(() => undefined);
+            return;
+          }
+          const migratedName = `${key}-${info.size}.${ext}`;
+          await rename(oldPath, join(dir, migratedName));
+          index.names.set(key, migratedName);
+          index.bytes += info.size;
+        } catch (error) {
+          this.logger.warn(`Cannot migrate legacy imported video ${name}`, error);
+        }
+      });
+    }
+    return index;
+  }
+
+  /** Drops the entry of `key` from `index`; removing the underlying file is the caller's responsibility. */
+  private forget(index: ProfileIndex, key: string): string | undefined {
+    const name = index.names.get(key);
+    if (!name) return undefined;
+    index.names.delete(key);
+    const parsed = parseCachedVideoName(name);
+    if (parsed) index.bytes = Math.max(0, index.bytes - parsed.size);
+    return name;
+  }
+
+  private async lookupInIndex(
+    index: ProfileIndex,
+    dir: string,
+    fileId: string,
+    touchMtime: boolean,
+  ): Promise<LocatedVideo | null> {
+    const primaryKey = ntFileCacheKey(fileId);
+    const candidates = primaryKey.length === 40 ? [primaryKey, fileIdFallbackKey(fileId)] : [primaryKey];
+    for (const candidateKey of candidates) {
+      const name = index.names.get(candidateKey);
+      if (!name) continue;
+      const parsed = parseCachedVideoName(name);
+      if (!parsed) {
+        this.forget(index, candidateKey);
+        continue;
+      }
+      const filePath = join(dir, name);
       try {
         const info = await stat(filePath);
-        if (!info.isFile() || info.size <= 0) continue;
-        return { path: filePath, ext, mimeType: mimeByExt[ext], size: info.size, hash };
+        if (!info.isFile() || info.size <= 0) {
+          this.forget(index, candidateKey);
+          continue;
+        }
+        if (touchMtime) {
+          const now = new Date();
+          void utimes(filePath, now, now).catch(() => undefined);
+        }
+        return {
+          path: filePath,
+          name,
+          key: parsed.key,
+          ext: parsed.ext,
+          mimeType: mimeByExt[parsed.ext],
+          size: info.size,
+        };
       } catch {
-        // Check next extension.
+        // Removed behind the cache's back, e.g. by someone tidying the folder manually.
+        this.forget(index, candidateKey);
       }
     }
     return null;
   }
 
+  private async locateCached(profileId: string, fileId: string): Promise<LocatedVideo | null> {
+    const index = await this.indexOf(profileId);
+    const cached = await this.lookupInIndex(index, this.cacheDirOf(profileId), fileId, true);
+    if (cached) return cached;
+    const imported = await this.importedIndexOf(profileId);
+    return this.lookupInIndex(imported, this.importedDirOf(profileId), fileId, false);
+  }
+
   /**
    * Copies a local historical video file into `profilesDir/<accountId>/imported-media/video/`, outside LRU eviction.
+   *
+   * When `fileId` carries a 40-hex NTv2 SHA-1 content key, only files whose actual SHA-1 matches are stored under
+   * that shared key; non-matching files are scoped to the per-`fileId` SHA-256 key so they cannot poison future
+   * messages carrying the same original video.
    */
   async importLocal(accountId: string, fileId: string, srcPath: string): Promise<boolean> {
     const profileId = assertProfileId(accountId);
-    const hash = hashFileId(fileId);
+    const key = ntFileCacheKey(fileId);
+    const imported = await this.importedIndexOf(profileId);
+    if (imported.names.has(key)) return false;
+
     const dir = this.importedDirOf(profileId);
-    for (const ext of videoExts) {
-      try {
-        const existing = await stat(join(dir, `${hash}.${ext}`));
-        if (existing.isFile() && existing.size > 0) return false;
-      } catch {
-        // Not present under this extension.
-      }
-    }
-    let handle: FileHandle;
+    const tmpPath = join(dir, `.tmp-${key}-${randomBytes(4).toString('hex')}`);
+
+    let srcHandle: FileHandle | undefined;
+    let dstHandle: FileHandle | undefined;
     try {
-      handle = await open(srcPath, 'r');
-    } catch {
-      return false;
-    }
-    let ext: VideoExt;
-    try {
-      const info = await handle.stat();
+      srcHandle = await open(srcPath, 'r');
+      const info = await srcHandle.stat();
       if (!info.isFile() || info.size <= 0 || info.size > maxVideoBytes) return false;
+
+      if (key.length === 40) {
+        await mkdir(dir, { recursive: true });
+        dstHandle = await open(tmpPath, 'wx');
+        const sha1 = createHash('sha1');
+        const headerProbe = new Uint8Array(64);
+        let probeLength = 0;
+        let copied = 0;
+        const buffer = Buffer.allocUnsafe(copyChunkBytes);
+        while (true) {
+          const { bytesRead } = await srcHandle.read(buffer, 0, buffer.byteLength, null);
+          if (bytesRead <= 0) break;
+          copied += bytesRead;
+          if (copied > maxVideoBytes) {
+            await dstHandle.close().catch(() => undefined);
+            dstHandle = undefined;
+            await rm(tmpPath, { force: true }).catch(() => undefined);
+            return false;
+          }
+          const slice = buffer.subarray(0, bytesRead);
+          if (probeLength < headerProbe.byteLength) {
+            const take = Math.min(headerProbe.byteLength - probeLength, slice.byteLength);
+            headerProbe.set(slice.subarray(0, take), probeLength);
+            probeLength += take;
+          }
+          sha1.update(slice);
+          await writeAll(dstHandle, slice);
+        }
+        await dstHandle.close();
+        dstHandle = undefined;
+        await srcHandle.close();
+        srcHandle = undefined;
+
+        if (copied <= 0) {
+          await rm(tmpPath, { force: true }).catch(() => undefined);
+          return false;
+        }
+        const actualSha1 = sha1.digest('hex');
+        const storageKey = actualSha1 === key ? key : fileIdFallbackKey(fileId);
+        if (imported.names.has(storageKey)) {
+          await rm(tmpPath, { force: true }).catch(() => undefined);
+          return false;
+        }
+        const ext = sniffVideoExt(headerProbe.subarray(0, probeLength));
+        const finalName = `${storageKey}-${copied}.${ext}`;
+        await rename(tmpPath, join(dir, finalName));
+        imported.names.set(storageKey, finalName);
+        imported.bytes += copied;
+        return true;
+      }
+
       const head = Buffer.allocUnsafe(Math.min(64, info.size));
-      const { bytesRead } = await handle.read(head, 0, head.byteLength, 0);
-      ext = sniffVideoExt(head.subarray(0, bytesRead));
-    } finally {
-      await handle.close().catch(() => undefined);
-    }
-    const finalPath = join(dir, `${hash}.${ext}`);
-    const tmpPath = join(dir, `.tmp-${hash}-${randomBytes(4).toString('hex')}`);
-    try {
+      const { bytesRead } = await srcHandle.read(head, 0, head.byteLength, 0);
+      const ext = sniffVideoExt(head.subarray(0, bytesRead));
+      await srcHandle.close();
+      srcHandle = undefined;
+
       await mkdir(dir, { recursive: true });
       await copyFile(srcPath, tmpPath);
-      await rename(tmpPath, finalPath);
+      const finalName = `${key}-${info.size}.${ext}`;
+      await rename(tmpPath, join(dir, finalName));
+      imported.names.set(key, finalName);
+      imported.bytes += info.size;
       return true;
     } catch {
+      await dstHandle?.close().catch(() => undefined);
+      await srcHandle?.close().catch(() => undefined);
       await rm(tmpPath, { force: true }).catch(() => undefined);
       return false;
+    } finally {
+      await dstHandle?.close().catch(() => undefined);
+      await srcHandle?.close().catch(() => undefined);
     }
   }
 
   /** Removes all archived imported video files for `accountId`. */
   async clearImported(accountId: string): Promise<void> {
     const profileId = assertProfileId(accountId);
+    const imported = await this.importedIndexOf(profileId);
+    const names = [...imported.names.values()];
+    imported.names.clear();
+    imported.bytes = 0;
     const dir = this.importedDirOf(profileId);
-    let names: string[];
-    try {
-      names = await readdir(dir);
-    } catch {
-      return;
-    }
-    await Promise.all(
-      names
-        .filter((name) => !name.startsWith('.'))
-        .map((name) => rm(join(dir, name), { force: true }).catch(() => undefined)),
-    );
+    await sweep(names, (name) => rm(join(dir, name), { force: true }).catch(() => undefined));
   }
 
   /** Returns the `/video/` descriptor if this `fileId` is already cached on disk, or null on cache miss. */
@@ -283,7 +527,7 @@ export class VideoCache {
     const located = await this.locateCached(profileId, fileId);
     if (!located) return null;
     return {
-      src: this.publicUrlOf(profileId, located.hash, located.ext),
+      src: this.publicUrlOf(profileId, located.name),
       mimeType: located.mimeType,
       size: located.size,
     };
@@ -299,7 +543,8 @@ export class VideoCache {
       return;
     }
 
-    const key = `${profileId}\0${fileId}`;
+    // Coalesce concurrent downloads sharing the same content SHA-1 key across duplicate messages.
+    const key = `${profileId}\0${ntFileCacheKey(fileId)}`;
     let active = this.inFlight.get(key);
     if (!active) {
       active = {
@@ -420,7 +665,7 @@ export class VideoCache {
       throw new TRPCError({ code: 'NOT_FOUND', message: '视频尚未缓存，请稍后重试' });
     }
     const defaultName = sanitizeFileName(
-      suggestedName ?? `video-${located.hash.slice(0, 8)}.${located.ext}`,
+      suggestedName ?? `video-${located.key.slice(0, 8)}.${located.ext}`,
       located.ext,
     );
     const destination = await this.window.saveFileDialog({
@@ -442,18 +687,12 @@ export class VideoCache {
   async clear(accountId: string): Promise<void> {
     const profileId = assertProfileId(accountId);
     await this.pruning.get(profileId)?.catch(() => undefined);
+    const index = await this.indexOf(profileId);
+    const names = [...index.names.values()];
+    index.names.clear();
+    index.bytes = 0;
     const cacheDir = this.cacheDirOf(profileId);
-    let names: string[];
-    try {
-      names = await readdir(cacheDir);
-    } catch {
-      return;
-    }
-    await Promise.all(
-      names
-        .filter((name) => !name.startsWith('.'))
-        .map((name) => rm(join(cacheDir, name), { force: true }).catch(() => undefined)),
-    );
+    await sweep(names, (name) => rm(join(cacheDir, name), { force: true }).catch(() => undefined));
   }
 
   dispose() {
@@ -467,6 +706,40 @@ export class VideoCache {
     for (const subscriber of active.subscribers) {
       subscriber({ type: 'progress', received, total });
     }
+  }
+
+  private resolveStorageKey(fileId: string, actualSha1: string): string {
+    const key = ntFileCacheKey(fileId);
+    if (key.length === 40 && actualSha1 !== key) {
+      this.logger.warn('Fetched video SHA-1 does not match its NTv2 fileId; scoping cache entry to fileId');
+      return fileIdFallbackKey(fileId);
+    }
+    return key;
+  }
+
+  private async commitCachedFile(
+    profileId: string,
+    storageKey: string,
+    finalName: string,
+    size: number,
+    ext: VideoExt,
+    tmpPath: string,
+  ): Promise<CachedVideo> {
+    const cacheDir = this.cacheDirOf(profileId);
+    const index = await this.indexOf(profileId);
+    await rename(tmpPath, join(cacheDir, finalName));
+    const previousName = this.forget(index, storageKey);
+    if (previousName && previousName !== finalName) {
+      void rm(join(cacheDir, previousName), { force: true }).catch(() => undefined);
+    }
+    index.names.set(storageKey, finalName);
+    index.bytes += size;
+    if (index.bytes > this.maxCacheBytes) this.schedulePrune(profileId);
+    return {
+      src: this.publicUrlOf(profileId, finalName),
+      mimeType: mimeByExt[ext],
+      size,
+    };
   }
 
   private async runDownload(key: string, profileId: string, fileId: string, url: string, active: ActiveVideoDownload) {
@@ -506,10 +779,12 @@ export class VideoCache {
     }
     this.emitProgress(active, bytes.byteLength, bytes.byteLength);
     const ext = sniffVideoExt(bytes, mimeType);
-    const hash = hashFileId(fileId);
+    const actualSha1 = createHash('sha1').update(bytes).digest('hex');
+    const storageKey = this.resolveStorageKey(fileId, actualSha1);
+    const finalName = `${storageKey}-${bytes.byteLength}.${ext}`;
     const cacheDir = this.cacheDirOf(profileId);
-    const finalPath = join(cacheDir, `${hash}.${ext}`);
-    const tmpPath = join(cacheDir, `.tmp-${hash}-${randomBytes(4).toString('hex')}`);
+    await this.indexOf(profileId);
+    const tmpPath = join(cacheDir, `.tmp-${storageKey}-${randomBytes(4).toString('hex')}`);
     let handle: FileHandle | undefined;
     try {
       await mkdir(cacheDir, { recursive: true });
@@ -517,19 +792,13 @@ export class VideoCache {
       await writeAll(handle, bytes);
       await handle.close();
       handle = undefined;
-      await rename(tmpPath, finalPath);
-      this.schedulePrune(profileId, cacheDir);
+      return await this.commitCachedFile(profileId, storageKey, finalName, bytes.byteLength, ext, tmpPath);
     } catch (error) {
       await handle?.close().catch(() => undefined);
       await rm(tmpPath, { force: true }).catch(() => undefined);
       this.logger.warn(`Cannot persist video ${fileId} to disk cache`, error);
       throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法保存视频缓存' });
     }
-    return {
-      src: this.publicUrlOf(profileId, hash, ext),
-      mimeType: mimeByExt[ext],
-      size: bytes.byteLength,
-    };
   }
 
   private async downloadRemote(
@@ -561,9 +830,10 @@ export class VideoCache {
     };
     const fetchSignal = AbortSignal.any([signal, timeoutController.signal]);
 
-    const hash = hashFileId(fileId);
+    const preferredKey = ntFileCacheKey(fileId);
     const cacheDir = this.cacheDirOf(profileId);
-    const tmpPath = join(cacheDir, `.tmp-${hash}-${randomBytes(4).toString('hex')}`);
+    await this.indexOf(profileId);
+    const tmpPath = join(cacheDir, `.tmp-${preferredKey}-${randomBytes(4).toString('hex')}`);
     let handle: FileHandle | undefined;
 
     try {
@@ -599,6 +869,7 @@ export class VideoCache {
       await mkdir(cacheDir, { recursive: true });
       handle = await open(tmpPath, 'wx');
 
+      const sha1 = createHash('sha1');
       const headerProbe = new Uint8Array(64);
       let probeLength = 0;
       let received = 0;
@@ -622,6 +893,7 @@ export class VideoCache {
         }
         probeLength = Math.min(headerProbe.byteLength, bytes.byteLength);
         headerProbe.set(bytes.subarray(0, probeLength), 0);
+        sha1.update(bytes);
         await writeAll(handle, bytes);
         received = bytes.byteLength;
         this.emitProgress(active, received, total || received);
@@ -659,6 +931,7 @@ export class VideoCache {
               headerProbe.set(chunk.subarray(0, take), probeLength);
               probeLength += take;
             }
+            sha1.update(chunk);
             await writeAll(handle, chunk);
             const now = Date.now();
             if (now - lastEmitted >= progressIntervalMs) {
@@ -678,14 +951,9 @@ export class VideoCache {
       handle = undefined;
 
       const ext = sniffVideoExt(headerProbe.subarray(0, probeLength), response.headers.get('content-type'));
-      const finalPath = join(cacheDir, `${hash}.${ext}`);
-      await rename(tmpPath, finalPath);
-      this.schedulePrune(profileId, cacheDir);
-      return {
-        src: this.publicUrlOf(profileId, hash, ext),
-        mimeType: mimeByExt[ext],
-        size: received,
-      };
+      const storageKey = this.resolveStorageKey(fileId, sha1.digest('hex'));
+      const finalName = `${storageKey}-${received}.${ext}`;
+      return await this.commitCachedFile(profileId, storageKey, finalName, received, ext, tmpPath);
     } catch (error) {
       await handle?.close().catch(() => undefined);
       await rm(tmpPath, { force: true }).catch(() => undefined);
@@ -697,9 +965,9 @@ export class VideoCache {
     }
   }
 
-  private schedulePrune(profileId: string, cacheDir: string) {
+  private schedulePrune(profileId: string) {
     if (this.pruning.has(profileId)) return;
-    const task = this.pruneCache(cacheDir)
+    const task = this.prune(profileId)
       .catch((error: unknown) => this.logger.warn('Cannot prune video cache', error))
       .finally(() => {
         this.pruning.delete(profileId);
@@ -707,34 +975,25 @@ export class VideoCache {
     this.pruning.set(profileId, task);
   }
 
-  private async pruneCache(cacheDir: string) {
-    let names: string[];
-    try {
-      names = await readdir(cacheDir);
-    } catch {
-      return;
-    }
-    const entries: { path: string; size: number; mtimeMs: number }[] = [];
-    let total = 0;
-    for (const name of names) {
-      if (name.startsWith('.')) continue;
+  private async prune(profileId: string) {
+    const index = await this.indexOf(profileId);
+    if (index.bytes <= this.maxCacheBytes) return;
+    const cacheDir = this.cacheDirOf(profileId);
+    const entries: { key: string; path: string; mtimeMs: number }[] = [];
+    await sweep([...index.names], async ([key, name]) => {
       const path = join(cacheDir, name);
       try {
-        const info = await stat(path);
-        if (!info.isFile()) continue;
-        total += info.size;
-        entries.push({ path, size: info.size, mtimeMs: info.mtimeMs });
+        entries.push({ key, path, mtimeMs: (await stat(path)).mtimeMs });
       } catch {
-        // Skip entries removed concurrently.
+        this.forget(index, key);
       }
-    }
-    if (total <= this.maxCacheBytes) return;
+    });
     const targetBytes = Math.floor(this.maxCacheBytes * pruneTargetRatio);
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
     for (const entry of entries) {
-      if (total <= targetBytes) break;
+      if (index.bytes <= targetBytes) break;
       await rm(entry.path, { force: true }).catch(() => undefined);
-      total -= entry.size;
+      this.forget(index, entry.key);
     }
   }
 }

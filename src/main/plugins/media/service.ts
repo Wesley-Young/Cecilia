@@ -15,7 +15,13 @@ import {
   type ImageCacheUsage,
 } from './image-cache.ts';
 import { type ImageDownloadEvent, ImageDownloader, type StagedImage } from './images.ts';
-import { type CachedVideo, type SaveVideoResult, VideoCache, type VideoCacheEvent } from './video.ts';
+import {
+  type CachedVideo,
+  type SaveVideoResult,
+  VideoCache,
+  type VideoCacheEvent,
+  type VideoCacheUsage,
+} from './video.ts';
 import { type CachedVoice, VoiceCache } from './voice.ts';
 
 export interface MediaCacheOptions {
@@ -150,6 +156,14 @@ export class MediaCacheService {
 
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null> {
     return this.video.getCached(accountId, fileId);
+  }
+
+  getVideoCacheUsage(profileId: string): Promise<VideoCacheUsage> {
+    return this.video.usage(profileId);
+  }
+
+  getImportedVideoUsage(profileId: string): Promise<VideoCacheUsage> {
+    return this.video.importedUsage(profileId);
   }
 
   cacheVideo(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent> {

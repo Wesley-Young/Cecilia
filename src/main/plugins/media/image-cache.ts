@@ -2,6 +2,7 @@ import { type ImageFormat, imageFormats, maxImageSize, sniffImageFormat } from '
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 
+import { fileIdFallbackKey, ntFileCacheKey } from './cache-key.ts';
 import { mimeTypes } from './images.ts';
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -30,25 +31,6 @@ function assertProfileId(accountId: string): string {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
   return accountId;
-}
-
-function fileIdFallbackKey(fileId: string): string {
-  return createHash('sha256').update(fileId).digest('hex');
-}
-
-/**
- * What an image is cached under. The fileId the server gives a picture is a protobuf message that starts with the
- * SHA-1 of the picture's bytes: sending the same picture again yields a new fileId with the same 20 bytes. Keyed by
- * those (40 hex digits), a picture is downloaded and stored once however often it turns up; a fileId of any other
- * shape is its own key (the 64 hex digits of its SHA-256).
- */
-function cacheKey(fileId: string): string {
-  if (/^[\w-]+$/.test(fileId)) {
-    const message = Buffer.from(fileId, 'base64url');
-    // Tag 0x12 is field 2 as a byte string, followed by its length.
-    if (message.length > 22 && message[0] === 0x12 && message[1] === 20) return message.toString('hex', 2, 22);
-  }
-  return fileIdFallbackKey(fileId);
 }
 
 async function sweep<T>(items: readonly T[], visit: (item: T) => Promise<void>) {
@@ -161,7 +143,7 @@ export class ImageCache {
   /** Returns the `/images/` path if the image of this `fileId` is cached on disk, or null on cache miss. */
   async getCached(accountId: string, fileId: string): Promise<CachedImage | null> {
     const profileId = assertProfileId(accountId);
-    const key = cacheKey(fileId);
+    const key = ntFileCacheKey(fileId);
     const index = await this.indexOf(profileId);
     const name = index.names.get(key);
     if (name) {
@@ -203,7 +185,7 @@ export class ImageCache {
     if (data.byteLength === 0 || data.byteLength > maxImageSize) return false;
     const format = sniffImageFormat(data);
     if (!format) return false;
-    const key = cacheKey(fileId);
+    const key = ntFileCacheKey(fileId);
     const imported = await this.importedIndexOf(profileId);
     if (imported.names.has(key)) return false;
     const storageKey =
@@ -254,7 +236,7 @@ export class ImageCache {
     if (signal?.aborted) return Promise.reject(abortedError());
     const profileId = assertProfileId(accountId);
     // By cache key, so that two messages carrying the same picture share one download.
-    const key = `${profileId}\0${cacheKey(fileId)}`;
+    const key = `${profileId}\0${ntFileCacheKey(fileId)}`;
     let entry = this.inFlight.get(key);
     if (entry) {
       const previousCount = entry.fileIdCounts.get(fileId) ?? 0;
@@ -499,7 +481,7 @@ export class ImageCache {
     const format = sniffImageFormat(bytes);
     if (!format) throw new TRPCError({ code: 'BAD_GATEWAY', message: '不支持的图片格式' });
 
-    const key = cacheKey(fileId);
+    const key = ntFileCacheKey(fileId);
     // A file kept under a picture's hash is served from then on to every message carrying that picture, so it has to
     // be that picture and not whatever the server answered with in its place.
     if (key.length === 40 && createHash('sha1').update(bytes).digest('hex') !== key) {

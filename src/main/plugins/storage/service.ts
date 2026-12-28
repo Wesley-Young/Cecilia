@@ -385,12 +385,12 @@ export class StorageService {
     const importedRoot = join(profileDir, 'imported-media');
     const [images, video, voice, customFaces, importedImages, importedVoice, importedVideo] = await Promise.all([
       this.media.getImageCacheUsage(profileId),
-      scanFlatDir(join(profileDir, 'video-cache')),
+      this.media.getVideoCacheUsage(profileId),
       scanFlatDir(join(profileDir, 'voice-cache')),
       scanFlatDir(join(profileDir, 'custom-faces'), isCachedCustomFaceFile),
       scanFlatDir(join(importedRoot, 'images')),
       scanFlatDir(join(importedRoot, 'voice')),
-      scanFlatDir(join(importedRoot, 'video')),
+      this.media.getImportedVideoUsage(profileId),
     ]);
     return {
       images,

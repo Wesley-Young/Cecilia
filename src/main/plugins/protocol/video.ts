@@ -2,7 +2,7 @@ import { type FileHandle, open } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 
 const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
-const safeFile = /^[0-9a-f]{64}\.(mp4|webm|mov|mkv)$/;
+const safeFile = /^([0-9a-f]{40}|[0-9a-f]{64})-[1-9]\d*\.(mp4|webm|mov|mkv)$/;
 const streamChunkBytes = 256 * 1024;
 const notFound = () => new Response('Not Found', { status: 404 });
 
@@ -66,8 +66,8 @@ function streamFileRange(handle: FileHandle, start: number, end: number): Readab
 
 /**
  * Serves locally cached video files from `profilesDir/<profileId>/video-cache/` under
- * `/video/<profileId>/<sha256>.<ext>` using demand-driven streaming reads and RFC 7233 single-range `206` responses
- * so `<video>` elements can play and seek large files without loading them into memory.
+ * `/video/<profileId>/<key>-<bytes>.<ext>` using demand-driven streaming reads and RFC 7233 single-range `206`
+ * responses so `<video>` elements can play and seek large files without loading them into memory.
  */
 export function createVideoHandler(profilesDir: string, prefix: string) {
   const root = resolve(profilesDir);
