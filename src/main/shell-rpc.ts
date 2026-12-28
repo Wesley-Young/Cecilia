@@ -44,6 +44,7 @@ import { type CustomCssState, maxCustomCssLength } from '#main/plugins/custom-cs
 import type {
   CollectionDownloadRequest,
   DownloadedFileEntry,
+  DownloadResult,
   DownloadUpdate,
   LocalDownloadRequest,
 } from '#main/plugins/downloads/service.ts';
@@ -458,8 +459,9 @@ export interface MediaCacheSession {
 export interface DownloadsSession {
   list(accountId: string): Promise<Record<string, FileDownloadState>>;
   listEntries(accountId: string): Promise<DownloadedFileEntry[]>;
-  start(request: LocalDownloadRequest): Promise<{ path: string; fileName: string }>;
-  startCollection(request: CollectionDownloadRequest): Promise<{ path: string; fileName: string }>;
+  start(request: LocalDownloadRequest): Promise<DownloadResult>;
+  startCollection(request: CollectionDownloadRequest): Promise<DownloadResult>;
+  cancel(accountId: string, key: string): Promise<void>;
   forget(accountId: string, peer: Peer, fileId: string): Promise<void>;
   trash(accountId: string, key: string): Promise<void>;
   reveal(targetPath: string): Promise<void>;
@@ -918,6 +920,9 @@ export function createShellRouter(
           }),
         )
         .mutation(({ input }) => downloads.startCollection(input)),
+      cancel: t.procedure
+        .input(z.object({ accountId: accountIdSchema, key: z.string().min(1).max(1024) }))
+        .mutation(({ input }) => downloads.cancel(input.accountId, input.key)),
       forget: t.procedure
         .input(z.object({ accountId: accountIdSchema, peer: peerInput, fileId: z.string().min(1) }))
         .mutation(({ input }) => downloads.forget(input.accountId, input.peer, input.fileId)),

@@ -100,10 +100,19 @@ interface PersistedDownload {
 
 type ProfileDownloads = Record<string, PersistedDownload>;
 
+class DownloadCancelledError extends Error {
+  constructor() {
+    super('Download cancelled');
+  }
+}
+
+export type DownloadResult = { status: 'downloaded'; path: string; fileName: string } | { status: 'cancelled' };
+
 interface ActiveDownload {
-  promise: Promise<{ path: string; fileName: string }>;
+  promise: Promise<DownloadResult>;
   state: Extract<FileDownloadState, { status: 'downloading' }>;
   controller: AbortController;
+  cancelReason?: 'user' | 'dispose';
 }
 
 export interface DownloadServiceOptions {
@@ -399,7 +408,7 @@ export class DownloadService {
   }
 
   /** Downloads a file from `request.url` directly into `downloadsDir`, emitting progress and persisting its path. */
-  start(request: LocalDownloadRequest): Promise<{ path: string; fileName: string }> {
+  start(request: LocalDownloadRequest): Promise<DownloadResult> {
     return this.startByKey(
       request.accountId,
       fileDownloadKey(request.peer, request.fileId),
@@ -412,7 +421,7 @@ export class DownloadService {
   }
 
   /** Downloads a QQ Collection attachment into `downloadsDir`, forwarding its download cookie when present. */
-  startCollection(request: CollectionDownloadRequest): Promise<{ path: string; fileName: string }> {
+  startCollection(request: CollectionDownloadRequest): Promise<DownloadResult> {
     return this.startByKey(
       request.accountId,
       collectionDownloadKey(request.cid, request.fileId),
@@ -424,6 +433,18 @@ export class DownloadService {
     );
   }
 
+  /** Cancels an in-flight download, removes any partial file, and restores the prior download state. */
+  async cancel(accountId: string, key: string): Promise<void> {
+    const profileId = assertProfileId(accountId);
+    const compoundKey = this.activeKey(profileId, key);
+    const active = this.activeDownloads.get(compoundKey);
+    if (!active) return;
+    active.cancelReason = 'user';
+    this.activeDownloads.delete(compoundKey);
+    active.controller.abort();
+    await this.restoreState(profileId, key);
+  }
+
   private startByKey(
     accountId: string,
     key: string,
@@ -432,7 +453,7 @@ export class DownloadService {
     size: number,
     url: string,
     cookie?: string,
-  ): Promise<{ path: string; fileName: string }> {
+  ): Promise<DownloadResult> {
     const profileId = assertProfileId(accountId);
     const compoundKey = this.activeKey(profileId, key);
     const existing = this.activeDownloads.get(compoundKey);
@@ -445,7 +466,7 @@ export class DownloadService {
       total: Math.max(0, size),
     };
     const active: ActiveDownload = {
-      promise: Promise.resolve({ path: '', fileName: '' }),
+      promise: Promise.resolve({ status: 'cancelled' }),
       state: initial,
       controller,
     };
@@ -463,7 +484,10 @@ export class DownloadService {
   }
 
   async dispose() {
-    for (const active of this.activeDownloads.values()) active.controller.abort();
+    for (const active of this.activeDownloads.values()) {
+      active.cancelReason = 'dispose';
+      active.controller.abort();
+    }
     this.activeDownloads.clear();
     for (const listener of this.listeners) listener(null);
     this.listeners.clear();
@@ -482,10 +506,11 @@ export class DownloadService {
     key: string,
     compoundKey: string,
     active: ActiveDownload,
-  ): Promise<{ path: string; fileName: string }> {
+  ): Promise<DownloadResult> {
     const profileId = request.accountId;
     let lastEmitted = Date.now();
     const report = (received: number, total: number, force = false) => {
+      if (active.controller.signal.aborted || this.activeDownloads.get(compoundKey) !== active) return;
       const now = Date.now();
       if (!force && now - lastEmitted < progressIntervalMs) return;
       lastEmitted = now;
@@ -505,6 +530,7 @@ export class DownloadService {
         const match = /^data:[^;,]*;base64,([A-Za-z0-9+/=]*)$/.exec(request.url);
         if (!match) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的下载地址' });
         const bytes = Buffer.from(match[1] ?? '', 'base64');
+        if (active.controller.signal.aborted) throw new DownloadCancelledError();
         const reserved = await reserveFile(this.downloadsDir, safeName);
         handle = reserved.handle;
         savedPath = reserved.path;
@@ -516,6 +542,7 @@ export class DownloadService {
           await sleep(110, active.controller.signal);
           report(Math.round((total * step) / steps), total, true);
         }
+        if (active.controller.signal.aborted) throw new DownloadCancelledError();
         await writeAll(handle, bytes);
         received = total;
       } else {
@@ -538,8 +565,10 @@ export class DownloadService {
             ...(request.cookie ? { headers } : {}),
           });
         } catch {
+          if (active.controller.signal.aborted) throw new DownloadCancelledError();
           throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件下载失败，请检查网络连接' });
         }
+        if (active.controller.signal.aborted) throw new DownloadCancelledError();
         if (!response.ok || !response.body) {
           throw new TRPCError({ code: 'BAD_GATEWAY', message: '文件下载失败，文件可能已过期' });
         }
@@ -549,6 +578,7 @@ export class DownloadService {
         const total = contentLength ?? Math.max(0, request.size);
         if (total !== active.state.total) report(0, total, true);
 
+        if (active.controller.signal.aborted) throw new DownloadCancelledError();
         const reserved = await reserveFile(this.downloadsDir, safeName);
         handle = reserved.handle;
         savedPath = reserved.path;
@@ -557,7 +587,9 @@ export class DownloadService {
         const reader = response.body.getReader();
         try {
           while (true) {
+            if (active.controller.signal.aborted) throw new DownloadCancelledError();
             const { done, value } = await reader.read();
+            if (active.controller.signal.aborted) throw new DownloadCancelledError();
             if (done) break;
             if (value.byteLength === 0) continue;
             await writeAll(handle, value);
@@ -565,6 +597,7 @@ export class DownloadService {
             report(received, total);
           }
         } finally {
+          if (active.controller.signal.aborted) await reader.cancel().catch(() => undefined);
           reader.releaseLock();
         }
 
@@ -573,11 +606,14 @@ export class DownloadService {
         }
       }
 
+      if (active.controller.signal.aborted) throw new DownloadCancelledError();
       await handle.close();
       handle = undefined;
+      if (active.controller.signal.aborted) throw new DownloadCancelledError();
 
       const downloadedAt = Math.floor(Date.now() / 1000);
       const saved = await this.ensureProfileLoaded(profileId);
+      if (active.controller.signal.aborted) throw new DownloadCancelledError();
       saved[key] = {
         path: savedPath,
         fileName,
@@ -586,14 +622,27 @@ export class DownloadService {
       };
       await this.persistProfile(profileId, saved);
 
-      this.activeDownloads.delete(compoundKey);
+      if (this.activeDownloads.get(compoundKey) === active) {
+        this.activeDownloads.delete(compoundKey);
+      }
       this.emit({ accountId: profileId, key, state: { status: 'downloaded', path: savedPath, fileName } });
-      return { path: savedPath, fileName };
+      return { status: 'downloaded', path: savedPath, fileName };
     } catch (error) {
       if (handle) await handle.close().catch(() => undefined);
       if (savedPath) await rm(savedPath, { force: true }).catch(() => undefined);
-      this.activeDownloads.delete(compoundKey);
-      if (!active.controller.signal.aborted) {
+      const stillActive = this.activeDownloads.get(compoundKey) === active;
+      if (stillActive) this.activeDownloads.delete(compoundKey);
+      const cancelled =
+        active.cancelReason !== undefined ||
+        error instanceof DownloadCancelledError ||
+        active.controller.signal.aborted;
+      if (cancelled) {
+        if (active.cancelReason !== 'dispose' && stillActive) {
+          await this.restoreState(profileId, key).catch(() => undefined);
+        }
+        return { status: 'cancelled' };
+      }
+      if (stillActive) {
         await this.restoreState(profileId, key).catch(() => undefined);
       }
       if (error instanceof TRPCError) throw error;
@@ -602,11 +651,14 @@ export class DownloadService {
     }
   }
 
-  /** Restores any still-valid persisted record after a failed re-download, or rolls back to null. */
+  /** Restores any still-valid persisted record after a failed or cancelled download, or rolls back to null. */
   private async restoreState(profileId: string, key: string) {
+    const compoundKey = this.activeKey(profileId, key);
     const saved = await this.ensureProfileLoaded(profileId);
+    if (this.activeDownloads.has(compoundKey)) return;
     const record = saved[key];
     if (record && (await fileExists(record.path))) {
+      if (this.activeDownloads.has(compoundKey)) return;
       this.emit({
         accountId: profileId,
         key,
@@ -618,6 +670,7 @@ export class DownloadService {
       delete saved[key];
       await this.persistProfile(profileId, saved);
     }
+    if (this.activeDownloads.has(compoundKey)) return;
     this.emit({ accountId: profileId, key, state: null });
   }
 }

@@ -1,16 +1,17 @@
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { fileDownloadKey, type Segment } from '@acidify/cecilia-core/model/segment';
-import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
+import { Button, Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
-import { Download, FolderOpen, Quote, Undo2 } from 'lucide-react';
+import { Download, FolderOpen, Quote, Undo2, X } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon } from '@/components/FileIcon';
+import { cancelDownload, startFileDownload, usePendingDownload } from '@/lib/download';
 import { useRowMessageMenuItems } from '@/lib/extensions/message-context';
 import { fileSize } from '@/lib/format';
-import { coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
+import { errorMessage, shell } from '@/lib/rpc';
 
 export type FileSegment = Extract<Segment, { type: 'file' }>;
 
@@ -49,39 +50,24 @@ export function FileCard({
     select: (downloads) => (key ? downloads[key] : undefined),
   });
   const state = stateQuery.data;
+  const pending = usePendingDownload(accountId, key);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
 
   const download = useMutation({
-    mutationFn: async (input: {
-      accountId: string;
-      peer: Peer;
-      fileId: string;
-      hash: string | null;
-      outgoing: boolean;
-      name: string;
-      size: number;
-    }) => {
-      const link = await coreClient.media.fileDownload.query({
-        peer: input.peer,
-        fileId: input.fileId,
-        hash: input.hash,
-        outgoing: input.outgoing,
-      });
-      return shellClient.downloads.start.mutate({
-        accountId: input.accountId,
-        peer: input.peer,
-        fileId: input.fileId,
-        name: input.name,
-        size: input.size,
-        url: link.url,
-        ...(link.cookie ? { cookie: link.cookie } : {}),
-      });
+    mutationFn: startFileDownload,
+    onSuccess: (result) => {
+      if (result.status === 'downloaded') toast(`已下载 ${result.fileName}`);
     },
-    onSuccess: (result) => toast(`已下载 ${result.fileName}`),
     onError: (error) => toast.danger(errorMessage(error)),
   });
 
-  const downloading = state?.status === 'downloading' || download.isPending;
+  const cancel = useMutation({
+    mutationFn: ({ accountId: id, key: downloadKey }: { accountId: string; key: string }) =>
+      cancelDownload(id, downloadKey),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const downloading = state?.status === 'downloading' || pending;
   const activeState = state?.status === 'downloading' ? state : undefined;
   const saved = !downloading && state?.status === 'downloaded' ? state : undefined;
 
@@ -129,6 +115,11 @@ export function FileCard({
     });
   };
 
+  const cancelCurrent = () => {
+    if (!accountId || !key || !downloading) return;
+    cancel.mutate({ accountId, key });
+  };
+
   const revealSaved = () => {
     if (!saved) return;
     reveal.mutate({ path: saved.path });
@@ -167,20 +158,27 @@ export function FileCard({
             sizeLabel && <span className="truncate text-muted text-xs leading-4 tabular-nums">{sizeLabel}</span>
           )}
         </span>
-        {activeContext && (
-          <span
-            aria-hidden="true"
-            className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
-          >
-            {downloading ? (
-              <Spinner size="sm" />
-            ) : saved ? (
-              <FolderOpen className="size-4" />
-            ) : (
-              <Download className="size-4" />
-            )}
-          </span>
-        )}
+        {activeContext &&
+          (downloading ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label={`取消下载：${segment.name}`}
+              isDisabled={cancel.isPending}
+              onPress={cancelCurrent}
+              className="size-7 min-w-7 shrink-0 text-muted hover:text-foreground"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          ) : (
+            <span
+              aria-hidden="true"
+              className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
+            >
+              {saved ? <FolderOpen className="size-4" /> : <Download className="size-4" />}
+            </span>
+          ))}
       </span>
       {downloading && (
         <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-separator/60">
@@ -198,28 +196,24 @@ export function FileCard({
   const ring = menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `group relative block w-72 max-w-full overflow-hidden whitespace-normal bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
 
-  const actionLabel = downloading
-    ? `正在下载：${segment.name}${percent === undefined ? '' : `（${percent}%）`}`
-    : saved
-      ? `${revealLabel}：${segment.name}`
-      : `下载文件：${segment.name}`;
+  const actionLabel = saved ? `${revealLabel}：${segment.name}` : `下载文件：${segment.name}`;
 
-  const card = !activeContext ? (
-    <div onContextMenu={onContextMenu} className={base}>
-      {content}
-    </div>
-  ) : (
-    <button
-      type="button"
-      aria-label={actionLabel}
-      aria-busy={downloading}
-      onClick={onPress}
-      onContextMenu={onContextMenu}
-      className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
-    >
-      {content}
-    </button>
-  );
+  const card =
+    !activeContext || downloading ? (
+      <div aria-busy={downloading || undefined} onContextMenu={onContextMenu} className={base}>
+        {content}
+      </div>
+    ) : (
+      <button
+        type="button"
+        aria-label={actionLabel}
+        onClick={onPress}
+        onContextMenu={onContextMenu}
+        className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
+      >
+        {content}
+      </button>
+    );
 
   return (
     <>
@@ -230,20 +224,23 @@ export function FileCard({
             aria-label="文件操作"
             autoFocus="first"
             className="gap-0.5"
-            disabledKeys={downloading ? ['download', 'redownload'] : undefined}
-            onAction={(key) => {
+            onAction={(actionKey) => {
               setMenuAt(undefined);
-              if (key === 'download' || key === 'redownload') startDownload();
-              if (key === 'reveal') revealSaved();
-              if (key === 'reply') onReply?.();
-              if (key === 'recall') onRecall?.();
-              extMenuItems.find((item) => item.key === key)?.run();
+              if (actionKey === 'download' || actionKey === 'redownload') startDownload();
+              if (actionKey === 'cancel') cancelCurrent();
+              if (actionKey === 'reveal') revealSaved();
+              if (actionKey === 'reply') onReply?.();
+              if (actionKey === 'recall') onRecall?.();
+              extMenuItems.find((item) => item.key === actionKey)?.run();
             }}
           >
+            {activeContext && downloading && (
+              <ContextMenuItem id="cancel" variant="danger" icon={<X className="size-3.5" />} label="取消下载" />
+            )}
             {activeContext && saved && (
               <ContextMenuItem id="reveal" icon={<FolderOpen className="size-3.5" />} label={revealLabel} />
             )}
-            {activeContext && (
+            {activeContext && !downloading && (
               <ContextMenuItem
                 id={saved ? 'redownload' : 'download'}
                 icon={<Download className="size-3.5" />}

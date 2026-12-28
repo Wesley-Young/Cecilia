@@ -7,6 +7,7 @@ import type { FileDownloadState } from '@acidify/cecilia-core/model/segment';
 import type { InfiniteData } from '@tanstack/react-query';
 
 import { resetKnownFriendCategories } from './contacts.ts';
+import { clearPendingDownloads } from './download.ts';
 import { emitDomainEvent, patchExtensionAccountSnapshot } from './extensions/domain-events.ts';
 import { chatImageKey, clearImageCacheProgress } from './image-cache.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
@@ -70,6 +71,7 @@ function clearPendingConversations() {
 export function resetAccountCache() {
   clearPendingConversations();
   watchedForwards.clear();
+  clearPendingDownloads();
   clearActiveUploads();
   clearImageCacheProgress();
   clearVoiceCache();

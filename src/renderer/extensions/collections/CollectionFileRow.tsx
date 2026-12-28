@@ -1,11 +1,12 @@
 import type { CollectionFileInfo } from '@acidify/cecilia-core/model/collection';
-import { Button, Spinner, toast } from '@heroui/react';
+import { Button, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Download, FolderOpen } from 'lucide-react';
+import { Download, FolderOpen, X } from 'lucide-react';
 
 import { FileIcon } from '@/components/FileIcon';
+import { cancelDownload, startCollectionDownload, usePendingDownload } from '@/lib/download';
 import { fileSize } from '@/lib/format';
-import { coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
+import { errorMessage, shell } from '@/lib/rpc';
 import { collectionDownloadKey } from './state';
 
 interface Props {
@@ -27,25 +28,22 @@ export default function CollectionFileRow({ cid, fileInfo, online, compact = fal
     enabled: accountId !== null && Boolean(fileInfo.fid),
     select: (downloads) => downloads[key],
   }).data;
+  const pending = usePendingDownload(accountId, fileInfo.fid ? key : undefined);
 
   const download = useMutation({
-    mutationFn: async () => {
+    mutationFn: () => {
       if (!accountId) throw new Error('当前账号不可用');
-      const link = await coreClient.collections.fileDownloadUrl.mutate({
-        cid,
-        fileInfo,
-      });
-      return shellClient.downloads.startCollection.mutate({
-        accountId,
-        cid,
-        fileId: fileInfo.fid,
-        name: fileInfo.name || fileInfo.fid,
-        size: fileInfo.size,
-        url: link.url,
-        cookie: link.cookie || undefined,
-      });
+      return startCollectionDownload({ accountId, cid, key, fileInfo });
     },
-    onSuccess: (result) => toast(`已下载 ${result.fileName}`),
+    onSuccess: (result) => {
+      if (result.status === 'downloaded') toast(`已下载 ${result.fileName}`);
+    },
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+
+  const cancel = useMutation({
+    mutationFn: ({ accountId: id, key: downloadKey }: { accountId: string; key: string }) =>
+      cancelDownload(id, downloadKey),
     onError: (error) => toast.danger(errorMessage(error)),
   });
 
@@ -55,7 +53,7 @@ export default function CollectionFileRow({ cid, fileInfo, online, compact = fal
     }),
   );
 
-  const downloading = downloadState?.status === 'downloading' || download.isPending;
+  const downloading = downloadState?.status === 'downloading' || pending;
   const active = downloadState?.status === 'downloading' ? downloadState : undefined;
   const saved = !downloading && downloadState?.status === 'downloaded' ? downloadState : undefined;
 
@@ -73,11 +71,15 @@ export default function CollectionFileRow({ cid, fileInfo, online, compact = fal
   }
 
   const handleAction = () => {
+    if (downloading) {
+      if (accountId) cancel.mutate({ accountId, key });
+      return;
+    }
     if (saved) {
       reveal.mutate({ path: saved.path });
       return;
     }
-    if (!online || !accountId || !fileInfo.fid || downloading) return;
+    if (!online || !accountId || !fileInfo.fid) return;
     download.mutate();
   };
 
@@ -93,18 +95,19 @@ export default function CollectionFileRow({ cid, fileInfo, online, compact = fal
       <Button
         size="sm"
         variant={saved ? 'secondary' : 'ghost'}
-        isDisabled={!saved && (!online || !accountId || !fileInfo.fid || downloading)}
+        aria-label={downloading ? `取消下载：${fileInfo.name || '未命名文件'}` : undefined}
+        isDisabled={downloading ? !accountId || cancel.isPending : !saved && (!online || !accountId || !fileInfo.fid)}
         onPress={handleAction}
         className="shrink-0"
       >
         {downloading ? (
-          <Spinner size="sm" color="current" className="size-3.5" />
+          <X className="size-3.5" aria-hidden="true" />
         ) : saved ? (
           <FolderOpen className="size-3.5" aria-hidden="true" />
         ) : (
           <Download className="size-3.5" aria-hidden="true" />
         )}
-        {downloading ? '下载中' : saved ? revealLabel : '下载'}
+        {downloading ? '取消' : saved ? revealLabel : '下载'}
       </Button>
     </div>
   );

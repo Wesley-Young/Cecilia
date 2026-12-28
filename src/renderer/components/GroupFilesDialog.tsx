@@ -12,8 +12,9 @@ import { VList, type VListHandle } from 'virtua';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon, FolderIcon } from '@/components/FileIcon';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
+import { cancelDownload, startFileDownload, usePendingDownload } from '@/lib/download';
 import { fileSize, listTime } from '@/lib/format';
-import { core, coreClient, errorMessage, shell, shellClient } from '@/lib/rpc';
+import { core, errorMessage, shell, shellClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 import { hasPeerUpload, startUploadBatch, uploadPickedFile, usePeerUpload } from '@/lib/upload';
 
@@ -124,23 +125,33 @@ function FolderRow({
 function FileRow({
   file,
   uploader,
+  accountId,
+  downloadKey,
   state,
   revealLabel,
   onDownload,
+  onCancel,
   onReveal,
 }: {
   file: GroupFile;
   uploader: string;
+  accountId: string | null;
+  downloadKey: string;
   state: FileDownloadState | undefined;
   revealLabel: string;
   onDownload: (file: GroupFile) => void;
+  onCancel: (file: GroupFile) => void;
   onReveal: (file: GroupFile, path: string) => void;
 }) {
   const [menuAt, setMenuAt] = useState<MenuPosition>();
-  const downloading = state?.status === 'downloading';
-  const saved = state?.status === 'downloaded' ? state : undefined;
+  const pending = usePendingDownload(accountId, downloadKey);
+  const activeState = state?.status === 'downloading' ? state : undefined;
+  const downloading = activeState !== undefined || pending;
+  const saved = !downloading && state?.status === 'downloaded' ? state : undefined;
   const percent =
-    downloading && state.total > 0 ? Math.min(100, Math.round((state.received / state.total) * 100)) : undefined;
+    activeState && activeState.total > 0
+      ? Math.min(100, Math.round((activeState.received / activeState.total) * 100))
+      : undefined;
 
   const size = file.size > 0 ? fileSize(file.size) : '';
   const time = file.uploadedTime > 0 ? listTime(file.uploadedTime) : '';
@@ -148,10 +159,10 @@ function FileRow({
 
   let transferDetail: string | undefined;
   if (downloading) {
-    if (percent !== undefined) {
-      transferDetail = `${fileSize(state.received)} / ${fileSize(state.total)}`;
-    } else if (state.received > 0) {
-      transferDetail = `已接收 ${fileSize(state.received)}`;
+    if (percent !== undefined && activeState) {
+      transferDetail = `${fileSize(activeState.received)} / ${fileSize(activeState.total)}`;
+    } else if (activeState && activeState.received > 0) {
+      transferDetail = `已接收 ${fileSize(activeState.received)}`;
     } else {
       transferDetail = '准备下载…';
     }
@@ -169,102 +180,123 @@ function FileRow({
     setMenuAt({ x: event.clientX, y: event.clientY });
   };
 
-  const actionLabel = downloading
-    ? `正在下载：${file.name}${percent === undefined ? '' : `（${percent}%）`}`
-    : saved
-      ? `${revealLabel}：${file.name}`
-      : `下载文件：${file.name}`;
+  const actionLabel = saved ? `${revealLabel}：${file.name}` : `下载文件：${file.name}`;
 
-  return (
+  const rowClassName = `group relative flex w-full items-center gap-3 overflow-hidden px-4 py-2.5 text-left outline-none transition-colors hover:bg-default-hover ${
+    menuAt ? 'bg-default-hover' : ''
+  }`;
+
+  const rowContent = (
     <>
-      <button
-        type="button"
-        aria-label={actionLabel}
-        aria-busy={downloading}
-        onClick={onPress}
-        onContextMenu={onContextMenu}
-        className={`group relative flex w-full cursor-pointer items-center gap-3 overflow-hidden px-4 py-2.5 text-left outline-none transition-colors hover:bg-default-hover focus-visible:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
-          menuAt ? 'bg-default-hover' : ''
-        }`}
-      >
-        <FileIcon name={file.name} size="md" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate font-medium text-sm leading-snug" title={file.name}>
-            {file.name}
-          </span>
-          {downloading ? (
-            <span className="truncate text-muted text-xs leading-4 tabular-nums">{transferDetail}</span>
-          ) : (
-            (uploader || expiry) && (
-              <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4">
-                {uploader && <span className="truncate text-muted">{uploader}</span>}
-                {expiry && (
-                  <Chip
-                    size="sm"
-                    variant="soft"
-                    color={expiry.expired ? 'danger' : 'warning'}
-                    className="h-4 shrink-0 px-1.5 text-[10px] leading-none"
-                  >
-                    {expiry.label}
-                  </Chip>
-                )}
-              </span>
-            )
-          )}
+      <FileIcon name={file.name} size="md" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate font-medium text-sm leading-snug" title={file.name}>
+          {file.name}
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
-          {downloading ? (
-            <span className="font-medium text-accent text-xs leading-4">
-              {percent === undefined ? '下载中' : `${percent}%`}
+        {downloading ? (
+          <span className="truncate text-muted text-xs leading-4 tabular-nums">{transferDetail}</span>
+        ) : (
+          (uploader || expiry) && (
+            <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4">
+              {uploader && <span className="truncate text-muted">{uploader}</span>}
+              {expiry && (
+                <Chip
+                  size="sm"
+                  variant="soft"
+                  color={expiry.expired ? 'danger' : 'warning'}
+                  className="h-4 shrink-0 px-1.5 text-[10px] leading-none"
+                >
+                  {expiry.label}
+                </Chip>
+              )}
             </span>
-          ) : (
-            <>
-              {size && <span className="text-muted text-xs leading-4">{size}</span>}
-              {time && <span className="text-[11px] text-muted/80 leading-4">{time}</span>}
-            </>
-          )}
-        </span>
+          )
+        )}
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
+        {downloading ? (
+          <span className="font-medium text-accent text-xs leading-4">
+            {percent === undefined ? '下载中' : `${percent}%`}
+          </span>
+        ) : (
+          <>
+            {size && <span className="text-muted text-xs leading-4">{size}</span>}
+            {time && <span className="text-[11px] text-muted/80 leading-4">{time}</span>}
+          </>
+        )}
+      </span>
+      {downloading ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          isIconOnly
+          aria-label={`取消下载：${file.name}`}
+          onPress={() => onCancel(file)}
+          className="size-7 min-w-7 shrink-0 text-muted hover:text-foreground"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+      ) : (
         <span
           aria-hidden="true"
           className="flex size-7 shrink-0 items-center justify-center text-muted transition-colors group-hover:text-foreground"
         >
-          {downloading ? (
-            <Spinner size="sm" />
-          ) : saved ? (
-            <FolderOpen className="size-4" />
-          ) : (
-            <Download className="size-4" />
-          )}
+          {saved ? <FolderOpen className="size-4" /> : <Download className="size-4" />}
         </span>
-        {downloading && (
-          <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-separator/60">
-            <span
-              className={`block h-full bg-accent transition-[width] duration-150 ease-out ${
-                percent === undefined ? 'w-1/3 animate-pulse' : ''
-              }`}
-              style={percent === undefined ? undefined : { width: `${percent}%` }}
-            />
-          </span>
-        )}
-      </button>
+      )}
+      {downloading && (
+        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-separator/60">
+          <span
+            className={`block h-full bg-accent transition-[width] duration-150 ease-out ${
+              percent === undefined ? 'w-1/3 animate-pulse' : ''
+            }`}
+            style={percent === undefined ? undefined : { width: `${percent}%` }}
+          />
+        </span>
+      )}
+    </>
+  );
+
+  return (
+    <>
+      {downloading ? (
+        <div aria-busy="true" onContextMenu={onContextMenu} className={rowClassName}>
+          {rowContent}
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label={actionLabel}
+          onClick={onPress}
+          onContextMenu={onContextMenu}
+          className={`${rowClassName} cursor-pointer focus-visible:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset`}
+        >
+          {rowContent}
+        </button>
+      )}
       <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
         <Dropdown.Menu
           aria-label="文件操作"
           autoFocus="first"
           className="gap-0.5"
-          disabledKeys={downloading ? ['download', 'redownload'] : undefined}
           onAction={(key) => {
             setMenuAt(undefined);
             if (key === 'download' || key === 'redownload') onDownload(file);
+            if (key === 'cancel') onCancel(file);
             if (key === 'reveal' && saved) onReveal(file, saved.path);
           }}
         >
+          {downloading && (
+            <ContextMenuItem id="cancel" variant="danger" icon={<X className="size-3.5" />} label="取消下载" />
+          )}
           {saved && <ContextMenuItem id="reveal" icon={<FolderOpen className="size-3.5" />} label={revealLabel} />}
-          <ContextMenuItem
-            id={saved ? 'redownload' : 'download'}
-            icon={<Download className="size-3.5" />}
-            label={saved ? '重新下载' : '下载'}
-          />
+          {!downloading && (
+            <ContextMenuItem
+              id={saved ? 'redownload' : 'download'}
+              icon={<Download className="size-3.5" />}
+              label={saved ? '重新下载' : '下载'}
+            />
+          )}
         </Dropdown.Menu>
       </ContextMenu>
     </>
@@ -275,7 +307,6 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
   const [path, setPath] = useState<Crumb[]>([rootCrumb]);
   const [query, setQuery] = useState('');
-  const [resolving, setResolving] = useState<ReadonlySet<string>>(() => new Set());
   const uploading = usePeerUpload(peer, 'group-files');
   const listRef = useRef<VListHandle>(null);
   const current = path.at(-1) ?? rootCrumb;
@@ -310,42 +341,14 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   const info = useQuery(shell.system.info.queryOptions());
 
   const download = useMutation({
-    mutationFn: async (input: {
-      accountId: string;
-      peer: Peer;
-      fileId: string;
-      hash: string | null;
-      outgoing: boolean;
-      name: string;
-      size: number;
-    }) => {
-      setResolving((previous) => new Set(previous).add(input.fileId));
-      let url: string;
-      try {
-        url = await coreClient.media.fileUrl.query({
-          peer: input.peer,
-          fileId: input.fileId,
-          hash: input.hash,
-          outgoing: input.outgoing,
-        });
-      } finally {
-        setResolving((previous) => {
-          if (!previous.has(input.fileId)) return previous;
-          const next = new Set(previous);
-          next.delete(input.fileId);
-          return next;
-        });
-      }
-      return shellClient.downloads.start.mutate({
-        accountId: input.accountId,
-        peer: input.peer,
-        fileId: input.fileId,
-        name: input.name,
-        size: input.size,
-        url,
-      });
+    mutationFn: startFileDownload,
+    onSuccess: (result) => {
+      if (result.status === 'downloaded') toast(`已下载 ${result.fileName}`);
     },
-    onSuccess: (result) => toast(`已下载 ${result.fileName}`),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const cancel = useMutation({
+    mutationFn: ({ accountId: id, key }: { accountId: string; key: string }) => cancelDownload(id, key),
     onError: (error) => toast.danger(errorMessage(error)),
   });
   const forget = useMutation(shell.downloads.forget.mutationOptions());
@@ -460,6 +463,11 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
       name: file.name,
       size: file.size,
     });
+  };
+
+  const cancelFileDownload = (file: GroupFile) => {
+    if (!accountId) return;
+    cancel.mutate({ accountId, key: fileDownloadKey(peer, file.fileId) });
   };
 
   const revealSaved = (file: GroupFile, savedPath: string) => {
@@ -622,16 +630,12 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
               key={row.key}
               file={row.file}
               uploader={nameOf(row.file.uploaderUin)}
-              state={(() => {
-                const currentState = downloads.data?.[fileDownloadKey(peer, row.file.fileId)];
-                if (currentState?.status === 'downloading') return currentState;
-                if (resolving.has(row.file.fileId)) {
-                  return { status: 'downloading', received: 0, total: Math.max(0, row.file.size) };
-                }
-                return currentState;
-              })()}
+              accountId={accountId}
+              downloadKey={fileDownloadKey(peer, row.file.fileId)}
+              state={downloads.data?.[fileDownloadKey(peer, row.file.fileId)]}
               revealLabel={revealLabel}
               onDownload={startDownload}
+              onCancel={cancelFileDownload}
               onReveal={revealSaved}
             />
           );
