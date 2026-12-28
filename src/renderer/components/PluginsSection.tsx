@@ -52,6 +52,7 @@ import {
   Puzzle,
   QrCode,
   RefreshCw,
+  ScanQrCode,
   SeparatorVertical,
   Settings,
   ShieldAlert,
@@ -83,6 +84,7 @@ const extensionIcons: Partial<Record<string, LucideIcon>> = {
   [bundledExtensionIds.imageSummary]: Captions,
   [bundledExtensionIds.windowTitle]: AppWindow,
   [bundledExtensionIds.qmPreview]: QrCode,
+  [bundledExtensionIds.qrScan]: ScanQrCode,
   [bundledExtensionIds.quickLogin]: KeyRound,
   [bundledExtensionIds.messagePb]: Binary,
 };
@@ -106,6 +108,7 @@ const bundledPluginCategoryMap = {
   [bundledExtensionIds.imageSummary]: 'chat-enhance',
   [bundledExtensionIds.qmPreview]: 'chat-enhance',
   [bundledExtensionIds.githubPreview]: 'utilities',
+  [bundledExtensionIds.qrScan]: 'utilities',
   [bundledExtensionIds.windowTitle]: 'utilities',
   [bundledExtensionIds.messagePb]: 'utilities',
 } satisfies Record<BundledExtensionId, BundledPluginCategoryId>;

@@ -16,10 +16,13 @@ import type {
   MainExtensionModule,
   MainExtensionRpcHandler,
   MainExtensionStorage,
+  MediaReadOptions,
+  MediaReadResult,
   MessageAroundOptions,
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  ReadableMediaTarget,
   ResolvableMediaSegment,
 } from '@acidify/cecilia-plugin-sdk/main';
 
@@ -41,10 +44,13 @@ export {
   type MainExtensionModule,
   type MainExtensionRpcHandler,
   type MainExtensionStorage,
+  type MediaReadOptions,
+  type MediaReadResult,
   type MessageAroundOptions,
   type MessageAroundPage,
   type MessageSearchOptions,
   type MessageSearchPage,
+  type ReadableMediaTarget,
   type ResolvableMediaSegment,
 };
 

@@ -194,6 +194,7 @@ export const bundledExtensionIds = {
   imageSummary: 'cecilia.image-summary',
   windowTitle: 'cecilia.window-title',
   qmPreview: 'cecilia.qm-preview',
+  qrScan: 'cecilia.qr-scan',
   quickLogin: 'cecilia.quick-login',
   messagePb: 'cecilia.message-pb',
 } as const;
@@ -535,6 +536,17 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     permissions: ['network', 'cache', 'contacts:read'],
   },
   {
+    id: bundledExtensionIds.qrScan,
+    name: '二维码识别',
+    description: '在看图器右键菜单中识别图片内的二维码',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: true,
+    permissions: ['media:read'],
+  },
+  {
     id: bundledExtensionIds.quickLogin,
     name: '网页快捷登录',
     description: '在浏览器 QQ 登录页一键快捷登录当前账号',
@@ -567,6 +579,7 @@ export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string,
   [bundledExtensionIds.imageSummary]: { summary: defaultCustomImageSummary },
   [bundledExtensionIds.windowTitle]: { template: defaultWindowTitleTemplate },
   [bundledExtensionIds.qmPreview]: {},
+  [bundledExtensionIds.qrScan]: {},
   [bundledExtensionIds.quickLogin]: {},
   [bundledExtensionIds.messagePb]: {},
 };

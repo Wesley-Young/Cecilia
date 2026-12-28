@@ -51,6 +51,7 @@ import {
   writeCacheMap,
   writeKvMap,
 } from './kv.ts';
+import { type ProtocolMediaReaders, readExtensionMediaTarget } from './media.ts';
 import {
   type BeforeNotifyHook,
   type BeforeNotifyInput,
@@ -64,8 +65,11 @@ import {
   type ExtensionMenuItemInput,
   type MainExtensionContext,
   type MainExtensionRpcHandler,
+  type MediaReadOptions,
+  type MediaReadResult,
   type MessageAroundPage,
   type MessageSearchPage,
+  type ReadableMediaTarget,
 } from './types.ts';
 import { PluginUpdater, type UpdatablePluginTarget } from './updater.ts';
 
@@ -318,6 +322,7 @@ export class ExtensionHostService {
   private readonly prefs: ShellPrefsStore;
   private readonly logger: Logger;
   private readonly updater: PluginUpdater;
+  private protocolMediaReaders: ProtocolMediaReaders | undefined;
   private readonly reservedBundledIds: ReadonlySet<string>;
   private readonly records = new Map<string, ExtensionRecord>();
   private readonly devWatchers = new Map<string, DevWatcherEntry>();
@@ -527,6 +532,35 @@ export class ExtensionHostService {
       await host.persistExtensionConfig(windowTitleId, migratedWindowTitleConfig);
     }
     return host;
+  }
+
+  attachProtocolMediaReaders(readers: ProtocolMediaReaders) {
+    this.protocolMediaReaders = readers;
+  }
+
+  async readExtensionMedia(
+    extensionId: string,
+    target: ReadableMediaTarget,
+    options?: MediaReadOptions,
+  ): Promise<MediaReadResult> {
+    const record = this.records.get(extensionId);
+    if (!record) {
+      throw new AppError('not_found', `未找到插件 ${extensionId}`);
+    }
+    const { manifest } = record.definition;
+    if (!record.enabled && !manifest.essential) {
+      throw new AppError('precondition_failed', `插件 ${extensionId} 未启用`);
+    }
+    if (!manifest.essential) {
+      assertPermission(manifest, 'media:read');
+    }
+    if (!this.protocolMediaReaders) {
+      throw new AppError('bad_gateway', '媒体服务尚未就绪');
+    }
+    return await readExtensionMediaTarget(target, options, {
+      ...this.protocolMediaReaders,
+      accounts: this.accounts,
+    });
   }
 
   private getUpdatableTargets(): UpdatablePluginTarget[] {
@@ -2130,6 +2164,18 @@ export class ExtensionHostService {
                 context.signal,
               );
           }
+        },
+        read: async (target, options) => {
+          if (!manifest.essential) {
+            assertPermission(manifest, 'media:read');
+          }
+          if (!this.protocolMediaReaders) {
+            throw new AppError('bad_gateway', '媒体服务尚未就绪');
+          }
+          return await readExtensionMediaTarget(target, options, {
+            ...this.protocolMediaReaders,
+            accounts: this.accounts,
+          });
         },
       },
       events: {

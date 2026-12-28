@@ -7,7 +7,12 @@ import { type ExtensionHostOptions, ExtensionHostService } from './service.ts';
 
 export const ExtensionHostPlugin = definePlugin({
   name: 'extensions',
-  inject: { network: NetworkService, secrets: SecretStore, accounts: AccountBackend, prefs: ShellPrefsStore },
+  inject: {
+    network: NetworkService,
+    secrets: SecretStore,
+    accounts: AccountBackend,
+    prefs: ShellPrefsStore,
+  },
   provides: [ExtensionHostService],
   async apply(ctx, options: ExtensionHostOptions) {
     ctx.provide(

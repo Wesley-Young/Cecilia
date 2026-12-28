@@ -5,6 +5,7 @@ export const appScheme = 'app';
 export const appHost = 'cecilia';
 export const appOrigin = `${appScheme}://${appHost}`;
 export const rpcEndpoint = '/api/trpc';
+export const extensionMediaPath = '/api/ext-media';
 export const facesPrefix = '/faces/';
 export const avatarsPrefix = '/avatars/';
 export const customFacesPrefix = '/custom-faces/';

@@ -1,3 +1,4 @@
+import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { protocol } from 'electron';
 
@@ -6,6 +7,7 @@ import { AccountBackend } from '#main/plugins/accounts/service.ts';
 import { AppearanceService } from '#main/plugins/appearance/service.ts';
 import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { DownloadService } from '#main/plugins/downloads/service.ts';
+import { extensionMediaRequestSchema } from '#main/plugins/extensions/media.ts';
 import { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
 import { NtqqImportService } from '#main/plugins/ntqq-import/service.ts';
@@ -31,6 +33,7 @@ import {
   avatarsPrefix,
   collectionMediaPath,
   customFacesPrefix,
+  extensionMediaPath,
   extensionsPrefix,
   facesPrefix,
   imagesPrefix,
@@ -66,6 +69,11 @@ export const ProtocolPlugin = definePlugin({
   apply(ctx, options: ProtocolOptions) {
     const qzoneMedia = createQzoneMediaHandler(ctx.logger);
     const collectionMedia = createCollectionMediaHandler(ctx.logger);
+    ctx.extensions.attachProtocolMediaReaders({
+      media: ctx.media,
+      readQzoneMedia: qzoneMedia.read,
+      readCollectionMedia: collectionMedia.read,
+    });
     const router = createShellRouter(
       options.info,
       ctx.window,
@@ -107,6 +115,66 @@ export const ProtocolPlugin = definePlugin({
             if (error.code === 'INTERNAL_SERVER_ERROR') ctx.logger.error(`RPC ${path ?? '<unknown>'} failed`, error);
           },
         });
+      }
+      if (url.pathname === extensionMediaPath) {
+        if (request.method !== 'POST') {
+          return new Response(JSON.stringify({ message: '不支持的请求方式' }), {
+            status: 405,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          });
+        }
+        let body: unknown;
+        try {
+          body = await request.json();
+        } catch {
+          return new Response(JSON.stringify({ message: '请求体格式无效' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          });
+        }
+        const parsed = extensionMediaRequestSchema.safeParse(body);
+        if (!parsed.success) {
+          return new Response(JSON.stringify({ message: parsed.error.issues[0]?.message ?? '参数无效' }), {
+            status: 400,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          });
+        }
+        try {
+          const result = await ctx.extensions.readExtensionMedia(parsed.data.extensionId, parsed.data.target, {
+            ...(parsed.data.maxBytes !== undefined ? { maxBytes: parsed.data.maxBytes } : {}),
+            signal: request.signal,
+          });
+          const responseBytes = new Uint8Array(result.data.byteLength);
+          responseBytes.set(result.data);
+          return new Response(responseBytes, {
+            headers: {
+              'content-type': result.mimeType,
+              'cache-control': 'no-store',
+              'x-content-type-options': 'nosniff',
+              ...(result.fileName ? { 'x-cecilia-media-filename': encodeURIComponent(result.fileName) } : {}),
+            },
+          });
+        } catch (error) {
+          if (error instanceof Error && error.name === 'AbortError') {
+            return new Response(null, { status: 499 });
+          }
+          const statusByKind: Record<AppErrorKind, number> = {
+            bad_request: 400,
+            precondition_failed: 403,
+            not_found: 404,
+            conflict: 409,
+            bad_gateway: 502,
+          };
+          const status = error instanceof AppError ? statusByKind[error.kind] : 500;
+          const message = error instanceof AppError ? error.message : '读取媒体失败';
+          if (!(error instanceof AppError)) {
+            ctx.logger.error(`Extension media read failed for ${parsed.data.extensionId}`, error);
+          }
+          return new Response(JSON.stringify({ message }), {
+            status,
+            headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+          });
+        }
       }
       if (url.pathname === appearancePath) {
         return new Response(ctx.appearance.css(), {

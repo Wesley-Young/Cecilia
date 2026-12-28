@@ -54,6 +54,7 @@
     "@acidify/cecilia-plugin-sdk": "workspace:*",
     "@acidify/cecilia-plus-one": "workspace:*",
     "@acidify/cecilia-qm-preview": "workspace:*",
+    "@acidify/cecilia-qr-scan": "workspace:*",
     "@acidify/cecilia-quick-login": "workspace:*",
     "@acidify/cecilia-rpc": "workspace:*",
     "@acidify/cecilia-server": "workspace:*",

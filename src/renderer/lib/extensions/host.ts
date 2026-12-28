@@ -722,6 +722,43 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
             });
         }
       },
+      read: async (target, options) => {
+        assertExtensionPermission(id, 'media:read');
+        const response = await fetch('/api/ext-media', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            extensionId: id,
+            target,
+            ...(options?.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+          }),
+          signal: options?.signal,
+        });
+        if (!response.ok) {
+          let message = '读取媒体失败';
+          try {
+            const payload = (await response.json()) as { message?: unknown };
+            if (typeof payload.message === 'string' && payload.message.trim()) {
+              message = payload.message;
+            }
+          } catch {
+            // Fall back to default error message when body is not JSON.
+          }
+          throw new Error(message);
+        }
+        const data = new Uint8Array(await response.arrayBuffer());
+        const mimeType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'application/octet-stream';
+        const rawFileName = response.headers.get('x-cecilia-media-filename');
+        let fileName: string | undefined;
+        if (rawFileName) {
+          try {
+            fileName = decodeURIComponent(rawFileName);
+          } catch {
+            fileName = rawFileName;
+          }
+        }
+        return { data, mimeType, ...(fileName ? { fileName } : {}) };
+      },
     },
     links: {
       registerHandler: (handler) => bag.add(registerLinkHandler(id, handler)),

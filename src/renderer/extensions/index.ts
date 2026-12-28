@@ -6,6 +6,7 @@ import { imageSummaryRendererPlugin } from '@acidify/cecilia-image-summary/rende
 import { messagePbRendererPlugin } from '@acidify/cecilia-message-pb/renderer';
 import { plusOneRendererPlugin } from '@acidify/cecilia-plus-one/renderer';
 import { qmPreviewRendererPlugin } from '@acidify/cecilia-qm-preview/renderer';
+import { qrScanRendererPlugin } from '@acidify/cecilia-qr-scan/renderer';
 import { quickLoginRendererPlugin } from '@acidify/cecilia-quick-login/renderer';
 import { slashFaceRendererPlugin } from '@acidify/cecilia-slash-face/renderer';
 import { windowTitleRendererPlugin } from '@acidify/cecilia-window-title/renderer';
@@ -64,6 +65,7 @@ export const bundledRendererExtensions: readonly RendererExtensionDefinition[] =
   { id: bundledExtensionIds.imageSummary, ...imageSummaryRendererPlugin },
   { id: bundledExtensionIds.windowTitle, ...windowTitleRendererPlugin },
   { id: bundledExtensionIds.qmPreview, ...qmPreviewRendererPlugin },
+  { id: bundledExtensionIds.qrScan, ...qrScanRendererPlugin },
   { id: bundledExtensionIds.quickLogin, ...quickLoginRendererPlugin },
   { id: bundledExtensionIds.messagePb, ...messagePbRendererPlugin },
 ];

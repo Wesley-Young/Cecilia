@@ -53,6 +53,11 @@ const qmPreviewMainExtension: BundledMainExtensionDefinition = {
   ...qmPreviewMainPlugin,
 };
 
+const qrScanMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.qrScan),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.qrScan],
+};
+
 const messagePbMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.messagePb),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.messagePb],
@@ -74,6 +79,7 @@ export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = 
   imageSummaryMainExtension,
   windowTitleMainExtension,
   qmPreviewMainExtension,
+  qrScanMainExtension,
   quickLoginMainExtension,
   messagePbMainExtension,
   ...essentialMainExtensions,

@@ -2,7 +2,7 @@ import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { createContext, useContext } from 'react';
 
 import { filterSlotEntries, useMenuItems, useSlotEntries } from './registry';
-import type { ResolvedMenuItem } from './types';
+import type { MediaViewerImage, ResolvedMenuItem } from './types';
 
 /** Message-level context supplied by `MessageBubble` so context menus and floating headers stay decoupled from features. */
 export interface MessageRowContextValue {
@@ -35,21 +35,22 @@ export function useHasMessageMenuHeader(): boolean {
   );
 }
 
-/** Resolves `menu.message` extension items for the enclosing message row, or an empty list outside a message row. */
+/** Resolves `menu.message` extension items for the enclosing message row or a standalone image target (e.g. forwards). */
 export function useRowMessageMenuItems(
   enabled = true,
-  extra?: { linkHref?: string; selectedText?: string },
+  extra?: { linkHref?: string; selectedText?: string; image?: MediaViewerImage; imageReady?: boolean },
 ): readonly ResolvedMenuItem[] {
   const row = useMessageRowContext();
   return useMenuItems(
     'menu.message',
-    enabled && row
+    enabled && (row || extra?.image)
       ? {
-          message: row.message,
-          peer: row.message.peer,
-          ...(row.recalling ? { recalling: true } : {}),
+          ...(row ? { message: row.message, peer: row.message.peer } : {}),
+          ...(row?.recalling ? { recalling: true } : {}),
           ...(extra?.selectedText ? { selectedText: extra.selectedText } : {}),
           ...(extra?.linkHref ? { linkHref: extra.linkHref } : {}),
+          ...(extra?.image ? { image: extra.image } : {}),
+          ...(extra?.imageReady !== undefined ? { imageReady: extra.imageReady } : {}),
         }
       : undefined,
   );

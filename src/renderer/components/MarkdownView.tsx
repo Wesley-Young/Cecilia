@@ -1,4 +1,4 @@
-import { Dropdown, toast } from '@heroui/react';
+import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
@@ -32,6 +32,7 @@ import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { useImageViewer } from '@/components/ImageViewer';
 import PersonButton from '@/components/PersonButton';
 import { copyImage, imageSrcAttr, imageSubTypeAttr, imageSummaryAttr } from '@/lib/clipboard';
+import { useMenuItems } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
 import { type MathBlockToken, type MathInlineToken, markdownImageItemId, parseMarkdownTokens } from '@/lib/markdown';
 import { errorMessage } from '@/lib/rpc';
@@ -256,6 +257,17 @@ function MarkdownImage({
   const meta: MarkdownImageMeta = useMemo(() => parseMarkdownImageAlt(rawAlt), [rawAlt]);
   const failed = !url || brokenSrc === url;
   const ready = url !== undefined && loadedSrc === url && !failed;
+  const extMenuItems = useMenuItems(
+    'menu.message',
+    menuAt && url
+      ? {
+          ...(source?.message ? { message: source.message } : {}),
+          ...(source?.chat ? { peer: source.chat } : {}),
+          image: { type: 'url', url, summary: meta.alt },
+          imageReady: ready,
+        }
+      : undefined,
+  );
   const hasExplicitSize = meta.width !== undefined && meta.height !== undefined;
   const sized = hasExplicitSize ? computeSizedBox(meta.width as number, meta.height as number) : undefined;
 
@@ -380,11 +392,22 @@ function MarkdownImage({
             if (key === 'copy-url' && url) {
               navigator.clipboard.writeText(url).catch(() => toast.danger('复制失败'));
             }
+            extMenuItems.find((item) => item.key === key)?.run();
           }}
         >
           {ready && openViewer && <ContextMenuItem id="view" icon={<Expand className="size-3.5" />} label="查看大图" />}
           {ready && <ContextMenuItem id="copy-image" icon={<Copy className="size-3.5" />} label="复制图片" />}
           <ContextMenuItem id="copy-url" icon={<Link2 className="size-3.5" />} label="复制图片链接" />
+          {extMenuItems.length > 0 && <Separator />}
+          {extMenuItems.map((item) => (
+            <ContextMenuItem
+              key={item.key}
+              id={item.key}
+              variant={item.variant === 'danger' ? 'danger' : 'default'}
+              icon={item.icon ?? <span className="size-3.5" />}
+              label={item.label}
+            />
+          ))}
         </Dropdown.Menu>
       </ContextMenu>
     </span>

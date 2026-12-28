@@ -18,6 +18,8 @@ import type {
   ImageFormat,
   ImageSubType,
   MarketFace,
+  MediaReadOptions,
+  MediaReadResult,
   MessageAroundOptions,
   MessageAroundPage,
   MessagePage,
@@ -27,6 +29,7 @@ import type {
   NoticeSegment,
   OutgoingContentSegment,
   Peer,
+  ReadableMediaTarget,
   ResolvableMediaSegment,
   Segment,
   SelfInfo,
@@ -39,10 +42,13 @@ export type {
   ExtensionAccountSnapshot,
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
+  MediaReadOptions,
+  MediaReadResult,
   MessageAroundOptions,
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  ReadableMediaTarget,
   ResolvableMediaSegment,
 };
 
@@ -480,6 +486,10 @@ export interface MenuContextMap {
     peer?: Peer;
     selectedText?: string;
     linkHref?: string;
+    /** Present when the context menu was opened directly on an image inside the message. */
+    image?: MediaViewerImage;
+    /** Whether the targeted image has finished loading. */
+    imageReady?: boolean;
     /** True while a recall request is currently in flight for this message. */
     recalling?: boolean;
   };
@@ -915,6 +925,8 @@ export interface RendererExtensionContext {
     openVideo(segment: VideoSegment, posterSrc?: string): void;
     /** Requires `media:read`. Resolves a temporary media URL for an image, video, record, or file segment. */
     resolveUrl(segment: ResolvableMediaSegment, context?: { peer: Peer; outgoing?: boolean }): Promise<string | null>;
+    /** Requires `media:read`. Reads bounded binary content for a media target, reusing host caches when available. */
+    read(target: ReadableMediaTarget, options?: MediaReadOptions): Promise<MediaReadResult>;
   };
 
   readonly links: {

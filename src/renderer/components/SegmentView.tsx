@@ -172,6 +172,7 @@ function fitVideo(width: number, height: number) {
  * the viewer.
  */
 function Picture(props: {
+  segment: PictureSegment;
   fileId?: string;
   src: string | undefined;
   progress?: ChatImageProgress;
@@ -193,6 +194,7 @@ function Picture(props: {
   onDelete?: () => void;
 }) {
   const {
+    segment,
     fileId,
     src,
     progress,
@@ -214,13 +216,13 @@ function Picture(props: {
   } = props;
   const copy = useMutation({ mutationFn: copyImage });
   const hasMenuHeader = useHasMessageMenuHeader();
-  const extMenuItems = useRowMessageMenuItems();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const failed = props.failed || (src !== undefined && src === broken);
   const ready = src !== undefined && src === loaded && !failed;
+  const extMenuItems = useRowMessageMenuItems(true, { image: segment, imageReady: ready });
   const showLoading = useDelayedVisible(!ready && !failed, 160);
   const minSide = Math.min(width, height);
   const showRing = showLoading && minSide >= minPictureRingSide;
@@ -454,6 +456,7 @@ function ImageView({
   const subType = segment.subType ?? 'normal';
   return (
     <Picture
+      segment={segment}
       fileId={segment.fileId}
       src={url.data}
       progress={progress}
@@ -526,6 +529,7 @@ export function PictureView({
   }
   return (
     <Picture
+      segment={segment}
       src={segment.url}
       subType="sticker"
       failed={false}

@@ -16,6 +16,8 @@ import type {
   Friend,
   Group,
   GroupMember,
+  MediaReadOptions,
+  MediaReadResult,
   MessageAlert,
   MessageAroundOptions,
   MessageAroundPage,
@@ -24,6 +26,7 @@ import type {
   MessageSearchPage,
   OutgoingContentSegment,
   Peer,
+  ReadableMediaTarget,
   ResolvableMediaSegment,
 } from './model.ts';
 
@@ -34,10 +37,13 @@ export type {
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
   ExtensionStorage,
+  MediaReadOptions,
+  MediaReadResult,
   MessageAroundOptions,
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  ReadableMediaTarget,
   ResolvableMediaSegment,
 };
 
@@ -225,6 +231,8 @@ export interface MainExtensionContext {
       segment: ResolvableMediaSegment,
       context?: { peer?: Peer; outgoing?: boolean; signal?: AbortSignal },
     ): Promise<string | null>;
+    /** Requires `media:read`. Reads bounded binary content for a media target, reusing host caches when available. */
+    read(target: ReadableMediaTarget, options?: MediaReadOptions): Promise<MediaReadResult>;
   };
 
   readonly events: {

@@ -213,6 +213,9 @@ catalogs:
     commander:
       specifier: ^15.1.0
       version: 15.1.0
+    jsqr:
+      specifier: 1.4.0
+      version: 1.4.0
     kysely:
       specifier: 0.29.8
       version: 0.29.8
@@ -285,6 +288,9 @@ importers:
       '@acidify/cecilia-qm-preview':
         specifier: workspace:*
         version: link:plugins/qm-preview
+      '@acidify/cecilia-qr-scan':
+        specifier: workspace:*
+        version: link:plugins/qr-scan
       '@acidify/cecilia-quick-login':
         specifier: workspace:*
         version: link:plugins/quick-login
@@ -737,6 +743,28 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.5
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.3
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
+  plugins/qr-scan:
+    dependencies:
+      '@acidify/cecilia-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      jsqr:
+        specifier: 'catalog:'
+        version: 1.4.0
+      lucide-react:
+        specifier: 'catalog:'
+        version: 1.91.0(@types/react@19.3.3)(react@19.3.1)
+    devDependencies:
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.3
@@ -2757,6 +2785,9 @@ packages:
 
   jsonfile@6.2.1:
     resolution: {integrity: sha512-zwOTdL3rFQ/lRdBnntKVOX6k5cKJwEc1HdilT71BWEu7J41gXIB2MRp+vxduPSwZJPWBxEzv4yH1wYLJGUHX4Q==}
+
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
 
   katex@0.19.1:
     resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
@@ -5708,6 +5739,8 @@ snapshots:
       universalify: 2.0.1
     optionalDependencies:
       graceful-fs: 4.2.12
+
+  jsqr@1.4.0: {}
 
   katex@0.19.1:
     dependencies:

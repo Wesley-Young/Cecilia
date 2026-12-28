@@ -93,9 +93,10 @@ Higher `priority` renders first (defaults to `0`).
 
 ### Context Menus (`ctx.menus.register(location, item)`)
 
-- `'menu.message'` context: `{ message?, peer?, selectedText?, linkHref? }`
+- `'menu.message'` context: `{ message?, peer?, selectedText?, linkHref?, image?, imageReady?, recalling? }` (`image?: MediaViewerImage` and `imageReady?: boolean` are provided when right-clicking directly on an image inside a message bubble, forwarded message, or Markdown message)
 - `'menu.conversation'` context: `{ conversation, online }`
 - `'menu.composer'` context: `{ peer, selectedText?, draftText }`
+- `'menu.image-viewer'` context: `{ image: MediaViewerImage, ready: boolean, online: boolean }`
 - Item fields: `{ id, command?, label, icon?, variant?: 'default' | 'danger', group?, priority?, when?, onAction? }` (`label` and `icon` may be functions of the menu context).
 
 ### Panels & Navigation Views (`ctx.panels.*`)
@@ -114,7 +115,8 @@ Higher `priority` renders first (defaults to `0`).
 - `ctx.links.open(url)` — open a URL through Cecilia's external link confirmation flow
 - `ctx.media.openImage(image)` / `ctx.media.openVideo(segment, posterSrc?)` — open Cecilia's built-in media viewer
 - `ctx.media.resolveUrl(segment, { peer, outgoing? }?)` (`media:read`) — resolves a temporary CDN/local URL for an `image`, `video`, `record`, or `file` segment
-- `ctx.overlays.open(key, ({ close }) => ReactNode)` / `ctx.overlays.close(key)` — mount custom modal/overlay portals
+- `ctx.media.read(target, { maxBytes?, signal? }?)` (`media:read`) — reads bounded binary content (`Promise<MediaReadResult>` with `{ data: Uint8Array; mimeType: string; fileName?: string }`) for a `ReadableMediaTarget` (`{ type: 'image'; fileId }` | `{ type: 'market-face'; url }` | `{ type: 'url'; url; summary? }`, directly accepting `MediaViewerImage` and image/market-face segments). Reuses Cecilia's local caches (`ImageCache`, `/qzone-media`, `/collection-media`, `data:`), streams raw bytes over a same-origin binary endpoint (avoiding renderer CSP `connect-src 'self'` and Canvas CORS taint), and enforces SSRF checks, image magic-byte validation, and a host byte ceiling (30 MiB).
+- `ctx.overlays.open(key, ({ close }) => ReactNode)` / `ctx.overlays.close(key)` — mount custom modal/overlay portals (active overlays automatically suppress `ImageViewer` global `Esc`/navigation shortcuts while open)
 
 ### Message Pipelines & Composable Renderers (`ctx.messages.*`)
 
@@ -146,7 +148,7 @@ Import pure data types, constants, and zero-dependency helpers directly from `@a
 - `Segment` discriminated union (`text`, `mention`, `face`, `reply`, `image`, `record`, `video`, `file`, `forward`, `market-face`, `light-app`, `markdown`, notice types, `unknown`)
 - `OutgoingContentSegment` (`text`, `mention`, `face`, `image`, `market-face`)
 - `TextPart`, `splitTextLinks(text)`, `maxMessageTextLength`, `maxImageSummaryLength`
-- `MessageAlert`, `AccountStatus`, `ExtensionAccountSnapshot`, `ExtensionLoginStateKind`, `ImageFormat`, `ImageSubType`
+- `MessageAlert`, `AccountStatus`, `ExtensionAccountSnapshot`, `ExtensionLoginStateKind`, `ImageFormat`, `ImageSubType`, `ResolvableMediaSegment`, `ReadableMediaTarget`, `MediaReadOptions`, `MediaReadResult`
 
 ## Host Runtime Bridge (`globalThis.__CECILIA_SDK__`)
 

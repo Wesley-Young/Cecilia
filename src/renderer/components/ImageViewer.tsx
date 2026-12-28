@@ -26,7 +26,7 @@ import {
 } from '@/components/ImageProgressRing';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { copyImage } from '@/lib/clipboard';
-import { extractGalleryImages, registerImageViewerOpener, useMenuItems } from '@/lib/extensions/registry';
+import { extractGalleryImages, registerImageViewerOpener, useMenuItems, useOverlays } from '@/lib/extensions/registry';
 import { customFaceSourceOf } from '@/lib/faces';
 import { fileSize } from '@/lib/format';
 import { chatImageOptions, retryChatImage, useChatImageProgress } from '@/lib/image-cache';
@@ -640,10 +640,11 @@ function Stage({
   }, [longMode, menuAt, ready, zoom]);
 
   const bindings = useKeybindings();
+  const hasOverlay = useOverlays().length > 0;
   useKeybindingViewer('image-viewer');
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (exiting || menuAt || jumping || event.isComposing) return;
+      if (exiting || menuAt || jumping || hasOverlay || event.isComposing) return;
       const chord = chordOf(event);
       if (!chord) return;
       if (bindings['image.previous'].includes(chord)) {
@@ -663,7 +664,7 @@ function Stage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bindings, exiting, jumping, menuAt, onClose, onNext, onPrev]);
+  }, [bindings, exiting, hasOverlay, jumping, menuAt, onClose, onNext, onPrev]);
 
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     if (exiting || !hasMenuActions || jumping) return;

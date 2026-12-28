@@ -13,6 +13,7 @@ catalog:
   "@types/node": "^24.19.2"
   "@types/react": "^19.3.0"
   commander: "^15.1.0"
+  jsqr: "1.4.0"
   kysely: "0.29.8"
   lucide-react: "^1.66.0"
   mitt: "3.0.1"

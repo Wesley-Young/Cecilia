@@ -108,4 +108,24 @@ export interface ExtensionDomainEventMap {
   'account:changed': ExtensionAccountSnapshot;
 }
 
+/** Media targets whose bounded binary content can be read via `ctx.media.read`. */
+export type ReadableMediaTarget =
+  | { type: 'image'; fileId: string }
+  | { type: 'market-face'; url: string }
+  | { type: 'url'; url: string; summary?: string };
+
+/** Optional controls for reading bounded binary media via `ctx.media.read`. */
+export interface MediaReadOptions {
+  /** Optional upper bound in bytes (clamped to the host ceiling). */
+  maxBytes?: number;
+  signal?: AbortSignal;
+}
+
+/** Binary media payload returned by `ctx.media.read`. */
+export interface MediaReadResult {
+  readonly data: Uint8Array;
+  readonly mimeType: string;
+  readonly fileName?: string;
+}
+
 export type ExtensionDomainEventName = keyof ExtensionDomainEventMap;
