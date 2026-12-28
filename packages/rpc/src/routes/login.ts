@@ -18,6 +18,10 @@ export function loginRoutes(client: ChatClient, account: AccountService) {
       void client.login();
     }),
     logout: publicProcedure.input(logoutInput).mutation(({ input }) => client.logout(input)),
+    /** Drops any hung attempt and retries the saved session right away, resetting the reconnect backoff. */
+    reconnect: publicProcedure.mutation(() => {
+      void client.reconnect();
+    }),
     /** Drops the saved credentials and starts a QR code login, like `start`. */
     reset: publicProcedure.mutation(async () => {
       await account.resetSession();

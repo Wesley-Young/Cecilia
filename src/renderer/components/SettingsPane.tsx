@@ -28,6 +28,7 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   toast,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -42,6 +43,7 @@ import {
   Moon,
   Pipette,
   Plus,
+  RotateCw,
   Sun,
   Tag,
   Trash2,
@@ -1273,6 +1275,11 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
   const settings = useQuery({ ...core.settings.get.queryOptions(), enabled: configurable });
   const [adding, setAdding] = useState(false);
   const [removingActive, setRemovingActive] = useState<AccountProfile | null>(null);
+  const retryLogin = useMutation({
+    ...core.login.reconnect.mutationOptions(),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const reconnecting = state.kind === 'offline' || (state.kind === 'logging-in' && state.withSession);
   const self = state.kind === 'online' ? state.self : undefined;
   const profiles = accounts.data?.profiles ?? [];
   const activeId = accounts.data?.activeId ?? null;
@@ -1367,6 +1374,18 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
               <LogOut className="size-3.5" aria-hidden="true" />
               退出登录
             </Button>
+            {reconnecting && (
+              <Tooltip delay={300}>
+                <Tooltip.Trigger className="inline-flex shrink-0">
+                  <Button size="sm" variant="ghost" isIconOnly aria-label="重连" onPress={() => retryLogin.mutate()}>
+                    <RotateCw className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </Tooltip.Trigger>
+                <Tooltip.Content placement="top" className="text-xs">
+                  重连
+                </Tooltip.Content>
+              </Tooltip>
+            )}
             {configurable && activeProfile && (
               <Dropdown>
                 <Button size="sm" variant="ghost" isIconOnly aria-label="更多账号操作">

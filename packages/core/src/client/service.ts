@@ -164,6 +164,12 @@ export abstract class ChatClient {
   /** Logs in with the saved session, or shows a QR code when there is none. */
   abstract login(): Promise<void>;
 
+  /**
+   * Retries a dropped connection right away with the saved session, dropping any hung attempt and resetting the
+   * reconnect backoff. Does nothing when online or without a saved session.
+   */
+  abstract reconnect(): Promise<void>;
+
   /** Goes offline and pauses auto-login; clears saved login credentials only when `clearCredentials` is true. */
   abstract logout(options?: LogoutOptions): Promise<void>;
 

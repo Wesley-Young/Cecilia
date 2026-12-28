@@ -945,6 +945,26 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
+  /** Detaches the active connection without waiting for network teardown, so a hung attempt cannot block a new one. */
+  private abandonConnection() {
+    const connection = this.connection;
+    if (!connection) return;
+    this.connection = undefined;
+    this.rkeys.clear();
+    connection.abortController.abort();
+    connection.unsubscribeEvents();
+    const disconnectError = new AppError('precondition_failed', '连接已断开');
+    for (const pending of [...connection.pendingTranscriptions]) {
+      pending.reject(disconnectError);
+    }
+    connection.pendingTranscriptions.clear();
+    connection.recentTranscriptions.clear();
+    void connection.client
+      .close()
+      .catch((error: unknown) => this.ctx.logger.debug(`Cannot close acidify client cleanly: ${describe(error)}`))
+      .finally(() => connection.scope.cancel());
+  }
+
   /** Detaches and stops the active client connection, cancelling any scheduled reconnect. */
   private async disconnect(sendOffline = true) {
     clearTimeout(this.retryTimer);
@@ -952,6 +972,20 @@ export class AcidifyClient extends ChatClient {
     const connection = this.connection;
     if (!connection) return;
     await this.destroyConnection(connection, sendOffline);
+  }
+
+  override reconnect(): Promise<void> {
+    if (this.disposed || !this.config || !this.hasSession) return Promise.resolve();
+    if (this.state.kind !== 'offline' && this.state.kind !== 'logging-in') return Promise.resolve();
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.retries = 0;
+    if (this.loggingIn) {
+      this.generation += 1;
+      this.loggingIn = undefined;
+      this.abandonConnection();
+    }
+    return this.retryLogin(false);
   }
 
   login(): Promise<void> {
@@ -965,7 +999,7 @@ export class AcidifyClient extends ChatClient {
     return this.loggingIn;
   }
 
-  private reconnect(sendOfflineOnDisconnect = false): Promise<void> {
+  private retryLogin(sendOfflineOnDisconnect = false): Promise<void> {
     if (this.disposed || !this.config || this.state.kind === 'online') return Promise.resolve();
     if (!this.loggingIn) {
       const attempt = this.doLogin(true, sendOfflineOnDisconnect).finally(() => {
@@ -984,7 +1018,7 @@ export class AcidifyClient extends ChatClient {
       clearTimeout(this.retryTimer);
       this.retryTimer = undefined;
       this.retries = 0;
-      void this.reconnect(false);
+      void this.retryLogin(false);
       return;
     }
     const longSleep = sleepMs === undefined || sleepMs >= resumeReconnectThresholdMs;
@@ -1304,7 +1338,7 @@ export class AcidifyClient extends ChatClient {
     this.retries += 1;
     this.setState({ kind: 'offline', reason, retryAt: Date.now() + delay });
     clearTimeout(this.retryTimer);
-    this.retryTimer = setTimeout(() => void this.reconnect(false), delay);
+    this.retryTimer = setTimeout(() => void this.retryLogin(false), delay);
   }
 
   async logout(options: LogoutOptions = {}) {
