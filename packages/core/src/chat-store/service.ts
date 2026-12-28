@@ -90,6 +90,62 @@ function needsForwardResIdBackfill(existingJson: string, incoming: readonly Segm
   return incoming.some((segment) => segment.type === 'forward' && segment.resId.length > 0);
 }
 
+const longMsgPlaceholderTitle = '标题';
+const longMsgPlaceholderSummary = '点击查看完整消息';
+
+/** Whether `segments` is a single QQ LongMsg degradation wrapper (`标题` / `点击查看完整消息`, empty preview). */
+function isLongMsgPlaceholder(segments: readonly Segment[]): boolean {
+  if (segments.length !== 1) return false;
+  const [only] = segments;
+  return (
+    only?.type === 'forward' &&
+    only.preview.length === 0 &&
+    only.title === longMsgPlaceholderTitle &&
+    only.summary === longMsgPlaceholderSummary
+  );
+}
+
+function parseStoredSegments(json: string): Segment[] | undefined {
+  try {
+    return JSON.parse(json) as Segment[];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether an existing stored row holds a QQ LongMsg degradation wrapper (saved before `@acidify/core` 2.0.0-rc.108
+ * automatically expanded single-message LongMsg payloads) that the incoming copy now resolves to real content or a
+ * non-empty `resId`.
+ *
+ * Introduced in v0.26.2 (2026-12-28) to self-heal historical LongMsg placeholder rows when history refreshes.
+ */
+function needsLongMsgPlaceholderBackfill(existingJson: string, incoming: readonly Segment[]): boolean {
+  if (!existingJson.includes('"forward"')) return false;
+  const existing = parseStoredSegments(existingJson);
+  if (!existing || !isLongMsgPlaceholder(existing)) return false;
+  if (!isLongMsgPlaceholder(incoming)) return true;
+  const existingForward = existing[0];
+  const incomingForward = incoming[0];
+  return (
+    existingForward?.type === 'forward' &&
+    incomingForward?.type === 'forward' &&
+    existingForward.resId.length === 0 &&
+    incomingForward.resId.length > 0
+  );
+}
+
+/**
+ * Whether a degraded LongMsg placeholder echo should not overwrite a locally authored non-forward outgoing message
+ * (for example, when `SsoRecvLongMsg` transiently fails or races right after sending an image).
+ */
+function shouldPreserveOutgoingOverLongMsgPlaceholder(existingJson: string, incoming: readonly Segment[]): boolean {
+  if (!isLongMsgPlaceholder(incoming)) return false;
+  const existing = parseStoredSegments(existingJson);
+  if (!existing || existing.length === 0) return false;
+  return !existing.some((segment) => segment.type === 'forward');
+}
+
 /**
  * The local message database. Messages from the server and messages sent from here end up as one row each: a sent
  * message is saved before it goes out, and the server's echo is matched to it by `random` (and `clientSeq`, which
@@ -168,13 +224,18 @@ export class ChatStore {
     const existing = await where.where('seq', '=', message.seq).executeTakeFirst();
     if (existing) {
       const serialized = JSON.stringify(segments);
+      const preserveLocal =
+        existing.outgoing === 1 && shouldPreserveOutgoingOverLongMsgPlaceholder(existing.segments, segments);
       // `deliver` may have filled `seq` before the server's copy arrived, leaving local image or cross-session
-      // forwarded fileIds/empty forward resIds behind; rows stored before market-face metadata are also backfilled.
+      // forwarded fileIds/empty forward resIds behind; rows stored before market-face metadata or LongMsg
+      // auto-expansion are also backfilled.
       const shouldRefreshSegments =
-        hasLocalImage(existing.segments) ||
-        needsMarketFaceBackfill(existing.segments, segments) ||
-        needsForwardResIdBackfill(existing.segments, segments) ||
-        (live && existing.outgoing === 1 && existing.status === 'sent' && serialized !== existing.segments);
+        !preserveLocal &&
+        (hasLocalImage(existing.segments) ||
+          needsMarketFaceBackfill(existing.segments, segments) ||
+          needsForwardResIdBackfill(existing.segments, segments) ||
+          needsLongMsgPlaceholderBackfill(existing.segments, segments) ||
+          (live && existing.outgoing === 1 && existing.status === 'sent' && serialized !== existing.segments));
       if (shouldRefreshSegments) {
         const updated = await this.db
           .updateTable('cecilia_messages')
@@ -204,13 +265,14 @@ export class ChatStore {
       if (message.clientSeq !== 0) pending = pending.where('client_seq', '=', message.clientSeq);
       const match = await pending.executeTakeFirst();
       if (match) {
+        const keepLocalSegments = shouldPreserveOutgoingOverLongMsgPlaceholder(match.segments, segments);
         row = await this.db
           .updateTable('cecilia_messages')
           .set({
             seq: message.seq,
             anchor_seq: null,
             time: message.time,
-            segments: JSON.stringify(segments),
+            ...(keepLocalSegments ? {} : { segments: JSON.stringify(segments) }),
             status: 'sent',
             client_seq: message.clientSeq,
           })

@@ -27,6 +27,7 @@ const maxPreviewLines = 4;
  */
 export function ForwardCard({
   segment,
+  pending = false,
   onReply,
   onForward,
   onSelect,
@@ -36,6 +37,8 @@ export function ForwardCard({
   className = '',
 }: {
   segment: ForwardSegment;
+  /** Whether this card belongs to an unsent (`sending` / `failed`) local outgoing message not yet assigned a `resId`. */
+  pending?: boolean;
   onReply?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
@@ -50,7 +53,8 @@ export function ForwardCard({
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
-  const footer = segment.summary || '查看转发消息';
+  const unavailable = openForward !== undefined && !segment.resId && !pending;
+  const footer = unavailable ? '无法查看转发内容' : segment.summary || '查看转发消息';
   const canOpen = Boolean(openForward && segment.resId);
   const hasPrimary = Boolean(onReply || onForward || onSelect || onRetry);
   const hasExt = extMenuItems.length > 0;
@@ -87,7 +91,7 @@ export function ForwardCard({
   const ring = hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `block w-64 max-w-full overflow-hidden bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
   const card = !canOpen ? (
-    <div onContextMenu={onContextMenu} className={base}>
+    <div onContextMenu={onContextMenu} title={unavailable ? '缺少消息资源 ID，无法查看' : undefined} className={base}>
       {content}
     </div>
   ) : (

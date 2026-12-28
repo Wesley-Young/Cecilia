@@ -16,6 +16,7 @@ export const forwardMessagesEssentialExtension: RendererExtensionDefinition = {
         return (
           <ForwardCard
             segment={segment}
+            pending={status === 'sending' || status === 'failed'}
             onReply={actions.onReply}
             onForward={actions.onForward}
             onSelect={actions.onSelect}
@@ -31,11 +32,12 @@ export const forwardMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerSegmentRenderer({
       id: 'forward-inline',
       segmentType: 'forward',
-      render: ({ segment, actions }) => {
+      render: ({ message, segment, actions }) => {
         if (segment.type !== 'forward') return null;
         return (
           <ForwardCard
             segment={segment}
+            pending={message?.status === 'sending' || message?.status === 'failed'}
             onReply={actions.onReply}
             onForward={actions.onForward}
             onSelect={actions.onSelect}
