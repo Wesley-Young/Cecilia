@@ -1,6 +1,6 @@
 import { type NotificationScene, type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
 import { serviceToken } from '@fraqjs/kernel';
-import { app, BrowserWindow, dialog, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, shell } from 'electron';
 
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { AppearanceService } from '#main/plugins/appearance/service.ts';
@@ -409,6 +409,15 @@ export class WindowService {
 
   close() {
     this.window?.close();
+  }
+
+  /** Starts a native OS file drag from the main window so the file can be dropped into Explorer/Finder or other apps. */
+  startDrag(filePath: string, icon?: Electron.NativeImage) {
+    const win = this.window;
+    if (!win || win.isDestroyed()) return;
+    const resolvedIcon =
+      icon && !icon.isEmpty() ? icon : nativeImage.createFromPath(windowIcon).resize({ width: 32, height: 32 });
+    win.webContents.startDrag({ file: filePath, icon: resolvedIcon });
   }
 
   private computeMaximized(): boolean {

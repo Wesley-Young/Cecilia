@@ -609,6 +609,43 @@ async function copyParts(
   ]);
 }
 
+/** Max width/height (px) for the native OS drag preview icon. */
+const maxDragIconSide = 96;
+
+function buildDragIcon(staged: StagedClipboardImage, iconDataUrl?: string): Electron.NativeImage | undefined {
+  if (iconDataUrl) {
+    const decoded = nativeImage.createFromDataURL(iconDataUrl);
+    if (!decoded.isEmpty()) return decoded;
+  }
+  if (staged.format === 'png' || staged.format === 'jpeg') {
+    const decoded = staged.buffer
+      ? nativeImage.createFromBuffer(staged.buffer)
+      : nativeImage.createFromPath(staged.stagedPath);
+    if (!decoded.isEmpty()) {
+      const { width, height } = decoded.getSize();
+      if (width > maxDragIconSide || height > maxDragIconSide) {
+        return width >= height
+          ? decoded.resize({ width: maxDragIconSide })
+          : decoded.resize({ height: maxDragIconSide });
+      }
+      return decoded;
+    }
+  }
+  return undefined;
+}
+
+async function startImageDrag(
+  input: { src: string; iconDataUrl?: string },
+  window: WindowSession,
+  media: MediaCacheSession,
+  readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
+  readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
+): Promise<void> {
+  const staged = await stageImageSource(input.src, media, readQzoneMedia, readCollectionMedia);
+  const icon = buildDragIcon(staged, input.iconDataUrl);
+  window.startDrag(staged.stagedPath, icon);
+}
+
 async function readCopiedImage(media: MediaCacheSession): Promise<ReadCopiedImageResult | null> {
   let items: Electron.ClipboardItem[];
   try {
@@ -661,6 +698,7 @@ export interface WindowSession {
   minimize(): void;
   toggleMaximize(): void;
   close(): void;
+  startDrag(filePath: string, icon?: Electron.NativeImage): void;
 }
 
 export interface AppearanceSession {
@@ -1168,6 +1206,17 @@ export function createShellRouter(
         .input(z.object({ parts: z.array(clipboardPartInputSchema) }))
         .mutation(({ input }) => copyParts(input.parts, accounts, media, readQzoneMedia, readCollectionMedia)),
       readCopiedImage: t.procedure.query(() => readCopiedImage(media)),
+      startImageDrag: t.procedure
+        .input(
+          z.object({
+            src: z.string().regex(clipboardSrcPattern),
+            iconDataUrl: z
+              .string()
+              .regex(/^data:image\/png[;,]/i)
+              .optional(),
+          }),
+        )
+        .mutation(({ input }) => startImageDrag(input, window, media, readQzoneMedia, readCollectionMedia)),
     },
     media: {
       faceBase: t.procedure

@@ -74,7 +74,7 @@ import {
   retryChatImage,
   useChatImageProgress,
 } from '@/lib/image-cache';
-import { imageDragType, imageFileIdDragType, imageSubTypeDragType } from '@/lib/image-drop';
+import { startPictureDrag } from '@/lib/image-drop';
 import { core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
 import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
 
@@ -344,12 +344,9 @@ function Picture(props: {
       className={ready ? 'motion-safe:animate-fade-in' : 'opacity-0'}
       onLoad={() => setLoaded(src)}
       onError={() => setBroken(src)}
-      // Other apps still get the image as the browser offers it; the composer reads this instead.
+      // Native OS file drag lets Explorer/Finder copy the cached file while preserving internal drop metadata.
       onDragStart={(event) => {
-        event.dataTransfer.setData(imageDragType, src);
-        if (fileId) event.dataTransfer.setData(imageFileIdDragType, fileId);
-        event.dataTransfer.setData(imageSubTypeDragType, subType);
-        event.dataTransfer.effectAllowed = 'copy';
+        startPictureDrag(event, { src, ...(fileId ? { fileId } : {}), subType });
       }}
     />
   );
