@@ -2,6 +2,29 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.27.0] - 2026-12-28
+
+### Features
+
+- Introduce independent package for shared models ([fe2002d](https://github.com/Wesley-Young/Cecilia/commit/fe2002d7ce3a2d90cb575de4d329e613bd4750dc))
+
+### Bug Fixes
+
+- Fix dockerfile ([d98c0e2](https://github.com/Wesley-Young/Cecilia/commit/d98c0e21bb96a51da7d2afa12c627cecb263e524))
+- Fix collections pane scrolling ([794e871](https://github.com/Wesley-Young/Cecilia/commit/794e871bb406231d3887ad3e96c163580110880d))
+
+### Improvements & Refactors
+
+- Move qzone and collections back to essential ([8db662e](https://github.com/Wesley-Young/Cecilia/commit/8db662eeba3bd24c0de5bcd1672e1b065c6c2b9c))
+- Make builtin-non-essential plugins completely independent ([037c035](https://github.com/Wesley-Young/Cecilia/commit/037c0352e49e24eb2c8fa4bae31263cd3683426c))
+- Refine descriptions about network proxy configuration ([2340806](https://github.com/Wesley-Young/Cecilia/commit/2340806bb7acbf1c7e6ce0f748ef54351b420706))
+
+### Other Changes
+
+- Bump core to rc.108, fixing voice trascription, long msg resolution, self-lock in receive loop ([5bd15d8](https://github.com/Wesley-Young/Cecilia/commit/5bd15d8133d69f19e05ff308b6f9f655ff631bcd))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.26.2...v0.27.0
+
 ## [v0.26.2] - 2026-12-28
 
 ### Features
