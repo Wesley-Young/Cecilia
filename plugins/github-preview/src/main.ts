@@ -1,10 +1,5 @@
-import {
-  bundledExtensionDefaults,
-  bundledExtensionIds,
-  findBundledManifest,
-} from '@acidify/cecilia-core/model/extension';
+import { defineMainPlugin, type ExtensionLogger, type MainExtensionContext } from '@acidify/cecilia-plugin-sdk/main';
 
-import type { ExtensionLogger, MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import {
   type GitHubCommitPreview,
   type GitHubIssuePreview,
@@ -861,9 +856,7 @@ async function loadCache(file: string, logger: ExtensionLogger): Promise<LoadedC
   return { entries, notFound };
 }
 
-export const githubPreviewMainExtension: MainExtensionDefinition = {
-  manifest: findBundledManifest(bundledExtensionIds.githubPreview),
-  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.githubPreview],
+export const githubPreviewMainPlugin = defineMainPlugin({
   async activate(ctx) {
     const cacheFile = join(ctx.cache.dir, 'previews.json');
     const [token, initialCache] = await Promise.all([
@@ -881,4 +874,6 @@ export const githubPreviewMainExtension: MainExtensionDefinition = {
     ctx.rpc.handle('status', () => runtime.getStatus());
     ctx.rpc.handle('setToken', (input) => runtime.setToken(githubSetTokenSchema.parse(input).token));
   },
-};
+});
+
+export default githubPreviewMainPlugin;

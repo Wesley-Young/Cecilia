@@ -1,0 +1,29 @@
+{
+  "name": "@acidify/cecilia-custom-face-suggest",
+  "version": "0.26.2",
+  "description": "Custom and market face suggestion strip plugin for Cecilia",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./renderer": {
+      "cecilia-source": "./src/renderer.tsx",
+      "default": "./src/renderer.tsx"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "lucide-react": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

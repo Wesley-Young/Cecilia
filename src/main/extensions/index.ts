@@ -4,10 +4,10 @@ import {
   essentialExtensionManifests,
   findBundledManifest,
 } from '@acidify/cecilia-core/model/extension';
+import { githubPreviewMainPlugin } from '@acidify/cecilia-github-preview/main';
+import { qmPreviewMainPlugin } from '@acidify/cecilia-qm-preview/main';
 
 import type { BundledMainExtensionDefinition } from '#main/plugins/extensions/types.ts';
-import { githubPreviewMainExtension } from './github-preview/index.ts';
-import { qmPreviewMainExtension } from './qm-preview/index.ts';
 import { quickLoginMainExtension } from './quick-login/index.ts';
 
 /** Pure renderer-side bundled extensions registered in main so enablement & config stay centrally persisted. */
@@ -36,6 +36,12 @@ const customFaceSuggestMainExtension: BundledMainExtensionDefinition = {
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.customFaceSuggest],
 };
 
+const githubPreviewMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.githubPreview),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.githubPreview],
+  ...githubPreviewMainPlugin,
+};
+
 const autoPanguMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.autoPangu),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.autoPangu],
@@ -49,6 +55,12 @@ const imageSummaryMainExtension: BundledMainExtensionDefinition = {
 const windowTitleMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.windowTitle),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.windowTitle],
+};
+
+const qmPreviewMainExtension: BundledMainExtensionDefinition = {
+  manifest: findBundledManifest(bundledExtensionIds.qmPreview),
+  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.qmPreview],
+  ...qmPreviewMainPlugin,
 };
 
 const messagePbMainExtension: BundledMainExtensionDefinition = {

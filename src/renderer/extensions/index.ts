@@ -1,35 +1,35 @@
+import { autoPanguRendererPlugin } from '@acidify/cecilia-auto-pangu/renderer';
 import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { customFaceSuggestRendererPlugin } from '@acidify/cecilia-custom-face-suggest/renderer';
+import { githubPreviewRendererPlugin } from '@acidify/cecilia-github-preview/renderer';
+import { imageSummaryRendererPlugin } from '@acidify/cecilia-image-summary/renderer';
+import { messagePbRendererPlugin } from '@acidify/cecilia-message-pb/renderer';
+import { plusOneRendererPlugin } from '@acidify/cecilia-plus-one/renderer';
+import { qmPreviewRendererPlugin } from '@acidify/cecilia-qm-preview/renderer';
+import { quickLoginRendererPlugin } from '@acidify/cecilia-quick-login/renderer';
+import { slashFaceRendererPlugin } from '@acidify/cecilia-slash-face/renderer';
+import { windowTitleRendererPlugin } from '@acidify/cecilia-window-title/renderer';
 
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
-import { autoPanguRendererPlugin } from './auto-pangu';
 import { chatSearchEssentialExtension } from './chat-search';
 import { collectionsRendererExtension } from './collections';
 import { composerCustomFaceEssentialExtension } from './composer-custom-face';
 import { composerFaceEssentialExtension } from './composer-face';
 import { composerFileEssentialExtension } from './composer-file';
 import { composerSuperFaceEssentialExtension } from './composer-super-face';
-import { customFaceSuggestRendererPlugin } from './custom-face-suggest';
 import { fileMessagesEssentialExtension } from './file-messages';
 import { forwardMessagesEssentialExtension } from './forward-messages';
-import { githubPreviewRendererPlugin } from './github-preview';
 import { groupAlbumsEssentialExtension } from './group-albums';
 import { groupAnnouncementsEssentialExtension } from './group-announcements';
 import { groupEssenceEssentialExtension } from './group-essence';
 import { groupFilesEssentialExtension } from './group-files';
 import { groupMembersEssentialExtension } from './group-members';
-import { imageSummaryRendererPlugin } from './image-summary';
 import { lightAppEssentialExtension } from './light-app';
 import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
-import { messagePbRendererPlugin } from './message-pb';
 import { noticesEssentialExtension } from './notices';
-import { plusOneRendererPlugin } from './plus-one';
-import { qmPreviewRendererPlugin } from './qm-preview';
-import { quickLoginRendererPlugin } from './quick-login';
 import { qzoneRendererExtension } from './qzone';
 import { reactionsEssentialExtension } from './reactions';
-import { slashFaceRendererPlugin } from './slash-face';
-import { windowTitleRendererPlugin } from './window-title';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
 export const essentialRendererExtensions: readonly RendererExtensionDefinition[] = [

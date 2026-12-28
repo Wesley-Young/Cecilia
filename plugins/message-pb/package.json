@@ -1,0 +1,31 @@
+{
+  "name": "@acidify/cecilia-message-pb",
+  "version": "0.26.2",
+  "description": "Raw Protobuf message inspector plugin for Cecilia",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./renderer": {
+      "cecilia-source": "./src/renderer.tsx",
+      "default": "./src/renderer.tsx"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "lucide-react": "catalog:"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "catalog:",
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

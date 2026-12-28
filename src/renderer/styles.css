@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@heroui/styles";
+@source "../../plugins";
 
 @custom-variant dark (&:is(.dark *));
 @custom-variant motion-safe (:where(:root[data-motion="full"]) &);

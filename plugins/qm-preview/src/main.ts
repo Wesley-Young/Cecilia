@@ -1,10 +1,5 @@
-import {
-  bundledExtensionDefaults,
-  bundledExtensionIds,
-  findBundledManifest,
-} from '@acidify/cecilia-core/model/extension';
+import { defineMainPlugin, type ExtensionLogger, type MainExtensionContext } from '@acidify/cecilia-plugin-sdk/main';
 
-import type { ExtensionLogger, MainExtensionContext, MainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import {
   type QmGroupPreview,
   type QmPreviewData,
@@ -523,9 +518,7 @@ async function loadCache(file: string, logger: ExtensionLogger): Promise<Map<str
   return result;
 }
 
-export const qmPreviewMainExtension: MainExtensionDefinition = {
-  manifest: findBundledManifest(bundledExtensionIds.qmPreview),
-  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.qmPreview],
+export const qmPreviewMainPlugin = defineMainPlugin({
   async activate(ctx) {
     const cacheFile = join(ctx.cache.dir, 'previews.json');
     const initialCache = await loadCache(cacheFile, ctx.logger);
@@ -538,4 +531,6 @@ export const qmPreviewMainExtension: MainExtensionDefinition = {
     );
     ctx.rpc.handle('preview', (input) => runtime.preview(qmTargetSchema.parse(input)));
   },
-};
+});
+
+export default qmPreviewMainPlugin;

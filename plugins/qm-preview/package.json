@@ -1,0 +1,37 @@
+{
+  "name": "@acidify/cecilia-qm-preview",
+  "version": "0.26.2",
+  "description": "QQ share link (qm.qq.com) QR preview plugin for Cecilia",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./main": {
+      "cecilia-source": "./src/main.ts",
+      "default": "./src/main.ts"
+    },
+    "./renderer": {
+      "cecilia-source": "./src/renderer.tsx",
+      "default": "./src/renderer.tsx"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "lucide-react": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "catalog:",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

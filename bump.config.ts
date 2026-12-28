@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 export default defineConfig({
-  files: ['package.json', 'packages/*/package.json'],
+  files: ['package.json', 'packages/*/package.json', 'plugins/*/package.json'],
   commit: 'Release v%s',
   // Git tag and GitHub Release are created by .github/workflows/build-app.yml
   // after cross-platform builds, notarization, and Docker smoke tests succeed.

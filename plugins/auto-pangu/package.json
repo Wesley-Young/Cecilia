@@ -1,0 +1,24 @@
+{
+  "name": "@acidify/cecilia-auto-pangu",
+  "version": "0.26.2",
+  "description": "Auto Pangu spacing plugin for Cecilia",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "exports": {
+    "./renderer": {
+      "cecilia-source": "./src/renderer.tsx",
+      "default": "./src/renderer.tsx"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "pangu": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}
