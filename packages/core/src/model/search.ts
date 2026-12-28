@@ -4,7 +4,7 @@ import {
   type MessageSearchPage,
   type SearchMessageType,
   searchMessageTypes,
-} from '@acidify/cecilia-plugin-sdk/model';
+} from '@acidify/cecilia-model';
 
 import { foldTraditionalChinese } from './cjk-fold.ts';
 

@@ -11,7 +11,7 @@ import {
 } from '@acidify/cecilia-core/model/settings';
 import { type AccountsState, type AddAccountInput, ProfileStore, profileIdOf } from '@acidify/cecilia-core/profiles';
 import { trackAccountAlerts, trackAccountStatus } from '@acidify/cecilia-core/status';
-import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
+import type { AccountStatus } from '@acidify/cecilia-model';
 import { RpcPlugin } from '@acidify/cecilia-rpc';
 import { decodeCbor, encodeCbor } from '@acidify/cecilia-rpc/cbor';
 import {

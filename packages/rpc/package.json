@@ -64,7 +64,7 @@
   },
   "dependencies": {
     "@acidify/cecilia-core": "workspace:*",
-    "@acidify/cecilia-plugin-sdk": "workspace:*",
+    "@acidify/cecilia-model": "workspace:*",
     "@fraqjs/kernel": "catalog:",
     "@trpc/server": "catalog:",
     "zod": "catalog:"

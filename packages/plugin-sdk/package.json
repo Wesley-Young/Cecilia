@@ -74,5 +74,8 @@
     "vite": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@acidify/cecilia-model": "workspace:*"
   }
 }

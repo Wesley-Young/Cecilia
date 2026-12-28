@@ -1,4 +1,4 @@
-import type { AlertMentionKind, MessageAlert, Peer } from '@acidify/cecilia-plugin-sdk/model';
+import type { AlertMentionKind, MessageAlert, Peer } from '@acidify/cecilia-model';
 
 import type { NotificationScene } from './peer.ts';
 

@@ -17,6 +17,7 @@ export default defineConfig({
   clean: true,
   dts: true,
   deps: {
+    alwaysBundle: ['@acidify/cecilia-model'],
     neverBundle: [/^node:/, 'react', 'react/jsx-runtime', '@tanstack/react-query', 'vite'],
   },
 });

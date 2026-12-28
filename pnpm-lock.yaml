@@ -273,6 +273,9 @@ importers:
       '@acidify/cecilia-message-pb':
         specifier: workspace:*
         version: link:plugins/message-pb
+      '@acidify/cecilia-model':
+        specifier: workspace:*
+        version: link:packages/model
       '@acidify/cecilia-plugin-sdk':
         specifier: workspace:*
         version: link:packages/plugin-sdk
@@ -483,6 +486,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@acidify/cecilia-model':
+        specifier: workspace:*
+        version: link:../model
       '@acidify/cecilia-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
@@ -512,6 +518,12 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
+  packages/model:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   packages/plugin-sdk:
     dependencies:
       '@tanstack/react-query':
@@ -523,15 +535,19 @@ importers:
       vite:
         specifier: '>=6.0.0'
         version: 8.3.5(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1)
+    devDependencies:
+      '@acidify/cecilia-model':
+        specifier: workspace:*
+        version: link:../model
 
   packages/rpc:
     dependencies:
       '@acidify/cecilia-core':
         specifier: workspace:*
         version: link:../core
-      '@acidify/cecilia-plugin-sdk':
+      '@acidify/cecilia-model':
         specifier: workspace:*
-        version: link:../plugin-sdk
+        version: link:../model
       '@fraqjs/kernel':
         specifier: 'catalog:'
         version: 1.1.1
@@ -557,9 +573,9 @@ importers:
       '@acidify/cecilia-core':
         specifier: workspace:*
         version: link:../core
-      '@acidify/cecilia-plugin-sdk':
+      '@acidify/cecilia-model':
         specifier: workspace:*
-        version: link:../plugin-sdk
+        version: link:../model
       '@acidify/cecilia-rpc':
         specifier: workspace:*
         version: link:../rpc

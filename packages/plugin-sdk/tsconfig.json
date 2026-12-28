@@ -4,6 +4,7 @@
     "lib": ["ES2024", "DOM"],
     "module": "Preserve",
     "moduleResolution": "Bundler",
+    "customConditions": ["cecilia-source"],
     "types": ["node"],
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -15,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "tsdown.config.ts"]
+  "include": ["src", "../model/src", "tsdown.config.ts"]
 }

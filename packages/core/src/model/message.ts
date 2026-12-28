@@ -4,7 +4,7 @@ import {
   type MessageStatus,
   type RecallOperator,
   type Sender,
-} from '@acidify/cecilia-plugin-sdk/model';
+} from '@acidify/cecilia-model';
 
 import type { MemberRole } from './contact.ts';
 import type { Peer } from './peer.ts';

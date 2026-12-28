@@ -1,4 +1,4 @@
-import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
+import type { AccountStatus } from '@acidify/cecilia-model';
 
 import { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';

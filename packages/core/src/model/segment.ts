@@ -16,7 +16,7 @@ import {
   type Segment,
   type SegmentType,
   type VideoSegment,
-} from '@acidify/cecilia-plugin-sdk/model';
+} from '@acidify/cecilia-model';
 
 import { lightAppSummary } from './light-app.ts';
 import { markdownSummary } from './markdown.ts';

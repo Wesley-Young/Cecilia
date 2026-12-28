@@ -162,6 +162,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@acidify/cecilia-model": "workspace:*",
     "@acidify/cecilia-plugin-sdk": "workspace:*",
     "@acidify/core": "catalog:",
     "@fraqjs/kernel": "catalog:",

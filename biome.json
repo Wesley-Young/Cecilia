@@ -81,6 +81,8 @@
                       "#main/*",
                       "@acidify/cecilia-core",
                       "@acidify/cecilia-core/*",
+                      "@acidify/cecilia-model",
+                      "@acidify/cecilia-model/*",
                       "@acidify/cecilia-rpc",
                       "@acidify/cecilia-rpc/*"
                     ],

@@ -5,7 +5,7 @@ import type { AppErrorKind } from '@acidify/cecilia-core/errors';
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { AccountConfig, AppInfoOption } from '@acidify/cecilia-core/model/settings';
-import type { AccountLoginState, AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
+import type { AccountLoginState, AccountStatus } from '@acidify/cecilia-model';
 
 export type { AccountConfig, AccountLoginState, AccountStatus };
 

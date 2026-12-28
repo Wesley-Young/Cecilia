@@ -1,4 +1,4 @@
-import type { CustomFace, CustomFaceAsset, MarketFace } from '@acidify/cecilia-plugin-sdk/model';
+import type { CustomFace, CustomFaceAsset, MarketFace } from '@acidify/cecilia-model';
 
 export type { CustomFace, CustomFaceAsset, MarketFace };
 

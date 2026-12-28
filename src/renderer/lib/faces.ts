@@ -13,7 +13,7 @@ import {
   type SystemFaceCatalog,
 } from '@acidify/cecilia-core/model/face';
 import { extractMarketFaceEmojiId, type ImageFormat, maxImageSize } from '@acidify/cecilia-core/model/segment';
-import { marketFacePreviewUrl, type SystemFaceItem } from '@acidify/cecilia-plugin-sdk/model';
+import { marketFacePreviewUrl, type SystemFaceItem } from '@acidify/cecilia-model';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 

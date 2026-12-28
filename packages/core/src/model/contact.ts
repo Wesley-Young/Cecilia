@@ -12,7 +12,7 @@ import {
   type MemberRole,
   memberName,
   type SelfInfo,
-} from '@acidify/cecilia-plugin-sdk/model';
+} from '@acidify/cecilia-model';
 
 export {
   type Conversation,

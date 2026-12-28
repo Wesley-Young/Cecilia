@@ -1,0 +1,629 @@
+// Canonical pure domain models and zero-dependency helpers shared across Cecilia's packages and processes.
+// `@acidify/cecilia-plugin-sdk/model` explicitly allowlist-re-exports the public subset and inlines it at build time.
+
+export type Scene = 'friend' | 'group' | 'dataline';
+
+/** A conversation partner: a friend, a group, or a cross-device dataline peer, identified by its uin/device id. */
+export interface Peer {
+  scene: Scene;
+  uin: number;
+}
+
+/** Stable string key for a peer, suitable for maps and React list keys. */
+export function peerKey(peer: Peer): string {
+  return `${peer.scene}:${peer.uin}`;
+}
+
+/** Whether two peers refer to the same conversation target. */
+export function samePeer(a: Peer, b: Peer): boolean {
+  return a.scene === b.scene && a.uin === b.uin;
+}
+
+/** Why a group message triggered a high-priority desktop alert even when the group is muted. */
+export type AlertMentionKind = 'at-me' | 'reply-me' | 'at-all';
+
+/** A live incoming message that qualifies for an OS desktop notification. */
+export interface MessageAlert {
+  peer: Peer;
+  seq: number;
+  /** Unix time in seconds. */
+  time: number;
+  /** Display name of the conversation (friend remark/nickname, or group name). */
+  conversationName: string;
+  /** Display name of the message sender. */
+  senderName: string;
+  senderUin: number;
+  /** Summarized one-line message body without any `"sender: "` prefix. */
+  body: string;
+  /** Present when a group message mentions or replies to the signed-in user, or mentions @all. */
+  mention?: AlertMentionKind | undefined;
+  /** True when the friend conversation is marked as Special Care (特别关心). */
+  specialCare?: boolean | undefined;
+}
+
+export type AccountLoginState = 'online' | 'offline' | 'logging-in' | 'logged-out';
+
+export interface SelfInfo {
+  uin: number;
+  nickname: string;
+}
+
+export type Gender = 'male' | 'female' | 'unknown';
+
+export interface Friend {
+  uin: number;
+  nickname: string;
+  remark: string;
+  /** The friend's signature; empty when not set. */
+  bio: string;
+  /** The friend's QID; empty when not set. */
+  qid: string;
+  /** 0 when hidden. */
+  age: number;
+  gender: Gender;
+  /** The friend group (分组) this friend is filed under. */
+  categoryId: number;
+  category: string;
+  /** Whether message notifications are muted for this friend. */
+  doNotDisturb: boolean;
+  /** Whether this friend is marked as Special Care (特别关心). */
+  specialCare: boolean;
+}
+
+export interface FriendCategory {
+  id: number;
+  name: string;
+  /** Display order reported by the server (ascending). */
+  sortId: number;
+}
+
+/** In the order a menu offers them. */
+export const groupMsgMasks = ['notify', 'receive', 'assistant', 'shield'] as const;
+/** How a group's messages reach this account: notified, received silently, folded into the assistant, or dropped. */
+export type GroupMsgMask = (typeof groupMsgMasks)[number];
+
+export interface Group {
+  uin: number;
+  name: string;
+  /** The signed-in user's own remark for this group; empty when not set. */
+  remark: string;
+  memberCount: number;
+  capacity: number;
+  /** Unix time in seconds; 0 when unknown. */
+  createdAt: number;
+  description: string;
+  /** The start of the latest announcement; empty when there is none. */
+  announcement: string;
+  msgMask: GroupMsgMask;
+  /** Whether whole-group mute (全员禁言) is currently active. */
+  wholeMuted: boolean;
+}
+
+export type MemberRole = 'owner' | 'admin' | 'member';
+
+export interface GroupMember {
+  uin: number;
+  nickname: string;
+  /** The member's name in this group; empty when not set. */
+  card: string;
+  /** The title the owner gave this member; empty when not set. */
+  title: string;
+  level: number;
+  role: MemberRole;
+  /** Unix time in seconds. */
+  joinedAt: number;
+  /** Unix time in seconds. */
+  lastSpokeAt: number;
+  /** Unix time in seconds when the member's mute expires; 0 when not muted. */
+  mutedUntil: number;
+  /** Whether this group member is marked as Specially Concerned (特别关注). */
+  specialConcerned: boolean;
+}
+
+/** High-level account status forwarded to the main process for the tray, Dock badge, and extensions. */
+export interface AccountStatus {
+  login: AccountLoginState;
+  nickname?: string | undefined;
+  uin?: number | undefined;
+  /** Total unread messages across unmuted conversations. */
+  unread: number;
+}
+
+export interface Conversation {
+  peer: Peer;
+  name: string;
+  /** One-line preview of the last message, with the sender's name for groups. */
+  summary: string;
+  /** Unix time in seconds of the last message; 0 when there is none yet. */
+  time: number;
+  unread: number;
+  pinned: boolean;
+  muted: boolean;
+  /** Whether this group is set to fold into the group assistant (`msgMask === 'assistant'`). */
+  assistant: boolean;
+  /** Whether this group is set to shield messages (`msgMask === 'shield'`). */
+  shielded: boolean;
+  /** Seq of the latest unread message mentioning the signed-in user; 0 when none. */
+  atMeSeq: number;
+  /** Seq of the latest unread message replying to the signed-in user; 0 when none. */
+  replyMeSeq: number;
+  /** Seq of the latest unread message mentioning everyone (@all); 0 when none. */
+  atAllSeq: number;
+  /** Seq of the oldest unread message; 0 when none or unknown. */
+  firstUnreadSeq?: number;
+}
+
+/** Aggregate summary of one emoji reaction on a group message. */
+export interface MessageReaction {
+  /** Protocol reaction code: QQ face `qSid` when `type === 1`, decimal Unicode code point when `type === 2`. */
+  code: string;
+  /** Protocol reaction type (`1` = QQ system face, `2` = Unicode emoji; numeric to preserve unknown protocol types). */
+  type: number;
+  count: number;
+  /** Whether this account has reacted with this emoji. */
+  isAdded: boolean;
+  /** Up to 3 known reactor UINs (newest first), learned from live pushes, self toggles, or fetched user lists. */
+  sampleUins: number[];
+}
+
+export interface Sender {
+  uin: number;
+  /** Group card, remark or nickname, whichever applies; may be empty when unknown. */
+  name: string;
+}
+
+export type MessageStatus = 'sending' | 'sent' | 'failed' | 'recalled';
+
+/** Who recalled a message, when known. */
+export interface RecallOperator {
+  uin: number;
+  name: string;
+  /** Recalled by this account. */
+  self: boolean;
+}
+
+/** Whether an image is a normal picture or an animated sticker (`subType = 1` in the protocol). */
+export type ImageSubType = 'normal' | 'sticker';
+
+/** The image formats the server accepts. */
+export const imageFormats = ['png', 'jpeg', 'gif', 'webp', 'bmp', 'tiff'] as const;
+export type ImageFormat = (typeof imageFormats)[number];
+
+/** A received message segment. Plain data only, so it survives structured clone and JSON. */
+export type Segment =
+  | { type: 'text'; text: string }
+  /** `uin` is null for @all. `name` already starts with '@'. */
+  | { type: 'mention'; uin: number | null; name: string }
+  | { type: 'face'; faceId: number; summary: string; isLarge: boolean }
+  | {
+      type: 'reply';
+      seq: number;
+      senderUin: number;
+      senderName: string | null;
+      time: number;
+      segments: Segment[];
+    }
+  | { type: 'image'; fileId: string; width: number; height: number; summary: string; subType?: ImageSubType }
+  | { type: 'record'; fileId: string; duration: number }
+  | { type: 'video'; fileId: string; thumbFileId?: string; duration: number; width: number; height: number }
+  | { type: 'file'; fileId: string; name: string; size: number; hash: string | null }
+  | { type: 'forward'; resId: string; title: string; preview: string[]; summary: string }
+  | {
+      type: 'market-face';
+      url: string;
+      summary: string;
+      /** Protocol metadata needed to resend (`+1`) a market face; absent on rows stored before it was recorded. */
+      emojiId?: string;
+      emojiPackageId?: number;
+      key?: string;
+    }
+  | { type: 'light-app'; appName: string; payload: string }
+  | { type: 'markdown'; content: string }
+  | {
+      type: 'nudge';
+      senderUin: number;
+      senderName: string;
+      receiverUin: number;
+      receiverName: string;
+      senderSelf: boolean;
+      receiverSelf: boolean;
+      action: string;
+      suffix: string;
+      actionImgUrl: string;
+    }
+  | {
+      type: 'group-member-increase';
+      userUin: number;
+      userName: string;
+      userSelf: boolean;
+      /** Inviter's QQ uin when the member joined via an invitation; null for direct or approved joins. */
+      invitorUin: number | null;
+      invitorName: string;
+      invitorSelf: boolean;
+    }
+  | {
+      type: 'group-mute';
+      userUin: number;
+      userName: string;
+      userSelf: boolean;
+      /** 0 when unknown. */
+      operatorUin: number;
+      operatorName: string;
+      operatorSelf: boolean;
+      /** Mute duration in seconds; 0 means unmuted. */
+      duration: number;
+    }
+  | {
+      type: 'group-whole-mute';
+      /** 0 when unknown. */
+      operatorUin: number;
+      operatorName: string;
+      operatorSelf: boolean;
+      isMute: boolean;
+    }
+  | {
+      type: 'group-essence';
+      /** Server seq of the affected message. */
+      seq: number;
+      /** 0 when unknown. */
+      operatorUin: number;
+      operatorName: string;
+      operatorSelf: boolean;
+      /** Sender of the affected message when known locally; null when unavailable. */
+      senderUin: number | null;
+      senderName: string;
+      senderSelf: boolean;
+      /** True when added to essence; false when removed. */
+      isSet: boolean;
+    }
+  /** A segment this version does not understand yet; `summary` is what to show. */
+  | { type: 'unknown'; summary: string };
+
+export type SegmentType = Segment['type'];
+export type VideoSegment = Extract<Segment, { type: 'video' }>;
+export type MarketFaceSegment = Extract<Segment, { type: 'market-face' }>;
+export type NudgeSegment = Extract<Segment, { type: 'nudge' }>;
+export type GroupMemberIncreaseSegment = Extract<Segment, { type: 'group-member-increase' }>;
+export type GroupMuteSegment = Extract<Segment, { type: 'group-mute' }>;
+export type GroupWholeMuteSegment = Extract<Segment, { type: 'group-whole-mute' }>;
+export type GroupEssenceSegment = Extract<Segment, { type: 'group-essence' }>;
+export type NoticeSegment =
+  | NudgeSegment
+  | GroupMemberIncreaseSegment
+  | GroupMuteSegment
+  | GroupWholeMuteSegment
+  | GroupEssenceSegment;
+
+/** A message as the local store keeps it. */
+export interface ChatMessage {
+  /** Local row id; stable from the moment a message is sent, before the server assigns `seq`. */
+  id: number;
+  peer: Peer;
+  /** Null while sending, or when sending failed. */
+  seq: number | null;
+  /** Server seq an unsent message is anchored after (0 before any sent message); null once `seq` is assigned. */
+  anchorSeq: number | null;
+  time: number;
+  sender: Sender;
+  segments: Segment[];
+  status: MessageStatus;
+  /** Sent by this account, from this device or another. */
+  outgoing: boolean;
+  /** Who recalled the message; null when not recalled or unknown (e.g. recalled before this field existed). */
+  recalledBy: RecallOperator | null;
+  /** Group message emoji reactions in display order; always empty for friend messages. */
+  reactions: MessageReaction[];
+}
+
+/** One history page returned by `ctx.chat.getMessages`. */
+export interface MessagePage {
+  messages: ChatMessage[];
+  hasMore: boolean;
+  nextCursor: number | null;
+}
+
+/** Bidirectional message window returned by `ctx.chat.getMessagesAround`. */
+export interface MessageAroundPage {
+  /** Oldest first. */
+  messages: ChatMessage[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+  prevCursor: number | null;
+  nextCursor: number | null;
+}
+
+/** Filterable message categories in chat history search. */
+export const searchMessageTypes = ['all', 'image', 'video', 'file', 'record', 'forward', 'link'] as const;
+export type SearchMessageType = (typeof searchMessageTypes)[number];
+
+/** Cursor for keyset pagination over reverse-chronological search hits (`time DESC, id DESC`). */
+export interface MessageSearchCursor {
+  time: number;
+  id: number;
+}
+
+/** One message matched by a full-text search query. */
+export interface MessageSearchHit {
+  id: number;
+  peer: Peer;
+  seq: number;
+  /** Unix time in seconds. */
+  time: number;
+  sender: Sender;
+  outgoing: boolean;
+  /** Extracted plain searchable text from the message's segments. */
+  text: string;
+  /** Visible message segments for rich type previews (images, files, videos, voice, forwards, links). */
+  segments: Segment[];
+}
+
+/** One page of full-text message search results. */
+export interface MessageSearchPage {
+  items: MessageSearchHit[];
+  nextCursor: MessageSearchCursor | null;
+  /** True while background FTS index backfill is still catching up on older local messages. */
+  indexing: boolean;
+}
+
+/** Options for querying a bidirectional window around a target sequence number. */
+export interface MessageAroundOptions {
+  cursor?: number | null;
+  direction?: 'forward' | 'backward';
+}
+
+/** Options for searching local chat history via FTS5. */
+export interface MessageSearchOptions {
+  query: string;
+  peer?: Peer;
+  type?: SearchMessageType;
+  startTime?: number;
+  endTime?: number;
+  senderUins?: readonly number[];
+  cursor?: MessageSearchCursor | null;
+  limit?: number;
+}
+
+/** Media segment kinds whose temporary download URL can be resolved via `ctx.media.resolveUrl`. */
+export type ResolvableMediaSegment = Extract<Segment, { type: 'image' | 'video' | 'record' | 'file' }>;
+
+/** One sendable content segment accepted by Cecilia's composer and `messages.send` RPC. */
+export type OutgoingContentSegment =
+  | { type: 'text'; text: string }
+  /** `uin` is null for @all. `name` is without the '@', which the server adds. */
+  | { type: 'mention'; uin: number | null; name: string }
+  | { type: 'face'; faceId: number; isLarge?: boolean }
+  | {
+      type: 'image';
+      data: Uint8Array;
+      format: ImageFormat;
+      width: number;
+      height: number;
+      subType?: ImageSubType;
+      summary?: string;
+    }
+  | {
+      type: 'market-face';
+      emojiId: string;
+      emojiPackageId: number;
+      key: string;
+      summary?: string;
+    };
+
+/** Maximum length of a custom summary attached to an outgoing image. */
+export const maxImageSummaryLength = 100;
+
+/** Maximum combined text length allowed in one outgoing message. */
+export const maxMessageTextLength = 5000;
+
+const deletedPlaceholderText = '[已删除]';
+
+function isNoticeSegment(segment: Segment): boolean {
+  switch (segment.type) {
+    case 'nudge':
+    case 'group-member-increase':
+    case 'group-mute':
+    case 'group-whole-mute':
+    case 'group-essence':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function hasMarketFaceSendMetadata(segment: MarketFaceSegment): boolean {
+  return (
+    typeof segment.emojiId === 'string' &&
+    segment.emojiId.length > 0 &&
+    typeof segment.emojiPackageId === 'number' &&
+    Number.isInteger(segment.emojiPackageId) &&
+    segment.emojiPackageId > 0 &&
+    typeof segment.key === 'string' &&
+    segment.key.length > 0
+  );
+}
+
+/**
+ * Whether every segment in a message can be repeated via `+1` (an optional reply quote plus text, mentions, normal and
+ * super faces, images, and market faces with protocol metadata — excluding media/card segments) and carries non-empty
+ * sendable content.
+ */
+export function isRepeatableSegments(segments: readonly Segment[]): boolean {
+  if (segments.length === 0) return false;
+  let textLength = 0;
+  let hasContent = false;
+  let hasReply = false;
+  for (const segment of segments) {
+    switch (segment.type) {
+      case 'reply':
+        if (hasReply || !Number.isInteger(segment.seq) || segment.seq <= 0) return false;
+        hasReply = true;
+        break;
+      case 'text':
+        textLength += segment.text.length;
+        if (segment.text.trim()) hasContent = true;
+        break;
+      case 'mention':
+      case 'face':
+      case 'image':
+        hasContent = true;
+        break;
+      case 'market-face':
+        if (!hasMarketFaceSendMetadata(segment)) return false;
+        hasContent = true;
+        break;
+      default:
+        return false;
+    }
+  }
+  return hasContent && textLength <= maxMessageTextLength;
+}
+
+/** Whether a chat message can be repeated (`+1`) in a group chat. */
+export function isRepeatableMessage(message: ChatMessage): boolean {
+  const isDeleted =
+    message.sender.uin === 0 &&
+    message.segments.length === 1 &&
+    message.segments[0]?.type === 'text' &&
+    message.segments[0].text === deletedPlaceholderText;
+  const isNotice =
+    message.segments.length === 1 && message.segments[0] !== undefined && isNoticeSegment(message.segments[0]);
+  const hasContent =
+    message.status === 'sent'
+      ? !isDeleted && !isNotice
+      : message.status === 'recalled'
+        ? message.sender.uin > 0 && message.segments.length > 0 && !isDeleted && !isNotice
+        : false;
+  return hasContent && isRepeatableSegments(message.segments);
+}
+
+/** Preferred display name for a friend: remark, then nickname, then UIN. */
+export function friendName(friend: Pick<Friend, 'remark' | 'nickname' | 'uin'>): string {
+  return friend.remark || friend.nickname || String(friend.uin);
+}
+
+/** Preferred display name for a group: the signed-in user's remark when set, otherwise the group's name or UIN. */
+export function groupName(group: Pick<Group, 'name' | 'remark' | 'uin'>): string {
+  return group.remark || group.name || String(group.uin);
+}
+
+/** Preferred display name for a group member: group card, then nickname, then UIN. */
+export function memberName(member: Pick<GroupMember, 'card' | 'nickname' | 'uin'>): string {
+  return member.card || member.nickname || String(member.uin);
+}
+
+/** One selectable normal QQ system face entry (filtered for active picker visibility). */
+export interface SystemFaceItem {
+  readonly faceId: number;
+  readonly label: string;
+  readonly summary: string;
+  readonly aliases: readonly string[];
+}
+
+/** One favorited custom face (sticker) entry for an account. */
+export interface CustomFace {
+  url: string;
+  resId: string;
+  md5: string;
+  /** Personal remark / description assigned to this favorite sticker, or `""` when unset. */
+  desc: string;
+  isMarketFace: boolean;
+  emojiPackageId: number | null;
+  emojiId: string | null;
+  /** Official market face name resolved from its package metadata when `isMarketFace` is true. */
+  marketName?: string;
+}
+
+/** Locally cached image asset for one favorited custom face (sticker). */
+export interface CustomFaceAsset {
+  /** URL path served by the app protocol (`/custom-faces/<profileId>/<hash>.<ext>`). */
+  src: string;
+  format: ImageFormat;
+}
+
+/** One sticker inside an owned QQ market face package. */
+export interface MarketFace {
+  emojiPackageId: number;
+  emojiId: string;
+  name: string;
+  key: string;
+  width: number;
+  height: number;
+  isApng: boolean;
+  /** Full-size sticker image URL (`raw300.gif`). */
+  url: string;
+}
+
+/** Static PNG preview URL for a market face (`200x200.png`), falling back to the original URL when non-standard. */
+export function marketFacePreviewUrl(url: string): string {
+  return url.endsWith('/raw300.gif') ? `${url.slice(0, -'/raw300.gif'.length)}/200x200.png` : url;
+}
+
+/** A piece of plain text or a detected http(s) link inside a message segment. */
+export type TextPart = { type: 'text'; text: string } | { type: 'link'; text: string; href: string };
+
+const textLinkPattern = /(?<![A-Za-z])https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/gi;
+const textLinkTrailingPunctuation = /[.,;:!?]$/;
+const textLinkValidHostname = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/i;
+
+function countChar(text: string, target: string): number {
+  let count = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === target) count++;
+  }
+  return count;
+}
+
+function trimTrailingLinkDelimiters(raw: string): string {
+  let value = raw;
+  while (value.length > 0) {
+    if (textLinkTrailingPunctuation.test(value)) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith(')') && countChar(value, ')') > countChar(value, '(')) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith(']') && countChar(value, ']') > countChar(value, '[')) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    if (value.endsWith("'") && countChar(value, "'") % 2 === 1) {
+      value = value.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return value;
+}
+
+function parseHttpUrl(candidate: string): string | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+  if (!textLinkValidHostname.test(parsed.hostname)) return undefined;
+  return parsed.href;
+}
+
+/** Splits message text into plain-text runs and valid http(s) links, preserving the original string losslessly. */
+export function splitTextLinks(text: string): TextPart[] {
+  if (!text) return [];
+  const parts: TextPart[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(textLinkPattern)) {
+    const start = match.index;
+    const candidate = trimTrailingLinkDelimiters(match[0]);
+    const href = parseHttpUrl(candidate);
+    if (!href) continue;
+    if (start > cursor) parts.push({ type: 'text', text: text.slice(cursor, start) });
+    parts.push({ type: 'link', text: candidate, href });
+    cursor = start + candidate.length;
+  }
+  if (cursor === 0) return [{ type: 'text', text }];
+  if (cursor < text.length) parts.push({ type: 'text', text: text.slice(cursor) });
+  return parts;
+}

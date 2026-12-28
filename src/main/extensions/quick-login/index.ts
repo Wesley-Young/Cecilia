@@ -4,7 +4,7 @@ import {
   findBundledManifest,
 } from '@acidify/cecilia-core/model/extension';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
-import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
+import type { AccountStatus } from '@acidify/cecilia-model';
 
 import type { BundledMainExtensionContext, BundledMainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import { PtloginRelayServer } from './relay.ts';

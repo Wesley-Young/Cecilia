@@ -4,7 +4,7 @@
 
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
-import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
+import type { AccountStatus } from '@acidify/cecilia-model';
 
 import { decodeCbor, encodeCbor } from './cbor.ts';
 import { maxH2FrameBytes } from './h2-protocol.ts';

@@ -1,4 +1,4 @@
-import type { MessageReaction } from '@acidify/cecilia-plugin-sdk/model';
+import type { MessageReaction } from '@acidify/cecilia-model';
 
 export type { MessageReaction };
 

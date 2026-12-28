@@ -21,7 +21,7 @@ import {
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
 import { compareSemVer, parseVersionTag } from '@acidify/cecilia-core/model/semver';
-import type { MessagePage } from '@acidify/cecilia-plugin-sdk/model';
+import type { MessagePage } from '@acidify/cecilia-model';
 import type { ChatUpdate } from '@acidify/cecilia-rpc/router';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';

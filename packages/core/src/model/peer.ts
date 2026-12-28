@@ -1,4 +1,4 @@
-import { type Peer, peerKey, type Scene, samePeer } from '@acidify/cecilia-plugin-sdk/model';
+import { type Peer, peerKey, type Scene, samePeer } from '@acidify/cecilia-model';
 
 export { type Peer, peerKey, type Scene, samePeer };
 
