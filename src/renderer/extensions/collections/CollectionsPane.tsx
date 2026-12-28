@@ -629,7 +629,7 @@ export default function CollectionsPane() {
 
   return (
     <ImageViewerProvider items={activeGalleryItems}>
-      <section className="flex min-w-0 flex-1 flex-col bg-background">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <header
           className={`app-drag flex h-14 shrink-0 items-center justify-between gap-3 border-separator border-b pl-5 ${headerRightPadding}`}
         >
