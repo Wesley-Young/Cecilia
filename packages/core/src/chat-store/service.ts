@@ -43,12 +43,11 @@ import {
   type NudgeSegment,
   type OutgoingSegment,
   type Segment,
-  summarize,
 } from '#core/model/segment.ts';
 import { FileUploadTransfer } from './files.ts';
 import { hasLocalImage, ImageTransfer } from './images.ts';
 import { OutgoingCoordinator } from './outgoing.ts';
-import { QuoteResolver } from './quotes.ts';
+import { matchesResolvedQuote, QuoteResolver, shouldReplaceReplySegments } from './quotes.ts';
 import { ReactionCoordinator } from './reactions.ts';
 import { type MessageRow, toChatMessage } from './schema.ts';
 import { MessageSearchIndex, type SearchMessagesOptions } from './search.ts';
@@ -1125,9 +1124,9 @@ export class ChatStore {
 
   /**
    * Shows group members under their current names, with the name saved with a message as the fallback, resolves
-   * missing quoted-message bodies via local SQLite and (when allowed) a single-seq server lookup, and names the
-   * sender of each quoted message: by the current name, then the name the server sent with the reply, the name
-   * saved with the quoted message, and the uin.
+   * missing or flattened quoted-message bodies via local SQLite and (when allowed) a single-seq server lookup, and
+   * names the sender of each quoted message: by the current name, then the name the server sent with the reply, the
+   * name saved with the quoted message, and the uin.
    */
   private async withSenderNames(
     peer: Peer,
@@ -1240,8 +1239,12 @@ export class ChatStore {
             persisted.push(segment);
             continue;
           }
-          const resolved = segment.seq > 0 ? quotes.get(segment.seq) : undefined;
-          const fillSegments = summarize(segment.segments) === '' ? resolved?.segments : null;
+          const candidate = segment.seq > 0 ? quotes.get(segment.seq) : undefined;
+          const resolved = candidate && matchesResolvedQuote(message, segment, candidate) ? candidate : undefined;
+          const fillSegments =
+            resolved?.segments && shouldReplaceReplySegments(segment.segments, resolved.segments)
+              ? resolved.segments
+              : null;
           const senderUin = segment.senderUin || resolved?.senderUin || 0;
           const time = segment.time || resolved?.time || 0;
           const replySegments = fillSegments ?? segment.segments;

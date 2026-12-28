@@ -22,7 +22,48 @@ const maxRemoteConcurrency = 4;
 /** Maximum number of confirmed-missing `(peer, seq)` keys cached in memory per session. */
 const maxUnresolvedEntries = 500;
 
+/** Maximum allowed timestamp skew (in seconds) when verifying that a resolved message matches a reply's metadata. */
+const maxQuoteTimestampSkewSeconds = 60;
+
 const quoteCacheKey = (peer: Peer, seq: number) => `${peerKey(peer)}:${seq}`;
+
+const isQuoteMediaSegment = (segment: Segment): boolean =>
+  segment.type === 'image' || segment.type === 'market-face' || segment.type === 'video';
+
+const isRichQuoteSegment = (segment: Segment): boolean =>
+  segment.type !== 'text' && segment.type !== 'reply' && segment.type !== 'unknown';
+
+/**
+ * Verifies that a resolved message for `reply.seq` corresponds to the quoted message, preventing friend-chat sequence
+ * collisions (e.g. legacy or cross-space C2C sequences) from substituting an unrelated message.
+ */
+export function matchesResolvedQuote(
+  message: Pick<ChatMessage, 'seq'>,
+  reply: Extract<Segment, { type: 'reply' }>,
+  resolved: ResolvedQuote,
+): boolean {
+  if (message.seq !== null && reply.seq >= message.seq) return false;
+  if (reply.senderUin > 0 && resolved.senderUin > 0 && reply.senderUin !== resolved.senderUin) return false;
+  if (reply.time > 0 && resolved.time > 0 && Math.abs(reply.time - resolved.time) > maxQuoteTimestampSkewSeconds) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Whether `resolved` (the quoted message's own body segments) should replace the `segments` embedded in a `reply`:
+ * - when the embedded preview is empty,
+ * - when the original message carries media (`image`, `market-face`, or `video`) that the replying client flattened
+ *   away (e.g. NTQQ replacing images with plain summary text in `SourceMsg.elems`), or
+ * - when the embedded preview has no structured segments while the original message does (`face`, `file`, `forward`,
+ *   `light-app`, `markdown`, etc.).
+ */
+export function shouldReplaceReplySegments(current: readonly Segment[], resolved: readonly Segment[]): boolean {
+  if (summarize(current) === '') return true;
+  if (resolved.some(isQuoteMediaSegment) && !current.some(isQuoteMediaSegment)) return true;
+  if (resolved.some(isRichQuoteSegment) && !current.some(isRichQuoteSegment)) return true;
+  return false;
+}
 
 function extractQuoteBody(segments: readonly Segment[]): Segment[] | null {
   // A quote shows what the message says, not what it quoted in turn.
@@ -74,8 +115,9 @@ export class QuoteResolver {
     for (const message of messages) {
       for (const segment of message.segments) {
         if (segment.type !== 'reply' || segment.seq <= 0) continue;
+        if (message.seq !== null && segment.seq >= message.seq) continue;
         allSeqs.add(segment.seq);
-        if (summarize(segment.segments) === '' && (message.seq === null || segment.seq < message.seq)) {
+        if (summarize(segment.segments) === '') {
           needContent.add(segment.seq);
         }
       }
