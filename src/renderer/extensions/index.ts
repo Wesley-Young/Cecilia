@@ -12,7 +12,7 @@ import { windowTitleRendererPlugin } from '@acidify/cecilia-window-title/rendere
 
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 import { chatSearchEssentialExtension } from './chat-search';
-import { collectionsRendererExtension } from './collections';
+import { collectionsEssentialExtension } from './collections';
 import { composerCustomFaceEssentialExtension } from './composer-custom-face';
 import { composerFaceEssentialExtension } from './composer-face';
 import { composerFileEssentialExtension } from './composer-file';
@@ -28,7 +28,7 @@ import { lightAppEssentialExtension } from './light-app';
 import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
 import { noticesEssentialExtension } from './notices';
-import { qzoneRendererExtension } from './qzone';
+import { qzoneEssentialExtension } from './qzone';
 import { reactionsEssentialExtension } from './reactions';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
@@ -50,12 +50,12 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
   mediaMessagesEssentialExtension,
   forwardMessagesEssentialExtension,
   fileMessagesEssentialExtension,
+  qzoneEssentialExtension,
+  collectionsEssentialExtension,
 ];
 
 /** User-toggleable bundled extensions synchronized with Main's ExtensionHostService. */
 export const bundledRendererExtensions: readonly RendererExtensionDefinition[] = [
-  qzoneRendererExtension,
-  collectionsRendererExtension,
   { id: bundledExtensionIds.plusOne, ...plusOneRendererPlugin },
   { id: bundledExtensionIds.slashFace, ...slashFaceRendererPlugin },
   { id: bundledExtensionIds.customFaceSuggest, ...customFaceSuggestRendererPlugin },

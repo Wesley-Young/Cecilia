@@ -1,4 +1,4 @@
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { extractMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
 import { Button, toast } from '@heroui/react';
 import { Bookmark, Plus } from 'lucide-react';
@@ -56,8 +56,8 @@ function SelectionCollectButton({
   );
 }
 
-export const collectionsRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.collections,
+export const collectionsEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.collections,
   activate(ctx) {
     setCollectionsAccount(ctx.account.getSelf()?.uin ?? null);
     ctx.events.on('account:changed', (snapshot) => {

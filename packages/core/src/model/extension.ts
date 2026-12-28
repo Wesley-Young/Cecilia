@@ -179,13 +179,13 @@ export const essentialExtensionIds = {
   mediaMessages: 'cecilia.essential.media-messages',
   forwardMessages: 'cecilia.essential.forward-messages',
   fileMessages: 'cecilia.essential.file-messages',
+  qzone: 'cecilia.qzone',
+  collections: 'cecilia.collections',
 } as const;
 
 export type EssentialExtensionId = (typeof essentialExtensionIds)[keyof typeof essentialExtensionIds];
 
 export const bundledExtensionIds = {
-  qzone: 'cecilia.qzone',
-  collections: 'cecilia.collections',
   plusOne: 'cecilia.plus-one',
   slashFace: 'cecilia.slash-face',
   customFaceSuggest: 'cecilia.custom-face-suggest',
@@ -397,31 +397,31 @@ export const essentialExtensionManifests: readonly ExtensionManifest[] = [
     defaultEnabled: true,
     permissions: [],
   },
-];
-
-export const bundledExtensionManifests: readonly ExtensionManifest[] = [
   {
-    id: bundledExtensionIds.qzone,
+    id: essentialExtensionIds.qzone,
     name: 'QQ 空间',
     description: '浏览好友动态、空友爱看与个人空间',
     version: '1.0.0',
     source: 'bundled',
-    essential: false,
-    toggleable: true,
+    essential: true,
+    toggleable: false,
     defaultEnabled: true,
     permissions: [],
   },
   {
-    id: bundledExtensionIds.collections,
+    id: essentialExtensionIds.collections,
     name: 'QQ 收藏',
     description: '浏览与管理 QQ 收藏',
     version: '1.0.0',
     source: 'bundled',
-    essential: false,
-    toggleable: true,
+    essential: true,
+    toggleable: false,
     defaultEnabled: true,
     permissions: [],
   },
+];
+
+export const bundledExtensionManifests: readonly ExtensionManifest[] = [
   {
     id: bundledExtensionIds.plusOne,
     name: '消息 +1',
@@ -559,8 +559,6 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
 ];
 
 export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string, unknown>> = {
-  [bundledExtensionIds.qzone]: {},
-  [bundledExtensionIds.collections]: {},
   [bundledExtensionIds.plusOne]: {},
   [bundledExtensionIds.slashFace]: {},
   [bundledExtensionIds.customFaceSuggest]: {},

@@ -1,5 +1,5 @@
 import { isRobotUin } from '@acidify/cecilia-core/model/contact';
-import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Button } from '@heroui/react';
 import { Compass } from 'lucide-react';
 
@@ -11,8 +11,8 @@ import { openQzoneView, registerQzoneOpener, setQzoneAccount } from './state';
 
 export const qzoneNavViewId = 'qzone';
 
-export const qzoneRendererExtension: RendererExtensionDefinition = {
-  id: bundledExtensionIds.qzone,
+export const qzoneEssentialExtension: RendererExtensionDefinition = {
+  id: essentialExtensionIds.qzone,
   activate(ctx) {
     setQzoneAccount(ctx.account.getSelf()?.uin ?? null);
     ctx.events.on('account:changed', (snapshot) => {

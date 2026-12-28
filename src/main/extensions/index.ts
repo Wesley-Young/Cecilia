@@ -11,16 +11,6 @@ import type { BundledMainExtensionDefinition } from '#main/plugins/extensions/ty
 import { quickLoginMainExtension } from './quick-login/index.ts';
 
 /** Pure renderer-side bundled extensions registered in main so enablement & config stay centrally persisted. */
-const qzoneMainExtension: BundledMainExtensionDefinition = {
-  manifest: findBundledManifest(bundledExtensionIds.qzone),
-  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.qzone],
-};
-
-const collectionsMainExtension: BundledMainExtensionDefinition = {
-  manifest: findBundledManifest(bundledExtensionIds.collections),
-  defaultConfig: bundledExtensionDefaults[bundledExtensionIds.collections],
-};
-
 const plusOneMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.plusOne),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.plusOne],
@@ -76,8 +66,6 @@ const essentialMainExtensions: readonly BundledMainExtensionDefinition[] = essen
 );
 
 export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = [
-  qzoneMainExtension,
-  collectionsMainExtension,
   plusOneMainExtension,
   slashFaceMainExtension,
   customFaceSuggestMainExtension,

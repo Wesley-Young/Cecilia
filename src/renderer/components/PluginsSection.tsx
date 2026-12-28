@@ -27,10 +27,8 @@ import {
   ArrowUpRight,
   Bell,
   Binary,
-  Bookmark,
   Captions,
   ChevronDown,
-  Compass,
   Copy,
   Database,
   Download,
@@ -77,8 +75,6 @@ import { fileSize } from '@/lib/format';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const extensionIcons: Partial<Record<string, LucideIcon>> = {
-  [bundledExtensionIds.qzone]: Compass,
-  [bundledExtensionIds.collections]: Bookmark,
   [bundledExtensionIds.plusOne]: MessageCirclePlus,
   [bundledExtensionIds.slashFace]: Smile,
   [bundledExtensionIds.customFaceSuggest]: Sparkles,
@@ -102,8 +98,6 @@ const bundledPluginCategoryLabels = {
 } satisfies Record<BundledPluginCategoryId, string>;
 
 const bundledPluginCategoryMap = {
-  [bundledExtensionIds.qzone]: 'qq-ecosystem',
-  [bundledExtensionIds.collections]: 'qq-ecosystem',
   [bundledExtensionIds.quickLogin]: 'qq-ecosystem',
   [bundledExtensionIds.plusOne]: 'chat-enhance',
   [bundledExtensionIds.slashFace]: 'chat-enhance',
