@@ -2,6 +2,20 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.27.2] - 2026-12-28
+
+### Features
+
+- Implement notice receiving ([47301e3](https://github.com/Wesley-Young/Cecilia/commit/47301e35f65b40b56ac4dc71e7872820a3442027))
+- Implement telemetry client ([4ca016b](https://github.com/Wesley-Young/Cecilia/commit/4ca016b26a86e5d9e619538d4fb6a625eed3db70))
+- Add a manual reconnect that resets the retry backoff ([#53](https://github.com/Wesley-Young/Cecilia/issues/53)) ([f8c3c32](https://github.com/Wesley-Young/Cecilia/commit/f8c3c327ef008e91f106c924ab8ba0464834e631))
+
+### Bug Fixes
+
+- Fix fetching face on demand, and refresh face catalog when required ([6f381cd](https://github.com/Wesley-Young/Cecilia/commit/6f381cdc3b0b9a1bc4b3e287b31a12ddfe7df232))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.27.1...v0.27.2
+
 ## [v0.27.1] - 2026-12-28
 
 ### Features
