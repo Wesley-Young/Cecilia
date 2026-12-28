@@ -32,6 +32,7 @@ import type {
 } from './service.ts';
 
 const remoteResumeReconnectThresholdMs = 15_000;
+const defaultInitializeTimeoutMs = 4_000;
 
 export interface RemoteAccountOptions {
   url: string;
@@ -145,11 +146,18 @@ export class RemoteAccountBackend implements AccountRunner {
   }
 
   /** Fetches the initial control snapshot once so windows open with the active remote profile already known. */
-  async initialize(): Promise<void> {
+  async initialize(timeoutMs = defaultInitializeTimeoutMs): Promise<void> {
     this.client.start();
     this.connectionState = this.client.state;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await this.client.requestCbor<ControlResponse<ControlStateSnapshot>>('GET', h2ControlStatePath);
+      const response = await this.client.requestCbor<ControlResponse<ControlStateSnapshot>>(
+        'GET',
+        h2ControlStatePath,
+        undefined,
+        controller.signal,
+      );
       const snapshot = unwrapControlResponse(response);
       this.accountsState = snapshot.accounts;
       this.status = snapshot.status;
@@ -158,7 +166,9 @@ export class RemoteAccountBackend implements AccountRunner {
       this.connectionError = undefined;
       this.hasInitialSnapshot = true;
     } catch (error) {
-      if (error instanceof Http2TransportError) {
+      if (controller.signal.aborted) {
+        this.connectionError = this.client.lastError ?? '连接远端服务超时';
+      } else if (error instanceof Http2TransportError) {
         this.connectionError = error.message;
       } else if (error instanceof TRPCError) {
         this.connectionError = error.message;
@@ -167,6 +177,8 @@ export class RemoteAccountBackend implements AccountRunner {
       }
       this.connectionState = this.client.state;
       this.logger.warn('Initial remote daemon snapshot failed; will sync once connected', error);
+    } finally {
+      clearTimeout(timer);
     }
   }
 

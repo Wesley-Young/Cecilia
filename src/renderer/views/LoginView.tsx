@@ -547,13 +547,17 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
     onSuccess: (next) => {
       queryClient.setQueryData(shell.backend.state.queryKey(), next);
     },
-    onError: (error) => toast.danger(errorMessage(error)),
+    onError: (error, variables) => {
+      toast.danger(errorMessage(error));
+      if (variables.mode === 'remote') setRemoteDialogOpen(true);
+    },
   });
 
   // The mock logs in by itself and ignores settings.
   const configurable = info.data !== undefined && !info.data.mock;
   const backendState = backend.data;
-  const remoteDisconnected = backendState?.mode === 'remote' && backendState.connection !== 'connected';
+  const remoteDisconnected =
+    backendState?.mode === 'remote' && (backendState.connection !== 'connected' || Boolean(backendState.error));
   const optimisticMode = applyBackend.isPending ? applyBackend.variables?.mode : undefined;
   const backendTab: 'local' | 'remote' = optimisticMode ?? backendState?.mode ?? 'local';
   const backendSwitchLocked = Boolean(!backendState || backendState.overriddenByEnv || backendState.mock);

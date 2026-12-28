@@ -37,7 +37,8 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
     onError: (error) => toast.danger(errorMessage(error)),
   });
 
-  const remoteDisconnected = backend.data?.mode === 'remote' && backend.data.connection !== 'connected';
+  const remoteDisconnected =
+    backend.data?.mode === 'remote' && (backend.data.connection !== 'connected' || Boolean(backend.data.error));
   if (remoteDisconnected && backend.data) {
     const busy = backend.data.connection === 'connecting' || backend.data.connection === 'reconnecting';
     return (

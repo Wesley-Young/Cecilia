@@ -16,6 +16,7 @@ import {
   h2CoreSubscribePath,
   h2ProtocolHeader,
   h2ProtocolVersion,
+  h2StreamContentType,
   maxH2FrameBytes,
   parseProtocolHeader,
   StreamFrameDecoder,
@@ -77,11 +78,22 @@ const defaultPingIntervalMs = 15_000;
 const defaultPingTimeoutMs = 5_000;
 const defaultConnectTimeoutMs = 10_000;
 const defaultConnectWaitMs = 5_000;
+const sessionHealthyDelayMs = 2_000;
+
+const tlsCertificateErrorCodes = new Set([
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'CERT_HAS_EXPIRED',
+]);
 
 interface ActiveRawStream {
   subPath: string;
   handlers: Http2RawStreamHandlers;
   stream: http2.ClientHttp2Stream | undefined;
+  retryAttempt: number;
+  retryTimer: ReturnType<typeof setTimeout> | undefined;
   stopped: boolean;
 }
 
@@ -97,12 +109,19 @@ interface ActiveSubscription {
   handlers: Http2SubscribeHandlers;
   resume: H2ResumeCursor | undefined;
   stream: http2.ClientHttp2Stream | undefined;
+  retryAttempt: number;
+  retryTimer: ReturnType<typeof setTimeout> | undefined;
   stopped: boolean;
 }
 
 function jitteredDelay(baseMs: number): number {
   const factor = 0.8 + Math.random() * 0.4;
   return Math.round(baseMs * factor);
+}
+
+function isFatalSessionError(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return typeof code === 'string' && tlsCertificateErrorCodes.has(code);
 }
 
 function describeSessionError(error: unknown): string {
@@ -117,6 +136,10 @@ function describeSessionError(error: unknown): string {
     case 'ECONNRESET':
     case 'EPIPE':
       return '远端连接意外断开';
+    case 'ERR_HTTP2_ERROR':
+      return '远端服务不支持 HTTP/2 或协议不匹配';
+    case 'ERR_SSL_WRONG_VERSION_NUMBER':
+      return 'TLS 握手失败，请确认地址协议（http/https）是否正确';
     case 'DEPTH_ZERO_SELF_SIGNED_CERT':
     case 'SELF_SIGNED_CERT_IN_CHAIN':
     case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
@@ -126,6 +149,16 @@ function describeSessionError(error: unknown): string {
     default:
       return '无法连接到远端服务';
   }
+}
+
+function hasStreamContentType(headers: http2.IncomingHttpHeaders): boolean {
+  const raw = headers['content-type'];
+  const value = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : undefined;
+  return typeof value === 'string' && value.toLowerCase().startsWith(h2StreamContentType);
+}
+
+function isFatalHttpStatus(status: number, error: Http2TransportError): boolean {
+  return error.code === 'INCOMPATIBLE_PROTOCOL' || error.code === 'UNAUTHORIZED' || status === 404 || status === 405;
 }
 
 function statusToTransportError(
@@ -148,6 +181,9 @@ function statusToTransportError(
   }
   if (status === 413) {
     return new Http2TransportError('PAYLOAD_TOO_LARGE', '请求数据过大');
+  }
+  if (status === 404 || status === 405) {
+    return new Http2TransportError('BAD_REQUEST', `远端服务地址无效或不是 Cecilia 服务（HTTP ${status}）`);
   }
   if (status >= 400 && status < 500) {
     return new Http2TransportError('BAD_REQUEST', `远端服务拒绝了请求（HTTP ${status}）`);
@@ -197,9 +233,10 @@ export class Http2CoreClient {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private connectTimer: ReturnType<typeof setTimeout> | undefined;
+  private healthyTimer: ReturnType<typeof setTimeout> | undefined;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private pingWatchdog: ReturnType<typeof setTimeout> | undefined;
-  private halted = false;
+  private haltedError: Http2TransportError | undefined;
   private disposed = false;
 
   constructor(options: Http2CoreClientOptions) {
@@ -238,14 +275,14 @@ export class Http2CoreClient {
   }
 
   start() {
-    if (this.disposed || this.session) return;
+    if (this.disposed || this.session || this.reconnectTimer || this.haltedError) return;
     this.openSession(false);
   }
 
   /** Cancels any backoff timer and immediately initiates a fresh HTTP/2 connection attempt. */
   reconnectNow() {
     if (this.disposed) return;
-    this.halted = false;
+    this.haltedError = undefined;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     this.reconnectAttempt = 0;
@@ -256,9 +293,9 @@ export class Http2CoreClient {
     this.openSession(true);
   }
 
-  /** Rebuilds the HTTP/2 session after system resume unless auto-reconnect was halted by a fatal protocol mismatch. */
+  /** Rebuilds the HTTP/2 session after system resume unless auto-reconnect was halted by a fatal error. */
   reconnectOnResume() {
-    if (this.disposed || this.halted) return;
+    if (this.disposed || this.haltedError) return;
     this.reconnectNow();
   }
 
@@ -267,7 +304,13 @@ export class Http2CoreClient {
     const session = await this.acquireSession(signal);
     return new Promise<H2HealthResponse>((resolve, reject) => {
       const headers: http2.OutgoingHttpHeaders = this.buildHeaders('GET', h2CoreHealthPath);
-      const req = session.request(headers);
+      let req: http2.ClientHttp2Stream;
+      try {
+        req = session.request(headers);
+      } catch {
+        reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开'));
+        return;
+      }
       const chunks: Buffer[] = [];
       let total = 0;
       let status = 0;
@@ -302,6 +345,10 @@ export class Http2CoreClient {
           }
           try {
             const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as Partial<H2HealthResponse>;
+            if (parsed.ok !== true) {
+              reject(new Http2TransportError('BAD_REQUEST', '远端服务地址无效或不是 Cecilia 服务'));
+              return;
+            }
             const serverProtocol = typeof parsed.protocolVersion === 'number' ? parsed.protocolVersion : 0;
             const serverVersion = typeof parsed.appVersion === 'string' ? parsed.appVersion : '';
             if (serverProtocol !== h2ProtocolVersion) {
@@ -315,12 +362,17 @@ export class Http2CoreClient {
             }
             resolve({ ok: true, protocolVersion: serverProtocol, appVersion: serverVersion });
           } catch {
-            reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端响应格式异常'));
+            reject(new Http2TransportError('BAD_REQUEST', '远端服务地址无效或不是 Cecilia 服务'));
           }
         });
       });
       req.on('error', () => {
         done(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开')));
+      });
+      req.on('close', () => {
+        if (!settled) {
+          done(() => reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开')));
+        }
       });
       req.end();
     });
@@ -336,7 +388,13 @@ export class Http2CoreClient {
         'content-type': h2CborContentType,
         'content-length': body.byteLength,
       });
-      const req = session.request(headers);
+      let req: http2.ClientHttp2Stream;
+      try {
+        req = session.request(headers);
+      } catch {
+        reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开'));
+        return;
+      }
       const chunks: Buffer[] = [];
       let total = 0;
       let status = 0;
@@ -375,7 +433,7 @@ export class Http2CoreClient {
         finish(() => {
           if (status !== 200) {
             const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total));
-            if (err.code === 'INCOMPATIBLE_PROTOCOL') this.haltOnFatalError(err.message);
+            if (isFatalHttpStatus(status, err)) this.haltOnFatalError(err);
             reject(err);
             return;
           }
@@ -388,6 +446,7 @@ export class Http2CoreClient {
               reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端响应格式异常'));
               return;
             }
+            this.markSessionHealthy();
             resolve(decoded);
           } catch {
             reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端响应解码失败'));
@@ -425,7 +484,13 @@ export class Http2CoreClient {
         'content-type': h2CborContentType,
         'content-length': body.byteLength,
       });
-      const req = session.request(headers);
+      let req: http2.ClientHttp2Stream;
+      try {
+        req = session.request(headers);
+      } catch {
+        reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开'));
+        return;
+      }
       const decoder = new StreamFrameDecoder();
       const errorChunks: Buffer[] = [];
       let errorTotal = 0;
@@ -483,7 +548,7 @@ export class Http2CoreClient {
         if (settled) return;
         if (status !== 200) {
           const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(errorChunks, errorTotal));
-          if (err.code === 'INCOMPATIBLE_PROTOCOL') this.haltOnFatalError(err.message);
+          if (isFatalHttpStatus(status, err)) this.haltOnFatalError(err);
           finish(() => reject(err));
           return;
         }
@@ -513,7 +578,13 @@ export class Http2CoreClient {
         subPath,
         encoded ? { 'content-type': h2CborContentType, 'content-length': encoded.byteLength } : undefined,
       );
-      const req = session.request(headers);
+      let req: http2.ClientHttp2Stream;
+      try {
+        req = session.request(headers);
+      } catch {
+        reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已断开'));
+        return;
+      }
       const chunks: Buffer[] = [];
       let total = 0;
       let status = 0;
@@ -552,13 +623,15 @@ export class Http2CoreClient {
         finish(() => {
           if (status !== 200) {
             const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total));
-            if (err.code === 'INCOMPATIBLE_PROTOCOL') this.haltOnFatalError(err.message);
+            if (isFatalHttpStatus(status, err)) this.haltOnFatalError(err);
             reject(err);
             return;
           }
           try {
             const combined = Buffer.concat(chunks, total);
-            resolve(decodeCbor(new Uint8Array(combined.buffer, combined.byteOffset, combined.byteLength)) as T);
+            const decoded = decodeCbor(new Uint8Array(combined.buffer, combined.byteOffset, combined.byteLength)) as T;
+            this.markSessionHealthy();
+            resolve(decoded);
           } catch {
             reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端响应解码失败'));
           }
@@ -583,16 +656,25 @@ export class Http2CoreClient {
    * re-attaches across transient reconnects. Returns an unsubscribe function.
    */
   openRawStream(subPath: string, handlers: Http2RawStreamHandlers): () => void {
-    const entry: ActiveRawStream = { subPath, handlers, stream: undefined, stopped: false };
+    const entry: ActiveRawStream = {
+      subPath,
+      handlers,
+      stream: undefined,
+      retryAttempt: 0,
+      retryTimer: undefined,
+      stopped: false,
+    };
     this.rawStreams.add(entry);
     if (this.session && this.sessionReady) {
       this.attachRawStream(this.session, entry);
-    } else if (!this.disposed && !this.session) {
+    } else {
       this.start();
     }
     return () => {
       if (entry.stopped) return;
       entry.stopped = true;
+      clearTimeout(entry.retryTimer);
+      entry.retryTimer = undefined;
       this.rawStreams.delete(entry);
       if (entry.stream && !entry.stream.closed && !entry.stream.destroyed) {
         entry.stream.close(http2.constants.NGHTTP2_CANCEL);
@@ -612,18 +694,22 @@ export class Http2CoreClient {
       handlers,
       resume: undefined,
       stream: undefined,
+      retryAttempt: 0,
+      retryTimer: undefined,
       stopped: false,
     };
     this.subscriptions.add(sub);
     if (this.session && this.sessionReady) {
       this.attachSubscription(this.session, sub);
-    } else if (!this.disposed && !this.session) {
+    } else {
       this.start();
     }
 
     return () => {
       if (sub.stopped) return;
       sub.stopped = true;
+      clearTimeout(sub.retryTimer);
+      sub.retryTimer = undefined;
       this.subscriptions.delete(sub);
       if (sub.stream && !sub.stream.closed && !sub.stream.destroyed) {
         sub.stream.close(http2.constants.NGHTTP2_CANCEL);
@@ -639,10 +725,14 @@ export class Http2CoreClient {
     this.reconnectTimer = undefined;
     clearTimeout(this.connectTimer);
     this.connectTimer = undefined;
+    clearTimeout(this.healthyTimer);
+    this.healthyTimer = undefined;
     this.stopPing();
 
     for (const sub of this.subscriptions) {
       sub.stopped = true;
+      clearTimeout(sub.retryTimer);
+      sub.retryTimer = undefined;
       if (sub.stream && !sub.stream.closed && !sub.stream.destroyed) {
         sub.stream.close(http2.constants.NGHTTP2_CANCEL);
       }
@@ -652,6 +742,8 @@ export class Http2CoreClient {
 
     for (const raw of this.rawStreams) {
       raw.stopped = true;
+      clearTimeout(raw.retryTimer);
+      raw.retryTimer = undefined;
       if (raw.stream && !raw.stream.closed && !raw.stream.destroyed) {
         raw.stream.close(http2.constants.NGHTTP2_CANCEL);
       }
@@ -659,9 +751,7 @@ export class Http2CoreClient {
     }
     this.rawStreams.clear();
 
-    const closedError = new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已关闭');
-    for (const waiter of this.readyWaiters) waiter.reject(closedError);
-    this.readyWaiters.clear();
+    this.rejectReadyWaiters(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已关闭'));
 
     const current = this.session;
     this.session = undefined;
@@ -686,17 +776,31 @@ export class Http2CoreClient {
     };
   }
 
-  /** Stops automatic reconnect loops after a non-recoverable protocol mismatch until the user retries or reconfigures. */
-  private haltOnFatalError(message: string) {
-    this.halted = true;
+  /** Stops automatic reconnect loops after a non-recoverable error until the user retries or reconfigures. */
+  private haltOnFatalError(error: Http2TransportError) {
+    this.haltedError = error;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     const current = this.session;
     if (current) {
-      this.teardownSession(current, false, message);
+      this.teardownSession(current, false, error.message, error);
     } else {
-      this.setState('disconnected', message);
+      this.rejectReadyWaiters(error);
+      this.setState('disconnected', error.message);
     }
+  }
+
+  private rejectReadyWaiters(error: Error) {
+    if (this.readyWaiters.size === 0) return;
+    const waiters = [...this.readyWaiters];
+    this.readyWaiters.clear();
+    for (const waiter of waiters) waiter.reject(error);
+  }
+
+  private markSessionHealthy() {
+    clearTimeout(this.healthyTimer);
+    this.healthyTimer = undefined;
+    this.reconnectAttempt = 0;
   }
 
   private resolvePath(subPath: string): string {
@@ -712,11 +816,13 @@ export class Http2CoreClient {
   }
 
   private openSession(reconnecting: boolean) {
-    if (this.disposed) return;
+    if (this.disposed || this.haltedError) return;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     clearTimeout(this.connectTimer);
     this.connectTimer = undefined;
+    clearTimeout(this.healthyTimer);
+    this.healthyTimer = undefined;
     this.setState(reconnecting ? 'reconnecting' : 'connecting');
 
     const session = http2.connect(this.origin, this.connectOptions);
@@ -729,20 +835,28 @@ export class Http2CoreClient {
       this.teardownSession(session, true, '连接远端服务超时');
     }, this.connectTimeoutMs);
 
-    session.once('connect', () => {
-      if (this.session !== session || this.disposed) {
+    // Wait for the server's initial HTTP/2 SETTINGS frame rather than raw TCP `connect`, so non-HTTP/2 endpoints
+    // (HTTP/1.1 servers, TLS/cleartext mismatches, silent TCP ports) never report `'connected'` or reset backoff.
+    session.once('remoteSettings', () => {
+      if (this.session !== session || this.disposed || this.haltedError) {
         if (!session.destroyed) session.destroy();
         return;
       }
       clearTimeout(this.connectTimer);
       this.connectTimer = undefined;
       this.sessionReady = true;
-      this.reconnectAttempt = 0;
       this.setState('connected');
       this.startPing(session);
+      this.healthyTimer = setTimeout(() => {
+        this.healthyTimer = undefined;
+        if (this.session === session && this.sessionReady && !this.disposed) {
+          this.reconnectAttempt = 0;
+        }
+      }, sessionHealthyDelayMs);
 
-      for (const waiter of this.readyWaiters) waiter.resolve(session);
+      const waiters = [...this.readyWaiters];
       this.readyWaiters.clear();
+      for (const waiter of waiters) waiter.resolve(session);
 
       for (const sub of this.subscriptions) {
         if (!sub.stopped && !sub.stream) this.attachSubscription(session, sub);
@@ -762,7 +876,11 @@ export class Http2CoreClient {
       if (this.session !== session) return;
       const reason = describeSessionError(error);
       this.logger?.warn('Remote HTTP/2 session error', error);
-      this.teardownSession(session, true, reason);
+      if (isFatalSessionError(error)) {
+        this.haltOnFatalError(new Http2TransportError('SERVICE_UNAVAILABLE', reason));
+      } else {
+        this.teardownSession(session, true, reason);
+      }
     });
 
     session.once('close', () => {
@@ -771,24 +889,44 @@ export class Http2CoreClient {
     });
   }
 
-  private teardownSession(session: http2.ClientHttp2Session, scheduleReconnect: boolean, errorMessage?: string) {
+  private teardownSession(
+    session: http2.ClientHttp2Session,
+    scheduleReconnect: boolean,
+    errorMessage?: string,
+    fatalError?: Http2TransportError,
+  ) {
     if (this.session !== session) return;
+    const wasReady = this.sessionReady;
     this.session = undefined;
     this.sessionReady = false;
     clearTimeout(this.connectTimer);
     this.connectTimer = undefined;
+    clearTimeout(this.healthyTimer);
+    this.healthyTimer = undefined;
     this.stopPing();
 
     for (const sub of this.subscriptions) {
+      clearTimeout(sub.retryTimer);
+      sub.retryTimer = undefined;
       sub.stream = undefined;
     }
     for (const raw of this.rawStreams) {
+      clearTimeout(raw.retryTimer);
+      raw.retryTimer = undefined;
       raw.stream = undefined;
     }
 
     if (!session.destroyed) session.destroy();
 
-    if (this.disposed || !scheduleReconnect) {
+    if (fatalError) {
+      this.rejectReadyWaiters(fatalError);
+    } else if (!wasReady && (scheduleReconnect || errorMessage)) {
+      this.rejectReadyWaiters(
+        new Http2TransportError('SERVICE_UNAVAILABLE', errorMessage ?? this.lastErrorMessage ?? '无法连接到远端服务'),
+      );
+    }
+
+    if (this.disposed || !scheduleReconnect || this.haltedError) {
       this.setState('disconnected', errorMessage);
       return;
     }
@@ -841,10 +979,8 @@ export class Http2CoreClient {
     if (this.disposed) {
       return Promise.reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已关闭'));
     }
-    if (this.halted) {
-      return Promise.reject(
-        new Http2TransportError('INCOMPATIBLE_PROTOCOL', this.lastErrorMessage ?? '客户端与远端服务版本不兼容'),
-      );
+    if (this.haltedError) {
+      return Promise.reject(this.haltedError);
     }
     if (signal?.aborted) {
       return Promise.reject(new Http2TransportError('SERVICE_UNAVAILABLE', '请求已取消'));
@@ -859,7 +995,7 @@ export class Http2CoreClient {
     return new Promise<http2.ClientHttp2Session>((resolve, reject) => {
       const timer = setTimeout(() => {
         cleanup();
-        reject(new Http2TransportError('SERVICE_UNAVAILABLE', '正在连接远端服务，请稍后重试'));
+        reject(new Http2TransportError('SERVICE_UNAVAILABLE', this.lastErrorMessage ?? '正在连接远端服务，请稍后重试'));
       }, this.connectWaitMs);
 
       const onAbort = () => {
@@ -890,7 +1026,9 @@ export class Http2CoreClient {
   }
 
   private attachSubscription(session: http2.ClientHttp2Session, sub: ActiveSubscription) {
-    if (sub.stopped || this.session !== session || session.closed || session.destroyed) return;
+    if (sub.stopped || this.haltedError || this.session !== session || session.closed || session.destroyed) return;
+    clearTimeout(sub.retryTimer);
+    sub.retryTimer = undefined;
     const body = encodeCbor({
       path: sub.path,
       input: sub.input,
@@ -901,24 +1039,36 @@ export class Http2CoreClient {
       'content-type': h2CborContentType,
       'content-length': body.byteLength,
     });
-    const req = session.request(headers);
+    let req: http2.ClientHttp2Stream;
+    try {
+      req = session.request(headers);
+    } catch {
+      return;
+    }
     sub.stream = req;
 
     const decoder = new StreamFrameDecoder();
     let status = 0;
+    let validStream = false;
     let terminal = false;
 
     const handleFrame = (frame: H2StreamFrame) => {
       if (sub.stopped || terminal) return;
       switch (frame.kind) {
         case 'ready':
+          sub.retryAttempt = 0;
+          this.markSessionHealthy();
           sub.resume = { epoch: frame.epoch, lastSeq: frame.seq };
           break;
         case 'reset':
+          sub.retryAttempt = 0;
+          this.markSessionHealthy();
           sub.resume = { epoch: frame.epoch, lastSeq: frame.seq };
           sub.handlers.onReset?.();
           break;
         case 'data':
+          sub.retryAttempt = 0;
+          this.markSessionHealthy();
           if (frame.seq !== undefined && sub.resume) {
             sub.resume = { epoch: sub.resume.epoch, lastSeq: frame.seq };
           }
@@ -943,15 +1093,30 @@ export class Http2CoreClient {
 
     req.on('response', (responseHeaders) => {
       status = Number(responseHeaders[':status'] ?? 0);
-      if (status !== 200 && !sub.stopped && !terminal) {
-        const error = statusToTransportError(status, responseHeaders);
-        if (error.code === 'INCOMPATIBLE_PROTOCOL') {
+      if (status === 200) {
+        if (!hasStreamContentType(responseHeaders)) {
+          const error = new Http2TransportError('BAD_REQUEST', '远端服务地址无效或不是 Cecilia 服务');
           terminal = true;
           sub.stopped = true;
           this.subscriptions.delete(sub);
-          this.haltOnFatalError(error.message);
-          sub.handlers.onError({ message: error.message, data: { code: 'PRECONDITION_FAILED' } });
-        } else if (error.code === 'UNAUTHORIZED' || error.code === 'BAD_REQUEST') {
+          this.haltOnFatalError(error);
+          sub.handlers.onError({ message: error.message, data: { code: error.code } });
+          req.close(http2.constants.NGHTTP2_CANCEL);
+          return;
+        }
+        validStream = true;
+        return;
+      }
+      if (!sub.stopped && !terminal) {
+        const error = statusToTransportError(status, responseHeaders);
+        if (isFatalHttpStatus(status, error)) {
+          terminal = true;
+          sub.stopped = true;
+          this.subscriptions.delete(sub);
+          this.haltOnFatalError(error);
+          const code = error.code === 'INCOMPATIBLE_PROTOCOL' ? 'PRECONDITION_FAILED' : error.code;
+          sub.handlers.onError({ message: error.message, data: { code } });
+        } else if (error.code === 'BAD_REQUEST') {
           terminal = true;
           sub.stopped = true;
           this.subscriptions.delete(sub);
@@ -962,7 +1127,7 @@ export class Http2CoreClient {
     });
 
     req.on('data', (chunk: Buffer | Uint8Array) => {
-      if (sub.stopped || terminal || status !== 200) return;
+      if (sub.stopped || terminal || !validStream) return;
       const bytes = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
       try {
         for (const frame of decoder.push(bytes)) {
@@ -979,13 +1144,23 @@ export class Http2CoreClient {
     req.once('close', () => {
       if (sub.stream === req) sub.stream = undefined;
       // If the stream closed unexpectedly while the session is still healthy (e.g. a reverse proxy timed out an idle
-      // stream), re-attach after a short delay using the saved resume cursor.
-      if (!sub.stopped && !terminal && !this.disposed && this.session === session && this.sessionReady) {
-        setTimeout(() => {
-          if (!sub.stopped && !sub.stream && this.session && this.sessionReady) {
+      // stream), re-attach with backoff using the saved resume cursor.
+      if (
+        !sub.stopped &&
+        !terminal &&
+        !this.disposed &&
+        !this.haltedError &&
+        this.session === session &&
+        this.sessionReady
+      ) {
+        const baseDelay = reconnectDelaysMs[Math.min(sub.retryAttempt, reconnectDelaysMs.length - 1)] ?? 30_000;
+        sub.retryAttempt += 1;
+        sub.retryTimer = setTimeout(() => {
+          sub.retryTimer = undefined;
+          if (!sub.stopped && !sub.stream && !this.haltedError && this.session && this.sessionReady) {
             this.attachSubscription(this.session, sub);
           }
-        }, 500);
+        }, jitteredDelay(baseDelay));
       }
     });
 
@@ -993,28 +1168,46 @@ export class Http2CoreClient {
   }
 
   private attachRawStream(session: http2.ClientHttp2Session, entry: ActiveRawStream) {
-    if (entry.stopped || this.session !== session || session.closed || session.destroyed) return;
+    if (entry.stopped || this.haltedError || this.session !== session || session.closed || session.destroyed) return;
+    clearTimeout(entry.retryTimer);
+    entry.retryTimer = undefined;
     const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', entry.subPath);
-    const req = session.request(headers);
+    let req: http2.ClientHttp2Stream;
+    try {
+      req = session.request(headers);
+    } catch {
+      return;
+    }
     entry.stream = req;
     let status = 0;
+    let validStream = false;
 
     req.on('response', (responseHeaders) => {
       status = Number(responseHeaders[':status'] ?? 0);
       if (status === 200) {
+        if (!hasStreamContentType(responseHeaders)) {
+          const error = new Http2TransportError('BAD_REQUEST', '远端服务地址无效或不是 Cecilia 服务');
+          this.haltOnFatalError(error);
+          entry.handlers.onError?.(error);
+          req.close(http2.constants.NGHTTP2_CANCEL);
+          return;
+        }
+        validStream = true;
+        entry.retryAttempt = 0;
+        this.markSessionHealthy();
         entry.handlers.onStart?.();
         return;
       }
       const error = statusToTransportError(status, responseHeaders);
-      if (error.code === 'INCOMPATIBLE_PROTOCOL') {
-        this.haltOnFatalError(error.message);
+      if (isFatalHttpStatus(status, error) || error.code === 'BAD_REQUEST') {
+        this.haltOnFatalError(error);
       }
       entry.handlers.onError?.(error);
       req.close(http2.constants.NGHTTP2_CANCEL);
     });
 
     req.on('data', (chunk: Buffer | Uint8Array) => {
-      if (entry.stopped || status !== 200) return;
+      if (entry.stopped || !validStream) return;
       entry.handlers.onChunk(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
     });
 
@@ -1022,12 +1215,15 @@ export class Http2CoreClient {
 
     req.once('close', () => {
       if (entry.stream === req) entry.stream = undefined;
-      if (!entry.stopped && !this.disposed && this.session === session && this.sessionReady) {
-        setTimeout(() => {
-          if (!entry.stopped && !entry.stream && this.session && this.sessionReady) {
+      if (!entry.stopped && !this.disposed && !this.haltedError && this.session === session && this.sessionReady) {
+        const baseDelay = reconnectDelaysMs[Math.min(entry.retryAttempt, reconnectDelaysMs.length - 1)] ?? 30_000;
+        entry.retryAttempt += 1;
+        entry.retryTimer = setTimeout(() => {
+          entry.retryTimer = undefined;
+          if (!entry.stopped && !entry.stream && !this.haltedError && this.session && this.sessionReady) {
             this.attachRawStream(this.session, entry);
           }
-        }, 500);
+        }, jitteredDelay(baseDelay));
       }
     });
 

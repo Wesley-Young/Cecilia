@@ -160,16 +160,23 @@ export default function App() {
   }, [state, accountState]);
   const restoredReady = !isMac || restored.data !== undefined;
   const ready = state !== undefined && list !== undefined && accountState !== undefined && restoredReady;
-  const remoteColdStartFailed = !ready && backendState?.mode === 'remote' && (login.isError || conversations.isError);
+  const remoteColdStartFailed =
+    !ready &&
+    backendState?.mode === 'remote' &&
+    (login.isError ||
+      conversations.isError ||
+      backendState.connection === 'disconnected' ||
+      Boolean(backendState.error));
 
   // When the remote HTTP/2 session recovers after a cold-start failure, re-query initial state automatically.
   useEffect(() => {
-    if (backendState?.mode !== 'remote' || backendState.connection !== 'connected') return;
+    if (backendState?.mode !== 'remote' || backendState.connection !== 'connected' || backendState.error) return;
     if (login.isError) void refetchLogin();
     if (conversations.isError) void refetchConversations();
   }, [
     backendState?.mode,
     backendState?.connection,
+    backendState?.error,
     login.isError,
     conversations.isError,
     refetchLogin,

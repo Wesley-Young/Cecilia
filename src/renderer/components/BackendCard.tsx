@@ -364,7 +364,7 @@ export default function BackendCard({
         </form>
       )}
 
-      {state?.mode === 'remote' && state.connection !== 'connected' && !bare && (
+      {state?.mode === 'remote' && (state.connection !== 'connected' || Boolean(state.error)) && !bare && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning-soft px-3.5 py-2.5">
           <span className="min-w-0 truncate text-warning-soft-foreground text-xs">
             {state.error ?? backendConnectionLabels[state.connection]}

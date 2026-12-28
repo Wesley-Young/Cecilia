@@ -31,6 +31,8 @@ import {
 
 const remoteTokenSecretKey = 'remote-backend-token';
 const testTimeoutMs = 6_000;
+/** Bounded wait for the initial remote snapshot during cold start so an unreachable server never stalls window creation. */
+const startupSnapshotTimeoutMs = 3_000;
 /** Brief settle delay after OS resume so Wi-Fi/DHCP can re-associate and rapid Dark Wakes coalesce. */
 const systemResumeDebounceMs = 1_500;
 
@@ -166,7 +168,7 @@ export class AccountManager extends AccountBackend {
         },
         this.logger,
       );
-      await runner.initialize();
+      await runner.initialize(startupSnapshotTimeoutMs);
       this.activeUrl = override.url;
       this.activeInsecure = override.rejectUnauthorized === false;
       this.attachRunner(runner);
@@ -184,7 +186,7 @@ export class AccountManager extends AccountBackend {
         },
         this.logger,
       );
-      await runner.initialize();
+      await runner.initialize(startupSnapshotTimeoutMs);
       this.activeUrl = saved.remoteUrl;
       this.activeInsecure = saved.remoteInsecure;
       this.attachRunner(runner);
@@ -292,12 +294,15 @@ export class AccountManager extends AccountBackend {
     if (!token && input.useSavedToken) {
       token = await this.secrets.get(remoteTokenSecretKey);
     }
+    return this.probeRemote(url, token, Boolean(input.insecure));
+  }
 
+  private async probeRemote(url: string, token: string | undefined, insecure: boolean): Promise<TestRemoteResult> {
     const client = new Http2CoreClient({
       url,
       token,
       appVersion: this.options.appVersion,
-      rejectUnauthorized: input.insecure ? false : undefined,
+      rejectUnauthorized: insecure ? false : undefined,
       connectWaitMs: testTimeoutMs,
       logger: this.logger,
     });
@@ -310,7 +315,7 @@ export class AccountManager extends AccountBackend {
       if (error instanceof Http2TransportError) {
         const code = error.code === 'INCOMPATIBLE_PROTOCOL' ? 'PRECONDITION_FAILED' : error.code;
         const message =
-          error.code === 'UNAUTHORIZED' || error.code === 'INCOMPATIBLE_PROTOCOL'
+          error.code === 'UNAUTHORIZED' || error.code === 'INCOMPATIBLE_PROTOCOL' || error.code === 'BAD_REQUEST'
             ? error.message
             : (client.lastError ?? (controller.signal.aborted ? '连接远端服务超时' : error.message));
         throw new TRPCError({ code, message });
@@ -354,17 +359,21 @@ export class AccountManager extends AccountBackend {
       }
       const insecure = input.insecure ?? false;
       const trimmedToken = input.token?.trim();
-      let effectiveToken: string | undefined;
+      const effectiveToken = input.clearToken
+        ? undefined
+        : trimmedToken || (await this.secrets.get(remoteTokenSecretKey));
+
+      // Verify connectivity, TLS, auth, and protocol compatibility before persisting settings or replacing the active
+      // backend, so a mistyped endpoint or token never traps the client in a broken remote state.
+      await this.probeRemote(url, effectiveToken, insecure);
+
       if (input.clearToken) {
         await this.secrets.delete(remoteTokenSecretKey);
         this.hasSavedToken = false;
-        effectiveToken = undefined;
       } else if (trimmedToken) {
         await this.secrets.set(remoteTokenSecretKey, trimmedToken);
         this.hasSavedToken = true;
-        effectiveToken = trimmedToken;
       } else {
-        effectiveToken = await this.secrets.get(remoteTokenSecretKey);
         this.hasSavedToken = Boolean(effectiveToken);
       }
 
@@ -383,7 +392,7 @@ export class AccountManager extends AccountBackend {
         },
         this.logger,
       );
-      await nextRunner.initialize();
+      await nextRunner.initialize(testTimeoutMs);
       await this.swapRunner(nextRunner, url, insecure);
       return this.getBackendState();
     } finally {
