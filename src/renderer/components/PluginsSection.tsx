@@ -4,7 +4,9 @@ import {
   type ExtensionPermission,
   type ExtensionSnapshot,
   type ExternalPluginInstallPreview,
+  type ExternalPluginUpdateConfig,
   maxPluginZipFileBytes,
+  type PluginUpdateItemState,
 } from '@acidify/cecilia-core/model/extension';
 import {
   Accordion,
@@ -21,6 +23,8 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   AppWindow,
+  ArrowUpCircle,
+  ArrowUpRight,
   Bell,
   Binary,
   Bookmark,
@@ -29,6 +33,7 @@ import {
   Compass,
   Copy,
   Database,
+  Download,
   Ellipsis,
   FileArchive,
   FolderGit2,
@@ -63,10 +68,12 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { ContextMenuItem } from '@/components/ContextMenu';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
+import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { PluginConfigSchemaForm } from '@/components/PluginConfigSchemaForm';
 import { syncExtensionsState, useRendererExtensionErrors } from '@/lib/extensions/host';
 import { useSettingsPanels } from '@/lib/extensions/registry';
 import type { SettingsPanelRenderer } from '@/lib/extensions/types';
+import { fileSize } from '@/lib/format';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
 const extensionIcons: Partial<Record<string, LucideIcon>> = {
@@ -243,30 +250,54 @@ function PluginIconBadge({
   );
 }
 
+function updateSourceSummary(update: ExternalPluginUpdateConfig): {
+  label: string;
+  target: string;
+  href: string;
+} {
+  if (update.provider === 'github-release') {
+    return {
+      label: 'GitHub Releases',
+      target: update.repo,
+      href: `https://github.com/${update.repo}/releases`,
+    };
+  }
+  return {
+    label: 'JSON 更新源',
+    target: update.url,
+    href: update.url,
+  };
+}
+
 function PluginManifestPreview({
   manifest,
   capabilitiesHeading,
   capabilitiesOverrides,
+  addedCapabilityKeys,
   emptyCapabilitiesText,
   devLink,
   watching,
   devDir,
   onOpenDir,
+  onOpenLink,
   footer,
 }: {
   manifest: ExtensionSnapshot['manifest'];
   capabilitiesHeading: string;
   capabilitiesOverrides?: { hasMainEntry?: boolean; hasRendererEntry?: boolean };
+  addedCapabilityKeys?: ReadonlySet<string>;
   emptyCapabilitiesText?: string;
   devLink?: boolean;
   watching?: boolean;
   devDir?: string;
   onOpenDir?: () => void;
+  onOpenLink?: (url: string) => void;
   footer?: ReactNode;
 }) {
   const capabilities = capabilitiesOf(manifest, capabilitiesOverrides);
   const elevatedCapabilities = capabilities.filter((item) => item.elevated);
   const standardCapabilities = capabilities.filter((item) => !item.elevated);
+  const updateInfo = manifest.update ? updateSourceSummary(manifest.update) : undefined;
 
   return (
     <>
@@ -285,6 +316,33 @@ function PluginManifestPreview({
           </div>
         </div>
         {manifest.description && <p className="text-muted leading-relaxed">{manifest.description}</p>}
+        {manifest.minCeciliaVersion && (
+          <div className="flex items-center justify-between gap-2 border-separator border-t pt-2 text-[11px]">
+            <span className="text-muted">最低 Cecilia 版本</span>
+            <span className="font-mono text-foreground">v{manifest.minCeciliaVersion}</span>
+          </div>
+        )}
+        {updateInfo && (
+          <div className="flex items-start justify-between gap-2 border-separator border-t pt-2 text-[11px]">
+            <span className="shrink-0 text-muted">更新源</span>
+            {onOpenLink ? (
+              <button
+                type="button"
+                onClick={() => onOpenLink(updateInfo.href)}
+                title={updateInfo.target}
+                className="group/link flex min-w-0 cursor-pointer items-center gap-1 rounded-sm text-right font-mono text-foreground outline-none hover:underline hover:underline-offset-2 focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                <span className="truncate">{updateInfo.target}</span>
+                <ArrowUpRight
+                  className="size-3 shrink-0 text-muted group-hover/link:text-foreground"
+                  aria-hidden="true"
+                />
+              </button>
+            ) : (
+              <span className="break-all text-right font-mono text-foreground">{updateInfo.target}</span>
+            )}
+          </div>
+        )}
         {devDir && (
           <div className="flex flex-col gap-0.5 border-separator border-t pt-2">
             {onOpenDir ? (
@@ -318,33 +376,58 @@ function PluginManifestPreview({
             <>
               {elevatedCapabilities.length > 0 && (
                 <ul className="flex flex-col gap-1.5">
-                  {elevatedCapabilities.map(({ key, icon: Icon, label, note }) => (
-                    <li
-                      key={key}
-                      className={`flex gap-2 rounded-xl border border-danger/25 bg-danger-soft/60 px-2.5 py-2 text-danger-soft-foreground text-xs ${
-                        note ? 'items-start' : 'items-center'
-                      }`}
-                    >
-                      <Icon className={`size-3.5 shrink-0 text-danger ${note ? 'mt-0.5' : ''}`} aria-hidden="true" />
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="font-medium leading-snug">{label}</span>
-                        {note && <span className="text-[11px] opacity-85">{note}</span>}
-                      </div>
-                    </li>
-                  ))}
+                  {elevatedCapabilities.map(({ key, icon: Icon, label, note }) => {
+                    const isAdded = addedCapabilityKeys?.has(key) === true;
+                    return (
+                      <li
+                        key={key}
+                        className={`flex gap-2 rounded-xl border border-danger/25 bg-danger-soft/60 px-2.5 py-2 text-danger-soft-foreground text-xs ${
+                          note ? 'items-start' : 'items-center'
+                        }`}
+                      >
+                        <Icon className={`size-3.5 shrink-0 text-danger ${note ? 'mt-0.5' : ''}`} aria-hidden="true" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-medium leading-snug">{label}</span>
+                            {isAdded && (
+                              <Chip size="sm" variant="soft" color="danger" className="h-4 shrink-0 px-1.5 text-[10px]">
+                                新增
+                              </Chip>
+                            )}
+                          </div>
+                          {note && <span className="text-[11px] opacity-85">{note}</span>}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
               {standardCapabilities.length > 0 && (
                 <ul className={`grid gap-1.5 ${standardCapabilities.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-                  {standardCapabilities.map(({ key, icon: Icon, label }) => (
-                    <li
-                      key={key}
-                      className="flex min-w-0 items-center gap-2 rounded-xl border border-transparent bg-default/40 px-2.5 py-2 text-foreground text-xs"
-                    >
-                      <Icon className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
-                      <span className="truncate font-medium leading-snug">{label}</span>
-                    </li>
-                  ))}
+                  {standardCapabilities.map(({ key, icon: Icon, label }) => {
+                    const isAdded = addedCapabilityKeys?.has(key) === true;
+                    return (
+                      <li
+                        key={key}
+                        className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-xs ${
+                          isAdded
+                            ? 'border-warning/40 bg-warning-soft/50 text-warning-soft-foreground'
+                            : 'border-transparent bg-default/40 text-foreground'
+                        }`}
+                      >
+                        <Icon
+                          className={`size-3.5 shrink-0 ${isAdded ? 'text-warning' : 'text-muted'}`}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium leading-snug">{label}</span>
+                        {isAdded && (
+                          <Chip size="sm" variant="soft" color="warning" className="h-4 shrink-0 px-1.5 text-[10px]">
+                            新增
+                          </Chip>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </>
@@ -360,10 +443,15 @@ function PluginRow({
   hasConfig,
   developerMode,
   rendererError,
+  updateState,
   toggling,
   reloading,
+  updatingBusy,
   onToggle,
   onReload,
+  onCheckUpdate,
+  onApplyUpdate,
+  onCancelUpdate,
   onOpenDetails,
   onOpenConfig,
   onRequestUninstall,
@@ -372,10 +460,15 @@ function PluginRow({
   hasConfig: boolean;
   developerMode: boolean;
   rendererError?: string;
+  updateState?: PluginUpdateItemState;
   toggling: boolean;
   reloading?: boolean;
+  updatingBusy?: boolean;
   onToggle: (enabled: boolean) => void;
   onReload?: () => void;
+  onCheckUpdate?: () => void;
+  onApplyUpdate?: () => void;
+  onCancelUpdate?: () => void;
   onOpenDetails: () => void;
   onOpenConfig: () => void;
   onRequestUninstall?: () => void;
@@ -384,7 +477,13 @@ function PluginRow({
   const effectiveError = item.error ?? rendererError;
   const hasError = status === 'error' || rendererError !== undefined;
   const isExternal = manifest.source === 'external';
+  const canCheckUpdate = isExternal && !item.devLink && manifest.update !== undefined;
   const capabilities = isExternal ? capabilitiesOf(manifest) : [];
+  const updateAvailable = updateState?.kind === 'available' ? updateState : undefined;
+  const updateDownloading = updateState?.kind === 'downloading' ? updateState : undefined;
+  const updateChecking = updateState?.kind === 'checking';
+  const updateIncompatible = updateState?.kind === 'incompatible' ? updateState : undefined;
+  const updateError = updateState?.kind === 'error' ? updateState : undefined;
 
   const copyId = () => {
     void navigator.clipboard.writeText(manifest.id).then(
@@ -421,7 +520,18 @@ function PluginRow({
                   ))}
                 </span>
               )}
-              {isExternal && <span className="shrink-0 font-mono text-[11px] text-muted">v{manifest.version}</span>}
+              {isExternal && updateAvailable ? (
+                <button
+                  type="button"
+                  onClick={onOpenDetails}
+                  title="查看更新说明"
+                  className="shrink-0 cursor-pointer rounded-md bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] text-accent-soft-foreground tabular-nums outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-focus"
+                >
+                  v{manifest.version} → v{updateAvailable.latestVersion}
+                </button>
+              ) : isExternal ? (
+                <span className="shrink-0 font-mono text-[11px] text-muted">v{manifest.version}</span>
+              ) : null}
               {hasError && (
                 <Chip size="sm" variant="soft" color="danger" className="h-5 shrink-0 px-2 text-[11px]">
                   异常
@@ -432,6 +542,31 @@ function PluginRow({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {updateDownloading ? (
+            <div className="mr-1 flex items-center gap-1.5">
+              <span className="font-mono text-[11px] text-muted tabular-nums">
+                {updateDownloading.stage === 'verifying' ? '校验中' : `${updateDownloading.progress}%`}
+              </span>
+              {updateDownloading.stage === 'downloading' && onCancelUpdate && (
+                <Button variant="ghost" size="sm" onPress={onCancelUpdate} className="h-7 px-2 text-xs text-muted">
+                  取消
+                </Button>
+              )}
+            </div>
+          ) : updateAvailable && onApplyUpdate ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              isDisabled={updatingBusy}
+              onPress={onApplyUpdate}
+              className="mr-1 h-7 gap-1 px-2.5 text-xs"
+            >
+              <Download className="size-3" aria-hidden="true" />
+              更新
+            </Button>
+          ) : updateChecking ? (
+            <Spinner size="sm" className="mr-1.5" />
+          ) : null}
           {hasConfig && (
             <Button
               variant="ghost"
@@ -461,18 +596,22 @@ function PluginRow({
                   aria-label={`${manifest.name}操作`}
                   className="gap-0.5"
                   onAction={(key) => {
+                    if (key === 'check-update') onCheckUpdate?.();
                     if (key === 'reload') onReload?.();
                     if (key === 'copy-id') copyId();
                     if (key === 'uninstall') onRequestUninstall();
                   }}
                 >
+                  {canCheckUpdate && onCheckUpdate && (
+                    <ContextMenuItem id="check-update" icon={<ArrowUpCircle className="size-3.5" />} label="检查更新" />
+                  )}
                   {developerMode && onReload && (
                     <ContextMenuItem id="reload" icon={<RefreshCw className="size-3.5" />} label="重载插件" />
                   )}
                   {developerMode && (
                     <ContextMenuItem id="copy-id" icon={<Copy className="size-3.5" />} label="复制插件 ID" />
                   )}
-                  {developerMode && <Separator />}
+                  {(canCheckUpdate || developerMode) && <Separator />}
                   <ContextMenuItem
                     id="uninstall"
                     variant="danger"
@@ -486,7 +625,7 @@ function PluginRow({
           <Switch
             aria-label={manifest.name}
             isSelected={enabled}
-            isDisabled={toggling}
+            isDisabled={toggling || updateDownloading !== undefined}
             onChange={onToggle}
             className="ml-0.5 shrink-0"
           >
@@ -499,6 +638,36 @@ function PluginRow({
         </div>
       </div>
       {effectiveError && <p className="pl-11 text-danger text-xs">{effectiveError}</p>}
+      {updateIncompatible && (
+        <div className="flex items-center gap-2 pl-11 text-muted text-xs">
+          <span className="min-w-0 flex-1">
+            发现 <span className="font-mono">v{updateIncompatible.latestVersion}</span>：{updateIncompatible.reason}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenDetails}
+            className="shrink-0 cursor-pointer text-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            详情
+          </button>
+        </div>
+      )}
+      {updateError && (
+        <div className="flex items-center gap-2 pl-11 text-xs">
+          <span className="min-w-0 flex-1 text-danger">{updateError.message}</span>
+          {(updateError.stage === 'check' ? onCheckUpdate : onApplyUpdate) && (
+            <Button
+              variant="secondary"
+              size="sm"
+              isDisabled={updatingBusy}
+              onPress={updateError.stage === 'check' ? onCheckUpdate : onApplyUpdate}
+              className="h-6 shrink-0 px-2 text-[11px]"
+            >
+              重试
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -511,19 +680,33 @@ function hasDeclarativeSchema(item: ExtensionSnapshot): boolean {
 function PluginDetailsDialog({
   item,
   rendererError,
+  updateState,
   onOpenDir,
+  onApplyUpdate,
+  onOpenLink,
   onClose,
 }: {
   item: ExtensionSnapshot | undefined;
   rendererError?: string;
+  updateState?: PluginUpdateItemState;
   onOpenDir?: () => void;
+  onApplyUpdate?: () => void;
+  onOpenLink?: (url: string) => void;
   onClose: () => void;
 }) {
-  const lastRef = useRef<{ item: ExtensionSnapshot; rendererError?: string }>(undefined);
-  if (item) lastRef.current = { item, rendererError };
-  const active = item ? { item, rendererError } : lastRef.current;
+  const lastRef = useRef<{
+    item: ExtensionSnapshot;
+    rendererError?: string;
+    updateState?: PluginUpdateItemState;
+  }>(undefined);
+  if (item) lastRef.current = { item, rendererError, updateState };
+  const active = item ? { item, rendererError, updateState } : lastRef.current;
   const manifest = active?.item.manifest;
   const effectiveError = active ? (active.item.error ?? active.rendererError) : undefined;
+  const activeUpdate = active?.updateState;
+  const availableUpdate = activeUpdate?.kind === 'available' ? activeUpdate : undefined;
+  const incompatibleUpdate = activeUpdate?.kind === 'incompatible' ? activeUpdate : undefined;
+  const releaseUrl = availableUpdate?.releaseUrl ?? incompatibleUpdate?.releaseUrl;
 
   return (
     <Modal.Backdrop
@@ -539,20 +722,74 @@ function PluginDetailsDialog({
           </Modal.Header>
           <Modal.Body className="flex max-h-[calc(100vh-10rem)] flex-col gap-3 overflow-y-auto pt-1 pb-5 text-foreground">
             {active && manifest && (
-              <PluginManifestPreview
-                manifest={manifest}
-                capabilitiesHeading="所需权限与能力"
-                emptyCapabilitiesText="无需额外权限"
-                devLink={active.item.devLink}
-                watching={active.item.watching}
-                devDir={active.item.devLink ? active.item.devDir : undefined}
-                onOpenDir={active.item.devLink && active.item.devDir ? onOpenDir : undefined}
-                footer={
-                  effectiveError ? (
-                    <p className="border-separator border-t pt-2 text-danger leading-relaxed">{effectiveError}</p>
-                  ) : undefined
-                }
-              />
+              <>
+                <PluginManifestPreview
+                  manifest={manifest}
+                  capabilitiesHeading="所需权限与能力"
+                  emptyCapabilitiesText="无需额外权限"
+                  devLink={active.item.devLink}
+                  watching={active.item.watching}
+                  devDir={active.item.devLink ? active.item.devDir : undefined}
+                  onOpenDir={active.item.devLink && active.item.devDir ? onOpenDir : undefined}
+                  onOpenLink={onOpenLink}
+                  footer={
+                    effectiveError ? (
+                      <p className="border-separator border-t pt-2 text-danger leading-relaxed">{effectiveError}</p>
+                    ) : undefined
+                  }
+                />
+                {(availableUpdate || incompatibleUpdate) && (
+                  <div className="flex flex-col gap-2 rounded-xl border border-separator bg-default/40 px-3 py-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-foreground">
+                        {availableUpdate ? '发现新版本' : '新版本不兼容'}
+                      </span>
+                      <span className="font-mono text-accent-soft-foreground tabular-nums">
+                        v{manifest.version} → v{(availableUpdate ?? incompatibleUpdate)?.latestVersion}
+                      </span>
+                    </div>
+                    {incompatibleUpdate && <p className="text-danger leading-relaxed">{incompatibleUpdate.reason}</p>}
+                    {availableUpdate?.assetSize !== undefined && availableUpdate.assetSize > 0 && (
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                        <span>安装包大小</span>
+                        <span className="font-mono tabular-nums">{fileSize(availableUpdate.assetSize)}</span>
+                      </div>
+                    )}
+                    {availableUpdate?.changelog && (
+                      <div className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-separator bg-surface px-2.5 py-2 text-muted text-xs leading-relaxed">
+                        {availableUpdate.changelog}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-end gap-2 pt-0.5">
+                      {releaseUrl && onOpenLink && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onPress={() => onOpenLink(releaseUrl)}
+                          className="h-7 gap-1 px-2 text-xs text-muted hover:text-foreground"
+                        >
+                          查看发布页
+                          <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      )}
+                      {availableUpdate && onApplyUpdate && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onPress={() => {
+                            onClose();
+                            onApplyUpdate();
+                          }}
+                          className="h-7 gap-1 px-2.5 text-xs"
+                        >
+                          <Download className="size-3" aria-hidden="true" />
+                          立即更新
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </Modal.Body>
         </Modal.Dialog>
@@ -617,12 +854,14 @@ function InstallPluginDialog({
   preview,
   pending,
   error,
+  onOpenLink,
   onCancel,
   onConfirm,
 }: {
   preview: ExternalPluginInstallPreview | undefined;
   pending: boolean;
   error: string | undefined;
+  onOpenLink?: (url: string) => void;
   onCancel: () => void;
   onConfirm: (token: string) => void;
 }) {
@@ -631,7 +870,17 @@ function InstallPluginDialog({
   const active = preview ?? lastRef.current;
   const manifest = active?.manifest;
   const isDevLink = active?.mode === 'dev-link';
+  const isUpdate = active?.mode === 'update';
   const isReplacing = active?.replacingVersion !== undefined;
+  const diff = active?.updateDiff;
+
+  const addedCapabilityKeys = new Set<string>();
+  if (diff) {
+    if (diff.addedMainEntry) addedCapabilityKeys.add('main');
+    for (const perm of diff.addedPermissions) addedCapabilityKeys.add(perm);
+  }
+  const previousUpdateInfo = diff?.previousUpdate ? updateSourceSummary(diff.previousUpdate) : undefined;
+  const nextUpdateInfo = manifest?.update ? updateSourceSummary(manifest.update) : undefined;
 
   return (
     <AlertDialog.Backdrop
@@ -648,35 +897,78 @@ function InstallPluginDialog({
               <TriangleAlert className="size-5" aria-hidden="true" />
             </AlertDialog.Icon>
             <AlertDialog.Heading>
-              {isDevLink ? '链接本地开发插件？' : isReplacing ? '覆盖安装外部插件？' : '安装外部插件？'}
+              {isUpdate
+                ? '确认插件变更并更新？'
+                : isDevLink
+                  ? '链接本地开发插件？'
+                  : isReplacing
+                    ? '覆盖安装外部插件？'
+                    : '安装外部插件？'}
             </AlertDialog.Heading>
           </AlertDialog.Header>
           <AlertDialog.Body className="flex max-h-[calc(100vh-14rem)] flex-col gap-3 overflow-y-auto">
             <div className="flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2.5 text-danger-soft-foreground text-xs leading-relaxed">
               <ShieldAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden="true" />
               <div className="flex flex-col gap-0.5">
-                <p className="font-semibold">外部插件代码不受信任</p>
+                <p className="font-semibold">{isUpdate ? '新版本包含高风险变更' : '外部插件代码不受信任'}</p>
                 <p className="opacity-90">
-                  Cecilia
-                  不会审查外部插件。恶意代码可能窃取账号与本地数据，甚至对计算机造成破坏，请仅安装来源完全可信的插件。
+                  {isUpdate
+                    ? '本次更新新增了权限、引入了后台本地代码或变更了更新源。请确认来源可信后再继续。'
+                    : 'Cecilia 不会审查外部插件。恶意代码可能窃取账号与本地数据，甚至对计算机造成破坏，请仅安装来源完全可信的插件。'}
                 </p>
               </div>
             </div>
+            {diff?.updateSourceChanged && (
+              <div className="flex flex-col gap-1.5 rounded-xl border border-warning/35 bg-warning-soft/50 px-3 py-2.5 text-warning-soft-foreground text-xs">
+                <p className="font-semibold">更新源已变更</p>
+                <div className="flex flex-col gap-1 text-[11px]">
+                  <span className="break-all font-mono opacity-80">
+                    原：{previousUpdateInfo ? previousUpdateInfo.target : '无'}
+                  </span>
+                  <span className="break-all font-mono font-medium">
+                    新：{nextUpdateInfo ? nextUpdateInfo.target : '已移除更新源'}
+                  </span>
+                </div>
+              </div>
+            )}
             {active && manifest && (
               <PluginManifestPreview
                 manifest={manifest}
-                capabilitiesHeading="将获得的能力"
+                capabilitiesHeading={isUpdate ? '更新后的权限与能力' : '将获得的能力'}
                 capabilitiesOverrides={{
                   hasMainEntry: active.hasMainEntry,
                   hasRendererEntry: active.hasRendererEntry,
                 }}
+                addedCapabilityKeys={addedCapabilityKeys.size > 0 ? addedCapabilityKeys : undefined}
                 devLink={isDevLink}
                 devDir={isDevLink ? active.sourceDir : undefined}
+                onOpenLink={onOpenLink}
                 footer={
                   active.replacingVersion ? (
-                    <p className="border-separator border-t pt-2 text-warning-soft-foreground">
-                      将覆盖已安装的 <span className="font-mono">v{active.replacingVersion}</span>
-                    </p>
+                    <div className="flex items-center justify-between gap-2 border-separator border-t pt-2 text-warning-soft-foreground">
+                      <span>
+                        {isUpdate ? (
+                          <>
+                            将从 <span className="font-mono">v{active.replacingVersion}</span> 更新至{' '}
+                            <span className="font-mono">v{manifest.version}</span>
+                          </>
+                        ) : (
+                          <>
+                            将覆盖已安装的 <span className="font-mono">v{active.replacingVersion}</span>
+                          </>
+                        )}
+                      </span>
+                      {active.releaseUrl && onOpenLink && (
+                        <button
+                          type="button"
+                          onClick={() => active.releaseUrl && onOpenLink(active.releaseUrl)}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+                        >
+                          发布页
+                          <ArrowUpRight className="size-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   ) : undefined
                 }
               />
@@ -688,7 +980,7 @@ function InstallPluginDialog({
               取消
             </Button>
             <Button variant="danger" isPending={pending} onPress={() => active && onConfirm(active.token)}>
-              {isDevLink ? '信任并链接' : isReplacing ? '信任并覆盖' : '信任并安装'}
+              {isUpdate ? '信任并更新' : isDevLink ? '信任并链接' : isReplacing ? '信任并覆盖' : '信任并安装'}
             </Button>
           </AlertDialog.Footer>
         </AlertDialog.Dialog>
@@ -753,7 +1045,9 @@ function UninstallPluginDialog({
 /** Settings section for managing bundled and external Cecilia plugins. */
 export default function PluginsSection() {
   const stateQuery = useQuery(shell.extensions.state.queryOptions());
+  const updatesQuery = useQuery(shell.extensions.updateState.queryOptions());
   const prefsQuery = useQuery(shell.prefs.get.queryOptions());
+  const openExternalLink = useExternalLink();
   const developerMode = prefsQuery.data?.developerMode ?? false;
   const rendererErrors = useRendererExtensionErrors();
   const settingsPanels = useSettingsPanels();
@@ -762,6 +1056,9 @@ export default function PluginsSection() {
   const [uninstallingItem, setUninstallingItem] = useState<ExtensionSnapshot>();
   const [pendingInstall, setPendingInstall] = useState<ExternalPluginInstallPreview>();
   const [droppingZip, setDroppingZip] = useState(false);
+  const [batchUpdating, setBatchUpdating] = useState(false);
+  const batchQueueRef = useRef<string[]>([]);
+  const drainBatchQueueRef = useRef<() => Promise<void>>(async () => {});
 
   const setEnabled = useMutation(
     shell.extensions.setEnabled.mutationOptions({
@@ -816,12 +1113,50 @@ export default function PluginsSection() {
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
+  const checkUpdates = useMutation(
+    shell.extensions.checkUpdates.mutationOptions({
+      onSuccess: (next, variables) => {
+        queryClient.setQueryData(shell.extensions.updateState.queryKey(), next);
+        if (variables?.id) {
+          const item = next.items[variables.id];
+          if (item?.kind === 'up-to-date') toast('当前插件已是最新版本');
+          return;
+        }
+        const entries = Object.values(next.items);
+        const hasAvailableOrError = entries.some(
+          (entry) => entry.kind === 'available' || entry.kind === 'incompatible' || entry.kind === 'error',
+        );
+        if (entries.length > 0 && !hasAvailableOrError) {
+          toast('外部插件均已是最新版本');
+        }
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const applyUpdate = useMutation(
+    shell.extensions.applyUpdate.mutationOptions({
+      onSuccess: (result) => {
+        if (result.kind === 'updated') {
+          queryClient.setQueryData(shell.extensions.state.queryKey(), result.state);
+          syncExtensionsState(result.state);
+        }
+      },
+    }),
+  );
+  const cancelUpdate = useMutation(
+    shell.extensions.cancelUpdate.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(shell.extensions.updateState.queryKey(), next);
+      },
+    }),
+  );
   const confirmInstall = useMutation(
     shell.extensions.confirmInstall.mutationOptions({
       onSuccess: (result) => {
         queryClient.setQueryData(shell.extensions.state.queryKey(), result.state);
         syncExtensionsState(result.state);
         setPendingInstall(undefined);
+        void drainBatchQueueRef.current();
       },
     }),
   );
@@ -833,6 +1168,50 @@ export default function PluginsSection() {
       setPendingInstall(preview);
     },
     [confirmInstall],
+  );
+
+  const runSingleUpdate = useCallback(
+    async (id: string): Promise<'done' | 'paused'> => {
+      try {
+        const result = await applyUpdate.mutateAsync({ id });
+        if (result.kind === 'needs-confirmation') {
+          openInstallPreview(result.preview);
+          return 'paused';
+        }
+        return 'done';
+      } catch {
+        // Error is surfaced inline on the plugin row via `updateState`.
+        return 'done';
+      }
+    },
+    [applyUpdate, openInstallPreview],
+  );
+
+  const drainBatchQueue = useCallback(async () => {
+    if (batchQueueRef.current.length === 0) {
+      setBatchUpdating(false);
+      return;
+    }
+    setBatchUpdating(true);
+    while (batchQueueRef.current.length > 0) {
+      const nextId = batchQueueRef.current.shift();
+      if (!nextId) break;
+      const outcome = await runSingleUpdate(nextId);
+      if (outcome === 'paused') {
+        return;
+      }
+    }
+    setBatchUpdating(false);
+  }, [runSingleUpdate]);
+  drainBatchQueueRef.current = drainBatchQueue;
+
+  const handleUpdateAll = useCallback(
+    (ids: readonly string[]) => {
+      if (ids.length === 0 || batchUpdating) return;
+      batchQueueRef.current = [...ids];
+      void drainBatchQueue();
+    },
+    [batchUpdating, drainBatchQueue],
   );
 
   const prepareFromZip = useMutation(
@@ -965,6 +1344,11 @@ export default function PluginsSection() {
     confirmInstall.reset();
     setPendingInstall(undefined);
     if (token) cancelInstall.mutate({ token });
+    if (batchQueueRef.current.length > 0) {
+      void drainBatchQueue();
+    } else if (batchUpdating) {
+      setBatchUpdating(false);
+    }
   };
 
   const items = stateQuery.data?.items ?? [];
@@ -1011,10 +1395,17 @@ export default function PluginsSection() {
   }
 
   const { safeMode } = stateQuery.data;
+  const updateItems = updatesQuery.data?.items ?? {};
+  const checkingUpdates = updatesQuery.data?.checking === true || checkUpdates.isPending;
   const bundledGroups = groupBundledPlugins(items, rendererErrors);
   const externalItems = items.filter((item) => item.manifest.source === 'external');
+  const updatableExternalItems = externalItems.filter((item) => !item.devLink && item.manifest.update !== undefined);
+  const availableUpdateIds = updatableExternalItems
+    .filter((item) => updateItems[item.manifest.id]?.kind === 'available')
+    .map((item) => item.manifest.id);
   const togglingId = setEnabled.isPending ? setEnabled.variables?.id : undefined;
   const reloadingId = reloadOne.isPending ? reloadOne.variables?.id : undefined;
+  const updatingBusy = batchUpdating || applyUpdate.isPending;
 
   return (
     <div className="flex flex-col gap-6">
@@ -1034,6 +1425,32 @@ export default function PluginsSection() {
         <div className="flex items-center justify-between gap-2 px-1">
           <h3 className="font-medium text-muted text-xs">外部插件</h3>
           <div className="flex items-center gap-1">
+            {updatableExternalItems.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                isPending={checkingUpdates}
+                isDisabled={updatingBusy}
+                onPress={() => checkUpdates.mutate(undefined)}
+                className="h-7 gap-1 px-2 text-muted text-xs hover:text-foreground"
+              >
+                <ArrowUpCircle className="size-3.5" aria-hidden="true" />
+                检查更新
+              </Button>
+            )}
+            {availableUpdateIds.length > 1 && (
+              <Button
+                variant="primary"
+                size="sm"
+                isPending={batchUpdating}
+                isDisabled={checkingUpdates}
+                onPress={() => handleUpdateAll(availableUpdateIds)}
+                className="h-7 gap-1 px-2.5 text-xs"
+              >
+                <Download className="size-3.5" aria-hidden="true" />
+                全部更新
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -1097,10 +1514,15 @@ export default function PluginsSection() {
                   hasConfig={hasConfig}
                   developerMode={developerMode}
                   rendererError={rendererErrors.get(item.manifest.id)}
+                  updateState={updateItems[item.manifest.id]}
                   toggling={togglingId === item.manifest.id}
                   reloading={reloadingId === item.manifest.id}
+                  updatingBusy={updatingBusy}
                   onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
                   onReload={() => reloadOne.mutate({ id: item.manifest.id })}
+                  onCheckUpdate={() => checkUpdates.mutate({ id: item.manifest.id })}
+                  onApplyUpdate={() => void runSingleUpdate(item.manifest.id)}
+                  onCancelUpdate={() => cancelUpdate.mutate({ id: item.manifest.id })}
                   onOpenDetails={() => setDetailsId(item.manifest.id)}
                   onOpenConfig={() => setConfiguringId(item.manifest.id)}
                   onRequestUninstall={() => {
@@ -1193,7 +1615,10 @@ export default function PluginsSection() {
       <PluginDetailsDialog
         item={detailsItem}
         rendererError={detailsItem ? rendererErrors.get(detailsItem.manifest.id) : undefined}
+        updateState={detailsItem ? updateItems[detailsItem.manifest.id] : undefined}
         onOpenDir={detailsItem?.devDir ? () => openPluginDir.mutate({ id: detailsItem.manifest.id }) : undefined}
+        onApplyUpdate={detailsItem ? () => void runSingleUpdate(detailsItem.manifest.id) : undefined}
+        onOpenLink={openExternalLink}
         onClose={() => setDetailsId(undefined)}
       />
 
@@ -1208,6 +1633,7 @@ export default function PluginsSection() {
         preview={pendingInstall}
         pending={confirmInstall.isPending}
         error={confirmInstall.error ? errorMessage(confirmInstall.error) : undefined}
+        onOpenLink={openExternalLink}
         onCancel={dismissPendingInstall}
         onConfirm={(token) => confirmInstall.mutate({ token })}
       />

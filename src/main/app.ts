@@ -60,12 +60,15 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(ExtensionHostPlugin, {
     stateFile: join(config.dirs.data, 'extensions.json'),
     crashGuardFile: join(config.dirs.data, 'plugin-guard.json'),
+    updatesFile: join(config.dirs.data, 'plugin-updates.json'),
     pluginsDir: join(config.dirs.data, 'plugins'),
     dataDir: join(config.dirs.data, 'plugin-data'),
     profilesDir,
     cacheDir: join(config.dirs.data, 'cache', 'plugins'),
     secretsDir,
+    appVersion: config.version,
     userAgent: `Cecilia/${config.version}`,
+    mock: config.account.mock,
     noPlugins: config.noPlugins,
     bundled: bundledMainExtensions,
   });

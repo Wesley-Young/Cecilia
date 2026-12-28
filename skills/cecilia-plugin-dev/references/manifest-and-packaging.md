@@ -13,10 +13,15 @@ Every external Cecilia plugin requires a `manifest.json` at its root directory (
   "description": "一句话介绍插件功能",
   "version": "1.0.0",
   "author": "Your Name",
+  "minCeciliaVersion": "0.26.0",
   "permissions": ["storage"],
   "main": "main.mjs",
   "renderer": "renderer.mjs",
   "styles": "styles.css",
+  "update": {
+    "provider": "github-release",
+    "repo": "your-org/cecilia-plugin-example"
+  },
   "defaultConfig": {
     "enabledFeature": true,
     "limit": 20
@@ -42,20 +47,22 @@ Every external Cecilia plugin requires a `manifest.json` at its root directory (
 
 ### Field Rules
 
-| Field           | Required | Constraints                                                                                                                                                    |
-| :-------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apiVersion`    | **Yes**  | Must be the integer `1` (`pluginApiVersion`). Missing or mismatched values are rejected on install and load.                                                   |
-| `id`            | **Yes**  | Matches `/^[a-z0-9][a-z0-9._-]{0,63}$/`. Must not collide with bundled Cecilia plugin IDs (`cecilia.*`).                                                       |
-| `name`          | **Yes**  | 1–64 characters.                                                                                                                                               |
-| `description`   | No       | Up to 200 characters (defaults to `""`). Shown truncated on the plugin list row and in full inside the plugin details dialog.                                  |
-| `version`       | **Yes**  | 1–32 characters (e.g. `1.0.0`).                                                                                                                                |
-| `author`        | No       | 1–64 characters.                                                                                                                                               |
-| `permissions`   | No       | Unique array of `ExtensionPermission` strings (see table below). Request only what you actually call.                                                          |
-| `main`          | No       | Relative path inside plugin root; `.mjs`, `.js`, or `.cjs`. No `..`, leading `/`, `\`, or hidden segments. Displayed as an elevated capability during install. |
-| `renderer`      | No       | Relative path inside plugin root; `.mjs` or `.js` (ESM). Served from `app://cecilia/ext-plugins/<id>/<path>?v=<rev>`.                                          |
-| `styles`        | No       | Relative path inside plugin root; `.css`. Auto-mounted into `<head>` while active and removed on disable/uninstall/reload.                                     |
-| `defaultConfig` | No       | Plain JSON object merged as defaults under the user's persisted `config.json`.                                                                                 |
-| `configSchema`  | No       | Declarative settings schema automatically rendered by Cecilia's plugin settings dialog (unless overridden by `ctx.settings.registerPanel`).                    |
+| Field               | Required | Constraints                                                                                                                                                    |
+| :------------------ | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiVersion`        | **Yes**  | Must be the integer `1` (`pluginApiVersion`). Missing or mismatched values are rejected on install and load.                                                   |
+| `id`                | **Yes**  | Matches `/^[a-z0-9][a-z0-9._-]{0,63}$/`. Must not collide with bundled Cecilia plugin IDs (`cecilia.*`).                                                       |
+| `name`              | **Yes**  | 1–64 characters.                                                                                                                                               |
+| `description`       | No       | Up to 200 characters (defaults to `""`). Shown truncated on the plugin list row and in full inside the plugin details dialog.                                  |
+| `version`           | **Yes**  | 1–32 characters (e.g. `1.0.0`). Must be valid SemVer 2.0.0 when `update` is declared.                                                                          |
+| `author`            | No       | 1–64 characters.                                                                                                                                               |
+| `minCeciliaVersion` | No       | Optional SemVer 2.0.0 string (e.g. `0.26.0`). Cecilia blocks installing or updating the plugin when the running host version is lower.                         |
+| `permissions`       | No       | Unique array of `ExtensionPermission` strings (see table below). Request only what you actually call.                                                          |
+| `main`              | No       | Relative path inside plugin root; `.mjs`, `.js`, or `.cjs`. No `..`, leading `/`, `\`, or hidden segments. Displayed as an elevated capability during install. |
+| `renderer`          | No       | Relative path inside plugin root; `.mjs` or `.js` (ESM). Served from `app://cecilia/ext-plugins/<id>/<path>?v=<rev>`.                                          |
+| `styles`            | No       | Relative path inside plugin root; `.css`. Auto-mounted into `<head>` while active and removed on disable/uninstall/reload.                                     |
+| `defaultConfig`     | No       | Plain JSON object merged as defaults under the user's persisted `config.json`.                                                                                 |
+| `configSchema`      | No       | Declarative settings schema automatically rendered by Cecilia's plugin settings dialog (unless overridden by `ctx.settings.registerPanel`).                    |
+| `update`            | No       | Optional declarative update source (`github-release` or `json`) managed by Cecilia's host updater. Omitting it disables online update checks for the plugin.   |
 
 ### Permissions (`permissions`)
 
@@ -89,6 +96,60 @@ Each entry in `configSchema` maps a config key to a field definition with requir
 | `'enum'`        | `default?: string`, `options: { value: string; label: string }[]` (at least 1)             | Persisted in plugin `config`                                                                                             |
 | `'secret'`      | `placeholder?`                                                                             | Stored encrypted via Electron `safeStorage` (requires `"secrets"` permission; read in `main` via `ctx.secrets.get(key)`) |
 | `'string-list'` | `default?: string[]`, `placeholder?`, `maxItems?`                                          | Persisted in plugin `config` as `string[]`                                                                               |
+
+### Declarative Updates (`update`)
+
+Plugins can opt into host-managed update checks and one-click upgrades by declaring an optional `update` object in `manifest.json` (dev-linked folders are always skipped). All requests run in Cecilia's main process through the configured network proxy with ETag/cooldown caching.
+
+#### Option 1: GitHub Releases (`provider: "github-release"`)
+
+```json
+{
+  "update": {
+    "provider": "github-release",
+    "repo": "example-org/cecilia-plugin-translator",
+    "assetPattern": "example.translator-*.zip",
+    "includePrerelease": false
+  }
+}
+```
+
+- `repo` (**required**): `owner/name` matching `/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/`.
+- `assetPattern` (optional): filename glob (`*` / `?`, no path separators). When omitted, Cecilia prefers a unique `<id>-*.zip` asset (matching `ceciliaPlugin({ zip: true })`'s default output) and falls back to the release's sole `.zip` asset; multiple ambiguous `.zip` assets fail the check with an error.
+- `includePrerelease` (optional, default `false`): when `false`, Cecilia probes `releases/latest` redirects before calling the GitHub REST API (zero API quota when up-to-date); when `true`, non-draft prereleases are included.
+- Version tags strip a leading `v`/`V` and are compared as SemVer 2.0.0. Integrity is automatically verified if GitHub provides `asset.digest` (`sha256:...`) or if the release includes a sidecar `<asset>.sha256` file.
+
+#### Option 2: Static JSON Feed (`provider: "json"`)
+
+```json
+{
+  "update": {
+    "provider": "json",
+    "url": "https://plugins.example.com/translator/update.json"
+  }
+}
+```
+
+Expected remote JSON payload (`ExternalPluginJsonUpdateFeed`):
+
+```json
+{
+  "version": "1.1.0",
+  "downloadUrl": "https://plugins.example.com/translator/example.translator-1.1.0.zip",
+  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "changelog": "- 修复长消息截断问题",
+  "releaseUrl": "https://plugins.example.com/translator/releases/1.1.0",
+  "apiVersion": 1,
+  "minCeciliaVersion": "0.26.0"
+}
+```
+
+#### Update Security & Review Rules
+
+- **Strict HTTPS**: `update.url`, `downloadUrl`, and every HTTP redirect hop must be public `https://` URLs (HTTP, `file://`, credentials, and loopback/private IP targets are blocked).
+- **Package verification**: extracted `manifest.json` must keep the exact same `id`, declare a strictly higher SemVer `version`, match `apiVersion: 1`, and satisfy `minCeciliaVersion`.
+- **Mandatory re-confirmation**: if an update adds any permission, introduces a `main` entrypoint for the first time, or modifies the `update` source, Cecilia pauses and shows a diff confirmation dialog before applying.
+- **Atomic swap & preservation**: updates back up the previous directory, roll back on error, preserve the plugin's config/storage/secrets and enabled state, and hot-reload only the updated plugin.
 
 ### Archive & Runtime Limits
 
@@ -206,7 +267,7 @@ Call `packagePluginZip(sourceDir, outZipPath)` from `@acidify/cecilia-plugin-sdk
 import { packagePluginZip } from '@acidify/cecilia-plugin-sdk/vite';
 
 const result = await packagePluginZip('dist', 'dist-release/my-plugin-1.0.0.zip');
-console.log(`Packed ${result.fileCount} files (${result.bytes} bytes) -> ${result.zipPath}`);
+console.log(`Packed ${result.fileCount} files (${result.bytes} bytes, sha256=${result.sha256}) -> ${result.zipPath}`);
 ```
 
 ### `tsconfig.json` Essentials

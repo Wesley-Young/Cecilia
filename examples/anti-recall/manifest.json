@@ -6,6 +6,7 @@
   "description": "在消息流中原地保留被撤回的消息气泡，或提供查看原文入口",
   "version": "1.0.0",
   "author": "Cecilia",
+  "minCeciliaVersion": "0.26.0",
   "renderer": "renderer.mjs",
   "styles": "styles.css",
   "defaultConfig": {

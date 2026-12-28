@@ -2,13 +2,16 @@ import { AppError } from '@acidify/cecilia-core/errors';
 import {
   type ExtensionManifest,
   type ExternalPluginManifest,
+  type ExternalPluginUpdateConfig,
   extensionIdPattern,
   extensionPermissions,
+  githubRepoPattern,
   maxPluginZipFileBytes,
   type PluginConfigField,
   type PluginConfigSchema,
   pluginApiVersion,
 } from '@acidify/cecilia-core/model/extension';
+import { parseSemVer, satisfiesMinVersion } from '@acidify/cecilia-core/model/semver';
 import type { Logger } from '@fraqjs/kernel';
 import { z } from 'zod';
 
@@ -16,7 +19,8 @@ import { extractZip, type ZipEntry } from '#main/plugins/media/zip.ts';
 import type { MainExtensionModule } from './types.ts';
 
 import type { Dirent } from 'node:fs';
-import { cp, lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -25,6 +29,91 @@ const rendererEntryExts = new Set(['.mjs', '.js']);
 const styleEntryExts = new Set(['.css']);
 const maxPluginZipEntries = 512;
 const maxPluginZipTotalBytes = 48 * 1024 * 1024;
+const maxUpdateUrlLength = 2048;
+
+function isPrivateOrLoopbackIPv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a = 0, b = 0] = parts;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    a >= 224
+  );
+}
+
+function isUnsafeUpdateHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!lower) return true;
+  if (lower === 'localhost' || lower.endsWith('.localhost') || lower.endsWith('.local')) return true;
+  // Reject raw integer / hex / octal IPv4 encodings (e.g. http://2130706433).
+  if (/^(0x[0-9a-f]+|0[0-7]+|\d+)$/i.test(lower)) return true;
+
+  const ipKind = isIP(lower);
+  if (ipKind === 4) return isPrivateOrLoopbackIPv4(lower);
+  if (ipKind === 6) {
+    if (lower === '::' || lower === '::1') return true;
+    const mappedV4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(lower);
+    if (mappedV4?.[1]) return isPrivateOrLoopbackIPv4(mappedV4[1]);
+    // fc00::/7 (unique local), fe80::/10 (link-local), ff00::/8 (multicast).
+    const firstHextet = Number.parseInt(lower.split(':')[0] || '0', 16);
+    if ((firstHextet & 0xfe00) === 0xfc00) return true;
+    if ((firstHextet & 0xffc0) === 0xfe80) return true;
+    if ((firstHextet & 0xff00) === 0xff00) return true;
+  }
+  return false;
+}
+
+/** Validates that a plugin update / download URL uses strict HTTPS and does not target loopback or private hosts. */
+export function normalizeSafeUpdateUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > maxUpdateUrlLength) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+  if (isUnsafeUpdateHost(parsed.hostname)) return null;
+  return parsed.href;
+}
+
+const updateConfigSchema: z.ZodType<ExternalPluginUpdateConfig> = z.discriminatedUnion('provider', [
+  z.object({
+    provider: z.literal('github-release'),
+    repo: z.string().trim().max(128, 'update.repo 过长').regex(githubRepoPattern, 'update.repo 必须为 owner/name 格式'),
+    assetPattern: z
+      .string()
+      .trim()
+      .min(1, 'update.assetPattern 不能为空')
+      .max(128, 'update.assetPattern 过长')
+      .refine((v) => !v.includes('/') && !v.includes('\\'), 'update.assetPattern 不能包含路径分隔符')
+      .optional(),
+    includePrerelease: z.boolean().optional(),
+  }),
+  z.object({
+    provider: z.literal('json'),
+    url: z
+      .string()
+      .trim()
+      .max(512, 'update.url 过长')
+      .transform((value, ctx) => {
+        const normalized = normalizeSafeUpdateUrl(value);
+        if (!normalized) {
+          ctx.addIssue({ code: 'custom', message: 'update.url 必须为合法的 https:// 公网地址' });
+          return z.NEVER;
+        }
+        return normalized;
+      }),
+  }),
+]);
 
 const configFieldBaseShape = {
   title: z.string().trim().min(1, '配置项标题不能为空').max(64, '配置项标题过长'),
@@ -89,12 +178,19 @@ const externalManifestSchema = z.object({
   description: z.string().trim().max(200, '插件简介过长').default(''),
   version: z.string().trim().min(1, '版本号不能为空').max(32, '版本号过长'),
   author: z.string().trim().min(1).max(64).optional(),
+  minCeciliaVersion: z
+    .string()
+    .trim()
+    .max(32, 'minCeciliaVersion 过长')
+    .refine((value) => parseSemVer(value) !== null, 'minCeciliaVersion 必须为有效的 SemVer 版本号')
+    .optional(),
   permissions: z.array(z.enum(extensionPermissions)).default([]),
   main: z.string().trim().min(1).max(200).optional(),
   renderer: z.string().trim().min(1).max(200).optional(),
   styles: z.string().trim().min(1).max(200).optional(),
   defaultConfig: z.record(z.string(), z.unknown()).optional(),
   configSchema: z.record(z.string().min(1).max(64), configFieldSchema).optional(),
+  update: updateConfigSchema.optional(),
 });
 
 // Compile-time check: parsed manifest matches the SDK's `ExternalPluginManifest` once `apiVersion` is verified.
@@ -159,6 +255,7 @@ export async function loadExternalExtensionManifest(
   dir: string,
   reservedIds: ReadonlySet<string>,
   revision: number,
+  appVersion?: string,
 ): Promise<DiscoveredExternalExtension> {
   const manifestPath = join(dir, 'manifest.json');
   let raw: string;
@@ -183,6 +280,12 @@ export async function loadExternalExtensionManifest(
     throw new AppError(
       'bad_request',
       `该插件需要插件 API v${data.apiVersion}，当前 Cecilia 仅支持 v${pluginApiVersion}`,
+    );
+  }
+  if (data.minCeciliaVersion && appVersion && !satisfiesMinVersion(appVersion, data.minCeciliaVersion)) {
+    throw new AppError(
+      'bad_request',
+      `该插件需要 Cecilia v${data.minCeciliaVersion} 或更高版本（当前 v${appVersion}）`,
     );
   }
   if (reservedIds.has(data.id)) {
@@ -229,12 +332,14 @@ export async function loadExternalExtensionManifest(
     description: data.description,
     version: data.version,
     ...(data.author ? { author: data.author } : {}),
+    ...(data.minCeciliaVersion ? { minCeciliaVersion: data.minCeciliaVersion } : {}),
     source: 'external',
     essential: false,
     toggleable: true,
     defaultEnabled: false,
     permissions: [...new Set(data.permissions)],
     ...(configSchema ? { configSchema } : {}),
+    ...(data.update ? { update: data.update } : {}),
     ...(mainPath ? { hasMainEntry: true } : {}),
     ...(rendererEntry ? { rendererEntry } : {}),
     ...(stylesEntry ? { stylesEntry } : {}),
@@ -249,12 +354,31 @@ export async function loadExternalExtensionManifest(
   };
 }
 
+/** Removes leftover `.staging-*` / `.backup-*` directories from interrupted installs or updates on startup. */
+export async function cleanupStalePluginTempDirs(pluginsDir: string, logger: Logger): Promise<void> {
+  let entries: Dirent[];
+  try {
+    entries = await readdir(pluginsDir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      logger.warn(`Failed to scan plugins directory for stale temp folders: ${pluginsDir}`, error);
+    }
+    return;
+  }
+  await Promise.all(
+    entries
+      .filter((entry) => entry.name.startsWith('.staging-') || entry.name.startsWith('.backup-'))
+      .map((entry) => rm(join(pluginsDir, entry.name), { recursive: true, force: true }).catch(() => undefined)),
+  );
+}
+
 /** Scans `<pluginsDir>/*` for valid external plugin directories, skipping invalid or duplicate entries safely. */
 export async function discoverExternalExtensions(
   pluginsDir: string,
   reservedIds: ReadonlySet<string>,
   revision: number,
   logger: Logger,
+  appVersion?: string,
 ): Promise<DiscoveredExternalExtension[]> {
   let entries: Dirent[];
   try {
@@ -283,7 +407,7 @@ export async function discoverExternalExtensions(
     if (!isDir) continue;
 
     try {
-      const ext = await loadExternalExtensionManifest(fullPath, reservedIds, revision);
+      const ext = await loadExternalExtensionManifest(fullPath, reservedIds, revision, appVersion);
       if (seenIds.has(ext.manifest.id)) {
         logger.warn(`Duplicate external plugin ID "${ext.manifest.id}" in ${fullPath}; skipping`);
         continue;

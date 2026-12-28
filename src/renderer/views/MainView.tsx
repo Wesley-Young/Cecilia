@@ -1296,7 +1296,9 @@ export default function MainView({
   const unlistedAssistant = group ? isGroupAssistant(group) : false;
   const unlistedShielded = group ? isGroupShielded(group) : false;
   const updateState = useQuery(shell.updater.state.queryOptions()).data;
+  const pluginUpdateState = useQuery(shell.extensions.updateState.queryOptions()).data;
   const hasUpdate = updateState?.kind === 'available' || updateState?.kind === 'ready';
+  const hasPluginUpdate = Object.values(pluginUpdateState?.items ?? {}).some((item) => item.kind === 'available');
   const notificationUnreadQuery = useQuery({
     ...core.contacts.notificationUnread.queryOptions(),
     enabled: online,
@@ -1461,7 +1463,12 @@ export default function MainView({
                 onOpenChat={openChat}
               />
             ) : tab === 'settings' ? (
-              <SettingsNav active={settingsSection} hasUpdate={hasUpdate} onChange={setSettingsSection} />
+              <SettingsNav
+                active={settingsSection}
+                hasUpdate={hasUpdate}
+                hasPluginUpdate={hasPluginUpdate}
+                onChange={setSettingsSection}
+              />
             ) : activeNavView ? (
               renderNavViewSidebar(activeNavView)
             ) : null}
@@ -1488,7 +1495,7 @@ export default function MainView({
           showMoreButton={showMoreInNavBar}
           unreadCount={unreadCount}
           contactUnreadCount={contactUnreadCount}
-          hasUpdate={hasUpdate}
+          hasUpdate={hasUpdate || hasPluginUpdate}
           onChange={setTab}
           onTogglePin={handleTogglePin}
           onChatsReclick={locateUnread}

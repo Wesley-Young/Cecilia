@@ -43,6 +43,13 @@
       "maxLength": 64,
       "description": "Optional plugin author name."
     },
+    "minCeciliaVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+      "description": "Optional minimum Cecilia host version (SemVer 2.0.0) required by this plugin."
+    },
     "permissions": {
       "type": "array",
       "uniqueItems": true,
@@ -125,6 +132,50 @@
           }
         }
       }
+    },
+    "update": {
+      "description": "Optional declarative update source managed by Cecilia's host plugin updater.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "repo"],
+          "properties": {
+            "provider": { "const": "github-release" },
+            "repo": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+              "maxLength": 128,
+              "description": "GitHub repository in owner/name format."
+            },
+            "assetPattern": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[^/\\\\]+$",
+              "description": "Optional glob pattern matching the release ZIP asset filename (e.g. my-plugin-*.zip)."
+            },
+            "includePrerelease": {
+              "type": "boolean",
+              "description": "Whether to include non-draft prereleases when checking for updates (defaults to false)."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "url"],
+          "properties": {
+            "provider": { "const": "json" },
+            "url": {
+              "type": "string",
+              "pattern": "^https://",
+              "maxLength": 512,
+              "description": "HTTPS URL pointing to a static JSON update feed."
+            }
+          }
+        }
+      ]
     }
   }
 }

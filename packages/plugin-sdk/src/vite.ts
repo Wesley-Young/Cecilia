@@ -3,13 +3,16 @@ import type { Plugin, ResolvedConfig } from 'vite';
 import {
   type ExtensionPermission,
   type ExternalPluginManifest,
+  type ExternalPluginUpdateConfig,
   extensionIdPattern,
   extensionPermissions,
+  githubRepoPattern,
   type PluginConfigField,
   type PluginConfigSchema,
   pluginApiVersion,
 } from './index.ts';
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, posix, resolve, sep } from 'node:path';
@@ -60,6 +63,61 @@ const permissionSet = new Set<string>(extensionPermissions);
 const mainEntryExts = new Set(['.mjs', '.js', '.cjs']);
 const rendererEntryExts = new Set(['.mjs', '.js']);
 const styleEntryExts = new Set(['.css']);
+const semverPattern =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+
+function validateUpdateConfig(raw: unknown): ExternalPluginUpdateConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('manifest.json: "update" must be an object');
+  }
+  const rec = raw as Record<string, unknown>;
+  if (rec.provider === 'github-release') {
+    if (typeof rec.repo !== 'string' || !githubRepoPattern.test(rec.repo.trim()) || rec.repo.trim().length > 128) {
+      throw new Error('manifest.json: update.repo must be in "owner/name" format');
+    }
+    let assetPattern: string | undefined;
+    if (rec.assetPattern !== undefined) {
+      if (
+        typeof rec.assetPattern !== 'string' ||
+        !rec.assetPattern.trim() ||
+        rec.assetPattern.trim().length > 128 ||
+        rec.assetPattern.includes('/') ||
+        rec.assetPattern.includes('\\')
+      ) {
+        throw new Error('manifest.json: update.assetPattern must be a filename glob without path separators');
+      }
+      assetPattern = rec.assetPattern.trim();
+    }
+    if (rec.includePrerelease !== undefined && typeof rec.includePrerelease !== 'boolean') {
+      throw new Error('manifest.json: update.includePrerelease must be a boolean');
+    }
+    return {
+      provider: 'github-release',
+      repo: rec.repo.trim(),
+      ...(assetPattern ? { assetPattern } : {}),
+      ...(rec.includePrerelease !== undefined ? { includePrerelease: rec.includePrerelease } : {}),
+    };
+  }
+  if (rec.provider === 'json') {
+    if (typeof rec.url !== 'string' || !rec.url.trim() || rec.url.trim().length > 512) {
+      throw new Error('manifest.json: update.url must be a valid https:// URL');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(rec.url.trim());
+    } catch {
+      throw new Error('manifest.json: update.url must be a valid https:// URL');
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      throw new Error('manifest.json: update.url must use https:// without embedded credentials');
+    }
+    return {
+      provider: 'json',
+      url: parsed.href,
+    };
+  }
+  throw new Error(`manifest.json: unsupported update.provider "${String(rec.provider)}"`);
+}
 
 function assertRelativeEntry(value: unknown, allowedExts: ReadonlySet<string>, field: string): string {
   if (typeof value !== 'string') {
@@ -210,6 +268,17 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
   ) {
     throw new Error('manifest.json: "author" must be 1-64 characters');
   }
+  let minCeciliaVersion: string | undefined;
+  if (record.minCeciliaVersion !== undefined) {
+    if (
+      typeof record.minCeciliaVersion !== 'string' ||
+      record.minCeciliaVersion.trim().length > 32 ||
+      !semverPattern.test(record.minCeciliaVersion.trim())
+    ) {
+      throw new Error('manifest.json: "minCeciliaVersion" must be a valid SemVer string (e.g. 0.26.0)');
+    }
+    minCeciliaVersion = record.minCeciliaVersion.trim();
+  }
 
   let permissions: ExtensionPermission[] | undefined;
   if (record.permissions !== undefined) {
@@ -240,6 +309,7 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
   }
 
   const configSchema = record.configSchema !== undefined ? validateConfigSchema(record.configSchema) : undefined;
+  const update = record.update !== undefined ? validateUpdateConfig(record.update) : undefined;
 
   return {
     apiVersion: pluginApiVersion,
@@ -248,12 +318,14 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
     ...(record.description !== undefined ? { description: record.description.trim() } : {}),
     version: record.version.trim(),
     ...(record.author !== undefined ? { author: record.author.trim() } : {}),
+    ...(minCeciliaVersion ? { minCeciliaVersion } : {}),
     ...(permissions ? { permissions } : {}),
     ...(main ? { main } : {}),
     ...(renderer ? { renderer } : {}),
     ...(styles ? { styles } : {}),
     ...(record.defaultConfig ? { defaultConfig: record.defaultConfig as Record<string, unknown> } : {}),
     ...(configSchema ? { configSchema } : {}),
+    ...(update ? { update } : {}),
   };
 }
 
@@ -415,6 +487,8 @@ export interface PackagePluginZipResult {
   zipPath: string;
   fileCount: number;
   bytes: number;
+  /** Lowercase hex SHA-256 digest of the generated `.zip` file. */
+  sha256: string;
 }
 
 /**
@@ -429,6 +503,7 @@ export async function packagePluginZip(sourceDir: string, outZipPath: string): P
 
   const files = await collectPluginFiles(realRoot, realRoot);
   const zipBytes = buildZipArchive(files);
+  const sha256 = createHash('sha256').update(zipBytes).digest('hex');
   const resolvedOut = resolve(outZipPath);
   await mkdir(dirname(resolvedOut), { recursive: true });
   await writeFile(resolvedOut, zipBytes);
@@ -438,6 +513,7 @@ export async function packagePluginZip(sourceDir: string, outZipPath: string): P
     zipPath: resolvedOut,
     fileCount: files.length,
     bytes: zipBytes.byteLength,
+    sha256,
   };
 }
 

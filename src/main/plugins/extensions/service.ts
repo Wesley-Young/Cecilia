@@ -1,6 +1,7 @@
 import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
 import type { Conversation, Friend, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
 import {
+  type ApplyPluginUpdateResult,
   bundledExtensionIds,
   type ExtensionCacheCategory,
   type ExtensionEvent,
@@ -11,12 +12,15 @@ import {
   type ExtensionStorageScope,
   type ExtensionsState,
   type ExternalPluginInstallPreview,
+  type ExternalPluginUpdateDiff,
   extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
+  type PluginUpdatesState,
 } from '@acidify/cecilia-core/model/extension';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
+import { compareSemVer, parseVersionTag } from '@acidify/cecilia-core/model/semver';
 import type { MessagePage } from '@acidify/cecilia-plugin-sdk/model';
 import type { ChatUpdate } from '@acidify/cecilia-rpc/router';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
@@ -29,6 +33,7 @@ import type { NetworkService } from '#main/plugins/network/service.ts';
 import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { SecretStore } from '#main/plugins/secrets/service.ts';
 import {
+  cleanupStalePluginTempDirs,
   copyExternalPluginDir,
   type DiscoveredExternalExtension,
   discoverExternalExtensions,
@@ -62,21 +67,25 @@ import {
   type MessageAroundPage,
   type MessageSearchPage,
 } from './types.ts';
+import { PluginUpdater, type UpdatablePluginTarget } from './updater.ts';
 
 import { randomBytes } from 'node:crypto';
 import { type FSWatcher, watch } from 'node:fs';
-import { mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
 export interface ExtensionHostOptions {
   stateFile: string;
   crashGuardFile: string;
+  updatesFile: string;
   pluginsDir: string;
   dataDir: string;
   profilesDir: string;
   cacheDir: string;
   secretsDir: string;
+  appVersion: string;
   userAgent: string;
+  mock: boolean;
   noPlugins: boolean;
   bundled: readonly BundledMainExtensionDefinition[];
 }
@@ -108,6 +117,8 @@ type PendingExternalInstall =
       kind: 'staged-zip';
       stagingDir: string;
       validated: DiscoveredExternalExtension;
+      mode?: 'install' | 'update';
+      preserveEnabled?: boolean;
     }
   | {
       kind: 'folder';
@@ -223,13 +234,14 @@ async function discoverDevLinkedExtensions(
   reservedIds: ReadonlySet<string>,
   revision: number,
   logger: Logger,
+  appVersion?: string,
 ): Promise<DiscoveredDevLink[]> {
   if (!devLinks) return [];
   const entries = Object.entries(devLinks).sort(([a], [b]) => a.localeCompare(b));
   const results: DiscoveredDevLink[] = [];
   for (const [id, dir] of entries) {
     try {
-      const ext = await loadExternalExtensionManifest(dir, reservedIds, revision);
+      const ext = await loadExternalExtensionManifest(dir, reservedIds, revision, appVersion);
       if (ext.manifest.id !== id) {
         results.push({
           id,
@@ -305,6 +317,7 @@ export class ExtensionHostService {
   private readonly accounts: AccountBackend;
   private readonly prefs: ShellPrefsStore;
   private readonly logger: Logger;
+  private readonly updater: PluginUpdater;
   private readonly reservedBundledIds: ReadonlySet<string>;
   private readonly records = new Map<string, ExtensionRecord>();
   private readonly devWatchers = new Map<string, DevWatcherEntry>();
@@ -348,6 +361,7 @@ export class ExtensionHostService {
     discoveredExternal: readonly DiscoveredExternalExtension[],
     discoveredDevLinks: readonly DiscoveredDevLink[],
     crashedPluginId: string | undefined,
+    updater: PluginUpdater,
   ) {
     this.options = options;
     this.network = network;
@@ -355,6 +369,7 @@ export class ExtensionHostService {
     this.accounts = accounts;
     this.prefs = prefs;
     this.logger = logger;
+    this.updater = updater;
     this.reservedBundledIds = new Set(options.bundled.map((def) => def.manifest.id));
     this.persistedState = persistedState;
     this.safeMode = options.noPlugins;
@@ -412,10 +427,12 @@ export class ExtensionHostService {
       await rm(options.crashGuardFile, { force: true }).catch(() => undefined);
     }
 
+    await cleanupStalePluginTempDirs(options.pluginsDir, logger);
+
     const reservedBundledIds = new Set(options.bundled.map((def) => def.manifest.id));
     const [discoveredExternal, discoveredDevLinks] = await Promise.all([
-      discoverExternalExtensions(options.pluginsDir, reservedBundledIds, 1, logger),
-      discoverDevLinkedExtensions(persistedState.devLinks, reservedBundledIds, 1, logger),
+      discoverExternalExtensions(options.pluginsDir, reservedBundledIds, 1, logger, options.appVersion),
+      discoverDevLinkedExtensions(persistedState.devLinks, reservedBundledIds, 1, logger, options.appVersion),
     ]);
 
     const allIds = new Set<string>([
@@ -473,6 +490,20 @@ export class ExtensionHostService {
       hostStateDirty = true;
     }
 
+    let hostRef: ExtensionHostService | undefined;
+    const updater = await PluginUpdater.create(
+      {
+        cacheFile: options.updatesFile,
+        appVersion: options.appVersion,
+        userAgent: options.userAgent,
+        mock: options.mock,
+        getTargets: () => hostRef?.getUpdatableTargets() ?? [],
+      },
+      network,
+      prefs,
+      logger,
+    );
+
     const host = new ExtensionHostService(
       options,
       network,
@@ -485,7 +516,10 @@ export class ExtensionHostService {
       discoveredExternal,
       discoveredDevLinks,
       crashedPluginId,
+      updater,
     );
+    hostRef = host;
+    updater.reconcileTargets(false);
     if (hostStateDirty) {
       await host.persistHostState();
     }
@@ -493,6 +527,16 @@ export class ExtensionHostService {
       await host.persistExtensionConfig(windowTitleId, migratedWindowTitleConfig);
     }
     return host;
+  }
+
+  private getUpdatableTargets(): UpdatablePluginTarget[] {
+    const targets: UpdatablePluginTarget[] = [];
+    for (const record of this.records.values()) {
+      const { manifest } = record.definition;
+      if (manifest.source !== 'external' || record.isDevLink || !manifest.update) continue;
+      targets.push({ id: manifest.id, version: manifest.version, update: manifest.update });
+    }
+    return targets;
   }
 
   private registerDiscoveredExternal(
@@ -669,52 +713,60 @@ export class ExtensionHostService {
 
   /** Reloads one external plugin in place without disrupting other loaded extensions. */
   reloadOne(id: string): Promise<ExtensionsState> {
-    return this.enqueueTransition(async () => {
-      const record = this.records.get(id);
-      if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
-      if (record.definition.manifest.source !== 'external' || !record.externalDir) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: '仅外部插件支持重载' });
-      }
+    return this.enqueueTransition(async () => this.reloadOneInner(id));
+  }
 
-      if (record.status === 'active') {
-        await this.deactivateRecord(record);
-      }
+  private async reloadOneInner(id: string): Promise<ExtensionsState> {
+    const record = this.records.get(id);
+    if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
+    if (record.definition.manifest.source !== 'external' || !record.externalDir) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '仅外部插件支持重载' });
+    }
 
-      this.externalRevision += 1;
-      const revision = this.externalRevision;
-      const dir = record.externalDir;
+    if (record.status === 'active') {
+      await this.deactivateRecord(record);
+    }
 
-      try {
-        const validated = await loadExternalExtensionManifest(dir, this.reservedBundledIds, revision);
-        if (validated.manifest.id !== id) {
-          record.status = 'error';
-          record.error = `目录中的插件 ID 已变更为「${validated.manifest.id}」，请移除后重新链接`;
-        } else {
-          const savedConfig = await readJsonFile(join(this.options.dataDir, id, 'config.json'), this.logger);
-          record.definition = {
-            manifest: validated.manifest,
-            ...(validated.defaultConfig ? { defaultConfig: validated.defaultConfig } : {}),
-          };
-          record.externalDir = validated.dir;
-          record.externalMainPath = validated.mainPath;
-          record.config = { ...(validated.defaultConfig ?? {}), ...(savedConfig ?? {}) };
-          record.error = undefined;
-          record.status = 'inactive';
-          if (record.enabled) {
-            await this.activateRecord(record);
-          }
-        }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : '重载插件失败';
-        this.logger.warn(`Failed to reload external plugin "${id}" from ${dir}`, error);
+    this.externalRevision += 1;
+    const revision = this.externalRevision;
+    const dir = record.externalDir;
+
+    try {
+      const validated = await loadExternalExtensionManifest(
+        dir,
+        this.reservedBundledIds,
+        revision,
+        this.options.appVersion,
+      );
+      if (validated.manifest.id !== id) {
         record.status = 'error';
-        record.error = message;
+        record.error = `目录中的插件 ID 已变更为「${validated.manifest.id}」，请移除后重新链接`;
+      } else {
+        const savedConfig = await readJsonFile(join(this.options.dataDir, id, 'config.json'), this.logger);
+        record.definition = {
+          manifest: validated.manifest,
+          ...(validated.defaultConfig ? { defaultConfig: validated.defaultConfig } : {}),
+        };
+        record.externalDir = validated.dir;
+        record.externalMainPath = validated.mainPath;
+        record.config = { ...(validated.defaultConfig ?? {}), ...(savedConfig ?? {}) };
+        record.error = undefined;
+        record.status = 'inactive';
+        if (record.enabled) {
+          await this.activateRecord(record);
+        }
       }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '重载插件失败';
+      this.logger.warn(`Failed to reload external plugin "${id}" from ${dir}`, error);
+      record.status = 'error';
+      record.error = message;
+    }
 
-      this.syncDevWatchers(false);
-      this.emitState();
-      return this.getState();
-    });
+    this.syncDevWatchers(false);
+    this.updater.reconcileTargets(true);
+    this.emitState();
+    return this.getState();
   }
 
   private async reloadExternalInner(): Promise<ExtensionsState> {
@@ -731,8 +783,20 @@ export class ExtensionHostService {
     }
 
     const [discovered, discoveredDevLinks] = await Promise.all([
-      discoverExternalExtensions(this.options.pluginsDir, this.reservedBundledIds, revision, this.logger),
-      discoverDevLinkedExtensions(this.persistedState.devLinks, this.reservedBundledIds, revision, this.logger),
+      discoverExternalExtensions(
+        this.options.pluginsDir,
+        this.reservedBundledIds,
+        revision,
+        this.logger,
+        this.options.appVersion,
+      ),
+      discoverDevLinkedExtensions(
+        this.persistedState.devLinks,
+        this.reservedBundledIds,
+        revision,
+        this.logger,
+        this.options.appVersion,
+      ),
     ]);
 
     const allIds = new Set<string>([
@@ -767,6 +831,7 @@ export class ExtensionHostService {
     }
 
     this.syncDevWatchers(false);
+    this.updater.reconcileTargets(true);
     this.emitState();
     return this.getState();
   }
@@ -795,7 +860,13 @@ export class ExtensionHostService {
   private buildInstallPreview(
     token: string,
     validated: DiscoveredExternalExtension,
-    options?: { mode?: 'install' | 'dev-link'; sourceDir?: string },
+    options?: {
+      mode?: 'install' | 'dev-link' | 'update';
+      sourceDir?: string;
+      updateDiff?: ExternalPluginUpdateDiff;
+      changelog?: string;
+      releaseUrl?: string;
+    },
   ): ExternalPluginInstallPreview {
     const existing = this.records.get(validated.manifest.id);
     const replacingVersion =
@@ -808,7 +879,44 @@ export class ExtensionHostService {
       ...(replacingVersion !== undefined ? { replacingVersion } : {}),
       ...(options?.mode ? { mode: options.mode } : {}),
       ...(options?.sourceDir ? { sourceDir: options.sourceDir } : {}),
+      ...(options?.updateDiff ? { updateDiff: options.updateDiff } : {}),
+      ...(options?.changelog ? { changelog: options.changelog } : {}),
+      ...(options?.releaseUrl ? { releaseUrl: options.releaseUrl } : {}),
     };
+  }
+
+  /** Atomically swaps a staged directory into `targetDir`, backing up any existing folder and rolling back on error. */
+  private async swapPluginDirectory(
+    stagingDir: string,
+    targetDir: string,
+    pluginsRoot: string,
+    id: string,
+  ): Promise<void> {
+    let hasExisting = false;
+    try {
+      await stat(targetDir);
+      hasExisting = true;
+    } catch {
+      hasExisting = false;
+    }
+
+    const backupDir = hasExisting ? join(pluginsRoot, `.backup-${id}-${randomBytes(6).toString('hex')}`) : undefined;
+    if (backupDir) {
+      await rename(targetDir, backupDir);
+    }
+    try {
+      await rename(stagingDir, targetDir);
+    } catch (error) {
+      if (backupDir) {
+        await rename(backupDir, targetDir).catch((rollbackError: unknown) => {
+          this.logger.error(`Failed to roll back plugin "${id}" backup directory`, rollbackError);
+        });
+      }
+      throw error;
+    }
+    if (backupDir) {
+      await rm(backupDir, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
 
   private async cleanupPendingInstall(token: string) {
@@ -841,6 +949,7 @@ export class ExtensionHostService {
         stagingDir,
         this.reservedBundledIds,
         this.externalRevision + 1,
+        this.options.appVersion,
       );
       this.pendingInstalls.set(token, { kind: 'staged-zip', stagingDir, validated });
       return this.buildInstallPreview(token, validated);
@@ -896,6 +1005,7 @@ export class ExtensionHostService {
           selectedDir,
           this.reservedBundledIds,
           this.externalRevision + 1,
+          this.options.appVersion,
         );
       } catch (error) {
         throw toTRPCError(error);
@@ -928,6 +1038,7 @@ export class ExtensionHostService {
           selectedDir,
           this.reservedBundledIds,
           this.externalRevision + 1,
+          this.options.appVersion,
         );
       } catch (error) {
         throw toTRPCError(error);
@@ -970,25 +1081,41 @@ export class ExtensionHostService {
         } else {
           delete nextDevLinks[id];
           if (pending.kind === 'staged-zip') {
-            await rm(targetDir, { recursive: true, force: true });
-            await rename(pending.stagingDir, targetDir);
+            await this.swapPluginDirectory(pending.stagingDir, targetDir, pluginsRoot, id);
           } else if (pending.sourceDir !== targetDir) {
             await rm(targetDir, { recursive: true, force: true });
             await copyExternalPluginDir(pending.sourceDir, targetDir);
           }
         }
 
+        const preserveEnabled = pending.kind === 'staged-zip' && pending.preserveEnabled === true;
+        const nextEnabledValue = preserveEnabled ? (existing?.enabled ?? false) : true;
         const hasDevLinks = Object.keys(nextDevLinks).length > 0;
         const { devLinks: _dropped, ...restState } = this.persistedState;
         this.persistedState = {
           ...restState,
-          enabled: { ...this.persistedState.enabled, [id]: true },
+          enabled: { ...this.persistedState.enabled, [id]: nextEnabledValue },
           ...(hasDevLinks ? { devLinks: nextDevLinks } : {}),
         };
-        if (this.safeMode) this.safeMode = false;
+        if (this.safeMode && nextEnabledValue) this.safeMode = false;
         await this.persistHostState();
 
-        const state = await this.reloadExternalInner();
+        const canReloadSingle =
+          pending.kind === 'staged-zip' &&
+          existing !== undefined &&
+          existing.definition.manifest.source === 'external' &&
+          !existing.isDevLink;
+        let state: ExtensionsState;
+        if (canReloadSingle) {
+          existing.externalDir = targetDir;
+          existing.enabled = nextEnabledValue;
+          state = await this.reloadOneInner(id);
+        } else {
+          state = await this.reloadExternalInner();
+        }
+        if (pending.kind === 'staged-zip' && pending.mode === 'update') {
+          this.updater.markUpdated(id);
+        }
         return { installedId: id, state };
       } catch (error) {
         if (pending.kind === 'staged-zip') {
@@ -1003,6 +1130,122 @@ export class ExtensionHostService {
   cancelInstall(token: string): Promise<void> {
     return this.enqueueTransition(async () => {
       await this.cleanupPendingInstall(token);
+    });
+  }
+
+  getUpdatesState(): PluginUpdatesState {
+    return this.updater.getState();
+  }
+
+  onUpdatesStateChange(listener: (state: PluginUpdatesState | null) => void): Disposable {
+    return this.updater.onStateChange(listener);
+  }
+
+  checkPluginUpdates(id?: string): Promise<PluginUpdatesState> {
+    return this.updater.checkUpdates({ ...(id ? { id } : {}), silent: false });
+  }
+
+  cancelPluginUpdate(id: string): PluginUpdatesState {
+    return this.updater.cancelDownload(id);
+  }
+
+  /**
+   * Downloads, verifies, and stages an update for an installed external plugin.
+   * Applies immediately when no permissions/main-entry/update-source escalations occurred; otherwise returns a
+   * confirmation preview so the user can explicitly approve the diff.
+   */
+  async applyPluginUpdate(id: string): Promise<ApplyPluginUpdateResult> {
+    const initial = this.records.get(id);
+    if (initial?.definition.manifest.source !== 'external' || initial.isDevLink) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '该插件不支持在线更新' });
+    }
+    if (!initial.definition.manifest.update) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '该插件未声明更新源' });
+    }
+
+    let downloaded: Awaited<ReturnType<PluginUpdater['downloadRelease']>>;
+    try {
+      downloaded = await this.updater.downloadRelease(id);
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+
+    return this.enqueueTransition(async () => {
+      const record = this.records.get(id);
+      if (record?.definition.manifest.source !== 'external' || record.isDevLink) {
+        throw new TRPCError({ code: 'NOT_FOUND', message: '未找到可更新的外部插件' });
+      }
+
+      await mkdir(this.options.pluginsDir, { recursive: true });
+      const pluginsRoot = await realpath(this.options.pluginsDir);
+      const token = randomBytes(16).toString('hex');
+      const stagingDir = join(pluginsRoot, `.staging-${token.slice(0, 16)}`);
+
+      try {
+        await extractExternalPluginZipBytes(downloaded.bytes, stagingDir);
+        const validated = await loadExternalExtensionManifest(
+          stagingDir,
+          this.reservedBundledIds,
+          this.externalRevision + 1,
+          this.options.appVersion,
+        );
+
+        if (validated.manifest.id !== id) {
+          throw new AppError('bad_request', `更新包中的插件 ID（${validated.manifest.id}）与当前插件（${id}）不一致`);
+        }
+
+        const currentManifest = record.definition.manifest;
+        const currentVer = parseVersionTag(currentManifest.version);
+        const nextVer = parseVersionTag(validated.manifest.version);
+        if (!currentVer || !nextVer || compareSemVer(nextVer, currentVer) <= 0) {
+          throw new AppError(
+            'bad_request',
+            `更新包版本（v${validated.manifest.version}）未高于当前已安装版本（v${currentManifest.version}）`,
+          );
+        }
+
+        const { requiresConfirmation, diff } = PluginUpdater.computeUpdateDiff(
+          currentManifest,
+          validated.manifest,
+          validated.mainPath !== undefined,
+        );
+
+        if (requiresConfirmation) {
+          await this.cleanupAllPendingInstalls();
+          this.pendingInstalls.set(token, {
+            kind: 'staged-zip',
+            stagingDir,
+            validated,
+            mode: 'update',
+            preserveEnabled: true,
+          });
+          this.updater.restoreAvailableState(id);
+          return {
+            kind: 'needs-confirmation',
+            preview: this.buildInstallPreview(token, validated, {
+              mode: 'update',
+              updateDiff: diff,
+              ...(downloaded.release.changelog ? { changelog: downloaded.release.changelog } : {}),
+              ...(downloaded.release.releaseUrl ? { releaseUrl: downloaded.release.releaseUrl } : {}),
+            }),
+          };
+        }
+
+        const targetDir = join(pluginsRoot, id);
+        if (record.status === 'active') {
+          await this.deactivateRecord(record);
+        }
+        await this.swapPluginDirectory(stagingDir, targetDir, pluginsRoot, id);
+        record.externalDir = targetDir;
+        const state = await this.reloadOneInner(id);
+        this.updater.markUpdated(id);
+        return { kind: 'updated', id, state };
+      } catch (error) {
+        await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+        const trpcError = toTRPCError(error);
+        this.updater.recordApplyError(id, trpcError.message, downloaded.release.version);
+        throw trpcError;
+      }
     });
   }
 
@@ -1037,6 +1280,7 @@ export class ExtensionHostService {
         ...(Object.keys(nextDevLinks).length > 0 ? { devLinks: nextDevLinks } : {}),
       };
       await this.persistHostState();
+      this.updater.reconcileTargets(true);
       this.emitState();
       return this.getState();
     });
@@ -1053,6 +1297,7 @@ export class ExtensionHostService {
       this.syncDevWatchers(true);
     });
     this.syncDevWatchers(false);
+    this.updater.start();
     this.emitState();
   }
 
@@ -2207,6 +2452,7 @@ export class ExtensionHostService {
     for (const listener of this.stateListeners) listener(null);
     this.stateListeners.clear();
     this.cacheCleaners.clear();
+    await this.updater.dispose();
     await this.cleanupAllPendingInstalls();
     await this.writeQueue;
   }

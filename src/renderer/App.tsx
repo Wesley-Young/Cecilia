@@ -50,6 +50,11 @@ export default function App() {
       },
     }),
   );
+  useSubscription(
+    shell.extensions.updateStateUpdates.subscriptionOptions(undefined, {
+      onData: (next) => queryClient.setQueryData(shell.extensions.updateState.queryKey(), next),
+    }),
+  );
   useSubscription(shell.downloads.updates.subscriptionOptions(undefined, { onData: applyDownloadUpdate }));
   useSubscription(shell.media.imageProgress.subscriptionOptions(undefined, { onData: applyImageCacheProgress }));
   useSubscription(

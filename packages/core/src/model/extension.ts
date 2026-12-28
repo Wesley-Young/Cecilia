@@ -5,12 +5,15 @@ import {
   type ExtensionPermission,
   type ExtensionSource,
   type ExtensionStorageScope,
+  type ExternalPluginJsonUpdateFeed,
   type ExternalPluginManifest,
+  type ExternalPluginUpdateConfig,
   extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
   extensionPermissions,
   extensionStorageScopes,
+  githubRepoPattern,
   type PluginApiVersion,
   type PluginConfigField,
   type PluginConfigSchema,
@@ -24,12 +27,15 @@ export {
   type ExtensionPermission,
   type ExtensionSource,
   type ExtensionStorageScope,
+  type ExternalPluginJsonUpdateFeed,
   type ExternalPluginManifest,
+  type ExternalPluginUpdateConfig,
   extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
   extensionPermissions,
   extensionStorageScopes,
+  githubRepoPattern,
   type PluginApiVersion,
   type PluginConfigField,
   type PluginConfigSchema,
@@ -59,6 +65,14 @@ export interface ExtensionsState {
   items: ExtensionSnapshot[];
 }
 
+/** Security-sensitive differences detected when updating an external plugin. */
+export interface ExternalPluginUpdateDiff {
+  addedPermissions: readonly ExtensionPermission[];
+  addedMainEntry: boolean;
+  updateSourceChanged: boolean;
+  previousUpdate?: ExternalPluginUpdateConfig;
+}
+
 /** Preview metadata returned before installing an external plugin so the user can review permissions and confirm. */
 export interface ExternalPluginInstallPreview {
   token: string;
@@ -66,10 +80,82 @@ export interface ExternalPluginInstallPreview {
   hasMainEntry: boolean;
   hasRendererEntry: boolean;
   replacingVersion?: string;
-  /** `'dev-link'` links a local development folder directly without copying; defaults to `'install'`. */
-  mode?: 'install' | 'dev-link';
+  /** `'dev-link'` links a local development folder directly; `'update'` confirms a permission/source-changing update. */
+  mode?: 'install' | 'dev-link' | 'update';
   /** Local directory path displayed for `'dev-link'` previews. */
   sourceDir?: string;
+  /** Highlighted changes requiring explicit re-confirmation when `mode` is `'update'`. */
+  updateDiff?: ExternalPluginUpdateDiff;
+  /** Optional release notes shown alongside an update confirmation preview. */
+  changelog?: string;
+  /** Optional release page URL shown alongside an update confirmation preview. */
+  releaseUrl?: string;
+}
+
+/** Per-plugin update check / download status tracked by the main-process plugin updater. */
+export type PluginUpdateItemState =
+  | { kind: 'idle'; lastCheckedAt: number | null }
+  | { kind: 'checking' }
+  | { kind: 'up-to-date'; lastCheckedAt: number }
+  | {
+      kind: 'available';
+      latestVersion: string;
+      changelog?: string;
+      releaseUrl?: string;
+      assetSize?: number;
+      checkedAt: number;
+    }
+  | {
+      kind: 'incompatible';
+      latestVersion: string;
+      reason: string;
+      releaseUrl?: string;
+      checkedAt: number;
+    }
+  | {
+      kind: 'downloading';
+      latestVersion: string;
+      progress: number;
+      stage: 'downloading' | 'verifying';
+    }
+  | {
+      kind: 'error';
+      stage: 'check' | 'download' | 'apply';
+      message: string;
+      latestVersion?: string;
+      checkedAt?: number;
+    };
+
+/** Aggregate update state for all external plugins declaring `manifest.update`. */
+export interface PluginUpdatesState {
+  checking: boolean;
+  lastCheckedAt: number | null;
+  items: Record<string, PluginUpdateItemState>;
+}
+
+/** Result of applying an external plugin update: either applied immediately or paused for user re-confirmation. */
+export type ApplyPluginUpdateResult =
+  | { kind: 'updated'; id: string; state: ExtensionsState }
+  | { kind: 'needs-confirmation'; preview: ExternalPluginInstallPreview };
+
+/** Compares two declarative plugin update configs for semantic equality (normalizing default flags). */
+export function sameExternalUpdateConfig(
+  a: ExternalPluginUpdateConfig | undefined,
+  b: ExternalPluginUpdateConfig | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.provider !== b.provider) return false;
+  if (a.provider === 'github-release' && b.provider === 'github-release') {
+    return (
+      a.repo === b.repo &&
+      (a.assetPattern ?? '') === (b.assetPattern ?? '') &&
+      Boolean(a.includePrerelease) === Boolean(b.includePrerelease)
+    );
+  }
+  if (a.provider === 'json' && b.provider === 'json') {
+    return a.url === b.url;
+  }
+  return false;
 }
 
 /** Maximum accepted size for an external plugin ZIP archive (32 MiB). */

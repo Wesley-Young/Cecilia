@@ -26,7 +26,7 @@ Pick the minimal entrypoint set that satisfies the feature—omit `main` wheneve
 
 `@acidify/cecilia-plugin-sdk` exposes six focused entrypoints plus a JSON Schema:
 
-- `@acidify/cecilia-plugin-sdk` — `pluginApiVersion` (`1`), `ExternalPluginManifest`, `ExtensionManifest`, `ExtensionPermission`, `PluginConfigSchema`, `PluginConfigField`, `ExtensionStorage`, `ExtensionCache`, `Disposable`, `DisposableBag`, `defineManifest()`
+- `@acidify/cecilia-plugin-sdk` — `pluginApiVersion` (`1`), `ExternalPluginManifest`, `ExternalPluginUpdateConfig`, `ExternalPluginJsonUpdateFeed`, `ExtensionManifest`, `ExtensionPermission`, `PluginConfigSchema`, `PluginConfigField`, `ExtensionStorage`, `ExtensionCache`, `Disposable`, `DisposableBag`, `defineManifest()`
 - `@acidify/cecilia-plugin-sdk/model` — pure domain types and helpers (`Peer`, `Segment`, `ChatMessage`, `Conversation`, `Friend`, `Group`, `GroupMember`, `SelfInfo`, `SystemFaceItem`, `CustomFace`, `MarketFace`, `MessagePage`, `MessageAlert`, `AccountStatus`, `OutgoingContentSegment`, `peerKey`, `samePeer`, `friendName`, `groupName`, `memberName`, `splitTextLinks`, `isRepeatableMessage`, `maxMessageTextLength`, `maxImageSummaryLength`, etc.)
 - `@acidify/cecilia-plugin-sdk/main` — `MainExtensionContext`, `MainExtensionModule`, `ExtensionMenuItemInput`, `ExtensionLogger`, `defineMainPlugin()`
 - `@acidify/cecilia-plugin-sdk/renderer` — `RendererExtensionContext`, `RendererExtensionModule`, `CeciliaRendererSdk`, `getCeciliaSdk()`, `createSearchIndex()`, `defineRendererPlugin()`
@@ -36,7 +36,7 @@ Pick the minimal entrypoint set that satisfies the feature—omit `main` wheneve
 
 ## 3. Standard Development Workflow
 
-1. **Create `manifest.json`** at the project root with `"apiVersion": 1` (required—Cecilia rejects any missing or mismatched version), valid `id` (`^[a-z0-9][a-z0-9._-]{0,63}$`), `name`, `version`, minimal `permissions`, declared entrypoints (`main`, `renderer`, `styles`), and optional `defaultConfig` + declarative `configSchema` (auto-rendered by Cecilia's plugin settings dialog with zero boilerplate).
+1. **Create `manifest.json`** at the project root with `"apiVersion": 1` (required—Cecilia rejects any missing or mismatched version), valid `id` (`^[a-z0-9][a-z0-9._-]{0,63}$`), `name`, SemVer `version`, optional `minCeciliaVersion`, minimal `permissions`, declared entrypoints (`main`, `renderer`, `styles`), optional `defaultConfig` + declarative `configSchema` (auto-rendered by Cecilia's plugin settings dialog with zero boilerplate), and optional declarative `update` source (`github-release` or `json`) so Cecilia handles update checks, downloads, integrity checks, permission-diff review, and hot reload automatically.
    - See [Manifest & Packaging Reference](./references/manifest-and-packaging.md).
 2. **Implement entrypoints**:
    - **Renderer (`src/renderer.tsx`)**: export `default defineRendererPlugin({ activate(ctx) { ... } })`. Write standard React 19 TSX and `@tanstack/react-query` hooks—never bundle a second copy of React or TanStack Query.
@@ -73,12 +73,13 @@ Iterate on a plugin without repackaging or reinstalling `.zip` archives on every
 - **Keep components at module top level**: define React components outside `activate(ctx)` so hooks and React reconciliation stay stable across re-renders.
 - **No hardcoded colors**: use `@acidify/cecilia-plugin-sdk/ui` primitives and Cecilia's semantic CSS custom properties (`--surface`, `--foreground`, `--muted`, `--separator`, `--default`, `--default-hover`, `--overlay-shadow`, `--accent-soft`, `--accent-soft-foreground`, `--danger`) so light mode, dark mode, and all theme accents work automatically.
 - **Respect cleanup & least-privilege permissions**: register all teardown callbacks via `ctx.subscriptions.add(...)` (built-in registration helpers already attach to `ctx.subscriptions`). Every gated API in both `main` and `renderer` enforces its declared `manifest.json` permission at runtime and throws if undeclared.
+- **Use declarative `update` instead of custom updaters**: declare `update` (`github-release` or `json`) in `manifest.json` so Cecilia checks, downloads over proxy, verifies SHA-256/SemVer/permissions, and hot-reloads updates uniformly—never poll GitHub or self-update from a `main` entrypoint.
 - **Entrypoint path rules**: `main`, `renderer`, and `styles` must be relative paths inside the plugin directory without `..`, leading `/`, backslashes, or hidden (`.`-prefixed) path segments. Allowed extensions: `main` (`.mjs`/`.js`/`.cjs`), `renderer` (`.mjs`/`.js`), `styles` (`.css`).
 - **UI copy**: Cecilia's interface is in Simplified Chinese; write user-facing plugin names, labels, descriptions, and toasts in concise Chinese unless targeting another locale.
 
 ## References
 
-- [Manifest & Packaging Reference](./references/manifest-and-packaging.md) — `manifest.json` fields, permissions, `configSchema`, limits, Vite/tsdown configs, ZIP packaging, dev linking
+- [Manifest & Packaging Reference](./references/manifest-and-packaging.md) — `manifest.json` fields, permissions, `configSchema`, declarative updates, limits, Vite/tsdown configs, ZIP packaging, dev linking
 - [Main Process API Reference](./references/main-api.md) — `MainExtensionContext`, RPC, dual-scope storage, managed cache, notifications, rich tray/app menus, secrets, window control
 - [Renderer Process API Reference](./references/renderer-api.md) — `RendererExtensionContext`, domain facades & events, slots, menus, composer, triggers/paste/drop, command palette, panels/nav views, composable message renderers, domain models
 - [UI Bridge & Styles Reference](./references/ui-and-styles.md) — `@acidify/cecilia-plugin-sdk/ui` primitives (including `MessageSegments`, `Dialog`, `AlertDialog`, `Tabs`, `Select`) and theme CSS variables

@@ -6,6 +6,7 @@
   "description": "在输入框工具栏与 /qr 触发菜单中提供可自定义的常用快捷回复",
   "version": "1.0.0",
   "author": "Cecilia",
+  "minCeciliaVersion": "0.26.0",
   "permissions": ["chat:write"],
   "renderer": "renderer.mjs",
   "styles": "styles.css",

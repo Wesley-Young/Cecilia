@@ -116,6 +116,37 @@ export const extensionIdPattern = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** Validation pattern for extension RPC method names. */
 export const extensionMethodPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/;
 
+/** Validation pattern for GitHub `owner/name` repository identifiers. */
+export const githubRepoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/** Declarative update source configured in an external plugin's `manifest.json`. */
+export type ExternalPluginUpdateConfig =
+  | {
+      provider: 'github-release';
+      /** GitHub repository in `owner/name` format. */
+      repo: string;
+      /** Optional release asset filename glob (e.g. `my-plugin-*.zip`). */
+      assetPattern?: string;
+      /** Include non-draft GitHub prereleases when checking for updates (default `false`). */
+      includePrerelease?: boolean;
+    }
+  | {
+      provider: 'json';
+      /** HTTPS URL pointing to a static JSON update feed. */
+      url: string;
+    };
+
+/** Expected payload returned by a `provider: "json"` static update feed. */
+export interface ExternalPluginJsonUpdateFeed {
+  version: string;
+  downloadUrl: string;
+  sha256?: string;
+  changelog?: string;
+  releaseUrl?: string;
+  apiVersion?: number;
+  minCeciliaVersion?: string;
+}
+
 /**
  * Schema of an external plugin's `manifest.json` file on disk.
  * Validated by Cecilia's main-process extension host before previewing or loading a plugin.
@@ -127,6 +158,8 @@ export interface ExternalPluginManifest {
   description?: string;
   version: string;
   author?: string;
+  /** Minimum Cecilia host version (SemVer) required by this plugin. */
+  minCeciliaVersion?: string;
   permissions?: readonly ExtensionPermission[];
   /** Relative path to the main-process entrypoint (`.mjs`, `.js`, or `.cjs`). */
   main?: string;
@@ -137,6 +170,8 @@ export interface ExternalPluginManifest {
   defaultConfig?: Record<string, unknown>;
   /** Optional declarative settings schema rendered automatically by Cecilia's plugin settings dialog. */
   configSchema?: PluginConfigSchema;
+  /** Optional declarative update source managed by Cecilia's host updater. */
+  update?: ExternalPluginUpdateConfig;
 }
 
 /** Static metadata describing a loaded extension, shared across main and renderer processes. */
@@ -146,6 +181,8 @@ export interface ExtensionManifest {
   description: string;
   version: string;
   author?: string;
+  /** Minimum Cecilia host version (SemVer) required by this plugin. */
+  minCeciliaVersion?: string;
   source: ExtensionSource;
   /** Always-on foundational extension (never disabled by `--no-plugins`). */
   essential: boolean;
@@ -155,6 +192,8 @@ export interface ExtensionManifest {
   permissions: readonly ExtensionPermission[];
   /** Optional declarative settings schema rendered automatically by Cecilia's plugin settings dialog. */
   configSchema?: PluginConfigSchema;
+  /** Optional declarative update source for external plugins. */
+  update?: ExternalPluginUpdateConfig;
   /** Whether an external plugin declares a main-process code entrypoint (`main`). */
   hasMainEntry?: boolean;
   /** Relative renderer entry path (e.g. `renderer.mjs`) served via `app://cecilia/ext-plugins/<id>/...` for external plugins. */

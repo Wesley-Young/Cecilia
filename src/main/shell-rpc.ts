@@ -1,4 +1,5 @@
 import {
+  type ApplyPluginUpdateResult,
   type ExtensionCacheCategory,
   type ExtensionEvent,
   type ExtensionStorageScope,
@@ -9,6 +10,7 @@ import {
   extensionMethodPattern,
   extensionStorageScopes,
   maxPluginZipFileBytes,
+  type PluginUpdatesState,
 } from '@acidify/cecilia-core/model/extension';
 import type { CustomFaceAsset, FaceAdvAsset, FaceBaseAsset } from '@acidify/cecilia-core/model/face';
 import { keybindingActions, maxChordsPerAction } from '@acidify/cecilia-core/model/keybinding';
@@ -385,6 +387,11 @@ export interface ExtensionsSession {
   confirmInstall(token: string): Promise<{ installedId: string; state: ExtensionsState }>;
   cancelInstall(token: string): Promise<void>;
   uninstall(id: string): Promise<ExtensionsState>;
+  getUpdatesState(): PluginUpdatesState;
+  onUpdatesStateChange(listener: (state: PluginUpdatesState | null) => void): () => void;
+  checkPluginUpdates(id?: string): Promise<PluginUpdatesState>;
+  applyPluginUpdate(id: string): Promise<ApplyPluginUpdateResult>;
+  cancelPluginUpdate(id: string): PluginUpdatesState;
 }
 
 export interface UpdaterSession {
@@ -1088,6 +1095,23 @@ export function createShellRouter(
       uninstall: t.procedure
         .input(z.object({ id: extensionIdSchema }))
         .mutation(({ input }) => extensions.uninstall(input.id)),
+      updateState: t.procedure.query(() => extensions.getUpdatesState()),
+      updateStateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => extensions.getUpdatesState(),
+          (listener) => extensions.onUpdatesStateChange(listener),
+          signal,
+        ),
+      ),
+      checkUpdates: t.procedure
+        .input(z.object({ id: extensionIdSchema.optional() }).optional())
+        .mutation(({ input }) => extensions.checkPluginUpdates(input?.id)),
+      applyUpdate: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .mutation(({ input }) => extensions.applyPluginUpdate(input.id)),
+      cancelUpdate: t.procedure
+        .input(z.object({ id: extensionIdSchema }))
+        .mutation(({ input }) => extensions.cancelPluginUpdate(input.id)),
     },
     customCss: {
       state: t.procedure.query(() => customCss.getState()),

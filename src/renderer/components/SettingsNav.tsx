@@ -47,11 +47,13 @@ interface Props {
   active: SettingsSection;
   /** Whether a newer Cecilia version is available or ready to install. */
   hasUpdate?: boolean;
+  /** Whether any installed external plugin has an available update. */
+  hasPluginUpdate?: boolean;
   onChange: (section: SettingsSection) => void;
 }
 
 /** Sidebar navigation list for the Settings view. */
-export default function SettingsNav({ active, hasUpdate = false, onChange }: Props) {
+export default function SettingsNav({ active, hasUpdate = false, hasPluginUpdate = false, onChange }: Props) {
   const refs = useRef<Partial<Record<SettingsSection, HTMLButtonElement | null>>>({});
   const [indicator, setIndicator] = useState<{ top: number; height: number; animate: boolean }>();
 
@@ -108,7 +110,7 @@ export default function SettingsNav({ active, hasUpdate = false, onChange }: Pro
       {sections.map((id) => {
         const selected = id === active;
         const Icon = sectionIcons[id];
-        const showUpdateDot = id === 'about' && hasUpdate;
+        const showUpdateDot = (id === 'about' && hasUpdate) || (id === 'plugins' && hasPluginUpdate);
         return (
           <button
             key={id}
