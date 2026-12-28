@@ -10,7 +10,9 @@ import {
   isOnDemandFaceId,
   type MarketFace,
   marketFaceSummary,
+  normalizeFaceTimestamp,
   type SystemFaceCatalog,
+  type SystemFacePanel,
 } from '@acidify/cecilia-core/model/face';
 import { extractMarketFaceEmojiId, type ImageFormat, maxImageSize } from '@acidify/cecilia-core/model/segment';
 import { marketFacePreviewUrl, type SystemFaceItem } from '@acidify/cecilia-model';
@@ -75,6 +77,193 @@ export function useRecentNormalFaces(): readonly number[] {
   return useSyncExternalStore(subscribeRecentNormalFaces, () => recentNormalFaces);
 }
 
+export interface FaceItem {
+  faceId: number;
+  label: string;
+  summary: string;
+  searchNames: readonly string[];
+  /** Exact `FaceDetail` from the owning panel group (or merged cross-panel metadata for fallback items). */
+  detail?: FaceDetail;
+}
+
+export interface FaceSection {
+  id: string;
+  /** Server-provided group name (or fallback section label), or empty string when unnamed. */
+  name: string;
+  isLimited: boolean;
+  /** Normalized Unix timestamp in seconds when this group expires, or 0 when unbounded. */
+  endTime: number;
+  items: FaceItem[];
+}
+
+function isNotStartedAt(bounds: { startTime: number }, nowSec: number): boolean {
+  const start = normalizeFaceTimestamp(bounds.startTime);
+  return start > 0 && nowSec < start;
+}
+
+function buildFaceItem(faceId: number, detail: FaceDetail): FaceItem {
+  const label = faceLabel(detail);
+  return {
+    faceId,
+    label,
+    summary: faceSummary(detail),
+    searchNames: [label, ...detail.emojiNameAlias],
+    detail,
+  };
+}
+
+function parseSelectableFaceId(qSid: string, maxFaceId: number | undefined): number | null {
+  if (!numericFaceId.test(qSid)) return null;
+  const faceId = Number(qSid);
+  if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId)) return null;
+  return faceId;
+}
+
+function collectPanelSectionsWithFallback(
+  catalog: SystemFaceCatalog | undefined,
+  config: {
+    primaryPanel: (catalog: SystemFaceCatalog) => SystemFacePanel;
+    secondaryPanels: (catalog: SystemFaceCatalog) => readonly SystemFacePanel[];
+    acceptSamePanel: (detail: FaceDetail) => boolean;
+    acceptCrossPanel: (detail: FaceDetail) => boolean;
+    fallbackName: string;
+    nowSec: number;
+    maxFaceId?: number;
+  },
+): FaceSection[] {
+  if (!catalog) return [];
+  const { primaryPanel, secondaryPanels, acceptSamePanel, acceptCrossPanel, fallbackName, nowSec, maxFaceId } = config;
+  const primary = primaryPanel(catalog);
+  const sections: FaceSection[] = [];
+  const activeIds = new Set<number>();
+
+  // 1. Active, picker-visible groups from the primary panel in server order.
+  for (const [index, group] of primary.groups.entries()) {
+    if (!isFaceActiveAt(group, nowSec)) continue;
+    const items: FaceItem[] = [];
+    const seenInGroup = new Set<number>();
+    for (const detail of group.emojis) {
+      if (!isFaceVisibleInPicker(detail, nowSec) || !acceptSamePanel(detail)) continue;
+      const faceId = parseSelectableFaceId(detail.qSid, maxFaceId);
+      if (faceId === null || seenInGroup.has(faceId)) continue;
+      seenInGroup.add(faceId);
+      activeIds.add(faceId);
+      items.push(buildFaceItem(faceId, detail));
+    }
+    if (items.length === 0) continue;
+    sections.push({
+      id: `group-${index}`,
+      name: group.groupName.trim(),
+      isLimited: group.groupType === 'limited-emoji',
+      endTime: normalizeFaceTimestamp(group.endTime),
+      items,
+    });
+  }
+
+  // 2. Fallback section for catalog entries omitted from the active primary panel: hidden/expired entries from the
+  //    primary panel first, then compatible entries from secondary panels (skipping not-yet-started entries).
+  const fallbackItems: FaceItem[] = [];
+  const seenFallback = new Set<number>(activeIds);
+
+  for (const group of primary.groups) {
+    if (isNotStartedAt(group, nowSec)) continue;
+    for (const detail of group.emojis) {
+      if (isNotStartedAt(detail, nowSec) || !acceptSamePanel(detail)) continue;
+      const faceId = parseSelectableFaceId(detail.qSid, maxFaceId);
+      if (faceId === null || seenFallback.has(faceId)) continue;
+      seenFallback.add(faceId);
+      fallbackItems.push(buildFaceItem(faceId, detail));
+    }
+  }
+
+  const mergedById = getCatalogIndex(catalog);
+  for (const panel of secondaryPanels(catalog)) {
+    for (const group of panel.groups) {
+      if (isNotStartedAt(group, nowSec)) continue;
+      for (const detail of group.emojis) {
+        if (isNotStartedAt(detail, nowSec)) continue;
+        const faceId = parseSelectableFaceId(detail.qSid, maxFaceId);
+        if (faceId === null || seenFallback.has(faceId)) continue;
+        const resolved = mergedById.get(detail.qSid) ?? detail;
+        if (!acceptCrossPanel(resolved)) continue;
+        seenFallback.add(faceId);
+        fallbackItems.push(buildFaceItem(faceId, resolved));
+      }
+    }
+  }
+
+  if (fallbackItems.length > 0) {
+    sections.push({
+      id: 'fallback',
+      name: fallbackName,
+      isLimited: false,
+      endTime: 0,
+      items: fallbackItems,
+    });
+  }
+
+  return sections;
+}
+
+/** Flattens panel sections into a deduplicated item list preserving first-seen server order. */
+export function flattenFaceSections(sections: readonly FaceSection[]): FaceItem[] {
+  const items: FaceItem[] = [];
+  const seen = new Set<number>();
+  for (const section of sections) {
+    for (const item of section.items) {
+      if (seen.has(item.faceId)) continue;
+      seen.add(item.faceId);
+      items.push(item);
+    }
+  }
+  return items;
+}
+
+/**
+ * Extracts active `normalPanel` groups in server order, followed by a bottom fallback section containing hidden,
+ * expired, and cross-panel compatible small faces omitted from the active groups.
+ */
+export function toNormalFaceSections(
+  catalog: SystemFaceCatalog | undefined,
+  options?: { maxFaceId?: number; nowSec?: number },
+): FaceSection[] {
+  const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
+  return collectPanelSectionsWithFallback(catalog, {
+    primaryPanel: (cat) => cat.normalPanel,
+    secondaryPanels: (cat) => [cat.redHeartPanel, cat.superPanel],
+    acceptSamePanel: (detail) => Boolean(detail.baseUrl),
+    acceptCrossPanel: (detail) => Boolean(detail.baseUrl) && detail.aniStickerType <= 1,
+    fallbackName: '其他表情',
+    nowSec,
+    maxFaceId: options?.maxFaceId,
+  });
+}
+
+/** Extracts small-sendable faces (active `normalPanel` groups first, then fallback entries) in display order. */
+export function toNormalFaceItems(
+  catalog: SystemFaceCatalog | undefined,
+  maxFaceId?: number,
+  nowSec?: number,
+): FaceItem[] {
+  return flattenFaceSections(toNormalFaceSections(catalog, { maxFaceId, nowSec }));
+}
+
+/**
+ * Extracts active `superPanel` groups with playable sticker metadata in server order, followed by a bottom fallback
+ * section containing hidden, expired, and cross-panel compatible super faces.
+ */
+export function toSuperFaceSections(catalog: SystemFaceCatalog | undefined, nowSec: number): FaceSection[] {
+  return collectPanelSectionsWithFallback(catalog, {
+    primaryPanel: (cat) => cat.superPanel,
+    secondaryPanels: (cat) => [cat.normalPanel, cat.redHeartPanel],
+    acceptSamePanel: (detail) =>
+      Boolean(detail.advUrl || detail.baseUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0,
+    acceptCrossPanel: (detail) => Boolean(detail.advUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0,
+    fallbackName: '其他超级表情',
+    nowSec,
+  });
+}
+
 interface SystemFaceItemsCache {
   catalog: SystemFaceCatalog;
   maxFaceId: number | undefined;
@@ -84,7 +273,7 @@ interface SystemFaceItemsCache {
 
 let cachedSystemFaceItems: SystemFaceItemsCache | undefined;
 
-/** Extracts active, picker-visible normal system faces in server order, memoized per catalog and minute bucket. */
+/** Extracts selectable normal system faces (active groups first, then fallback), memoized per catalog and minute bucket. */
 export function toSystemFaceItems(
   catalog: SystemFaceCatalog,
   maxFaceId?: number,
@@ -99,25 +288,12 @@ export function toSystemFaceItems(
   ) {
     return cachedSystemFaceItems.items;
   }
-  const items: SystemFaceItem[] = [];
-  const seen = new Set<number>();
-  for (const group of catalog.normalPanel.groups) {
-    if (!isFaceActiveAt(group, nowSec)) continue;
-    for (const detail of group.emojis) {
-      if (!numericFaceId.test(detail.qSid) || !isFaceVisibleInPicker(detail, nowSec) || !detail.baseUrl) continue;
-      const faceId = Number(detail.qSid);
-      if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId) || seen.has(faceId)) {
-        continue;
-      }
-      seen.add(faceId);
-      items.push({
-        faceId,
-        label: faceLabel(detail),
-        summary: faceSummary(detail),
-        aliases: [...detail.emojiNameAlias],
-      });
-    }
-  }
+  const items: SystemFaceItem[] = toNormalFaceItems(catalog, maxFaceId, nowSec).map((item) => ({
+    faceId: item.faceId,
+    label: item.label,
+    summary: item.summary,
+    aliases: [...(item.detail?.emojiNameAlias ?? [])],
+  }));
   cachedSystemFaceItems = { catalog, maxFaceId, minuteBucket, items };
   return items;
 }

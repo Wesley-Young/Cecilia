@@ -24,7 +24,6 @@ import {
 } from 'react';
 import { Pressable } from 'react-aria-components';
 
-import { toNormalFaceItems } from '@/components/FacePicker';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import {
@@ -33,7 +32,7 @@ import {
   type RecentReaction,
   useRecentReactions,
 } from '@/lib/emoji-reactions';
-import { useAnimatedFace, useFaceDetail } from '@/lib/faces';
+import { toNormalFaceItems, useAnimatedFace, useFaceDetail } from '@/lib/faces';
 import { getReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 

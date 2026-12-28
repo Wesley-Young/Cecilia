@@ -14,12 +14,9 @@ import { Pressable } from 'react-aria-components';
 import { createPortal } from 'react-dom';
 
 import {
-  type FaceItem,
   FaceSectionHeader,
-  flattenFaceSections,
   moveGridFocus,
   type ObserveVisibility,
-  toNormalFaceSections,
   useLazyFacePreview,
   useVisibilityObserver,
 } from '@/components/FacePicker';
@@ -32,7 +29,7 @@ import {
   recordRecentReaction,
   useRecentReactions,
 } from '@/lib/emoji-reactions';
-import { useFaceDetail } from '@/lib/faces';
+import { type FaceItem, flattenFaceSections, toNormalFaceSections, useFaceDetail } from '@/lib/faces';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -459,7 +456,7 @@ export default function ReactionPicker({
                     <section key={section.id}>
                       {showHeader && (
                         <FaceSectionHeader
-                          label={section.name || '全部 QQ 表情'}
+                          label={section.name || (faceSections.length > 1 ? '默认 QQ 表情' : '全部 QQ 表情')}
                           isLimited={section.isLimited}
                           endTime={section.endTime}
                           nowSec={nowSec}

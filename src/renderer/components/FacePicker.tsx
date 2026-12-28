@@ -1,13 +1,4 @@
-import {
-  type FaceDetail,
-  faceLabel,
-  faceSummary,
-  isFaceActiveAt,
-  isFaceVisibleInPicker,
-  normalizeFaceTimestamp,
-  type SystemFaceCatalog,
-  type SystemFacePanel,
-} from '@acidify/cecilia-core/model/face';
+import type { FaceDetail, SystemFaceCatalog } from '@acidify/cecilia-core/model/face';
 import { Button, Chip, Popover, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Smile, WandSparkles } from 'lucide-react';
@@ -24,10 +15,15 @@ import {
 
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
 import {
+  type FaceItem,
+  type FaceSection,
   faceAdvInput,
   faceBaseInput,
+  flattenFaceSections,
   getRecentNormalFaces,
   recordRecentNormalFace,
+  toNormalFaceSections,
+  toSuperFaceSections,
   useFaceDetail,
   useRecentNormalFaces,
 } from '@/lib/faces';
@@ -37,7 +33,6 @@ import { SearchIndex } from '@/lib/search';
 
 export { getRecentNormalFaces, recordRecentNormalFace, useRecentNormalFaces };
 
-const numericId = /^\d+$/;
 /** Brief delay before fetching uncached animated assets on pointer sweep. */
 const hoverFetchDelayMs = 80;
 
@@ -104,109 +99,6 @@ const recentNormalFaces: RecentStore = {
   useRecent: useRecentNormalFaces,
 };
 const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 5);
-
-export interface FaceItem {
-  faceId: number;
-  label: string;
-  summary: string;
-  searchNames: readonly string[];
-  /** Exact `FaceDetail` from the owning panel group when built from `SystemFaceCatalog`. */
-  detail?: FaceDetail;
-}
-
-export interface FaceSection {
-  id: string;
-  /** Server-provided group name, or empty string when unnamed. */
-  name: string;
-  isLimited: boolean;
-  /** Normalized Unix timestamp in seconds when this group expires, or 0 when unbounded. */
-  endTime: number;
-  items: FaceItem[];
-}
-
-function collectPanelSections(
-  panel: SystemFacePanel | undefined,
-  accept: (detail: FaceDetail) => boolean,
-  options: { nowSec: number; maxFaceId?: number },
-): FaceSection[] {
-  if (!panel) return [];
-  const { nowSec, maxFaceId } = options;
-  const sections: FaceSection[] = [];
-  for (const [index, group] of panel.groups.entries()) {
-    if (!isFaceActiveAt(group, nowSec)) continue;
-    const items: FaceItem[] = [];
-    const seen = new Set<number>();
-    for (const detail of group.emojis) {
-      if (!numericId.test(detail.qSid) || !isFaceVisibleInPicker(detail, nowSec) || !accept(detail)) continue;
-      const faceId = Number(detail.qSid);
-      if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId) || seen.has(faceId)) {
-        continue;
-      }
-      seen.add(faceId);
-      const label = faceLabel(detail);
-      items.push({
-        faceId,
-        label,
-        summary: faceSummary(detail),
-        searchNames: [label, ...detail.emojiNameAlias],
-        detail,
-      });
-    }
-    if (items.length === 0) continue;
-    sections.push({
-      id: `group-${index}`,
-      name: group.groupName.trim(),
-      isLimited: group.groupType === 'limited-emoji',
-      endTime: normalizeFaceTimestamp(group.endTime),
-      items,
-    });
-  }
-  return sections;
-}
-
-/** Flattens panel sections into a deduplicated item list preserving first-seen server order. */
-export function flattenFaceSections(sections: readonly FaceSection[]): FaceItem[] {
-  const items: FaceItem[] = [];
-  const seen = new Set<number>();
-  for (const section of sections) {
-    for (const item of section.items) {
-      if (seen.has(item.faceId)) continue;
-      seen.add(item.faceId);
-      items.push(item);
-    }
-  }
-  return items;
-}
-
-/** Extracts visible, active normal-panel groups in the server's catalog order. */
-export function toNormalFaceSections(
-  catalog: SystemFaceCatalog | undefined,
-  options?: { maxFaceId?: number; nowSec?: number },
-): FaceSection[] {
-  const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
-  return collectPanelSections(catalog?.normalPanel, (detail) => Boolean(detail.baseUrl), {
-    nowSec,
-    maxFaceId: options?.maxFaceId,
-  });
-}
-
-/** Extracts visible, active small-sendable faces from `normalPanel` in the server's catalog order. */
-export function toNormalFaceItems(
-  catalog: SystemFaceCatalog | undefined,
-  maxFaceId?: number,
-  nowSec?: number,
-): FaceItem[] {
-  return flattenFaceSections(toNormalFaceSections(catalog, { maxFaceId, nowSec }));
-}
-
-/** Extracts visible, active super-panel groups with playable sticker metadata in the server's catalog order. */
-function toSuperFaceSections(catalog: SystemFaceCatalog | undefined, nowSec: number): FaceSection[] {
-  return collectPanelSections(
-    catalog?.superPanel,
-    (detail) => Boolean(detail.advUrl || detail.baseUrl) && detail.aniStickerType > 0 && detail.aniStickerId > 0,
-    { nowSec },
-  );
-}
 
 function formatShortExpiry(endTime: number, nowSec: number): string {
   const remaining = endTime - nowSec;
@@ -552,6 +444,7 @@ interface PickerShellProps {
   dialogLabel: string;
   searchPlaceholder: string;
   allSectionLabel: string;
+  defaultSectionLabel: string;
   emptyCatalogText: string;
   emptySearchText: string;
   columns: number;
@@ -575,6 +468,7 @@ function FacePickerShell({
   dialogLabel,
   searchPlaceholder,
   allSectionLabel,
+  defaultSectionLabel,
   emptyCatalogText,
   emptySearchText,
   columns,
@@ -743,7 +637,7 @@ function FacePickerShell({
                     <section key={section.id}>
                       {showHeader && (
                         <FaceSectionHeader
-                          label={section.name || allSectionLabel}
+                          label={section.name || (sections.length > 1 ? defaultSectionLabel : allSectionLabel)}
                           isLimited={section.isLimited}
                           endTime={section.endTime}
                           nowSec={nowSec}
@@ -777,9 +671,9 @@ interface NormalProps {
 }
 
 /**
- * Toolbar trigger and popover for inserting small QQ system faces from `normalPanel` into the composer. Preserves
- * server-defined groups (including active limited-time groups), filters hidden/expired faces, and supports pinyin
- * search, recently used faces, and lazy preview loading.
+ * Toolbar trigger and popover for inserting small QQ system faces into the composer. Preserves active server-defined
+ * `normalPanel` groups (including limited-time groups), appends hidden/expired and cross-panel compatible faces in a
+ * bottom fallback section, and supports pinyin search, recently used faces, and lazy preview loading.
  */
 export default function FacePicker({ disabled, placement, maxFaceId, onSelect }: NormalProps) {
   const selectSections = useCallback(
@@ -795,6 +689,7 @@ export default function FacePicker({ disabled, placement, maxFaceId, onSelect }:
       dialogLabel="选择表情"
       searchPlaceholder="搜索表情"
       allSectionLabel="全部表情"
+      defaultSectionLabel="默认表情"
       emptyCatalogText="暂无可用表情"
       emptySearchText="没有找到表情"
       columns={8}
@@ -816,7 +711,8 @@ interface SuperProps {
 }
 
 /**
- * Toolbar trigger and popover for sending Lottie super faces (`isLarge = true`) from `superPanel` immediately on click.
+ * Toolbar trigger and popover for sending Lottie super faces (`isLarge = true`) immediately on click, preserving
+ * active `superPanel` groups and appending hidden/expired and cross-panel compatible super faces at the bottom.
  */
 export function SuperFacePicker({ disabled, placement, onSelect }: SuperProps) {
   return (
@@ -828,6 +724,7 @@ export function SuperFacePicker({ disabled, placement, onSelect }: SuperProps) {
       dialogLabel="发送超级表情"
       searchPlaceholder="搜索超级表情"
       allSectionLabel="全部超级表情"
+      defaultSectionLabel="默认超级表情"
       emptyCatalogText="暂无可用超级表情"
       emptySearchText="没有找到超级表情"
       columns={5}

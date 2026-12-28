@@ -338,13 +338,23 @@ function mockFaceById(id: string): FaceDetail {
   return found;
 }
 
-/** Builds a structured mock `SystemFaceCatalog` showcasing normal/super panels, named groups, limited windows, and hidden entries. */
+/** Builds a structured mock `SystemFaceCatalog` showcasing normal/super panels, named groups, limited windows, hidden entries, and cross-panel faces. */
 export function buildMockSystemFaceCatalog(nowSec = Math.floor(Date.now() / 1000)): SystemFaceCatalog {
   const hiddenFace = mockFace({
     ...mockFaceById('1'),
     qSid: '99',
     qDes: '/隐藏旧表情',
     isHide: true,
+  });
+  const expiredLimitedFace = mockFace({
+    ...mockFaceById('277'),
+    qSid: '278',
+    qDes: '/往期限定表情',
+  });
+  const redHeartFace = mockFace({
+    ...mockFaceById('66'),
+    qSid: '67',
+    qDes: '/红心表情',
   });
   return {
     normalPanel: {
@@ -379,7 +389,7 @@ export function buildMockSystemFaceCatalog(nowSec = Math.floor(Date.now() / 1000
         },
         {
           groupName: '往期限定',
-          emojis: [mockFaceById('66')],
+          emojis: [mockFaceById('66'), expiredLimitedFace],
           extButton: null,
           startTime: 1700000000,
           endTime: 1704067200,
@@ -414,7 +424,16 @@ export function buildMockSystemFaceCatalog(nowSec = Math.floor(Date.now() / 1000
       category: 'red-heart',
       baseUrl: '',
       advUrl: '',
-      groups: [],
+      groups: [
+        {
+          groupName: '红心表情',
+          emojis: [redHeartFace],
+          extButton: null,
+          startTime: 0,
+          endTime: 0,
+          groupType: 'unspecified',
+        },
+      ],
     },
   };
 }
