@@ -86,6 +86,7 @@ import {
   normalizeUiFont,
   type ShellPrefs,
   type ShellPrefsPatch,
+  type TelemetryConsent,
   zoomStep,
 } from '#main/plugins/prefs/service.ts';
 import { parseAvatarPath } from '#main/plugins/protocol/avatars.ts';
@@ -107,6 +108,7 @@ import {
   type StorageFolderTarget,
   storageFolderTargets,
 } from '#main/plugins/storage/schema.ts';
+import type { TelemetryReportErrorInput, TelemetryState } from '#main/plugins/telemetry/schema.ts';
 import type { UpdateState } from '#main/plugins/updater/schema.ts';
 
 import { basename } from 'node:path';
@@ -770,6 +772,15 @@ export interface UpdaterSession {
   installAndRestart(): Promise<UpdateState>;
 }
 
+export interface TelemetrySession {
+  getState(): TelemetryState;
+  /** Emits the latest telemetry state whenever it changes, or `null` when the service disposes. */
+  onStateChange(listener: (state: TelemetryState | null) => void): () => void;
+  setConsent(consent: Exclude<TelemetryConsent, 'unset'>): Promise<TelemetryState>;
+  reportStartup(): void;
+  reportRendererError(input: TelemetryReportErrorInput): void;
+}
+
 export interface AccountsSession {
   getAccountsState(): AccountsState;
   /** Emits the latest accounts list whenever profiles or the active profile change, or `null` on dispose. */
@@ -956,6 +967,7 @@ export function createShellRouter(
   prefs: ShellPrefsSession,
   extensions: ExtensionsSession,
   updater: UpdaterSession,
+  telemetry: TelemetrySession,
   accounts: AccountsSession & BackendSession,
   customCss: CustomCssSession,
   media: MediaCacheSession,
@@ -1183,6 +1195,34 @@ export function createShellRouter(
       download: t.procedure.mutation(() => updater.downloadUpdate()),
       cancelDownload: t.procedure.mutation(() => updater.cancelDownload()),
       installAndRestart: t.procedure.mutation(() => updater.installAndRestart()),
+    },
+    telemetry: {
+      state: t.procedure.query(() => telemetry.getState()),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => telemetry.getState(),
+          (listener) => telemetry.onStateChange(listener),
+          signal,
+        ),
+      ),
+      setConsent: t.procedure
+        .input(z.object({ consent: z.enum(['granted', 'denied']) }))
+        .mutation(({ input }) => telemetry.setConsent(input.consent)),
+      reportStartup: t.procedure.mutation(() => {
+        telemetry.reportStartup();
+      }),
+      reportError: t.procedure
+        .input(
+          z.object({
+            name: z.string().min(1).max(160),
+            message: z.string().min(1).max(1000),
+            stack: z.string().max(8000).optional(),
+            code: z.string().max(96).optional(),
+          }),
+        )
+        .mutation(({ input }) => {
+          telemetry.reportRendererError(input);
+        }),
     },
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.

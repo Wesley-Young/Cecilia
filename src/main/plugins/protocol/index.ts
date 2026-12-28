@@ -14,6 +14,7 @@ import { NtqqImportService } from '#main/plugins/ntqq-import/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { GlobalShortcutService } from '#main/plugins/shortcuts/service.ts';
 import { StorageService } from '#main/plugins/storage/service.ts';
+import { TelemetryService } from '#main/plugins/telemetry/service.ts';
 import { UpdaterService } from '#main/plugins/updater/service.ts';
 import { UploadService } from '#main/plugins/uploads/service.ts';
 import { WindowService } from '#main/plugins/window/service.ts';
@@ -55,6 +56,7 @@ export const ProtocolPlugin = definePlugin({
     prefs: ShellPrefsStore,
     extensions: ExtensionHostService,
     updater: UpdaterService,
+    telemetry: TelemetryService,
     accounts: AccountBackend,
     customCss: CustomCssService,
     media: MediaCacheService,
@@ -80,6 +82,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.prefs,
       ctx.extensions,
       ctx.updater,
+      ctx.telemetry,
       ctx.accounts,
       ctx.customCss,
       ctx.media,

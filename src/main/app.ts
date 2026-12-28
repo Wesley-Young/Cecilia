@@ -16,6 +16,7 @@ import { ProtocolPlugin } from './plugins/protocol/index.ts';
 import { SecretsPlugin } from './plugins/secrets/index.ts';
 import { GlobalShortcutPlugin } from './plugins/shortcuts/index.ts';
 import { StoragePlugin } from './plugins/storage/index.ts';
+import { TelemetryPlugin } from './plugins/telemetry/index.ts';
 import { TrayPlugin } from './plugins/tray/index.ts';
 import { UpdaterPlugin } from './plugins/updater/index.ts';
 import { isPrereleaseVersion } from './plugins/updater/schema.ts';
@@ -26,6 +27,7 @@ import { join } from 'node:path';
 
 const releaseFeedBaseUrl = 'https://cecilia-releases.ntqqrev.org';
 const releaseRepoUrl = 'https://github.com/Wesley-Young/Cecilia';
+const defaultTelemetryBaseUrl = 'https://lawrence.ntqqrev.org';
 
 /**
  * The composition root of the main process: every plugin gets exactly the configuration it needs here. The kernel
@@ -55,6 +57,19 @@ export function createShell(config: AppConfig): ShellContext {
     repoUrl: releaseRepoUrl,
     currentVersion: config.version,
     packaged: config.packaged,
+    mock: config.account.mock,
+  });
+  ctx.install(TelemetryPlugin, {
+    stateFile: join(config.dirs.data, 'telemetry.json'),
+    endpoint: config.telemetry.endpointOverride ?? defaultTelemetryBaseUrl,
+    endpointOverridden: Boolean(config.telemetry.endpointOverride),
+    disabledByEnv: config.telemetry.disabledByEnv,
+    appVersion: config.version,
+    bootStartedAt: config.bootStartedAt,
+    packaged: config.packaged,
+    portable: config.portable,
+    isAppImage: config.isAppImage,
+    displayServer: config.displayServer,
     mock: config.account.mock,
   });
   ctx.install(SecretsPlugin, { dir: secretsDir });

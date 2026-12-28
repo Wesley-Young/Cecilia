@@ -76,6 +76,7 @@ import SettingsForm from '@/components/SettingsForm';
 import { type SettingsSection, settingsSectionLabels } from '@/components/SettingsNav';
 import { buildNavModules } from '@/components/SidebarTabs';
 import StorageSection from '@/components/StorageSection';
+import TelemetryCard from '@/components/TelemetryCard';
 import UpdateCard from '@/components/UpdateCard';
 import { useNavViews } from '@/lib/extensions/registry';
 import { useKeybindings } from '@/lib/keybindings';
@@ -350,6 +351,8 @@ function GeneralSection() {
       )}
 
       <NetworkProxyCard />
+
+      <TelemetryCard />
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <Switch

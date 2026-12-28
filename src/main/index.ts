@@ -1,6 +1,8 @@
 import { VelopackApp } from '@acidify/velopack-ts';
 import { app, dialog } from 'electron';
 
+const bootStartedAt = Date.now();
+
 import { createShell } from './app.ts';
 import { applyUserDataPath, loadConfig } from './config.ts';
 import type { ShellContext } from './context.ts';
@@ -67,7 +69,7 @@ function onSignal(signal: NodeJS.Signals) {
 }
 
 async function start() {
-  const config = loadConfig();
+  const config = loadConfig(bootStartedAt);
   openLogFile(config.dirs.logs);
   if (velopackApp) await velopackApp.run();
   await app.whenReady();

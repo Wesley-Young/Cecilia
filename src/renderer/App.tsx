@@ -10,6 +10,7 @@ import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import OverlayScrollbars from '@/components/OverlayScrollbars';
 import { PeerAvatarModeProvider } from '@/components/PeerAvatar';
+import TelemetryConsentDialog from '@/components/TelemetryConsentDialog';
 import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { VideoViewerProvider } from '@/components/VideoViewer';
 import WindowControls from '@/components/WindowControls';
@@ -21,6 +22,7 @@ import { applyImageCacheProgress, clearImageCacheProgress } from '@/lib/image-ca
 import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
 import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
+import { installRendererTelemetry, reportRendererStartupOnce } from '@/lib/telemetry';
 import { reloadAppearanceStylesheet } from '@/lib/theme';
 import { clearActiveUploads } from '@/lib/upload';
 import { clearVideoCache } from '@/lib/video-cache';
@@ -41,6 +43,7 @@ export default function App() {
   const [editingRemoteRecovery, setEditingRemoteRecovery] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   useEffect(() => onCorePortReconnect(resetAccountCache), []);
+  useEffect(() => installRendererTelemetry(), []);
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
   useSubscription(
     shell.extensions.stateUpdates.subscriptionOptions(undefined, {
@@ -60,6 +63,11 @@ export default function App() {
   useSubscription(
     shell.updater.stateUpdates.subscriptionOptions(undefined, {
       onData: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
+    }),
+  );
+  useSubscription(
+    shell.telemetry.stateUpdates.subscriptionOptions(undefined, {
+      onData: (next) => queryClient.setQueryData(shell.telemetry.state.queryKey(), next),
     }),
   );
   useSubscription(
@@ -160,6 +168,9 @@ export default function App() {
   }, [state, accountState]);
   const restoredReady = !isMac || restored.data !== undefined;
   const ready = state !== undefined && list !== undefined && accountState !== undefined && restoredReady;
+  useEffect(() => {
+    if (ready) reportRendererStartupOnce();
+  }, [ready]);
   const remoteColdStartFailed =
     !ready &&
     backendState?.mode === 'remote' &&
@@ -283,6 +294,7 @@ export default function App() {
               <LoginView state={state} profileKey={profileKey} />
             )}
             {hasCustomWindowControls && <WindowControls />}
+            <TelemetryConsentDialog ready={ready} />
             <OverlayScrollbars />
             {/* Says what an action with no other visible result did, such as copying. Offset clears the 56px top bar. */}
             <Toast.Provider placement="top end" width={320} className="top-18" />

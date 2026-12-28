@@ -46,6 +46,9 @@ export type ProxyMode = 'system' | 'direct' | 'custom';
 /** Where the account core runs: colocated local process or a remote HTTP/2 daemon. */
 export type BackendMode = 'local' | 'remote';
 
+/** User decision for anonymous telemetry: unset triggers a one-time prompt; nothing is sent until granted. */
+export type TelemetryConsent = 'unset' | 'granted' | 'denied';
+
 /** Accent presets: the default blue plus Apple's recommended macOS accents. */
 export const accentPresets = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'] as const;
 export type AccentPreset = (typeof accentPresets)[number];
@@ -262,6 +265,10 @@ function isBackendMode(value: unknown): value is BackendMode {
   return value === 'local' || value === 'remote';
 }
 
+function isTelemetryConsent(value: unknown): value is TelemetryConsent {
+  return value === 'unset' || value === 'granted' || value === 'denied';
+}
+
 /** Validates and normalizes a remote Cecilia HTTP/2 daemon URL (`http://` or `https://`). */
 export function normalizeRemoteUrl(raw: string): string | null {
   const trimmed = raw.trim();
@@ -327,6 +334,8 @@ export interface ShellPrefs {
   remoteUrl: string;
   /** Whether to accept self-signed TLS certificates for the remote daemon. */
   remoteInsecure: boolean;
+  /** User consent state for anonymous telemetry (`unset` prompts once and sends nothing). */
+  telemetryConsent: TelemetryConsent;
   /** Colors, fonts and sizes, served to the window as a stylesheet so the first frame is already styled. */
   appearance: AppearancePrefs;
   /** Desktop OS notification settings (Windows 10+ / macOS). */
@@ -361,6 +370,7 @@ const defaultPrefs: ShellPrefs = {
   backendMode: 'local',
   remoteUrl: '',
   remoteInsecure: false,
+  telemetryConsent: 'unset',
   appearance: defaultAppearance,
   notifications: defaultNotifications,
   cacheLimits: defaultCacheLimits,
@@ -401,6 +411,7 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     backendMode: rawBackendMode === 'remote' && !normalizedRemote ? 'local' : rawBackendMode,
     remoteUrl: normalizedRemote ?? '',
     remoteInsecure: typeof record.remoteInsecure === 'boolean' ? record.remoteInsecure : defaults.remoteInsecure,
+    telemetryConsent: isTelemetryConsent(record.telemetryConsent) ? record.telemetryConsent : defaults.telemetryConsent,
     appearance: mergeAppearance(defaults.appearance, record.appearance),
     notifications: mergeNotifications(defaults.notifications, record.notifications),
     cacheLimits: mergeCacheLimits(defaults.cacheLimits, record.cacheLimits),
@@ -520,6 +531,7 @@ export class ShellPrefsStore {
       backendMode: nextBackendMode,
       remoteUrl: nextRemoteUrl,
       remoteInsecure: patch.remoteInsecure ?? this.current.remoteInsecure,
+      telemetryConsent: patch.telemetryConsent ?? this.current.telemetryConsent,
       appearance: mergeAppearance(this.current.appearance, patch.appearance),
       notifications: mergeNotifications(this.current.notifications, patch.notifications),
       cacheLimits: mergeCacheLimits(this.current.cacheLimits, patch.cacheLimits),
@@ -541,6 +553,7 @@ export class ShellPrefsStore {
       next.backendMode === this.current.backendMode &&
       next.remoteUrl === this.current.remoteUrl &&
       next.remoteInsecure === this.current.remoteInsecure &&
+      next.telemetryConsent === this.current.telemetryConsent &&
       sameAppearance(next.appearance, this.current.appearance) &&
       sameNotifications(next.notifications, this.current.notifications) &&
       sameCacheLimits(next.cacheLimits, this.current.cacheLimits) &&
