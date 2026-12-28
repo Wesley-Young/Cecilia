@@ -1,4 +1,4 @@
-import { faceLabel, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
+import { faceLabel, isValidFaceId } from '@acidify/cecilia-core/model/face';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import {
   emojiFromReactionCode,
@@ -203,7 +203,7 @@ export function QuickReactionStrip({
       if (seen.has(key)) return;
       if (candidate.type === reactionTypeFace) {
         const id = Number(candidate.code);
-        if (!Number.isInteger(id) || (faceItems.length > 0 && !faceById.has(id) && !isOnDemandFaceId(id))) return;
+        if (!isValidFaceId(id)) return;
       } else if (candidate.type === reactionTypeEmoji) {
         if (!isEmojiReactionCode(candidate.code)) return;
       } else {
@@ -215,7 +215,7 @@ export function QuickReactionStrip({
     for (const entry of recent) push(entry);
     for (const entry of defaultQuickReactions) push(entry);
     return result;
-  }, [recent, faceItems.length, faceById]);
+  }, [recent]);
 
   const labelOf = (item: RecentReaction): string => {
     if (item.type === reactionTypeFace) {

@@ -58,6 +58,7 @@ import {
   type SyncGroupMessages as AcidifySyncGroupMessages,
   type SyncGroupNode as AcidifySyncGroupNode,
   type SystemFaceCatalog as AcidifySystemFaceCatalog,
+  type SystemFaceDetailResult as AcidifySystemFaceDetailResult,
   type SystemFaceExtButton as AcidifySystemFaceExtButton,
   type SystemFaceGroup as AcidifySystemFaceGroup,
   type SystemFaceGroupType as AcidifySystemFaceGroupType,
@@ -186,6 +187,7 @@ import type { EssenceSegment, GroupEssenceMessage, GroupEssencePage } from '#cor
 import {
   type CustomFace,
   type FaceDetail,
+  type FaceDetailResult,
   type MarketFace,
   type MarketFacePackage,
   type MarketFaceTabType,
@@ -1250,6 +1252,13 @@ export function toSystemFaceCatalog(catalog: AcidifySystemFaceCatalog): SystemFa
     normalPanel: toSystemFacePanel(catalog.normalPanel),
     superPanel: toSystemFacePanel(catalog.superPanel),
     redHeartPanel: toSystemFacePanel(catalog.redHeartPanel),
+  };
+}
+
+export function toFaceDetailResult(result: AcidifySystemFaceDetailResult): FaceDetailResult {
+  return {
+    detail: result.face ? toFaceDetail(result.face) : null,
+    needRefreshPanel: result.needRefreshPanel,
   };
 }
 

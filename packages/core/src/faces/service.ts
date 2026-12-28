@@ -7,9 +7,10 @@ import {
   type CustomFace,
   emptySystemFaceCatalog,
   type FaceDetail,
+  type FaceDetailResult,
   faceSummary,
   indexSystemFaceCatalog,
-  isOnDemandFaceId,
+  isValidFaceId,
   type MarketFace,
   type MarketFacePackage,
   type SystemFaceCatalog,
@@ -28,6 +29,8 @@ import { join } from 'node:path';
 
 const catalogFile = 'catalog.json';
 const extraFile = 'extra.json';
+/** Cooldown between server-hinted (`needRefreshPanel`) catalog refreshes to avoid loops or burst refetches. */
+const panelRefreshCooldownMs = 60_000;
 
 function normalizeFaceDetail(raw: unknown): FaceDetail | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -144,6 +147,7 @@ export class FaceService {
   private readonly pendingDetails = new Map<string, Promise<FaceDetail | null>>();
   private extraPersistChain: Promise<void> = Promise.resolve();
   private refreshing: Promise<void> | undefined;
+  private lastPanelRefreshAt = 0;
   private syncedThisSession = false;
 
   constructor(
@@ -275,8 +279,9 @@ export class FaceService {
   }
 
   /**
-   * Resolves one system face entry by ID. Checks the panel catalog and cached on-demand extras first; when missing
-   * and within `0..260`, fetches it from the server via `getFaceDetail` (`0x9155_1`) and persists it for future use.
+   * Resolves one system face entry by ID. Checks the panel catalog and cached on-demand extras first; when missing,
+   * fetches it from the server via `getFaceDetail` (`0x9155_1`), persists it, and refreshes the panel catalog when the
+   * server responds with `needRefreshPanel = true`.
    */
   async detail(faceId: number): Promise<FaceDetail | null> {
     const key = String(faceId);
@@ -289,7 +294,7 @@ export class FaceService {
       if (afterSync) return afterSync;
     }
 
-    if (!isOnDemandFaceId(faceId) || this.missing.has(key) || this.client.loginState.kind !== 'online') {
+    if (!isValidFaceId(faceId) || this.missing.has(key) || this.client.loginState.kind !== 'online') {
       return null;
     }
 
@@ -303,27 +308,40 @@ export class FaceService {
     return pending;
   }
 
+  private schedulePanelRefresh() {
+    if (this.client.loginState.kind !== 'online') return;
+    const now = Date.now();
+    if (now - this.lastPanelRefreshAt < panelRefreshCooldownMs) return;
+    this.lastPanelRefreshAt = now;
+    void this.refreshCatalog();
+  }
+
   private async fetchSingleDetail(key: string): Promise<FaceDetail | null> {
     const cached = this.details.get(key) ?? this.extras.get(key);
     if (cached) return cached;
     if (this.client.loginState.kind !== 'online') return null;
 
-    let detail: FaceDetail | null;
+    let result: FaceDetailResult;
     try {
-      detail = await this.client.getFaceDetail(key);
+      result = await this.client.getFaceDetail(key);
     } catch (error) {
       this.ctx.logger.warn(`Cannot fetch face detail ${key} from server`, error);
       if (this.client.loginState.kind === 'online') this.missing.add(key);
       return null;
     }
-    if (!detail) {
-      if (this.client.loginState.kind === 'online') this.missing.add(key);
-      return null;
+
+    if (result.detail) {
+      this.extras.set(key, result.detail);
+      await this.persistExtras();
+    } else if (this.client.loginState.kind === 'online') {
+      this.missing.add(key);
     }
 
-    this.extras.set(key, detail);
-    await this.persistExtras();
-    return detail;
+    if (result.needRefreshPanel) {
+      this.schedulePanelRefresh();
+    }
+
+    return result.detail;
   }
 
   /** Synchronous lookup into the in-memory system face catalog and on-demand extras. */

@@ -100,7 +100,7 @@ import type { GroupEssencePage } from '#core/model/essence.ts';
 import type {
   AddCustomFaceResult,
   CustomFace,
-  FaceDetail,
+  FaceDetailResult,
   MarketFace,
   MarketFacePackage,
   SystemFaceCatalog,
@@ -172,7 +172,7 @@ import {
   toDatalineOutgoingSegments,
   toDataUrl,
   toDisconnectNotice,
-  toFaceDetail,
+  toFaceDetailResult,
   toForwardedMessage,
   toFriend,
   toFriendCategory,
@@ -2073,9 +2073,8 @@ export class AcidifyClient extends ChatClient {
     return toSystemFaceCatalog(await this.online().faces.fetchSystemFaceCatalog());
   }
 
-  async getFaceDetail(faceId: string): Promise<FaceDetail | null> {
-    const detail = await this.online().faces.fetchSystemFace(faceId);
-    return detail ? toFaceDetail(detail) : null;
+  async getFaceDetail(faceId: string): Promise<FaceDetailResult> {
+    return toFaceDetailResult(await this.online().faces.fetchSystemFaceDetail(faceId));
   }
 
   async getCustomFaces(): Promise<CustomFace[]> {

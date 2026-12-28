@@ -7,7 +7,7 @@ import {
   indexSystemFaceCatalog,
   isFaceActiveAt,
   isFaceVisibleInPicker,
-  isOnDemandFaceId,
+  isValidFaceId,
   type MarketFace,
   marketFaceSummary,
   normalizeFaceTimestamp,
@@ -411,10 +411,10 @@ export function useFaceDetailByEmCode(code: string | null) {
 
 /**
  * Resolves metadata for a single system face ID from the panel catalog, falling back to an on-demand server lookup
- * (`faces.detail`) for missing IDs in `0..260` (legacy/hidden faces omitted from the panel catalog).
+ * (`faces.detail`) when absent from the cached panel catalog.
  */
 export function useFaceDetail(faceId: number | null) {
-  const enabled = faceId !== null;
+  const enabled = faceId !== null && isValidFaceId(faceId);
   const catalogQuery = useQuery(
     core.faces.catalog.queryOptions(undefined, {
       enabled,
@@ -422,7 +422,7 @@ export function useFaceDetail(faceId: number | null) {
     }),
   );
   const catalogDetail = catalogQuery.data;
-  const needsExtra = enabled && catalogQuery.isSuccess && catalogDetail === undefined && isOnDemandFaceId(faceId);
+  const needsExtra = enabled && catalogQuery.isSuccess && catalogDetail === undefined;
   const extraQuery = useQuery(core.faces.detail.queryOptions({ faceId: faceId ?? 0 }, { enabled: needsExtra }));
   return {
     detail: catalogDetail ?? extraQuery.data ?? undefined,

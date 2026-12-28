@@ -1,4 +1,4 @@
-import { faceLabel, faceSummary, isOnDemandFaceId } from '@acidify/cecilia-core/model/face';
+import { faceLabel, faceSummary, isValidFaceId } from '@acidify/cecilia-core/model/face';
 import {
   emojiFromReactionCode,
   isEmojiReactionCode,
@@ -145,13 +145,10 @@ function QuickReactionCell({
 }) {
   if (reaction.type === reactionTypeFace) {
     const faceId = Number(reaction.code);
-    if (!Number.isInteger(faceId)) return null;
+    if (!isValidFaceId(faceId)) return null;
     const face = faceById.get(faceId);
     if (face) return <FaceReactionCell item={face} added={added} observe={observe} onPick={onPick} />;
-    if (isOnDemandFaceId(faceId)) {
-      return <QuickOnDemandFaceReactionCell faceId={faceId} added={added} observe={observe} onPick={onPick} />;
-    }
-    return null;
+    return <QuickOnDemandFaceReactionCell faceId={faceId} added={added} observe={observe} onPick={onPick} />;
   }
   if (reaction.type === reactionTypeEmoji) {
     const emoji = emojiFromReactionCode(reaction.code);
@@ -224,7 +221,7 @@ export default function ReactionPicker({
       if (seen.has(key)) continue;
       if (item.type === reactionTypeFace) {
         const id = Number(item.code);
-        if (!Number.isInteger(id) || (faceItems.length > 0 && !faceById.has(id) && !isOnDemandFaceId(id))) continue;
+        if (!isValidFaceId(id)) continue;
       } else if (item.type === reactionTypeEmoji) {
         if (!isEmojiReactionCode(item.code)) continue;
       } else {
@@ -234,7 +231,7 @@ export default function ReactionPicker({
       result.push(item);
     }
     return result;
-  }, [recent, faceItems.length, faceById]);
+  }, [recent]);
 
   const searching = query.trim() !== '';
   const faceSearchIndex = useMemo(

@@ -33,6 +33,7 @@ import type {
   AddCustomFaceResult,
   CustomFace,
   FaceDetail,
+  FaceDetailResult,
   MarketFace,
   MarketFacePackage,
   SystemFaceCatalog,
@@ -326,8 +327,8 @@ export abstract class ChatClient {
   /** Structured system face catalog (`normalPanel`, `superPanel`, `redHeartPanel` with groups) from the server. */
   abstract getSystemFaceCatalog(): Promise<SystemFaceCatalog>;
 
-  /** Metadata for a single system face by ID (`getFaceDetail`), used for legacy/hidden faces absent from the panel catalog. */
-  abstract getFaceDetail(faceId: string): Promise<FaceDetail | null>;
+  /** Metadata for a single system face by ID (`0x9155_1`), plus whether the server requests a panel catalog refresh. */
+  abstract getFaceDetail(faceId: string): Promise<FaceDetailResult>;
 
   /** Account's favorited custom faces, including server-side remarks (`fetchCustomFaces` + `fetchCustomFaceDescs`). */
   abstract getCustomFaces(): Promise<CustomFace[]>;

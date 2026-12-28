@@ -2,7 +2,7 @@ import type { CustomFace, CustomFaceAsset, MarketFace } from '@acidify/cecilia-m
 
 export type { CustomFace, CustomFaceAsset, MarketFace };
 
-/** Static metadata for one QQ system face from the server's `fetchSystemFaceCatalog` / `fetchSystemFace` APIs. */
+/** Static metadata for one QQ system face from the server's `fetchSystemFaceCatalog` / `fetchSystemFaceDetail` APIs. */
 export interface FaceDetail {
   qSid: string;
   qDes: string;
@@ -142,12 +142,16 @@ export function indexSystemFaceCatalog(catalog: SystemFaceCatalog): Map<string, 
   return map;
 }
 
-/** Upper bound (inclusive) of system face IDs eligible for on-demand single-face lookup (`0..260`). */
-export const maxOnDemandFaceId = 260;
+/** Result of an on-demand single system face lookup (`0x9155_1`). */
+export interface FaceDetailResult {
+  detail: FaceDetail | null;
+  /** True when the server signals that the client's cached panel catalog should be refreshed. */
+  needRefreshPanel: boolean;
+}
 
-/** True when `faceId` is an integer inside the on-demand single-face lookup range (`0..260`). */
-export function isOnDemandFaceId(faceId: number): boolean {
-  return Number.isInteger(faceId) && faceId >= 0 && faceId <= maxOnDemandFaceId;
+/** True when `faceId` is a valid non-negative integer system face ID. */
+export function isValidFaceId(faceId: number): boolean {
+  return Number.isSafeInteger(faceId) && faceId >= 0;
 }
 
 /** Display name of a system face without QQ's leading `/` prefix. */

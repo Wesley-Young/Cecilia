@@ -47,7 +47,7 @@ import type { GroupEssencePage } from '#core/model/essence.ts';
 import {
   type AddCustomFaceResult,
   type CustomFace,
-  type FaceDetail,
+  type FaceDetailResult,
   faceSummary,
   type MarketFace,
   type MarketFacePackage,
@@ -1643,9 +1643,10 @@ export class MockClient extends ChatClient {
     return buildMockSystemFaceCatalog();
   }
 
-  async getFaceDetail(faceId: string): Promise<FaceDetail | null> {
+  async getFaceDetail(faceId: string): Promise<FaceDetailResult> {
     this.ensureOnline();
-    return mockFaceDetails.find((detail) => detail.qSid === faceId) ?? null;
+    const detail = mockFaceDetails.find((entry) => entry.qSid === faceId) ?? null;
+    return { detail, needRefreshPanel: false };
   }
 
   async getCustomFaces(): Promise<CustomFace[]> {
