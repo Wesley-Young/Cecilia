@@ -10,6 +10,7 @@ import { DownloadService } from '#main/plugins/downloads/service.ts';
 import { extensionMediaRequestSchema } from '#main/plugins/extensions/media.ts';
 import { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
+import { NoticesService } from '#main/plugins/notices/service.ts';
 import { NtqqImportService } from '#main/plugins/ntqq-import/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { GlobalShortcutService } from '#main/plugins/shortcuts/service.ts';
@@ -57,6 +58,7 @@ export const ProtocolPlugin = definePlugin({
     extensions: ExtensionHostService,
     updater: UpdaterService,
     telemetry: TelemetryService,
+    notices: NoticesService,
     accounts: AccountBackend,
     customCss: CustomCssService,
     media: MediaCacheService,
@@ -83,6 +85,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.extensions,
       ctx.updater,
       ctx.telemetry,
+      ctx.notices,
       ctx.accounts,
       ctx.customCss,
       ctx.media,

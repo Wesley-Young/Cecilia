@@ -71,6 +71,11 @@ export default function App() {
     }),
   );
   useSubscription(
+    shell.notices.stateUpdates.subscriptionOptions(undefined, {
+      onData: (next) => queryClient.setQueryData(shell.notices.state.queryKey(), next),
+    }),
+  );
+  useSubscription(
     shell.accounts.stateUpdates.subscriptionOptions(undefined, {
       onData: (next) => queryClient.setQueryData(shell.accounts.state.queryKey(), next),
     }),

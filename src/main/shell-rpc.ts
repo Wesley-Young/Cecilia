@@ -61,6 +61,7 @@ import type {
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
+import type { NoticesState } from '#main/plugins/notices/schema.ts';
 import type {
   NtqqDetectResult,
   NtqqImportOptions,
@@ -781,6 +782,13 @@ export interface TelemetrySession {
   reportRendererError(input: TelemetryReportErrorInput): void;
 }
 
+export interface NoticesSession {
+  getState(): NoticesState;
+  /** Emits the latest active notices whenever they change, or `null` when the service disposes. */
+  onStateChange(listener: (state: NoticesState | null) => void): () => void;
+  dismiss(id: string, revision: number): Promise<NoticesState>;
+}
+
 export interface AccountsSession {
   getAccountsState(): AccountsState;
   /** Emits the latest accounts list whenever profiles or the active profile change, or `null` on dispose. */
@@ -968,6 +976,7 @@ export function createShellRouter(
   extensions: ExtensionsSession,
   updater: UpdaterSession,
   telemetry: TelemetrySession,
+  notices: NoticesSession,
   accounts: AccountsSession & BackendSession,
   customCss: CustomCssSession,
   media: MediaCacheSession,
@@ -1223,6 +1232,19 @@ export function createShellRouter(
         .mutation(({ input }) => {
           telemetry.reportRendererError(input);
         }),
+    },
+    notices: {
+      state: t.procedure.query(() => notices.getState()),
+      stateUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => notices.getState(),
+          (listener) => notices.onStateChange(listener),
+          signal,
+        ),
+      ),
+      dismiss: t.procedure
+        .input(z.object({ id: z.string().min(1).max(64), revision: z.number().int().min(1) }))
+        .mutation(({ input }) => notices.dismiss(input.id, input.revision)),
     },
     clipboard: {
       // Only what the window can show: images from the server and ones it holds itself.

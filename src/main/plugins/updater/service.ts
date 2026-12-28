@@ -54,7 +54,7 @@ interface UpdateBackend {
 }
 
 const initialCheckDelayMs = 20_000;
-const periodicCheckIntervalMs = 4 * 60 * 60 * 1000;
+const periodicCheckIntervalMs = 60 * 60 * 1000;
 const progressEmitIntervalMs = 100;
 
 function formatUpdateError(stage: UpdateErrorStage, error: unknown): string {

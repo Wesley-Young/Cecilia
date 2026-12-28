@@ -48,6 +48,7 @@ import MessageList, {
   minUnreadJumpCount,
   type UnreadTarget,
 } from '@/components/MessageList';
+import NoticeBanner from '@/components/NoticeBanner';
 import NotificationsPane from '@/components/NotificationsPane';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
@@ -59,6 +60,7 @@ import SidebarTabs, {
   type SidebarTab,
   tabLabels,
 } from '@/components/SidebarTabs';
+import { UpdateDialog } from '@/components/UpdateCard';
 import { groupMembersPanelId } from '@/extensions/group-members';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { isFriendListReady } from '@/lib/contacts';
@@ -1272,6 +1274,7 @@ export default function MainView({
   useSubscription(shell.window.openNotificationsEvents.subscriptionOptions(undefined, { onData: openNotifications }));
   useEffect(() => subscribeForwardFailure(({ targetName }) => toast.danger(`转发给 ${targetName} 失败`)), []);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const listed = activeChat && conversations.find((conversation) => samePeer(conversation.peer, activeChat));
   // A friend or group opened from Contacts or a card may have no conversation yet; sending the first message starts one.
   const unlistedFriend = activeChat?.scene === 'friend' && !listed ? activeChat.uin : undefined;
@@ -1438,6 +1441,14 @@ export default function MainView({
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
         <SidebarHeader state={state} />
+        <NoticeBanner
+          className="mx-3 mb-2"
+          onOpenUpdater={() => setUpdateDialogOpen(true)}
+          onOpenSettings={(section) => {
+            setSettingsSection(section);
+            setTab('settings');
+          }}
+        />
         {/* Keyed by tab, so each tab's list glides in the direction of the sliding indicator. */}
         {!activeKeepAliveTabId && (
           <div key={tab} className={`flex min-h-0 flex-1 flex-col ${sidebarMotion}`}>
@@ -1567,6 +1578,7 @@ export default function MainView({
         );
       })}
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
+      <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} />
       <CommandPalette isOpen={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
     </div>
   );

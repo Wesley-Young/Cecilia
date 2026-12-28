@@ -15,6 +15,8 @@ export type DisplayServerKind = 'quartz' | 'win32' | 'wayland' | 'x11' | 'unknow
 export interface TelemetryRuntimeConfig {
   /** Optional custom Lawrence telemetry endpoint set via `CECILIA_TELEMETRY_URL`. */
   endpointOverride?: string | undefined;
+  /** Optional custom Lawrence notices endpoint set via `CECILIA_NOTICES_URL`. */
+  noticesEndpointOverride?: string | undefined;
   /** True when `DO_NOT_TRACK=1` or `CECILIA_NO_TELEMETRY=1` disables telemetry for this session. */
   disabledByEnv: boolean;
 }
@@ -137,6 +139,7 @@ export function loadConfig(bootStartedAt = Date.now()): AppConfig {
     remote: loadRemoteConfig(),
     telemetry: {
       endpointOverride: normalizeTelemetryUrl(env.CECILIA_TELEMETRY_URL),
+      noticesEndpointOverride: normalizeTelemetryUrl(env.CECILIA_NOTICES_URL),
       disabledByEnv: env.DO_NOT_TRACK === '1' || env.CECILIA_NO_TELEMETRY === '1',
     },
     noCustomCss: process.argv.includes('--no-custom-css'),

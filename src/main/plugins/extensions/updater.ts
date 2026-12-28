@@ -21,8 +21,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 const initialAutoCheckDelayMs = 35_000;
-const periodicCheckIntervalMs = 4 * 60 * 60 * 1000;
-const checkCooldownMs = 4 * 60 * 60 * 1000;
+const periodicCheckIntervalMs = 60 * 60 * 1000;
+const checkCooldownMs = 60 * 60 * 1000;
 const defaultRateLimitCooldownMs = 15 * 60 * 1000;
 const maxCheckConcurrency = 4;
 const maxRedirects = 5;

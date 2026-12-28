@@ -9,6 +9,7 @@ import { ExtensionHostPlugin } from './plugins/extensions/index.ts';
 import { MediaCachePlugin } from './plugins/media/index.ts';
 import { MenuPlugin } from './plugins/menu/index.ts';
 import { NetworkPlugin } from './plugins/network/index.ts';
+import { NoticesPlugin } from './plugins/notices/index.ts';
 import { NotificationsPlugin } from './plugins/notifications/index.ts';
 import { NtqqImportPlugin } from './plugins/ntqq-import/index.ts';
 import { ShellPrefsPlugin } from './plugins/prefs/index.ts';
@@ -56,6 +57,15 @@ export function createShell(config: AppConfig): ShellContext {
     feedBaseUrl: releaseFeedBaseUrl,
     repoUrl: releaseRepoUrl,
     currentVersion: config.version,
+    packaged: config.packaged,
+    mock: config.account.mock,
+  });
+  const noticesEndpointOverride = config.telemetry.noticesEndpointOverride ?? config.telemetry.endpointOverride;
+  ctx.install(NoticesPlugin, {
+    stateFile: join(config.dirs.data, 'notices.json'),
+    endpoint: noticesEndpointOverride ?? defaultTelemetryBaseUrl,
+    endpointOverridden: Boolean(noticesEndpointOverride),
+    appVersion: config.version,
     packaged: config.packaged,
     mock: config.account.mock,
   });

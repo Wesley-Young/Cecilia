@@ -9,6 +9,7 @@ import AddAccountForm from '@/components/AddAccountForm';
 import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
 import { ContextMenuItem } from '@/components/ContextMenu';
+import NoticeBanner from '@/components/NoticeBanner';
 import PeerAvatar from '@/components/PeerAvatar';
 import QrCode from '@/components/QrCode';
 import SettingsForm from '@/components/SettingsForm';
@@ -625,6 +626,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
       </div>
       <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6">
         <div className="my-auto flex w-80 flex-col items-center gap-6 py-4">
+          <NoticeBanner className="w-full" onOpenUpdater={() => setUpdateDialogOpen(true)} />
           {remoteDisconnected && backendState && (
             <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 motion-safe:animate-bar-enter">
               <span className="min-w-0 truncate text-warning-soft-foreground text-xs">
