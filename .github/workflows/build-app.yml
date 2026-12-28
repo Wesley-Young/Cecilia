@@ -524,6 +524,305 @@ jobs:
           # A rerun after a partial upload should be able to replace an existing asset.
           overwrite_files: true
 
+  publish-updates:
+    if: needs.verify.outputs.should_release == 'true'
+    needs: [verify, build, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: Cecilia-${{ needs.verify.outputs.version }}-*
+          path: release
+          merge-multiple: true
+      - name: Upload full packages to Cloudflare R2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          for var in R2_ACCOUNT_ID R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!var}" ]; then
+              echo "Missing required R2 secret: $var" >&2
+              exit 1
+            fi
+          done
+
+          shopt -s nullglob
+          full_pkgs=(release/*-full.nupkg)
+          if [ "${#full_pkgs[@]}" -eq 0 ]; then
+            echo "Expected at least one *-full.nupkg in release/" >&2
+            exit 1
+          fi
+
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          for pkg in "${full_pkgs[@]}"; do
+            name="$(basename "$pkg")"
+            echo "Uploading $name to s3://${R2_BUCKET}/assets/${name}"
+            aws s3 cp "$pkg" "s3://${R2_BUCKET}/assets/${name}" \
+              --endpoint-url "$endpoint" \
+              --content-type "application/octet-stream" \
+              --cache-control "public, max-age=31536000, immutable"
+          done
+      - name: Publish delta packages and feeds to ff
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          FF_SSH_HOST: ${{ secrets.FF_SSH_HOST }}
+          FF_SSH_PORT: ${{ secrets.FF_SSH_PORT }}
+          FF_SSH_USER: ${{ secrets.FF_SSH_USER }}
+          FF_SSH_KEY: ${{ secrets.FF_SSH_KEY }}
+          FF_SSH_KNOWN_HOSTS: ${{ secrets.FF_SSH_KNOWN_HOSTS }}
+        run: |
+          for var in FF_SSH_PORT FF_SSH_KEY FF_SSH_KNOWN_HOSTS; do
+            if [ -z "${!var}" ]; then
+              echo "Missing required ff secret: $var" >&2
+              exit 1
+            fi
+          done
+
+          ssh_host="${FF_SSH_HOST:-cecilia-releases.ntqqrev.org}"
+          ssh_user="${FF_SSH_USER:-cecilia-deploy}"
+          key_path="$RUNNER_TEMP/ff_deploy_key"
+          known_hosts_path="$RUNNER_TEMP/ff_known_hosts"
+
+          printf '%s\n' "$FF_SSH_KEY" | tr -d '\r' > "$key_path"
+          chmod 600 "$key_path"
+          printf '%s\n' "$FF_SSH_KNOWN_HOSTS" | tr -d '\r' > "$known_hosts_path"
+          chmod 600 "$known_hosts_path"
+
+          ssh_cmd="ssh -i $key_path -p $FF_SSH_PORT -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts_path"
+          remote="${ssh_user}@${ssh_host}"
+
+          # 1. Upload delta packages before updating feeds so clients never see a dangling reference.
+          shopt -s nullglob
+          delta_pkgs=(release/*-delta.nupkg)
+          if [ "${#delta_pkgs[@]}" -gt 0 ]; then
+            rsync -av --chmod=F644 --delay-updates -e "$ssh_cmd" \
+              "${delta_pkgs[@]}" "${remote}:/srv/cecilia-updates/assets/"
+          else
+            echo "No *-delta.nupkg files in release/; skipping delta upload."
+          fi
+
+          # 2. Fetch existing feeds to preserve newer prereleases when publishing stable releases.
+          existing_dir="$RUNNER_TEMP/ff-existing"
+          rm -rf "$existing_dir"
+          mkdir -p "$existing_dir/stable" "$existing_dir/prerelease"
+          rsync -av -e "$ssh_cmd" "${remote}:/srv/cecilia-updates/stable/" "$existing_dir/stable/" || true
+          rsync -av -e "$ssh_cmd" "${remote}:/srv/cecilia-updates/prerelease/" "$existing_dir/prerelease/" || true
+
+          # 3. Stage feeds to publish and record active full packages for R2 retention.
+          stage_dir="$RUNNER_TEMP/ff-stage"
+          rm -rf "$stage_dir"
+          mkdir -p "$stage_dir/stable" "$stage_dir/prerelease"
+
+          node <<'NODE'
+          const { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
+          const path = require('node:path');
+
+          const version = process.env.VERSION;
+          const prerelease = process.env.PRERELEASE === 'true';
+          const releaseDir = 'release';
+          const existingDir = path.join(process.env.RUNNER_TEMP, 'ff-existing');
+          const stageDir = path.join(process.env.RUNNER_TEMP, 'ff-stage');
+
+          const semverRe = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+          function parseSemVer(v) {
+            const m = semverRe.exec(String(v ?? '').trim());
+            if (!m) return null;
+            return {
+              major: Number(m[1]),
+              minor: Number(m[2]),
+              patch: Number(m[3]),
+              pre: m[4] ? m[4].split('.') : [],
+            };
+          }
+          function compareSemVer(aStr, bStr) {
+            const a = parseSemVer(aStr);
+            const b = parseSemVer(bStr);
+            if (!a || !b) return 0;
+            for (const key of ['major', 'minor', 'patch']) {
+              if (a[key] !== b[key]) return a[key] - b[key];
+            }
+            if (a.pre.length === 0 && b.pre.length === 0) return 0;
+            if (a.pre.length === 0) return 1;
+            if (b.pre.length === 0) return -1;
+            const len = Math.max(a.pre.length, b.pre.length);
+            for (let i = 0; i < len; i++) {
+              if (i >= a.pre.length) return -1;
+              if (i >= b.pre.length) return 1;
+              const ai = a.pre[i];
+              const bi = b.pre[i];
+              if (ai === bi) continue;
+              const aNum = /^\d+$/.test(ai);
+              const bNum = /^\d+$/.test(bi);
+              if (aNum && bNum) return Number(ai) - Number(bi);
+              if (aNum) return -1;
+              if (bNum) return 1;
+              return ai < bi ? -1 : 1;
+            }
+            return 0;
+          }
+          function latestFullAsset(feedPath) {
+            if (!existsSync(feedPath)) return null;
+            const feed = JSON.parse(readFileSync(feedPath, 'utf8'));
+            let best = null;
+            for (const asset of feed.Assets ?? []) {
+              if (String(asset.Type ?? '').toLowerCase() !== 'full') continue;
+              if (!parseSemVer(asset.Version)) continue;
+              if (!best || compareSemVer(asset.Version, best.Version) > 0) best = asset;
+            }
+            return best;
+          }
+
+          const feeds = readdirSync(releaseDir).filter((f) => /^releases\.[a-z0-9-]+\.json$/.test(f));
+          if (feeds.length === 0) throw new Error('Expected releases.<channel>.json files in release/');
+
+          const protectedFulls = new Set();
+          for (const feedName of feeds) {
+            const src = path.join(releaseDir, feedName);
+            const existingStable = path.join(existingDir, 'stable', feedName);
+            const existingPre = path.join(existingDir, 'prerelease', feedName);
+
+            if (prerelease) {
+              copyFileSync(src, path.join(stageDir, 'prerelease', feedName));
+              console.log(`Staged prerelease/${feedName} (${version})`);
+              const curStable = latestFullAsset(existingStable);
+              if (curStable?.FileName) protectedFulls.add(curStable.FileName);
+              const nextPre = latestFullAsset(src);
+              if (nextPre?.FileName) protectedFulls.add(nextPre.FileName);
+            } else {
+              copyFileSync(src, path.join(stageDir, 'stable', feedName));
+              console.log(`Staged stable/${feedName} (${version})`);
+              const nextStable = latestFullAsset(src);
+              if (nextStable?.FileName) protectedFulls.add(nextStable.FileName);
+
+              const curPre = latestFullAsset(existingPre);
+              if (!curPre || compareSemVer(version, curPre.Version) >= 0) {
+                copyFileSync(src, path.join(stageDir, 'prerelease', feedName));
+                console.log(`Also staged prerelease/${feedName} (${version} >= ${curPre?.Version ?? 'none'})`);
+              } else {
+                console.log(`Kept existing prerelease/${feedName} (${curPre.Version} > ${version})`);
+                if (curPre.FileName) protectedFulls.add(curPre.FileName);
+              }
+            }
+          }
+
+          writeFileSync(
+            path.join(process.env.RUNNER_TEMP, 'protected-fulls.json'),
+            JSON.stringify([...protectedFulls], null, 2),
+          );
+          NODE
+
+          # 4. Atomically publish staged feeds (--delay-updates writes temp files then renames).
+          if [ -n "$(ls -A "$stage_dir/stable" 2>/dev/null)" ]; then
+            rsync -av --chmod=F644 --delay-updates -e "$ssh_cmd" \
+              "$stage_dir/stable/" "${remote}:/srv/cecilia-updates/stable/"
+          fi
+          if [ -n "$(ls -A "$stage_dir/prerelease" 2>/dev/null)" ]; then
+            rsync -av --chmod=F644 --delay-updates -e "$ssh_cmd" \
+              "$stage_dir/prerelease/" "${remote}:/srv/cecilia-updates/prerelease/"
+          fi
+      - name: Prune old full packages on Cloudflare R2
+        continue-on-error: true
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          KEEP_FULL_VERSIONS: "5"
+        run: |
+          endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          aws s3api list-objects-v2 \
+            --bucket "$R2_BUCKET" \
+            --prefix "assets/" \
+            --endpoint-url "$endpoint" \
+            --output json > "$RUNNER_TEMP/r2-objects.json"
+
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const { existsSync, readFileSync } = require('node:fs');
+          const path = require('node:path');
+
+          const keepCount = Number(process.env.KEEP_FULL_VERSIONS || '5');
+          const bucket = process.env.R2_BUCKET;
+          const endpoint = `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
+
+          const protectedFile = path.join(process.env.RUNNER_TEMP, 'protected-fulls.json');
+          const protectedFulls = new Set(existsSync(protectedFile) ? JSON.parse(readFileSync(protectedFile, 'utf8')) : []);
+          const listed = JSON.parse(readFileSync(path.join(process.env.RUNNER_TEMP, 'r2-objects.json'), 'utf8'));
+
+          const semverRe = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
+          function parseSemVer(v) {
+            const m = semverRe.exec(v);
+            if (!m) return null;
+            return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]), pre: m[4] ? m[4].split('.') : [] };
+          }
+          function compareSemVer(aStr, bStr) {
+            const a = parseSemVer(aStr);
+            const b = parseSemVer(bStr);
+            if (!a || !b) return 0;
+            for (const key of ['major', 'minor', 'patch']) {
+              if (a[key] !== b[key]) return a[key] - b[key];
+            }
+            if (a.pre.length === 0 && b.pre.length === 0) return 0;
+            if (a.pre.length === 0) return 1;
+            if (b.pre.length === 0) return -1;
+            const len = Math.max(a.pre.length, b.pre.length);
+            for (let i = 0; i < len; i++) {
+              if (i >= a.pre.length) return -1;
+              if (i >= b.pre.length) return 1;
+              const ai = a.pre[i];
+              const bi = b.pre[i];
+              if (ai === bi) continue;
+              const aNum = /^\d+$/.test(ai);
+              const bNum = /^\d+$/.test(bi);
+              if (aNum && bNum) return Number(ai) - Number(bi);
+              if (aNum) return -1;
+              if (bNum) return 1;
+              return ai < bi ? -1 : 1;
+            }
+            return 0;
+          }
+
+          const fullRe = /^assets\/(.+?-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-((?:osx|win|linux)-[A-Za-z0-9]+)-full\.nupkg)$/;
+          const byChannel = new Map();
+          for (const obj of listed.Contents ?? []) {
+            const m = fullRe.exec(obj.Key ?? '');
+            if (!m) continue;
+            const [, fileName, version, channel] = m;
+            if (!byChannel.has(channel)) byChannel.set(channel, []);
+            byChannel.get(channel).push({ key: obj.Key, fileName, version });
+          }
+
+          for (const [channel, items] of byChannel) {
+            items.sort((a, b) => compareSemVer(b.version, a.version));
+            for (const item of items.slice(keepCount)) {
+              if (protectedFulls.has(item.fileName)) {
+                console.log(`Keeping protected active full package: ${item.key}`);
+                continue;
+              }
+              console.log(`Deleting old R2 full package (${channel}): ${item.key}`);
+              execFileSync(
+                'aws',
+                ['s3api', 'delete-object', '--bucket', bucket, '--key', item.key, '--endpoint-url', endpoint],
+                { stdio: 'inherit' },
+              );
+            }
+          }
+          NODE
+      - name: Clean up ff SSH credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ff_deploy_key" "$RUNNER_TEMP/ff_known_hosts"
+
   publish-docker:
     if: needs.verify.outputs.should_release == 'true'
     needs: [verify, build, docker]

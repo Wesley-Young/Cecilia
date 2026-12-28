@@ -1,10 +1,15 @@
 import {
   type DownloadStage,
+  type FetchLike,
   GitHubReleasesSource,
+  HttpSource,
   isAbortError,
+  type PackageManifest,
   type UpdateInfo,
   UpdateManager,
+  type UpdateSource,
   type VelopackAsset,
+  type VelopackAssetFeed,
 } from '@acidify/velopack-ts';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { app } from 'electron';
@@ -14,7 +19,9 @@ import type { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { releaseUrlFor, type UpdateErrorStage, type UpdateState } from './schema.ts';
 
 export interface UpdaterOptions {
-  /** GitHub repository URL hosting Velopack releases. */
+  /** Base URL hosting static Velopack channel feeds (`<base>/stable/` and `<base>/prerelease/`). */
+  feedBaseUrl: string;
+  /** GitHub repository URL used for release page links and as a fallback update source. */
   repoUrl: string;
   /** Currently running app version from Electron. */
   currentVersion: string;
@@ -57,7 +64,7 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown): string {
     return '请先将 Cecilia 移到“应用程序”目录';
   }
   if (lower.includes('rate limit') || lower.includes('429') || lower.includes('status code 403')) {
-    return 'GitHub 请求频率受限，请稍后再试';
+    return '更新源请求频率受限，请稍后再试';
   }
   if (
     lower.includes('err_proxy') ||
@@ -135,18 +142,94 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Serves Velopack updates from `<feedBaseUrl>/stable/` or `<feedBaseUrl>/prerelease/` (where full packages redirect to
+ * R2) and falls back to GitHub Releases if the primary feed cannot be reached.
+ */
+class ChannelUpdateSource implements UpdateSource {
+  private readonly stable: HttpSource;
+  private readonly prerelease: HttpSource;
+  private readonly fallback: GitHubReleasesSource;
+  private readonly logger: Logger;
+  private allowPrerelease: boolean;
+  private activeSource: UpdateSource;
+
+  constructor(
+    feedBaseUrl: string,
+    repoUrl: string,
+    options: { prerelease: boolean; userAgent: string; fetch: FetchLike },
+    logger: Logger,
+  ) {
+    const base = feedBaseUrl.replace(/\/+$/, '');
+    const httpOptions = {
+      headers: { 'User-Agent': options.userAgent },
+      fetch: options.fetch,
+    };
+    this.stable = new HttpSource(`${base}/stable/`, httpOptions);
+    this.prerelease = new HttpSource(`${base}/prerelease/`, httpOptions);
+    this.fallback = new GitHubReleasesSource(repoUrl, {
+      prerelease: options.prerelease,
+      userAgent: options.userAgent,
+      fetch: options.fetch,
+    });
+    this.logger = logger;
+    this.allowPrerelease = options.prerelease;
+    this.activeSource = options.prerelease ? this.prerelease : this.stable;
+  }
+
+  setAllowPrerelease(allow: boolean): void {
+    this.allowPrerelease = allow;
+    this.fallback.setAllowPrerelease(allow);
+  }
+
+  async getReleaseFeed(
+    channel: string,
+    manifest: PackageManifest,
+    stagedUserId: string,
+    signal?: AbortSignal,
+  ): Promise<VelopackAssetFeed> {
+    const primary = this.allowPrerelease ? this.prerelease : this.stable;
+    try {
+      const feed = await primary.getReleaseFeed(channel, manifest, stagedUserId, signal);
+      this.activeSource = primary;
+      return feed;
+    } catch (primaryError) {
+      if (isAbortError(primaryError, signal)) throw primaryError;
+      this.logger.warn('Primary update feed failed; falling back to GitHub Releases', primaryError);
+      const feed = await this.fallback.getReleaseFeed(channel, manifest, stagedUserId, signal);
+      this.activeSource = this.fallback;
+      return feed;
+    }
+  }
+
+  downloadReleaseEntry(
+    asset: VelopackAsset,
+    localFile: string,
+    onProgress?: (percent: number) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    return this.activeSource.downloadReleaseEntry(asset, localFile, onProgress, signal);
+  }
+}
+
 function createVelopackBackend(
+  feedBaseUrl: string,
   repoUrl: string,
   currentVersion: string,
   initialPrerelease: boolean,
   network: NetworkService,
   logger: Logger,
 ): UpdateBackend | null {
-  const source = new GitHubReleasesSource(repoUrl, {
-    prerelease: initialPrerelease,
-    userAgent: `Cecilia/${currentVersion}`,
-    fetch: (input, init) => network.fetch(input, init),
-  });
+  const source = new ChannelUpdateSource(
+    feedBaseUrl,
+    repoUrl,
+    {
+      prerelease: initialPrerelease,
+      userAgent: `Cecilia/${currentVersion}`,
+      fetch: (input, init) => network.fetch(input, init),
+    },
+    logger,
+  );
 
   let manager: UpdateManager;
   try {
@@ -276,6 +359,7 @@ export class UpdaterService {
 
     if (options.packaged) {
       this.backend = createVelopackBackend(
+        options.feedBaseUrl,
         options.repoUrl,
         options.currentVersion,
         initialPrefs.allowPrerelease,

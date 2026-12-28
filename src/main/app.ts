@@ -24,6 +24,7 @@ import { WindowPlugin } from './plugins/window/index.ts';
 
 import { join } from 'node:path';
 
+const releaseFeedBaseUrl = 'https://cecilia-releases.ntqqrev.org';
 const releaseRepoUrl = 'https://github.com/Wesley-Young/Cecilia';
 
 /**
@@ -49,6 +50,7 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(NetworkPlugin);
   ctx.install(UpdaterPlugin, {
+    feedBaseUrl: releaseFeedBaseUrl,
     repoUrl: releaseRepoUrl,
     currentVersion: config.version,
     packaged: config.packaged,
