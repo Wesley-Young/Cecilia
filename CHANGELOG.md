@@ -2,6 +2,24 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.26.2] - 2026-12-28
+
+### Features
+
+- Add declarative update support for external plugins ([26dd200](https://github.com/Wesley-Young/Cecilia/commit/26dd20004dc3dd6eef38a1ad3c989dd9623948c4))
+
+### Bug Fixes
+
+- Fix H2 client infinite connection loop on unrecoverable failure ([e11c34d](https://github.com/Wesley-Young/Cecilia/commit/e11c34d24be7d6240c23c8b1eb1e8d6f61b9c884))
+- Fix plugins dialog backdrop ([bca85bc](https://github.com/Wesley-Young/Cecilia/commit/bca85bce6c35bab18983d9cc7f8a2b191544efa6))
+- Fix collapse motion ([26db76f](https://github.com/Wesley-Young/Cecilia/commit/26db76f5ff6509c4a40dbea56df7665cf1fc71e8))
+
+### Improvements & Refactors
+
+- Move release assets to self-host source and R2 ([b720b6e](https://github.com/Wesley-Young/Cecilia/commit/b720b6e130df991cdeb1d3e70323b6f923da25b8))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.26.1...v0.26.2
+
 ## [v0.26.1] - 2026-12-27
 
 ### Features
