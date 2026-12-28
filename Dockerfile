@@ -5,6 +5,7 @@ FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /src
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/model/package.json ./packages/model/
 COPY packages/plugin-sdk/package.json ./packages/plugin-sdk/
 COPY packages/core/package.json ./packages/core/
 COPY packages/rpc/package.json ./packages/rpc/
@@ -16,6 +17,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts --filter @acidify/cecilia-server... --store-dir /pnpm/store
 
 COPY scripts/stage-server-deps.mjs ./scripts/
+COPY packages/model/tsconfig.json ./packages/model/
+COPY packages/model/src ./packages/model/src
 COPY packages/plugin-sdk/src ./packages/plugin-sdk/src
 COPY packages/core/tsconfig.json ./packages/core/
 COPY packages/core/src ./packages/core/src
