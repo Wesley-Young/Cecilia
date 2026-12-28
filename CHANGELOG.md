@@ -2,6 +2,29 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.27.1] - 2026-12-28
+
+### Features
+
+- Implement QR scan plugin and ctx media API ([afa3969](https://github.com/Wesley-Young/Cecilia/commit/afa3969dd96b73494f386407f241d14d257aed90))
+- Support native OS file drag for chat pictures ([f00b216](https://github.com/Wesley-Young/Cecilia/commit/f00b21623fe9d9aa78ccce0ebb29c5239897a0be))
+- Support cancelling download ([bef5769](https://github.com/Wesley-Young/Cecilia/commit/bef576913917c23a685a98f3fb93f0009f09fa2f))
+
+### Bug Fixes
+
+- Fix clipboard interaction with pictures ([ef37286](https://github.com/Wesley-Young/Cecilia/commit/ef372862bb16bd36149f6784ab4dc4e2faa914cf))
+- Fix picture resolution in quoted message ([a44bc4f](https://github.com/Wesley-Young/Cecilia/commit/a44bc4f94dcbe1e928fd2fde57cdd9745a11aa2a))
+
+### Improvements & Refactors
+
+- Refactor video cache naming format to content hash based ([19b4184](https://github.com/Wesley-Young/Cecilia/commit/19b4184f0f7a6c7a8971c77dfce1e9650fa31fd9))
+
+### Other Changes
+
+- Restore missing faces in face picker ([6190497](https://github.com/Wesley-Young/Cecilia/commit/619049798abc4f8cf85b6170713b30e94f062be1))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.27.0...v0.27.1
+
 ## [v0.27.0] - 2026-12-28
 
 ### Features

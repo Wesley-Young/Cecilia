@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-qm-preview",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "QQ share link (qm.qq.com) QR preview plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",
