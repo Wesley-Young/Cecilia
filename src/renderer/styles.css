@@ -833,7 +833,8 @@ body {
 
 .modal__backdrop[data-exiting="true"],
 .alert-dialog__backdrop[data-exiting="true"] {
-  animation: heroui-overlay-fade-out 150ms var(--motion-exit);
+  animation: heroui-overlay-fade-out 160ms var(--motion-exit) forwards;
+  pointer-events: none;
 }
 
 .modal__container:not(.modal__container--full):not(.viewer-zoom)[data-entering="true"],
@@ -847,7 +848,7 @@ body {
 .modal__container:not(.modal__container--full):not(.viewer-zoom)[data-exiting="true"][data-placement],
 .alert-dialog__container[data-exiting="true"],
 .alert-dialog__container[data-exiting="true"][data-placement] {
-  animation: cecilia-modal-out 160ms var(--motion-exit);
+  animation: cecilia-modal-out 160ms var(--motion-exit) forwards;
 }
 
 .popover[data-entering="true"],
@@ -879,7 +880,7 @@ body {
 .popover[data-exiting="true"][data-placement],
 .dropdown__popover[data-exiting="true"],
 .dropdown__popover[data-exiting="true"][data-placement] {
-  animation: cecilia-popover-out 140ms var(--motion-exit);
+  animation: cecilia-popover-out 140ms var(--motion-exit) forwards;
 }
 
 .tabs__indicator {
