@@ -99,14 +99,24 @@ export function forgetVideoCacheEntry(fileId: string) {
   cachedVideos.delete(fileId);
 }
 
-/**
- * Resolves a video's local `/video/...` URL, hitting memory and disk caches first and otherwise fetching a fresh
- * temporary download URL from the account process and streaming it into the main-process cache with progress events.
- */
-export async function ensureVideoCached(
+interface VideoLoadOptions {
+  signal?: AbortSignal;
+  onProgress?: (progress: VideoDownloadProgress) => void;
+}
+
+export type PlaybackSource = CachedVideo | { src: string; remote: true };
+
+export function ensureVideoCached(fileId: string, options: VideoLoadOptions = {}): Promise<CachedVideo> {
+  return resolveVideo(fileId, options, false);
+}
+
+export function resolveVideo(fileId: string, options: VideoLoadOptions, stream: false): Promise<CachedVideo>;
+export function resolveVideo(fileId: string, options: VideoLoadOptions, stream: boolean): Promise<PlaybackSource>;
+export async function resolveVideo(
   fileId: string,
-  options: { signal?: AbortSignal; onProgress?: (progress: VideoDownloadProgress) => void } = {},
-): Promise<CachedVideo> {
+  options: VideoLoadOptions,
+  stream: boolean,
+): Promise<PlaybackSource> {
   const { signal, onProgress } = options;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
@@ -125,6 +135,14 @@ export async function ensureVideoCached(
 
   const remoteUrl = await coreClient.media.videoUrl.query({ fileId }, { signal });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  if (stream && /^https?:\/\//i.test(remoteUrl)) {
+    const url = new URL(remoteUrl);
+    if (url.protocol === 'https:' || url.hostname.endsWith('.qq.com')) {
+      url.protocol = 'https:';
+      return { src: url.href, remote: true };
+    }
+  }
 
   let stored: CachedVideo;
   try {

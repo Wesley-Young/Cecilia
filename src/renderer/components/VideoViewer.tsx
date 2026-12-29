@@ -35,11 +35,11 @@ import { fileSize, videoDuration } from '@/lib/format';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { errorMessage } from '@/lib/rpc';
 import {
-  type CachedVideo,
-  ensureVideoCached,
   forgetVideoCacheEntry,
   isAbortError,
   openVideoExternal,
+  type PlaybackSource,
+  resolveVideo,
   saveVideoFile,
   type VideoDownloadProgress,
 } from '@/lib/video-cache';
@@ -122,7 +122,7 @@ export function VideoViewerProvider({ resetKey, children }: { resetKey: string; 
 
 type LoadState =
   | { status: 'loading'; progress?: VideoDownloadProgress }
-  | { status: 'ready'; video: CachedVideo }
+  | { status: 'ready'; video: PlaybackSource }
   | { status: 'error'; message: string };
 
 type DecodeErrorKind = 'unsupported' | 'failed';
@@ -188,36 +188,42 @@ function VideoStage({
     [],
   );
 
-  const startLoad = useCallback(() => {
-    loadAbortRef.current?.abort();
-    const controller = new AbortController();
-    loadAbortRef.current = controller;
-    setLoadState({ status: 'loading' });
-    setDecodeError(undefined);
-    setPlaying(false);
-    setBuffering(false);
-    setCurrentTime(0);
-    setBufferedRatio(0);
+  const startLoad = useCallback(
+    (stream = true) => {
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      setLoadState({ status: 'loading' });
+      setDecodeError(undefined);
+      setPlaying(false);
+      setBuffering(false);
+      setCurrentTime(0);
+      setBufferedRatio(0);
 
-    void ensureVideoCached(segment.fileId, {
-      signal: controller.signal,
-      onProgress: (progress) => {
-        if (!controller.signal.aborted) {
-          setLoadState({ status: 'loading', progress });
-        }
-      },
-    })
-      .then((video) => {
-        if (controller.signal.aborted) return;
-        setLoadState({ status: 'ready', video });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || isAbortError(error)) return;
-        setLoadState({ status: 'error', message: errorMessage(error) });
-      });
-  }, [segment.fileId]);
+      void resolveVideo(
+        segment.fileId,
+        {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (!controller.signal.aborted) {
+              setLoadState({ status: 'loading', progress });
+            }
+          },
+        },
+        stream,
+      )
+        .then((video) => {
+          if (controller.signal.aborted) return;
+          setLoadState({ status: 'ready', video });
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted || isAbortError(error)) return;
+          setLoadState({ status: 'error', message: errorMessage(error) });
+        });
+    },
+    [segment.fileId],
+  );
 
-  // Load or download the video into the main-process cache; abort immediately if the modal closes.
   useEffect(() => {
     startLoad();
     return () => {
@@ -300,6 +306,11 @@ function VideoStage({
       setBuffering(false);
       setControlsVisible(true);
       const code = element.error?.code;
+      if ('remote' in readyVideo && code !== MediaError.MEDIA_ERR_DECODE) {
+        // Retry through the local cache once, including its expired URL recovery.
+        startLoad(false);
+        return;
+      }
       setDecodeError(
         code === MediaError.MEDIA_ERR_DECODE || code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED
           ? 'unsupported'
@@ -339,7 +350,7 @@ function VideoStage({
       element.removeEventListener('ratechange', onRateChange);
       element.removeEventListener('error', onError);
     };
-  }, [readyVideo, scheduleHideControls]);
+  }, [readyVideo, scheduleHideControls, startLoad]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
