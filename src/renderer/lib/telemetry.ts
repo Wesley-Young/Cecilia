@@ -6,6 +6,12 @@ const recentErrors = new Map<string, number>();
 
 const duplicateSuppressMs = 30_000;
 
+/** Benign Chromium spec notifications emitted when a ResizeObserver defers delivery to the next frame. */
+const ignoredWindowErrors = new Set([
+  'ResizeObserver loop completed with undelivered notifications.',
+  'ResizeObserver loop limit exceeded',
+]);
+
 function shouldSendError(key: string): boolean {
   const now = Date.now();
   const prev = recentErrors.get(key);
@@ -44,6 +50,7 @@ export function installRendererTelemetry(): () => void {
     if (err instanceof Error) {
       forwardRendererError(err.name, err.message, err.stack);
     } else if (event.message) {
+      if (ignoredWindowErrors.has(event.message.trim())) return;
       const location = event.filename ? `${event.filename}:${event.lineno}:${event.colno}` : undefined;
       forwardRendererError('WindowError', event.message, location);
     }

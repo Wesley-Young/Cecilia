@@ -176,9 +176,19 @@ function UserPopoverTrigger({
   const popover = useProfilePopover(uin, trigger, uin > 0);
   const cardContent = useCallback((content: HTMLDivElement | null) => {
     if (!content) return;
-    const observer = new ResizeObserver(() => card.current?.style.removeProperty('max-height'));
+    let rafId: number | undefined;
+    const observer = new ResizeObserver(() => {
+      if (!card.current?.style.maxHeight || rafId !== undefined) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = undefined;
+        card.current?.style.removeProperty('max-height');
+      });
+    });
     observer.observe(content);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   if (uin <= 0) return <span className={className}>{children}</span>;

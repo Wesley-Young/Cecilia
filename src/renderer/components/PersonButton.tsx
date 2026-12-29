@@ -228,12 +228,22 @@ export default function PersonButton({
   );
 
   // React Aria caps the card's height at the room it had when it opened, so a card that grows as the profile loads
-  // would spill past its bottom. Lifting the cap lets the card grow, which makes React Aria place it again.
+  // would spill past its bottom. Lifting the cap on the next frame avoids mutating the observed ancestor mid-delivery.
   const cardContent = useCallback((content: HTMLDivElement | null) => {
     if (!content) return;
-    const observer = new ResizeObserver(() => card.current?.style.removeProperty('max-height'));
+    let rafId: number | undefined;
+    const observer = new ResizeObserver(() => {
+      if (!card.current?.style.maxHeight || rafId !== undefined) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = undefined;
+        card.current?.style.removeProperty('max-height');
+      });
+    });
     observer.observe(content);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const triggerNudge = () => {

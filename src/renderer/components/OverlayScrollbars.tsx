@@ -45,6 +45,8 @@ interface BarEntry {
   layoutDirty: boolean;
   /** Observed first element child (e.g. VList inner sizing container) so content growth updates thumb length. */
   observedChild: Element | null;
+  /** Whether `observedChild` is watched via `MutationObserver` on inline `style` instead of `ResizeObserver`. */
+  observedChildByStyle: boolean;
 }
 
 interface ComputedMetrics {
@@ -158,6 +160,15 @@ function isOccludedByModal(el: HTMLElement): boolean {
 
 function isOverflowScrollable(value: string): boolean {
   return value === 'auto' || value === 'scroll';
+}
+
+/**
+ * Detects virtualized sizing wrappers (such as virtua's `VList` inner container) that update inline `style`
+ * dimensions synchronously via `flushSync` inside a deeper item `ResizeObserver`. Watching them with a
+ * `ResizeObserver` triggers Chromium's undelivered-notifications loop error, so we observe `style` mutations instead.
+ */
+function isVirtualSizingContainer(el: Element): boolean {
+  return el instanceof HTMLElement && el.style.contain.includes('size') && el.style.overflowAnchor === 'none';
 }
 
 function hasAxisOverflow(el: HTMLElement, axis: Axis): boolean {
@@ -297,6 +308,7 @@ export default function OverlayScrollbars() {
     const activeBars = new Map<string, BarEntry>();
     const trackToEntry = new WeakMap<HTMLElement, BarEntry>();
     const observedElements = new Map<Element, Set<BarEntry>>();
+    const styleObservedElements = new Map<Element, Set<BarEntry>>();
     const dirtyBars = new Set<BarEntry>();
     const pendingScrollSummons = new Map<string, { el: HTMLElement; axis: Axis }>();
     /** Counts active CSS transitions per ancestor element that wraps at least one active scrollbar. */
@@ -375,6 +387,21 @@ export default function OverlayScrollbars() {
       if (scheduled) scheduleFlush();
     });
 
+    const styleObserver = new MutationObserver((mutations) => {
+      let scheduled = false;
+      for (const mutation of mutations) {
+        if (!(mutation.target instanceof Element)) continue;
+        const bars = styleObservedElements.get(mutation.target);
+        if (!bars) continue;
+        for (const bar of bars) {
+          bar.layoutDirty = true;
+          dirtyBars.add(bar);
+          scheduled = true;
+        }
+      }
+      if (scheduled) scheduleFlush();
+    });
+
     const observeTarget = (target: Element, entry: BarEntry) => {
       let set = observedElements.get(target);
       if (!set) {
@@ -395,12 +422,47 @@ export default function OverlayScrollbars() {
       }
     };
 
+    const observeStyleTarget = (target: Element, entry: BarEntry) => {
+      let set = styleObservedElements.get(target);
+      if (!set) {
+        set = new Set();
+        styleObservedElements.set(target, set);
+        styleObserver.observe(target, { attributes: true, attributeFilter: ['style'] });
+      }
+      set.add(entry);
+    };
+
+    const unobserveStyleTarget = (target: Element, entry: BarEntry) => {
+      const set = styleObservedElements.get(target);
+      if (!set) return;
+      set.delete(entry);
+      if (set.size === 0) {
+        styleObservedElements.delete(target);
+        styleObserver.disconnect();
+        for (const remaining of styleObservedElements.keys()) {
+          styleObserver.observe(remaining, { attributes: true, attributeFilter: ['style'] });
+        }
+      }
+    };
+
+    const unobserveChild = (entry: BarEntry) => {
+      if (!entry.observedChild) return;
+      if (entry.observedChildByStyle) unobserveStyleTarget(entry.observedChild, entry);
+      else unobserveTarget(entry.observedChild, entry);
+      entry.observedChild = null;
+      entry.observedChildByStyle = false;
+    };
+
     const syncObservedChild = (entry: BarEntry) => {
       const nextChild = entry.el.firstElementChild;
-      if (nextChild === entry.observedChild) return;
-      if (entry.observedChild) unobserveTarget(entry.observedChild, entry);
+      const nextByStyle = nextChild !== null && isVirtualSizingContainer(nextChild);
+      if (nextChild === entry.observedChild && nextByStyle === entry.observedChildByStyle) return;
+      unobserveChild(entry);
       entry.observedChild = nextChild;
-      if (nextChild) observeTarget(nextChild, entry);
+      entry.observedChildByStyle = nextByStyle;
+      if (!nextChild) return;
+      if (nextByStyle) observeStyleTarget(nextChild, entry);
+      else observeTarget(nextChild, entry);
     };
 
     const ensureLivenessTimer = () => {
@@ -429,10 +491,7 @@ export default function OverlayScrollbars() {
       clearEntryTimers(entry);
       dirtyBars.delete(entry);
       unobserveTarget(entry.el, entry);
-      if (entry.observedChild) {
-        unobserveTarget(entry.observedChild, entry);
-        entry.observedChild = null;
-      }
+      unobserveChild(entry);
       if (drag?.entry === entry) drag = null;
       trackToEntry.delete(entry.trackEl);
       entry.trackEl.remove();
@@ -685,6 +744,7 @@ export default function OverlayScrollbars() {
         insets: { top: MIN_END_INSET, right: MIN_END_INSET, bottom: MIN_END_INSET, left: MIN_END_INSET },
         layoutDirty: true,
         observedChild: null,
+        observedChildByStyle: false,
       };
 
       activeBars.set(key, entry);
@@ -1233,6 +1293,8 @@ export default function OverlayScrollbars() {
       overlayRoot.removeEventListener('wheel', onOverlayWheel);
       resizeObserver.disconnect();
       observedElements.clear();
+      styleObserver.disconnect();
+      styleObservedElements.clear();
       dirtyBars.clear();
       pendingScrollSummons.clear();
       activeTransitionCounts.clear();
