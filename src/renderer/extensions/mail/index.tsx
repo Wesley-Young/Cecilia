@@ -1,6 +1,6 @@
 import { Avatar, Button, Spinner, toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
-import { ChevronRight, Mail, MailOpen, Paperclip } from 'lucide-react';
+import { Mail, MailOpen, Paperclip } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { useExternalLink } from '@/components/ExternalLinkDialog';
@@ -79,48 +79,44 @@ export function MailPane({ focused, unread }: { focused: boolean; unread: number
       </header>
       <div className="flex min-h-0 flex-1 flex-col-reverse items-center gap-4 overflow-y-auto p-5">
         {items?.map((mail) => (
-          <article
+          <button
+            type="button"
             key={mail.id}
-            className="w-full max-w-xl shrink-0 select-text rounded-2xl bg-bubble-in p-4 shadow-xs"
+            onClick={() => openMail(mail.mailId)}
+            className="w-full max-w-xl shrink-0 cursor-pointer rounded-2xl bg-bubble-in p-4 text-left shadow-xs outline-none hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
           >
-            <div className="flex items-center gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-soft-foreground">
+            <span className="flex items-center gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent-soft-foreground">
                 <MailOpen className="size-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium text-sm">{mail.name || mail.sender || '未知发件人'}</div>
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-sm">{mail.name || mail.sender || '未知发件人'}</span>
                 {mail.name && mail.sender && (
-                  <div className="truncate font-mono text-muted text-xs" title={mail.sender}>
+                  <span className="block truncate font-mono text-muted text-xs" title={mail.sender}>
                     {mail.sender}
-                  </div>
+                  </span>
                 )}
-              </div>
+              </span>
               <time
                 className="shrink-0 text-muted text-xs tabular-nums"
                 title={new Date(mail.time * 1000).toLocaleString()}
               >
                 {messageTime(mail.time)}
               </time>
-            </div>
-            <h3 className="mt-4 wrap-anywhere font-semibold">{mail.subject.trim() || '（无主题）'}</h3>
+            </span>
+            <span className="mt-4 block wrap-anywhere font-semibold">{mail.subject.trim() || '（无主题）'}</span>
             {mail.preview && (
-              <p className="mt-1.5 whitespace-pre-wrap wrap-anywhere text-muted text-sm leading-relaxed">
+              <span className="mt-1.5 block whitespace-pre-wrap wrap-anywhere text-muted text-sm leading-relaxed">
                 {mail.preview}
-              </p>
+              </span>
             )}
-            <div className="mt-3 flex items-center gap-1 border-separator border-t pt-2">
-              {mail.attachments !== null && (
-                <span className="flex items-center gap-1 text-muted text-xs tabular-nums">
-                  <Paperclip className="size-3.5" />
-                  {mail.attachments} 个附件
-                </span>
-              )}
-              <Button className="ml-auto" size="sm" variant="ghost" onPress={() => openMail(mail.mailId)}>
-                查看全文
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </article>
+            {mail.attachments !== null && (
+              <span className="mt-3 flex items-center gap-1 text-muted text-xs tabular-nums">
+                <Paperclip className="size-3.5" />
+                {mail.attachments} 个附件
+              </span>
+            )}
+          </button>
         ))}
         {history.isPending ? (
           <Spinner className="my-auto" />
