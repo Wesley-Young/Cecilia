@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-core",
-  "version": "0.27.3",
+  "version": "0.28.0",
   "description": "Headless IM domain services, plugins, and models for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

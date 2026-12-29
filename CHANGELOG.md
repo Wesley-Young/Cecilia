@@ -2,6 +2,28 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.28.0] - 2026-12-29
+
+### Features
+
+- Show group level title popup when clicking member badge ([ac57062](https://github.com/Wesley-Young/Cecilia/commit/ac570627694928462851858a53f9b52333cc6180))
+
+### Bug Fixes
+
+- Fix oversized skeleton in contact detail view ([572b435](https://github.com/Wesley-Young/Cecilia/commit/572b435bc9b3d783598296f6e5c2bbcb4a9879ec))
+- Fix video playback in forwarded messages and extension overlays ([ba54092](https://github.com/Wesley-Young/Cecilia/commit/ba54092ef4b11083048f673c40f63e291a368b56))
+
+### Improvements & Refactors
+
+- Use group member level info to determine badge content ([7e784f3](https://github.com/Wesley-Young/Cecilia/commit/7e784f3b3db91f03e1b23cda34c70c45a3f1f88c))
+- Refine mono logo ([4cb6b71](https://github.com/Wesley-Young/Cecilia/commit/4cb6b7108d0a7c31b6671d540c7cf897df8a8927))
+
+### Other Changes
+
+- Split mapper into multiple files ([51f6697](https://github.com/Wesley-Young/Cecilia/commit/51f6697924a9ce9366cb5e99af68c212be1096c4))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.27.3...v0.28.0
+
 ## [v0.27.3] - 2026-12-29
 
 ### Features
