@@ -28,7 +28,7 @@ export const memberToneClasses = {
 } satisfies Record<MemberBadgeTone, string>;
 
 const badgeSizeClasses = {
-  xs: 'h-4 shrink-0 gap-1 rounded-full px-1.5 text-[11px] leading-none',
+  xs: 'h-4 shrink-0 gap-1 rounded-full px-1.5 text-[11px]',
   sm: 'shrink-0 gap-1 rounded-full',
 } satisfies Record<'xs' | 'sm', string>;
 
