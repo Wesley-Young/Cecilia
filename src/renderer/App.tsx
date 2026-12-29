@@ -9,6 +9,7 @@ import { backendConnectionLabels, RemoteBackendDialog } from '@/components/Backe
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { ImageViewerProvider } from '@/components/ImageViewer';
+import { OverlayHost } from '@/components/OverlayHost';
 import OverlayScrollbars from '@/components/OverlayScrollbars';
 import { PeerAvatarModeProvider } from '@/components/PeerAvatar';
 import TelemetryConsentDialog from '@/components/TelemetryConsentDialog';
@@ -227,8 +228,8 @@ export default function App() {
   return (
     <PeerAvatarModeProvider mock={info.data?.mock}>
       <ExternalLinkProvider>
-        <ForwardViewerProvider resetKey={profileKey}>
-          <VideoViewerProvider resetKey={profileKey}>
+        <VideoViewerProvider resetKey={profileKey}>
+          <ForwardViewerProvider resetKey={profileKey}>
             <ImageViewerProvider items={[]}>
               {remoteColdStartFailed ? (
                 <div className="flex h-full flex-col bg-sidebar motion-safe:animate-view-enter">
@@ -310,13 +311,14 @@ export default function App() {
                 <LoginView state={state} profileKey={profileKey} />
               )}
               {hasCustomWindowControls && <WindowControls />}
+              <OverlayHost />
               <TelemetryConsentDialog ready={ready} />
               <OverlayScrollbars />
               {/* Says what an action with no other visible result did, such as copying. Offset clears the 56px top bar. */}
               <Toast.Provider placement="top end" width={320} className="top-18" />
             </ImageViewerProvider>
-          </VideoViewerProvider>
-        </ForwardViewerProvider>
+          </ForwardViewerProvider>
+        </VideoViewerProvider>
       </ExternalLinkProvider>
     </PeerAvatarModeProvider>
   );

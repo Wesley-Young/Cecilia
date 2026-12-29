@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 
-import { OverlayHost } from '@/components/OverlayHost';
 import { registerExternalLinkOpener, resolveLink } from '@/lib/extensions/registry';
 import { getConfirmExternalLinks, setConfirmExternalLinks } from '@/lib/preferences';
 import { errorMessage, shell } from '@/lib/rpc';
@@ -31,7 +30,7 @@ export function useRegisterPeerOpener(opener: PeerOpener | undefined) {
   }, [register, opener]);
 }
 
-/** Hosts the external-link confirmation dialog and extension overlays above chat panes and modal viewers. */
+/** Hosts the external-link confirmation dialog above chat panes and modal viewers. */
 export function ExternalLinkProvider({ children }: { children: ReactNode }) {
   const [pendingUrl, setPendingUrl] = useState<string>();
   const [peerOpener, setPeerOpener] = useState<PeerOpener>();
@@ -97,7 +96,6 @@ export function ExternalLinkProvider({ children }: { children: ReactNode }) {
       <PeerOpenerContext value={peerOpener}>
         <ExternalLinkContext value={openLink}>
           {children}
-          <OverlayHost />
           <AlertDialog.Backdrop
             isOpen={pendingUrl !== undefined}
             onOpenChange={(open) => !open && requestClose()}
