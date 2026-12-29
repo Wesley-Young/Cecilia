@@ -6,6 +6,7 @@ import {
   type Group,
   type GroupCategoriesState,
   groupName,
+  isRobotUin,
   isServerCategoryId,
   sortFriendCategories,
   sortGroupCategories,
@@ -15,12 +16,13 @@ import { type NotificationScene, type Peer, samePeer } from '@acidify/cecilia-co
 import { Button, Dropdown, SearchField, Separator, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, Check, ChevronRight, Ellipsis, FolderCog, FolderInput, Heart, RefreshCw, UserPlus } from 'lucide-react';
-import { type MouseEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VList } from 'virtua';
 
 import CategoriesDialog from '@/components/CategoriesDialog';
 import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
+import { prefetchUserProfile } from '@/components/ProfileCard';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { compareNames } from '@/lib/collate';
 import { core, errorMessage } from '@/lib/rpc';
@@ -38,6 +40,9 @@ const notificationEntries: readonly { scene: NotificationScene; label: string; i
   { scene: 'friend', label: '好友通知', icon: UserPlus },
   { scene: 'group', label: '群通知', icon: Bell },
 ];
+
+/** Delay before hover or focus prefetches a friend's profile, so sweeping across the list makes no requests. */
+const profilePrefetchDelay = 120;
 
 export type ContactSelection = { kind: 'peer'; peer: Peer } | { kind: 'notifications'; scene: NotificationScene };
 
@@ -338,6 +343,34 @@ export default function ContactList({ online, selected, notificationUnread, onSe
     if (online) refreshIfStale({ ifStale: true });
   }, [online, refreshIfStale]);
 
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancelProfilePrefetch = useCallback(() => {
+    clearTimeout(prefetchTimerRef.current);
+    prefetchTimerRef.current = undefined;
+  }, []);
+  useEffect(() => cancelProfilePrefetch, [cancelProfilePrefetch]);
+
+  const scheduleProfilePrefetch = useCallback(
+    (peer: Peer) => {
+      if (!online || peer.scene !== 'friend' || isRobotUin(peer.uin)) return;
+      cancelProfilePrefetch();
+      prefetchTimerRef.current = setTimeout(() => {
+        prefetchTimerRef.current = undefined;
+        void prefetchUserProfile(peer.uin);
+      }, profilePrefetchDelay);
+    },
+    [online, cancelProfilePrefetch],
+  );
+
+  const prefetchProfileNow = useCallback(
+    (peer: Peer) => {
+      cancelProfilePrefetch();
+      if (!online || peer.scene !== 'friend' || isRobotUin(peer.uin)) return;
+      void prefetchUserProfile(peer.uin);
+    },
+    [online, cancelProfilePrefetch],
+  );
+
   const sortedGroupCategories = useMemo(
     () => sortGroupCategories(groupCategories.data?.categories ?? []),
     [groupCategories.data?.categories],
@@ -455,6 +488,11 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onSelect({ kind: 'peer', peer: row.peer })}
                 onDoubleClick={() => onOpenChat(row.peer)}
+                onPointerEnter={() => scheduleProfilePrefetch(row.peer)}
+                onPointerLeave={cancelProfilePrefetch}
+                onPointerDown={() => prefetchProfileNow(row.peer)}
+                onFocus={() => scheduleProfilePrefetch(row.peer)}
+                onBlur={cancelProfilePrefetch}
                 onContextMenu={
                   row.peer.scene === 'group'
                     ? (event: MouseEvent) => {

@@ -50,8 +50,13 @@ function profileQueryOptions(uin: number) {
   return core.contacts.profile.queryOptions({ uin }, { staleTime: profileLifetime });
 }
 
-export function useProfile(uin: number) {
-  return useQuery(profileQueryOptions(uin));
+export function useProfile(uin: number, enabled = true) {
+  return useQuery({ ...profileQueryOptions(uin), enabled });
+}
+
+/** Warms the cached public profile for a user (respecting `profileLifetime`). */
+export function prefetchUserProfile(uin: number): Promise<void> {
+  return queryClient.prefetchQuery(profileQueryOptions(uin));
 }
 
 /** Looks up one friend, seeding immediately from the cached friend list when it is fresh. */

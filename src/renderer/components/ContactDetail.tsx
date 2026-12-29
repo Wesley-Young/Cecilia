@@ -11,7 +11,7 @@ import {
   sortGroupCategories,
 } from '@acidify/cecilia-core/model/contact';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
-import { Button, Chip, Dropdown, Input, Label, Separator, Skeleton, Spinner, TextField, toast } from '@heroui/react';
+import { Button, Chip, Dropdown, Input, Label, Separator, Spinner, TextField, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Check,
@@ -51,6 +51,25 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
     <div className="flex items-center justify-between gap-4 py-2.5">
       <dt className="shrink-0 text-muted">{label}</dt>
       <dd className="selectable min-w-0 truncate text-right">{children}</dd>
+    </div>
+  );
+}
+
+/** Optional detail row that expands smoothly if async profile data arrives, instead of flashing a skeleton that collapses. */
+function CollapsibleDetailRow({ open, label, children }: { open: boolean; label: string; children: ReactNode }) {
+  return (
+    <div
+      className="collapsible-row"
+      data-open={open ? 'true' : 'false'}
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
+    >
+      <div className="collapsible-row__inner">
+        <div className="flex items-center justify-between gap-4 border-separator border-t py-2.5">
+          <dt className="shrink-0 text-muted">{label}</dt>
+          <dd className="selectable min-w-0 truncate text-right">{children}</dd>
+        </div>
+      </div>
     </div>
   );
 }
@@ -286,8 +305,7 @@ function FriendDetail({
 }) {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const closeCategories = useCallback(() => setCategoriesOpen(false), []);
-  const profile = useProfile(friend.uin);
-  const loading = profile.isPending;
+  const profile = useProfile(friend.uin, online && !isRobotUin(friend.uin));
   const location = locationOf(profile.data);
   const level = profile.data?.level ?? 0;
   const name = friendName(friend);
@@ -336,31 +354,31 @@ function FriendDetail({
             </div>
           )}
 
-          <dl className="divide-y divide-separator rounded-2xl border border-separator bg-surface px-4 text-sm">
+          <dl className="rounded-2xl border border-separator bg-surface px-4 text-sm">
             <RemarkRow friend={friend} online={online} />
-            <CategoryRow
-              friend={friend}
-              friends={friends}
-              serverCategories={serverCategories}
-              online={online}
-              onManageCategories={() => setCategoriesOpen(true)}
-            />
-            {qid && (
-              <DetailRow label="QID">
+            <div className="border-separator border-t">
+              <CategoryRow
+                friend={friend}
+                friends={friends}
+                serverCategories={serverCategories}
+                online={online}
+                onManageCategories={() => setCategoriesOpen(true)}
+              />
+            </div>
+            <CollapsibleDetailRow open={Boolean(qid)} label="QID">
+              {qid && (
                 <span className="inline-flex items-center gap-0.5">
                   <span className="selectable font-mono">{qid}</span>
                   <CopyButton text={qid} label="复制 QID" />
                 </span>
-              </DetailRow>
-            )}
-            {(loading || location) && (
-              <DetailRow label="所在地">{loading ? <Skeleton className="h-4 w-20 rounded-md" /> : location}</DetailRow>
-            )}
-            {(loading || level > 0) && (
-              <DetailRow label="等级">
-                {loading ? <Skeleton className="h-4 w-20 rounded-md" /> : <AccountLevel level={level} />}
-              </DetailRow>
-            )}
+              )}
+            </CollapsibleDetailRow>
+            <CollapsibleDetailRow open={Boolean(location)} label="所在地">
+              {location || null}
+            </CollapsibleDetailRow>
+            <CollapsibleDetailRow open={level > 0} label="等级">
+              {level > 0 ? <AccountLevel level={level} /> : null}
+            </CollapsibleDetailRow>
           </dl>
         </div>
       </div>
