@@ -1,11 +1,11 @@
 import { AppError } from '@acidify/cecilia-core/errors';
 import { extensionIdPattern } from '@acidify/cecilia-core/model/extension';
 import { type ImageFormat, maxImageSize, sniffImageFormat } from '@acidify/cecilia-core/model/segment';
-import { net } from 'electron';
 import { z } from 'zod';
 
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { MediaCacheService } from '#main/plugins/media/service.ts';
+import { fetchManualRedirect } from '#main/plugins/network/service.ts';
 import { parseAvatarPath } from '#main/plugins/protocol/avatars.ts';
 import type { CachedCollectionMedia } from '#main/plugins/protocol/collection-media.ts';
 import { parseImagePath } from '#main/plugins/protocol/images.ts';
@@ -254,8 +254,7 @@ async function fetchSafeRemoteImage(rawUrl: string, limit: number, signal?: Abor
   let response: Response | undefined;
   for (let redirects = 0; redirects <= maxRemoteRedirects; redirects += 1) {
     try {
-      response = await net.fetch(current.href, {
-        redirect: 'manual',
+      response = await fetchManualRedirect(current.href, {
         signal: combinedSignal,
       });
     } catch (error) {

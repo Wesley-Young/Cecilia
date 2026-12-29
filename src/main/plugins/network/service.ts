@@ -1,5 +1,5 @@
 import { type Logger, serviceToken } from '@fraqjs/kernel';
-import { type ProxyConfig, type Session, session } from 'electron';
+import { net, type ProxyConfig, type Session, session } from 'electron';
 
 import { normalizeProxyUrl, type ProxyMode, type ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 
@@ -52,6 +52,181 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
   return Buffer.concat(chunks, total);
 }
 
+function toAbortError(signal?: AbortSignal | null): Error {
+  if (signal?.reason instanceof Error) return signal.reason;
+  const error = new Error(typeof signal?.reason === 'string' ? signal.reason : 'The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function toWebHeaders(raw: Record<string, string | string[]>): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(raw)) {
+    if (!name || name.startsWith(':')) continue;
+    const values = Array.isArray(value) ? value : [value];
+    for (const item of values) {
+      try {
+        headers.append(name, item);
+      } catch {
+        // Ignore headers rejected by the Fetch Headers guard.
+      }
+    }
+  }
+  return headers;
+}
+
+async function serializeRequestBody(body: NonNullable<RequestInit['body']>): Promise<Buffer> {
+  if (typeof body === 'string') return Buffer.from(body, 'utf8');
+  if (body instanceof ArrayBuffer) return Buffer.from(body);
+  if (ArrayBuffer.isView(body)) return Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  if (body instanceof URLSearchParams) return Buffer.from(body.toString(), 'utf8');
+  if (body instanceof Blob) return Buffer.from(await body.arrayBuffer());
+  return Buffer.from(await new Response(body).arrayBuffer());
+}
+
+/**
+ * Performs an Electron `net.request` with `redirect: 'manual'`, returning a standard Fetch `Response` with the 3xx
+ * status and `Location` header instead of letting Electron's `net.fetch` reject with `Error: Redirect was cancelled`.
+ */
+export async function fetchManualRedirect(input: string, init?: RequestInit, netSession?: Session): Promise<Response> {
+  const signal = init?.signal ?? undefined;
+  if (signal?.aborted) {
+    throw toAbortError(signal);
+  }
+
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const body = init?.body != null ? await serializeRequestBody(init.body) : undefined;
+  if (signal?.aborted) {
+    throw toAbortError(signal);
+  }
+
+  return await new Promise<Response>((resolve, reject) => {
+    const req = net.request({
+      url: input,
+      method,
+      redirect: 'manual',
+      ...(init?.credentials ? { credentials: init.credentials } : {}),
+      ...(netSession ? { session: netSession } : {}),
+    });
+
+    if (init?.headers) {
+      const reqHeaders = new Headers(init.headers);
+      for (const [name, value] of reqHeaders.entries()) {
+        req.setHeader(name, value);
+      }
+    }
+
+    let settled = false;
+    let streamError: ((error: Error) => void) | undefined;
+    let cleanupStreamAbort: (() => void) | undefined;
+
+    const onPreResponseAbort = () => {
+      if (settled) return;
+      settled = true;
+      req.abort();
+      reject(toAbortError(signal));
+    };
+
+    const cleanupPreResponseAbort = () => {
+      signal?.removeEventListener('abort', onPreResponseAbort);
+    };
+
+    if (signal) {
+      signal.addEventListener('abort', onPreResponseAbort, { once: true });
+    }
+
+    req.on('redirect', (statusCode, _redirectMethod, redirectUrl, responseHeaders) => {
+      if (settled) return;
+      settled = true;
+      cleanupPreResponseAbort();
+      const headers = toWebHeaders(responseHeaders);
+      if (redirectUrl && !headers.has('location')) {
+        headers.set('location', redirectUrl);
+      }
+      // Without calling followRedirect(), Electron cancels the redirect and emits `'error'` right after.
+      resolve(new Response(null, { status: statusCode, headers }));
+    });
+
+    req.on('response', (res) => {
+      if (settled) return;
+      settled = true;
+      cleanupPreResponseAbort();
+
+      const status = res.statusCode;
+      const headers = toWebHeaders(res.headers);
+      const isNullBodyStatus = status === 101 || status === 204 || status === 205 || status === 304;
+      if (method === 'HEAD' || isNullBodyStatus) {
+        res.on('error', () => {});
+        res.on('data', () => {});
+        resolve(new Response(null, { status, statusText: res.statusMessage, headers }));
+        return;
+      }
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          let closed = false;
+          const finish = (error?: Error) => {
+            if (closed) return;
+            closed = true;
+            streamError = undefined;
+            cleanupStreamAbort?.();
+            cleanupStreamAbort = undefined;
+            if (error) controller.error(error);
+            else controller.close();
+          };
+          const onStreamAbort = () => {
+            req.abort();
+            finish(toAbortError(signal));
+          };
+          cleanupStreamAbort = () => {
+            signal?.removeEventListener('abort', onStreamAbort);
+          };
+          streamError = (error) => finish(error);
+
+          if (signal?.aborted) {
+            onStreamAbort();
+            return;
+          }
+          signal?.addEventListener('abort', onStreamAbort, { once: true });
+
+          // Register 'end'/'error'/'aborted' before 'data' per Electron IncomingMessage contract.
+          res.on('end', () => finish());
+          res.on('error', (err) => finish(err));
+          res.on('aborted', () => finish(signal?.aborted ? toAbortError(signal) : new Error('Response aborted')));
+          res.on('data', (chunk) => {
+            if (closed) return;
+            controller.enqueue(new Uint8Array(chunk));
+          });
+        },
+        cancel() {
+          streamError = undefined;
+          cleanupStreamAbort?.();
+          cleanupStreamAbort = undefined;
+          req.abort();
+        },
+      });
+
+      resolve(new Response(stream, { status, statusText: res.statusMessage, headers }));
+    });
+
+    req.on('error', (error) => {
+      if (!settled) {
+        settled = true;
+        cleanupPreResponseAbort();
+        reject(signal?.aborted ? toAbortError(signal) : error);
+        return;
+      }
+      streamError?.(signal?.aborted ? toAbortError(signal) : error);
+    });
+
+    if (body && body.byteLength > 0) {
+      req.end(body);
+    } else {
+      req.end();
+    }
+  });
+}
+
 /**
  * Shared proxy-aware HTTP service backed by an isolated in-memory Electron `Session`. Used directly by main-process
  * services (app updater, extension updater, extension `net.fetch`) and exposed to the local account process over a
@@ -98,6 +273,9 @@ export class NetworkService {
   /** Performs an HTTP fetch through Cecilia's configured proxy session. */
   async fetch(input: string, init?: RequestInit): Promise<Response> {
     await this.proxyChain;
+    if (init?.redirect === 'manual') {
+      return fetchManualRedirect(input, init, this.netSession);
+    }
     return this.netSession.fetch(input, init);
   }
 

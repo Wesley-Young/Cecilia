@@ -181,12 +181,23 @@ export function useExtensionConfig<T extends Record<string, unknown> = Record<st
   );
 }
 
-function shallowEqualRecord(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
+function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqualJson(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const aRec = a as Record<string, unknown>;
+  const bRec = b as Record<string, unknown>;
+  const aKeys = Object.keys(aRec);
+  const bKeys = Object.keys(bRec);
   if (aKeys.length !== bKeys.length) return false;
   for (const key of aKeys) {
-    if (!Object.is(a[key], b[key])) return false;
+    if (!Object.hasOwn(bRec, key) || !deepEqualJson(aRec[key], bRec[key])) return false;
   }
   return true;
 }
@@ -964,7 +975,7 @@ export function syncExtensionsState(state: ExtensionsState) {
     const id = item.manifest.id;
     permissionStore.set(id, new Set(item.manifest.permissions));
     const prevConfig = configStore.get(id);
-    if (!prevConfig || !shallowEqualRecord(prevConfig, item.config)) {
+    if (!prevConfig || !deepEqualJson(prevConfig, item.config)) {
       const nextConfig = { ...item.config };
       configStore.set(id, nextConfig);
       notifyConfig(id, nextConfig);
