@@ -2,6 +2,7 @@ import type { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@t
 import type * as React from 'react';
 import type { ReactNode } from 'react';
 import type { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
+import type * as ReactDOM from 'react-dom';
 
 import type { Disposable, DisposableBag, ExtensionCache, ExtensionStorage, PluginApiVersion } from './index.ts';
 import type {
@@ -958,6 +959,7 @@ export type HostPlatform = 'darwin' | 'win32' | 'linux' | 'unknown';
 export interface CeciliaRendererSdk {
   readonly version: PluginApiVersion;
   readonly React: typeof React;
+  readonly ReactDOM: typeof ReactDOM;
   readonly h: typeof React.createElement;
   readonly Fragment: typeof React.Fragment;
   readonly jsxRuntime: {

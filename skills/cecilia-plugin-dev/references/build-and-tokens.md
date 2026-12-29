@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => ({
 }));
 ```
 
-`ceciliaPlugin()` bridges `react`, `react/jsx-runtime`, and `@tanstack/react-query` to `globalThis.__CECILIA_SDK__`, matches JS/CSS filenames to `manifest.json`, validates/copies `manifest.json` into `dist/`, and packages `<id>-<version>.zip` in production builds.
+`ceciliaPlugin()` bridges `react`, `react-dom`, `react/jsx-runtime`, and `@tanstack/react-query` to `globalThis.__CECILIA_SDK__`, matches JS/CSS filenames to `manifest.json`, validates/copies `manifest.json` into `dist/`, and packages `<id>-<version>.zip` in production builds.
 
 ### Dual-Process (`main` + `renderer`)
 

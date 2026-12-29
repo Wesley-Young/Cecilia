@@ -502,6 +502,9 @@ importers:
       react:
         specifier: '>=19.0.0'
         version: 19.3.1
+      react-dom:
+        specifier: '>=19.0.0'
+        version: 19.3.1(react@19.3.1)
       vite:
         specifier: '>=6.0.0'
         version: 8.3.5(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1)

@@ -21,6 +21,7 @@ import { deflateRawSync } from 'node:zlib';
 const virtualPrefix = '\0cecilia-sdk:';
 const bridgeTargets: Readonly<Record<string, string>> = {
   react: `${virtualPrefix}react`,
+  'react-dom': `${virtualPrefix}react-dom`,
   'react/jsx-runtime': `${virtualPrefix}jsx-runtime`,
   'react/jsx-dev-runtime': `${virtualPrefix}jsx-dev-runtime`,
   '@tanstack/react-query': `${virtualPrefix}react-query`,
@@ -44,6 +45,17 @@ const virtualModules: Readonly<Record<string, string>> = {
     '  useInsertionEffect, useLayoutEffect, useMemo, useOptimistic, useReducer, useRef,',
     '  useState, useSyncExternalStore, useTransition, version,',
     '} = React;',
+  ].join('\n'),
+  [`${virtualPrefix}react-dom`]: [
+    sdkGuardSnippet,
+    'const ReactDOM = sdk.ReactDOM;',
+    'if (!ReactDOM) throw new Error("Cecilia renderer SDK runtime bridge does not expose `ReactDOM`. Please upgrade Cecilia.");',
+    'export default ReactDOM;',
+    'export const {',
+    '  browser, createPortal, flushSync, preconnect, prefetchDNS, preinit, preinitModule,',
+    '  preload, preloadModule, requestFormReset, unstable_batchedUpdates,',
+    '  useFormState, useFormStatus, version,',
+    '} = ReactDOM;',
   ].join('\n'),
   [`${virtualPrefix}jsx-runtime`]: [sdkGuardSnippet, 'export const { jsx, jsxs, Fragment } = sdk.jsxRuntime;'].join(
     '\n',
@@ -518,8 +530,9 @@ export async function packagePluginZip(sourceDir: string, outZipPath: string): P
 }
 
 /**
- * Vite plugin that rewrites `react`, `react/jsx-runtime`, `react/jsx-dev-runtime`, and `@tanstack/react-query`
- * imports to Cecilia's shared runtime bridge (`globalThis.__CECILIA_SDK__`), preventing duplicate React instances.
+ * Vite plugin that rewrites `react`, `react-dom`, `react/jsx-runtime`, `react/jsx-dev-runtime`, and
+ * `@tanstack/react-query` imports to Cecilia's shared runtime bridge (`globalThis.__CECILIA_SDK__`), preventing
+ * duplicate React instances.
  */
 export function ceciliaRendererBridge(): Plugin {
   return {
@@ -549,7 +562,7 @@ export interface CeciliaPluginViteOptions {
 
 /**
  * Vite plugin preset for building Cecilia external renderer plugins:
- * 1. Maps `react`, `react/jsx-runtime`, and `@tanstack/react-query` onto Cecilia's host runtime bridge.
+ * 1. Maps `react`, `react-dom`, `react/jsx-runtime`, and `@tanstack/react-query` onto Cecilia's host runtime bridge.
  * 2. Auto-configures library output filenames from `manifest.json` when `entry` is provided.
  * 3. Copies and validates `manifest.json` in `build.outDir`.
  * 4. Optionally emits a distributable `.zip` package ready to drag-and-drop into Cecilia.

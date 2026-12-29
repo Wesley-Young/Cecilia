@@ -5,6 +5,7 @@ import { toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
+import * as ReactDOM from 'react-dom';
 
 import { getReducedMotion, useReducedMotion } from '@/lib/media';
 import { hasCustomWindowControls } from '@/lib/preferences';
@@ -35,6 +36,7 @@ export function installRendererExtensionSdk(ui: CeciliaUiBridge): CeciliaRendere
   const sdk: CeciliaRendererSdk = Object.freeze({
     version: pluginApiVersion,
     React,
+    ReactDOM,
     h: React.createElement,
     Fragment: React.Fragment,
     jsxRuntime: Object.freeze({ jsx, jsxs, Fragment: JsxFragment }),

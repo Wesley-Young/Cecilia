@@ -56,7 +56,7 @@ Plugins should feel like built-in Cecilia features, not pasted-on overlays:
 
 ## 4. Runtime Invariants & Pitfalls
 
-- **Never bundle React or TanStack Query**: always build renderer code through `ceciliaPlugin()` or `ceciliaRendererBridge()` (which map `react`, `react/jsx-runtime`, and `@tanstack/react-query` onto `globalThis.__CECILIA_SDK__`).
+- **Never bundle React or TanStack Query**: always build renderer code through `ceciliaPlugin()` or `ceciliaRendererBridge()` (which map `react`, `react-dom`, `react/jsx-runtime`, and `@tanstack/react-query` onto `globalThis.__CECILIA_SDK__`).
 - **Define React components at module top level**: never declare components inside `activate(ctx)` or render callbacks, or React hooks and reconciliation will reset on re-render.
 - **Use SDK `<Popover>` in composer toolbars**: the composer container clips `position: absolute` children; `<Popover>` mounts in a portal so it never clips.
 - **Namespace all CSS classes**: prefix every class in `styles.css` with a unique plugin prefix (e.g. `.myplug-*`) to avoid colliding with Cecilia or other plugins.
@@ -82,6 +82,6 @@ See [Build & Tokens Reference](./references/build-and-tokens.md) for the standal
 ### Pre-Delivery Checklist
 
 1. Run `tsc --noEmit` (and `pnpm lint` if Biome is configured) and build the production bundle/ZIP.
-2. Verify `renderer.mjs` contains no bare `react` or `@tanstack/react-query` imports.
+2. Verify `renderer.mjs` contains no bare `react`, `react-dom`, or `@tanstack/react-query` imports.
 3. Verify `unzip -t <archive>.zip` has `manifest.json` at the root (or single top-level folder) along with every declared entrypoint.
 4. Test in Cecilia (via **设置 → 通用 → 开发者模式** + **链接开发目录** or `.zip` install): enable/disable, reload, settings, light & dark modes, bright accent theme, and minimum window size (`760×520`).
