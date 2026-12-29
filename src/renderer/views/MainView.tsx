@@ -6,6 +6,7 @@ import {
   isGroupMuted,
   isGroupShielded,
 } from '@acidify/cecilia-core/model/contact';
+import { bundledExtensionIds } from '@acidify/cecilia-core/model/extension';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
 import {
@@ -62,9 +63,11 @@ import SidebarTabs, {
 } from '@/components/SidebarTabs';
 import { UpdateDialog } from '@/components/UpdateCard';
 import { groupMembersPanelId } from '@/extensions/group-members';
+import { MailPane } from '@/extensions/mail';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import { isFriendListReady } from '@/lib/contacts';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
+import { subscribeExtensionEvent } from '@/lib/extensions/host';
 import {
   executeCommand,
   type RegisteredNavView,
@@ -1091,11 +1094,19 @@ export default function MainView({
   }, []);
   const conversationList = useRef<ConversationListHandle>(null);
   const locateUnread = useCallback(() => conversationList.current?.locateUnread(), []);
-  const [chatSelection, setChatSelection] = useState<{ peer: Peer | undefined; direction: -1 | 0 | 1 }>(() => ({
-    peer: initialChat,
-    direction: 0,
-  }));
+  const [chatSelection, setChatSelection] = useState<{
+    mail?: boolean;
+    peer?: Peer | undefined;
+    direction: -1 | 0 | 1;
+  }>({ peer: initialChat, direction: 0 });
+  const mailEnabled =
+    useQuery(shell.extensions.state.queryOptions()).data?.items.some(
+      (item) => item.manifest.id === bundledExtensionIds.mail && item.enabled && item.status === 'active',
+    ) ?? false;
+  const mailQuery = useQuery(core.messages.mailSummary.queryOptions(undefined, { enabled: mailEnabled }));
+  const mail = mailEnabled ? (mailQuery.data ?? { time: 0, subject: '', unread: 0 }) : undefined;
   const selectedChat = chatSelection.peer;
+  const mailActive = !!mail && !!chatSelection.mail;
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
@@ -1126,7 +1137,7 @@ export default function MainView({
   );
   const closeChat = useCallback(() => {
     pendingDropRef.current = undefined;
-    setChatSelection((prev) => (prev.peer ? { peer: undefined, direction: 0 } : prev));
+    setChatSelection({ direction: 0 });
   }, []);
   const dropFilesOnChat = useCallback(
     (peer: Peer, payload: DroppedPayload) => {
@@ -1239,7 +1250,15 @@ export default function MainView({
       ? undefined
       : () => sidebar.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(),
   );
-  useKeybindingAction('chat.close', selectedChat ? closeChat : undefined);
+  const openMail = useCallback(() => {
+    pendingDropRef.current = undefined;
+    setChatSelection({ mail: true, direction: 0 });
+    setTab('chats');
+  }, [setTab]);
+  useEffect(() => {
+    if (mailEnabled) return subscribeExtensionEvent(bundledExtensionIds.mail, 'open', openMail);
+  }, [mailEnabled, openMail]);
+  useKeybindingAction('chat.close', selectedChat || mailActive ? closeChat : undefined);
   // The conversation list only exists on its own page; from another one, the key comes back to it first.
   const inList = (run: (list: ConversationListHandle) => void) => () => {
     if (conversationList.current) run(conversationList.current);
@@ -1311,10 +1330,11 @@ export default function MainView({
     [online, notificationUnreadQuery.data],
   );
   const contactUnreadCount = notificationUnread.friend + notificationUnread.group;
-  const unreadCount = useMemo(
+  const chatUnread = useMemo(
     () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
     [conversations],
   );
+  const unreadCount = chatUnread + (mail?.unread ?? 0);
   const workspaceCommandRef = useRef({
     hasActiveChat: false,
     unreadCount: 0,
@@ -1323,7 +1343,7 @@ export default function MainView({
     nextUnread: () => {},
   });
   workspaceCommandRef.current = {
-    hasActiveChat: tab === 'chats' && selectedChat !== undefined,
+    hasActiveChat: tab === 'chats' && (selectedChat !== undefined || mailActive),
     unreadCount,
     setTab,
     closeChat,
@@ -1459,6 +1479,9 @@ export default function MainView({
                 online={online}
                 selfUin={selfUin}
                 selected={selectedChat}
+                mail={mail}
+                mailActive={mailActive}
+                onMail={openMail}
                 draftPreviews={draftPreviews}
                 promoted={promoted}
                 onSelect={selectChat}
@@ -1535,6 +1558,8 @@ export default function MainView({
             ) : (
               <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
             )
+          ) : activeSelection.mail && mail ? (
+            <MailPane focused={windowFocused} unread={mail.unread} />
           ) : current ? (
             // Everything in it, from the draft to the message being replied to, belongs to one conversation.
             <ChatPane

@@ -144,6 +144,7 @@ import type { SettingsStore } from '#core/settings/service.ts';
 import { parsePcAppInfoSummary, resolveAppInfoJson } from './app-info.ts';
 import { type DeferredFileSignProvider, type FileSignerIdentity, FileSignHost } from './file-sign.ts';
 import type { IdentityCache } from './identities.ts';
+import { decodeMailPush } from './mail.ts';
 import {
   fromCollectionContent,
   fromCollectionFileInfo,
@@ -582,6 +583,14 @@ export class AcidifyClient extends ChatClient {
         this.ctx.logger.warn(`Error handling protocol event ${event.type}`, error);
       });
     });
+
+    // Only an active desktop mail extension subscribes to stored mail.
+    const offMail = client.onPush(({ payload }) => {
+      if (this.connection !== connection || this.disposed || !this.ctx.hasListeners('store/mail')) return;
+      const mail = decodeMailPush(new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength));
+      if (mail) this.ctx.emit('client/mail', { uin: connection.uin, ...mail });
+    }, 'trpc.msg.olpush.OlPushService.MsgPush');
+    abortController.signal.addEventListener('abort', offMail, { once: true });
 
     return connection;
   }

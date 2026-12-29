@@ -67,7 +67,7 @@ function sanitizeOptionalComment(raw: string | undefined): string {
  * and servers advertising `body-markup` (GNOME, KDE, dunst, mako, …) parse it, so a bare `&` or `<` would otherwise
  * garble or drop the notification. The summary (title) is plain text per the spec and is left untouched.
  */
-function escapeBodyMarkup(text: string): string {
+export function escapeBodyMarkup(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 

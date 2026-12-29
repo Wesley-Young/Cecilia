@@ -55,6 +55,11 @@ const contentInput = z
 
 export function messageRoutes(store: ChatStore) {
   return {
+    mailSummary: publicProcedure.query(() => store.mailSummary()),
+    mailHistory: publicProcedure
+      .input(z.object({ cursor: z.number().int().positive().nullish() }))
+      .query(({ input }) => store.mailHistory(input.cursor ?? undefined)),
+    markMailRead: publicProcedure.input(z.number().int().positive()).mutation(({ input }) => store.markMailRead(input)),
     /** Pages run from the newest backwards; `cursor` is the seq the next older page ends before. */
     history: publicProcedure
       .input(z.object({ peer: peerInput, cursor: z.number().int().positive().nullish() }))

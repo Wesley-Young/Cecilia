@@ -546,6 +546,10 @@ export function applyUpdate(update: ChatUpdate) {
     case 'custom-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.customList.queryKey() });
       break;
+    case 'mail-changed':
+      void queryClient.invalidateQueries({ queryKey: core.messages.mailSummary.pathKey() });
+      void queryClient.invalidateQueries({ queryKey: core.messages.mailHistory.pathKey() });
+      break;
     case 'market-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.marketPackages.queryKey() });
       void queryClient.invalidateQueries({ queryKey: core.faces.marketCatalog.queryKey() });

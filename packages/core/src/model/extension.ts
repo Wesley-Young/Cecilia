@@ -195,6 +195,7 @@ export const bundledExtensionIds = {
   windowTitle: 'cecilia.window-title',
   qmPreview: 'cecilia.qm-preview',
   qrScan: 'cecilia.qr-scan',
+  mail: 'cecilia.mail',
   quickLogin: 'cecilia.quick-login',
   messagePb: 'cecilia.message-pb',
 } as const;
@@ -547,6 +548,17 @@ export const bundledExtensionManifests: readonly ExtensionManifest[] = [
     permissions: ['media:read'],
   },
   {
+    id: bundledExtensionIds.mail,
+    name: 'QQ 邮箱提醒',
+    description: '在独立会话中保存新邮件摘要，并发送桌面通知',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: false,
+    toggleable: true,
+    defaultEnabled: false,
+    permissions: ['shell:ui'],
+  },
+  {
     id: bundledExtensionIds.quickLogin,
     name: '网页快捷登录',
     description: '在浏览器 QQ 登录页一键快捷登录当前账号',
@@ -580,6 +592,7 @@ export const bundledExtensionDefaults: Record<BundledExtensionId, Record<string,
   [bundledExtensionIds.windowTitle]: { template: defaultWindowTitleTemplate },
   [bundledExtensionIds.qmPreview]: {},
   [bundledExtensionIds.qrScan]: {},
+  [bundledExtensionIds.mail]: {},
   [bundledExtensionIds.quickLogin]: {},
   [bundledExtensionIds.messagePb]: {},
 };

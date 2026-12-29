@@ -8,6 +8,7 @@ import { githubPreviewMainPlugin } from '@acidify/cecilia-github-preview/main';
 import { qmPreviewMainPlugin } from '@acidify/cecilia-qm-preview/main';
 
 import type { BundledMainExtensionDefinition } from '#main/plugins/extensions/types.ts';
+import { mailMainExtension } from './mail/index.ts';
 import { quickLoginMainExtension } from './quick-login/index.ts';
 
 /** Pure renderer-side bundled extensions registered in main so enablement & config stay centrally persisted. */
@@ -80,6 +81,7 @@ export const bundledMainExtensions: readonly BundledMainExtensionDefinition[] = 
   windowTitleMainExtension,
   qmPreviewMainExtension,
   qrScanMainExtension,
+  mailMainExtension,
   quickLoginMainExtension,
   messagePbMainExtension,
   ...essentialMainExtensions,

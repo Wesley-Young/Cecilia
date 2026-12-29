@@ -23,6 +23,7 @@ export const ChatStorePlugin = definePlugin({
       options.uploadsDir,
     );
     ctx.provide(ChatStore, store);
+    ctx.on('client/mail', (mail) => store.receiveMail(mail));
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));
     ctx.on('client/dataline-message', (message) => store.receiveDataline(message, true).then(() => undefined));
     ctx.on('client/recall', ({ peer, seq, operatorUin }) => store.recall(peer, seq, operatorUin));

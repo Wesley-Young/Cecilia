@@ -1,5 +1,6 @@
 import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
 import type { Conversation, Friend, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
+import type { ChatEvents } from '@acidify/cecilia-core/model/events';
 import {
   type ApplyPluginUpdateResult,
   bundledExtensionIds,
@@ -2326,6 +2327,13 @@ export class ExtensionHostService {
       account: {
         ...base.account,
         isMock: this.accounts.getBackendState().mock,
+        onMailReceived: (listener) =>
+          bag.add(
+            this.accounts.subscribeCore<ChatEvents['client/mail']>('mailReceived', undefined, {
+              onData: (mail) => listener(mail, this.prefs.get().notifications),
+              onError: (error) => this.logger.warn('Mail subscription failed', error),
+            }),
+          ),
         fetchQuickLoginCredentials: (signal) => this.accounts.fetchQuickLoginCredentials(signal),
       },
     };

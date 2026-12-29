@@ -44,6 +44,7 @@ import {
   LayoutPanelTop,
   Link2,
   type LucideIcon,
+  Mail,
   MessageCirclePlus,
   MessageSquare,
   MessageSquarePlus,
@@ -85,6 +86,7 @@ const extensionIcons: Partial<Record<string, LucideIcon>> = {
   [bundledExtensionIds.windowTitle]: AppWindow,
   [bundledExtensionIds.qmPreview]: QrCode,
   [bundledExtensionIds.qrScan]: ScanQrCode,
+  [bundledExtensionIds.mail]: Mail,
   [bundledExtensionIds.quickLogin]: KeyRound,
   [bundledExtensionIds.messagePb]: Binary,
 };
@@ -100,6 +102,7 @@ const bundledPluginCategoryLabels = {
 } satisfies Record<BundledPluginCategoryId, string>;
 
 const bundledPluginCategoryMap = {
+  [bundledExtensionIds.mail]: 'qq-ecosystem',
   [bundledExtensionIds.quickLogin]: 'qq-ecosystem',
   [bundledExtensionIds.plusOne]: 'chat-enhance',
   [bundledExtensionIds.slashFace]: 'chat-enhance',

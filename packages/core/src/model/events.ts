@@ -33,6 +33,15 @@ export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' 
  */
 export type ChatEvents = {
   'client/login': LoginState;
+  'client/mail': {
+    uin: number;
+    mailId: string;
+    attachments: number | null;
+    sender: string;
+    name: string;
+    subject: string;
+    preview: string;
+  };
   'client/message': RemoteMessage;
   'client/dataline-message': RemoteDatalineMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
@@ -86,6 +95,8 @@ export type ChatEvents = {
   'contacts/alert': RequestAlert;
   /** Delivered desktop notifications for a request scene should be dismissed. */
   'contacts/alert-dismiss': RequestAlertDismiss;
+  'store/mail': ChatEvents['client/mail'];
+  'store/mail-changed': undefined;
   'store/message': ChatMessage;
   /** Non-live messages landed in SQLite via RegisterProxy info sync or gap-fill; cached histories for these peers are stale. */
   'store/messages-synced': { peers: Peer[] };

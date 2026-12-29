@@ -8,6 +8,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { FaceService } from '#core/faces/service.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
+import type { ChatEvents } from '#core/model/events.ts';
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import {
@@ -201,6 +202,60 @@ export class ChatStore {
       syncSearchRow: (row) => this.searchIndex.syncRow(row),
       finalizeSentDataline: (id, peer, time, dedupKey) => this.finalizeSentDataline(id, peer, time, dedupKey),
     });
+  }
+
+  async receiveMail(mail: ChatEvents['client/mail']) {
+    const { mailId, name, sender, subject, preview, attachments } = mail;
+    const result = await this.db
+      .insertInto('cecilia_mail')
+      .values({ mailId, name, sender, subject, preview, attachments, time: Math.floor(Date.now() / 1000), unread: 1 })
+      .onConflict((oc) => oc.column('mailId').doNothing())
+      .executeTakeFirst();
+    if (result.numInsertedOrUpdatedRows) {
+      this.ctx.emit('store/mail', mail);
+    } else {
+      // The card supplies the count, the structured push supplies the address. Neither reopens read mail.
+      const update = this.db.updateTable('cecilia_mail').where('mailId', '=', mailId);
+      if (!sender && attachments === null) return;
+      const changed = sender
+        ? await update.set({ sender }).where('sender', '=', '').executeTakeFirst()
+        : await update.set({ attachments }).where('attachments', 'is', null).executeTakeFirst();
+      if (!changed.numUpdatedRows) return;
+    }
+    this.ctx.emit('store/mail-changed', undefined);
+  }
+
+  async mailSummary() {
+    const latest = await this.db
+      .selectFrom('cecilia_mail')
+      .select(['subject', 'time', sql<number>`(select count(*) from cecilia_mail where unread = 1)`.as('unread')])
+      .orderBy('id', 'desc')
+      .executeTakeFirst();
+    return latest ?? { subject: '', time: 0, unread: 0 };
+  }
+
+  async mailHistory(cursor?: number) {
+    const pageSize = 30;
+    let query = this.db
+      .selectFrom('cecilia_mail')
+      .select(['id', 'mailId', 'time', 'sender', 'name', 'subject', 'preview', 'attachments']);
+    if (cursor !== undefined) query = query.where('id', '<', cursor);
+    const rows = await query
+      .orderBy('id', 'desc')
+      .limit(pageSize + 1)
+      .execute();
+    const items = rows.slice(0, pageSize);
+    return { items, nextCursor: rows.length > pageSize ? items.at(-1)?.id : null };
+  }
+
+  async markMailRead(through: number) {
+    const result = await this.db
+      .updateTable('cecilia_mail')
+      .set({ unread: 0 })
+      .where('unread', '=', 1)
+      .where('id', '<=', through)
+      .executeTakeFirst();
+    if (result.numUpdatedRows) this.ctx.emit('store/mail-changed', undefined);
   }
 
   private get db() {

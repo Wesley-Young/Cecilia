@@ -1,6 +1,7 @@
 import type { SchemaDefinition } from '@fraqjs/plugin-kysely';
 import { type Generated, type Selectable, sql } from 'kysely';
 
+import type { ChatEvents } from '#core/model/events.ts';
 import type { ChatMessage, MessageStatus } from '#core/model/message.ts';
 import type { Scene } from '#core/model/peer.ts';
 import type { SearchMessageType } from '#core/model/search.ts';
@@ -70,6 +71,11 @@ declare module '@fraqjs/plugin-kysely' {
     cecilia_message_search_state: MessageSearchStateTable;
     cecilia_message_types: MessageTypeTable;
     cecilia_dataline_dedup: DatalineDedupTable;
+    cecilia_mail: Omit<ChatEvents['client/mail'], 'uin'> & {
+      id: Generated<number>;
+      time: number;
+      unread: number;
+    };
   }
 }
 
@@ -290,6 +296,22 @@ export const messageSchema: SchemaDefinition = {
           create index cecilia_messages_peer_sender_time
           on cecilia_messages (scene, peer_uin, sender_uin, time desc, id desc)
         `.execute(db);
+      },
+    },
+    '012_mail': {
+      async up(db) {
+        await db.schema
+          .createTable('cecilia_mail')
+          .addColumn('id', 'integer', (column) => column.primaryKey().autoIncrement())
+          .addColumn('attachments', 'integer')
+          .addColumn('mailId', 'text', (column) => column.notNull().unique())
+          .addColumn('sender', 'text', (column) => column.notNull())
+          .addColumn('name', 'text', (column) => column.notNull())
+          .addColumn('subject', 'text', (column) => column.notNull())
+          .addColumn('preview', 'text', (column) => column.notNull())
+          .addColumn('time', 'integer', (column) => column.notNull())
+          .addColumn('unread', 'integer', (column) => column.notNull())
+          .execute();
       },
     },
   },

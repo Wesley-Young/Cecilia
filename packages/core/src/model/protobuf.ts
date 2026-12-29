@@ -178,27 +178,27 @@ export function tryDecodeUtf8(bytes: Uint8Array): string | null {
   }
 }
 
-function firstVarint(fields: readonly ProtoField[], fieldNumber: number): bigint | undefined {
+export function firstVarint(fields: readonly ProtoField[], fieldNumber: number): bigint | undefined {
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 0) return field.value;
   }
   return undefined;
 }
 
-function firstBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array | undefined {
+export function firstBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array | undefined {
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 2) return field.bytes;
   }
   return undefined;
 }
 
-function firstString(fields: readonly ProtoField[], fieldNumber: number): string | undefined {
+export function firstString(fields: readonly ProtoField[], fieldNumber: number): string | undefined {
   const bytes = firstBytes(fields, fieldNumber);
   if (!bytes) return undefined;
   return tryDecodeUtf8(bytes) ?? undefined;
 }
 
-function allBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array[] {
+export function allBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array[] {
   const out: Uint8Array[] = [];
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 2) {

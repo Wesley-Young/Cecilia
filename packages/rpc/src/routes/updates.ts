@@ -7,6 +7,7 @@ import type {
   GroupCategoriesState,
   GroupMember,
 } from '@acidify/cecilia-core/model/contact';
+import type { ChatEvents } from '@acidify/cecilia-core/model/events';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import type { NotificationUnreadCounts } from '@acidify/cecilia-core/model/notification';
@@ -66,6 +67,7 @@ export type ChatUpdate =
   | { type: 'faces' }
   /** The account's favorited custom face list was refreshed or cleared. */
   | { type: 'custom-faces' }
+  | { type: 'mail-changed' }
   /** The account's owned market face package list was refreshed. */
   | { type: 'market-faces' };
 
@@ -74,6 +76,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
   const unsubscribe = [
     ctx.on('client/login', (state) => push({ type: 'login', state })),
     ctx.on('sync/state', ({ syncing }) => push({ type: 'sync', syncing })),
+    ctx.on('store/mail-changed', () => push({ type: 'mail-changed' })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
     ctx.on('store/messages-synced', ({ peers }) => push({ type: 'messages-synced', peers })),
     ctx.on('store/search-index', (state) => push({ type: 'search-index', state })),
@@ -104,10 +107,13 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
 }
 
 /** Buffers context events into an async iterable until `signal` aborts. */
-async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): AsyncGenerator<ChatUpdate> {
-  const queue: ChatUpdate[] = [];
+async function* listen<T>(
+  signal: AbortSignal | undefined,
+  subscribe: (push: (event: T) => void) => () => void,
+): AsyncGenerator<T> {
+  const queue: T[] = [];
   let wake: (() => void) | undefined;
-  const off = subscribeChatUpdates(ctx, (update) => {
+  const off = subscribe((update) => {
     queue.push(update);
     wake?.();
   });
@@ -129,6 +135,11 @@ async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): Async
 
 export function updateRoutes(ctx: ChatContext) {
   return {
-    updates: publicProcedure.subscription(({ signal }) => listen(ctx, signal)),
+    updates: publicProcedure.subscription(({ signal }) =>
+      listen<ChatUpdate>(signal, (push) => subscribeChatUpdates(ctx, push)),
+    ),
+    mailReceived: publicProcedure.subscription(({ signal }) =>
+      listen<ChatEvents['client/mail']>(signal, (push) => ctx.on('store/mail', push)),
+    ),
   };
 }

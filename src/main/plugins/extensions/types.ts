@@ -1,3 +1,4 @@
+import type { ChatEvents } from '@acidify/cecilia-core/model/events';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import { type Disposable, DisposableBag } from '@acidify/cecilia-plugin-sdk';
 import type {
@@ -25,6 +26,8 @@ import type {
   ReadableMediaTarget,
   ResolvableMediaSegment,
 } from '@acidify/cecilia-plugin-sdk/main';
+
+import type { NotificationPrefs } from '#main/plugins/prefs/service.ts';
 
 export {
   type BeforeNotifyHook,
@@ -59,6 +62,7 @@ export interface BundledMainExtensionContext extends MainExtensionContext {
   readonly account: MainExtensionContext['account'] & {
     /** Whether the app is running against the mock client. */
     readonly isMock: boolean;
+    onMailReceived(listener: (mail: ChatEvents['client/mail'], prefs: NotificationPrefs) => void): Disposable;
     /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey from the active account backend. */
     fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
   };

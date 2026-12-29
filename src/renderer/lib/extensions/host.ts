@@ -191,7 +191,7 @@ function shallowEqualRecord(a: Record<string, unknown>, b: Record<string, unknow
   return true;
 }
 
-function subscribeExtensionEvent(id: string, event: string, listener: (payload: unknown) => void): Disposable {
+export function subscribeExtensionEvent(id: string, event: string, listener: (payload: unknown) => void): Disposable {
   let channel = eventChannels.get(id);
   if (!channel) {
     const listeners = new Map<string, Set<(payload: unknown) => void>>();
