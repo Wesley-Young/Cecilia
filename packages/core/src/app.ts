@@ -50,7 +50,7 @@ export function createAccount(
     profileUin: parseProfileUin(config.profileId),
   });
   if (installClient) installClient(ctx);
-  else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl });
+  else ctx.install(AcidifyPlugin, { signBridgeUrl: config.signBridgeUrl, profileDir: config.profileDir });
   ctx.install(FacesPlugin, { cacheDir: config.profileDir });
   ctx.install(ContactsPlugin, { profileDir: config.profileDir });
   ctx.install(ChatStorePlugin, {

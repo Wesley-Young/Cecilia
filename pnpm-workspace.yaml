@@ -3,7 +3,7 @@ packages:
   - "plugins/*"
   - "examples/*"
 catalog:
-  "@acidify/core": "2.0.0-rc.108"
+  "@acidify/core": "2.0.0-rc.109"
   "@fraqjs/kernel": "1.1.1"
   "@fraqjs/plugin-kysely": "1.1.0"
   "@tanstack/react-query": "5.105.2"

@@ -6,6 +6,7 @@
 - 技术栈：Electron + electron-vite、pnpm v12、TypeScript 7（只做类型检查）、Biome；业务逻辑是 `@fraqjs/kernel` 插件，数据库用 `@fraqjs/plugin-kysely`（`node:sqlite` + Kysely）；界面用 React、TanStack Query 和 HeroUI v3（Tailwind v4），不引入其他 UI 框架。`@acidify/core`、`@fraqjs/*`、Kysely 和 Electron 锁定精确版本。
 - 代码注释和标识符用英文，界面文案用中文。
 - 只在开发者要求时修改 `README.md` 和 `AGENTS.md`。实现变了不需要改 `AGENTS.md`；觉得某条约定需要增改时，先问开发者。
+- `skills/` 中的技能文档聚焦方法论、选型思路、设计品味、隐性运行时约束与源码/类型真源索引，不事无巨细罗列可从源码或 `.d.ts` 直接查到的 API 签名与参数表，避免随实现演进漂移。
 
 ## 进程与目录
 

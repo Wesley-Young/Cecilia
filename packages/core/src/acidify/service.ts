@@ -141,8 +141,8 @@ import type {
 } from '#core/model/sync.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
-import { resolveAppInfoJson } from './app-info.ts';
-import { createFileSignProvider } from './file-sign.ts';
+import { parsePcAppInfoSummary, resolveAppInfoJson } from './app-info.ts';
+import { type DeferredFileSignProvider, type FileSignerIdentity, FileSignHost } from './file-sign.ts';
 import type { IdentityCache } from './identities.ts';
 import {
   fromCollectionContent,
@@ -216,24 +216,11 @@ import {
   toInt8Array,
 } from './spi.ts';
 
-/** Structural view of `AcidifyClient.sendPacket` exported by `@acidify/core` (v2 raw packet binding). */
-interface RawSsoPacketClient {
-  sendPacket?: (
-    cmd: string,
-    payload: Int8Array,
-    timeoutMillis?: bigint,
-  ) => Promise<{
-    retCode: number;
-    command: string;
-    response: Int8Array;
-    sequence: number;
-    extra?: string | null;
-  }>;
-}
+import { join } from 'node:path';
 
 const ssoGetC2cMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetC2cMsg';
 const ssoGetGroupMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetGroupMsg';
-const rawMessageFetchTimeoutMs = 10_000n;
+const rawMessageFetchTimeoutMs = 10_000;
 
 const sessionKey = 'session';
 /** `ImgStore.BDHExpressionRoam` error code returned when the image is already in the account's favorite faces. */
@@ -304,6 +291,12 @@ function parseSessionJson(raw: string): StoredPcSession | undefined {
   }
 }
 
+function extractSessionGuidHex(raw: string): string {
+  const parsed = parseSessionJson(raw);
+  if (!Array.isArray(parsed?.guid) || parsed.guid.length === 0) return '';
+  return Buffer.from(parsed.guid.map((byte) => byte & 0xff)).toString('hex');
+}
+
 function hasA2(session: StoredPcSession | undefined): boolean {
   return Array.isArray(session?.a2) && session.a2.length > 0;
 }
@@ -371,6 +364,8 @@ interface Connection {
 export interface AcidifyOptions {
   /** Optional local bridge URL forwarding Sign API calls through the host's configured proxy session. */
   signBridgeUrl?: string | undefined;
+  /** Per-account profile directory for isolated persistent signer storage, or `null` when running in-memory. */
+  profileDir?: string | null | undefined;
 }
 
 /**
@@ -397,6 +392,7 @@ export class AcidifyClient extends ChatClient {
   private readonly settings: SettingsStore;
   private readonly identities: IdentityCache;
   private readonly signBridgeUrl: string | undefined;
+  private readonly fileSign: FileSignHost;
 
   constructor(
     ctx: ChatContext,
@@ -411,6 +407,11 @@ export class AcidifyClient extends ChatClient {
     this.settings = settings;
     this.identities = identities;
     this.signBridgeUrl = options.signBridgeUrl;
+    this.fileSign = new FileSignHost({
+      logger: ctx.logger,
+      getClient: () => this.connection?.client,
+      dataDir: options.profileDir ? join(options.profileDir, 'signer') : null,
+    });
   }
 
   get loginState(): LoginState {
@@ -451,17 +452,24 @@ export class AcidifyClient extends ChatClient {
 
     const appInfoJson = resolveAppInfoJson(settings.appInfo, settings.customAppInfo);
     if (!isComplete(settings) || settings.uin === null) {
+      await this.fileSign.clear();
+      if (this.disposed || this.generation !== generation) return;
       this.config = undefined;
       this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '请先完成账号设置' });
       return;
     }
     if (!appInfoJson) {
+      await this.fileSign.clear();
+      if (this.disposed || this.generation !== generation) return;
       this.config = undefined;
       this.hasSession = false;
       this.setState({ kind: 'unconfigured', message: '所选的协议版本已不可用，请重新选择' });
       return;
     }
+
+    await this.fileSign.syncSettings(settings.signUrl, parsePcAppInfoSummary(appInfoJson));
+    if (this.disposed || this.generation !== generation) return;
 
     this.config = {
       uin: settings.uin,
@@ -515,13 +523,13 @@ export class AcidifyClient extends ChatClient {
   }
 
   private async createConnection(config: ClientOptionsConfig, sessionJson?: string): Promise<Connection> {
-    let scope: CoroutineScope;
+    const scope = new CoroutineScope(true);
     let signProvider: SignProvider;
+    let fileSignHandle: DeferredFileSignProvider | undefined;
     if (isFileSignUrl(config.signUrl)) {
-      signProvider = await createFileSignProvider(config.signUrl, config.uin, this.ctx.logger);
-      scope = new CoroutineScope(true);
+      fileSignHandle = this.fileSign.createDeferredProvider(config.uin);
+      signProvider = fileSignHandle.provider;
     } else {
-      scope = new CoroutineScope(true);
       const signUrl = this.signBridgeUrl
         ? `${this.signBridgeUrl}/${Buffer.from(config.signUrl, 'utf8').toString('base64url')}`
         : config.signUrl;
@@ -537,6 +545,25 @@ export class AcidifyClient extends ChatClient {
       minLogLevel: 'INFO',
       onLog: createLogCallback(this.ctx.logger),
     });
+
+    if (fileSignHandle) {
+      const appInfo = parsePcAppInfoSummary(config.appInfoJson);
+      const identity: FileSignerIdentity = {
+        uin: config.uin,
+        guid: extractSessionGuidHex(client.sessionJson()),
+        qua: appInfo.qua,
+        version: appInfo.version,
+        subAppId: appInfo.subAppId,
+        qimei36: null,
+      };
+      try {
+        await fileSignHandle.ready(config.signUrl, identity, client);
+      } catch (error) {
+        await client.close().catch(() => {});
+        scope.cancel();
+        throw error;
+      }
+    }
 
     const abortController = new AbortController();
     const connection: Connection = {
@@ -920,6 +947,7 @@ export class AcidifyClient extends ChatClient {
     if (this.connection === connection) {
       this.connection = undefined;
       this.rkeys.clear();
+      this.fileSign.setOnline(false);
     }
     connection.abortController.abort();
     connection.unsubscribeEvents();
@@ -951,6 +979,7 @@ export class AcidifyClient extends ChatClient {
     if (!connection) return;
     this.connection = undefined;
     this.rkeys.clear();
+    this.fileSign.setOnline(false);
     connection.abortController.abort();
     connection.unsubscribeEvents();
     const disconnectError = new AppError('precondition_failed', '连接已断开');
@@ -2451,10 +2480,6 @@ export class AcidifyClient extends ChatClient {
       throw new AppError('bad_request', '暂不支持获取文件传输助手消息的 Protobuf');
     }
     const client = this.online();
-    const packetClient = client as unknown as RawSsoPacketClient;
-    if (typeof packetClient.sendPacket !== 'function') {
-      throw new AppError('bad_gateway', '当前 @acidify/core 版本暂不支持原始协议包接口，请升级依赖');
-    }
 
     try {
       const isFriend = peer.scene === 'friend';
@@ -2463,7 +2488,9 @@ export class AcidifyClient extends ChatClient {
         ? encodeSsoGetC2cMsgReq(await this.resolveFriendUid(client, peer.uin), seq, seq)
         : encodeSsoGetGroupMsgReq(peer.uin, seq, seq);
 
-      const ssoResponse = await packetClient.sendPacket(cmd, toInt8Array(reqBytes), rawMessageFetchTimeoutMs);
+      const ssoResponse = await client.sendPacket(cmd, toInt8Array(reqBytes), {
+        timeoutMillis: rawMessageFetchTimeoutMs,
+      });
       if (ssoResponse.retCode !== 0) {
         const detail = ssoResponse.extra?.trim();
         throw new AppError(
@@ -2496,6 +2523,7 @@ export class AcidifyClient extends ChatClient {
 
   private setState(state: LoginState) {
     this.state = state;
+    this.fileSign.setOnline(state.kind === 'online');
     this.ctx.emit('client/login', state);
   }
 
@@ -2504,6 +2532,7 @@ export class AcidifyClient extends ChatClient {
     this.generation += 1;
     this.loggingIn = undefined;
     await this.disconnect();
+    await this.fileSign.dispose();
     await this.identities.dispose();
   }
 }

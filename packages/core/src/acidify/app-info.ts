@@ -102,3 +102,35 @@ export function resolveAppInfoJson(appInfo: string, customAppInfo?: CustomAppInf
   }
   return bundledAppInfo(appInfo)?.json;
 }
+
+/** Normalized identity summary derived from a serialized `PcAppInfo` JSON string. */
+export interface PcAppInfoSummary {
+  qua: string;
+  version: string;
+  subAppId: number;
+}
+
+/** Extracts `qua`, `version` (`CurrentVersion`), and `subAppId` from a `PcAppInfo` JSON string. */
+export function parsePcAppInfoSummary(appInfoJson: string): PcAppInfoSummary {
+  const payload = JSON.parse(appInfoJson) as PcAppInfoPayload;
+  let osTag: string;
+  switch (payload.Os.toLowerCase()) {
+    case 'windows':
+      osTag = 'WIN';
+      break;
+    case 'mac':
+    case 'macos':
+      osTag = 'MAC';
+      break;
+    case 'linux':
+      osTag = 'LNX';
+      break;
+    default:
+      osTag = payload.Os.toUpperCase();
+  }
+  return {
+    qua: `V1_${osTag}_NQ_${payload.CurrentVersion.replaceAll('-', '_')}_GW_B`,
+    version: payload.CurrentVersion,
+    subAppId: payload.SubAppId,
+  };
+}
