@@ -150,12 +150,6 @@ import {
   fromCollectionItem,
   fromCollectionMediaUpload,
   fromCollectionOrder,
-  fromGroupMsgMask,
-  fromGroupRequestType,
-  fromQzoneCommentRef,
-  fromQzoneFeedRef,
-  fromRecallReceipt,
-  fromSyncCursor,
   toCollectionContent,
   toCollectionCreateResult,
   toCollectionCustomGroupList,
@@ -166,47 +160,50 @@ import {
   toCollectionGroupMappingPage,
   toCollectionPage,
   toCollectionUserInfo,
-  toCustomFace,
-  toDatalineDeviceType,
-  toDatalineMessage,
-  toDatalineOutgoingSegments,
-  toDataUrl,
-  toDisconnectNotice,
-  toFaceDetailResult,
-  toForwardedMessage,
+} from './mapper/collection.ts';
+import { toPeerFromModel, toPeerInput, toUinList } from './mapper/common.ts';
+import {
+  fromGroupMsgMask,
   toFriend,
   toFriendCategory,
-  toFriendNotification,
-  toFriendNudgeEvent,
   toGroup,
-  toGroupAlbumMediaPage,
-  toGroupAlbumPage,
   toGroupAnnouncement,
-  toGroupEssencePage,
-  toGroupFileList,
   toGroupMember,
   toGroupMsgMask,
-  toGroupNotificationPage,
-  toGroupNudgeEvent,
-  toInfoSyncSnapshot,
+  toUserProfile,
+} from './mapper/contact.ts';
+import { toGroupEssencePage } from './mapper/essence.ts';
+import {
+  toCustomFace,
+  toFaceDetailResult,
   toMarketFace,
   toMarketFacePackage,
-  toOutgoingSegments,
-  toPeerFromModel,
-  toPeerInput,
-  toQrCodeState,
+  toSystemFaceCatalog,
+} from './mapper/face.ts';
+import { toGroupAlbumMediaPage, toGroupAlbumPage } from './mapper/group-album.ts';
+import { toGroupFileList } from './mapper/group-file.ts';
+import { toDataUrl, toDisconnectNotice, toQrCodeState } from './mapper/login.ts';
+import {
+  fromRecallReceipt,
+  toDatalineDeviceType,
+  toDatalineMessage,
+  toForwardedMessage,
+  toFriendNudgeEvent,
+  toGroupNudgeEvent,
+  toReactionUser,
+  toRemoteMessage,
+} from './mapper/message.ts';
+import { fromGroupRequestType, toFriendNotification, toGroupNotificationPage } from './mapper/notification.ts';
+import {
+  fromQzoneCommentRef,
+  fromQzoneFeedRef,
   toQzoneCommentPage,
   toQzoneFeed,
   toQzoneFeedDetail,
   toQzoneReplyPage,
-  toReactionUser,
-  toRemoteMessage,
-  toSyncFriendMessages,
-  toSyncGroupMessages,
-  toSystemFaceCatalog,
-  toUinList,
-  toUserProfile,
-} from './mapper.ts';
+} from './mapper/qzone.ts';
+import { toDatalineOutgoingSegments, toOutgoingSegments } from './mapper/segment.ts';
+import { fromSyncCursor, toInfoSyncSnapshot, toSyncFriendMessages, toSyncGroupMessages } from './mapper/sync.ts';
 import { MediaRKeyCache } from './rkey-cache.ts';
 import {
   createFaceDetailProvider,

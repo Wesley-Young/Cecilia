@@ -3,7 +3,7 @@ import type { Logger } from '@fraqjs/kernel';
 
 import type { FaceDetailLookup } from '#core/client/service.ts';
 import type { IdentityCache } from './identities.ts';
-import { fromFaceDetail } from './mapper.ts';
+import { fromFaceDetail } from './mapper/face.ts';
 import { remapAcidifyStack } from './sourcemap.ts';
 
 export const toInt8Array = (data: Uint8Array): Int8Array =>
