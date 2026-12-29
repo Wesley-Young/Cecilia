@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-slash-face",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "description": "Slash system face trigger plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-auto-pangu",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "description": "Auto Pangu spacing plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

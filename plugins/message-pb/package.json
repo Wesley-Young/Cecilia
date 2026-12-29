@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-message-pb",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "description": "Raw Protobuf message inspector plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

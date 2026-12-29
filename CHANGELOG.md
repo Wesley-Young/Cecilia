@@ -2,6 +2,29 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.28.1] - 2026-12-29
+
+### Features
+
+- Expose react-dom from plugin SDK ([7fe49e6](https://github.com/Wesley-Young/Cecilia/commit/7fe49e6fdddd7da283b26df060bca06d1d15e1c0))
+- Support installing plugins from GitHub repositories ([af1d4e2](https://github.com/Wesley-Young/Cecilia/commit/af1d4e2237244f07e64d0b72315f29967d2be77b))
+
+### Bug Fixes
+
+- Fix redirected fetchs ([bd31425](https://github.com/Wesley-Young/Cecilia/commit/bd31425624025cd7e655eb82632475508081b74a))
+- Fix unexpected end of JSON input on certain tRPC procedures ([4ffe417](https://github.com/Wesley-Young/Cecilia/commit/4ffe4176282e005073b65e1a61a818a573d0b19b))
+
+### Improvements & Refactors
+
+- Move example plugins to external repositories ([02c33de](https://github.com/Wesley-Young/Cecilia/commit/02c33de3041e1311bb5ab13779a83630531196a6))
+
+### Other Changes
+
+- Bump core to rc.111, fixing proto issues ([607efa3](https://github.com/Wesley-Young/Cecilia/commit/607efa320581c07b8e023a7f6a7013eff47f8e70))
+- Fixed the badge font clipped on Windows ([#58](https://github.com/Wesley-Young/Cecilia/issues/58)) ([72a09ab](https://github.com/Wesley-Young/Cecilia/commit/72a09abe1b000ca3b4f643a8afe919f2496cd1c4))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.28.0...v0.28.1
+
 ## [v0.28.0] - 2026-12-29
 
 ### Features
