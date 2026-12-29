@@ -9,6 +9,8 @@ import {
   extensionIdPattern,
   extensionMethodPattern,
   extensionStorageScopes,
+  type GitHubPluginPreview,
+  githubRepoPattern,
   maxPluginZipFileBytes,
   type PluginUpdatesState,
 } from '@acidify/cecilia-core/model/extension';
@@ -751,6 +753,14 @@ export interface ExtensionsSession {
   openPluginDir(id: string): Promise<void>;
   prepareInstallFromZip(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
   prepareInstallFromZipBytes(bytes: Uint8Array): Promise<ExternalPluginInstallPreview>;
+  inspectGitHubPlugin(
+    input: { repo: string; includePrerelease?: boolean },
+    signal?: AbortSignal,
+  ): Promise<GitHubPluginPreview>;
+  prepareInstallFromGitHub(
+    input: { repo: string; tag: string; assetName: string; includePrerelease?: boolean },
+    signal?: AbortSignal,
+  ): Promise<ExternalPluginInstallPreview>;
   prepareInstallFromFolder(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
   prepareLinkDevFolder(): Promise<{ cancelled: boolean; preview?: ExternalPluginInstallPreview }>;
   confirmInstall(token: string): Promise<{ installedId: string; state: ExtensionsState }>;
@@ -1543,6 +1553,24 @@ export function createShellRouter(
           }),
         )
         .mutation(({ input }) => extensions.prepareInstallFromZipBytes(Buffer.from(input.dataBase64, 'base64'))),
+      inspectGitHubPlugin: t.procedure
+        .input(
+          z.object({
+            repo: z.string().trim().min(1, '请输入 GitHub 仓库').max(256, '输入内容过长'),
+            includePrerelease: z.boolean().optional(),
+          }),
+        )
+        .mutation(({ input, signal }) => extensions.inspectGitHubPlugin(input, signal)),
+      prepareInstallFromGitHub: t.procedure
+        .input(
+          z.object({
+            repo: z.string().trim().min(1).max(128).regex(githubRepoPattern, '无效的 GitHub 仓库'),
+            tag: z.string().trim().min(1).max(128),
+            assetName: z.string().trim().min(1).max(200),
+            includePrerelease: z.boolean().optional(),
+          }),
+        )
+        .mutation(({ input, signal }) => extensions.prepareInstallFromGitHub(input, signal)),
       prepareInstallFromFolder: t.procedure.mutation(() => extensions.prepareInstallFromFolder()),
       prepareLinkDevFolder: t.procedure.mutation(() => extensions.prepareLinkDevFolder()),
       confirmInstall: t.procedure

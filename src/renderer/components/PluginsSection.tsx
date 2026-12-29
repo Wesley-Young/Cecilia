@@ -5,19 +5,27 @@ import {
   type ExtensionSnapshot,
   type ExternalPluginInstallPreview,
   type ExternalPluginUpdateConfig,
+  type GitHubPluginPreview,
   maxPluginZipFileBytes,
   type PluginUpdateItemState,
+  parseGitHubPluginInput,
 } from '@acidify/cecilia-core/model/extension';
 import {
   Accordion,
   AlertDialog,
   Button,
+  Checkbox,
   Chip,
   Dropdown,
+  Input,
+  Label,
+  ListBox,
   Modal,
+  Select,
   Separator,
   Spinner,
   Switch,
+  TextField,
   toast,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -58,6 +66,7 @@ import {
   ShieldAlert,
   Smile,
   Sparkles,
+  Star,
   Terminal,
   Trash2,
   TriangleAlert,
@@ -878,6 +887,10 @@ function InstallPluginDialog({
   }
   const previousUpdateInfo = diff?.previousUpdate ? updateSourceSummary(diff.previousUpdate) : undefined;
   const nextUpdateInfo = manifest?.update ? updateSourceSummary(manifest.update) : undefined;
+  const sourceRepoMismatch =
+    Boolean(active?.sourceGitHubRepo) &&
+    manifest?.update?.provider === 'github-release' &&
+    manifest.update.repo.toLowerCase() !== active?.sourceGitHubRepo?.toLowerCase();
 
   return (
     <AlertDialog.Backdrop
@@ -925,6 +938,15 @@ function InstallPluginDialog({
                   <span className="break-all font-mono font-medium">
                     新：{nextUpdateInfo ? nextUpdateInfo.target : '已移除更新源'}
                   </span>
+                </div>
+              </div>
+            )}
+            {sourceRepoMismatch && active?.sourceGitHubRepo && manifest?.update?.provider === 'github-release' && (
+              <div className="flex flex-col gap-1.5 rounded-xl border border-warning/35 bg-warning-soft/50 px-3 py-2.5 text-warning-soft-foreground text-xs">
+                <p className="font-semibold">更新源与安装仓库不一致</p>
+                <div className="flex flex-col gap-1 text-[11px]">
+                  <span className="break-all font-mono opacity-80">来源仓库：{active.sourceGitHubRepo}</span>
+                  <span className="break-all font-mono font-medium">声明更新源：{manifest.update.repo}</span>
                 </div>
               </div>
             )}
@@ -983,6 +1005,327 @@ function InstallPluginDialog({
         </AlertDialog.Dialog>
       </AlertDialog.Container>
     </AlertDialog.Backdrop>
+  );
+}
+
+function formatPublishDate(iso: string | undefined): string | undefined {
+  if (!iso) return undefined;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return undefined;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function InstallFromGitHubDialog({
+  isOpen,
+  onClose,
+  onOpenLink,
+  onPrepared,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onOpenLink?: (url: string) => void;
+  onPrepared: (preview: ExternalPluginInstallPreview) => void;
+}) {
+  const [repoInput, setRepoInput] = useState('');
+  const [includePrerelease, setIncludePrerelease] = useState(false);
+  const [preview, setPreview] = useState<GitHubPluginPreview>();
+  const [selectedAsset, setSelectedAsset] = useState('');
+
+  const inspectMutation = useMutation(
+    shell.extensions.inspectGitHubPlugin.mutationOptions({
+      onSuccess: (data) => {
+        setPreview(data);
+        setSelectedAsset(data.assets[0]?.name ?? '');
+      },
+    }),
+  );
+
+  const prepareMutation = useMutation(
+    shell.extensions.prepareInstallFromGitHub.mutationOptions({
+      onSuccess: (installPreview) => {
+        onClose();
+        onPrepared(installPreview);
+      },
+    }),
+  );
+
+  const resetInspect = inspectMutation.reset;
+  const resetPrepare = prepareMutation.reset;
+
+  useEffect(() => {
+    if (!isOpen) {
+      setRepoInput('');
+      setIncludePrerelease(false);
+      setPreview(undefined);
+      setSelectedAsset('');
+      resetInspect();
+      resetPrepare();
+    }
+  }, [isOpen, resetInspect, resetPrepare]);
+
+  const busy = inspectMutation.isPending || prepareMutation.isPending;
+  const parsedInput = parseGitHubPluginInput(repoInput);
+  const activeAsset = preview?.assets.find((asset) => asset.name === selectedAsset) ?? preview?.assets[0];
+  const errorText = prepareMutation.error
+    ? errorMessage(prepareMutation.error)
+    : inspectMutation.error
+      ? errorMessage(inspectMutation.error)
+      : undefined;
+  const publishedDate = formatPublishDate(preview?.publishedAt);
+
+  const handleInspect = () => {
+    const trimmed = repoInput.trim();
+    if (!trimmed || busy) return;
+    prepareMutation.reset();
+    inspectMutation.mutate({ repo: trimmed, includePrerelease });
+  };
+
+  const handleDownload = () => {
+    if (!preview || !activeAsset || busy) return;
+    prepareMutation.mutate({
+      repo: preview.repo,
+      tag: preview.tag,
+      assetName: activeAsset.name,
+      includePrerelease,
+    });
+  };
+
+  return (
+    <Modal.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && !prepareMutation.isPending && onClose()}
+      isDismissable={!prepareMutation.isPending}
+      isKeyboardDismissDisabled={prepareMutation.isPending}
+      className="app-no-drag"
+    >
+      <Modal.Container>
+        <Modal.Dialog className="w-104 max-w-[calc(100vw-2rem)]">
+          <Modal.Header>
+            <Modal.Heading>从 GitHub 安装插件</Modal.Heading>
+          </Modal.Header>
+          <Modal.Body className="flex max-h-[calc(100vh-14rem)] flex-col gap-3 overflow-y-auto pt-1 pb-2 text-foreground">
+            <form
+              className="flex flex-col gap-2.5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleInspect();
+              }}
+              noValidate
+            >
+              <div className="flex items-end gap-2">
+                <TextField
+                  variant="secondary"
+                  value={repoInput}
+                  isDisabled={prepareMutation.isPending}
+                  onChange={(value) => {
+                    setRepoInput(value);
+                    setPreview(undefined);
+                    setSelectedAsset('');
+                    inspectMutation.reset();
+                    prepareMutation.reset();
+                  }}
+                  className="min-w-0 flex-1"
+                >
+                  <Label className="font-medium text-xs">GitHub 仓库</Label>
+                  <Input
+                    autoFocus
+                    spellCheck={false}
+                    placeholder="owner/repo 或仓库链接"
+                    className="font-mono text-xs"
+                  />
+                </TextField>
+                {preview && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    isIconOnly
+                    aria-label="重新获取"
+                    isPending={inspectMutation.isPending}
+                    isDisabled={prepareMutation.isPending}
+                    onPress={handleInspect}
+                    className="size-9 shrink-0 rounded-xl text-muted hover:text-foreground"
+                  >
+                    <RefreshCw className={`size-4 ${inspectMutation.isPending ? 'animate-spin' : ''}`} />
+                  </Button>
+                )}
+              </div>
+
+              <Checkbox
+                variant="secondary"
+                isSelected={includePrerelease}
+                isDisabled={busy}
+                onChange={(checked) => {
+                  setIncludePrerelease(checked);
+                  setPreview(undefined);
+                  setSelectedAsset('');
+                  inspectMutation.reset();
+                  prepareMutation.reset();
+                }}
+              >
+                <Checkbox.Content>
+                  <Checkbox.Control>
+                    <Checkbox.Indicator />
+                  </Checkbox.Control>
+                  <Label className="text-muted text-xs">包含预发布版本</Label>
+                </Checkbox.Content>
+              </Checkbox>
+            </form>
+
+            {preview && (
+              <div className="flex flex-col gap-2.5 rounded-xl border border-separator bg-default/40 px-3.5 py-3 text-xs">
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      {onOpenLink ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLink(preview.repoUrl)}
+                          title={preview.repo}
+                          className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-sm font-medium font-mono text-foreground text-sm hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+                        >
+                          <span className="truncate">{preview.repo}</span>
+                          <ArrowUpRight className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <p className="truncate font-medium font-mono text-foreground text-sm">{preview.repo}</p>
+                      )}
+                    </div>
+                    {preview.stars !== undefined && (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-muted tabular-nums">
+                        <Star className="size-3" aria-hidden="true" />
+                        {preview.stars}
+                      </span>
+                    )}
+                  </div>
+                  {preview.description && (
+                    <p className="line-clamp-2 text-muted text-xs leading-relaxed">{preview.description}</p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-separator border-t pt-2.5">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {onOpenLink ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenLink(preview.releaseUrl)}
+                        className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-sm font-medium font-mono text-foreground tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        <span className="truncate">{preview.tag}</span>
+                        <ArrowUpRight className="size-3 shrink-0 text-muted" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="truncate font-medium font-mono text-foreground tabular-nums">{preview.tag}</span>
+                    )}
+                    {preview.prerelease && (
+                      <Chip size="sm" variant="soft" color="warning" className="h-5 shrink-0 px-2 text-[11px]">
+                        预发布
+                      </Chip>
+                    )}
+                  </div>
+                  {publishedDate && <span className="shrink-0 font-mono text-muted tabular-nums">{publishedDate}</span>}
+                </div>
+
+                {preview.installedPlugin && (
+                  <div className="rounded-lg bg-accent-soft px-2.5 py-1.5 text-accent-soft-foreground">
+                    已安装 {preview.installedPlugin.name}{' '}
+                    <span className="font-mono tabular-nums">v{preview.installedPlugin.version}</span>
+                  </div>
+                )}
+
+                {preview.assets.length === 1 && activeAsset ? (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-separator bg-surface px-2.5 py-2">
+                    <span className="flex min-w-0 items-center gap-1.5 font-mono text-foreground">
+                      <FileArchive className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                      <span className="truncate">{activeAsset.name}</span>
+                    </span>
+                    {activeAsset.size > 0 && (
+                      <span className="shrink-0 font-mono text-muted tabular-nums">{fileSize(activeAsset.size)}</span>
+                    )}
+                  </div>
+                ) : (
+                  <Select
+                    variant="secondary"
+                    value={activeAsset?.name ?? ''}
+                    isDisabled={prepareMutation.isPending}
+                    onChange={(next) => {
+                      if (typeof next === 'string') setSelectedAsset(next);
+                    }}
+                  >
+                    <Label className="font-medium text-xs">选择安装包</Label>
+                    <Select.Trigger>
+                      <Select.Value />
+                      <Select.Indicator />
+                    </Select.Trigger>
+                    <Select.Popover className="app-no-drag">
+                      <ListBox>
+                        {preview.assets.map((asset) => (
+                          <ListBox.Item key={asset.name} id={asset.name} textValue={asset.name}>
+                            <div className="flex w-full items-center justify-between gap-3">
+                              <span className="truncate font-mono text-xs">{asset.name}</span>
+                              {asset.size > 0 && (
+                                <span className="shrink-0 font-mono text-muted text-xs tabular-nums">
+                                  {fileSize(asset.size)}
+                                </span>
+                              )}
+                            </div>
+                            <ListBox.ItemIndicator />
+                          </ListBox.Item>
+                        ))}
+                      </ListBox>
+                    </Select.Popover>
+                  </Select>
+                )}
+              </div>
+            )}
+
+            {errorText && (
+              <div className="flex flex-col items-start gap-1.5">
+                <p className="text-danger text-xs leading-relaxed">{errorText}</p>
+                {parsedInput && onOpenLink && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenLink(`https://github.com/${parsedInput.repo}/releases`)}
+                    className="inline-flex cursor-pointer items-center gap-0.5 text-muted text-xs hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    在浏览器打开 Releases 手动下载
+                    <ArrowUpRight className="size-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" onPress={onClose} isDisabled={prepareMutation.isPending}>
+              取消
+            </Button>
+            {preview ? (
+              <Button
+                variant="primary"
+                isPending={prepareMutation.isPending}
+                isDisabled={!activeAsset || inspectMutation.isPending}
+                onPress={handleDownload}
+              >
+                <Download className="size-3.5" aria-hidden="true" />
+                下载
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                isPending={inspectMutation.isPending}
+                isDisabled={!repoInput.trim()}
+                onPress={handleInspect}
+              >
+                查看
+              </Button>
+            )}
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   );
 }
 
@@ -1052,6 +1395,7 @@ export default function PluginsSection() {
   const [configuringId, setConfiguringId] = useState<string>();
   const [uninstallingItem, setUninstallingItem] = useState<ExtensionSnapshot>();
   const [pendingInstall, setPendingInstall] = useState<ExternalPluginInstallPreview>();
+  const [githubDialogOpen, setGithubDialogOpen] = useState(false);
   const [droppingZip, setDroppingZip] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const batchQueueRef = useRef<string[]>([]);
@@ -1287,6 +1631,7 @@ export default function PluginsSection() {
   const dialogBusy =
     detailsId !== undefined ||
     configuringId !== undefined ||
+    githubDialogOpen ||
     uninstallingItem !== undefined ||
     pendingInstall !== undefined ||
     preparing ||
@@ -1481,11 +1826,13 @@ export default function PluginsSection() {
                   aria-label="选择安装方式"
                   className="gap-0.5"
                   onAction={(key) => {
+                    if (key === 'github') setGithubDialogOpen(true);
                     if (key === 'zip') prepareFromZip.mutate();
                     if (key === 'folder') prepareFromFolder.mutate();
                     if (key === 'dev-link') prepareLinkDevFolder.mutate();
                   }}
                 >
+                  <ContextMenuItem id="github" icon={<FolderGit2 className="size-3.5" />} label="从 GitHub 安装" />
                   <ContextMenuItem id="zip" icon={<FileArchive className="size-3.5" />} label="从 ZIP 安装" />
                   <ContextMenuItem id="folder" icon={<FolderPlus className="size-3.5" />} label="从目录安装" />
                   {developerMode && (
@@ -1624,6 +1971,13 @@ export default function PluginsSection() {
         customPanel={configuringPanel}
         onClose={() => setConfiguringId(undefined)}
         onUpdateConfig={handleUpdateConfig}
+      />
+
+      <InstallFromGitHubDialog
+        isOpen={githubDialogOpen}
+        onClose={() => setGithubDialogOpen(false)}
+        onOpenLink={openExternalLink}
+        onPrepared={openInstallPreview}
       />
 
       <InstallPluginDialog

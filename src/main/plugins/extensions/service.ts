@@ -16,6 +16,7 @@ import {
   extensionCacheCategories,
   extensionIdPattern,
   extensionMethodPattern,
+  type GitHubPluginPreview,
   type PluginUpdatesState,
 } from '@acidify/cecilia-core/model/extension';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
@@ -345,6 +346,10 @@ export class ExtensionHostService {
   private offAccountProfiles: (() => void) | undefined;
   private lastAccountSnapshot: ExtensionAccountSnapshot | undefined;
   private readonly pendingInstalls = new Map<string, PendingExternalInstall>();
+  private readonly githubPreviewCache = new Map<
+    string,
+    { expiresAt: number; preview: Omit<GitHubPluginPreview, 'installedPlugin'> }
+  >();
   private readonly kvQueues = new Map<string, Promise<unknown>>();
   private persistedState: PersistedHostState;
   private safeMode: boolean;
@@ -900,6 +905,7 @@ export class ExtensionHostService {
       updateDiff?: ExternalPluginUpdateDiff;
       changelog?: string;
       releaseUrl?: string;
+      sourceGitHubRepo?: string;
     },
   ): ExternalPluginInstallPreview {
     const existing = this.records.get(validated.manifest.id);
@@ -916,6 +922,7 @@ export class ExtensionHostService {
       ...(options?.updateDiff ? { updateDiff: options.updateDiff } : {}),
       ...(options?.changelog ? { changelog: options.changelog } : {}),
       ...(options?.releaseUrl ? { releaseUrl: options.releaseUrl } : {}),
+      ...(options?.sourceGitHubRepo ? { sourceGitHubRepo: options.sourceGitHubRepo } : {}),
     };
   }
 
@@ -970,6 +977,11 @@ export class ExtensionHostService {
 
   private async stageZipAndBuildPreview(
     extractor: (stagingDir: string) => Promise<void>,
+    options?: {
+      changelog?: string;
+      releaseUrl?: string;
+      sourceGitHubRepo?: string;
+    },
   ): Promise<ExternalPluginInstallPreview> {
     await this.cleanupAllPendingInstalls();
     await mkdir(this.options.pluginsDir, { recursive: true });
@@ -986,7 +998,7 @@ export class ExtensionHostService {
         this.options.appVersion,
       );
       this.pendingInstalls.set(token, { kind: 'staged-zip', stagingDir, validated });
-      return this.buildInstallPreview(token, validated);
+      return this.buildInstallPreview(token, validated, options);
     } catch (error) {
       await rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
       throw toTRPCError(error);
@@ -1017,6 +1029,94 @@ export class ExtensionHostService {
   prepareInstallFromZipBytes(bytes: Uint8Array): Promise<ExternalPluginInstallPreview> {
     return this.enqueueTransition(async () =>
       this.stageZipAndBuildPreview((stagingDir) => extractExternalPluginZipBytes(bytes, stagingDir)),
+    );
+  }
+
+  private findInstalledPluginByGitHubRepo(repo: string): GitHubPluginPreview['installedPlugin'] {
+    const target = repo.toLowerCase();
+    for (const record of this.records.values()) {
+      const manifest = record.definition.manifest;
+      if (manifest.source !== 'external') continue;
+      if (manifest.update?.provider === 'github-release' && manifest.update.repo.toLowerCase() === target) {
+        return { id: manifest.id, name: manifest.name, version: manifest.version };
+      }
+    }
+    return undefined;
+  }
+
+  private cacheGitHubPreview(preview: Omit<GitHubPluginPreview, 'installedPlugin'>) {
+    const now = Date.now();
+    for (const [key, entry] of this.githubPreviewCache) {
+      if (entry.expiresAt <= now) this.githubPreviewCache.delete(key);
+    }
+    while (this.githubPreviewCache.size >= 20) {
+      const oldest = this.githubPreviewCache.keys().next().value;
+      if (!oldest) break;
+      this.githubPreviewCache.delete(oldest);
+    }
+    const key = `${preview.repo.toLowerCase()}|${preview.tag}`;
+    this.githubPreviewCache.set(key, { expiresAt: now + 5 * 60 * 1000, preview });
+  }
+
+  /** Fetches public GitHub Release metadata for a plugin repository so the user can preview before downloading. */
+  async inspectGitHubPlugin(
+    input: { repo: string; includePrerelease?: boolean },
+    signal?: AbortSignal,
+  ): Promise<GitHubPluginPreview> {
+    try {
+      const preview = await this.updater.inspectGitHubRepo(input, signal);
+      this.cacheGitHubPreview(preview);
+      const installedPlugin = this.findInstalledPluginByGitHubRepo(preview.repo);
+      return {
+        ...preview,
+        ...(installedPlugin ? { installedPlugin } : {}),
+      };
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+  }
+
+  /** Downloads, SHA-256-verifies, and stages a `.zip` asset from a GitHub Release for user confirmation. */
+  async prepareInstallFromGitHub(
+    input: { repo: string; tag: string; assetName: string; includePrerelease?: boolean },
+    signal?: AbortSignal,
+  ): Promise<ExternalPluginInstallPreview> {
+    const cacheKey = `${input.repo.toLowerCase()}|${input.tag}`;
+    const cached = this.githubPreviewCache.get(cacheKey);
+    let preview = cached && cached.expiresAt > Date.now() ? cached.preview : undefined;
+    if (!preview) {
+      try {
+        preview = await this.updater.inspectGitHubRepo(
+          { repo: input.repo, tag: input.tag, includePrerelease: input.includePrerelease },
+          signal,
+        );
+        this.cacheGitHubPreview(preview);
+      } catch (error) {
+        throw toTRPCError(error);
+      }
+    }
+
+    const asset = preview.assets.find((item) => item.name === input.assetName);
+    if (!asset) {
+      throw new TRPCError({
+        code: 'NOT_FOUND',
+        message: `Release「${preview.tag}」中未找到附件「${input.assetName}」`,
+      });
+    }
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.updater.downloadGitHubAsset(asset, signal);
+    } catch (error) {
+      throw toTRPCError(error);
+    }
+
+    const resolvedPreview = preview;
+    return this.enqueueTransition(async () =>
+      this.stageZipAndBuildPreview((stagingDir) => extractExternalPluginZipBytes(bytes, stagingDir), {
+        sourceGitHubRepo: resolvedPreview.repo,
+        releaseUrl: resolvedPreview.releaseUrl,
+      }),
     );
   }
 

@@ -90,6 +90,93 @@ export interface ExternalPluginInstallPreview {
   changelog?: string;
   /** Optional release page URL shown alongside an update confirmation preview. */
   releaseUrl?: string;
+  /** Source GitHub `owner/name` repository when staged via GitHub install. */
+  sourceGitHubRepo?: string;
+}
+
+/** One downloadable `.zip` asset found on a GitHub Release. */
+export interface GitHubPluginReleaseAsset {
+  name: string;
+  size: number;
+  downloadUrl: string;
+  sha256?: string;
+  sha256Url?: string;
+}
+
+/** Pre-download metadata returned when inspecting a GitHub plugin repository (`owner/repo`). */
+export interface GitHubPluginPreview {
+  repo: string;
+  repoUrl: string;
+  description?: string;
+  stars?: number;
+  tag: string;
+  version: string;
+  releaseName?: string;
+  releaseUrl: string;
+  prerelease: boolean;
+  publishedAt?: string;
+  assets: readonly GitHubPluginReleaseAsset[];
+  /** Currently installed external plugin matching `update.repo === repo` (if any). */
+  installedPlugin?: {
+    id: string;
+    name: string;
+    version: string;
+  };
+}
+
+/**
+ * Parses user-entered GitHub plugin input (`owner/repo`, `github.com/owner/repo`, or a full GitHub URL including
+ * optional `/releases/tag/<tag>`) into a normalized repository slug and optional release tag.
+ */
+export function parseGitHubPluginInput(raw: string): { repo: string; tag?: string } | null {
+  let trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Strip surrounding angle brackets or quotes if pasted from Markdown/CLI.
+  trimmed = trimmed.replace(/^["'<]+|["'>]+$/g, '').trim();
+  if (!trimmed) return null;
+
+  let repoCandidate: string;
+  let tag: string | undefined;
+
+  if (/^https?:\/\//i.test(trimmed) || /^(?:www\.)?github\.com\//i.test(trimmed)) {
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    let parsed: URL;
+    try {
+      parsed = new URL(withScheme);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'github.com' && host !== 'www.github.com') return null;
+    const segments = parsed.pathname
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => {
+        try {
+          return decodeURIComponent(seg);
+        } catch {
+          return seg;
+        }
+      });
+    if (segments.length < 2) return null;
+    const owner = segments[0] ?? '';
+    const rawName = (segments[1] ?? '').replace(/\.git$/i, '');
+    repoCandidate = `${owner}/${rawName}`;
+    if (segments[2] === 'releases' && segments[3] === 'tag' && segments[4]) {
+      tag = segments.slice(4).join('/').trim() || undefined;
+    }
+  } else {
+    const cleaned = trimmed.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
+    const parts = cleaned.split('/').filter(Boolean);
+    if (parts.length !== 2) return null;
+    repoCandidate = `${parts[0]}/${parts[1]}`;
+  }
+
+  if (!githubRepoPattern.test(repoCandidate) || repoCandidate.length > 128) return null;
+  const [owner, name] = repoCandidate.split('/');
+  if (!owner || !name || owner === '.' || owner === '..' || name === '.' || name === '..') return null;
+  return { repo: `${owner}/${name}`, ...(tag ? { tag } : {}) };
 }
 
 /** Per-plugin update check / download status tracked by the main-process plugin updater. */

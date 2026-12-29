@@ -2,9 +2,12 @@ import { AppError } from '@acidify/cecilia-core/errors';
 import {
   type ExtensionManifest,
   type ExternalPluginUpdateConfig,
+  type GitHubPluginPreview,
+  type GitHubPluginReleaseAsset,
   maxPluginZipFileBytes,
   type PluginUpdateItemState,
   type PluginUpdatesState,
+  parseGitHubPluginInput,
   pluginApiVersion,
   sameExternalUpdateConfig,
 } from '@acidify/cecilia-core/model/extension';
@@ -101,11 +104,20 @@ const githubAssetSchema = z.object({
 
 const githubReleaseSchema = z.object({
   tag_name: z.string(),
+  name: z.string().nullable().optional(),
   draft: z.boolean().optional(),
   prerelease: z.boolean().optional(),
+  published_at: z.string().nullable().optional(),
   body: z.string().nullable().optional(),
   html_url: z.string().optional(),
   assets: z.array(githubAssetSchema).default([]),
+});
+
+const githubRepoSchema = z.object({
+  full_name: z.string().optional(),
+  description: z.string().nullable().optional(),
+  stargazers_count: z.number().nonnegative().optional(),
+  html_url: z.string().optional(),
 });
 
 type GitHubReleasePayload = z.output<typeof githubReleaseSchema>;
@@ -664,6 +676,241 @@ export class PluginUpdater {
       this.restoreAvailableState(id);
     }
     return this.getState();
+  }
+
+  /**
+   * Inspects a public GitHub repository's release metadata and `.zip` assets so the user can review before downloading.
+   */
+  async inspectGitHubRepo(
+    input: { repo: string; tag?: string; includePrerelease?: boolean },
+    externalSignal?: AbortSignal,
+  ): Promise<Omit<GitHubPluginPreview, 'installedPlugin'>> {
+    const parsedInput = parseGitHubPluginInput(input.repo);
+    if (!parsedInput) {
+      throw new AppError('bad_request', '请输入有效的 GitHub 仓库（例如 owner/repo 或仓库链接）');
+    }
+    const requestedRepo = parsedInput.repo;
+    const requestedTag = input.tag?.trim() || parsedInput.tag;
+    const includePrerelease = input.includePrerelease === true;
+
+    const signal = AbortSignal.any([
+      this.abortController.signal,
+      AbortSignal.timeout(metadataRequestTimeoutMs),
+      ...(externalSignal ? [externalSignal] : []),
+    ]);
+
+    const headers: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': this.options.userAgent,
+      'X-GitHub-Api-Version': '2022-11-28',
+    };
+
+    const releaseEndpoint = requestedTag
+      ? `https://api.github.com/repos/${requestedRepo}/releases/tags/${encodeURIComponent(requestedTag)}`
+      : includePrerelease
+        ? `https://api.github.com/repos/${requestedRepo}/releases?per_page=10`
+        : `https://api.github.com/repos/${requestedRepo}/releases/latest`;
+    const repoEndpoint = `https://api.github.com/repos/${requestedRepo}`;
+
+    try {
+      const [releaseOutcome, repoOutcome] = await Promise.all([
+        this.fetchWithSafeRedirects(releaseEndpoint, { method: 'GET', headers, signal }, signal),
+        this.fetchWithSafeRedirects(repoEndpoint, { method: 'GET', headers, signal }, signal).catch(() => null),
+      ]);
+
+      let repoMeta: z.output<typeof githubRepoSchema> | undefined;
+      if (repoOutcome?.response.ok) {
+        try {
+          const { bytes } = await this.readBytesWithLimit(repoOutcome.response, maxMetadataBytes);
+          const parsedRepo = githubRepoSchema.safeParse(JSON.parse(Buffer.from(bytes).toString('utf8')));
+          if (parsedRepo.success) repoMeta = parsedRepo.data;
+        } catch {
+          // Best-effort metadata; ignore parse errors.
+        }
+      } else {
+        await repoOutcome?.response.body?.cancel().catch(() => undefined);
+      }
+
+      const releaseRes = releaseOutcome.response;
+      if (
+        releaseRes.status === 429 ||
+        (releaseRes.status === 403 && releaseRes.headers.get('x-ratelimit-remaining') === '0')
+      ) {
+        throw new AppError('bad_gateway', 'GitHub API 请求频率受限，请稍后重试或在浏览器打开仓库下载 ZIP');
+      }
+      if (releaseRes.status === 404) {
+        if (repoOutcome?.response.status === 404) {
+          throw new AppError('not_found', `未找到公开仓库「${requestedRepo}」，请检查名称或确认仓库已公开`);
+        }
+        if (requestedTag) {
+          throw new AppError('not_found', `未找到标签「${requestedTag}」对应的 Release`);
+        }
+        throw new AppError(
+          'not_found',
+          includePrerelease ? '该仓库尚未发布任何 Release' : '该仓库尚未发布正式 Release（可勾选包含预发布重试）',
+        );
+      }
+      if (!releaseRes.ok) {
+        throw new AppError('bad_gateway', `获取 GitHub Release 失败（HTTP ${releaseRes.status}）`);
+      }
+
+      const { bytes } = await this.readBytesWithLimit(releaseRes, maxMetadataBytes);
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(Buffer.from(bytes).toString('utf8'));
+      } catch {
+        throw new AppError('bad_gateway', 'GitHub 返回的数据格式无效');
+      }
+
+      let selected: GitHubReleasePayload | undefined;
+      if (!requestedTag && includePrerelease) {
+        const list = z.array(githubReleaseSchema).safeParse(rawJson);
+        if (!list.success) throw new AppError('bad_gateway', 'GitHub Release 列表格式无效');
+        const candidates = list.data.filter((item) => !item.draft);
+        let bestVer: ReturnType<typeof parseVersionTag> = null;
+        for (const candidate of candidates) {
+          const ver = parseVersionTag(candidate.tag_name);
+          if (!ver) continue;
+          if (!bestVer || compareSemVer(ver, bestVer) > 0) {
+            bestVer = ver;
+            selected = candidate;
+          }
+        }
+        selected ??= candidates[0];
+        if (!selected) {
+          throw new AppError('not_found', '该仓库尚未发布任何可用 Release');
+        }
+      } else {
+        const single = githubReleaseSchema.safeParse(rawJson);
+        if (!single.success) throw new AppError('bad_gateway', 'GitHub Release 数据格式无效');
+        if (single.data.draft) {
+          throw new AppError('not_found', '该 Release 为草稿状态，无法安装');
+        }
+        selected = single.data;
+      }
+
+      const canonicalRepo =
+        repoMeta?.full_name && parseGitHubPluginInput(repoMeta.full_name)?.repo
+          ? repoMeta.full_name.trim()
+          : requestedRepo;
+      const repoUrl =
+        (repoMeta?.html_url ? normalizeSafeUpdateUrl(repoMeta.html_url) : null) ??
+        `https://github.com/${canonicalRepo}`;
+      const releaseUrl =
+        (selected.html_url ? normalizeSafeUpdateUrl(selected.html_url) : null) ??
+        `https://github.com/${canonicalRepo}/releases/tag/${encodeURIComponent(selected.tag_name)}`;
+
+      const rawAssets = selected.assets;
+      const zipAssets: GitHubPluginReleaseAsset[] = [];
+      for (const asset of rawAssets) {
+        if (!asset.name.toLowerCase().endsWith('.zip')) continue;
+        const downloadUrl = normalizeSafeUpdateUrl(asset.browser_download_url);
+        if (!downloadUrl) continue;
+        const digestMatch = asset.digest ? githubDigestPattern.exec(asset.digest.trim()) : null;
+        const sha256 = digestMatch?.[1]?.toLowerCase();
+        const shaSidecar = !sha256 ? rawAssets.find((item) => item.name === `${asset.name}.sha256`) : undefined;
+        const sha256Url = shaSidecar
+          ? (normalizeSafeUpdateUrl(shaSidecar.browser_download_url) ?? undefined)
+          : undefined;
+        zipAssets.push({
+          name: asset.name,
+          size: asset.size ?? 0,
+          downloadUrl,
+          ...(sha256 ? { sha256 } : {}),
+          ...(sha256Url ? { sha256Url } : {}),
+        });
+      }
+
+      if (zipAssets.length === 0) {
+        throw new AppError('bad_request', `Release「${selected.tag_name}」中未包含 .zip 插件压缩包`);
+      }
+
+      // Rank the most likely plugin ZIP first when a release contains multiple `.zip` assets.
+      const repoName = (canonicalRepo.split('/')[1] ?? '').toLowerCase();
+      const strippedRepoName = repoName.replace(/^cecilia-(?:plugin-)?/, '');
+      const assetScore = (name: string): number => {
+        const lower = name.toLowerCase();
+        if (strippedRepoName && lower.startsWith(`${strippedRepoName}-`)) return 0;
+        if (repoName && lower.startsWith(`${repoName}-`)) return 1;
+        return 2;
+      };
+      zipAssets.sort((a, b) => assetScore(a.name) - assetScore(b.name) || a.name.localeCompare(b.name));
+
+      const parsedVer = parseVersionTag(selected.tag_name);
+      const description = repoMeta?.description?.trim() || undefined;
+      const releaseName = selected.name?.trim() || undefined;
+      const publishedAt = selected.published_at?.trim() || undefined;
+
+      return {
+        repo: canonicalRepo,
+        repoUrl,
+        ...(description ? { description } : {}),
+        ...(repoMeta?.stargazers_count !== undefined ? { stars: repoMeta.stargazers_count } : {}),
+        tag: selected.tag_name,
+        version: parsedVer?.raw ?? selected.tag_name,
+        ...(releaseName && releaseName !== selected.tag_name ? { releaseName } : {}),
+        releaseUrl,
+        prerelease: selected.prerelease === true,
+        ...(publishedAt ? { publishedAt } : {}),
+        assets: zipAssets,
+      };
+    } catch (error) {
+      if (isAbortError(error, externalSignal)) {
+        throw new AppError('bad_request', '已取消获取');
+      }
+      if (error instanceof AppError) throw error;
+      this.logger.warn(`Failed to inspect GitHub plugin "${requestedRepo}"`, error);
+      throw new AppError('bad_gateway', formatNetworkError(error, 'check'));
+    }
+  }
+
+  /** Downloads and SHA-256-verifies a `.zip` asset previously resolved from a GitHub Release. */
+  async downloadGitHubAsset(asset: GitHubPluginReleaseAsset, externalSignal?: AbortSignal): Promise<Uint8Array> {
+    if (asset.size > maxPluginZipFileBytes) {
+      throw new AppError('bad_request', '插件压缩包体积超出上限（32 MB）');
+    }
+    const signal = AbortSignal.any([
+      this.abortController.signal,
+      AbortSignal.timeout(downloadRequestTimeoutMs),
+      ...(externalSignal ? [externalSignal] : []),
+    ]);
+
+    try {
+      const { response } = await this.fetchWithSafeRedirects(
+        asset.downloadUrl,
+        {
+          method: 'GET',
+          headers: { 'User-Agent': this.options.userAgent },
+          signal,
+        },
+        signal,
+      );
+      if (!response.ok) {
+        throw new AppError('bad_gateway', `下载插件包失败（HTTP ${response.status}）`);
+      }
+
+      const { bytes, sha256: actualSha256 } = await this.readBytesWithLimit(response, maxPluginZipFileBytes, {
+        hashSha256: true,
+        expectedSize: asset.size > 0 ? asset.size : undefined,
+      });
+
+      let expectedSha256 = asset.sha256;
+      if (!expectedSha256 && asset.sha256Url) {
+        expectedSha256 = await this.fetchSha256Sidecar(asset.sha256Url, signal);
+      }
+      if (expectedSha256 && actualSha256 !== expectedSha256.toLowerCase()) {
+        throw new AppError('bad_request', '插件压缩包完整性校验（SHA-256）失败，已中止安装');
+      }
+
+      return bytes;
+    } catch (error) {
+      if (isAbortError(error, externalSignal)) {
+        throw new AppError('bad_request', '已取消下载');
+      }
+      if (error instanceof AppError) throw error;
+      this.logger.warn(`Failed to download GitHub plugin asset "${asset.name}"`, error);
+      throw new AppError('bad_gateway', formatNetworkError(error, 'download'));
+    }
   }
 
   /** Computes the security-sensitive diff between an installed manifest and a downloaded update manifest. */
