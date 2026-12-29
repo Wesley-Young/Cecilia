@@ -636,7 +636,13 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
               className={`mb-1 flex max-w-full items-center gap-1 empty:hidden transition-opacity ${dimmed ? 'opacity-50' : ''}`}
             >
               {effectiveSenderMember && (
-                <MemberBadge member={effectiveSenderMember} levelInfo={memberLevelInfo} className="max-w-36" />
+                <MemberBadge
+                  member={effectiveSenderMember}
+                  levelInfo={memberLevelInfo}
+                  interactive={!selecting}
+                  popoverPlacement={visualOutgoing ? 'bottom end' : 'bottom start'}
+                  className="max-w-36"
+                />
               )}
               {message.sender.uin > 0 && isRobotUin(message.sender.uin) && <RobotIcon />}
               {senderName && <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>}

@@ -101,6 +101,24 @@ export function resolveGroupLevelName(level: number, levelNames?: readonly Group
   return defaultGroupLevelNames[tier - 1] ?? '';
 }
 
+/** One resolved tier entry in a group's 6-tier activity level title table. */
+export interface GroupLevelTierEntry {
+  tier: number;
+  minLevel: number;
+  maxLevel: number;
+  name: string;
+}
+
+/** Resolves all six QQ group activity level tiers (`1~10`, `11~20`, `21~40`, `41~60`, `61~80`, `81~100`). */
+export function resolveGroupLevelTiers(levelNames?: readonly GroupLevelName[]): GroupLevelTierEntry[] {
+  return groupLevelTierLowerBounds.map((minLevel, index) => ({
+    tier: index + 1,
+    minLevel,
+    maxLevel: groupLevelTierUpperBounds[index] ?? 100,
+    name: resolveGroupLevelName(minLevel, levelNames),
+  }));
+}
+
 /** What anyone's public profile says, friend or not. Empty strings and 0 stand for what is not filled in. */
 export interface UserProfile {
   uin: number;

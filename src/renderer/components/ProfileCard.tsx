@@ -29,10 +29,10 @@ import {
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import { ExtensionSlot } from '@/components/ExtensionSlot';
-import { memberBadgeTone, memberToneClasses, RobotIcon } from '@/components/MemberBadge';
+import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { isFriendListReady } from '@/lib/contacts';
-import { fullDate, messageTime, muteRemaining, muteUntilTime, roleLabels } from '@/lib/format';
+import { fullDate, messageTime, muteRemaining, muteUntilTime } from '@/lib/format';
 import { core, queryClient } from '@/lib/rpc';
 
 /** Profiles change rarely; one this old is fetched again the next time a card opens. */
@@ -306,7 +306,7 @@ export const locationOf = (profile: UserProfile | undefined) =>
 
 /** A row of chips under the header; hidden when it holds none. */
 export function Badges({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap gap-1.5 px-4 pb-3 empty:hidden">{children}</div>;
+  return <div className="flex flex-wrap items-center gap-1.5 px-4 pb-3 empty:hidden">{children}</div>;
 }
 
 /**
@@ -521,6 +521,7 @@ interface MemberCardProps {
 /** A group member: their place in the group first, then their public profile. */
 export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpenChat, onDone }: MemberCardProps) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
+  const memberLevelInfo = useQuery(core.contacts.memberLevelInfo.queryOptions({ group }));
   const member = members.data?.find((candidate) => candidate.uin === uin);
   const friend = useFriend(uin).data ?? undefined;
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000));
@@ -547,21 +548,7 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
         leading={isRobotUin(uin) ? <RobotIcon className="size-4" /> : undefined}
       />
       <Badges>
-        {member && member.role !== 'member' && (
-          <Chip size="sm" variant="soft" className={memberToneClasses[member.role]}>
-            {roleLabels[member.role]}
-          </Chip>
-        )}
-        {member?.title && (
-          <Chip size="sm" variant="soft" className={memberToneClasses[memberBadgeTone(member)]}>
-            {member.title}
-          </Chip>
-        )}
-        {member && member.level > 0 && (
-          <Chip size="sm" variant="soft" className={memberToneClasses.member}>
-            LV{member.level}
-          </Chip>
-        )}
+        {member && <MemberBadge member={member} levelInfo={memberLevelInfo.data} size="sm" className="max-w-full" />}
         {muted && (
           <Chip size="sm" variant="soft" color="warning" className="gap-1">
             <MicOff className="size-3" aria-hidden="true" />
