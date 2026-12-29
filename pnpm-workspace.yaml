@@ -1,7 +1,6 @@
 packages:
   - "packages/*"
   - "plugins/*"
-  - "examples/*"
 catalog:
   "@acidify/core": "2.0.0-rc.110"
   "@fraqjs/kernel": "1.1.1"

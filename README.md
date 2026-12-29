@@ -125,8 +125,6 @@ Cecilia 提供基于 `@acidify/cecilia-plugin-sdk` 的外部插件系统，主�
 npx skills add Wesley-Young/Cecilia
 ```
 
-完整示例见 [`examples`](./examples)。
-
 ## See Also
 
 - [Yogurt](https://acidify.ntqqrev.org/yogurt/start) - 基于 Kotlin Multiplatform 的 Milky 协议端框架，原生支持 Windows / macOS / Linux

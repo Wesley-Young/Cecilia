@@ -22,7 +22,7 @@ Do not guess or memorize method signatures, slot props, or component props—ins
   - `ui` (`@acidify/cecilia-plugin-sdk/ui`) — theme-aware UI bridge primitives and `toast`
   - `vite` (`@acidify/cecilia-plugin-sdk/vite`) — `ceciliaPlugin()`, `ceciliaRendererBridge()`, `validatePluginManifest()`, `packagePluginZip()`
 - **Manifest JSON Schema**: `@acidify/cecilia-plugin-sdk/manifest.schema.json` (set `$schema` in `manifest.json`).
-- **Live reference plugins** (in the Cecilia repo): `examples/*` for standalone external plugins and `plugins/*` for official bundled-external plugins covering link previews, Protobuf inspection, QR scanning, composer triggers, and message row renderers.
+- **Live reference plugins**: standalone external repos (`Wesley-Young/cecilia-anti-recall`, `Wesley-Young/cecilia-quick-reply`, `FYWinds/cecilia-ai-reply`) for packaging/CI conventions, and `plugins/*` inside the Cecilia repo for official bundled-external plugins covering link previews, Protobuf inspection, QR scanning, composer triggers, and message row renderers.
 
 ## 2. Architecture & Abstraction Methodology
 
@@ -63,13 +63,25 @@ Plugins should feel like built-in Cecilia features, not pasted-on overlays:
 - **Clean up everything**: register teardown handlers via `ctx.subscriptions.add(...)` (all `ctx.*` registration helpers attach automatically) so disable, reload, and uninstall leave zero leaks.
 - **Entrypoint path safety**: `main` (`.mjs`/`.js`/`.cjs`), `renderer` (`.mjs`/`.js`), and `styles` (`.css`) must be relative paths inside the plugin root with no `..`, leading `/`, backslashes, or dot-prefixed segments.
 
-## 5. Build, Hot Reload & Verification
+## 5. Repository, Build, Hot Reload & Release CI
 
-See [Build & Tokens Reference](./references/build-and-tokens.md) for minimal Vite/tsdown/tsconfig templates, dev-directory hot-reload setup, and semantic CSS variables.
+See [Build & Tokens Reference](./references/build-and-tokens.md) for the standalone repository layout, minimal Vite/tsdown/tsconfig/CI templates, dev-directory hot-reload setup, and semantic CSS variables.
 
-Before delivering a plugin:
+### Repository & Release Conventions
 
-1. Run `tsc --noEmit` and build the production bundle/ZIP.
+- **One repository per plugin (`cecilia-<id>`)**: `manifest.json`'s `provider: "github-release"` updater probes `/releases/latest` and requires strict SemVer tags with an optional single `v` prefix (e.g. `v1.0.0`, no `<plugin-id>-` prefix). Multi-plugin monorepos cannot release plugins independently under `github-release` and must use `provider: "json"` static feeds instead.
+- **Manifest & update metadata**:
+  - Point `$schema` to `./node_modules/@acidify/cecilia-plugin-sdk/manifest.schema.json`.
+  - Declare `update: { "provider": "github-release", "repo": "<owner>/<repo>" }`. Because `ceciliaPlugin({ zip: true })` emits `<id>-<version>.zip`, Cecilia's updater matches the asset automatically without needing `assetPattern` (unless extra `.zip` assets are attached).
+  - Keep `manifest.json` and `package.json` `version` identical; declare `packageManager` and `engines` in `package.json` and commit `pnpm-lock.yaml` so CI installs reproducibly with `--frozen-lockfile`.
+- **Linting (optional)**: Biome (`biome.json` + `pnpm lint`) is optional—enable it if you want unified formatting/lint checks in CI, or keep minimal repos to `typecheck` + `build`.
+- **CI workflows (`check.yml` + `release.yml`)**:
+  - `check.yml` runs on `main` pushes and PRs: `typecheck`, optional `lint`, `build`, and uploads `<id>-<version>.zip` as a workflow artifact.
+  - `release.yml` triggers on `v*` tags: verifies `tag === v<manifest.version>`, `manifest.version === package.version`, valid SemVer, and `update.repo === $GITHUB_REPOSITORY`; adds `--prerelease` automatically for hyphenated SemVer tags so prereleases never hijack `/releases/latest`; and publishes only `<id>-<version>.zip` (GitHub Releases natively populates SHA-256 `asset.digest`, which Cecilia's updater verifies directly—no `.sha256` sidecar upload is needed).
+
+### Pre-Delivery Checklist
+
+1. Run `tsc --noEmit` (and `pnpm lint` if Biome is configured) and build the production bundle/ZIP.
 2. Verify `renderer.mjs` contains no bare `react` or `@tanstack/react-query` imports.
 3. Verify `unzip -t <archive>.zip` has `manifest.json` at the root (or single top-level folder) along with every declared entrypoint.
 4. Test in Cecilia (via **设置 → 通用 → 开发者模式** + **链接开发目录** or `.zip` install): enable/disable, reload, settings, light & dark modes, bright accent theme, and minimum window size (`760×520`).
