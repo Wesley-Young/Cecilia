@@ -60,11 +60,13 @@ export interface SystemFacePanel {
   advUrl: string;
 }
 
-/** Full structured system face catalog returned by `fetchSystemFaceCatalog`. */
+/** Full structured system face catalog returned by `fetchSystemFaceCatalog`, plus cached on-demand extras. */
 export interface SystemFaceCatalog {
   normalPanel: SystemFacePanel;
   superPanel: SystemFacePanel;
   redHeartPanel: SystemFacePanel;
+  /** On-demand single faces (`0x9155_1`) absent from the server's panel groups, persisted in `extra.json`. */
+  extras?: FaceDetail[];
 }
 
 /** Creates an empty `SystemFaceCatalog` with initialized panel stubs. */
@@ -128,7 +130,7 @@ export function mergeFaceDetail(existing: FaceDetail, incoming: FaceDetail): Fac
   };
 }
 
-/** Indexes every face across all three panels of a `SystemFaceCatalog` by `qSid`, merging overlapping entries. */
+/** Indexes every face across all panels and on-demand extras of a `SystemFaceCatalog` by `qSid`, merging overlapping entries. */
 export function indexSystemFaceCatalog(catalog: SystemFaceCatalog): Map<string, FaceDetail> {
   const map = new Map<string, FaceDetail>();
   for (const panel of [catalog.normalPanel, catalog.superPanel, catalog.redHeartPanel]) {
@@ -138,6 +140,10 @@ export function indexSystemFaceCatalog(catalog: SystemFaceCatalog): Map<string, 
         map.set(detail.qSid, existing ? mergeFaceDetail(existing, detail) : detail);
       }
     }
+  }
+  for (const detail of catalog.extras ?? []) {
+    const existing = map.get(detail.qSid);
+    map.set(detail.qSid, existing ? mergeFaceDetail(existing, detail) : detail);
   }
   return map;
 }

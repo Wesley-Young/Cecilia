@@ -161,7 +161,8 @@ function collectPanelSectionsWithFallback(
   }
 
   // 2. Fallback section for catalog entries omitted from the active primary panel: hidden/expired entries from the
-  //    primary panel first, then compatible entries from secondary panels (skipping not-yet-started entries).
+  //    primary panel first, then compatible entries from secondary panels and cached on-demand extras (skipping
+  //    not-yet-started entries).
   const fallbackItems: FaceItem[] = [];
   const seenFallback = new Set<number>(activeIds);
 
@@ -190,6 +191,21 @@ function collectPanelSectionsWithFallback(
         fallbackItems.push(buildFaceItem(faceId, resolved));
       }
     }
+  }
+
+  if (catalog.extras && catalog.extras.length > 0) {
+    const extraFallback: FaceItem[] = [];
+    for (const detail of catalog.extras) {
+      if (isNotStartedAt(detail, nowSec)) continue;
+      const faceId = parseSelectableFaceId(detail.qSid, maxFaceId);
+      if (faceId === null || seenFallback.has(faceId)) continue;
+      const resolved = mergedById.get(detail.qSid) ?? detail;
+      if (!acceptCrossPanel(resolved)) continue;
+      seenFallback.add(faceId);
+      extraFallback.push(buildFaceItem(faceId, resolved));
+    }
+    extraFallback.sort((a, b) => a.faceId - b.faceId);
+    fallbackItems.push(...extraFallback);
   }
 
   if (fallbackItems.length > 0) {

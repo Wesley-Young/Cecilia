@@ -31,6 +31,8 @@ const catalogFile = 'catalog.json';
 const extraFile = 'extra.json';
 /** Cooldown between server-hinted (`needRefreshPanel`) catalog refreshes to avoid loops or burst refetches. */
 const panelRefreshCooldownMs = 60_000;
+/** Debounce window to coalesce bursts of newly discovered on-demand faces into one `faces/updated` notification. */
+const extraUpdateDebounceMs = 400;
 
 function normalizeFaceDetail(raw: unknown): FaceDetail | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -148,6 +150,7 @@ export class FaceService {
   private extraPersistChain: Promise<void> = Promise.resolve();
   private refreshing: Promise<void> | undefined;
   private lastPanelRefreshAt = 0;
+  private extraUpdateTimer: ReturnType<typeof setTimeout> | undefined;
   private syncedThisSession = false;
 
   constructor(
@@ -267,15 +270,20 @@ export class FaceService {
 
     await this.writeJsonFile(catalogFile, next, 'face catalog');
     if (extrasPruned) await this.persistExtras();
+    this.clearExtraUpdateTimer();
     this.ctx.emit('faces/updated', undefined);
   }
 
-  /** Full structured system face catalog (`normalPanel`, `superPanel`, `redHeartPanel`) from cache or the server. */
+  /** Full structured system face catalog (`normalPanel`, `superPanel`, `redHeartPanel`, plus cached `extras`). */
   async catalog(): Promise<SystemFaceCatalog> {
     if (this.details.size === 0 && !this.syncedThisSession && this.client.loginState.kind === 'online') {
       await this.refreshCatalog();
     }
-    return this.catalogData;
+    if (this.extras.size === 0) return this.catalogData;
+    return {
+      ...this.catalogData,
+      extras: [...this.extras.values()],
+    };
   }
 
   /**
@@ -308,6 +316,21 @@ export class FaceService {
     return pending;
   }
 
+  private clearExtraUpdateTimer() {
+    if (this.extraUpdateTimer !== undefined) {
+      clearTimeout(this.extraUpdateTimer);
+      this.extraUpdateTimer = undefined;
+    }
+  }
+
+  private scheduleExtraUpdate() {
+    this.clearExtraUpdateTimer();
+    this.extraUpdateTimer = setTimeout(() => {
+      this.extraUpdateTimer = undefined;
+      this.ctx.emit('faces/updated', undefined);
+    }, extraUpdateDebounceMs);
+  }
+
   private schedulePanelRefresh() {
     if (this.client.loginState.kind !== 'online') return;
     const now = Date.now();
@@ -333,6 +356,7 @@ export class FaceService {
     if (result.detail) {
       this.extras.set(key, result.detail);
       await this.persistExtras();
+      this.scheduleExtraUpdate();
     } else if (this.client.loginState.kind === 'online') {
       this.missing.add(key);
     }
@@ -412,6 +436,7 @@ export class FaceService {
   }
 
   dispose() {
+    this.clearExtraUpdateTimer();
     this.market.dispose();
   }
 }
