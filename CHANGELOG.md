@@ -2,6 +2,23 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.27.3] - 2026-12-29
+
+### Features
+
+- Expose message bubble UI components in plugin SDK and reuse in ForwardViewer ([7b50342](https://github.com/Wesley-Young/Cecilia/commit/7b50342bb884c45cff34b4b508073cf3da409ac5))
+
+### Bug Fixes
+
+- Fix and ignore some window error ([96b9732](https://github.com/Wesley-Young/Cecilia/commit/96b9732249c1ad44e912c0b4a85a2ecc711e061b))
+
+### Other Changes
+
+- Slim down plugin dev skill and document skills convention in AGENTS.md ([64b2367](https://github.com/Wesley-Young/Cecilia/commit/64b23672a77446ae2e29e65e94b33782b17f5332))
+- Merge faces fetched on demand into catalog ([e84d030](https://github.com/Wesley-Young/Cecilia/commit/e84d0300fac2376d6cfdc317cecc885136a1ef1c))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.27.2...v0.27.3
+
 ## [v0.27.2] - 2026-12-28
 
 ### Features

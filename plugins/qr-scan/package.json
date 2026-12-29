@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-qr-scan",
-  "version": "0.27.2",
+  "version": "0.27.3",
   "description": "QR code scanner plugin for images in Cecilia",
   "private": true,
   "license": "GPL-3.0-only",
