@@ -35,6 +35,7 @@ import {
   type Group,
   type GroupAnnouncement,
   type GroupMember,
+  type GroupMemberLevelInfo,
   type GroupMsgMask,
   isValidMuteDuration,
   maxMemberTitleBytes,
@@ -114,6 +115,7 @@ import {
 import {
   friends,
   getMockGroupAnnouncements,
+  getMockGroupMemberLevelInfo,
   groups,
   initialFriendCategories,
   member,
@@ -378,6 +380,12 @@ export class MockClient extends ChatClient {
   async getGroupMembers(group: number): Promise<GroupMember[]> {
     await delay(300);
     return this.groupMembersOf(group).map((entry) => ({ ...entry }));
+  }
+
+  async getGroupMemberLevelInfo(group: number): Promise<GroupMemberLevelInfo> {
+    this.ensureOnline();
+    await delay(120);
+    return getMockGroupMemberLevelInfo(group);
   }
 
   async getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]> {

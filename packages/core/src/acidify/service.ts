@@ -90,6 +90,7 @@ import {
   type Group,
   type GroupAnnouncement,
   type GroupMember,
+  type GroupMemberLevelInfo,
   type GroupMsgMask,
   isValidMuteDuration,
   maxMemberTitleBytes,
@@ -169,6 +170,7 @@ import {
   toGroup,
   toGroupAnnouncement,
   toGroupMember,
+  toGroupMemberLevelInfo,
   toGroupMsgMask,
   toUserProfile,
 } from './mapper/contact.ts';
@@ -1475,6 +1477,10 @@ export class AcidifyClient extends ChatClient {
 
   async getGroupMembers(group: number): Promise<GroupMember[]> {
     return (await this.online().groups.fetchMembers(BigInt(group))).map(toGroupMember);
+  }
+
+  async getGroupMemberLevelInfo(group: number): Promise<GroupMemberLevelInfo> {
+    return toGroupMemberLevelInfo(await this.online().groups.fetchMemberLevelInfo(BigInt(group)));
   }
 
   async getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]> {

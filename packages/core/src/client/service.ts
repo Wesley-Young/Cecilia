@@ -24,6 +24,7 @@ import type {
   Group,
   GroupAnnouncement,
   GroupMember,
+  GroupMemberLevelInfo,
   GroupMsgMask,
   SelfInfo,
   UserProfile,
@@ -196,6 +197,7 @@ export abstract class ChatClient {
   abstract getGroups(): Promise<Group[]>;
   abstract getGroupWholeMute(group: number): Promise<boolean>;
   abstract getGroupMembers(group: number): Promise<GroupMember[]>;
+  abstract getGroupMemberLevelInfo(group: number): Promise<GroupMemberLevelInfo>;
   abstract getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]>;
   /** Recent friend request notifications, newest first. */
   abstract getFriendRequests(isFiltered?: boolean, limit?: number): Promise<FriendNotification[]>;

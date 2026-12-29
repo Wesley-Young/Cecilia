@@ -1,9 +1,11 @@
 import {
   type FriendCategory as AcidifyFriendCategory,
   type GroupAnnouncement as AcidifyGroupAnnouncement,
+  type GroupMemberLevelInfo as AcidifyGroupMemberLevelInfo,
   type FriendInfo,
   type GroupInfo,
   type GroupMemberInfo,
+  type GroupMemberLevelInfoDisplayMode,
   type GroupMemberRole,
   GroupMsgMask,
   type UserGender,
@@ -17,6 +19,8 @@ import type {
   Group,
   GroupAnnouncement,
   GroupMember,
+  GroupMemberLevelDisplayMode,
+  GroupMemberLevelInfo,
   MemberRole,
   GroupMsgMask as MsgMask,
   UserProfile,
@@ -160,6 +164,23 @@ export function toGroupMember(member: GroupMemberInfo): GroupMember {
     lastSpokeAt: Number(member.lastSpokeAt),
     mutedUntil: member.mutedUntil == null ? 0 : Number(member.mutedUntil),
     specialConcerned: member.isSpecialConcerned,
+  };
+}
+
+const memberLevelDisplayModes = {
+  NONE: 'none',
+  LEVEL_ONLY: 'level-only',
+  TITLE_ONLY: 'title-only',
+  LEVEL_AND_TITLE: 'level-and-title',
+} satisfies Record<GroupMemberLevelInfoDisplayMode['name'], GroupMemberLevelDisplayMode>;
+
+export function toGroupMemberLevelInfo(info: AcidifyGroupMemberLevelInfo): GroupMemberLevelInfo {
+  return {
+    groupUin: Number(info.groupUin),
+    showLevel: info.showLevel,
+    showTitle: info.showTitle,
+    displayMode: memberLevelDisplayModes[info.displayMode.name],
+    levelNames: info.levelNames.map((item) => ({ level: item.level, name: item.name })),
   };
 }
 

@@ -43,6 +43,64 @@ export interface GroupAnnouncement {
   showToNewMember: boolean;
 }
 
+/** One entry in a group's configured member activity level title table. */
+export interface GroupLevelName {
+  level: number;
+  name: string;
+}
+
+/** Display mode derived from a group's member level/title visibility flags. */
+export type GroupMemberLevelDisplayMode = 'none' | 'level-only' | 'title-only' | 'level-and-title';
+
+/** Whether a group displays member levels and/or titles in message headers, plus its configured level names. */
+export interface GroupMemberLevelInfo {
+  groupUin: number;
+  showLevel: boolean;
+  showTitle: boolean;
+  displayMode: GroupMemberLevelDisplayMode;
+  levelNames: GroupLevelName[];
+}
+
+/** Default QQ group activity level names (tiers 1..6) when the server omits or leaves a tier name empty. */
+const defaultGroupLevelNames = ['潜水', '冒泡', '吐槽', '活跃', '话唠', '传说'] as const;
+const groupLevelTierLowerBounds = [1, 11, 21, 41, 61, 81] as const;
+const groupLevelTierUpperBounds = [10, 20, 40, 60, 80, 100] as const;
+
+/**
+ * Maps a numeric QQ group member level (`1..100`) to its 1-based activity tier (`1..6`):
+ * `1~10 -> 1`, `11~20 -> 2`, `21~40 -> 3`, `41~60 -> 4`, `61~80 -> 5`, `81+ -> 6`.
+ * Returns `0` when the level is non-positive or not finite.
+ */
+export function groupLevelTier(level: number): number {
+  if (!Number.isFinite(level) || level <= 0) return 0;
+  if (level <= 10) return 1;
+  if (level <= 20) return 2;
+  if (level <= 40) return 3;
+  if (level <= 60) return 4;
+  if (level <= 80) return 5;
+  return 6;
+}
+
+/** Resolves a group member's activity title from the group's configured `levelNames` (with QQ defaults as fallback). */
+export function resolveGroupLevelName(level: number, levelNames?: readonly GroupLevelName[]): string {
+  const tier = groupLevelTier(level);
+  if (tier === 0) return '';
+  if (levelNames && levelNames.length > 0) {
+    const isZeroBased =
+      levelNames.some((entry) => entry.level === 0) &&
+      levelNames.every((entry) => entry.level >= 0 && entry.level <= 5);
+    const matched = isZeroBased
+      ? levelNames.find((entry) => entry.level === tier - 1)
+      : (levelNames.find((entry) => entry.level === tier) ??
+        levelNames.find((entry) => entry.level === 100 + tier) ??
+        levelNames.find((entry) => entry.level === groupLevelTierLowerBounds[tier - 1]) ??
+        levelNames.find((entry) => entry.level === groupLevelTierUpperBounds[tier - 1]));
+    const custom = matched?.name.trim();
+    if (custom) return custom;
+  }
+  return defaultGroupLevelNames[tier - 1] ?? '';
+}
+
 /** What anyone's public profile says, friend or not. Empty strings and 0 stand for what is not filled in. */
 export interface UserProfile {
   uin: number;

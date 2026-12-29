@@ -1,4 +1,9 @@
-import { type GroupMember, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import {
+  type GroupMember,
+  type GroupMemberLevelInfo,
+  isRobotUin,
+  memberName,
+} from '@acidify/cecilia-core/model/contact';
 import { type ChatMessage, noticeSegment, recallNoticeParts } from '@acidify/cecilia-core/model/message';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { summarize } from '@acidify/cecilia-core/model/segment';
@@ -46,6 +51,8 @@ interface Props {
   message: ChatMessage;
   /** Group member record of the sender, when known; absent in friend chats or before the member list loads. */
   senderMember: GroupMember | undefined;
+  /** Group member level/title visibility settings for message bubble badges, when known. */
+  memberLevelInfo?: GroupMemberLevelInfo | undefined;
   /** Resolves a member's current display name in group chats, for reply quotes and recall tips. */
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
   /** Whether the current user may mention everyone (`@全体成员`) in this group. */
@@ -221,6 +228,7 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
     rowPaddingClassName = 'px-5',
     className = '',
     senderMember,
+    memberLevelInfo,
     resolveSenderName,
     canMentionAll,
     onMention,
@@ -627,7 +635,9 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
             <div
               className={`mb-1 flex max-w-full items-center gap-1 empty:hidden transition-opacity ${dimmed ? 'opacity-50' : ''}`}
             >
-              {effectiveSenderMember && <MemberBadge member={effectiveSenderMember} className="max-w-36" />}
+              {effectiveSenderMember && (
+                <MemberBadge member={effectiveSenderMember} levelInfo={memberLevelInfo} className="max-w-36" />
+              )}
               {message.sender.uin > 0 && isRobotUin(message.sender.uin) && <RobotIcon />}
               {senderName && <span className="min-w-0 truncate text-muted text-xs">{senderName}</span>}
               {staticMode ? headerBadges : <ExtensionSlot name="message.header.badges" props={{ message, outgoing }} />}

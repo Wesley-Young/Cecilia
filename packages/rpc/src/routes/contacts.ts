@@ -95,6 +95,10 @@ export function contactRoutes(contacts: ContactService) {
     /** Null until the group list has loaded, or for a group this account has left. */
     group: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.group(input.uin) ?? null),
     members: publicProcedure.input(z.object({ group: uin })).query(({ input }) => contacts.membersOf(input.group)),
+    /** A group's member level/title visibility flags and configured level names. */
+    memberLevelInfo: publicProcedure
+      .input(z.object({ group: uin }))
+      .query(({ input }) => contacts.memberLevelInfoOf(input.group)),
     /** Forces a fresh fetch of a group's member list from the server. */
     refreshMembers: publicProcedure
       .input(z.object({ group: uin }))

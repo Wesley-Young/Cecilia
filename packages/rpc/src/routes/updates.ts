@@ -6,6 +6,7 @@ import type {
   Group,
   GroupCategoriesState,
   GroupMember,
+  GroupMemberLevelInfo,
 } from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
@@ -52,6 +53,8 @@ export type ChatUpdate =
   | { type: 'group'; group: Group }
   /** A group's member list was fetched again. */
   | { type: 'members'; group: number }
+  /** A group's member level/title display settings were refreshed. */
+  | { type: 'member-level-info'; info: GroupMemberLevelInfo }
   /** One member's metadata in a group changed. */
   | { type: 'member'; group: number; member: GroupMember }
   /** One member left or was removed from a group. */
@@ -89,6 +92,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),
     ctx.on('contacts/group', (group) => push({ type: 'group', group })),
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),
+    ctx.on('contacts/member-level-info', (info) => push({ type: 'member-level-info', info })),
     ctx.on('contacts/member', ({ group, member }) => push({ type: 'member', group, member })),
     ctx.on('contacts/member-removed', ({ group, uin }) => push({ type: 'member-removed', group, uin })),
     ctx.on('contacts/friend-notifications', () => push({ type: 'friend-notifications' })),

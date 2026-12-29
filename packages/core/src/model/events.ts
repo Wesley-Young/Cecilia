@@ -6,6 +6,7 @@ import type {
   Group,
   GroupCategoriesState,
   GroupMember,
+  GroupMemberLevelInfo,
   GroupMsgMask,
   MemberRole,
 } from './contact.ts';
@@ -72,6 +73,8 @@ export type ChatEvents = {
   'contacts/group': Group;
   /** A group's member list was fetched again. */
   'contacts/members': { group: number };
+  /** A group's member level/title display settings were refreshed. */
+  'contacts/member-level-info': GroupMemberLevelInfo;
   /** One member's metadata in a loaded group changed. */
   'contacts/member': { group: number; member: GroupMember };
   /** One member left or was removed from a loaded group. */

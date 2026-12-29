@@ -1,4 +1,12 @@
-import type { Friend, FriendCategory, Group, GroupAnnouncement, GroupMember, SelfInfo } from '#core/model/contact.ts';
+import type {
+  Friend,
+  FriendCategory,
+  Group,
+  GroupAnnouncement,
+  GroupMember,
+  GroupMemberLevelInfo,
+  SelfInfo,
+} from '#core/model/contact.ts';
 import { placeholderImage } from './media.ts';
 
 export const self: SelfInfo = { uin: 10000, nickname: 'Cecilia' };
@@ -355,4 +363,68 @@ export function getMockGroupAnnouncements(group: number, now: number): GroupAnno
       showToNewMember: true,
     },
   ];
+}
+
+const defaultMockLevelNames = [
+  { level: 1, name: '潜水' },
+  { level: 2, name: '冒泡' },
+  { level: 3, name: '吐槽' },
+  { level: 4, name: '活跃' },
+  { level: 5, name: '话唠' },
+  { level: 6, name: '传说' },
+] as const;
+
+const devGroupMockLevelNames = [
+  { level: 1, name: '围观' },
+  { level: 2, name: '提单' },
+  { level: 3, name: '修虫' },
+  { level: 4, name: '核心' },
+  { level: 5, name: '架构' },
+  { level: 6, name: '传说' },
+] as const;
+
+/** Exercises all four `(showLevel, showTitle)` combinations across the primary mock groups. */
+export function getMockGroupMemberLevelInfo(group: number): GroupMemberLevelInfo {
+  switch (group) {
+    case 20001:
+      return {
+        groupUin: group,
+        showLevel: true,
+        showTitle: true,
+        displayMode: 'level-and-title',
+        levelNames: devGroupMockLevelNames.map((item) => ({ ...item })),
+      };
+    case 20002:
+      return {
+        groupUin: group,
+        showLevel: true,
+        showTitle: false,
+        displayMode: 'level-only',
+        levelNames: defaultMockLevelNames.map((item) => ({ ...item })),
+      };
+    case 20003:
+      return {
+        groupUin: group,
+        showLevel: false,
+        showTitle: true,
+        displayMode: 'title-only',
+        levelNames: defaultMockLevelNames.map((item) => ({ ...item })),
+      };
+    case 20004:
+      return {
+        groupUin: group,
+        showLevel: false,
+        showTitle: false,
+        displayMode: 'none',
+        levelNames: defaultMockLevelNames.map((item) => ({ ...item })),
+      };
+    default:
+      return {
+        groupUin: group,
+        showLevel: true,
+        showTitle: true,
+        displayMode: 'level-and-title',
+        levelNames: defaultMockLevelNames.map((item) => ({ ...item })),
+      };
+  }
 }

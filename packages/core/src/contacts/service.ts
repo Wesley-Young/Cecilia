@@ -13,6 +13,7 @@ import {
   type GroupAnnouncement,
   type GroupCategoriesState,
   type GroupMember,
+  type GroupMemberLevelInfo,
   type GroupMsgMask,
   groupName,
   isGroupAssistant,
@@ -174,6 +175,8 @@ export class ContactService {
   private groups = new Map<number, Group>();
   private members = new Map<number, Map<number, GroupMember>>();
   private memberFetches = new Map<number, MemberFetch>();
+  private memberLevelInfo = new Map<number, GroupMemberLevelInfo>();
+  private memberLevelInfoFetches = new Map<number, Promise<GroupMemberLevelInfo>>();
   /** Fallback display names from user profiles for non-friend conversations (e.g. deleted friends). */
   private fallbackFriendNames = new Map<number, string>();
   private fallbackNameFetches = new Map<number, Promise<void>>();
@@ -313,6 +316,8 @@ export class ContactService {
       this.groups = new Map(groups.map((group) => [group.uin, group]));
       this.members = new Map();
       this.memberFetches = new Map();
+      this.memberLevelInfo = new Map();
+      this.memberLevelInfoFetches = new Map();
       for (const friend of friends) {
         this.fallbackFriendNames.delete(friend.uin);
         this.fallbackNameMisses.delete(friend.uin);
@@ -357,6 +362,8 @@ export class ContactService {
     this.groups = new Map();
     this.members = new Map();
     this.memberFetches = new Map();
+    this.memberLevelInfo = new Map();
+    this.memberLevelInfoFetches = new Map();
     this.fallbackFriendNames = new Map();
     this.fallbackNameFetches = new Map();
     this.fallbackNameMisses = new Map();
@@ -526,6 +533,7 @@ export class ContactService {
     if (this.client.loginState.kind !== 'online') {
       throw new AppError('precondition_failed', '尚未登录');
     }
+    const generation = this.sessionGeneration;
     const entry: MemberFetch = { at: Date.now(), done: Promise.resolve() };
     let resolveDone!: () => void;
     entry.done = new Promise<void>((resolve) => {
@@ -533,13 +541,21 @@ export class ContactService {
     });
     this.memberFetches.set(group, entry);
     try {
-      const [members, wholeMuted] = await Promise.all([
+      const [members, wholeMuted, levelInfo] = await Promise.all([
         this.client.getGroupMembers(group),
         this.client.getGroupWholeMute(group).catch((error) => {
           this.ctx.logger.warn(`Cannot fetch whole mute state of group ${group}`, error);
           return undefined;
         }),
+        this.client.getGroupMemberLevelInfo(group).catch((error) => {
+          this.ctx.logger.warn(`Cannot fetch member level info of group ${group}`, error);
+          return undefined;
+        }),
       ]);
+      if (levelInfo !== undefined && this.sessionGeneration === generation) {
+        this.memberLevelInfo.set(group, levelInfo);
+        this.ctx.emit('contacts/member-level-info', levelInfo);
+      }
       if (this.memberFetches.get(group) !== entry) {
         return [...(this.members.get(group)?.values() ?? members)];
       }
@@ -1073,6 +1089,8 @@ export class ContactService {
       if (!this.groups.delete(group)) return;
       this.members.delete(group);
       this.memberFetches.delete(group);
+      this.memberLevelInfo.delete(group);
+      this.memberLevelInfoFetches.delete(group);
       this.ctx.emit('contacts/updated', {
         friends: [...this.friends.values()],
         groups: [...this.groups.values()],
@@ -1099,6 +1117,37 @@ export class ContactService {
     const members = this.members.get(group);
     if (!members) throw new AppError('bad_gateway', '无法获取群成员');
     return [...members.values()];
+  }
+
+  /** A group's member level/title display settings and level names, cached per session. */
+  memberLevelInfoOf(group: number): Promise<GroupMemberLevelInfo> {
+    const cached = this.memberLevelInfo.get(group);
+    if (cached) return Promise.resolve(cached);
+    const existing = this.memberLevelInfoFetches.get(group);
+    if (existing) return existing;
+    const generation = this.sessionGeneration;
+    const promise = this.client
+      .getGroupMemberLevelInfo(group)
+      .then(
+        (info) => {
+          if (this.sessionGeneration === generation) {
+            this.memberLevelInfo.set(group, info);
+          }
+          return info;
+        },
+        (error) => {
+          if (error instanceof AppError) throw error;
+          this.ctx.logger.warn(`Cannot fetch member level info of group ${group}`, error);
+          throw new AppError('bad_gateway', '无法获取群等级信息');
+        },
+      )
+      .finally(() => {
+        if (this.memberLevelInfoFetches.get(group) === promise) {
+          this.memberLevelInfoFetches.delete(group);
+        }
+      });
+    this.memberLevelInfoFetches.set(group, promise);
+    return promise;
   }
 
   /** A group's published announcements, deduplicated with pinned announcements first and newest first. */

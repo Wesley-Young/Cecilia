@@ -1,4 +1,4 @@
-import { type GroupMember, memberName } from '@acidify/cecilia-core/model/contact';
+import { type GroupMember, type GroupMemberLevelInfo, memberName } from '@acidify/cecilia-core/model/contact';
 import { type ChatMessage, noticeSegment, recallNoticeParts } from '@acidify/cecilia-core/model/message';
 import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import type {
@@ -161,6 +161,10 @@ export function StaticMessageBubble({
     ...core.contacts.members.queryOptions({ group: groupUin ?? 0 }),
     enabled: false,
   });
+  const cachedMemberLevelInfo = useQuery({
+    ...core.contacts.memberLevelInfo.queryOptions({ group: groupUin ?? 0 }),
+    enabled: false,
+  });
   const cachedMemberMap = useMemo(() => {
     if (groupUin === undefined || !cachedMembers.data) return undefined;
     return new Map(cachedMembers.data.map((member) => [member.uin, member] as const));
@@ -230,6 +234,7 @@ export function StaticMessageBubble({
       rowPaddingClassName=""
       className={className}
       senderMember={resolvedSenderMember}
+      memberLevelInfo={groupUin !== undefined ? cachedMemberLevelInfo.data : undefined}
       resolveSenderName={resolvedSenderNameFn}
       canMentionAll={false}
       onMention={undefined}
@@ -418,6 +423,10 @@ export function StaticMessageList({
     ...core.contacts.members.queryOptions({ group: singleGroupUin ?? 0 }),
     enabled: false,
   });
+  const cachedSingleGroupLevelInfo = useQuery({
+    ...core.contacts.memberLevelInfo.queryOptions({ group: singleGroupUin ?? 0 }),
+    enabled: false,
+  });
   const explicitMemberMap = useMemo(
     () => (members ? new Map(members.map((member) => [member.uin, member] as const)) : undefined),
     [members],
@@ -437,6 +446,17 @@ export function StaticMessageList({
       return cached?.find((member) => member.uin === uin);
     },
     [explicitMemberMap, singleGroupMemberMap, singleGroupUin],
+  );
+
+  const resolveLevelInfoForRow = useCallback(
+    (peer: Peer): GroupMemberLevelInfo | undefined => {
+      if (peer.scene !== 'group' || peer.uin <= 0) return undefined;
+      if (peer.uin === singleGroupUin && cachedSingleGroupLevelInfo.data) return cachedSingleGroupLevelInfo.data;
+      return queryClient.getQueryData<GroupMemberLevelInfo>(
+        core.contacts.memberLevelInfo.queryKey({ group: peer.uin }),
+      );
+    },
+    [singleGroupUin, cachedSingleGroupLevelInfo.data],
   );
 
   const pictures = useMemo(
@@ -590,6 +610,7 @@ export function StaticMessageList({
           menuItems={getMenuItems?.(row.raw, row.index)}
           rowPaddingClassName="px-5"
           senderMember={senderMember}
+          memberLevelInfo={resolveLevelInfoForRow(row.message.peer)}
           resolveSenderName={rowResolveSenderName}
           canMentionAll={false}
           onMention={undefined}

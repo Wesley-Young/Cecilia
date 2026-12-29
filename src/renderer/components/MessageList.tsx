@@ -368,6 +368,10 @@ export default function MessageList({
     ...core.contacts.members.queryOptions({ group: peer.uin }),
     enabled: peer.scene === 'group',
   });
+  const memberLevelInfo = useQuery({
+    ...core.contacts.memberLevelInfo.queryOptions({ group: peer.uin }),
+    enabled: peer.scene === 'group',
+  });
   const recall = useMutation(core.messages.recall.mutationOptions());
   const retry = useMutation(core.messages.retry.mutationOptions());
   const deleteFailed = useMutation(core.messages.deleteFailed.mutationOptions());
@@ -2022,6 +2026,7 @@ export default function MessageList({
                       key={row.key}
                       message={row.message}
                       senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
+                      memberLevelInfo={peer.scene === 'group' ? memberLevelInfo.data : undefined}
                       resolveSenderName={resolveSenderName}
                       canMentionAll={canMentionAll}
                       onMention={selecting ? undefined : onMention}
