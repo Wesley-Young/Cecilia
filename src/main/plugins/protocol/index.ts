@@ -50,6 +50,30 @@ import { createStagedHandler } from './staged.ts';
 import { createVideoHandler } from './video.ts';
 import { createVoiceHandler } from './voice.ts';
 
+/**
+ * tRPC `httpLink` sends a POST with `Content-Type: application/json` and an empty body when
+ * a mutation's input is `undefined`, whereas `fetchRequestHandler` calls `req.json()` directly
+ * and throws `SyntaxError: Unexpected end of JSON input`. Treat an empty JSON POST body as
+ * `undefined` so `resolveResponse` sees no input instead of a malformed payload.
+ */
+function withEmptyJsonBodySupport(request: Request): Request {
+  if (request.method === 'GET' || request.method === 'HEAD') return request;
+  const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+  if (contentType !== 'application/json') return request;
+  return new Proxy(request, {
+    get(target, prop) {
+      if (prop === 'json') {
+        return async () => {
+          const text = await target.text();
+          return text.length === 0 ? undefined : (JSON.parse(text) as unknown);
+        };
+      }
+      const value: unknown = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
 export const ProtocolPlugin = definePlugin({
   name: 'protocol',
   inject: {
@@ -115,7 +139,7 @@ export const ProtocolPlugin = definePlugin({
       if (url.pathname === rpcEndpoint || url.pathname.startsWith(`${rpcEndpoint}/`)) {
         return fetchRequestHandler({
           endpoint: rpcEndpoint,
-          req: request,
+          req: withEmptyJsonBodySupport(request),
           router,
           onError: ({ error, path }) => {
             if (error.code === 'INTERNAL_SERVER_ERROR') ctx.logger.error(`RPC ${path ?? '<unknown>'} failed`, error);

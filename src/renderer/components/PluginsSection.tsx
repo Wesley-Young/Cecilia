@@ -1114,7 +1114,7 @@ export default function PluginsSection() {
     shell.extensions.checkUpdates.mutationOptions({
       onSuccess: (next, variables) => {
         queryClient.setQueryData(shell.extensions.updateState.queryKey(), next);
-        if (variables?.id) {
+        if (variables.id) {
           const item = next.items[variables.id];
           if (item?.kind === 'up-to-date') toast('当前插件已是最新版本');
           return;
@@ -1428,7 +1428,7 @@ export default function PluginsSection() {
                 size="sm"
                 isPending={checkingUpdates}
                 isDisabled={updatingBusy}
-                onPress={() => checkUpdates.mutate(undefined)}
+                onPress={() => checkUpdates.mutate({})}
                 className="h-7 gap-1 px-2 text-muted text-xs hover:text-foreground"
               >
                 <ArrowUpCircle className="size-3.5" aria-hidden="true" />

@@ -56,6 +56,7 @@
 - 远程部署通过主进程托管的单连接 HTTP/2（CBOR 帧）复用 core router 与控制面，窗口侧仍走主进程桥接的 MessagePort；同一能力可同时保留本地同机快路径与远程慢路径（如文件上传）。
 - 远程协议兼容性由独立整数 `h2ProtocolVersion`（`x-cecilia-protocol`）控制，与 `package.json` 的应用版本号解耦：仅在对 core router 签名、控制面路由、事件结构或线协议做破坏性变更时递增，新增可选字段或纯界面/修复改动不递增；服务端鉴权后校验不通过统一返回 `426`，客户端收到后停止自动重连并提示升级。
 - preload 只负责转交 port，不暴露任何 API。不使用 `ipcMain`，新增能力一律写成 tRPC 过程；主动通知界面用 subscription。
+- shell router（`httpLink` + `fetchRequestHandler`）中带 `.input(...)` 的 `mutation` 顶层 schema 不使用 `.optional()` 或 `.default(...)`（改用必填对象配可选字段，无参数时传 `{}`），避免 `httpLink` 在入参为 `undefined` 时发出空 body 的 JSON POST 触发 `Unexpected end of JSON input`；同时 `protocol` 宿主层对空 JSON POST 请求体兜底为 `undefined`。
 - 路由只把校验后的输入交给服务；用户可见的错误抛 `AppError`。
 - 渲染进程只通过 `@/lib/rpc` 访问后端；账号进程与主进程推送的变化统一在 `@/lib/cache.ts` 写入查询缓存。
 

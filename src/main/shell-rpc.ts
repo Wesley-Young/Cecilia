@@ -1395,12 +1395,10 @@ export function createShellRouter(
     uploads: {
       pickFiles: t.procedure
         .input(
-          z
-            .object({
-              title: z.string().trim().min(1).max(100).optional(),
-              multiple: z.boolean().optional(),
-            })
-            .optional(),
+          z.object({
+            title: z.string().trim().min(1).max(100).optional(),
+            multiple: z.boolean().optional(),
+          }),
         )
         .mutation(({ input }) => uploads.pickFiles(input)),
       start: t.procedure
@@ -1565,8 +1563,8 @@ export function createShellRouter(
         ),
       ),
       checkUpdates: t.procedure
-        .input(z.object({ id: extensionIdSchema.optional() }).optional())
-        .mutation(({ input }) => extensions.checkPluginUpdates(input?.id)),
+        .input(z.object({ id: extensionIdSchema.optional() }))
+        .mutation(({ input }) => extensions.checkPluginUpdates(input.id)),
       applyUpdate: t.procedure
         .input(z.object({ id: extensionIdSchema }))
         .mutation(({ input }) => extensions.applyPluginUpdate(input.id)),
@@ -1597,17 +1595,15 @@ export function createShellRouter(
       stats: t.procedure.query(() => storage.getStats()),
       clear: t.procedure
         .input(
-          z
-            .object({
-              categories: z
-                .array(z.enum(clearableCacheCategoryIds))
-                .min(1)
-                .max(clearableCacheCategoryIds.length)
-                .optional(),
-            })
-            .optional(),
+          z.object({
+            categories: z
+              .array(z.enum(clearableCacheCategoryIds))
+              .min(1)
+              .max(clearableCacheCategoryIds.length)
+              .optional(),
+          }),
         )
-        .mutation(({ input }) => storage.clear(input?.categories)),
+        .mutation(({ input }) => storage.clear(input.categories)),
       openFolder: t.procedure
         .input(z.object({ target: z.enum(storageFolderTargets) }))
         .mutation(({ input }) => storage.openFolder(input.target)),
