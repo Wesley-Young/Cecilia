@@ -32,6 +32,7 @@ import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { useImageViewer } from '@/components/ImageViewer';
 import PersonButton from '@/components/PersonButton';
 import { copyImage, imageSrcAttr, imageSubTypeAttr, imageSummaryAttr } from '@/lib/clipboard';
+import { useMessageMenuMode } from '@/lib/extensions/message-context';
 import { useMenuItems } from '@/lib/extensions/registry';
 import type { TextTransform } from '@/lib/extensions/types';
 import { type MathBlockToken, type MathInlineToken, markdownImageItemId, parseMarkdownTokens } from '@/lib/markdown';
@@ -257,9 +258,11 @@ function MarkdownImage({
   const meta: MarkdownImageMeta = useMemo(() => parseMarkdownImageAlt(rawAlt), [rawAlt]);
   const failed = !url || brokenSrc === url;
   const ready = url !== undefined && loadedSrc === url && !failed;
+  const menuMode = useMessageMenuMode();
+  const allowExtensionMenu = menuMode?.includeExtensionMenu !== false;
   const extMenuItems = useMenuItems(
     'menu.message',
-    menuAt && url
+    menuAt && url && allowExtensionMenu
       ? {
           ...(source?.message ? { message: source.message } : {}),
           ...(source?.chat ? { peer: source.chat } : {}),

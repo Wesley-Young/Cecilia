@@ -1,16 +1,26 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { Dropdown, Separator } from '@heroui/react';
 import { Forward, ListChecks, Quote, RotateCw, Trash2, Undo2 } from 'lucide-react';
 import { createContext, type MouseEvent, useContext, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
-import { useHasMessageMenuHeader, useRowMessageMenuItems } from '@/lib/extensions/message-context';
+import {
+  customMessageMenuDisabledKeys,
+  customMessageMenuKey,
+  runCustomMessageMenuItem,
+  useCustomMessageMenuItems,
+  useHasMessageMenuHeader,
+  useRowMessageMenuItems,
+} from '@/lib/extensions/message-context';
 
 export type ForwardSegment = Extract<Segment, { type: 'forward' }>;
 
 export interface ForwardTarget {
   resId: string;
   title: string;
+  /** Optional conversation peer used as file download context inside the forwarded viewer. */
+  peer?: Peer;
 }
 
 export const ForwardViewerContext = createContext<((target: ForwardTarget) => void) | undefined>(undefined);
@@ -27,6 +37,7 @@ const maxPreviewLines = 4;
  */
 export function ForwardCard({
   segment,
+  peer,
   pending = false,
   onReply,
   onForward,
@@ -37,6 +48,8 @@ export function ForwardCard({
   className = '',
 }: {
   segment: ForwardSegment;
+  /** Optional enclosing conversation peer forwarded to the viewer for file downloads. */
+  peer?: Peer;
   /** Whether this card belongs to an unsent (`sending` / `failed`) local outgoing message not yet assigned a `resId`. */
   pending?: boolean;
   onReply?: () => void;
@@ -50,6 +63,8 @@ export function ForwardCard({
   const openForward = useForwardViewer();
   const hasMenuHeader = useHasMessageMenuHeader();
   const extMenuItems = useRowMessageMenuItems();
+  const customMenuItems = useCustomMessageMenuItems();
+  const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const title = segment.title || '聊天记录';
   const preview = segment.preview.slice(0, maxPreviewLines);
@@ -58,8 +73,9 @@ export function ForwardCard({
   const canOpen = Boolean(openForward && segment.resId);
   const hasPrimary = Boolean(onReply || onForward || onSelect || onRetry);
   const hasExt = extMenuItems.length > 0;
+  const hasCustom = customMenuItems.length > 0;
   const hasDanger = Boolean(onRecall || onDelete);
-  const hasItems = hasPrimary || hasExt || hasDanger;
+  const hasItems = hasPrimary || hasExt || hasCustom || hasDanger;
   const hasMenu = hasItems || hasMenuHeader;
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -97,7 +113,7 @@ export function ForwardCard({
   ) : (
     <button
       type="button"
-      onClick={() => openForward?.({ resId: segment.resId, title })}
+      onClick={() => openForward?.({ resId: segment.resId, title, ...(peer ? { peer } : {}) })}
       onContextMenu={onContextMenu}
       className={`${base} cursor-pointer outline-none transition-colors hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus`}
     >
@@ -114,15 +130,18 @@ export function ForwardCard({
               aria-label="消息操作"
               autoFocus="first"
               className="gap-0.5"
+              disabledKeys={customDisabledKeys.length > 0 ? customDisabledKeys : undefined}
               onAction={(key) => {
+                const actionKey = String(key);
                 setMenuAt(undefined);
-                if (key === 'reply') onReply?.();
-                if (key === 'forward') onForward?.();
-                if (key === 'select') onSelect?.();
-                if (key === 'retry') onRetry?.();
-                if (key === 'recall') onRecall?.();
-                if (key === 'delete') onDelete?.();
-                extMenuItems.find((item) => item.key === key)?.run();
+                if (actionKey === 'reply') onReply?.();
+                if (actionKey === 'forward') onForward?.();
+                if (actionKey === 'select') onSelect?.();
+                if (actionKey === 'retry') onRetry?.();
+                if (actionKey === 'recall') onRecall?.();
+                if (actionKey === 'delete') onDelete?.();
+                extMenuItems.find((item) => item.key === actionKey)?.run();
+                runCustomMessageMenuItem(customMenuItems, actionKey);
               }}
             >
               {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
@@ -139,7 +158,21 @@ export function ForwardCard({
                   label={item.label}
                 />
               ))}
-              {(hasPrimary || hasExt) && hasDanger && <Separator />}
+              {(hasPrimary || hasExt) && hasCustom && <Separator />}
+              {customMenuItems.map((item, index) =>
+                item.type === 'separator' ? (
+                  <Separator key={item.id ?? `custom-sep-${index}`} />
+                ) : (
+                  <ContextMenuItem
+                    key={item.id}
+                    id={customMessageMenuKey(item.id)}
+                    variant={item.variant === 'danger' ? 'danger' : 'default'}
+                    icon={item.icon ?? <span className="size-3.5" />}
+                    label={item.label}
+                  />
+                ),
+              )}
+              {(hasPrimary || hasExt || hasCustom) && hasDanger && <Separator />}
               {onRecall && (
                 <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
               )}

@@ -7,6 +7,10 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useR
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import {
+  customMessageMenuDisabledKeys,
+  customMessageMenuKey,
+  runCustomMessageMenuItem,
+  useCustomMessageMenuItems,
   useHasMessageMenuHeader,
   useMessageRowContext,
   useRowMessageMenuItems,
@@ -192,9 +196,12 @@ export function VoiceMessage({
   };
 
   const extMenuItems = useRowMessageMenuItems(!embedded);
+  const customMenuItems = useCustomMessageMenuItems();
+  const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
   const hasPrimary = Boolean(transcribeTarget || onReply || onForward || onSelect);
   const hasExt = extMenuItems.length > 0;
-  const hasItems = Boolean(hasPrimary || hasExt || onRecall);
+  const hasCustom = !embedded && customMenuItems.length > 0;
+  const hasItems = Boolean(hasPrimary || hasExt || hasCustom || onRecall);
   const hasMenu = !embedded && (hasItems || hasMenuHeader);
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -370,17 +377,20 @@ export function VoiceMessage({
               aria-label="语音操作"
               autoFocus="first"
               className="gap-0.5"
+              disabledKeys={customDisabledKeys.length > 0 ? customDisabledKeys : undefined}
               onAction={(key) => {
+                const actionKey = String(key);
                 setMenuAt(undefined);
-                if (key === 'transcribe') toggleTranscript();
-                if (key === 'copy' && transcriptText) {
+                if (actionKey === 'transcribe') toggleTranscript();
+                if (actionKey === 'copy' && transcriptText) {
                   navigator.clipboard.writeText(transcriptText).catch(() => toast.danger('复制失败'));
                 }
-                if (key === 'reply') onReply?.();
-                if (key === 'forward') onForward?.();
-                if (key === 'select') onSelect?.();
-                if (key === 'recall') onRecall?.();
-                extMenuItems.find((item) => item.key === key)?.run();
+                if (actionKey === 'reply') onReply?.();
+                if (actionKey === 'forward') onForward?.();
+                if (actionKey === 'select') onSelect?.();
+                if (actionKey === 'recall') onRecall?.();
+                extMenuItems.find((item) => item.key === actionKey)?.run();
+                runCustomMessageMenuItem(customMenuItems, actionKey);
               }}
             >
               {transcribeTarget && (
@@ -402,7 +412,21 @@ export function VoiceMessage({
                   label={item.label}
                 />
               ))}
-              {(hasPrimary || hasExt) && onRecall && <Separator />}
+              {(hasPrimary || hasExt) && hasCustom && <Separator />}
+              {customMenuItems.map((item, index) =>
+                item.type === 'separator' ? (
+                  <Separator key={item.id ?? `custom-sep-${index}`} />
+                ) : (
+                  <ContextMenuItem
+                    key={item.id}
+                    id={customMessageMenuKey(item.id)}
+                    variant={item.variant === 'danger' ? 'danger' : 'default'}
+                    icon={item.icon ?? <span className="size-3.5" />}
+                    label={item.label}
+                  />
+                ),
+              )}
+              {(hasPrimary || hasExt || hasCustom) && onRecall && <Separator />}
               {onRecall && (
                 <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
               )}

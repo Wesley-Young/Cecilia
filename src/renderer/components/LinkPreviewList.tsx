@@ -1,9 +1,14 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { useEffect, useRef } from 'react';
 
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { useSlotEntries } from '@/lib/extensions/registry';
+import type { SlotContribution } from '@/lib/extensions/types';
+
+const isNotReactionSlot = (entry: SlotContribution<'message.below'>) =>
+  entry.extensionId !== essentialExtensionIds.reactions;
 
 /**
  * Renders extension contributions attached below a message bubble (such as inline link preview cards and reaction
@@ -17,6 +22,7 @@ export function LinkPreviewList({
   selecting,
   recalling,
   resolveSenderName,
+  includeReactions = true,
   onResize,
   className = '',
 }: {
@@ -27,11 +33,14 @@ export function LinkPreviewList({
   selecting?: boolean;
   recalling?: boolean;
   resolveSenderName?: (uin: number) => string | undefined;
+  /** Whether to include the built-in reactions bar slot (disable for read-only non-chat previews). */
+  includeReactions?: boolean;
   /** Called when a preview card or reaction bar grows so the message list can keep it scrolled into view. */
   onResize?: (element?: HTMLElement | null) => void;
   className?: string;
 }) {
-  const entries = useSlotEntries('message.below');
+  const allEntries = useSlotEntries('message.below');
+  const entries = includeReactions ? allEntries : allEntries.filter(isNotReactionSlot);
   const hasEntries = entries.length > 0;
   const containerRef = useRef<HTMLDivElement>(null);
   const onResizeRef = useRef(onResize);
@@ -62,6 +71,7 @@ export function LinkPreviewList({
     >
       <ExtensionSlot
         name="message.below"
+        filter={includeReactions ? undefined : isNotReactionSlot}
         props={{
           message,
           segments,

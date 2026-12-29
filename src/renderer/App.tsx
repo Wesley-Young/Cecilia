@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
+import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import OverlayScrollbars from '@/components/OverlayScrollbars';
 import { PeerAvatarModeProvider } from '@/components/PeerAvatar';
@@ -226,85 +227,96 @@ export default function App() {
   return (
     <PeerAvatarModeProvider mock={info.data?.mock}>
       <ExternalLinkProvider>
-        <VideoViewerProvider resetKey={profileKey}>
-          <ImageViewerProvider items={[]}>
-            {remoteColdStartFailed ? (
-              <div className="flex h-full flex-col bg-sidebar motion-safe:animate-view-enter">
-                <div className="app-drag h-10 shrink-0" />
-                <div className="flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-6 pb-6">
-                  <div className="my-auto flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl border border-separator bg-surface p-6 text-center">
-                    <AppLogo size="lg" className="shadow-sm" />
-                    <div className="flex w-full flex-col gap-1.5">
-                      <h1 className="font-semibold text-lg">无法连接远端服务</h1>
-                      {backendState.url && (
-                        <p className="selectable truncate font-mono text-muted text-xs">{backendState.url}</p>
-                      )}
-                      <p className="pt-1 text-danger text-sm">
-                        {backendState.error ??
-                          (login.error || conversations.error
-                            ? errorMessage(login.error ?? conversations.error)
-                            : backendConnectionLabels[backendState.connection])}
-                      </p>
+        <ForwardViewerProvider resetKey={profileKey}>
+          <VideoViewerProvider resetKey={profileKey}>
+            <ImageViewerProvider items={[]}>
+              {remoteColdStartFailed ? (
+                <div className="flex h-full flex-col bg-sidebar motion-safe:animate-view-enter">
+                  <div className="app-drag h-10 shrink-0" />
+                  <div className="flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-6 pb-6">
+                    <div className="my-auto flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl border border-separator bg-surface p-6 text-center">
+                      <AppLogo size="lg" className="shadow-sm" />
+                      <div className="flex w-full flex-col gap-1.5">
+                        <h1 className="font-semibold text-lg">无法连接远端服务</h1>
+                        {backendState.url && (
+                          <p className="selectable truncate font-mono text-muted text-xs">{backendState.url}</p>
+                        )}
+                        <p className="pt-1 text-danger text-sm">
+                          {backendState.error ??
+                            (login.error || conversations.error
+                              ? errorMessage(login.error ?? conversations.error)
+                              : backendConnectionLabels[backendState.connection])}
+                        </p>
+                      </div>
+                      <div className="flex w-full flex-col gap-2">
+                        <Button
+                          variant="primary"
+                          fullWidth
+                          isPending={reconnectRemote.isPending || login.isFetching || conversations.isFetching}
+                          onPress={() => reconnectRemote.mutate()}
+                        >
+                          <RotateCw className="size-4" aria-hidden="true" />
+                          重试连接
+                        </Button>
+                        {!backendState.overriddenByEnv && !backendState.mock && (
+                          <div className="flex w-full gap-2">
+                            <Button
+                              variant="secondary"
+                              className="flex-1"
+                              onPress={() => setEditingRemoteRecovery(true)}
+                            >
+                              修改配置
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              className="flex-1"
+                              isPending={switchToLocal.isPending}
+                              onPress={() => switchToLocal.mutate({ mode: 'local' })}
+                            >
+                              切回本机
+                            </Button>
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex w-full flex-col gap-2">
-                      <Button
-                        variant="primary"
-                        fullWidth
-                        isPending={reconnectRemote.isPending || login.isFetching || conversations.isFetching}
-                        onPress={() => reconnectRemote.mutate()}
-                      >
-                        <RotateCw className="size-4" aria-hidden="true" />
-                        重试连接
-                      </Button>
-                      {!backendState.overriddenByEnv && !backendState.mock && (
-                        <div className="flex w-full gap-2">
-                          <Button variant="secondary" className="flex-1" onPress={() => setEditingRemoteRecovery(true)}>
-                            修改配置
-                          </Button>
-                          <Button
-                            variant="secondary"
-                            className="flex-1"
-                            isPending={switchToLocal.isPending}
-                            onPress={() => switchToLocal.mutate({ mode: 'local' })}
-                          >
-                            切回本机
-                          </Button>
-                        </div>
-                      )}
-                    </div>
+                    {info.data && (
+                      <div className="flex min-h-6 shrink-0 items-center justify-center pt-2 text-muted text-xs">
+                        <VersionButton version={info.data.version} onPress={() => setUpdateDialogOpen(true)} />
+                      </div>
+                    )}
                   </div>
-                  {info.data && (
-                    <div className="flex min-h-6 shrink-0 items-center justify-center pt-2 text-muted text-xs">
-                      <VersionButton version={info.data.version} onPress={() => setUpdateDialogOpen(true)} />
-                    </div>
-                  )}
+                  <RemoteBackendDialog
+                    isOpen={editingRemoteRecovery}
+                    onClose={() => setEditingRemoteRecovery(false)}
+                    onApplied={() => {
+                      void refetchLogin();
+                      void refetchConversations();
+                    }}
+                  />
+                  <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} />
                 </div>
-                <RemoteBackendDialog
-                  isOpen={editingRemoteRecovery}
-                  onClose={() => setEditingRemoteRecovery(false)}
-                  onApplied={() => {
-                    void refetchLogin();
-                    void refetchConversations();
-                  }}
+              ) : !ready && !keepLoginShell ? (
+                <div className="app-drag flex h-full items-center justify-center">
+                  <Spinner />
+                </div>
+              ) : showMain ? (
+                <MainView
+                  key={profileKey}
+                  state={state}
+                  conversations={list}
+                  initialChat={restored.data ?? undefined}
                 />
-                <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} />
-              </div>
-            ) : !ready && !keepLoginShell ? (
-              <div className="app-drag flex h-full items-center justify-center">
-                <Spinner />
-              </div>
-            ) : showMain ? (
-              <MainView key={profileKey} state={state} conversations={list} initialChat={restored.data ?? undefined} />
-            ) : (
-              <LoginView state={state} profileKey={profileKey} />
-            )}
-            {hasCustomWindowControls && <WindowControls />}
-            <TelemetryConsentDialog ready={ready} />
-            <OverlayScrollbars />
-            {/* Says what an action with no other visible result did, such as copying. Offset clears the 56px top bar. */}
-            <Toast.Provider placement="top end" width={320} className="top-18" />
-          </ImageViewerProvider>
-        </VideoViewerProvider>
+              ) : (
+                <LoginView state={state} profileKey={profileKey} />
+              )}
+              {hasCustomWindowControls && <WindowControls />}
+              <TelemetryConsentDialog ready={ready} />
+              <OverlayScrollbars />
+              {/* Says what an action with no other visible result did, such as copying. Offset clears the 56px top bar. */}
+              <Toast.Provider placement="top end" width={320} className="top-18" />
+            </ImageViewerProvider>
+          </VideoViewerProvider>
+        </ForwardViewerProvider>
       </ExternalLinkProvider>
     </PeerAvatarModeProvider>
   );

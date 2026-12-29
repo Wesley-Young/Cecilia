@@ -59,6 +59,11 @@ import { ContextMenu as HostContextMenu, ContextMenuItem as HostContextMenuItem 
 import { FaceView as HostFaceView } from '@/components/FaceView';
 import HostQrCode from '@/components/QrCode';
 import { SegmentView } from '@/components/SegmentView';
+import {
+  MessageTimeSeparator as HostMessageTimeSeparator,
+  StaticMessageBubble as HostStaticMessageBubble,
+  StaticMessageList as HostStaticMessageList,
+} from '@/components/StaticMessageView';
 import { useDisplayTextTransform } from '@/lib/extensions/registry';
 import { initial } from '@/lib/format';
 
@@ -644,4 +649,7 @@ export const extensionUiBridge: CeciliaUiBridge = Object.freeze({
   QrCode: PluginQrCode,
   FaceView: PluginFaceView,
   MessageSegments: PluginMessageSegments,
+  MessageBubble: HostStaticMessageBubble,
+  MessageList: HostStaticMessageList,
+  MessageTimeSeparator: HostMessageTimeSeparator,
 });

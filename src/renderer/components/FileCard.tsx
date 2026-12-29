@@ -9,7 +9,13 @@ import { type MouseEvent, useState } from 'react';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { FileIcon } from '@/components/FileIcon';
 import { cancelDownload, startFileDownload, usePendingDownload } from '@/lib/download';
-import { useRowMessageMenuItems } from '@/lib/extensions/message-context';
+import {
+  customMessageMenuDisabledKeys,
+  customMessageMenuKey,
+  runCustomMessageMenuItem,
+  useCustomMessageMenuItems,
+  useRowMessageMenuItems,
+} from '@/lib/extensions/message-context';
 import { fileSize } from '@/lib/format';
 import { errorMessage, shell } from '@/lib/rpc';
 
@@ -132,9 +138,12 @@ export function FileCard({
   };
 
   const extMenuItems = useRowMessageMenuItems();
+  const customMenuItems = useCustomMessageMenuItems();
+  const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
   const hasPrimary = activeContext !== undefined || onReply !== undefined;
   const hasExt = extMenuItems.length > 0;
-  const hasMenu = hasPrimary || hasExt || onRecall !== undefined;
+  const hasCustom = customMenuItems.length > 0;
+  const hasMenu = hasPrimary || hasExt || hasCustom || onRecall !== undefined;
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
         event.preventDefault();
@@ -224,7 +233,9 @@ export function FileCard({
             aria-label="文件操作"
             autoFocus="first"
             className="gap-0.5"
-            onAction={(actionKey) => {
+            disabledKeys={customDisabledKeys.length > 0 ? customDisabledKeys : undefined}
+            onAction={(key) => {
+              const actionKey = String(key);
               setMenuAt(undefined);
               if (actionKey === 'download' || actionKey === 'redownload') startDownload();
               if (actionKey === 'cancel') cancelCurrent();
@@ -232,6 +243,7 @@ export function FileCard({
               if (actionKey === 'reply') onReply?.();
               if (actionKey === 'recall') onRecall?.();
               extMenuItems.find((item) => item.key === actionKey)?.run();
+              runCustomMessageMenuItem(customMenuItems, actionKey);
             }}
           >
             {activeContext && downloading && (
@@ -258,7 +270,21 @@ export function FileCard({
                 label={item.label}
               />
             ))}
-            {(hasPrimary || hasExt) && onRecall && <Separator />}
+            {(hasPrimary || hasExt) && hasCustom && <Separator />}
+            {customMenuItems.map((item, index) =>
+              item.type === 'separator' ? (
+                <Separator key={item.id ?? `custom-sep-${index}`} />
+              ) : (
+                <ContextMenuItem
+                  key={item.id}
+                  id={customMessageMenuKey(item.id)}
+                  variant={item.variant === 'danger' ? 'danger' : 'default'}
+                  icon={item.icon ?? <span className="size-3.5" />}
+                  label={item.label}
+                />
+              ),
+            )}
+            {(hasPrimary || hasExt || hasCustom) && onRecall && <Separator />}
             {onRecall && (
               <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
             )}

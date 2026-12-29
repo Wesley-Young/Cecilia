@@ -10,12 +10,13 @@ export const forwardMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerStandaloneRenderer({
       id: 'forward-standalone',
       segmentType: 'forward',
-      render: ({ segment, outgoing, grouped, status, recalling, inForward, actions }) => {
+      render: ({ message, segment, outgoing, grouped, status, recalling, inForward, fileContext, actions }) => {
         if (segment.type !== 'forward') return null;
         const { cardClassName } = standaloneVisualClasses({ outgoing, grouped, status, recalling, inForward });
         return (
           <ForwardCard
             segment={segment}
+            peer={fileContext?.peer ?? message?.peer}
             pending={status === 'sending' || status === 'failed'}
             onReply={actions.onReply}
             onForward={actions.onForward}
@@ -32,11 +33,12 @@ export const forwardMessagesEssentialExtension: RendererExtensionDefinition = {
     ctx.messages.registerSegmentRenderer({
       id: 'forward-inline',
       segmentType: 'forward',
-      render: ({ message, segment, actions }) => {
+      render: ({ message, segment, fileContext, actions }) => {
         if (segment.type !== 'forward') return null;
         return (
           <ForwardCard
             segment={segment}
+            peer={fileContext?.peer ?? message?.peer}
             pending={message?.status === 'sending' || message?.status === 'failed'}
             onReply={actions.onReply}
             onForward={actions.onForward}

@@ -28,7 +28,6 @@ import { VList, type VListHandle } from 'virtua';
 
 import { useChatActions } from '@/components/ChatActions';
 import { type ComposerDraft, draftFromSegments } from '@/components/Composer';
-import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import {
   collectPictures,
   type GalleryBoundaryLoader,
@@ -1928,211 +1927,209 @@ export default function MessageList({
       : 'motion-safe:animate-chat-enter-up';
 
   return (
-    <ForwardViewerProvider peer={peer}>
-      <ImageViewerProvider
-        items={pictures}
-        loadPrev={loadOlderPictures}
-        loadNext={loadNewerPictures}
-        resolveJumpToMessage={resolveJumpToMessage}
+    <ImageViewerProvider
+      items={pictures}
+      loadPrev={loadOlderPictures}
+      loadNext={loadNewerPictures}
+      resolveJumpToMessage={resolveJumpToMessage}
+    >
+      <div
+        ref={viewportRef}
+        style={{ marginBottom: bottomClip }}
+        onMouseDown={onViewportMouseDown}
+        onClickCapture={(event) => {
+          if (!suppressNextClickRef.current) return;
+          suppressNextClickRef.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        className={`relative flex min-h-0 flex-1 flex-col ${marqueeActive ? 'select-none' : ''}`}
       >
-        <div
-          ref={viewportRef}
-          style={{ marginBottom: bottomClip }}
-          onMouseDown={onViewportMouseDown}
-          onClickCapture={(event) => {
-            if (!suppressNextClickRef.current) return;
-            suppressNextClickRef.current = false;
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-          className={`relative flex min-h-0 flex-1 flex-col ${marqueeActive ? 'select-none' : ''}`}
-        >
-          <div key={listKey} className={`flex min-h-0 flex-1 flex-col ${listEnterMotion}`}>
-            <VList ref={list} data={listRows} shift={shift} onScroll={onScroll} className="flex-1">
-              {(row, rowIndex) =>
-                row.kind === 'spacer' ? (
-                  <div key={row.key} aria-hidden="true" style={{ height: bottomInset + bottomGap }} />
-                ) : row.kind === 'time' ? (
-                  <p
-                    key={row.key}
-                    className={`pt-7 pb-3 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
-                  >
-                    {messageTime(row.time)}
-                  </p>
-                ) : (
-                  (() => {
-                    const reeditDraft = isSelfRecall(row.message)
-                      ? (recentSent?.get(row.message.id) ?? undefined)
-                      : undefined;
-                    const recalling = recallingIds.has(row.message.id);
-                    const selectable = !recalling && row.rowKind === 'bubble' && isForwardableMessage(row.message);
-                    const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
-                    const resolveActions: ResolveMessageRowActions = (effectiveMessage, { forceBubble }) => {
-                      const effectiveRecalling = recallingIds.has(effectiveMessage.id);
-                      const isBubbleRow = forceBubble || row.rowKind === 'bubble';
-                      const effectiveSelectable =
-                        !effectiveRecalling && row.rowKind === 'bubble' && isForwardableMessage(effectiveMessage);
-                      const effectiveSingleForwardable =
-                        !effectiveRecalling && isBubbleRow && isSingleForwardableMessage(effectiveMessage);
-                      const reply = effectiveMessage.segments.find((segment) => segment.type === 'reply');
-                      const replySeq =
-                        reply && reply.seq > 0 && (effectiveMessage.seq === null || reply.seq < effectiveMessage.seq)
-                          ? reply.seq
-                          : undefined;
-                      return {
-                        onJumpToReply:
-                          selecting || replySeq === undefined
-                            ? undefined
-                            : () => void jumpToReply(effectiveMessage, replySeq, rowIndex),
-                        onReply:
-                          !selecting &&
-                          !cannotSend &&
-                          peer.scene !== 'dataline' &&
-                          !effectiveRecalling &&
-                          canReply(effectiveMessage)
-                            ? () => {
-                                const liveName = resolveSenderName?.(effectiveMessage.sender.uin);
-                                onReply(
-                                  liveName && liveName !== effectiveMessage.sender.name
-                                    ? { ...effectiveMessage, sender: { ...effectiveMessage.sender, name: liveName } }
-                                    : effectiveMessage,
-                                );
-                              }
-                            : undefined,
-                        onForward:
-                          !selecting && online && effectiveSingleForwardable && onForwardSingle
-                            ? () => onForwardSingle(effectiveMessage)
-                            : undefined,
-                        onSelect:
-                          !selecting && online && effectiveSelectable && onStartSelect
-                            ? () => onStartSelect(effectiveMessage)
-                            : undefined,
-                        onRecall:
-                          !selecting && !effectiveRecalling && canRecall(effectiveMessage)
-                            ? () => recallMessage(effectiveMessage)
-                            : undefined,
-                        onRetry:
-                          !selecting && canRetry(effectiveMessage) ? () => retryMessage(effectiveMessage) : undefined,
-                        onDelete:
-                          !selecting && isFailedOutgoing(effectiveMessage)
-                            ? () => deleteFailedMessage(effectiveMessage)
-                            : undefined,
-                      };
-                    };
-                    return (
-                      <MessageBubble
-                        key={row.key}
-                        message={row.message}
-                        senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
-                        resolveSenderName={resolveSenderName}
-                        canMentionAll={canMentionAll}
-                        onMention={selecting ? undefined : onMention}
-                        continued={row.continued}
-                        followed={row.followed}
-                        separated={row.separated}
-                        highlighted={row.message.id === highlighted}
-                        entering={entering.has(row.key)}
-                        recalling={recalling}
-                        selecting={selecting}
-                        selectable={selectable}
-                        selected={selected}
-                        marqueeSelected={marqueeActive && marqueeHitIds.has(row.message.id)}
-                        resolveActions={resolveActions}
-                        onToggleSelect={
-                          selecting && selectable && onToggleSelect
-                            ? (shiftKey) => onToggleSelect(row.message, shiftKey, messages)
-                            : undefined
-                        }
-                        onReedit={
-                          !selecting && !cannotSend && reeditDraft && onReedit
-                            ? () => onReedit(resolveReeditDraft(reeditDraft))
-                            : undefined
-                        }
-                        onPreviewResize={revealContentGrowth}
-                      />
-                    );
-                  })()
-                )
-              }
-            </VList>
-          </div>
-          {marqueeActive && (
-            <div
-              ref={marqueeBoxRef}
-              aria-hidden="true"
-              className="pointer-events-none absolute z-20 rounded-sm border border-accent/60 bg-accent/15"
-            />
-          )}
-          <div
-            data-marquee-ignore
-            inert={!showTopPill}
-            data-hidden={!showTopPill}
-            data-edge="top"
-            className="pill-toggle pointer-events-none absolute top-3 right-4 z-10 flex items-center"
-          >
-            {topPill ?? lastTopPillRef.current}
-          </div>
-          <div
-            data-marquee-ignore
-            style={{ bottom: bottomInset + bottomGap }}
-            className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
-          >
-            <div
-              inert={!showBottomMention}
-              data-hidden={!showBottomMention}
-              data-edge="bottom"
-              className="pill-toggle data-[hidden=true]:absolute data-[hidden=true]:right-0"
-            >
-              {showBottomMention ? mentionPill : lastBottomMentionRef.current}
-            </div>
-            <div
-              inert={!showReturnButton}
-              data-hidden={!showReturnButton}
-              className="pop-toggle pointer-events-auto data-[hidden=true]:absolute data-[hidden=true]:right-0"
-            >
-              <Button
-                size="sm"
-                variant="secondary"
-                isIconOnly
-                aria-label="返回原位"
-                onPress={() => void returnToOrigin()}
-                className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
-              >
-                <Undo2 className="size-4" aria-hidden="true" />
-              </Button>
-            </div>
-            {/* Always mounted so it can shrink away; while hidden it keeps its spot at the right end without taking
-                  room from the pills beside it. */}
-            <div
-              inert={!showBottomButton}
-              data-hidden={!showBottomButton}
-              className="pop-toggle pointer-events-auto relative data-[hidden=true]:absolute data-[hidden=true]:right-0"
-            >
-              <Button
-                size="sm"
-                variant="secondary"
-                isIconOnly
-                aria-label={unread > 0 ? `回到底部，${unread} 条新消息` : '回到底部'}
-                onPress={jumpToBottom}
-                className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
-              >
-                <ArrowDown className="size-4" aria-hidden="true" />
-              </Button>
-              {unread > 0 && (
-                <span
-                  key={unreadIncreases}
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute -top-1.5 -right-1 min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums ${
-                    unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''
-                  }`}
+        <div key={listKey} className={`flex min-h-0 flex-1 flex-col ${listEnterMotion}`}>
+          <VList ref={list} data={listRows} shift={shift} onScroll={onScroll} className="flex-1">
+            {(row, rowIndex) =>
+              row.kind === 'spacer' ? (
+                <div key={row.key} aria-hidden="true" style={{ height: bottomInset + bottomGap }} />
+              ) : row.kind === 'time' ? (
+                <p
+                  key={row.key}
+                  className={`pt-7 pb-3 text-center text-[11px] text-muted ${entering.has(row.key) ? enterClass : ''}`}
                 >
-                  {unread > 99 ? '99+' : unread}
-                </span>
-              )}
-            </div>
+                  {messageTime(row.time)}
+                </p>
+              ) : (
+                (() => {
+                  const reeditDraft = isSelfRecall(row.message)
+                    ? (recentSent?.get(row.message.id) ?? undefined)
+                    : undefined;
+                  const recalling = recallingIds.has(row.message.id);
+                  const selectable = !recalling && row.rowKind === 'bubble' && isForwardableMessage(row.message);
+                  const selected = selecting && (selectedIds?.has(row.message.id) ?? false);
+                  const resolveActions: ResolveMessageRowActions = (effectiveMessage, { forceBubble }) => {
+                    const effectiveRecalling = recallingIds.has(effectiveMessage.id);
+                    const isBubbleRow = forceBubble || row.rowKind === 'bubble';
+                    const effectiveSelectable =
+                      !effectiveRecalling && row.rowKind === 'bubble' && isForwardableMessage(effectiveMessage);
+                    const effectiveSingleForwardable =
+                      !effectiveRecalling && isBubbleRow && isSingleForwardableMessage(effectiveMessage);
+                    const reply = effectiveMessage.segments.find((segment) => segment.type === 'reply');
+                    const replySeq =
+                      reply && reply.seq > 0 && (effectiveMessage.seq === null || reply.seq < effectiveMessage.seq)
+                        ? reply.seq
+                        : undefined;
+                    return {
+                      onJumpToReply:
+                        selecting || replySeq === undefined
+                          ? undefined
+                          : () => void jumpToReply(effectiveMessage, replySeq, rowIndex),
+                      onReply:
+                        !selecting &&
+                        !cannotSend &&
+                        peer.scene !== 'dataline' &&
+                        !effectiveRecalling &&
+                        canReply(effectiveMessage)
+                          ? () => {
+                              const liveName = resolveSenderName?.(effectiveMessage.sender.uin);
+                              onReply(
+                                liveName && liveName !== effectiveMessage.sender.name
+                                  ? { ...effectiveMessage, sender: { ...effectiveMessage.sender, name: liveName } }
+                                  : effectiveMessage,
+                              );
+                            }
+                          : undefined,
+                      onForward:
+                        !selecting && online && effectiveSingleForwardable && onForwardSingle
+                          ? () => onForwardSingle(effectiveMessage)
+                          : undefined,
+                      onSelect:
+                        !selecting && online && effectiveSelectable && onStartSelect
+                          ? () => onStartSelect(effectiveMessage)
+                          : undefined,
+                      onRecall:
+                        !selecting && !effectiveRecalling && canRecall(effectiveMessage)
+                          ? () => recallMessage(effectiveMessage)
+                          : undefined,
+                      onRetry:
+                        !selecting && canRetry(effectiveMessage) ? () => retryMessage(effectiveMessage) : undefined,
+                      onDelete:
+                        !selecting && isFailedOutgoing(effectiveMessage)
+                          ? () => deleteFailedMessage(effectiveMessage)
+                          : undefined,
+                    };
+                  };
+                  return (
+                    <MessageBubble
+                      key={row.key}
+                      message={row.message}
+                      senderMember={peer.scene === 'group' ? membersByUin.get(row.message.sender.uin) : undefined}
+                      resolveSenderName={resolveSenderName}
+                      canMentionAll={canMentionAll}
+                      onMention={selecting ? undefined : onMention}
+                      continued={row.continued}
+                      followed={row.followed}
+                      separated={row.separated}
+                      highlighted={row.message.id === highlighted}
+                      entering={entering.has(row.key)}
+                      recalling={recalling}
+                      selecting={selecting}
+                      selectable={selectable}
+                      selected={selected}
+                      marqueeSelected={marqueeActive && marqueeHitIds.has(row.message.id)}
+                      resolveActions={resolveActions}
+                      onToggleSelect={
+                        selecting && selectable && onToggleSelect
+                          ? (shiftKey) => onToggleSelect(row.message, shiftKey, messages)
+                          : undefined
+                      }
+                      onReedit={
+                        !selecting && !cannotSend && reeditDraft && onReedit
+                          ? () => onReedit(resolveReeditDraft(reeditDraft))
+                          : undefined
+                      }
+                      onPreviewResize={revealContentGrowth}
+                    />
+                  );
+                })()
+              )
+            }
+          </VList>
+        </div>
+        {marqueeActive && (
+          <div
+            ref={marqueeBoxRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute z-20 rounded-sm border border-accent/60 bg-accent/15"
+          />
+        )}
+        <div
+          data-marquee-ignore
+          inert={!showTopPill}
+          data-hidden={!showTopPill}
+          data-edge="top"
+          className="pill-toggle pointer-events-none absolute top-3 right-4 z-10 flex items-center"
+        >
+          {topPill ?? lastTopPillRef.current}
+        </div>
+        <div
+          data-marquee-ignore
+          style={{ bottom: bottomInset + bottomGap }}
+          className="pointer-events-none absolute right-4 z-10 flex items-center gap-2"
+        >
+          <div
+            inert={!showBottomMention}
+            data-hidden={!showBottomMention}
+            data-edge="bottom"
+            className="pill-toggle data-[hidden=true]:absolute data-[hidden=true]:right-0"
+          >
+            {showBottomMention ? mentionPill : lastBottomMentionRef.current}
+          </div>
+          <div
+            inert={!showReturnButton}
+            data-hidden={!showReturnButton}
+            className="pop-toggle pointer-events-auto data-[hidden=true]:absolute data-[hidden=true]:right-0"
+          >
+            <Button
+              size="sm"
+              variant="secondary"
+              isIconOnly
+              aria-label="返回原位"
+              onPress={() => void returnToOrigin()}
+              className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+            >
+              <Undo2 className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+          {/* Always mounted so it can shrink away; while hidden it keeps its spot at the right end without taking
+                  room from the pills beside it. */}
+          <div
+            inert={!showBottomButton}
+            data-hidden={!showBottomButton}
+            className="pop-toggle pointer-events-auto relative data-[hidden=true]:absolute data-[hidden=true]:right-0"
+          >
+            <Button
+              size="sm"
+              variant="secondary"
+              isIconOnly
+              aria-label={unread > 0 ? `回到底部，${unread} 条新消息` : '回到底部'}
+              onPress={jumpToBottom}
+              className="rounded-full border border-separator bg-surface shadow-overlay hover:bg-default-hover"
+            >
+              <ArrowDown className="size-4" aria-hidden="true" />
+            </Button>
+            {unread > 0 && (
+              <span
+                key={unreadIncreases}
+                aria-hidden="true"
+                className={`pointer-events-none absolute -top-1.5 -right-1 min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums ${
+                  unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''
+                }`}
+              >
+                {unread > 99 ? '99+' : unread}
+              </span>
+            )}
           </div>
         </div>
-      </ImageViewerProvider>
-    </ForwardViewerProvider>
+      </div>
+    </ImageViewerProvider>
   );
 }

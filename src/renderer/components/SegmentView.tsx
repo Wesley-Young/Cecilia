@@ -54,7 +54,12 @@ import {
   writePartsToDataTransfer,
 } from '@/lib/clipboard';
 import {
+  customMessageMenuDisabledKeys,
+  customMessageMenuKey,
+  runCustomMessageMenuItem,
+  useCustomMessageMenuItems,
   useHasMessageMenuHeader,
+  useMessageMenuMode,
   useMessageRowContext,
   useRowMessageMenuItems,
 } from '@/lib/extensions/message-context';
@@ -223,6 +228,9 @@ function Picture(props: {
   const failed = props.failed || (src !== undefined && src === broken);
   const ready = src !== undefined && src === loaded && !failed;
   const extMenuItems = useRowMessageMenuItems(true, { image: segment, imageReady: ready });
+  const customMenuItems = useCustomMessageMenuItems();
+  const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
+  const disabledKeys = [...(favoriting ? ['favorite'] : []), ...customDisabledKeys];
   const showLoading = useDelayedVisible(!ready && !failed, 160);
   const minSide = Math.min(width, height);
   const showRing = showLoading && minSide >= minPictureRingSide;
@@ -260,7 +268,8 @@ function Picture(props: {
   const hasPrimary = Boolean(ready || onReply || onForward || onSelect || onRetry);
   const hasDanger = Boolean(onRecall || onDelete);
   const hasExt = extMenuItems.length > 0;
-  const hasItems = hasPrimary || hasExt || hasDanger;
+  const hasCustom = customMenuItems.length > 0;
+  const hasItems = hasPrimary || hasExt || hasCustom || hasDanger;
   const hasMenu = hasItems || hasMenuHeader;
   const menu = hasMenu && (
     <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
@@ -269,18 +278,20 @@ function Picture(props: {
           aria-label="图片操作"
           autoFocus="first"
           className="gap-0.5"
-          disabledKeys={favoriting ? ['favorite'] : undefined}
+          disabledKeys={disabledKeys.length > 0 ? disabledKeys : undefined}
           onAction={(key) => {
+            const actionKey = String(key);
             setMenuAt(undefined);
-            if (key === 'copy') copyPicture();
-            if (key === 'favorite') onFavorite?.();
-            if (key === 'reply') onReply?.();
-            if (key === 'forward') onForward?.();
-            if (key === 'select') onSelect?.();
-            if (key === 'retry') onRetry?.();
-            if (key === 'recall') onRecall?.();
-            if (key === 'delete') onDelete?.();
-            extMenuItems.find((item) => item.key === key)?.run();
+            if (actionKey === 'copy') copyPicture();
+            if (actionKey === 'favorite') onFavorite?.();
+            if (actionKey === 'reply') onReply?.();
+            if (actionKey === 'forward') onForward?.();
+            if (actionKey === 'select') onSelect?.();
+            if (actionKey === 'retry') onRetry?.();
+            if (actionKey === 'recall') onRecall?.();
+            if (actionKey === 'delete') onDelete?.();
+            extMenuItems.find((item) => item.key === actionKey)?.run();
+            runCustomMessageMenuItem(customMenuItems, actionKey);
           }}
         >
           {ready && <ContextMenuItem id="copy" icon={<Copy className="size-3.5" />} label="复制" />}
@@ -301,7 +312,21 @@ function Picture(props: {
               label={item.label}
             />
           ))}
-          {(hasPrimary || hasExt) && hasDanger && <Separator />}
+          {(hasPrimary || hasExt) && hasCustom && <Separator />}
+          {customMenuItems.map((item, index) =>
+            item.type === 'separator' ? (
+              <Separator key={item.id ?? `custom-sep-${index}`} />
+            ) : (
+              <ContextMenuItem
+                key={item.id}
+                id={customMessageMenuKey(item.id)}
+                variant={item.variant === 'danger' ? 'danger' : 'default'}
+                icon={item.icon ?? <span className="size-3.5" />}
+                label={item.label}
+              />
+            ),
+          )}
+          {(hasPrimary || hasExt || hasCustom) && hasDanger && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}
@@ -589,6 +614,8 @@ export function VideoView({
   }, [src]);
 
   const extMenuItems = useRowMessageMenuItems(menuAt !== undefined);
+  const customMenuItems = useCustomMessageMenuItems();
+  const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
 
   const openMenu = (event: MouseEvent) => {
     event.preventDefault();
@@ -678,20 +705,25 @@ export function VideoView({
           aria-label="视频操作"
           autoFocus="first"
           className="gap-0.5"
+          disabledKeys={customDisabledKeys.length > 0 ? customDisabledKeys : undefined}
           onAction={(key) => {
+            const actionKey = String(key);
             setMenuAt(undefined);
-            if (key === 'save') handleSaveVideo();
-            if (key === 'open-external') handleOpenExternal();
-            if (key === 'reply') onReply?.();
-            if (key === 'forward') onForward?.();
-            if (key === 'select') onSelect?.();
-            if (key === 'recall') onRecall?.();
-            extMenuItems.find((item) => item.key === key)?.run();
+            if (actionKey === 'save') handleSaveVideo();
+            if (actionKey === 'open-external') handleOpenExternal();
+            if (actionKey === 'reply') onReply?.();
+            if (actionKey === 'forward') onForward?.();
+            if (actionKey === 'select') onSelect?.();
+            if (actionKey === 'recall') onRecall?.();
+            extMenuItems.find((item) => item.key === actionKey)?.run();
+            runCustomMessageMenuItem(customMenuItems, actionKey);
           }}
         >
           <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
           <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
-          {(onReply || onForward || onSelect || extMenuItems.length > 0 || onRecall) && <Separator />}
+          {(onReply || onForward || onSelect || extMenuItems.length > 0 || customMenuItems.length > 0 || onRecall) && (
+            <Separator />
+          )}
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
@@ -705,7 +737,23 @@ export function VideoView({
               label={item.label}
             />
           ))}
-          {(onReply || onForward || onSelect || extMenuItems.length > 0) && onRecall && <Separator />}
+          {(onReply || onForward || onSelect || extMenuItems.length > 0) && customMenuItems.length > 0 && <Separator />}
+          {customMenuItems.map((item, index) =>
+            item.type === 'separator' ? (
+              <Separator key={item.id ?? `custom-sep-${index}`} />
+            ) : (
+              <ContextMenuItem
+                key={item.id}
+                id={customMessageMenuKey(item.id)}
+                variant={item.variant === 'danger' ? 'danger' : 'default'}
+                icon={item.icon ?? <span className="size-3.5" />}
+                label={item.label}
+              />
+            ),
+          )}
+          {(onReply || onForward || onSelect || extMenuItems.length > 0 || customMenuItems.length > 0) && onRecall && (
+            <Separator />
+          )}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
           )}
@@ -1109,6 +1157,10 @@ export function ContentBubble({
   const openLink = useExternalLink();
   const transformText = useDisplayTextTransform();
   const row = useMessageRowContext();
+  const menuMode = useMessageMenuMode();
+  const allowExtensionMenu = menuMode?.includeExtensionMenu !== false;
+  const customMenuItems = useCustomMessageMenuItems();
+  const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
   const [menu, setMenu] = useState<{
     at: MenuPosition;
     parts: ClipboardPart[];
@@ -1118,7 +1170,7 @@ export function ContentBubble({
   const linkAction = useLinkResolution(menu?.linkHref, { message, peer: fileContext?.peer ?? message?.peer });
   const extMenuItems = useMenuItems(
     'menu.message',
-    menu
+    menu && allowExtensionMenu
       ? {
           message,
           peer: fileContext?.peer ?? message?.peer,
@@ -1128,6 +1180,7 @@ export function ContentBubble({
         }
       : undefined,
   );
+  const contentMenuDisabledKeys = [...(menu?.parts.length ? [] : ['copy']), ...customDisabledKeys];
   const reply = segments.find((segment) => segment.type === 'reply');
   const hasMarkdown = segments.some((segment) => segment.type === 'markdown');
   const faceSize = isFacesOnly(segments) ? 'lg' : 'md';
@@ -1243,23 +1296,25 @@ export function ContentBubble({
           aria-label="消息操作"
           autoFocus="first"
           className="gap-0.5"
-          disabledKeys={menu?.parts.length ? undefined : ['copy']}
+          disabledKeys={contentMenuDisabledKeys.length > 0 ? contentMenuDisabledKeys : undefined}
           onAction={(key) => {
+            const actionKey = String(key);
             const parts = menu?.parts ?? [];
             const linkHref = menu?.linkHref;
             setMenu(undefined);
-            if (key === 'open-link' && linkHref) openLink?.(linkHref);
-            if (key === 'copy-link' && linkHref) {
+            if (actionKey === 'open-link' && linkHref) openLink?.(linkHref);
+            if (actionKey === 'copy-link' && linkHref) {
               navigator.clipboard.writeText(linkHref).catch(() => toast.danger('复制失败'));
             }
-            if (key === 'copy') copySelection(parts);
-            if (key === 'reply') onReply?.();
-            if (key === 'forward') onForward?.();
-            if (key === 'select') onSelect?.();
-            if (key === 'retry') onRetry?.();
-            if (key === 'recall') onRecall?.();
-            if (key === 'delete') onDelete?.();
-            extMenuItems.find((item) => item.key === key)?.run();
+            if (actionKey === 'copy') copySelection(parts);
+            if (actionKey === 'reply') onReply?.();
+            if (actionKey === 'forward') onForward?.();
+            if (actionKey === 'select') onSelect?.();
+            if (actionKey === 'retry') onRetry?.();
+            if (actionKey === 'recall') onRecall?.();
+            if (actionKey === 'delete') onDelete?.();
+            extMenuItems.find((item) => item.key === actionKey)?.run();
+            runCustomMessageMenuItem(customMenuItems, actionKey);
           }}
         >
           {menu?.linkHref &&
@@ -1291,6 +1346,20 @@ export function ContentBubble({
               label={item.label}
             />
           ))}
+          {customMenuItems.length > 0 && <Separator />}
+          {customMenuItems.map((item, index) =>
+            item.type === 'separator' ? (
+              <Separator key={item.id ?? `custom-sep-${index}`} />
+            ) : (
+              <ContextMenuItem
+                key={item.id}
+                id={customMessageMenuKey(item.id)}
+                variant={item.variant === 'danger' ? 'danger' : 'default'}
+                icon={item.icon ?? <span className="size-3.5" />}
+                label={item.label}
+              />
+            ),
+          )}
           {(onRecall || onDelete) && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />

@@ -12,7 +12,9 @@ function voiceTranscribeTarget(
   message: ChatMessage | undefined,
   inForward?: boolean,
 ): VoiceTranscribeTarget | undefined {
-  if (!message || inForward || message.status !== 'sent' || !message.seq || message.seq <= 0) return undefined;
+  if (!message || inForward || message.peer.uin <= 0 || message.status !== 'sent' || !message.seq || message.seq <= 0) {
+    return undefined;
+  }
   let records = 0;
   for (const segment of message.segments) {
     if (segment.type === 'record') records += 1;
