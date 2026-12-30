@@ -7,6 +7,7 @@ import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { useMessageRowContext } from '@/lib/extensions/message-context';
 import { filterSlotEntries, useSlotEntries } from '@/lib/extensions/registry';
 import type { SlotContribution, SlotPropsMap } from '@/lib/extensions/types';
+import { isMac } from '@/lib/preferences';
 
 export interface MenuPosition {
   x: number;
@@ -27,9 +28,10 @@ interface PendingContextMenu {
 }
 
 /**
- * Renders an open context menu and bridges secondary clicks past React Aria's modal underlay: right-clicking inside
- * the menu (or any open submenu) keeps it open, while right-clicking outside closes it and forwards the contextmenu
- * event to the underlying element once the underlay and `inert` attributes have been cleared.
+ * Renders an open context menu as a non-modal popover paired with an explicit backdrop so React Aria does not mark the
+ * rest of the page `inert` (which would clear active text selections in Chromium). Secondary clicks inside the menu
+ * (or any open submenu) keep it open, while secondary clicks outside close it and forward the `contextmenu` event to
+ * the underlying element once the backdrop has unmounted.
  */
 function OpenContextMenu({
   at,
@@ -86,7 +88,7 @@ function OpenContextMenu({
       const pending = pendingRef.current;
       if (!pending) return;
       pendingRef.current = null;
-      // Wait for React's passive unmount cleanup (including ariaHideOutside removing `inert`) to finish first.
+      // Wait for React to finish unmounting the backdrop and menu before hit-testing the underlying target.
       queueMicrotask(() => {
         const target = document.elementFromPoint(pending.clientX, pending.clientY);
         if (!target) return;
@@ -113,6 +115,27 @@ function OpenContextMenu({
     </Pressable>
   );
 
+  // Marked as top-layer so clicking outside the menu inside a parent Modal dismisses only the menu, not the Modal.
+  const underlay = (
+    <div
+      aria-hidden="true"
+      data-react-aria-top-layer=""
+      className="app-no-drag fixed inset-0 z-(--z-index-overlay)"
+      onPointerDown={(event) => {
+        if (event.pointerType === 'mouse') return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const isContextClick = event.button === 2 || (isMac && event.button === 0 && event.ctrlKey);
+        if (!isContextClick) onClose();
+      }}
+    />
+  );
+
   const hasHeader = headerProps !== undefined && headerEntries.length > 0;
   const headerContent = hasHeader
     ? headerEntries.map((entry) => (
@@ -125,19 +148,24 @@ function OpenContextMenu({
   if (!children) {
     if (!hasHeader) return null;
     return createPortal(
-      <Popover isOpen onOpenChange={(open) => !open && onClose()}>
-        {anchor}
-        <Popover.Content
-          ref={popoverRef}
-          placement="top start"
-          offset={6}
-          className="app-no-drag rounded-full! bg-transparent! p-0! shadow-none!"
-        >
-          <Popover.Dialog aria-label="快捷操作" className="p-0">
-            {headerContent}
-          </Popover.Dialog>
-        </Popover.Content>
-      </Popover>,
+      <>
+        {underlay}
+        <Popover isOpen onOpenChange={(open) => !open && onClose()}>
+          {anchor}
+          <Popover.Content
+            ref={popoverRef}
+            isNonModal
+            data-react-aria-top-layer=""
+            placement="top start"
+            offset={6}
+            className="app-no-drag rounded-full! bg-transparent! p-0! shadow-none!"
+          >
+            <Popover.Dialog aria-label="快捷操作" className="p-0">
+              {headerContent}
+            </Popover.Dialog>
+          </Popover.Content>
+        </Popover>
+      </>,
       document.body,
     );
   }
@@ -147,35 +175,42 @@ function OpenContextMenu({
   const alignCapsuleRight = typeof window !== 'undefined' && at.x + 232 > window.innerWidth - 12;
 
   return createPortal(
-    <Dropdown isOpen onOpenChange={(open) => !open && onClose()}>
-      {anchor}
-      {hasHeader ? (
-        <Dropdown.Popover
-          ref={popoverRef}
-          placement="bottom start"
-          offset={2}
-          className="app-no-drag min-w-0! overflow-visible! rounded-none! bg-transparent! p-0! shadow-none!"
-        >
-          <div className="relative">
-            <div className={`overflow-hidden rounded-xl bg-overlay shadow-overlay ${className}`}>{children}</div>
-            <div
-              className={`absolute ${placeCapsuleBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} ${alignCapsuleRight ? 'right-0' : 'left-0'}`}
-            >
-              {headerContent}
+    <>
+      {underlay}
+      <Dropdown isOpen onOpenChange={(open) => !open && onClose()}>
+        {anchor}
+        {hasHeader ? (
+          <Dropdown.Popover
+            ref={popoverRef}
+            isNonModal
+            data-react-aria-top-layer=""
+            placement="bottom start"
+            offset={2}
+            className="app-no-drag min-w-0! overflow-visible! rounded-none! bg-transparent! p-0! shadow-none!"
+          >
+            <div className="relative">
+              <div className={`overflow-hidden rounded-xl bg-overlay shadow-overlay ${className}`}>{children}</div>
+              <div
+                className={`absolute ${placeCapsuleBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} ${alignCapsuleRight ? 'right-0' : 'left-0'}`}
+              >
+                {headerContent}
+              </div>
             </div>
-          </div>
-        </Dropdown.Popover>
-      ) : (
-        <Dropdown.Popover
-          ref={popoverRef}
-          placement="bottom start"
-          offset={2}
-          className={`app-no-drag rounded-xl ${className}`}
-        >
-          {children}
-        </Dropdown.Popover>
-      )}
-    </Dropdown>,
+          </Dropdown.Popover>
+        ) : (
+          <Dropdown.Popover
+            ref={popoverRef}
+            isNonModal
+            data-react-aria-top-layer=""
+            placement="bottom start"
+            offset={2}
+            className={`app-no-drag rounded-xl ${className}`}
+          >
+            {children}
+          </Dropdown.Popover>
+        )}
+      </Dropdown>
+    </>,
     document.body,
   );
 }
@@ -278,7 +313,12 @@ export function ContextSubmenu({
         {label}
         <Dropdown.SubmenuIndicator />
       </Dropdown.Item>
-      <Dropdown.Popover offset={2} crossOffset={-6} className={`app-no-drag rounded-xl ${popoverClassName}`}>
+      <Dropdown.Popover
+        data-react-aria-top-layer=""
+        offset={2}
+        crossOffset={-6}
+        className={`app-no-drag rounded-xl ${popoverClassName}`}
+      >
         {children}
       </Dropdown.Popover>
     </Dropdown.SubmenuTrigger>
