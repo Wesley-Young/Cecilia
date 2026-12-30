@@ -178,7 +178,7 @@ export default function SettingsNav({
     return () => observer.disconnect();
   }, [activeKey, submenuEl, syncIndicator]);
 
-  // Ensure a plugin item activated from the overview page's gear button scrolls into view.
+  // Ensure an active plugin item scrolls into view when the submenu expands.
   useEffect(() => {
     if (!activePluginExists || !showSubmenu || !activePluginId) return;
     itemRefs.current[pluginNavKey(activePluginId)]?.scrollIntoView({ block: 'nearest' });

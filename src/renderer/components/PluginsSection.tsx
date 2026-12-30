@@ -26,6 +26,7 @@ import {
   Spinner,
   Switch,
   TextField,
+  Tooltip,
   toast,
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -133,21 +134,22 @@ function groupBundledPlugins(items: readonly ExtensionSnapshot[], rendererErrors
     .filter((group) => group.items.length > 0);
 }
 
+// Canonical display order: elevated permissions first, then standard permissions grouped by domain.
 const permissionMeta = {
-  'chat:read': { label: '读取会话与消息', icon: MessageSquare },
+  'protocol:send': { label: '发送底层 QQ 协议包', icon: Send, elevated: true },
+  'protocol:receive': { label: '接收底层 QQ 协议推送', icon: Radio, elevated: true },
   'chat:write': { label: '发送消息与编辑草稿', icon: MessageSquarePlus, elevated: true },
   'chat:raw': { label: '读取原始协议报文', icon: Binary, elevated: true },
+  'shell:ui': { label: '扩展窗口样式与系统菜单', icon: PanelTop },
+  notifications: { label: '拦截或修改系统通知', icon: Bell },
+  'chat:read': { label: '读取会话与消息', icon: MessageSquare },
   'contacts:read': { label: '读取联系人与群资料', icon: Users },
   'identity:read': { label: '查询 QQ 号与 UID 映射', icon: Fingerprint },
   'media:read': { label: '读取消息媒体资源', icon: ImageIcon },
-  'protocol:send': { label: '发送底层 QQ 协议包', icon: Send, elevated: true },
-  'protocol:receive': { label: '接收底层 QQ 协议推送', icon: Radio, elevated: true },
   network: { label: '访问外部网络', icon: Globe },
   secrets: { label: '存取加密凭据', icon: KeyRound },
   storage: { label: '读写持久化数据', icon: Database },
   cache: { label: '读写本地缓存', icon: HardDrive },
-  notifications: { label: '拦截或修改系统通知', icon: Bell },
-  'shell:ui': { label: '扩展窗口样式与系统菜单', icon: PanelTop },
 } satisfies Record<ExtensionPermission, { label: string; icon: LucideIcon; elevated?: boolean }>;
 
 interface PluginCapabilityItem {
@@ -162,36 +164,47 @@ function capabilitiesOf(
   manifest: ExtensionSnapshot['manifest'],
   overrides?: { hasMainEntry?: boolean; hasRendererEntry?: boolean },
 ): PluginCapabilityItem[] {
-  const list: PluginCapabilityItem[] = [];
+  const protocolElevated: PluginCapabilityItem[] = [];
+  const otherElevated: PluginCapabilityItem[] = [];
+  const standard: PluginCapabilityItem[] = [];
   const hasMain = overrides?.hasMainEntry ?? manifest.hasMainEntry === true;
   const hasRenderer =
     overrides?.hasRendererEntry ?? (manifest.rendererEntry !== undefined || manifest.stylesEntry !== undefined);
-  if (hasMain) {
-    list.push({
-      key: 'main',
-      icon: Terminal,
-      label: '运行后台本地代码',
-      note: '在完整 Node.js 环境中运行，可访问完整系统能力',
-      elevated: true,
-    });
-  }
+  const mainEntry: PluginCapabilityItem | undefined = hasMain
+    ? {
+        key: 'main',
+        icon: Terminal,
+        label: '运行后台本地代码',
+        note: '在完整 Node.js 环境中运行，可访问完整系统能力',
+        elevated: true,
+      }
+    : undefined;
   if (hasRenderer) {
-    list.push({
+    standard.push({
       key: 'renderer',
       icon: LayoutPanelTop,
       label: '扩展应用界面',
     });
   }
-  for (const permission of manifest.permissions) {
+  const declared = new Set(manifest.permissions);
+  for (const permission of Object.keys(permissionMeta) as ExtensionPermission[]) {
+    if (!declared.has(permission)) continue;
     const meta = permissionMeta[permission];
-    list.push({
+    const isElevated = 'elevated' in meta && meta.elevated === true;
+    const item: PluginCapabilityItem = {
       key: permission,
       icon: meta.icon,
       label: meta.label,
-      ...('elevated' in meta && meta.elevated ? { elevated: true } : {}),
-    });
+      ...(isElevated ? { elevated: true } : {}),
+    };
+    if (isElevated) {
+      if (permission.startsWith('protocol:')) protocolElevated.push(item);
+      else otherElevated.push(item);
+    } else {
+      standard.push(item);
+    }
   }
-  return list;
+  return [...protocolElevated, ...(mainEntry ? [mainEntry] : []), ...otherElevated, ...standard];
 }
 
 function readFileAsBase64(file: File): Promise<string> {
@@ -475,7 +488,7 @@ function PluginRow({
   onRequestUninstall,
 }: {
   item: ExtensionSnapshot;
-  hasConfig: boolean;
+  hasConfig?: boolean;
   developerMode: boolean;
   rendererError?: string;
   updateState?: PluginUpdateItemState;
@@ -488,7 +501,7 @@ function PluginRow({
   onApplyUpdate?: () => void;
   onCancelUpdate?: () => void;
   onOpenDetails: () => void;
-  onOpenConfig: () => void;
+  onOpenConfig?: () => void;
   onRequestUninstall?: () => void;
 }) {
   const { manifest, enabled, status } = item;
@@ -497,6 +510,9 @@ function PluginRow({
   const isExternal = manifest.source === 'external';
   const canCheckUpdate = isExternal && !item.devLink && manifest.update !== undefined;
   const capabilities = isExternal ? capabilitiesOf(manifest) : [];
+  const elevatedCapabilities = capabilities.filter((cap) => cap.elevated);
+  const standardPermissions = capabilities.filter((cap) => !cap.elevated && cap.key !== 'renderer');
+  const hasPermissionSummary = elevatedCapabilities.length > 0 || standardPermissions.length > 0;
   const updateAvailable = updateState?.kind === 'available' ? updateState : undefined;
   const updateDownloading = updateState?.kind === 'downloading' ? updateState : undefined;
   const updateChecking = updateState?.kind === 'checking';
@@ -524,20 +540,6 @@ function PluginRow({
               >
                 {manifest.name}
               </button>
-              {capabilities.length > 0 && (
-                <span className="flex shrink-0 items-center gap-1">
-                  {capabilities.map(({ key, icon: CapIcon, label, elevated }) => (
-                    <span
-                      key={key}
-                      title={label}
-                      aria-label={label}
-                      className={`inline-flex items-center ${elevated ? 'text-danger' : 'text-muted'}`}
-                    >
-                      <CapIcon className="size-3" aria-hidden="true" />
-                    </span>
-                  ))}
-                </span>
-              )}
               {isExternal && updateAvailable ? (
                 <button
                   type="button"
@@ -556,7 +558,38 @@ function PluginRow({
                 </Chip>
               )}
             </div>
-            {manifest.description && <p className="truncate text-muted text-xs">{manifest.description}</p>}
+            {isExternal
+              ? hasPermissionSummary && (
+                  <div className="flex min-h-4 flex-wrap items-center gap-1.5">
+                    {elevatedCapabilities.map(({ key, icon: CapIcon, label }) => (
+                      <Tooltip key={key} delay={300}>
+                        <Tooltip.Trigger
+                          role="img"
+                          aria-label={label}
+                          className="inline-flex items-center rounded-sm text-danger outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                        >
+                          <CapIcon className="size-3.5" aria-hidden="true" />
+                        </Tooltip.Trigger>
+                        <Tooltip.Content placement="top" className="text-xs">
+                          {label}
+                        </Tooltip.Content>
+                      </Tooltip>
+                    ))}
+                    {standardPermissions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={onOpenDetails}
+                        title={standardPermissions.map((cap) => cap.label).join('、')}
+                        className="cursor-pointer rounded-sm text-muted text-xs tabular-nums outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        {elevatedCapabilities.length > 0
+                          ? `+${standardPermissions.length} 个权限`
+                          : `${standardPermissions.length} 个权限`}
+                      </button>
+                    )}
+                  </div>
+                )
+              : manifest.description && <p className="truncate text-muted text-xs">{manifest.description}</p>}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -585,7 +618,7 @@ function PluginRow({
           ) : updateChecking ? (
             <Spinner size="sm" className="mr-1.5" />
           ) : null}
-          {hasConfig && (
+          {hasConfig && onOpenConfig && (
             <Button
               variant="ghost"
               size="sm"
@@ -1466,7 +1499,7 @@ function ProtocolPacketsWarningDialog({
 }
 
 /** Settings section for managing bundled and external Cecilia plugins. */
-export default function PluginsSection({ onOpenPluginConfig }: { onOpenPluginConfig: (pluginId: string) => void }) {
+export default function PluginsSection() {
   const stateQuery = useQuery(shell.extensions.state.queryOptions());
   const updatesQuery = useQuery(shell.extensions.updateState.queryOptions());
   const prefsQuery = useQuery(shell.prefs.get.queryOptions());
@@ -1943,36 +1976,28 @@ export default function PluginsSection({ onOpenPluginConfig }: { onOpenPluginCon
 
         {externalItems.length > 0 ? (
           <div className="divide-y divide-separator overflow-hidden rounded-2xl border border-separator bg-surface">
-            {externalItems.map((item) => {
-              const hasConfig =
-                item.enabled &&
-                item.status === 'active' &&
-                (settingsPanels.has(item.manifest.id) || hasDeclarativeConfigSchema(item));
-              return (
-                <PluginRow
-                  key={item.manifest.id}
-                  item={item}
-                  hasConfig={hasConfig}
-                  developerMode={developerMode}
-                  rendererError={rendererErrors.get(item.manifest.id)}
-                  updateState={updateItems[item.manifest.id]}
-                  toggling={togglingId === item.manifest.id}
-                  reloading={reloadingId === item.manifest.id}
-                  updatingBusy={updatingBusy}
-                  onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
-                  onReload={() => reloadOne.mutate({ id: item.manifest.id })}
-                  onCheckUpdate={() => checkUpdates.mutate({ id: item.manifest.id })}
-                  onApplyUpdate={() => void runSingleUpdate(item.manifest.id)}
-                  onCancelUpdate={() => cancelUpdate.mutate({ id: item.manifest.id })}
-                  onOpenDetails={() => setDetailsId(item.manifest.id)}
-                  onOpenConfig={() => onOpenPluginConfig(item.manifest.id)}
-                  onRequestUninstall={() => {
-                    uninstall.reset();
-                    setUninstallingItem(item);
-                  }}
-                />
-              );
-            })}
+            {externalItems.map((item) => (
+              <PluginRow
+                key={item.manifest.id}
+                item={item}
+                developerMode={developerMode}
+                rendererError={rendererErrors.get(item.manifest.id)}
+                updateState={updateItems[item.manifest.id]}
+                toggling={togglingId === item.manifest.id}
+                reloading={reloadingId === item.manifest.id}
+                updatingBusy={updatingBusy}
+                onToggle={(enabled) => setEnabled.mutate({ id: item.manifest.id, enabled })}
+                onReload={() => reloadOne.mutate({ id: item.manifest.id })}
+                onCheckUpdate={() => checkUpdates.mutate({ id: item.manifest.id })}
+                onApplyUpdate={() => void runSingleUpdate(item.manifest.id)}
+                onCancelUpdate={() => cancelUpdate.mutate({ id: item.manifest.id })}
+                onOpenDetails={() => setDetailsId(item.manifest.id)}
+                onRequestUninstall={() => {
+                  uninstall.reset();
+                  setUninstallingItem(item);
+                }}
+              />
+            ))}
           </div>
         ) : (
           <div className="rounded-2xl border border-separator bg-surface px-4 py-6 text-center text-muted text-xs">

@@ -1547,7 +1547,6 @@ export default function MainView({
               section={settingsSection}
               pluginId={settingsSection === 'plugins' ? settingsPluginId : undefined}
               state={state}
-              onOpenPluginConfig={selectSettingsPlugin}
               onBackToPlugins={() => setSettingsPluginId(undefined)}
               onLogout={() => setLogoutOpen(true)}
             />

@@ -1595,19 +1595,11 @@ interface Props {
   section: SettingsSection;
   pluginId?: string;
   state: LoginState;
-  onOpenPluginConfig: (pluginId: string) => void;
   onBackToPlugins: () => void;
   onLogout: () => void;
 }
 
-export default function SettingsPane({
-  section,
-  pluginId,
-  state,
-  onOpenPluginConfig,
-  onBackToPlugins,
-  onLogout,
-}: Props) {
+export default function SettingsPane({ section, pluginId, state, onBackToPlugins, onLogout }: Props) {
   const extensionsQuery = useQuery(shell.extensions.state.queryOptions());
   const settingsPanels = useSettingsPanels();
 
@@ -1683,7 +1675,7 @@ export default function SettingsPane({
                 <Spinner />
               </div>
             ) : (
-              <PluginsSection onOpenPluginConfig={onOpenPluginConfig} />
+              <PluginsSection />
             )
           ) : section === 'storage' ? (
             <StorageSection />
