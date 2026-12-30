@@ -7,14 +7,16 @@ import {
   extensionIdPattern,
   extensionPermissions,
   githubRepoPattern,
+  maxPluginIconBytes,
   type PluginConfigField,
   type PluginConfigSchema,
   pluginApiVersion,
+  pluginIconFilename,
 } from './index.ts';
 import { maxProtocolCommandsPerPlugin, protocolCommandPattern } from './protocol.ts';
 
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, posix, resolve, sep } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -383,6 +385,40 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
   };
 }
 
+const svgUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
+const disallowedSvgPattern =
+  /<!(?:doctype|entity)\b|<(?:script|foreignobject|iframe|object|embed)\b|\bon[a-z]+\s*=|\bjavascript\s*:/i;
+
+function validatePluginIconSvg(bytes: Uint8Array): void {
+  if (bytes.byteLength === 0) {
+    throw new Error(`${pluginIconFilename}: icon file cannot be empty`);
+  }
+  if (bytes.byteLength > maxPluginIconBytes) {
+    throw new Error(`${pluginIconFilename}: icon file exceeds ${Math.floor(maxPluginIconBytes / 1024)} KiB limit`);
+  }
+  let text: string;
+  try {
+    text = svgUtf8Decoder.decode(bytes);
+  } catch {
+    throw new Error(`${pluginIconFilename}: icon must be valid UTF-8 SVG text`);
+  }
+  const cleaned = text
+    .replace(/^\uFEFF/, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\?xml[\s\S]*?\?>/gi, '')
+    .trim();
+  const rootMatch = /^<svg(?:\s[^>]*)?>/i.exec(cleaned);
+  if (!rootMatch || !/<\/svg>\s*$/i.test(cleaned)) {
+    throw new Error(`${pluginIconFilename}: icon must be a valid <svg> document`);
+  }
+  if (!/\bviewBox\s*=/i.test(rootMatch[0])) {
+    throw new Error(`${pluginIconFilename}: <svg> root element must declare a viewBox attribute`);
+  }
+  if (disallowedSvgPattern.test(cleaned)) {
+    throw new Error(`${pluginIconFilename}: icon contains disallowed active or unsafe SVG constructs`);
+  }
+}
+
 async function verifyDeclaredEntries(dir: string, manifest: ExternalPluginManifest): Promise<void> {
   const realRoot = await realpath(dir);
   const entries: readonly (readonly [string, string | undefined])[] = [
@@ -409,6 +445,26 @@ async function verifyDeclaredEntries(dir: string, manifest: ExternalPluginManife
     if (!realTarget.startsWith(realRoot + sep)) {
       throw new Error(`manifest.json: "${field}" symlink escapes plugin directory: ${relPath}`);
     }
+  }
+
+  const iconCandidate = resolve(realRoot, pluginIconFilename);
+  let iconInfo: Awaited<ReturnType<typeof stat>> | undefined;
+  try {
+    iconInfo = await stat(iconCandidate);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  if (iconInfo) {
+    if (!iconInfo.isFile()) {
+      throw new Error(`${pluginIconFilename}: must be a regular file`);
+    }
+    const realIcon = await realpath(iconCandidate);
+    if (!realIcon.startsWith(realRoot + sep)) {
+      throw new Error(`${pluginIconFilename}: symlink escapes plugin directory`);
+    }
+    validatePluginIconSvg(await readFile(realIcon));
   }
 }
 
@@ -676,6 +732,13 @@ export function ceciliaPlugin(options: CeciliaPluginViteOptions = {}): Plugin[] 
       if (options.copyManifest !== false && manifestSource !== manifestDest) {
         await mkdir(outDir, { recursive: true });
         await copyFile(manifestSource, manifestDest);
+      }
+
+      const iconSource = resolve(root, pluginIconFilename);
+      const iconDest = join(outDir, pluginIconFilename);
+      if (options.copyManifest !== false && iconSource !== iconDest && existsSync(iconSource)) {
+        await mkdir(outDir, { recursive: true });
+        await copyFile(iconSource, iconDest);
       }
 
       if (options.verifyEntries !== false) {

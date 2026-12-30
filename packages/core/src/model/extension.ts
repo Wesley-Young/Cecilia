@@ -14,10 +14,12 @@ import {
   extensionPermissions,
   extensionStorageScopes,
   githubRepoPattern,
+  maxPluginIconBytes,
   type PluginApiVersion,
   type PluginConfigField,
   type PluginConfigSchema,
   pluginApiVersion,
+  pluginIconFilename,
 } from '@acidify/cecilia-plugin-sdk';
 
 export {
@@ -36,10 +38,12 @@ export {
   extensionPermissions,
   extensionStorageScopes,
   githubRepoPattern,
+  maxPluginIconBytes,
   type PluginApiVersion,
   type PluginConfigField,
   type PluginConfigSchema,
   pluginApiVersion,
+  pluginIconFilename,
 };
 
 export type ExtensionStatus = 'active' | 'inactive' | 'error';
@@ -94,6 +98,8 @@ export interface ExternalPluginInstallPreview {
   releaseUrl?: string;
   /** Source GitHub `owner/name` repository when staged via GitHub install. */
   sourceGitHubRepo?: string;
+  /** Base64 SVG data URL of the plugin's validated root `icon.svg` for pre-install confirmation previews. */
+  iconDataUrl?: string;
 }
 
 /** One downloadable `.zip` asset found on a GitHub Release. */

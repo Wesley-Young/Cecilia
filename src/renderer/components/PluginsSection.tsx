@@ -30,12 +30,10 @@ import {
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
-  AppWindow,
   ArrowUpCircle,
   ArrowUpRight,
   Bell,
   Binary,
-  Captions,
   ChevronDown,
   Copy,
   Database,
@@ -53,22 +51,15 @@ import {
   LayoutPanelTop,
   Link2,
   type LucideIcon,
-  MessageCirclePlus,
   MessageSquare,
   MessageSquarePlus,
   PanelTop,
   Plus,
-  Puzzle,
-  QrCode,
   Radio,
   RefreshCw,
-  ScanQrCode,
   Send,
-  SeparatorVertical,
   Settings,
   ShieldAlert,
-  Smile,
-  Sparkles,
   Star,
   Terminal,
   Trash2,
@@ -82,25 +73,12 @@ import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { hasDeclarativeConfigSchema } from '@/components/PluginConfigPane';
 import { PluginConfigSchemaForm } from '@/components/PluginConfigSchemaForm';
+import { PluginIconBadge } from '@/components/PluginIcon';
 import { syncExtensionsState, useRendererExtensionErrors } from '@/lib/extensions/host';
 import { useSettingsPanels } from '@/lib/extensions/registry';
 import type { SettingsPanelRenderer } from '@/lib/extensions/types';
 import { fileSize } from '@/lib/format';
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
-
-const extensionIcons: Partial<Record<string, LucideIcon>> = {
-  [bundledExtensionIds.plusOne]: MessageCirclePlus,
-  [bundledExtensionIds.slashFace]: Smile,
-  [bundledExtensionIds.customFaceSuggest]: Sparkles,
-  [bundledExtensionIds.githubPreview]: FolderGit2,
-  [bundledExtensionIds.autoPangu]: SeparatorVertical,
-  [bundledExtensionIds.imageSummary]: Captions,
-  [bundledExtensionIds.windowTitle]: AppWindow,
-  [bundledExtensionIds.qmPreview]: QrCode,
-  [bundledExtensionIds.qrScan]: ScanQrCode,
-  [bundledExtensionIds.quickLogin]: KeyRound,
-  [bundledExtensionIds.messagePb]: Binary,
-};
 
 type BundledPluginCategoryId = 'qq-ecosystem' | 'chat-enhance' | 'utilities';
 
@@ -233,36 +211,6 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-function PluginIconBadge({
-  id,
-  devLink,
-  watching,
-  showTitle = false,
-}: {
-  id: string;
-  devLink?: boolean;
-  watching?: boolean;
-  showTitle?: boolean;
-}) {
-  const Icon = extensionIcons[id] ?? Puzzle;
-  return (
-    <span
-      title={showTitle && devLink ? (watching ? '开发链接 · 自动热重载中' : '开发链接') : undefined}
-      className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-default text-muted"
-    >
-      <Icon className="size-4" aria-hidden="true" />
-      {devLink && (
-        <span
-          aria-hidden="true"
-          className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-surface ${
-            watching ? 'bg-success' : 'bg-muted/60'
-          }`}
-        />
-      )}
-    </span>
-  );
-}
-
 function updateSourceSummary(update: ExternalPluginUpdateConfig): {
   label: string;
   target: string;
@@ -284,6 +232,7 @@ function updateSourceSummary(update: ExternalPluginUpdateConfig): {
 
 function PluginManifestPreview({
   manifest,
+  iconDataUrl,
   capabilitiesHeading,
   capabilitiesOverrides,
   addedCapabilityKeys,
@@ -298,6 +247,7 @@ function PluginManifestPreview({
   footer,
 }: {
   manifest: ExtensionSnapshot['manifest'];
+  iconDataUrl?: string;
   capabilitiesHeading: string;
   capabilitiesOverrides?: { hasMainEntry?: boolean; hasRendererEntry?: boolean };
   addedCapabilityKeys?: ReadonlySet<string>;
@@ -322,7 +272,7 @@ function PluginManifestPreview({
     <>
       <div className="flex flex-col gap-2 rounded-xl border border-separator bg-default/50 px-3 py-2.5 text-xs">
         <div className="flex items-center gap-2.5">
-          <PluginIconBadge id={manifest.id} devLink={devLink} watching={watching} />
+          <PluginIconBadge manifest={manifest} iconDataUrl={iconDataUrl} devLink={devLink} watching={watching} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate font-medium text-foreground text-sm">{manifest.name}</span>
@@ -564,7 +514,7 @@ function PluginRow({
     <div className="flex flex-col gap-1.5 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <PluginIconBadge id={manifest.id} devLink={item.devLink} watching={item.watching} showTitle />
+          <PluginIconBadge manifest={manifest} devLink={item.devLink} watching={item.watching} showTitle />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-2">
               <button
@@ -1014,6 +964,7 @@ function InstallPluginDialog({
             {active && manifest && (
               <PluginManifestPreview
                 manifest={manifest}
+                iconDataUrl={active.iconDataUrl}
                 capabilitiesHeading={isUpdate ? '更新后的权限与能力' : '将获得的能力'}
                 capabilitiesOverrides={{
                   hasMainEntry: active.hasMainEntry,

@@ -70,6 +70,7 @@ Plugins should feel like built-in Cecilia features, not pasted-on overlays:
 - **Namespace all CSS classes**: prefix every class in `styles.css` with a unique plugin prefix (e.g. `.myplug-*`) to avoid colliding with Cecilia or other plugins.
 - **Clean up everything**: register teardown handlers via `ctx.subscriptions.add(...)` (all `ctx.*` registration helpers attach automatically) so disable, reload, and uninstall leave zero leaks.
 - **Entrypoint path safety**: `main` (`.mjs`/`.js`/`.cjs`), `renderer` (`.mjs`/`.js`), and `styles` (`.css`) must be relative paths inside the plugin root with no `..`, leading `/`, backslashes, or dot-prefixed segments.
+- **Monochrome plugin logo (`icon.svg`)**: place an optional `icon.svg` at the plugin root (no `manifest.json` field needed; `ceciliaPlugin()` copies and validates it automatically). Keep it ≤ 32 KiB with a transparent background, an explicit `viewBox` (recommended `0 0 24 24` with 2px stroke to match Lucide), and no scripts/foreignObject/event attributes—Cecilia renders it via CSS `mask-image` so it automatically inherits host semantic colors across light, dark, and accent themes.
 
 ## 5. Repository, Build, Hot Reload & Release CI
 

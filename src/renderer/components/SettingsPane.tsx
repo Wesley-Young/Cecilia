@@ -70,6 +70,7 @@ import KeybindingsSection from '@/components/KeybindingsSection';
 import NetworkProxyCard from '@/components/NetworkProxyCard';
 import PeerAvatar from '@/components/PeerAvatar';
 import PluginConfigPane, { isPluginConfigurable } from '@/components/PluginConfigPane';
+import { PluginIcon } from '@/components/PluginIcon';
 import PluginsSection from '@/components/PluginsSection';
 import { CopyButton } from '@/components/ProfileCard';
 import RemoveAccountDialog from '@/components/RemoveAccountDialog';
@@ -1652,6 +1653,7 @@ export default function SettingsPane({
               {settingsSectionLabels.plugins}
             </button>
             <ChevronRight className="size-3.5 shrink-0 text-muted/70" aria-hidden="true" />
+            <PluginIcon manifest={displayedPlugin.manifest} className="size-4 text-muted" />
             <h2 className="min-w-0 truncate font-semibold text-base">{displayedPlugin.manifest.name}</h2>
             <span className="shrink-0 font-mono text-muted text-xs">v{displayedPlugin.manifest.version}</span>
           </div>

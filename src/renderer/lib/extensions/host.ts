@@ -1,8 +1,9 @@
-import type {
-  ExtensionCacheCategory,
-  ExtensionPermission,
-  ExtensionStorageScope,
-  ExtensionsState,
+import {
+  type ExtensionCacheCategory,
+  type ExtensionPermission,
+  type ExtensionStorageScope,
+  type ExtensionsState,
+  pluginIconFilename,
 } from '@acidify/cecilia-core/model/extension';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
 import { maxDatalineFaceId } from '@acidify/cecilia-core/model/segment';
@@ -915,6 +916,11 @@ function buildExternalPluginUrl(id: string, entryPath: string, revision: number)
   const normalizedEntry = entryPath.split('/').map(encodeURIComponent).join('/');
   return new URL(`/ext-plugins/${encodeURIComponent(id)}/${normalizedEntry}?v=${revision}`, window.location.origin)
     .href;
+}
+
+/** Builds the revision-tagged `app://` URL for an external plugin's root `icon.svg`. */
+export function buildExternalPluginIconUrl(id: string, revision: number): string {
+  return buildExternalPluginUrl(id, pluginIconFilename, revision);
 }
 
 function reconcileExternalStyles(desired: ReadonlyMap<string, string>) {

@@ -979,6 +979,7 @@ export class ExtensionHostService {
       ...(options?.changelog ? { changelog: options.changelog } : {}),
       ...(options?.releaseUrl ? { releaseUrl: options.releaseUrl } : {}),
       ...(options?.sourceGitHubRepo ? { sourceGitHubRepo: options.sourceGitHubRepo } : {}),
+      ...(validated.iconDataUrl ? { iconDataUrl: validated.iconDataUrl } : {}),
     };
   }
 

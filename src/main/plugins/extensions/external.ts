@@ -6,10 +6,12 @@ import {
   extensionIdPattern,
   extensionPermissions,
   githubRepoPattern,
+  maxPluginIconBytes,
   maxPluginZipFileBytes,
   type PluginConfigField,
   type PluginConfigSchema,
   pluginApiVersion,
+  pluginIconFilename,
 } from '@acidify/cecilia-core/model/extension';
 import {
   checkProtocolCommandAllowed,
@@ -218,6 +220,14 @@ export interface DiscoveredExternalExtension {
   dir: string;
   mainPath?: string;
   defaultConfig?: Record<string, unknown>;
+  /** Base64 data URL of a validated root `icon.svg` for pre-install confirmation previews. */
+  iconDataUrl?: string;
+}
+
+export interface LoadExternalManifestOptions {
+  /** When false, invalid `icon.svg` files warn and fall back to the default icon instead of rejecting the plugin. */
+  strictIcon?: boolean;
+  logger?: Logger;
 }
 
 export type LoadedMainModule = MainExtensionModule;
@@ -262,12 +272,92 @@ async function resolveVerifiedFile(rootDir: string, relPath: string, field: stri
   return realTarget;
 }
 
-/** Parses and validates `<dir>/manifest.json` along with its declared main/renderer entrypoints. */
+const svgUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
+const disallowedSvgPattern =
+  /<!(?:doctype|entity)\b|<(?:script|foreignobject|iframe|object|embed)\b|\bon[a-z]+\s*=|\bjavascript\s*:/i;
+
+function validatePluginIconSvg(bytes: Uint8Array): void {
+  if (bytes.byteLength === 0) {
+    throw new AppError('bad_request', `${pluginIconFilename} 不能为空`);
+  }
+  if (bytes.byteLength > maxPluginIconBytes) {
+    throw new AppError(
+      'bad_request',
+      `${pluginIconFilename} 文件过大（上限 ${Math.floor(maxPluginIconBytes / 1024)} KB）`,
+    );
+  }
+  let text: string;
+  try {
+    text = svgUtf8Decoder.decode(bytes);
+  } catch {
+    throw new AppError('bad_request', `${pluginIconFilename} 必须为有效的 UTF-8 SVG 文件`);
+  }
+  const cleaned = text
+    .replace(/^\uFEFF/, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\?xml[\s\S]*?\?>/gi, '')
+    .trim();
+  const rootMatch = /^<svg(?:\s[^>]*)?>/i.exec(cleaned);
+  if (!rootMatch || !/<\/svg>\s*$/i.test(cleaned)) {
+    throw new AppError('bad_request', `${pluginIconFilename} 必须为有效的 <svg> 文档`);
+  }
+  if (!/\bviewBox\s*=/i.test(rootMatch[0])) {
+    throw new AppError('bad_request', `${pluginIconFilename} 的 <svg> 根元素必须声明 viewBox 属性`);
+  }
+  if (disallowedSvgPattern.test(cleaned)) {
+    throw new AppError('bad_request', `${pluginIconFilename} 包含禁止使用的脚本、嵌入对象或事件属性`);
+  }
+}
+
+async function loadOptionalPluginIcon(
+  realRoot: string,
+  options?: LoadExternalManifestOptions,
+): Promise<{ hasIcon: boolean; iconDataUrl?: string }> {
+  const candidate = resolve(realRoot, pluginIconFilename);
+  let info: Awaited<ReturnType<typeof stat>>;
+  try {
+    info = await stat(candidate);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { hasIcon: false };
+    }
+    if (options?.strictIcon === false) {
+      options.logger?.warn(`Failed to stat ${pluginIconFilename} in ${realRoot}`, error);
+      return { hasIcon: false };
+    }
+    throw new AppError('bad_request', `无法读取 ${pluginIconFilename}`);
+  }
+
+  try {
+    if (!info.isFile()) {
+      throw new AppError('bad_request', `${pluginIconFilename} 必须是普通文件`);
+    }
+    const realTarget = await realpath(candidate);
+    if (!realTarget.startsWith(realRoot + sep)) {
+      throw new AppError('bad_request', `${pluginIconFilename} 符号链接不能指向插件目录外`);
+    }
+    const bytes = await readFile(realTarget);
+    validatePluginIconSvg(bytes);
+    return {
+      hasIcon: true,
+      iconDataUrl: `data:image/svg+xml;base64,${bytes.toString('base64')}`,
+    };
+  } catch (error) {
+    if (options?.strictIcon === false) {
+      options.logger?.warn(`Ignoring invalid ${pluginIconFilename} in ${realRoot}`, error);
+      return { hasIcon: false };
+    }
+    throw error;
+  }
+}
+
+/** Parses and validates `<dir>/manifest.json` along with its declared main/renderer entrypoints and optional `icon.svg`. */
 export async function loadExternalExtensionManifest(
   dir: string,
   reservedIds: ReadonlySet<string>,
   revision: number,
   appVersion?: string,
+  options?: LoadExternalManifestOptions,
 ): Promise<DiscoveredExternalExtension> {
   const manifestPath = join(dir, 'manifest.json');
   let raw: string;
@@ -366,6 +456,9 @@ export async function loadExternalExtensionManifest(
     }
   }
 
+  const realDir = await realpath(dir);
+  const icon = await loadOptionalPluginIcon(realDir, options);
+
   const manifest: ExtensionManifest = {
     id: data.id,
     name: data.name,
@@ -385,14 +478,16 @@ export async function loadExternalExtensionManifest(
     ...(mainPath ? { hasMainEntry: true } : {}),
     ...(rendererEntry ? { rendererEntry } : {}),
     ...(stylesEntry ? { stylesEntry } : {}),
+    ...(icon.hasIcon ? { hasIcon: true } : {}),
     revision,
   };
 
   return {
     manifest,
-    dir: await realpath(dir),
+    dir: realDir,
     ...(mainPath ? { mainPath } : {}),
     ...(mergedDefaultConfig ? { defaultConfig: mergedDefaultConfig } : {}),
+    ...(icon.iconDataUrl ? { iconDataUrl: icon.iconDataUrl } : {}),
   };
 }
 
@@ -449,7 +544,10 @@ export async function discoverExternalExtensions(
     if (!isDir) continue;
 
     try {
-      const ext = await loadExternalExtensionManifest(fullPath, reservedIds, revision, appVersion);
+      const ext = await loadExternalExtensionManifest(fullPath, reservedIds, revision, appVersion, {
+        strictIcon: false,
+        logger,
+      });
       if (seenIds.has(ext.manifest.id)) {
         logger.warn(`Duplicate external plugin ID "${ext.manifest.id}" in ${fullPath}; skipping`);
         continue;

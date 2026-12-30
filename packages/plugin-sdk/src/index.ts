@@ -122,6 +122,12 @@ export const extensionMethodPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/;
 /** Validation pattern for GitHub `owner/name` repository identifiers. */
 export const githubRepoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
+/** Conventional filename for an external plugin's optional monochrome SVG icon at the plugin root. */
+export const pluginIconFilename = 'icon.svg' as const;
+
+/** Maximum accepted byte size for an external plugin's `icon.svg` (32 KiB). */
+export const maxPluginIconBytes = 32 * 1024;
+
 /** Declarative update source configured in an external plugin's `manifest.json`. */
 export type ExternalPluginUpdateConfig =
   | {
@@ -211,6 +217,8 @@ export interface ExtensionManifest {
   rendererEntry?: string;
   /** Relative stylesheet path (e.g. `styles.css`) auto-mounted into the renderer while active. */
   stylesEntry?: string;
+  /** Whether an external plugin provides a validated monochrome `icon.svg` at its root directory. */
+  hasIcon?: boolean;
   /** Monotonic revision incremented on reload/reinstall so dynamic ESM imports bypass module caches. */
   revision?: number;
 }

@@ -12,6 +12,7 @@ import {
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useConfigurableExternalPlugins } from '@/components/PluginConfigPane';
+import { PluginIcon } from '@/components/PluginIcon';
 
 export type SettingsSection =
   | 'general'
@@ -337,12 +338,13 @@ export default function SettingsNav({
                             aria-selected={childSelected}
                             tabIndex={childSelected ? 0 : -1}
                             onClick={() => onSelectPlugin(plugin.manifest.id)}
-                            className={`relative z-1 flex w-full cursor-pointer items-center rounded-xl px-2.5 py-1.5 text-left text-[13px] outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
+                            className={`relative z-1 flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-[13px] outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
                               childSelected
                                 ? 'font-medium text-accent-foreground'
                                 : 'text-muted hover:bg-default-hover hover:text-foreground'
                             }`}
                           >
+                            <PluginIcon manifest={plugin.manifest} className="size-3.5 transition-colors" />
                             <span className="min-w-0 flex-1 truncate">{plugin.manifest.name}</span>
                           </button>
                         );

@@ -60,7 +60,8 @@ export function createExtensionHandler(resolveDir: (id: string) => string | unde
     if (!rootDir) return notFound();
 
     const fileName = relParts.at(-1) ?? '';
-    const contentType = extensionContentTypes[extname(fileName).toLowerCase()];
+    const fileExt = extname(fileName).toLowerCase();
+    const contentType = extensionContentTypes[fileExt];
     if (!contentType) return notFound();
 
     let realRoot: string;
@@ -87,6 +88,9 @@ export function createExtensionHandler(resolveDir: (id: string) => string | unde
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
     });
+    if (fileExt === '.svg') {
+      headers.set('content-security-policy', "default-src 'none'; sandbox");
+    }
     return new Response(request.method === 'HEAD' ? null : new Uint8Array(body), { headers });
   };
 }
