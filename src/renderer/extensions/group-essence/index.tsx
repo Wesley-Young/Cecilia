@@ -2,8 +2,8 @@ import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Sparkles } from 'lucide-react';
 
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
+import { ChatHeaderActionButton } from '@/components/ChatHeaderActions';
 import GroupEssenceDialog from '@/components/GroupEssenceDialog';
-import { CardNavRow } from '@/components/ProfileCard';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
@@ -40,20 +40,13 @@ export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
       },
     });
 
-    ctx.slots.register('chat.title.card-actions', {
+    ctx.slots.register('chat.header.actions', {
       id: 'essence',
-      priority: 100,
-      render: ({ conversation, closePopover }) =>
-        conversation.peer.scene === 'group' ? (
-          <CardNavRow
-            icon={<Sparkles />}
-            label="群精华"
-            onPress={() => {
-              closePopover();
-              open(conversation.peer.uin);
-            }}
-          />
-        ) : null,
+      priority: 80,
+      when: ({ conversation }) => conversation.peer.scene === 'group',
+      render: ({ conversation }) => (
+        <ChatHeaderActionButton icon={<Sparkles />} label="群精华" onPress={() => open(conversation.peer.uin)} />
+      ),
     });
   },
 };

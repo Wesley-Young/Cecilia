@@ -25,6 +25,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useSta
 
 import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
+import ChatHeaderActions, { chatHeaderRightPaddingClass } from '@/components/ChatHeaderActions';
 import ChatTitle from '@/components/ChatTitle';
 import { CommandPalette } from '@/components/CommandPalette';
 import Composer, {
@@ -752,6 +753,19 @@ const ChatPane = memo(function ChatPane({
   }, [session]);
 
   useEffect(() => () => stopVoicePlayback(), []);
+  const headerRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const headerActionSlotProps = useMemo(
+    () => ({
+      conversation,
+      online,
+      activeSidePanel,
+      openSidePanel,
+      toggleSidePanel,
+      closeSidePanel,
+    }),
+    [activeSidePanel, closeSidePanel, conversation, online, openSidePanel, toggleSidePanel],
+  );
   const dockHeight = selecting ? selectionBarHeight : composerHeight;
   const bottomClip = composerMessageFlow === 'clip' ? Math.max(0, dockHeight - composerClipOverlap) : 0;
   const listBottomInset = dockHeight - bottomClip;
@@ -784,30 +798,23 @@ const ChatPane = memo(function ChatPane({
         className="flex min-w-0 flex-1 flex-col bg-background"
       >
         <header
-          className={`app-drag flex h-14 shrink-0 items-center gap-2 border-separator border-b pl-5 ${
-            hasCustomWindowControls ? 'pr-[152px]' : 'pr-5'
-          }`}
+          ref={headerRef}
+          className={`app-drag flex h-14 shrink-0 items-center gap-2 overflow-x-clip border-separator border-b pl-5 ${chatHeaderRightPaddingClass}`}
         >
-          <h2 className={`-ml-2 flex min-w-0 ${titleMotion}`}>
+          <h2 ref={titleRef} className={`-ml-2 flex min-w-0 ${titleMotion}`}>
             <ChatTitle
               conversation={conversation}
               onShowMembers={group && activeSidePanel !== groupMembersPanelId ? openMembers : undefined}
               openSidePanel={openSidePanel}
             />
           </h2>
-          <div className={`app-no-drag flex items-center gap-1.5 ${titleMotion}`}>
-            <ExtensionSlot
-              name="chat.header.actions"
-              props={{
-                conversation,
-                online,
-                activeSidePanel,
-                openSidePanel,
-                toggleSidePanel,
-                closeSidePanel,
-              }}
-            />
-          </div>
+          <ChatHeaderActions
+            headerRef={headerRef}
+            titleRef={titleRef}
+            titleText={conversation.name}
+            slotProps={headerActionSlotProps}
+            className={titleMotion}
+          />
         </header>
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div className="relative isolate flex min-w-0 flex-1 flex-col">

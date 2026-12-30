@@ -2,8 +2,8 @@ import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { FolderOpen } from 'lucide-react';
 
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
+import { ChatHeaderActionButton } from '@/components/ChatHeaderActions';
 import GroupFilesDialog from '@/components/GroupFilesDialog';
-import { CardNavRow } from '@/components/ProfileCard';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const groupFilesEssentialExtension: RendererExtensionDefinition = {
@@ -33,20 +33,13 @@ export const groupFilesEssentialExtension: RendererExtensionDefinition = {
       },
     });
 
-    ctx.slots.register('chat.title.card-actions', {
+    ctx.slots.register('chat.header.actions', {
       id: 'files',
-      priority: 90,
-      render: ({ conversation, closePopover }) =>
-        conversation.peer.scene === 'group' ? (
-          <CardNavRow
-            icon={<FolderOpen />}
-            label="群文件"
-            onPress={() => {
-              closePopover();
-              open(conversation.peer.uin);
-            }}
-          />
-        ) : null,
+      priority: 70,
+      when: ({ conversation }) => conversation.peer.scene === 'group',
+      render: ({ conversation }) => (
+        <ChatHeaderActionButton icon={<FolderOpen />} label="群文件" onPress={() => open(conversation.peer.uin)} />
+      ),
     });
   },
 };

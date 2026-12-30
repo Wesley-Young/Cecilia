@@ -1,9 +1,9 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
-import { Button } from '@heroui/react';
 import { Search } from 'lucide-react';
 
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
+import { ChatHeaderActionButton } from '@/components/ChatHeaderActions';
 import ChatSearchDialog from '@/components/ChatSearchDialog';
 import { CardNavRow } from '@/components/ProfileCard';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
@@ -77,19 +77,10 @@ export const chatSearchEssentialExtension: RendererExtensionDefinition = {
     ctx.slots.register('chat.header.actions', {
       id: 'chat-search-toggle',
       priority: 90,
-      render: ({ conversation }) =>
-        conversation.peer.scene === 'dataline' ? (
-          <Button
-            isIconOnly
-            size="sm"
-            variant="ghost"
-            aria-label="搜索聊天记录"
-            onPress={() => open(conversation.peer)}
-            className="app-no-drag size-9 shrink-0 rounded-full text-muted hover:text-foreground md:size-8"
-          >
-            <Search className="size-3.5" aria-hidden="true" />
-          </Button>
-        ) : null,
+      when: ({ conversation }) => conversation.peer.scene === 'dataline',
+      render: ({ conversation }) => (
+        <ChatHeaderActionButton icon={<Search />} label="搜索聊天记录" onPress={() => open(conversation.peer)} />
+      ),
     });
   },
 };

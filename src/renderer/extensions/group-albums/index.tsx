@@ -2,8 +2,8 @@ import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Images } from 'lucide-react';
 
 import { AnimatedChatOverlay } from '@/components/AnimatedChatOverlay';
+import { ChatHeaderActionButton } from '@/components/ChatHeaderActions';
 import GroupAlbumsDialog from '@/components/GroupAlbumsDialog';
-import { CardNavRow } from '@/components/ProfileCard';
 import type { RendererExtensionDefinition } from '@/lib/extensions/types';
 
 export const groupAlbumsEssentialExtension: RendererExtensionDefinition = {
@@ -33,20 +33,13 @@ export const groupAlbumsEssentialExtension: RendererExtensionDefinition = {
       },
     });
 
-    ctx.slots.register('chat.title.card-actions', {
+    ctx.slots.register('chat.header.actions', {
       id: 'albums',
-      priority: 80,
-      render: ({ conversation, closePopover }) =>
-        conversation.peer.scene === 'group' ? (
-          <CardNavRow
-            icon={<Images />}
-            label="群相册"
-            onPress={() => {
-              closePopover();
-              open(conversation.peer.uin);
-            }}
-          />
-        ) : null,
+      priority: 60,
+      when: ({ conversation }) => conversation.peer.scene === 'group',
+      render: ({ conversation }) => (
+        <ChatHeaderActionButton icon={<Images />} label="群相册" onPress={() => open(conversation.peer.uin)} />
+      ),
     });
   },
 };
