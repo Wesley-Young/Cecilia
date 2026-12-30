@@ -40,6 +40,11 @@ export default defineConfig({
   dts: false,
   minify: true,
   outExtensions: () => ({ js: '.mjs' }),
+  deps: {
+    // External plugins ship without node_modules; inline runtime deps used by main.mjs.
+    alwaysBundle: ['@acidify/cecilia-plugin-sdk', '@saltify/typeproto'],
+    neverBundle: [/^node:/],
+  },
 });
 ```
 

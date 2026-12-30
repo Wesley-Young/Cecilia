@@ -18,19 +18,26 @@ Do not guess or memorize method signatures, slot props, or component props—ins
   - `index` (`@acidify/cecilia-plugin-sdk`) — manifest, permissions, `configSchema`, `update`, storage/cache, `DisposableBag`
   - `model` (`@acidify/cecilia-plugin-sdk/model`) — pure domain types (`ChatMessage`, `Segment`, `Peer`, `Conversation`, etc.) and formatting/predicate helpers
   - `main` (`@acidify/cecilia-plugin-sdk/main`) — `MainExtensionContext`, `defineMainPlugin()`
+  - `protocol` (`@acidify/cecilia-plugin-sdk/protocol`) — `defineService()`, `defineOidbService()`, `definePushService()`, `oidbCommand()`, `ProtocolError`, `ProtocolServiceContext` / `ProtocolIdentityResolver`
   - `renderer` (`@acidify/cecilia-plugin-sdk/renderer`) — `RendererExtensionContext`, slots, menus, composer, composable message renderers, `getCeciliaSdk()`, `defineRendererPlugin()`
   - `ui` (`@acidify/cecilia-plugin-sdk/ui`) — theme-aware UI bridge primitives and `toast`
   - `vite` (`@acidify/cecilia-plugin-sdk/vite`) — `ceciliaPlugin()`, `ceciliaRendererBridge()`, `validatePluginManifest()`, `packagePluginZip()`
 - **Manifest JSON Schema**: `@acidify/cecilia-plugin-sdk/manifest.schema.json` (set `$schema` in `manifest.json`).
-- **Live reference plugins**: standalone external repos (`Wesley-Young/cecilia-anti-recall`, `Wesley-Young/cecilia-quick-reply`, `FYWinds/cecilia-ai-reply`) for packaging/CI conventions, and `plugins/*` inside the Cecilia repo for official bundled-external plugins covering link previews, Protobuf inspection, QR scanning, composer triggers, and message row renderers.
+- **Live reference plugins**: standalone external repos (`Wesley-Young/cecilia-anti-recall`, `Wesley-Young/cecilia-quick-reply`, `Wesley-Young/cecilia-group-check-in`, `FYWinds/cecilia-ai-reply`) for packaging/CI and dual-process/OIDB conventions, and `plugins/*` inside the Cecilia repo for official bundled-external plugins covering link previews, Protobuf inspection, QR scanning, composer triggers, and message row renderers.
 
 ## 2. Architecture & Abstraction Methodology
 
 - **Pick the smallest plugin shape**:
   - Pure visual tweaks → `styles` only.
   - UI, message rendering, composer tools, panels, nav views, domain events → `renderer` only.
-  - Add `main` **only** when you genuinely need Node.js APIs, proxy-aware outbound HTTP (`ctx.net`), encrypted secrets (`ctx.secrets`), OS/tray/notification interception, or persistent local files. Main-process plugins trigger an elevated security warning during installation.
+  - Add `main` **only** when you genuinely need Node.js APIs, proxy-aware outbound HTTP (`ctx.net`), encrypted secrets (`ctx.secrets`), OS/tray/notification interception, persistent local files, or low-level protocol services (`ctx.protocol` / `ctx.identity`). Main-process plugins trigger an elevated security warning during installation.
 - **Keep permissions minimal**: every gated API enforces its `manifest.json` permission at runtime. Pure UI/config plugins often need zero permissions.
+- **Use low-level protocol services only for long-tail QQ capabilities**:
+  - Prefer semantic host APIs (`ctx.chat`, `ctx.contacts`, etc.) whenever available so local caches stay in sync and mock mode works out of the box.
+  - For unexposed SSO/OIDB features, define typed services with `defineService()`, `defineOidbService()`, or `definePushService()` (using `@saltify/typeproto` for Protobuf bodies) and consume `ctx.self` / `ctx.app` / `ctx.protocol` from `ProtocolServiceContext` instead of hardcoding client versions or UINs.
+  - Declare exact SSO commands in `manifest.json` (`protocolCommands` for `protocol:send`, `protocolPushCommands` for `protocol:receive`)—wildcards are rejected, credential/login/system commands are hard-blocked at install and runtime, and adding commands in updates forces user re-confirmation.
+  - Request `identity:read` independently when `build`/`parse` needs `ctx.identity.resolveUid` / `resolveUin`, rather than requesting full `contacts:read`.
+  - Protocol packet send/receive is **disabled by default** until the user explicitly enables it in **设置 → 插件 → 协议与安全** (and passes `--allow-plugin-protocol-packets` on remote `cecilia-server`). Check `ctx.protocol.isEnabled()` in `main` and guide the user cleanly in UI when disabled.
 - **Read media through the host, not `fetch()`**: Cecilia's renderer runs under a strict CSP (`connect-src 'self'`, no WASM eval). Declare `media:read` and use `ctx.media.read(...)` instead of adding a `main` entrypoint solely to fetch external images.
 - **Prefer declarative host capabilities over custom plumbing**:
   - Use `manifest.json`'s `configSchema` for standard settings; only call `ctx.settings.registerPanel(...)` when you need custom interactive UI.
@@ -57,6 +64,7 @@ Plugins should feel like built-in Cecilia features, not pasted-on overlays:
 ## 4. Runtime Invariants & Pitfalls
 
 - **Never bundle React or TanStack Query**: always build renderer code through `ceciliaPlugin()` or `ceciliaRendererBridge()` (which map `react`, `react-dom`, `react/jsx-runtime`, and `@tanstack/react-query` onto `globalThis.__CECILIA_SDK__`).
+- **Keep `main.mjs` self-contained**: installed external plugins run from `data/plugins/<id>/main.mjs` without a `node_modules/` folder; bundle runtime dependencies (such as `@acidify/cecilia-plugin-sdk` and `@saltify/typeproto`) via `tsdown`'s `deps.alwaysBundle` while keeping `node:*` external. When decoding `Uint8Array` payloads with `@saltify/typeproto`, pass a zero-copy `Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)` view.
 - **Define React components at module top level**: never declare components inside `activate(ctx)` or render callbacks, or React hooks and reconciliation will reset on re-render.
 - **Use SDK `<Popover>` in composer toolbars**: the composer container clips `position: absolute` children; `<Popover>` mounts in a portal so it never clips.
 - **Namespace all CSS classes**: prefix every class in `styles.css` with a unique plugin prefix (e.g. `.myplug-*`) to avoid colliding with Cecilia or other plugins.
