@@ -2,6 +2,19 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.29.2] - 2026-12-30
+
+### Improvements & Refactors
+
+- Move message searching into worker threads ([d3a2a46](https://github.com/Wesley-Young/Cecilia/commit/d3a2a4657ed9524e87cb50f500a2616d8db56332))
+- Simplify external plugin rows and permission summary ([653629b](https://github.com/Wesley-Young/Cecilia/commit/653629b8875bf77921d086a47d6e602059a23d3f))
+
+### Other Changes
+
+- Bump core to rc.112, fixing collection fetching ([e73de09](https://github.com/Wesley-Young/Cecilia/commit/e73de093c18431e326ce19cf64b666a60822258b))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.29.1...v0.29.2
+
 ## [v0.29.1] - 2026-12-30
 
 ### Features
