@@ -2,6 +2,22 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.29.1] - 2026-12-30
+
+### Features
+
+- Show monochrome logo for plugins ([03a5a83](https://github.com/Wesley-Young/Cecilia/commit/03a5a83bbe0a02bea0aa7051ce8c3ae751a5c42e))
+- Add getForwardedMessages into plugin API ([e3f3630](https://github.com/Wesley-Young/Cecilia/commit/e3f36307fbedf2ce2652d78e8b49754d35dd5b8c))
+- Add protocol part to plugin dev skill ([50e341b](https://github.com/Wesley-Young/Cecilia/commit/50e341b60e3b48f5452a61b94d5cb943a30b6908))
+
+### Other Changes
+
+- Mount plugin config to secondary setting section rather than popups ([86fc9cb](https://github.com/Wesley-Young/Cecilia/commit/86fc9cb75de9139610910beb563e2d9b174ecf51))
+- Store recent commands in local storage ([bee2fc0](https://github.com/Wesley-Young/Cecilia/commit/bee2fc0419bbc7befa7eec7a1e0dedd5220d6409))
+- Stream oversized chat videos via Range passthrough without blocking preview ([e09a486](https://github.com/Wesley-Young/Cecilia/commit/e09a486214710b6ca25c8654858269b6bb54e5da))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.29.0...v0.29.1
+
 ## [v0.29.0] - 2026-12-30
 
 ### Features
