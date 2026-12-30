@@ -4,7 +4,7 @@ import { maxForwardTargets } from '@acidify/cecilia-core/model/segment';
 import { Button, Modal, SearchField, Spinner } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import PeerAvatar from '@/components/PeerAvatar';
 import { compareNames } from '@/lib/collate';
@@ -57,6 +57,9 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
   );
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<readonly ForwardTargetPeer[]>([]);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef(new Map<string, HTMLButtonElement>());
 
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
@@ -64,6 +67,7 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
       setRecentConversations(snapshotConversations());
       setQuery('');
       setSelected([]);
+      setFocusedKey(null);
     }
   }
 
@@ -145,6 +149,41 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
   const selectedKeys = useMemo(() => new Set(selected.map((item) => peerKey(item.peer))), [selected]);
   const limitReached = selected.length >= maxForwardTargets;
 
+  const isCandidateDisabled = (key: string) => isSubmitting || (!selectedKeys.has(key) && limitReached);
+
+  // Roving tabindex target so Tab enters and leaves the candidate list in a single stop while arrows move within it.
+  const tabTargetKey = useMemo(() => {
+    if (focusedKey) {
+      const current = visible.find((item) => item.key === focusedKey);
+      if (current && !isSubmitting && (selectedKeys.has(current.key) || !limitReached)) return current.key;
+    }
+    return visible.find((item) => !isSubmitting && (selectedKeys.has(item.key) || !limitReached))?.key ?? null;
+  }, [focusedKey, visible, selectedKeys, isSubmitting, limitReached]);
+
+  const findEnabledIndex = (start: number, step: 1 | -1): number => {
+    for (let index = start; index >= 0 && index < visible.length; index += step) {
+      const candidate = visible[index];
+      if (candidate && !isCandidateDisabled(candidate.key)) return index;
+    }
+    return -1;
+  };
+
+  const focusCandidate = (index: number) => {
+    const candidate = visible[index];
+    if (!candidate) return;
+    const element = itemRefs.current.get(candidate.key);
+    if (!element) return;
+    setFocusedKey(candidate.key);
+    element.focus();
+    element.scrollIntoView({ block: 'nearest' });
+  };
+
+  const focusSearchInput = () => {
+    if (document.activeElement !== searchInputRef.current) {
+      searchInputRef.current?.focus({ preventScroll: true });
+    }
+  };
+
   const toggleTarget = (candidate: Candidate) => {
     setSelected((prev) => {
       const exists = prev.some((item) => peerKey(item.peer) === candidate.key);
@@ -166,6 +205,24 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
     if (!canSubmit) return;
     onConfirm(selected);
   };
+
+  const onDialogKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.key === 'Process') return;
+    if (event.key !== 'Enter' || event.altKey || event.shiftKey || !canSubmit) return;
+    const dialog = searchInputRef.current?.closest('[role="dialog"]');
+    if (!dialog) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest('button, a, input, textarea, select')) return;
+    if (target instanceof Node && target !== document.body && !dialog.contains(target)) return;
+    event.preventDefault();
+    submit();
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    window.addEventListener('keydown', onDialogKeyDown);
+    return () => window.removeEventListener('keydown', onDialogKeyDown);
+  }, [isOpen]);
 
   return (
     <Modal.Backdrop
@@ -192,12 +249,22 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
               <SearchField.Group>
                 <SearchField.SearchIcon />
                 <SearchField.Input
+                  ref={searchInputRef}
                   autoFocus
                   placeholder="搜索会话、好友或群聊"
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && !event.nativeEvent.isComposing && canSubmit) {
+                    if (event.nativeEvent.isComposing || event.key === 'Process') return;
+                    if (event.key === 'Enter' && !event.altKey && !event.shiftKey) {
                       event.preventDefault();
-                      submit();
+                      if (canSubmit) submit();
+                      return;
+                    }
+                    if (event.key === 'ArrowDown' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+                      const firstIndex = findEnabledIndex(0, 1);
+                      if (firstIndex !== -1) {
+                        event.preventDefault();
+                        focusCandidate(firstIndex);
+                      }
                     }
                   }}
                 />
@@ -220,7 +287,16 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
                         type="button"
                         aria-label={`移除 ${target.name}`}
                         disabled={isSubmitting}
-                        onClick={() => removeTarget(key)}
+                        onMouseDown={(event) => {
+                          if (isSubmitting || event.button !== 0) return;
+                          event.preventDefault();
+                          focusSearchInput();
+                        }}
+                        onClick={(event) => {
+                          const wasFocused = document.activeElement === event.currentTarget;
+                          removeTarget(key);
+                          if (wasFocused) focusSearchInput();
+                        }}
                         className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none transition-colors hover:bg-accent/15 focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
                       >
                         <X className="size-3" aria-hidden="true" />
@@ -271,10 +347,57 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
                           </div>
                         )}
                         <button
+                          ref={(node) => {
+                            if (node) {
+                              itemRefs.current.set(candidate.key, node);
+                            } else {
+                              itemRefs.current.delete(candidate.key);
+                            }
+                          }}
                           type="button"
                           role="checkbox"
                           aria-checked={checked}
                           disabled={disabled}
+                          tabIndex={candidate.key === tabTargetKey ? 0 : -1}
+                          onFocus={() => setFocusedKey(candidate.key)}
+                          onMouseDown={(event) => {
+                            if (disabled || event.button !== 0) return;
+                            // Keep focus on the search input on pointer selection so pressing Enter submits right away
+                            // and the user can keep typing to filter additional targets without re-focusing it.
+                            event.preventDefault();
+                            focusSearchInput();
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.nativeEvent.isComposing || event.key === 'Process') return;
+                            if (event.key === 'Enter') {
+                              // Strictly decouple Enter (submit dialog) from Space (toggle checkbox).
+                              event.preventDefault();
+                              if (!event.altKey && !event.shiftKey && canSubmit) submit();
+                              return;
+                            }
+                            if (event.metaKey || event.ctrlKey || event.altKey) return;
+                            if (event.key === 'ArrowDown') {
+                              event.preventDefault();
+                              const nextIndex = findEnabledIndex(index + 1, 1);
+                              if (nextIndex !== -1) focusCandidate(nextIndex);
+                            } else if (event.key === 'ArrowUp') {
+                              event.preventDefault();
+                              const prevIndex = findEnabledIndex(index - 1, -1);
+                              if (prevIndex !== -1) {
+                                focusCandidate(prevIndex);
+                              } else {
+                                focusSearchInput();
+                              }
+                            } else if (event.key === 'Home') {
+                              event.preventDefault();
+                              const firstIndex = findEnabledIndex(0, 1);
+                              if (firstIndex !== -1) focusCandidate(firstIndex);
+                            } else if (event.key === 'End') {
+                              event.preventDefault();
+                              const lastIndex = findEnabledIndex(visible.length - 1, -1);
+                              if (lastIndex !== -1) focusCandidate(lastIndex);
+                            }
+                          }}
                           onClick={() => toggleTarget(candidate)}
                           className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-45 ${
                             checked ? 'bg-accent-soft/75 text-foreground' : 'hover:bg-default-hover'
