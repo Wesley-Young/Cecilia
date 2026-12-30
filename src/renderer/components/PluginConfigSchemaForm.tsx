@@ -14,7 +14,7 @@ import {
 } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
@@ -29,18 +29,26 @@ function StringFieldRow({
 }) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string>();
-  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const revertingRef = useRef(false);
 
   useEffect(() => {
     setDraft(value);
+    setError(undefined);
   }, [value]);
 
-  const dirty = draft !== value;
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!dirty || saving) return;
+  const commit = () => {
+    if (revertingRef.current) {
+      revertingRef.current = false;
+      return;
+    }
+    if (savingRef.current) return;
     const trimmed = draft.trim();
+    if (trimmed === value) {
+      if (draft !== value) setDraft(value);
+      if (error) setError(undefined);
+      return;
+    }
     if (field.minLength !== undefined && trimmed.length < field.minLength) {
       setError(field.minLength === 1 ? `请输入${field.title}` : `不能少于 ${field.minLength} 个字符`);
       return;
@@ -50,50 +58,62 @@ function StringFieldRow({
       return;
     }
     setError(undefined);
-    setSaving(true);
+    savingRef.current = true;
     void onSave(trimmed)
       .then(
-        () => toast(`已保存${field.title}`),
+        () => {
+          if (draft !== trimmed) setDraft(trimmed);
+        },
         (err) => toast.danger(errorMessage(err)),
       )
-      .finally(() => setSaving(false));
+      .finally(() => {
+        savingRef.current = false;
+      });
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      revertingRef.current = true;
+      setDraft(value);
+      setError(undefined);
+      event.currentTarget.blur();
+    } else if (event.key === 'Enter' && !field.multiline) {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2" noValidate>
-      <TextField
-        variant="secondary"
-        value={draft}
-        onChange={(next) => {
-          setDraft(next);
-          if (error) setError(undefined);
-        }}
-        isInvalid={error !== undefined}
-      >
-        <Label className="font-medium text-xs">{field.title}</Label>
-        {field.multiline ? (
-          <TextArea
-            placeholder={field.placeholder}
-            className={field.monospace ? 'font-mono text-xs' : undefined}
-            rows={3}
-          />
-        ) : (
-          <Input placeholder={field.placeholder} className={field.monospace ? 'font-mono text-xs' : undefined} />
-        )}
-        {field.description && !error && <Description className="text-muted text-xs">{field.description}</Description>}
-        {error && <FieldError>{error}</FieldError>}
-      </TextField>
-      {dirty && (
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onPress={() => setDraft(value)} isDisabled={saving}>
-            取消
-          </Button>
-          <Button type="submit" variant="primary" size="sm" isPending={saving}>
-            保存
-          </Button>
-        </div>
+    <TextField
+      variant="secondary"
+      value={draft}
+      onChange={(next) => {
+        setDraft(next);
+        if (error) setError(undefined);
+      }}
+      isInvalid={error !== undefined}
+    >
+      <Label className="font-medium text-xs">{field.title}</Label>
+      {field.multiline ? (
+        <TextArea
+          placeholder={field.placeholder}
+          className={field.monospace ? 'font-mono text-xs' : undefined}
+          rows={3}
+          onBlur={commit}
+          onKeyDown={handleKeyDown}
+        />
+      ) : (
+        <Input
+          placeholder={field.placeholder}
+          className={field.monospace ? 'font-mono text-xs' : undefined}
+          onBlur={commit}
+          onKeyDown={handleKeyDown}
+        />
       )}
-    </form>
+      {field.description && !error && <Description className="text-muted text-xs">{field.description}</Description>}
+      {error && <FieldError>{error}</FieldError>}
+    </TextField>
   );
 }
 
@@ -108,19 +128,28 @@ function NumberFieldRow({
 }) {
   const [draft, setDraft] = useState(String(value));
   const [error, setError] = useState<string>();
-  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const revertingRef = useRef(false);
 
   useEffect(() => {
     setDraft(String(value));
+    setError(undefined);
   }, [value]);
 
-  const parsed = Number(draft.trim());
-  const dirty = draft.trim() !== String(value);
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!dirty || saving) return;
-    if (!draft.trim() || !Number.isFinite(parsed)) {
+  const commit = () => {
+    if (revertingRef.current) {
+      revertingRef.current = false;
+      return;
+    }
+    if (savingRef.current) return;
+    const trimmed = draft.trim();
+    if (trimmed === String(value)) {
+      if (draft !== trimmed) setDraft(trimmed);
+      if (error) setError(undefined);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!trimmed || !Number.isFinite(parsed)) {
       setError('请输入有效数字');
       return;
     }
@@ -133,42 +162,53 @@ function NumberFieldRow({
       return;
     }
     setError(undefined);
-    setSaving(true);
+    savingRef.current = true;
     void onSave(parsed)
       .then(
-        () => toast(`已保存${field.title}`),
+        () => setDraft(String(parsed)),
         (err) => toast.danger(errorMessage(err)),
       )
-      .finally(() => setSaving(false));
+      .finally(() => {
+        savingRef.current = false;
+      });
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      revertingRef.current = true;
+      setDraft(String(value));
+      setError(undefined);
+      event.currentTarget.blur();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2" noValidate>
-      <TextField
-        variant="secondary"
-        value={draft}
-        onChange={(next) => {
-          setDraft(next);
-          if (error) setError(undefined);
-        }}
-        isInvalid={error !== undefined}
-      >
-        <Label className="font-medium text-xs">{field.title}</Label>
-        <Input type="number" min={field.min} max={field.max} step={field.step} className="tabular-nums" />
-        {field.description && !error && <Description className="text-muted text-xs">{field.description}</Description>}
-        {error && <FieldError>{error}</FieldError>}
-      </TextField>
-      {dirty && (
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onPress={() => setDraft(String(value))} isDisabled={saving}>
-            取消
-          </Button>
-          <Button type="submit" variant="primary" size="sm" isPending={saving}>
-            保存
-          </Button>
-        </div>
-      )}
-    </form>
+    <TextField
+      variant="secondary"
+      value={draft}
+      onChange={(next) => {
+        setDraft(next);
+        if (error) setError(undefined);
+      }}
+      isInvalid={error !== undefined}
+    >
+      <Label className="font-medium text-xs">{field.title}</Label>
+      <Input
+        type="number"
+        min={field.min}
+        max={field.max}
+        step={field.step}
+        className="tabular-nums"
+        onBlur={commit}
+        onKeyDown={handleKeyDown}
+      />
+      {field.description && !error && <Description className="text-muted text-xs">{field.description}</Description>}
+      {error && <FieldError>{error}</FieldError>}
+    </TextField>
   );
 }
 
@@ -183,6 +223,7 @@ function SecretFieldRow({
   field: Extract<PluginConfigField, { type: 'secret' }>;
   hasValue: boolean;
 }) {
+  const inputId = useId();
   const [draft, setDraft] = useState('');
   const setSecret = useMutation(
     shell.extensions.setSchemaSecret.mutationOptions({
@@ -204,32 +245,52 @@ function SecretFieldRow({
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2" noValidate>
-      <TextField variant="secondary" type="password" value={draft} onChange={setDraft}>
-        <Label className="font-medium text-xs">{field.title}</Label>
-        <Input
-          className="font-mono text-xs"
-          placeholder={hasValue ? '已设置，留空不变' : (field.placeholder ?? '输入密钥')}
-          spellCheck={false}
-          autoComplete="off"
-        />
-        {field.description && <Description className="text-muted text-xs">{field.description}</Description>}
-      </TextField>
-      <div className="flex justify-end gap-2">
+    <form onSubmit={submit} className="flex flex-col gap-1.5" noValidate>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={inputId} className="font-medium text-foreground text-xs">
+          {field.title}
+        </label>
         {hasValue && (
           <Button
             variant="ghost"
             size="sm"
             isDisabled={setSecret.isPending}
             onPress={() => setSecret.mutate({ id: extensionId, key: fieldKey, value: '' })}
+            className="h-6 px-2 text-muted text-xs hover:text-danger"
           >
             清除
           </Button>
         )}
-        <Button type="submit" variant="primary" size="sm" isDisabled={!trimmed} isPending={setSecret.isPending}>
+      </div>
+      <div className="flex items-center gap-2">
+        <TextField
+          variant="secondary"
+          type="password"
+          value={draft}
+          onChange={setDraft}
+          aria-label={field.title}
+          className="flex-1"
+        >
+          <Input
+            id={inputId}
+            className="font-mono text-xs"
+            placeholder={hasValue ? '已设置，留空不变' : (field.placeholder ?? '输入密钥')}
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </TextField>
+        <Button
+          type="submit"
+          variant={trimmed ? 'primary' : 'secondary'}
+          size="sm"
+          isDisabled={!trimmed}
+          isPending={setSecret.isPending}
+          className="shrink-0"
+        >
           保存
         </Button>
       </div>
+      {field.description && <p className="text-muted text-xs">{field.description}</p>}
     </form>
   );
 }

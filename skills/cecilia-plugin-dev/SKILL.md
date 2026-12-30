@@ -40,7 +40,7 @@ Do not guess or memorize method signatures, slot props, or component props—ins
   - Protocol packet send/receive is **disabled by default** until the user explicitly enables it in **设置 → 插件 → 协议与安全** (and passes `--allow-plugin-protocol-packets` on remote `cecilia-server`). Check `ctx.protocol.isEnabled()` in `main` and guide the user cleanly in UI when disabled.
 - **Read media through the host, not `fetch()`**: Cecilia's renderer runs under a strict CSP (`connect-src 'self'`, no WASM eval). Declare `media:read` and use `ctx.media.read(...)` instead of adding a `main` entrypoint solely to fetch external images.
 - **Prefer declarative host capabilities over custom plumbing**:
-  - Use `manifest.json`'s `configSchema` for standard settings; only call `ctx.settings.registerPanel(...)` when you need custom interactive UI.
+  - Use `manifest.json`'s `configSchema` for standard settings; only call `ctx.settings.registerPanel(...)` when you need custom interactive UI. External plugin settings mount as a full secondary page under **设置 → 插件** (`max-w-2xl` scrollable view, not a narrow modal): `configSchema` forms are framed in a surface card automatically, whereas custom `registerPanel` views render directly inside the page container and own their own card/section layout.
   - Use `manifest.json`'s `update` (`github-release` or `json`) instead of writing custom update pollers in `main`.
 - **Use the right UI abstraction for messages**:
   - Render non-chat message previews, archives, search results, or AI transcripts with `MessageBubble`, `MessageList`, and `MessageTimeSeparator` from `@acidify/cecilia-plugin-sdk/ui` (supports both `ChatMessage` and custom/synthetic messages) instead of hand-assembling `Card` + `MessageSegments`.

@@ -1155,6 +1155,17 @@ export default function MainView({
     setSelectedContact({ kind: 'peer', peer: { scene: 'group', uin: groupUin } });
   }, []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
+  const [settingsPluginId, setSettingsPluginId] = useState<string>();
+  const [pluginsNavExpanded, setPluginsNavExpanded] = useState(false);
+  const selectSettingsSection = useCallback((section: SettingsSection) => {
+    setSettingsSection(section);
+    setSettingsPluginId(undefined);
+  }, []);
+  const selectSettingsPlugin = useCallback((pluginId: string) => {
+    setSettingsSection('plugins');
+    setSettingsPluginId(pluginId);
+    setPluginsNavExpanded(true);
+  }, []);
   const [promoted, setPromoted] = useState<PromotedPeer>();
   const [drafts, setDrafts] = useState<ReadonlyMap<string, ComposerDraft>>(() => new Map());
   const setDraft = useCallback((peer: Peer, draft: ComposerDraft | undefined) => {
@@ -1452,7 +1463,7 @@ export default function MainView({
           className="mx-3 mb-2"
           onOpenUpdater={() => setUpdateDialogOpen(true)}
           onOpenSettings={(section) => {
-            setSettingsSection(section);
+            selectSettingsSection(section);
             setTab('settings');
           }}
         />
@@ -1483,9 +1494,13 @@ export default function MainView({
             ) : tab === 'settings' ? (
               <SettingsNav
                 active={settingsSection}
+                activePluginId={settingsSection === 'plugins' ? settingsPluginId : undefined}
+                pluginsExpanded={pluginsNavExpanded}
                 hasUpdate={hasUpdate}
                 hasPluginUpdate={hasPluginUpdate}
-                onChange={setSettingsSection}
+                onChange={selectSettingsSection}
+                onSelectPlugin={selectSettingsPlugin}
+                onTogglePluginsExpanded={() => setPluginsNavExpanded((prev) => !prev)}
               />
             ) : activeNavView ? (
               renderNavViewSidebar(activeNavView)
@@ -1528,7 +1543,14 @@ export default function MainView({
           {activeNavView ? (
             renderNavViewMain(activeNavView)
           ) : tab === 'settings' ? (
-            <SettingsPane section={settingsSection} state={state} onLogout={() => setLogoutOpen(true)} />
+            <SettingsPane
+              section={settingsSection}
+              pluginId={settingsSection === 'plugins' ? settingsPluginId : undefined}
+              state={state}
+              onOpenPluginConfig={selectSettingsPlugin}
+              onBackToPlugins={() => setSettingsPluginId(undefined)}
+              onLogout={() => setLogoutOpen(true)}
+            />
           ) : tab === 'contacts' ? (
             selectedContact?.kind === 'notifications' ? (
               <NotificationsPane

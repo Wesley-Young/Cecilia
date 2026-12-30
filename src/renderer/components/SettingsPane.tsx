@@ -35,6 +35,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   Bug,
+  ChevronRight,
   Ellipsis,
   FolderGit2,
   FolderOpen,
@@ -68,6 +69,7 @@ import { ContextMenuItem } from '@/components/ContextMenu';
 import KeybindingsSection from '@/components/KeybindingsSection';
 import NetworkProxyCard from '@/components/NetworkProxyCard';
 import PeerAvatar from '@/components/PeerAvatar';
+import PluginConfigPane, { isPluginConfigurable } from '@/components/PluginConfigPane';
 import PluginsSection from '@/components/PluginsSection';
 import { CopyButton } from '@/components/ProfileCard';
 import RemoveAccountDialog from '@/components/RemoveAccountDialog';
@@ -78,7 +80,7 @@ import { buildNavModules } from '@/components/SidebarTabs';
 import StorageSection from '@/components/StorageSection';
 import TelemetryCard from '@/components/TelemetryCard';
 import UpdateCard from '@/components/UpdateCard';
-import { useNavViews } from '@/lib/extensions/registry';
+import { useNavViews, useSettingsPanels } from '@/lib/extensions/registry';
 import { useKeybindings } from '@/lib/keybindings';
 import { isMotionMode, type MotionMode, motionModeLabels, motionModes } from '@/lib/media';
 import {
@@ -1590,11 +1592,49 @@ function AboutSection() {
 
 interface Props {
   section: SettingsSection;
+  pluginId?: string;
   state: LoginState;
+  onOpenPluginConfig: (pluginId: string) => void;
+  onBackToPlugins: () => void;
   onLogout: () => void;
 }
 
-export default function SettingsPane({ section, state, onLogout }: Props) {
+export default function SettingsPane({
+  section,
+  pluginId,
+  state,
+  onOpenPluginConfig,
+  onBackToPlugins,
+  onLogout,
+}: Props) {
+  const extensionsQuery = useQuery(shell.extensions.state.queryOptions());
+  const settingsPanels = useSettingsPanels();
+
+  const targetPlugin =
+    section === 'plugins' && pluginId
+      ? extensionsQuery.data?.items.find((item) => item.manifest.source === 'external' && item.manifest.id === pluginId)
+      : undefined;
+  const activePluginPanel = targetPlugin ? settingsPanels.get(targetPlugin.manifest.id) : undefined;
+  const activePlugin = targetPlugin && isPluginConfigurable(targetPlugin, settingsPanels) ? targetPlugin : undefined;
+  const reloadingPlugin =
+    !activePlugin && targetPlugin && targetPlugin.enabled && targetPlugin.status === 'active'
+      ? targetPlugin
+      : undefined;
+  const displayedPlugin = activePlugin ?? reloadingPlugin;
+
+  useEffect(() => {
+    if (section !== 'plugins' || !pluginId || !extensionsQuery.data || activePlugin) return;
+    // Leave immediately if the plugin is gone, disabled, or errored; give active plugins a short grace window for dev hot-reload.
+    if (!reloadingPlugin) {
+      onBackToPlugins();
+      return;
+    }
+    const timer = window.setTimeout(onBackToPlugins, 350);
+    return () => window.clearTimeout(timer);
+  }, [activePlugin, extensionsQuery.data, onBackToPlugins, pluginId, reloadingPlugin, section]);
+
+  const contentMaxWidth = section === 'shortcuts' ? 'max-w-3xl' : displayedPlugin ? 'max-w-2xl' : 'max-w-lg';
+
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-background">
       <header
@@ -1602,13 +1642,28 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
           hasCustomWindowControls ? 'pr-[152px]' : 'pr-6'
         }`}
       >
-        <h2 className="font-semibold text-base">{settingsSectionLabels[section]}</h2>
+        {displayedPlugin ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onBackToPlugins}
+              className="app-no-drag -ml-1.5 shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 font-medium text-muted text-sm outline-none transition-colors hover:bg-default-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              {settingsSectionLabels.plugins}
+            </button>
+            <ChevronRight className="size-3.5 shrink-0 text-muted/70" aria-hidden="true" />
+            <h2 className="min-w-0 truncate font-semibold text-base">{displayedPlugin.manifest.name}</h2>
+            <span className="shrink-0 font-mono text-muted text-xs">v{displayedPlugin.manifest.version}</span>
+          </div>
+        ) : (
+          <h2 className="font-semibold text-base">{settingsSectionLabels[section]}</h2>
+        )}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* Rows of several keys need more room than the forms of the other sections. */}
+        {/* Rows of several keys and external plugin pages need more room than standard settings forms. */}
         <div
-          key={section}
-          className={`mx-auto w-full px-6 py-6 motion-safe:animate-view-enter ${section === 'shortcuts' ? 'max-w-3xl' : 'max-w-lg'}`}
+          key={displayedPlugin ? `plugin:${displayedPlugin.manifest.id}` : section}
+          className={`mx-auto w-full px-6 py-6 motion-safe:animate-view-enter ${contentMaxWidth}`}
         >
           {section === 'general' ? (
             <GeneralSection />
@@ -1619,7 +1674,15 @@ export default function SettingsPane({ section, state, onLogout }: Props) {
           ) : section === 'shortcuts' ? (
             <KeybindingsSection />
           ) : section === 'plugins' ? (
-            <PluginsSection />
+            activePlugin ? (
+              <PluginConfigPane item={activePlugin} customPanel={activePluginPanel} />
+            ) : reloadingPlugin ? (
+              <div className="flex items-center justify-center py-12">
+                <Spinner />
+              </div>
+            ) : (
+              <PluginsSection onOpenPluginConfig={onOpenPluginConfig} />
+            )
           ) : section === 'storage' ? (
             <StorageSection />
           ) : section === 'account' ? (

@@ -80,6 +80,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { ContextMenuItem } from '@/components/ContextMenu';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
+import { hasDeclarativeConfigSchema } from '@/components/PluginConfigPane';
 import { PluginConfigSchemaForm } from '@/components/PluginConfigSchemaForm';
 import { syncExtensionsState, useRendererExtensionErrors } from '@/lib/extensions/host';
 import { useSettingsPanels } from '@/lib/extensions/registry';
@@ -739,11 +740,6 @@ function PluginRow({
   );
 }
 
-function hasDeclarativeSchema(item: ExtensionSnapshot): boolean {
-  const schema = item.manifest.configSchema;
-  return schema !== undefined && Object.keys(schema).length > 0;
-}
-
 function PluginDetailsDialog({
   item,
   rendererError,
@@ -876,7 +872,7 @@ function PluginConfigDialog({
   onClose: () => void;
   onUpdateConfig: (id: string, patch: Record<string, unknown>) => Promise<void>;
 }) {
-  const canRender = item !== undefined && (customPanel !== undefined || hasDeclarativeSchema(item));
+  const canRender = item !== undefined && (customPanel !== undefined || hasDeclarativeConfigSchema(item));
   const lastRef = useRef<{
     item: ExtensionSnapshot;
     customPanel: SettingsPanelRenderer | undefined;
@@ -1519,7 +1515,7 @@ function ProtocolPacketsWarningDialog({
 }
 
 /** Settings section for managing bundled and external Cecilia plugins. */
-export default function PluginsSection() {
+export default function PluginsSection({ onOpenPluginConfig }: { onOpenPluginConfig: (pluginId: string) => void }) {
   const stateQuery = useQuery(shell.extensions.state.queryOptions());
   const updatesQuery = useQuery(shell.extensions.updateState.queryOptions());
   const prefsQuery = useQuery(shell.prefs.get.queryOptions());
@@ -1853,7 +1849,7 @@ export default function PluginsSection() {
   const configuringHasForm =
     Boolean(configuringItem?.enabled) &&
     configuringItem?.status === 'active' &&
-    (configuringPanel !== undefined || hasDeclarativeSchema(configuringItem));
+    (configuringPanel !== undefined || hasDeclarativeConfigSchema(configuringItem));
 
   useEffect(() => {
     if (detailsId && !detailsItem) {
@@ -2000,7 +1996,7 @@ export default function PluginsSection() {
               const hasConfig =
                 item.enabled &&
                 item.status === 'active' &&
-                (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
+                (settingsPanels.has(item.manifest.id) || hasDeclarativeConfigSchema(item));
               return (
                 <PluginRow
                   key={item.manifest.id}
@@ -2018,7 +2014,7 @@ export default function PluginsSection() {
                   onApplyUpdate={() => void runSingleUpdate(item.manifest.id)}
                   onCancelUpdate={() => cancelUpdate.mutate({ id: item.manifest.id })}
                   onOpenDetails={() => setDetailsId(item.manifest.id)}
-                  onOpenConfig={() => setConfiguringId(item.manifest.id)}
+                  onOpenConfig={() => onOpenPluginConfig(item.manifest.id)}
                   onRequestUninstall={() => {
                     uninstall.reset();
                     setUninstallingItem(item);
@@ -2116,7 +2112,7 @@ export default function PluginsSection() {
                       const hasConfig =
                         item.enabled &&
                         item.status === 'active' &&
-                        (settingsPanels.has(item.manifest.id) || hasDeclarativeSchema(item));
+                        (settingsPanels.has(item.manifest.id) || hasDeclarativeConfigSchema(item));
                       return (
                         <PluginRow
                           key={item.manifest.id}
