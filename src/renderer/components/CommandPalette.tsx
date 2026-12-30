@@ -17,6 +17,43 @@ const categoryOrder: Readonly<Record<string, number>> = {
 };
 
 const uncategorizedLabel = '其他';
+const recentSectionLabel = '最近使用';
+const recentCommandsStorageKey = 'cecilia:recent-commands';
+/** Retain extra IDs so commands temporarily hidden by `when` predicates do not crowd out visible ones. */
+const maxStoredRecentCommands = 20;
+const maxRecentCommands = 5;
+
+function readRecentCommandIds(): readonly string[] {
+  try {
+    const raw = localStorage.getItem(recentCommandsStorageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const ids: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string' && item.trim().length > 0 && !ids.includes(item)) {
+        ids.push(item);
+        if (ids.length >= maxStoredRecentCommands) break;
+      }
+    }
+    return ids;
+  } catch {
+    return [];
+  }
+}
+
+let recentCommandIds: readonly string[] = readRecentCommandIds();
+
+function recordRecentCommand(commandId: string): void {
+  if (!commandId.trim()) return;
+  const next = [commandId, ...recentCommandIds.filter((id) => id !== commandId)].slice(0, maxStoredRecentCommands);
+  recentCommandIds = next;
+  try {
+    localStorage.setItem(recentCommandsStorageKey, JSON.stringify(next));
+  } catch {
+    // Keep the in-memory list when storage is unavailable.
+  }
+}
 
 function categoryOf(entry: RegisteredCommand): string {
   return entry.command.category?.trim() ?? '';
@@ -65,6 +102,7 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
   const [visibleCommands, setVisibleCommands] = useState<readonly RegisteredCommand[]>(() =>
     isOpen ? evaluateVisibleCommands(allCommands) : [],
   );
+  const [recentIds, setRecentIds] = useState<readonly string[]>(() => (isOpen ? recentCommandIds : []));
 
   if (isOpen !== prevIsOpen || (isOpen && allCommands !== prevAllCommands)) {
     setPrevIsOpen(isOpen);
@@ -73,6 +111,7 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
       if (!prevIsOpen) {
         setQuery('');
         setSelectedIndex(0);
+        setRecentIds(recentCommandIds);
       }
       setVisibleCommands(evaluateVisibleCommands(allCommands));
     }
@@ -84,9 +123,30 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
     inputRef.current?.focus();
   }, [isOpen]);
 
+  const { browsingItems, recentCount } = useMemo(() => {
+    if (recentIds.length === 0 || visibleCommands.length === 0) {
+      return { browsingItems: visibleCommands, recentCount: 0 };
+    }
+    const byId = new Map(visibleCommands.map((entry) => [entry.command.id, entry] as const));
+    const recent: RegisteredCommand[] = [];
+    const recentIdSet = new Set<string>();
+    for (const id of recentIds) {
+      const entry = byId.get(id);
+      if (!entry) continue;
+      recent.push(entry);
+      recentIdSet.add(id);
+      if (recent.length >= maxRecentCommands) break;
+    }
+    if (recent.length === 0) {
+      return { browsingItems: visibleCommands, recentCount: 0 };
+    }
+    const rest = visibleCommands.filter((entry) => !recentIdSet.has(entry.command.id));
+    return { browsingItems: [...recent, ...rest], recentCount: recent.length };
+  }, [recentIds, visibleCommands]);
+
   const searchIndex = useMemo(
     () =>
-      new SearchIndex(visibleCommands, (entry) => ({
+      new SearchIndex(browsingItems, (entry) => ({
         names: [
           entry.command.title,
           ...(entry.command.keywords ?? []),
@@ -95,19 +155,19 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
           entry.command.id,
         ],
       })),
-    [visibleCommands],
+    [browsingItems],
   );
 
   const trimmedQuery = query.trim();
   const searching = trimmedQuery.length > 0;
   const items = useMemo(
-    () => (searching ? searchIndex.search(trimmedQuery) : visibleCommands),
-    [searching, searchIndex, trimmedQuery, visibleCommands],
+    () => (searching ? searchIndex.search(trimmedQuery) : browsingItems),
+    [searching, searchIndex, trimmedQuery, browsingItems],
   );
 
-  const hasNamedCategories = useMemo(
-    () => visibleCommands.some((entry) => categoryOf(entry).length > 0),
-    [visibleCommands],
+  const showSections = useMemo(
+    () => recentCount > 0 || visibleCommands.some((entry) => categoryOf(entry).length > 0),
+    [recentCount, visibleCommands],
   );
 
   const activeIndex = items.length === 0 ? -1 : Math.min(selectedIndex, items.length - 1);
@@ -158,6 +218,7 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
   const runSelected = (index: number) => {
     const picked = items[index];
     if (!picked) return;
+    recordRecentCommand(picked.command.id);
     onClose();
     requestAnimationFrame(() => {
       void runRegisteredCommand(picked.command.id).catch((error: unknown) => {
@@ -256,9 +317,15 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
                   {items.map((entry, index) => {
                     const selected = index === activeIndex;
                     const category = categoryOf(entry);
+                    const isRecent = !searching && index < recentCount;
                     const prevItem = index > 0 ? items[index - 1] : undefined;
                     const prevCategory = prevItem ? categoryOf(prevItem) : undefined;
-                    const showSection = !searching && hasNamedCategories && (index === 0 || prevCategory !== category);
+                    const prevIsRecent = !searching && index > 0 && index - 1 < recentCount;
+                    const showSection =
+                      !searching &&
+                      showSections &&
+                      (index === 0 || isRecent !== prevIsRecent || (!isRecent && prevCategory !== category));
+                    const sectionLabel = isRecent ? recentSectionLabel : category || uncategorizedLabel;
                     const shortcut = resolveShortcutLabel(entry);
                     const optionId = `${listboxId}-opt-${entry.command.id}`;
 
@@ -268,7 +335,7 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
                           <div
                             className={`px-2.5 pb-1 font-medium text-[11px] text-muted ${index > 0 ? 'pt-2.5' : 'pt-1'}`}
                           >
-                            {category || uncategorizedLabel}
+                            {sectionLabel}
                           </div>
                         )}
                         <button
@@ -313,7 +380,7 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
                               </span>
                             )}
                           </span>
-                          {searching && category && (
+                          {(searching || isRecent) && category && (
                             <span
                               className={`shrink-0 text-xs ${
                                 selected ? 'text-accent-soft-foreground/75' : 'text-muted'
