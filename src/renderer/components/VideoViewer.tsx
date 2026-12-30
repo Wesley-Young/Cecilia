@@ -35,13 +35,14 @@ import { fileSize, videoDuration } from '@/lib/format';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
 import { errorMessage } from '@/lib/rpc';
 import {
-  type CachedVideo,
-  ensureVideoCached,
   forgetVideoCacheEntry,
   isAbortError,
   openVideoExternal,
+  prepareVideoPlayback,
+  releaseVideoStream,
   saveVideoFile,
   type VideoDownloadProgress,
+  type VideoPlaybackSource,
 } from '@/lib/video-cache';
 import { stopVoicePlayback } from '@/lib/voice-player';
 
@@ -122,7 +123,7 @@ export function VideoViewerProvider({ resetKey, children }: { resetKey: string; 
 
 type LoadState =
   | { status: 'loading'; progress?: VideoDownloadProgress }
-  | { status: 'ready'; video: CachedVideo }
+  | { status: 'ready'; video: VideoPlaybackSource }
   | { status: 'error'; message: string };
 
 type DecodeErrorKind = 'unsupported' | 'failed';
@@ -144,6 +145,10 @@ function VideoStage({
 
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
   const loadAbortRef = useRef<AbortController | undefined>(undefined);
+  const actionAbortRef = useRef<AbortController | undefined>(undefined);
+  const streamTokenRef = useRef<string | undefined>(undefined);
+  const exitingRef = useRef(exiting);
+  exitingRef.current = exiting;
   const [decodeError, setDecodeError] = useState<DecodeErrorKind>();
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(false);
@@ -162,6 +167,7 @@ function VideoStage({
   const [fullscreen, setFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [busyAction, setBusyAction] = useState<'save' | 'open'>();
+  const [actionProgress, setActionProgress] = useState<VideoDownloadProgress>();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [rateMenuOpen, setRateMenuOpen] = useState(false);
   const [toggleFeedback, setToggleFeedback] = useState<{ kind: 'play' | 'pause'; seq: number }>();
@@ -188,8 +194,16 @@ function VideoStage({
     [],
   );
 
+  const releaseActiveStream = useCallback(() => {
+    const token = streamTokenRef.current;
+    if (!token) return;
+    streamTokenRef.current = undefined;
+    releaseVideoStream(token);
+  }, []);
+
   const startLoad = useCallback(() => {
     loadAbortRef.current?.abort();
+    releaseActiveStream();
     const controller = new AbortController();
     loadAbortRef.current = controller;
     setLoadState({ status: 'loading' });
@@ -199,7 +213,7 @@ function VideoStage({
     setCurrentTime(0);
     setBufferedRatio(0);
 
-    void ensureVideoCached(segment.fileId, {
+    void prepareVideoPlayback(segment.fileId, {
       signal: controller.signal,
       onProgress: (progress) => {
         if (!controller.signal.aborted) {
@@ -208,22 +222,28 @@ function VideoStage({
       },
     })
       .then((video) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          if (video.kind === 'stream') releaseVideoStream(video.token);
+          return;
+        }
+        if (video.kind === 'stream') streamTokenRef.current = video.token;
         setLoadState({ status: 'ready', video });
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || isAbortError(error)) return;
         setLoadState({ status: 'error', message: errorMessage(error) });
       });
-  }, [segment.fileId]);
+  }, [releaseActiveStream, segment.fileId]);
 
-  // Load or download the video into the main-process cache; abort immediately if the modal closes.
+  // Open progressive playback (backed by the main-process cache) and clean up immediately on close.
   useEffect(() => {
     startLoad();
     return () => {
       loadAbortRef.current?.abort();
+      actionAbortRef.current?.abort();
+      releaseActiveStream();
     };
-  }, [startLoad]);
+  }, [releaseActiveStream, startLoad]);
 
   // Apply remembered audio/rate state and keep timeline synced smoothly while playing.
   useEffect(() => {
@@ -286,6 +306,7 @@ function VideoStage({
       stopTick();
     };
     const onWaiting = () => setBuffering(true);
+    const onCanPlay = () => setBuffering(false);
     const onPlaying = () => setBuffering(false);
     const onVolumeChange = () => {
       rememberedVolume = element.volume;
@@ -295,6 +316,7 @@ function VideoStage({
     };
     const onRateChange = () => setPlaybackRate(element.playbackRate);
     const onError = () => {
+      if (exitingRef.current) return;
       stopTick();
       setPlaying(false);
       setBuffering(false);
@@ -314,15 +336,24 @@ function VideoStage({
     element.addEventListener('pause', onPause);
     element.addEventListener('ended', onEnded);
     element.addEventListener('waiting', onWaiting);
+    element.addEventListener('canplay', onCanPlay);
     element.addEventListener('playing', onPlaying);
     element.addEventListener('volumechange', onVolumeChange);
     element.addEventListener('ratechange', onRateChange);
     element.addEventListener('error', onError);
 
-    void element.play().catch(() => {
-      // Autoplay might be blocked; controls remain visible so the user can press Play.
-      setControlsVisible(true);
-    });
+    if (element.error) {
+      onError();
+    } else {
+      if (readyVideo.kind === 'stream' && element.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+        setBuffering(true);
+      }
+      void element.play().catch(() => {
+        // Autoplay might be blocked; controls remain visible so the user can press Play.
+        setBuffering(false);
+        setControlsVisible(true);
+      });
+    }
 
     return () => {
       stopTick();
@@ -334,6 +365,7 @@ function VideoStage({
       element.removeEventListener('pause', onPause);
       element.removeEventListener('ended', onEnded);
       element.removeEventListener('waiting', onWaiting);
+      element.removeEventListener('canplay', onCanPlay);
       element.removeEventListener('playing', onPlaying);
       element.removeEventListener('volumechange', onVolumeChange);
       element.removeEventListener('ratechange', onRateChange);
@@ -444,29 +476,51 @@ function VideoStage({
 
   const handleOpenExternal = useCallback(async () => {
     if (busyAction) return;
+    actionAbortRef.current?.abort();
+    const controller = new AbortController();
+    actionAbortRef.current = controller;
     setBusyAction('open');
+    setActionProgress(undefined);
     try {
       videoRef.current?.pause();
-      await openVideoExternal(segment.fileId);
+      await openVideoExternal(segment.fileId, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (!controller.signal.aborted) setActionProgress(progress);
+        },
+      });
     } catch (error) {
-      if (!isAbortError(error)) toast.danger(errorMessage(error));
+      if (!controller.signal.aborted && !isAbortError(error)) toast.danger(errorMessage(error));
     } finally {
+      if (actionAbortRef.current === controller) actionAbortRef.current = undefined;
       setBusyAction(undefined);
+      setActionProgress(undefined);
     }
   }, [busyAction, segment.fileId]);
 
   const handleSave = useCallback(async () => {
     if (busyAction) return;
+    actionAbortRef.current?.abort();
+    const controller = new AbortController();
+    actionAbortRef.current = controller;
     setBusyAction('save');
+    setActionProgress(undefined);
     try {
-      const result = await saveVideoFile(segment.fileId);
+      const result = await saveVideoFile(segment.fileId, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (!controller.signal.aborted) setActionProgress(progress);
+        },
+      });
       if (result.saved) {
         toast(result.fileName ? `已保存 ${result.fileName}` : '已保存视频');
       }
     } catch (error) {
-      if (!isAbortError(error)) toast.danger(errorMessage(error));
+      if (!controller.signal.aborted && !isAbortError(error)) toast.danger(errorMessage(error));
     } finally {
+      if (actionAbortRef.current === controller) actionAbortRef.current = undefined;
       setBusyAction(undefined);
+      setActionProgress(undefined);
     }
   }, [busyAction, segment.fileId]);
 
@@ -477,6 +531,7 @@ function VideoStage({
 
   useEffect(() => {
     if (!exiting) return;
+    actionAbortRef.current?.abort();
     setMenuAt(undefined);
     setRateMenuOpen(false);
     videoRef.current?.pause();
@@ -598,12 +653,25 @@ function VideoStage({
   const aspectWidth = segment.width > 0 ? segment.width : 16;
   const aspectHeight = segment.height > 0 ? segment.height : 9;
   const showChrome =
-    controlsVisible || rateMenuOpen || !playing || buffering || loadState.status !== 'ready' || Boolean(decodeError);
+    controlsVisible ||
+    rateMenuOpen ||
+    busyAction !== undefined ||
+    !playing ||
+    buffering ||
+    loadState.status !== 'ready' ||
+    Boolean(decodeError);
 
   const downloadProgress = loadState.status === 'loading' ? loadState.progress : undefined;
   const downloadPercent =
     downloadProgress && downloadProgress.total > 0
       ? Math.min(100, Math.round((downloadProgress.received / downloadProgress.total) * 100))
+      : undefined;
+  const actionPercent =
+    busyAction !== undefined &&
+    actionProgress &&
+    actionProgress.total > 0 &&
+    actionProgress.received < actionProgress.total
+      ? Math.min(99, Math.round((actionProgress.received / actionProgress.total) * 100))
       : undefined;
 
   return (
@@ -623,6 +691,9 @@ function VideoStage({
       >
         {readyVideo && (
           <>
+            {actionPercent !== undefined && (
+              <span className="mr-1 text-viewer-foreground/80 text-xs tabular-nums">正在缓存 {actionPercent}%</span>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -632,7 +703,11 @@ function VideoStage({
               onPress={() => void handleSave()}
               className="text-viewer-foreground/90 hover:bg-viewer-foreground/15 hover:text-viewer-foreground"
             >
-              <Download className="size-4.5" />
+              {busyAction === 'save' ? (
+                <Spinner color="current" size="sm" className="size-4" />
+              ) : (
+                <Download className="size-4.5" />
+              )}
             </Button>
             <Button
               variant="ghost"
@@ -643,7 +718,11 @@ function VideoStage({
               onPress={() => void handleOpenExternal()}
               className="text-viewer-foreground/90 hover:bg-viewer-foreground/15 hover:text-viewer-foreground"
             >
-              <ExternalLink className="size-4.5" />
+              {busyAction === 'open' ? (
+                <Spinner color="current" size="sm" className="size-4" />
+              ) : (
+                <ExternalLink className="size-4.5" />
+              )}
             </Button>
           </>
         )}

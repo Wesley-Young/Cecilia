@@ -8,6 +8,21 @@ export interface VideoDownloadProgress {
   total: number;
 }
 
+export type VideoPlaybackSource =
+  | ({ kind: 'cached' } & CachedVideo)
+  | {
+      kind: 'stream';
+      token: string;
+      src: string;
+      mimeType: string;
+      size: number;
+    };
+
+interface VideoLoadOptions {
+  signal?: AbortSignal;
+  onProgress?: (progress: VideoDownloadProgress) => void;
+}
+
 const maxCachedVideos = 64;
 const cachedVideos = new Map<string, CachedVideo>();
 
@@ -99,14 +114,84 @@ export function forgetVideoCacheEntry(fileId: string) {
   cachedVideos.delete(fileId);
 }
 
+/** Releases an active main-process progressive stream session (fire-and-forget). */
+export function releaseVideoStream(token: string) {
+  void shellClient.media.releaseVideoStream.mutate({ token }).catch(() => undefined);
+}
+
+/**
+ * Resolves a playable video source: returns the local `/video/` URL on cache hit, or starts a main-process
+ * progressive cache download and returns `/video-stream/<token>` as soon as headers and initial bytes arrive so
+ * playback starts immediately while the file caches to disk. Falls back to full download progress when the upstream
+ * omits `Content-Length`, and transparently refreshes an expired `rkey` once.
+ */
+export async function prepareVideoPlayback(
+  fileId: string,
+  options: VideoLoadOptions = {},
+): Promise<VideoPlaybackSource> {
+  const { signal, onProgress } = options;
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const inMemory = getRemembered(fileId);
+  if (inMemory) return { kind: 'cached', ...inMemory };
+
+  const accountId = await activeAccountId();
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const onDisk = await shellClient.media.videoCached.query({ accountId, fileId }, { signal });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (onDisk) {
+    remember(fileId, onDisk);
+    return { kind: 'cached', ...onDisk };
+  }
+
+  let resolvedUrl = await coreClient.media.videoUrl.query({ fileId }, { signal });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  let prepared: ShellOutputs['media']['prepareVideoStream'];
+  try {
+    prepared = await shellClient.media.prepareVideoStream.mutate({ accountId, fileId, url: resolvedUrl }, { signal });
+  } catch (error) {
+    if (signal?.aborted || !/^https?:\/\//.test(resolvedUrl) || !/[?&]rkey=[^&#]+/.test(resolvedUrl)) throw error;
+    const freshUrl = await coreClient.media.videoUrl.query({ fileId, refresh: true }, { signal });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (freshUrl === resolvedUrl) throw error;
+    resolvedUrl = freshUrl;
+    prepared = await shellClient.media.prepareVideoStream.mutate({ accountId, fileId, url: freshUrl }, { signal });
+  }
+
+  if (signal?.aborted) {
+    if (prepared.mode === 'stream') releaseVideoStream(prepared.token);
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  if (prepared.mode === 'cached') {
+    const cached: CachedVideo = { src: prepared.src, mimeType: prepared.mimeType, size: prepared.size };
+    remember(fileId, cached);
+    return { kind: 'cached', ...cached };
+  }
+
+  if (prepared.mode === 'stream') {
+    return {
+      kind: 'stream',
+      token: prepared.token,
+      src: prepared.src,
+      mimeType: prepared.mimeType,
+      size: prepared.size,
+    };
+  }
+
+  // Upstream did not supply a usable Content-Length; coalesce onto the already-running download with progress events.
+  const stored = await subscribeCacheVideo(accountId, fileId, resolvedUrl, { signal, onProgress });
+  remember(fileId, stored);
+  return { kind: 'cached', ...stored };
+}
+
 /**
  * Resolves a video's local `/video/...` URL, hitting memory and disk caches first and otherwise fetching a fresh
  * temporary download URL from the account process and streaming it into the main-process cache with progress events.
  */
-export async function ensureVideoCached(
-  fileId: string,
-  options: { signal?: AbortSignal; onProgress?: (progress: VideoDownloadProgress) => void } = {},
-): Promise<CachedVideo> {
+export async function ensureVideoCached(fileId: string, options: VideoLoadOptions = {}): Promise<CachedVideo> {
   const { signal, onProgress } = options;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
@@ -141,26 +226,23 @@ export async function ensureVideoCached(
 }
 
 /** Ensures the video is cached locally, then launches it in the OS default media player. */
-export async function openVideoExternal(
-  fileId: string,
-  options: { signal?: AbortSignal; onProgress?: (progress: VideoDownloadProgress) => void } = {},
-): Promise<void> {
+export async function openVideoExternal(fileId: string, options: VideoLoadOptions = {}): Promise<void> {
   await ensureVideoCached(fileId, options);
+  if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const accountId = await activeAccountId();
+  if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   await shellClient.media.openVideoExternal.mutate({ accountId, fileId });
 }
 
 /** Ensures the video is cached locally, then opens the native Save dialog to export a copy. */
 export async function saveVideoFile(
   fileId: string,
-  options: {
-    signal?: AbortSignal;
-    onProgress?: (progress: VideoDownloadProgress) => void;
-    suggestedName?: string;
-  } = {},
+  options: VideoLoadOptions & { suggestedName?: string } = {},
 ): Promise<SaveVideoResult> {
   await ensureVideoCached(fileId, options);
+  if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const accountId = await activeAccountId();
+  if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   return shellClient.media.saveVideo.mutate({
     accountId,
     fileId,

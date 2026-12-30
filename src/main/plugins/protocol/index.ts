@@ -43,11 +43,12 @@ import {
   rpcEndpoint,
   stagedPrefix,
   videoPrefix,
+  videoStreamPrefix,
   voicePrefix,
 } from './scheme.ts';
 import { AppProtocol, type ProtocolOptions } from './service.ts';
 import { createStagedHandler } from './staged.ts';
-import { createVideoHandler } from './video.ts';
+import { createVideoHandler, createVideoStreamHandler } from './video.ts';
 import { createVoiceHandler } from './voice.ts';
 
 /**
@@ -130,6 +131,10 @@ export const ProtocolPlugin = definePlugin({
     const serveImage = createImageHandler((profileId, name) => ctx.media.readCachedImage(profileId, name));
     const serveVoice = createVoiceHandler(options.profilesDir, voicePrefix);
     const serveVideo = createVideoHandler(options.profilesDir, videoPrefix);
+    const serveVideoStream = createVideoStreamHandler(
+      (token) => ctx.media.getVideoStreamHandle(token),
+      videoStreamPrefix,
+    );
     const serveStaged = createStagedHandler((token) => ctx.media.takeStagedImage(token), stagedPrefix);
     const serveExtension = createExtensionHandler((id) => ctx.extensions.getExternalDir(id), extensionsPrefix);
     const serveAsset = createAssetHandler(options);
@@ -217,6 +222,7 @@ export const ProtocolPlugin = definePlugin({
       if (url.pathname.startsWith(imagesPrefix)) return serveImage(request, url);
       if (url.pathname.startsWith(voicePrefix)) return serveVoice(request, url);
       if (url.pathname.startsWith(videoPrefix)) return serveVideo(request, url);
+      if (url.pathname.startsWith(videoStreamPrefix)) return serveVideoStream(request, url);
       if (url.pathname.startsWith(stagedPrefix)) return serveStaged(request, url);
       if (url.pathname === qzoneMediaPath) return qzoneMedia.handle(request, url);
       if (url.pathname === collectionMediaPath) return collectionMedia.handle(request, url);

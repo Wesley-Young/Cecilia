@@ -1,10 +1,37 @@
+import type { VideoStreamHandle } from '#main/plugins/media/video.ts';
+
 import { type FileHandle, open } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 
 const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
 const safeFile = /^([0-9a-f]{40}|[0-9a-f]{64})-[1-9]\d*\.(mp4|webm|mov|mkv)$/;
+const safeStreamToken = /^[0-9a-f]{32}$/;
 const streamChunkBytes = 256 * 1024;
 const notFound = () => new Response('Not Found', { status: 404 });
+
+interface ByteRange {
+  start: number;
+  end: number;
+}
+
+/** Parses an RFC 7233 single byte range against `total`, returning `null` if invalid or unsatisfiable. */
+function parseByteRange(rangeHeader: string, total: number): ByteRange | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  let start: number;
+  let end: number;
+  if (match[1] === '') {
+    const suffix = Number(match[2]);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] === '' ? total - 1 : Math.min(total - 1, Number(match[2]));
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) return null;
+  return { start, end };
+}
 
 const videoMimeTypes: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -112,29 +139,12 @@ export function createVideoHandler(profilesDir: string, prefix: string) {
 
     const rangeHeader = request.headers.get('range');
     if (rangeHeader) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-      if (!match || (!match[1] && !match[2])) {
+      const range = parseByteRange(rangeHeader, total);
+      if (!range) {
         await handle.close().catch(() => undefined);
         return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } });
       }
-      let start: number;
-      let end: number;
-      if (match[1] === '') {
-        const suffix = Number(match[2]);
-        if (!Number.isFinite(suffix) || suffix <= 0) {
-          await handle.close().catch(() => undefined);
-          return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } });
-        }
-        start = Math.max(0, total - suffix);
-        end = total - 1;
-      } else {
-        start = Number(match[1]);
-        end = match[2] === '' ? total - 1 : Math.min(total - 1, Number(match[2]));
-      }
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
-        await handle.close().catch(() => undefined);
-        return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } });
-      }
+      const { start, end } = range;
       const headers = new Headers({
         'content-type': contentType,
         'accept-ranges': 'bytes',
@@ -162,5 +172,53 @@ export function createVideoHandler(profilesDir: string, prefix: string) {
       return new Response(null, { headers });
     }
     return new Response(streamFileRange(handle, 0, total - 1), { headers });
+  };
+}
+
+/**
+ * Serves active progressive video stream sessions under `/video-stream/<token>`, handling RFC 7233 single-range
+ * `206` responses backed by the main-process cache download and on-demand CDN Range passthrough.
+ */
+export function createVideoStreamHandler(getStream: (token: string) => VideoStreamHandle | null, prefix: string) {
+  return async (request: Request, url: URL): Promise<Response> => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+    const token = url.pathname.slice(prefix.length);
+    if (!safeStreamToken.test(token)) return notFound();
+    const stream = getStream(token);
+    if (!stream || stream.size <= 0) return notFound();
+
+    const total = stream.size;
+    const rangeHeader = request.headers.get('range');
+    if (rangeHeader) {
+      const range = parseByteRange(rangeHeader, total);
+      if (!range) {
+        return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } });
+      }
+      const { start, end } = range;
+      const headers = new Headers({
+        'content-type': stream.mimeType,
+        'accept-ranges': 'bytes',
+        'content-range': `bytes ${start}-${end}/${total}`,
+        'content-length': String(end - start + 1),
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      if (request.method === 'HEAD') return new Response(null, { status: 206, headers });
+      const body = await stream.openRange(start, end, request.signal);
+      if (!body) return new Response(null, { status: 502 });
+      return new Response(body, { status: 206, headers });
+    }
+
+    const headers = new Headers({
+      'content-type': stream.mimeType,
+      'accept-ranges': 'bytes',
+      'content-length': String(total),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    if (request.method === 'HEAD') return new Response(null, { headers });
+    const body = await stream.openRange(0, total - 1, request.signal);
+    if (!body) return new Response(null, { status: 502 });
+    return new Response(body, { headers });
   };
 }

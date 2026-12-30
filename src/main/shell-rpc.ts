@@ -61,7 +61,7 @@ import type {
   ImageCacheProgressUpdate,
 } from '#main/plugins/media/image-cache.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
-import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
+import type { CachedVideo, PreparedVideoStream, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
 import type { NoticesState } from '#main/plugins/notices/schema.ts';
 import type {
@@ -851,6 +851,13 @@ export interface MediaCacheSession {
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null>;
   cacheVideo(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent>;
+  prepareVideoStream(
+    accountId: string,
+    fileId: string,
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<PreparedVideoStream>;
+  releaseVideoStream(token: string): void;
   openVideoExternal(accountId: string, fileId: string): Promise<void>;
   saveVideo(accountId: string, fileId: string, suggestedName?: string): Promise<SaveVideoResult>;
   downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent>;
@@ -1337,6 +1344,14 @@ export function createShellRouter(
       cacheVideo: t.procedure
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
         .subscription(({ input, signal }) => media.cacheVideo(input.accountId, input.fileId, input.url, signal)),
+      prepareVideoStream: t.procedure
+        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
+        .mutation(({ input, signal }) => media.prepareVideoStream(input.accountId, input.fileId, input.url, signal)),
+      releaseVideoStream: t.procedure
+        .input(z.object({ token: z.string().regex(/^[0-9a-f]{32}$/) }))
+        .mutation(({ input }) => {
+          media.releaseVideoStream(input.token);
+        }),
       openVideoExternal: t.procedure
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
         .mutation(({ input }) => media.openVideoExternal(input.accountId, input.fileId)),

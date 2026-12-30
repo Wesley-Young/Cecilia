@@ -9,6 +9,7 @@ import { copyFile, type FileHandle, mkdir, open, readdir, rename, rm, stat, utim
 import { basename, extname, join } from 'node:path';
 
 const videoUrlPrefix = '/video';
+const videoStreamUrlPrefix = '/video-stream';
 const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
 const progressIntervalMs = 80;
 /** Idle timeout waiting for response headers or the next incoming stream chunk, in ms. */
@@ -18,6 +19,17 @@ const defaultMaxCacheBytes = 1024 * 1024 * 1024;
 const pruneTargetRatio = 0.8;
 const sweepBatchSize = 64;
 const copyChunkBytes = 256 * 1024;
+const streamChunkBytes = 256 * 1024;
+/** Maximum read-ahead gap that waits on the sequential `.tmp` download instead of opening a separate CDN Range fetch. */
+const streamSeekPassthroughThreshold = 1024 * 1024;
+/** When a viewer closes mid-download, finish caching in the background if at most this many bytes remain. */
+const backgroundFinishRemainingBytes = 16 * 1024 * 1024;
+/** Cap on concurrent detached downloads allowed to finish caching in the background. */
+const maxBackgroundFinishers = 2;
+/** Grace period keeping a released stream token valid for stray browser Range requests during modal close. */
+const releasedSessionGraceMs = 5_000;
+/** Handoff grace window when `prepareStream` falls back to `cacheVideo` so the same download is reused. */
+const downloadHandoffGraceMs = 5_000;
 
 type VideoExt = 'mp4' | 'webm' | 'mov' | 'mkv';
 
@@ -125,6 +137,28 @@ export interface CachedVideo {
   size: number;
 }
 
+export type PreparedVideoStream =
+  | ({ mode: 'cached' } & CachedVideo)
+  | {
+      mode: 'stream';
+      /** Opaque 32-hex session token served under `/video-stream/<token>`. */
+      token: string;
+      src: string;
+      mimeType: string;
+      size: number;
+    }
+  | {
+      /** Upstream lacks a usable `Content-Length` (or is compressed); caller should subscribe to `cacheVideo`. */
+      mode: 'download';
+    };
+
+export interface VideoStreamHandle {
+  readonly mimeType: string;
+  readonly size: number;
+  /** Opens a byte stream covering the closed range `[start, end]`, or null if the session is no longer readable. */
+  openRange(start: number, end: number, signal?: AbortSignal): Promise<ReadableStream<Uint8Array> | null>;
+}
+
 export interface VideoCacheUsage {
   bytes: number;
   count: number;
@@ -162,21 +196,69 @@ interface ProfileIndex {
   bytes: number;
 }
 
+interface TmpReader {
+  /** Closes any open read handle on `tmpPath` after awaiting an in-flight read (required before rename on Windows). */
+  detach(): Promise<void>;
+}
+
+interface ProgressiveDownload {
+  remoteUrl: string;
+  tmpPath: string;
+  total: number;
+  mimeType: string;
+  /** Contiguous bytes already written to `tmpPath` from offset 0. */
+  written: number;
+  /** True once the sequential writer has written all bytes and closed its file handle. */
+  writeComplete: boolean;
+  /** True once the sequential download failed or was aborted before completing. */
+  failed: boolean;
+  /** Set while renaming `tmpPath` to the committed cache path on Windows so new readers wait briefly. */
+  commitPromise: Promise<void> | null;
+  /** Final committed path inside `video-cache/` once `rename` completes. */
+  committedPath: string | null;
+  tmpReaders: Set<TmpReader>;
+  waiters: Set<() => void>;
+}
+
+interface VideoStreamSession {
+  token: string;
+  profileId: string;
+  active: ActiveVideoDownload | null;
+  committedPath: string | null;
+  mimeType: string;
+  size: number;
+  activeReaders: number;
+  released: boolean;
+  expireTimer: ReturnType<typeof setTimeout> | undefined;
+}
+
 interface ActiveVideoDownload {
+  profileId: string;
   controller: AbortController;
   subscribers: Set<(event: VideoCacheEvent | null, error?: unknown) => void>;
+  streamSessions: Set<VideoStreamSession>;
+  /** Temporary hold while `prepareStream` is awaiting headers + initial probe bytes. */
+  preparingCount: number;
+  /** Short grace timer keeping the download alive during `prepareStream` -> `cacheVideo` handoff. */
+  handoffTimer: ReturnType<typeof setTimeout> | undefined;
+  /** True when the viewer closed with few bytes remaining and this download is finishing in the background. */
+  backgroundFinishing: boolean;
   lastProgress: { received: number; total: number } | null;
   result: CachedVideo | null;
   error: unknown;
   hasError: boolean;
   settled: boolean;
+  progressive: ProgressiveDownload | null;
+  streamReady: Promise<void>;
+  resolveStreamReady: () => void;
 }
 
 /**
  * Per-profile local disk cache for chat videos under `profilesDir/<accountId>/video-cache/`.
- * Streams directly from CDN without going through the proxy session, deduplicates videos by NTv2 content SHA-1
- * (falling back to per-`fileId` SHA-256 for non-NTv2 IDs or mismatched server streams), deduplicates concurrent
- * downloads with reference-counted cancellation, and serves cached files over `/video/<profileId>/<key>-<bytes>.<ext>`.
+ * Streams directly from CDN without going through the proxy session, supports progressive playback with on-demand
+ * CDN Range passthrough while writing sequentially to disk, deduplicates videos by NTv2 content SHA-1 (falling back
+ * to per-`fileId` SHA-256 for non-NTv2 IDs or mismatched server streams), deduplicates concurrent downloads with
+ * reference-counted cancellation, and serves files over `/video/...` and `/video-stream/...`.
  */
 export class VideoCache {
   private readonly profilesDir: string;
@@ -187,6 +269,7 @@ export class VideoCache {
   private readonly indexes = new Map<string, Promise<ProfileIndex>>();
   private readonly importedIndexes = new Map<string, Promise<ProfileIndex>>();
   private readonly inFlight = new Map<string, ActiveVideoDownload>();
+  private readonly streamSessions = new Map<string, VideoStreamSession>();
   private readonly pruning = new Map<string, Promise<void>>();
   private maxCacheBytes: number;
 
@@ -533,6 +616,613 @@ export class VideoCache {
     };
   }
 
+  private getOrStartDownload(profileId: string, fileId: string, url: string): ActiveVideoDownload {
+    // Coalesce concurrent downloads sharing the same content SHA-1 key across duplicate messages.
+    const key = `${profileId}\0${ntFileCacheKey(fileId)}`;
+    let active = this.inFlight.get(key);
+    if (!active) {
+      const { promise: streamReady, resolve: resolveStreamReady } = Promise.withResolvers<void>();
+      active = {
+        profileId,
+        controller: new AbortController(),
+        subscribers: new Set(),
+        streamSessions: new Set(),
+        preparingCount: 0,
+        handoffTimer: undefined,
+        backgroundFinishing: false,
+        lastProgress: null,
+        result: null,
+        error: undefined,
+        hasError: false,
+        settled: false,
+        progressive: null,
+        streamReady,
+        resolveStreamReady,
+      };
+      this.inFlight.set(key, active);
+      void this.runDownload(key, profileId, fileId, url, active);
+    }
+    return active;
+  }
+
+  private clearHandoffTimer(active: ActiveVideoDownload) {
+    if (active.handoffTimer !== undefined) {
+      clearTimeout(active.handoffTimer);
+      active.handoffTimer = undefined;
+    }
+  }
+
+  private countBackgroundFinishers(): number {
+    let count = 0;
+    for (const active of this.inFlight.values()) {
+      if (active.backgroundFinishing && !active.settled) count += 1;
+    }
+    return count;
+  }
+
+  private evaluateDownloadLifecycle(active: ActiveVideoDownload) {
+    if (active.settled) return;
+    if (
+      active.subscribers.size > 0 ||
+      active.streamSessions.size > 0 ||
+      active.preparingCount > 0 ||
+      active.handoffTimer !== undefined
+    ) {
+      active.backgroundFinishing = false;
+      return;
+    }
+    const progressive = active.progressive;
+    if (progressive && progressive.total > 0) {
+      const remaining = progressive.total - progressive.written;
+      if (remaining <= backgroundFinishRemainingBytes && this.countBackgroundFinishers() < maxBackgroundFinishers) {
+        active.backgroundFinishing = true;
+        return;
+      }
+    }
+    active.controller.abort();
+  }
+
+  private scheduleSessionCleanup(session: VideoStreamSession) {
+    if (!session.released) return;
+    if (session.expireTimer !== undefined) {
+      clearTimeout(session.expireTimer);
+      session.expireTimer = undefined;
+    }
+    if (session.activeReaders > 0) return;
+    session.expireTimer = setTimeout(() => {
+      session.expireTimer = undefined;
+      if (session.released && session.activeReaders === 0) {
+        this.streamSessions.delete(session.token);
+      }
+    }, releasedSessionGraceMs);
+  }
+
+  /**
+   * Prepares progressive playback for a video: returns the cached `/video/` descriptor on cache hit, or starts a
+   * sequential cache download and returns a `/video-stream/<token>` descriptor as soon as headers and initial bytes
+   * arrive so playback can begin immediately while the file caches to disk.
+   */
+  async prepareStream(
+    accountId: string,
+    fileId: string,
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<PreparedVideoStream> {
+    if (signal?.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' });
+    const profileId = assertProfileId(accountId);
+    const cached = await this.getCached(profileId, fileId);
+    if (cached) return { mode: 'cached', ...cached };
+    if (signal?.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' });
+
+    const active = this.getOrStartDownload(profileId, fileId, url);
+    this.clearHandoffTimer(active);
+    active.preparingCount += 1;
+    active.backgroundFinishing = false;
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' }));
+          return;
+        }
+        let done = false;
+        const onAbort = () => {
+          if (done) return;
+          done = true;
+          reject(new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' }));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        void active.streamReady.then(() => {
+          if (done) return;
+          done = true;
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        });
+      });
+
+      if (signal?.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' });
+      if (active.hasError) throw active.error;
+      if (active.result) return { mode: 'cached', ...active.result };
+
+      const progressive = active.progressive;
+      if (!progressive || progressive.total <= 0) {
+        // Keep the download alive briefly so the caller's `cacheVideo` subscription reuses it from byte 0.
+        this.clearHandoffTimer(active);
+        active.handoffTimer = setTimeout(() => {
+          active.handoffTimer = undefined;
+          this.evaluateDownloadLifecycle(active);
+        }, downloadHandoffGraceMs);
+        return { mode: 'download' };
+      }
+
+      const token = randomBytes(16).toString('hex');
+      const session: VideoStreamSession = {
+        token,
+        profileId,
+        active,
+        committedPath: progressive.committedPath,
+        mimeType: progressive.mimeType,
+        size: progressive.total,
+        activeReaders: 0,
+        released: false,
+        expireTimer: undefined,
+      };
+      this.streamSessions.set(token, session);
+      active.streamSessions.add(session);
+      return {
+        mode: 'stream',
+        token,
+        src: `${videoStreamUrlPrefix}/${token}`,
+        mimeType: progressive.mimeType,
+        size: progressive.total,
+      };
+    } finally {
+      active.preparingCount -= 1;
+      this.evaluateDownloadLifecycle(active);
+    }
+  }
+
+  /** Releases a viewer's progressive stream session, aborting large unfinished downloads or letting small ones finish. */
+  releaseStream(token: string): void {
+    const session = this.streamSessions.get(token);
+    if (!session || session.released) return;
+    session.released = true;
+    const active = session.active;
+    if (active) {
+      active.streamSessions.delete(session);
+      this.evaluateDownloadLifecycle(active);
+    }
+    this.scheduleSessionCleanup(session);
+  }
+
+  /** Resolves an active progressive stream session for the `/video-stream/<token>` protocol handler. */
+  getStreamHandle(token: string): VideoStreamHandle | null {
+    const session = this.streamSessions.get(token);
+    if (!session) return null;
+    return {
+      mimeType: session.mimeType,
+      size: session.size,
+      openRange: (start, end, signal) => this.openSessionRange(session, start, end, signal),
+    };
+  }
+
+  private async openSessionRange(
+    session: VideoStreamSession,
+    start: number,
+    end: number,
+    signal?: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array> | null> {
+    if (signal?.aborted) return null;
+    const onReaderStart = () => {
+      session.activeReaders += 1;
+      if (session.expireTimer !== undefined) {
+        clearTimeout(session.expireTimer);
+        session.expireTimer = undefined;
+      }
+    };
+    const onReaderEnd = () => {
+      session.activeReaders = Math.max(0, session.activeReaders - 1);
+      if (session.released && session.activeReaders === 0) {
+        this.scheduleSessionCleanup(session);
+      }
+    };
+
+    if (session.committedPath) {
+      return this.openCommittedRange(session.committedPath, start, end, signal, onReaderStart, onReaderEnd);
+    }
+
+    const active = session.active;
+    const progressive = active?.progressive;
+    if (!active || !progressive) return null;
+
+    if (progressive.commitPromise) {
+      await progressive.commitPromise;
+    }
+    if (signal?.aborted) return null;
+
+    if (progressive.committedPath) {
+      return this.openCommittedRange(progressive.committedPath, start, end, signal, onReaderStart, onReaderEnd);
+    }
+
+    // If the browser jumps far ahead of the sequential download (e.g. `moov` at EOF or manual scrub), proxy that
+    // specific byte range directly from CDN while the sequential download continues filling the local cache.
+    if (
+      !progressive.writeComplete &&
+      !progressive.failed &&
+      start > progressive.written + streamSeekPassthroughThreshold
+    ) {
+      const passthrough = await this.openPassthroughRange(progressive, start, end, signal, onReaderStart, onReaderEnd);
+      if (passthrough) return passthrough;
+      if (signal?.aborted) return null;
+    }
+
+    if (progressive.committedPath) {
+      return this.openCommittedRange(progressive.committedPath, start, end, signal, onReaderStart, onReaderEnd);
+    }
+    if (progressive.failed && start >= progressive.written) return null;
+
+    return this.openProgressiveTmpRange(active, progressive, start, end, signal, onReaderStart, onReaderEnd);
+  }
+
+  private async openCommittedRange(
+    filePath: string,
+    start: number,
+    end: number,
+    signal: AbortSignal | undefined,
+    onStart: () => void,
+    onEnd: () => void,
+  ): Promise<ReadableStream<Uint8Array> | null> {
+    let handle: FileHandle;
+    try {
+      handle = await open(filePath, 'r');
+    } catch {
+      return null;
+    }
+    onStart();
+    let activeHandle: FileHandle | undefined = handle;
+    let position = start;
+    let finished = false;
+    const close = () => {
+      if (finished) return;
+      finished = true;
+      signal?.removeEventListener('abort', onAbort);
+      const current = activeHandle;
+      activeHandle = undefined;
+      if (current) void current.close().catch(() => undefined);
+      onEnd();
+    };
+    const onAbort = () => close();
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (!activeHandle || signal?.aborted) {
+          close();
+          controller.close();
+          return;
+        }
+        const remaining = end - position + 1;
+        if (remaining <= 0) {
+          close();
+          controller.close();
+          return;
+        }
+        const toRead = Math.min(streamChunkBytes, remaining);
+        const buffer = Buffer.allocUnsafe(toRead);
+        try {
+          const { bytesRead } = await activeHandle.read(buffer, 0, toRead, position);
+          if (bytesRead <= 0) {
+            close();
+            controller.close();
+            return;
+          }
+          position += bytesRead;
+          controller.enqueue(new Uint8Array(buffer.buffer, buffer.byteOffset, bytesRead));
+          if (position > end) {
+            close();
+            controller.close();
+          }
+        } catch (error) {
+          close();
+          controller.error(error);
+        }
+      },
+      cancel() {
+        close();
+      },
+    });
+  }
+
+  private async openPassthroughRange(
+    progressive: ProgressiveDownload,
+    start: number,
+    end: number,
+    signal: AbortSignal | undefined,
+    onStart: () => void,
+    onEnd: () => void,
+  ): Promise<ReadableStream<Uint8Array> | null> {
+    const timeoutController = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armTimeout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => timeoutController.abort(), fetchTimeoutMs);
+    };
+    const combinedSignal = signal
+      ? AbortSignal.any([this.controller.signal, signal, timeoutController.signal])
+      : AbortSignal.any([this.controller.signal, timeoutController.signal]);
+
+    let response: Response;
+    armTimeout();
+    try {
+      response = await fetch(progressive.remoteUrl, {
+        headers: { range: `bytes=${start}-${end}` },
+        signal: combinedSignal,
+      });
+    } catch {
+      clearTimeout(timer);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const contentRange = response.headers.get('content-range');
+    const rangeMatch = contentRange ? /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(contentRange.trim()) : null;
+    const respStart = rangeMatch?.[1] !== undefined ? Number(rangeMatch[1]) : Number.NaN;
+    const respTotal = rangeMatch?.[3] && rangeMatch[3] !== '*' ? Number(rangeMatch[3]) : null;
+    if (
+      response.status !== 206 ||
+      !response.body ||
+      respStart !== start ||
+      (respTotal !== null && respTotal !== progressive.total)
+    ) {
+      await response.body?.cancel().catch(() => undefined);
+      return null;
+    }
+
+    const reader = response.body.getReader();
+    let remaining = end - start + 1;
+    let finished = false;
+    onStart();
+
+    const finish = (cancelReader: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (cancelReader) void reader.cancel().catch(() => undefined);
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore if already released.
+      }
+      onEnd();
+    };
+
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        while (!finished) {
+          if (remaining <= 0) {
+            finish(true);
+            controller.close();
+            return;
+          }
+          armTimeout();
+          try {
+            const read = await reader.read();
+            clearTimeout(timer);
+            if (read.done) {
+              finish(false);
+              controller.close();
+              return;
+            }
+            const chunk = read.value;
+            if (chunk.byteLength === 0) continue;
+            if (chunk.byteLength >= remaining) {
+              const slice = chunk.byteLength === remaining ? chunk : chunk.subarray(0, remaining);
+              remaining = 0;
+              controller.enqueue(slice);
+              finish(true);
+              controller.close();
+              return;
+            }
+            remaining -= chunk.byteLength;
+            controller.enqueue(chunk);
+            return;
+          } catch (error) {
+            clearTimeout(timer);
+            finish(true);
+            if (signal?.aborted) {
+              controller.close();
+            } else {
+              controller.error(error);
+            }
+            return;
+          }
+        }
+        controller.close();
+      },
+      cancel() {
+        finish(true);
+      },
+    });
+  }
+
+  private openProgressiveTmpRange(
+    active: ActiveVideoDownload,
+    progressive: ProgressiveDownload,
+    start: number,
+    end: number,
+    signal: AbortSignal | undefined,
+    onStart: () => void,
+    onEnd: () => void,
+  ): ReadableStream<Uint8Array> {
+    onStart();
+    let handle: FileHandle | undefined;
+    let handlePath: string | undefined;
+    let position = start;
+    let closed = false;
+    let pendingIo: Promise<unknown> | undefined;
+    let detaching: Promise<void> | undefined;
+    let wakeWaiter: (() => void) | undefined;
+
+    const notifyWaiter = () => {
+      const wake = wakeWaiter;
+      wakeWaiter = undefined;
+      wake?.();
+    };
+
+    const closeHandle = async () => {
+      const current = handle;
+      handle = undefined;
+      handlePath = undefined;
+      if (current) await current.close().catch(() => undefined);
+    };
+
+    const reader: TmpReader = {
+      detach: () => {
+        if (detaching) return detaching;
+        detaching = (async () => {
+          if (pendingIo) await pendingIo.catch(() => undefined);
+          await closeHandle();
+        })();
+        return detaching;
+      },
+    };
+    progressive.tmpReaders.add(reader);
+
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      signal?.removeEventListener('abort', onAbort);
+      progressive.waiters.delete(notifyWaiter);
+      progressive.tmpReaders.delete(reader);
+      notifyWaiter();
+      void closeHandle();
+      onEnd();
+    };
+    const onAbort = () => cleanup();
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          while (!closed) {
+            if (signal?.aborted) {
+              cleanup();
+              controller.close();
+              return;
+            }
+            const remaining = end - position + 1;
+            if (remaining <= 0) {
+              cleanup();
+              controller.close();
+              return;
+            }
+            if (detaching) {
+              await detaching;
+              detaching = undefined;
+            }
+            if (progressive.commitPromise) {
+              await progressive.commitPromise;
+            }
+            if (closed || signal?.aborted) {
+              cleanup();
+              controller.close();
+              return;
+            }
+
+            const available = progressive.written - position;
+            if (available <= 0) {
+              if (progressive.writeComplete) {
+                cleanup();
+                controller.close();
+                return;
+              }
+              if (progressive.failed || (active.settled && active.hasError)) {
+                cleanup();
+                controller.error(active.error instanceof Error ? active.error : new Error('视频流中断'));
+                return;
+              }
+              await new Promise<void>((resolve) => {
+                wakeWaiter = resolve;
+                progressive.waiters.add(notifyWaiter);
+              });
+              progressive.waiters.delete(notifyWaiter);
+              continue;
+            }
+
+            if (!handle) {
+              const targetPath = progressive.committedPath ?? progressive.tmpPath;
+              const openTask = open(targetPath, 'r').then((opened) => {
+                handle = opened;
+                handlePath = targetPath;
+              });
+              pendingIo = openTask;
+              try {
+                await openTask;
+              } finally {
+                if (pendingIo === openTask) pendingIo = undefined;
+              }
+              if (closed) {
+                await closeHandle();
+                controller.close();
+                return;
+              }
+              if ((detaching || progressive.commitPromise) && handlePath === progressive.tmpPath) {
+                await closeHandle();
+                continue;
+              }
+            }
+
+            if (!handle) continue;
+            const toRead = Math.min(streamChunkBytes, remaining, available);
+            const buffer = Buffer.allocUnsafe(toRead);
+            let bytesRead = 0;
+            const readTask = handle.read(buffer, 0, toRead, position).then((result) => {
+              bytesRead = result.bytesRead;
+            });
+            pendingIo = readTask;
+            try {
+              await readTask;
+            } finally {
+              if (pendingIo === readTask) pendingIo = undefined;
+            }
+            if (closed) {
+              controller.close();
+              return;
+            }
+            if (bytesRead <= 0) {
+              if (progressive.writeComplete) {
+                cleanup();
+                controller.close();
+                return;
+              }
+              continue;
+            }
+            position += bytesRead;
+            controller.enqueue(new Uint8Array(buffer.buffer, buffer.byteOffset, bytesRead));
+            if (position > end) {
+              cleanup();
+              controller.close();
+            }
+            return;
+          }
+          controller.close();
+        } catch (error) {
+          cleanup();
+          controller.error(error);
+        }
+      },
+      cancel() {
+        cleanup();
+      },
+    });
+  }
+
+  private wakeProgressiveWaiters(progressive: ProgressiveDownload | null) {
+    if (!progressive || progressive.waiters.size === 0) return;
+    for (const wake of [...progressive.waiters]) wake();
+  }
+
   /** Streams a video into the per-profile cache, emitting throttled byte progress and finally the `/video/` URL. */
   async *cache(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent> {
     if (signal?.aborted) return;
@@ -543,22 +1233,9 @@ export class VideoCache {
       return;
     }
 
-    // Coalesce concurrent downloads sharing the same content SHA-1 key across duplicate messages.
-    const key = `${profileId}\0${ntFileCacheKey(fileId)}`;
-    let active = this.inFlight.get(key);
-    if (!active) {
-      active = {
-        controller: new AbortController(),
-        subscribers: new Set(),
-        lastProgress: null,
-        result: null,
-        error: undefined,
-        hasError: false,
-        settled: false,
-      };
-      this.inFlight.set(key, active);
-      void this.runDownload(key, profileId, fileId, url, active);
-    }
+    const active = this.getOrStartDownload(profileId, fileId, url);
+    this.clearHandoffTimer(active);
+    active.backgroundFinishing = false;
 
     const queue: VideoCacheEvent[] = [];
     let wake: (() => void) | undefined;
@@ -637,9 +1314,7 @@ export class VideoCache {
       signal?.removeEventListener('abort', onAbort);
       active.subscribers.delete(subscriber);
       // Abort the underlying download only when every interested caller has gone away.
-      if (active.subscribers.size === 0 && !active.settled) {
-        active.controller.abort();
-      }
+      this.evaluateDownloadLifecycle(active);
     }
   }
 
@@ -683,9 +1358,26 @@ export class VideoCache {
     return { saved: true, fileName: basename(destination) };
   }
 
-  /** Removes all cached chat video files for `accountId` without interrupting active temp writes. */
+  /** Removes all cached chat video files for `accountId` without interrupting active viewer/save transfers. */
   async clear(accountId: string): Promise<void> {
     const profileId = assertProfileId(accountId);
+    for (const active of this.inFlight.values()) {
+      if (
+        active.profileId === profileId &&
+        active.backgroundFinishing &&
+        active.subscribers.size === 0 &&
+        active.streamSessions.size === 0 &&
+        active.preparingCount === 0
+      ) {
+        active.controller.abort();
+      }
+    }
+    for (const session of [...this.streamSessions.values()]) {
+      if (session.profileId === profileId && session.released && session.activeReaders === 0) {
+        if (session.expireTimer !== undefined) clearTimeout(session.expireTimer);
+        this.streamSessions.delete(session.token);
+      }
+    }
     await this.pruning.get(profileId)?.catch(() => undefined);
     const index = await this.indexOf(profileId);
     const names = [...index.names.values()];
@@ -697,7 +1389,15 @@ export class VideoCache {
 
   dispose() {
     this.controller.abort();
-    for (const active of this.inFlight.values()) active.controller.abort();
+    for (const session of this.streamSessions.values()) {
+      if (session.expireTimer !== undefined) clearTimeout(session.expireTimer);
+    }
+    this.streamSessions.clear();
+    for (const active of this.inFlight.values()) {
+      this.clearHandoffTimer(active);
+      active.controller.abort();
+      active.resolveStreamReady();
+    }
     this.inFlight.clear();
   }
 
@@ -724,10 +1424,38 @@ export class VideoCache {
     size: number,
     ext: VideoExt,
     tmpPath: string,
+    progressive?: ProgressiveDownload | null,
+    streamSessions?: ReadonlySet<VideoStreamSession>,
   ): Promise<CachedVideo> {
     const cacheDir = this.cacheDirOf(profileId);
+    const finalPath = join(cacheDir, finalName);
     const index = await this.indexOf(profileId);
-    await rename(tmpPath, join(cacheDir, finalName));
+
+    if (progressive && process.platform === 'win32' && progressive.tmpReaders.size > 0) {
+      const { promise: commitPromise, resolve: resolveCommit } = Promise.withResolvers<void>();
+      progressive.commitPromise = commitPromise;
+      try {
+        await Promise.all([...progressive.tmpReaders].map((reader) => reader.detach()));
+        await rename(tmpPath, finalPath);
+        progressive.committedPath = finalPath;
+      } finally {
+        progressive.commitPromise = null;
+        resolveCommit();
+      }
+    } else {
+      await rename(tmpPath, finalPath);
+      if (progressive) progressive.committedPath = finalPath;
+    }
+
+    if (streamSessions) {
+      for (const session of streamSessions) {
+        session.committedPath = finalPath;
+        session.mimeType = mimeByExt[ext];
+        session.size = size;
+        session.active = null;
+      }
+    }
+
     const previousName = this.forget(index, storageKey);
     if (previousName && previousName !== finalName) {
       void rm(join(cacheDir, previousName), { force: true }).catch(() => undefined);
@@ -750,6 +1478,8 @@ export class VideoCache {
         : await this.downloadRemote(profileId, fileId, url, active, combinedSignal);
       active.result = result;
       active.settled = true;
+      this.wakeProgressiveWaiters(active.progressive);
+      active.resolveStreamReady();
       for (const subscriber of active.subscribers) {
         subscriber({ type: 'done', ...result });
       }
@@ -757,10 +1487,15 @@ export class VideoCache {
       active.error = error;
       active.hasError = true;
       active.settled = true;
+      if (active.progressive) active.progressive.failed = true;
+      this.wakeProgressiveWaiters(active.progressive);
+      active.resolveStreamReady();
       for (const subscriber of active.subscribers) {
         subscriber(null, error);
       }
     } finally {
+      this.clearHandoffTimer(active);
+      active.backgroundFinishing = false;
       if (this.inFlight.get(key) === active) this.inFlight.delete(key);
     }
   }
@@ -873,6 +1608,7 @@ export class VideoCache {
       const headerProbe = new Uint8Array(64);
       let probeLength = 0;
       let received = 0;
+      const responseContentType = response.headers.get('content-type');
 
       if (!response.body) {
         let buffer: ArrayBuffer;
@@ -898,6 +1634,10 @@ export class VideoCache {
         received = bytes.byteLength;
         this.emitProgress(active, received, total || received);
       } else {
+        if (total === 0) {
+          // Unknown or compressed total length cannot serve RFC 7233 ranges; let `prepareStream` fall back promptly.
+          active.resolveStreamReady();
+        }
         let lastEmitted = Date.now();
         if (total > 0) this.emitProgress(active, 0, total);
         const reader = response.body.getReader();
@@ -933,6 +1673,26 @@ export class VideoCache {
             }
             sha1.update(chunk);
             await writeAll(handle, chunk);
+            if (active.progressive) {
+              active.progressive.written = received;
+              this.wakeProgressiveWaiters(active.progressive);
+            } else if (total > 0 && probeLength >= headerProbe.byteLength) {
+              const ext = sniffVideoExt(headerProbe.subarray(0, probeLength), responseContentType);
+              active.progressive = {
+                remoteUrl: parsed.href,
+                tmpPath,
+                total,
+                mimeType: mimeByExt[ext],
+                written: received,
+                writeComplete: false,
+                failed: false,
+                commitPromise: null,
+                committedPath: null,
+                tmpReaders: new Set(),
+                waiters: new Set(),
+              };
+              active.resolveStreamReady();
+            }
             const now = Date.now();
             if (now - lastEmitted >= progressIntervalMs) {
               lastEmitted = now;
@@ -950,12 +1710,34 @@ export class VideoCache {
       await handle.close();
       handle = undefined;
 
-      const ext = sniffVideoExt(headerProbe.subarray(0, probeLength), response.headers.get('content-type'));
+      if (active.progressive) {
+        active.progressive.written = received;
+        active.progressive.writeComplete = true;
+        this.wakeProgressiveWaiters(active.progressive);
+      }
+
+      const ext = sniffVideoExt(headerProbe.subarray(0, probeLength), responseContentType);
       const storageKey = this.resolveStorageKey(fileId, sha1.digest('hex'));
       const finalName = `${storageKey}-${received}.${ext}`;
-      return await this.commitCachedFile(profileId, storageKey, finalName, received, ext, tmpPath);
+      return await this.commitCachedFile(
+        profileId,
+        storageKey,
+        finalName,
+        received,
+        ext,
+        tmpPath,
+        active.progressive,
+        active.streamSessions,
+      );
     } catch (error) {
       await handle?.close().catch(() => undefined);
+      if (active.progressive) {
+        active.progressive.failed = true;
+        this.wakeProgressiveWaiters(active.progressive);
+        if (process.platform === 'win32' && active.progressive.tmpReaders.size > 0) {
+          await Promise.all([...active.progressive.tmpReaders].map((reader) => reader.detach()));
+        }
+      }
       await rm(tmpPath, { force: true }).catch(() => undefined);
       if (error instanceof TRPCError) throw error;
       this.logger.warn(`Cannot persist video ${fileId} to disk cache`, error);

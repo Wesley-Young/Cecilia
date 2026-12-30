@@ -12,6 +12,7 @@ export const customFacesPrefix = '/custom-faces/';
 export const imagesPrefix = '/images/';
 export const voicePrefix = '/voice/';
 export const videoPrefix = '/video/';
+export const videoStreamPrefix = '/video-stream/';
 export const stagedPrefix = '/staged/';
 export const qzoneMediaPath = '/qzone-media';
 export const collectionMediaPath = '/collection-media';

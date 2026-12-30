@@ -20,10 +20,12 @@ import {
 import { type ImageDownloadEvent, ImageDownloader, type StagedImage } from './images.ts';
 import {
   type CachedVideo,
+  type PreparedVideoStream,
   type SaveVideoResult,
   VideoCache,
   type VideoCacheEvent,
   type VideoCacheUsage,
+  type VideoStreamHandle,
 } from './video.ts';
 import { type CachedVoice, VoiceCache } from './voice.ts';
 
@@ -200,6 +202,23 @@ export class MediaCacheService {
 
   cacheVideo(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent> {
     return this.video.cache(accountId, fileId, url, signal);
+  }
+
+  prepareVideoStream(
+    accountId: string,
+    fileId: string,
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<PreparedVideoStream> {
+    return this.video.prepareStream(accountId, fileId, url, signal);
+  }
+
+  releaseVideoStream(token: string): void {
+    this.video.releaseStream(token);
+  }
+
+  getVideoStreamHandle(token: string): VideoStreamHandle | null {
+    return this.video.getStreamHandle(token);
   }
 
   openVideoExternal(accountId: string, fileId: string): Promise<void> {
