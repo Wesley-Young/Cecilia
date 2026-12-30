@@ -25,6 +25,7 @@ import {
   VideoCache,
   type VideoCacheEvent,
   type VideoCacheUsage,
+  type VideoSaveDirectEvent,
   type VideoStreamHandle,
 } from './video.ts';
 import { type CachedVoice, VoiceCache } from './voice.ts';
@@ -227,6 +228,16 @@ export class MediaCacheService {
 
   saveVideo(accountId: string, fileId: string, suggestedName?: string): Promise<SaveVideoResult> {
     return this.video.saveAs(accountId, fileId, suggestedName);
+  }
+
+  saveVideoDirect(
+    accountId: string,
+    fileId: string,
+    url: string,
+    suggestedName?: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<VideoSaveDirectEvent> {
+    return this.video.saveDirectAs(accountId, fileId, url, suggestedName, signal);
   }
 
   downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent> {

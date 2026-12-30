@@ -692,7 +692,9 @@ function VideoStage({
         {readyVideo && (
           <>
             {actionPercent !== undefined && (
-              <span className="mr-1 text-viewer-foreground/80 text-xs tabular-nums">正在缓存 {actionPercent}%</span>
+              <span className="mr-1 text-viewer-foreground/80 text-xs tabular-nums">
+                {busyAction === 'save' ? '正在保存' : '正在缓存'} {actionPercent}%
+              </span>
             )}
             <Button
               variant="ghost"

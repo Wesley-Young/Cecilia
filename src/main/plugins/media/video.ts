@@ -168,6 +168,10 @@ export type VideoCacheEvent =
   | { type: 'progress'; received: number; total: number }
   | { type: 'done'; src: string; mimeType: string; size: number };
 
+export type VideoSaveDirectEvent =
+  | { type: 'progress'; received: number; total: number }
+  | { type: 'done'; saved: boolean; fileName?: string };
+
 export interface SaveVideoResult {
   saved: boolean;
   fileName?: string;
@@ -220,10 +224,18 @@ interface ProgressiveDownload {
   waiters: Set<() => void>;
 }
 
+interface PassthroughVideoInfo {
+  remoteUrl: string;
+  total: number;
+  mimeType: string;
+}
+
 interface VideoStreamSession {
   token: string;
   profileId: string;
   active: ActiveVideoDownload | null;
+  /** Set for videos exceeding the local cache limit that stream directly via CDN Range passthrough without caching. */
+  passthroughUrl: string | null;
   committedPath: string | null;
   mimeType: string;
   size: number;
@@ -249,6 +261,8 @@ interface ActiveVideoDownload {
   hasError: boolean;
   settled: boolean;
   progressive: ProgressiveDownload | null;
+  /** Populated when an oversized video switches to passthrough-only streaming instead of writing to `video-cache/`. */
+  passthroughOnly: PassthroughVideoInfo | null;
   streamReady: Promise<void>;
   resolveStreamReady: () => void;
 }
@@ -616,6 +630,10 @@ export class VideoCache {
     };
   }
 
+  private maxCacheableBytes(): number {
+    return Math.min(maxVideoBytes, this.maxCacheBytes);
+  }
+
   private getOrStartDownload(profileId: string, fileId: string, url: string): ActiveVideoDownload {
     // Coalesce concurrent downloads sharing the same content SHA-1 key across duplicate messages.
     const key = `${profileId}\0${ntFileCacheKey(fileId)}`;
@@ -636,6 +654,7 @@ export class VideoCache {
         hasError: false,
         settled: false,
         progressive: null,
+        passthroughOnly: null,
         streamReady,
         resolveStreamReady,
       };
@@ -741,6 +760,30 @@ export class VideoCache {
       });
 
       if (signal?.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' });
+      if (active.passthroughOnly) {
+        const passthrough = active.passthroughOnly;
+        const token = randomBytes(16).toString('hex');
+        const session: VideoStreamSession = {
+          token,
+          profileId,
+          active: null,
+          passthroughUrl: passthrough.remoteUrl,
+          committedPath: null,
+          mimeType: passthrough.mimeType,
+          size: passthrough.total,
+          activeReaders: 0,
+          released: false,
+          expireTimer: undefined,
+        };
+        this.streamSessions.set(token, session);
+        return {
+          mode: 'stream',
+          token,
+          src: `${videoStreamUrlPrefix}/${token}`,
+          mimeType: passthrough.mimeType,
+          size: passthrough.total,
+        };
+      }
       if (active.hasError) throw active.error;
       if (active.result) return { mode: 'cached', ...active.result };
 
@@ -760,6 +803,7 @@ export class VideoCache {
         token,
         profileId,
         active,
+        passthroughUrl: null,
         committedPath: progressive.committedPath,
         mimeType: progressive.mimeType,
         size: progressive.total,
@@ -831,6 +875,18 @@ export class VideoCache {
       return this.openCommittedRange(session.committedPath, start, end, signal, onReaderStart, onReaderEnd);
     }
 
+    if (session.passthroughUrl) {
+      return this.openPassthroughRange(
+        session.passthroughUrl,
+        session.size,
+        start,
+        end,
+        signal,
+        onReaderStart,
+        onReaderEnd,
+      );
+    }
+
     const active = session.active;
     const progressive = active?.progressive;
     if (!active || !progressive) return null;
@@ -851,7 +907,15 @@ export class VideoCache {
       !progressive.failed &&
       start > progressive.written + streamSeekPassthroughThreshold
     ) {
-      const passthrough = await this.openPassthroughRange(progressive, start, end, signal, onReaderStart, onReaderEnd);
+      const passthrough = await this.openPassthroughRange(
+        progressive.remoteUrl,
+        progressive.total,
+        start,
+        end,
+        signal,
+        onReaderStart,
+        onReaderEnd,
+      );
       if (passthrough) return passthrough;
       if (signal?.aborted) return null;
     }
@@ -934,7 +998,8 @@ export class VideoCache {
   }
 
   private async openPassthroughRange(
-    progressive: ProgressiveDownload,
+    remoteUrl: string,
+    total: number,
     start: number,
     end: number,
     signal: AbortSignal | undefined,
@@ -954,7 +1019,7 @@ export class VideoCache {
     let response: Response;
     armTimeout();
     try {
-      response = await fetch(progressive.remoteUrl, {
+      response = await fetch(remoteUrl, {
         headers: { range: `bytes=${start}-${end}` },
         signal: combinedSignal,
       });
@@ -969,12 +1034,9 @@ export class VideoCache {
     const rangeMatch = contentRange ? /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(contentRange.trim()) : null;
     const respStart = rangeMatch?.[1] !== undefined ? Number(rangeMatch[1]) : Number.NaN;
     const respTotal = rangeMatch?.[3] && rangeMatch[3] !== '*' ? Number(rangeMatch[3]) : null;
-    if (
-      response.status !== 206 ||
-      !response.body ||
-      respStart !== start ||
-      (respTotal !== null && respTotal !== progressive.total)
-    ) {
+    const validPartial = response.status === 206 && respStart === start && (respTotal === null || respTotal === total);
+    const validStartFull = response.status === 200 && start === 0;
+    if (!response.body || (!validPartial && !validStartFull)) {
       await response.body?.cancel().catch(() => undefined);
       return null;
     }
@@ -1358,6 +1420,142 @@ export class VideoCache {
     return { saved: true, fileName: basename(destination) };
   }
 
+  /**
+   * Prompts for a destination path and streams a remote video directly to disk without copying through `video-cache/`.
+   * Used for oversized videos that exceed the local cache cap so users can still export them cleanly.
+   */
+  async *saveDirectAs(
+    accountId: string,
+    fileId: string,
+    url: string,
+    suggestedName?: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<VideoSaveDirectEvent> {
+    assertProfileId(accountId);
+    if (signal?.aborted) return;
+
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取视频，可能已过期' });
+    }
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) {
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法获取视频，可能已过期' });
+    }
+
+    const key = ntFileCacheKey(fileId);
+    const defaultName = sanitizeFileName(suggestedName ?? `video-${key.slice(0, 8)}.mp4`, 'mp4');
+    const destination = await this.window.saveFileDialog({
+      title: '保存视频',
+      defaultPath: join(this.downloadsDir, defaultName),
+      filters: [{ name: '视频文件', extensions: [...videoExts] }],
+    });
+    if (signal?.aborted) return;
+    if (!destination) {
+      yield { type: 'done', saved: false };
+      return;
+    }
+
+    const timeoutController = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const armTimeout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timedOut = true;
+        timeoutController.abort();
+      }, fetchTimeoutMs);
+    };
+    const combinedSignal = signal
+      ? AbortSignal.any([this.controller.signal, signal, timeoutController.signal])
+      : AbortSignal.any([this.controller.signal, timeoutController.signal]);
+
+    const tmpPath = `${destination}.cecilia-${randomBytes(4).toString('hex')}.tmp`;
+    let handle: FileHandle | undefined;
+    try {
+      let response: Response;
+      armTimeout();
+      try {
+        response = await fetch(parsed.href, { signal: combinedSignal });
+      } catch (error) {
+        if (signal?.aborted || this.controller.signal.aborted) {
+          throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频保存已取消' });
+        }
+        if (timedOut) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载超时，请重试' });
+        this.logger.warn(`Cannot download video ${fileId} directly for saving`, error);
+        throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载失败，请检查网络连接' });
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (!response.ok || !response.body) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载失败，视频可能已过期' });
+      }
+
+      const compressed = response.headers.has('content-encoding');
+      const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
+      const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
+
+      handle = await open(tmpPath, 'wx');
+      let received = 0;
+      let lastEmitted = Date.now();
+      if (total > 0) yield { type: 'progress', received: 0, total };
+
+      const reader = response.body.getReader();
+      try {
+        while (true) {
+          let read: ReadableStreamReadResult<Uint8Array>;
+          armTimeout();
+          try {
+            read = await reader.read();
+          } catch (error) {
+            if (signal?.aborted || this.controller.signal.aborted) {
+              throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频保存已取消' });
+            }
+            if (timedOut) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载超时，请重试' });
+            this.logger.warn(`Cannot read video ${fileId} stream while saving`, error);
+            throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载失败，请重试' });
+          } finally {
+            clearTimeout(timer);
+          }
+          if (read.done) break;
+          const chunk = read.value;
+          if (chunk.byteLength === 0) continue;
+          received += chunk.byteLength;
+          await writeAll(handle, chunk);
+          const now = Date.now();
+          if (now - lastEmitted >= progressIntervalMs) {
+            lastEmitted = now;
+            yield { type: 'progress', received, total };
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      if (signal?.aborted || this.controller.signal.aborted) {
+        throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频保存已取消' });
+      }
+      if (received === 0) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频文件为空，可能已过期' });
+
+      await handle.close();
+      handle = undefined;
+      await rename(tmpPath, destination);
+      yield { type: 'done', saved: true, fileName: basename(destination) };
+    } catch (error) {
+      await handle?.close().catch(() => undefined);
+      await rm(tmpPath, { force: true }).catch(() => undefined);
+      if (signal?.aborted || this.controller.signal.aborted) return;
+      if (error instanceof TRPCError) throw error;
+      this.logger.warn(`Cannot save video ${fileId} directly to ${destination}`, error);
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '保存视频失败' });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Removes all cached chat video files for `accountId` without interrupting active viewer/save transfers. */
   async clear(accountId: string): Promise<void> {
     const profileId = assertProfileId(accountId);
@@ -1476,6 +1674,21 @@ export class VideoCache {
       const result = url.startsWith('data:')
         ? await this.persistDataUrl(profileId, fileId, url, active, combinedSignal)
         : await this.downloadRemote(profileId, fileId, url, active, combinedSignal);
+      if (!result && active.passthroughOnly) {
+        const tooLarge = new TRPCError({
+          code: 'PAYLOAD_TOO_LARGE',
+          message: '视频超过本地缓存上限，请先保存后再用系统播放器打开',
+        });
+        active.error = tooLarge;
+        active.hasError = true;
+        active.settled = true;
+        active.resolveStreamReady();
+        for (const subscriber of active.subscribers) {
+          subscriber(null, tooLarge);
+        }
+        return;
+      }
+      if (!result) throw new TRPCError({ code: 'BAD_GATEWAY', message: '无法保存视频缓存' });
       active.result = result;
       active.settled = true;
       this.wakeProgressiveWaiters(active.progressive);
@@ -1542,7 +1755,7 @@ export class VideoCache {
     url: string,
     active: ActiveVideoDownload,
     signal: AbortSignal,
-  ): Promise<CachedVideo> {
+  ): Promise<CachedVideo | null> {
     let parsed: URL;
     try {
       parsed = new URL(url);
@@ -1596,9 +1809,48 @@ export class VideoCache {
       const compressed = response.headers.has('content-encoding');
       const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
       const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
-      if (total > maxVideoBytes) {
+      const cacheLimit = this.maxCacheableBytes();
+      const responseContentType = response.headers.get('content-type');
+      if (total > cacheLimit) {
+        // Oversized videos exceed the local disk cache cap: if a viewer is preparing progressive playback, sniff the
+        // container header from the first chunk and switch to pure CDN Range passthrough instead of blocking preview.
+        if (active.preparingCount > 0 && active.subscribers.size === 0) {
+          const probe = new Uint8Array(64);
+          let probeLen = 0;
+          if (response.body) {
+            const probeReader = response.body.getReader();
+            try {
+              while (probeLen < probe.byteLength) {
+                armTimeout();
+                const read = await probeReader.read();
+                clearTimeout(timer);
+                if (read.done) break;
+                const chunk = read.value;
+                if (chunk.byteLength === 0) continue;
+                const take = Math.min(probe.byteLength - probeLen, chunk.byteLength);
+                probe.set(chunk.subarray(0, take), probeLen);
+                probeLen += take;
+              }
+            } catch {
+              clearTimeout(timer);
+            } finally {
+              await probeReader.cancel().catch(() => undefined);
+              probeReader.releaseLock();
+            }
+          }
+          const ext = sniffVideoExt(probe.subarray(0, probeLen), responseContentType);
+          active.passthroughOnly = {
+            remoteUrl: parsed.href,
+            total,
+            mimeType: mimeByExt[ext],
+          };
+          return null;
+        }
         await response.body?.cancel().catch(() => undefined);
-        throw new TRPCError({ code: 'BAD_REQUEST', message: '视频文件过大，暂不支持预览' });
+        throw new TRPCError({
+          code: 'PAYLOAD_TOO_LARGE',
+          message: '视频超过本地缓存上限，请先保存后再用系统播放器打开',
+        });
       }
 
       await mkdir(cacheDir, { recursive: true });
@@ -1608,7 +1860,6 @@ export class VideoCache {
       const headerProbe = new Uint8Array(64);
       let probeLength = 0;
       let received = 0;
-      const responseContentType = response.headers.get('content-type');
 
       if (!response.body) {
         let buffer: ArrayBuffer;
@@ -1624,8 +1875,12 @@ export class VideoCache {
           clearTimeout(timer);
         }
         const bytes = new Uint8Array(buffer);
-        if (bytes.byteLength === 0 || bytes.byteLength > maxVideoBytes) {
-          throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频文件大小异常' });
+        if (bytes.byteLength === 0 || bytes.byteLength > cacheLimit) {
+          throw new TRPCError({
+            code: bytes.byteLength > cacheLimit ? 'PAYLOAD_TOO_LARGE' : 'BAD_GATEWAY',
+            message:
+              bytes.byteLength > cacheLimit ? '视频超过本地缓存上限，请先保存后再用系统播放器打开' : '视频文件大小异常',
+          });
         }
         probeLength = Math.min(headerProbe.byteLength, bytes.byteLength);
         headerProbe.set(bytes.subarray(0, probeLength), 0);
@@ -1662,9 +1917,12 @@ export class VideoCache {
             const chunk = read.value;
             if (chunk.byteLength === 0) continue;
             received += chunk.byteLength;
-            if (received > maxVideoBytes) {
+            if (received > cacheLimit) {
               await reader.cancel().catch(() => undefined);
-              throw new TRPCError({ code: 'BAD_REQUEST', message: '视频文件过大，暂不支持预览' });
+              throw new TRPCError({
+                code: 'PAYLOAD_TOO_LARGE',
+                message: '视频超过本地缓存上限，请先保存后再用系统播放器打开',
+              });
             }
             if (probeLength < headerProbe.byteLength) {
               const take = Math.min(headerProbe.byteLength - probeLength, chunk.byteLength);

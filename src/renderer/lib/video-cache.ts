@@ -1,3 +1,5 @@
+import { TRPCClientError } from '@trpc/client';
+
 import { coreClient, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
 
 export type CachedVideo = NonNullable<ShellOutputs['media']['videoCached']>;
@@ -234,12 +236,84 @@ export async function openVideoExternal(fileId: string, options: VideoLoadOption
   await shellClient.media.openVideoExternal.mutate({ accountId, fileId });
 }
 
-/** Ensures the video is cached locally, then opens the native Save dialog to export a copy. */
+function isPayloadTooLarge(error: unknown): boolean {
+  if (!(error instanceof TRPCClientError)) return false;
+  const data = error.data as { code?: string } | undefined;
+  return data?.code === 'PAYLOAD_TOO_LARGE';
+}
+
+function subscribeSaveVideoDirect(
+  accountId: string,
+  fileId: string,
+  url: string,
+  options: VideoLoadOptions & { suggestedName?: string },
+): Promise<SaveVideoResult> {
+  const { signal, onProgress, suggestedName } = options;
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    let settled = false;
+    let subscription: { unsubscribe: () => void } | undefined;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      subscription?.unsubscribe();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    subscription = shellClient.media.saveVideoDirect.subscribe(
+      {
+        accountId,
+        fileId,
+        url,
+        ...(suggestedName ? { suggestedName } : {}),
+      },
+      {
+        onData(event) {
+          if (settled) return;
+          if (event.type === 'progress') {
+            onProgress?.({ received: event.received, total: event.total });
+            return;
+          }
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          subscription?.unsubscribe();
+          resolve(event.fileName ? { saved: event.saved, fileName: event.fileName } : { saved: event.saved });
+        },
+        onError(error) {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+        onComplete() {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          reject(new Error('视频保存中断'));
+        },
+      },
+    );
+  });
+}
+
+/** Ensures the video is cached locally (or streams directly when oversized), then exports a copy via Save dialog. */
 export async function saveVideoFile(
   fileId: string,
   options: VideoLoadOptions & { suggestedName?: string } = {},
 ): Promise<SaveVideoResult> {
-  await ensureVideoCached(fileId, options);
+  try {
+    await ensureVideoCached(fileId, options);
+  } catch (error) {
+    if (!isPayloadTooLarge(error) || options.signal?.aborted) throw error;
+    const accountId = await activeAccountId();
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const remoteUrl = await coreClient.media.videoUrl.query({ fileId }, { signal: options.signal });
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    return subscribeSaveVideoDirect(accountId, fileId, remoteUrl, options);
+  }
   if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const accountId = await activeAccountId();
   if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');

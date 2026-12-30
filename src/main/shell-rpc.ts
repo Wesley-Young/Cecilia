@@ -61,7 +61,13 @@ import type {
   ImageCacheProgressUpdate,
 } from '#main/plugins/media/image-cache.ts';
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
-import type { CachedVideo, PreparedVideoStream, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
+import type {
+  CachedVideo,
+  PreparedVideoStream,
+  SaveVideoResult,
+  VideoCacheEvent,
+  VideoSaveDirectEvent,
+} from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
 import type { NoticesState } from '#main/plugins/notices/schema.ts';
 import type {
@@ -860,6 +866,13 @@ export interface MediaCacheSession {
   releaseVideoStream(token: string): void;
   openVideoExternal(accountId: string, fileId: string): Promise<void>;
   saveVideo(accountId: string, fileId: string, suggestedName?: string): Promise<SaveVideoResult>;
+  saveVideoDirect(
+    accountId: string,
+    fileId: string,
+    url: string,
+    suggestedName?: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<VideoSaveDirectEvent>;
   downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent>;
 }
 
@@ -1365,6 +1378,18 @@ export function createShellRouter(
           }),
         )
         .mutation(({ input }) => media.saveVideo(input.accountId, input.fileId, input.suggestedName)),
+      saveVideoDirect: t.procedure
+        .input(
+          z.object({
+            accountId: accountIdSchema,
+            fileId: z.string().min(1),
+            url: z.string().min(1),
+            suggestedName: z.string().trim().min(1).max(200).optional(),
+          }),
+        )
+        .subscription(({ input, signal }) =>
+          media.saveVideoDirect(input.accountId, input.fileId, input.url, input.suggestedName, signal),
+        ),
       downloadImage: t.procedure
         .input(z.object({ src: z.string().regex(/^https?:\/\//) }))
         .subscription(({ input, signal }) => media.downloadImage(input.src, signal)),
