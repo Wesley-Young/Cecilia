@@ -483,6 +483,19 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           ...(options.limit !== undefined ? { limit: options.limit } : {}),
         });
       },
+      getForwardedMessages: async (resId, options) => {
+        assertExtensionPermission(id, 'chat:read');
+        const normalizedResId = resId.trim();
+        if (!normalizedResId) {
+          throw new Error('合并转发 resId 不能为空');
+        }
+        if (!options?.signal) {
+          return await queryClient.ensureQueryData(
+            core.messages.forwarded.queryOptions({ resId: normalizedResId }, { staleTime: Number.POSITIVE_INFINITY }),
+          );
+        }
+        return await coreClient.messages.forwarded.query({ resId: normalizedResId }, { signal: options.signal });
+      },
       send: async (peer, content, options) => {
         assertExtensionPermission(id, 'chat:write');
         const normalizedPeer = { scene: peer.scene, uin: peer.uin };

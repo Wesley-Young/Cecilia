@@ -19,7 +19,7 @@ import {
   type GitHubPluginPreview,
   type PluginUpdatesState,
 } from '@acidify/cecilia-core/model/extension';
-import type { ChatMessage } from '@acidify/cecilia-core/model/message';
+import type { ChatMessage, ForwardedMessage } from '@acidify/cecilia-core/model/message';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
 import {
   checkProtocolCommandAllowed,
@@ -2209,6 +2209,18 @@ export class ExtensionHostService {
               ...(options.limit !== undefined ? { limit: options.limit } : {}),
             },
             options.signal,
+          );
+        },
+        getForwardedMessages: async (resId, signal) => {
+          assertPermission(manifest, 'chat:read');
+          const normalizedResId = resId.trim();
+          if (!normalizedResId) {
+            throw new AppError('bad_request', '合并转发 resId 不能为空');
+          }
+          return await this.accounts.queryCore<ForwardedMessage[]>(
+            'messages.forwarded',
+            { resId: normalizedResId },
+            signal,
           );
         },
         send: async (peer, content, options) => {

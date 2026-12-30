@@ -13,6 +13,7 @@ import type {
   ExtensionAccountSnapshot,
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
+  ForwardedMessage,
   Friend,
   Group,
   GroupMember,
@@ -228,6 +229,8 @@ export interface MainExtensionContext {
     ): Promise<MessageAroundPage>;
     /** Requires `chat:read`. */
     searchMessages(options: MessageSearchOptions & { signal?: AbortSignal }): Promise<MessageSearchPage>;
+    /** Requires `chat:read`. Fetches the messages inside a merged forward bundle by its `resId`. */
+    getForwardedMessages(resId: string, signal?: AbortSignal): Promise<ForwardedMessage[]>;
     /**
      * Requires `chat:write`. Sends directly through the active account backend without depending on a renderer window
      * (does not invoke renderer-only `beforeSend` composer hooks).

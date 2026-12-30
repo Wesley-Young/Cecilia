@@ -315,6 +315,16 @@ export interface ChatMessage {
   reactions: MessageReaction[];
 }
 
+/** One message inside a forwarded bundle, as returned by the server. */
+export interface ForwardedMessage {
+  seq: number;
+  senderName: string;
+  avatarUrl: string;
+  /** Unix time in seconds. */
+  time: number;
+  segments: Segment[];
+}
+
 /** One history page returned by `ctx.chat.getMessages`. */
 export interface MessagePage {
   messages: ChatMessage[];

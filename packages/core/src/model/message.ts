@@ -1,5 +1,6 @@
 import {
   type ChatMessage,
+  type ForwardedMessage,
   isRepeatableMessage,
   type MessageStatus,
   type RecallOperator,
@@ -17,7 +18,14 @@ import {
   type Segment,
 } from './segment.ts';
 
-export { type ChatMessage, isRepeatableMessage, type MessageStatus, type RecallOperator, type Sender };
+export {
+  type ChatMessage,
+  type ForwardedMessage,
+  isRepeatableMessage,
+  type MessageStatus,
+  type RecallOperator,
+  type Sender,
+};
 
 /** Group member metadata carried on a live group message, mirroring acidify's ExtraInfo. */
 export interface SenderMemberInfo {
@@ -79,16 +87,6 @@ export function compareMessages(
   const aUnsent = a.seq === null ? 1 : 0;
   const bUnsent = b.seq === null ? 1 : 0;
   return aUnsent - bUnsent || a.id - b.id;
-}
-
-/** One message inside a forwarded bundle, as returned by the server. */
-export interface ForwardedMessage {
-  seq: number;
-  senderName: string;
-  avatarUrl: string;
-  /** Unix time in seconds. */
-  time: number;
-  segments: Segment[];
 }
 
 /** A poke / nudge grey-tip event pushed by the server. */

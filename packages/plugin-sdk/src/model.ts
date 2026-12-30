@@ -12,6 +12,7 @@ export {
   type Conversation,
   type CustomFace,
   type CustomFaceAsset,
+  type ForwardedMessage,
   type Friend,
   type FriendCategory,
   friendName,

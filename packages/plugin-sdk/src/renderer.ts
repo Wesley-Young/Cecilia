@@ -13,6 +13,7 @@ import type {
   ExtensionAccountSnapshot,
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
+  ForwardedMessage,
   Friend,
   Group,
   GroupMember,
@@ -788,6 +789,8 @@ export interface RendererExtensionContext {
     getMessagesAround(peer: Peer, seq: number, options?: MessageAroundOptions): Promise<MessageAroundPage>;
     /** Requires `chat:read`. */
     searchMessages(options: MessageSearchOptions): Promise<MessageSearchPage>;
+    /** Requires `chat:read`. Fetches the messages inside a merged forward bundle by its `resId`. */
+    getForwardedMessages(resId: string, options?: RendererRpcCallOptions): Promise<ForwardedMessage[]>;
     /** Requires `chat:write`. Runs `beforeSend` and `afterSend` pipelines. */
     send(peer: Peer, content: OutgoingContentSegment[], options?: ChatSendOptions): Promise<ChatMessage | undefined>;
     /** Requires `chat:write`. Repeats an existing message (`+1`) in a group chat. */
