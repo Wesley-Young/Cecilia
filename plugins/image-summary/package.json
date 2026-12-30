@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-image-summary",
-  "version": "0.28.1",
+  "version": "0.29.0",
   "description": "Custom outgoing image summary plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

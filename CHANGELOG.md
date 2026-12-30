@@ -2,6 +2,26 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.29.0] - 2026-12-30
+
+### Features
+
+- Implement packet API for plugins ([c1bbca3](https://github.com/Wesley-Young/Cecilia/commit/c1bbca35fedd0a106f76caae48f9e02b0051a513))
+
+### Performance
+
+- Optimize forward target keyboard interaction ([029bcac](https://github.com/Wesley-Young/Cecilia/commit/029bcacad46b250c4799646491985f915cc984d6))
+
+### Improvements & Refactors
+
+- Move group essence msg, files, album entrance to chat top bar ([f46bcc0](https://github.com/Wesley-Young/Cecilia/commit/f46bcc01a4169ca53125707b03620cf3a0d489ed))
+
+### Other Changes
+
+- Stream uncached chat videos progressively while caching ([ba1899b](https://github.com/Wesley-Young/Cecilia/commit/ba1899bc7f501f9866325f590cfe01269f2e4aa7))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.28.1...v0.29.0
+
 ## [v0.28.1] - 2026-12-29
 
 ### Features
