@@ -92,6 +92,14 @@ export function bridgePortToHttp2(
     }
 
     const { id, type, path, input } = message;
+    if (path === 'protocol' || path.startsWith('protocol.')) {
+      send({
+        kind: 'error',
+        id,
+        error: { message: '该接口仅允许宿主进程调用', data: { code: 'FORBIDDEN' } },
+      });
+      return;
+    }
     if (type === 'subscription') {
       const stop = client.subscribe(path, input, {
         onData: (data) => send({ kind: 'data', id, data }),

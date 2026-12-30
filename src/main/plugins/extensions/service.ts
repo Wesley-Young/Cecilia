@@ -21,8 +21,17 @@ import {
 } from '@acidify/cecilia-core/model/extension';
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { samePeer } from '@acidify/cecilia-core/model/peer';
+import {
+  checkProtocolCommandAllowed,
+  clampProtocolTimeoutMs,
+  maxProtocolPayloadBytes,
+  type ProtocolContextSnapshot,
+  type RawSsoPushPacket,
+  type RawSsoResponse,
+} from '@acidify/cecilia-core/model/protocol';
 import { compareSemVer, parseVersionTag } from '@acidify/cecilia-core/model/semver';
 import type { MessagePage } from '@acidify/cecilia-model';
+import { ProtocolError } from '@acidify/cecilia-plugin-sdk/protocol';
 import type { ChatUpdate } from '@acidify/cecilia-rpc/router';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
@@ -70,6 +79,11 @@ import {
   type MediaReadResult,
   type MessageAroundPage,
   type MessageSearchPage,
+  type ProtocolIdentityResolver,
+  type ProtocolParseContext,
+  type ProtocolPushContext,
+  type ProtocolPushService,
+  type ProtocolServiceContext,
   type ReadableMediaTarget,
 } from './types.ts';
 import { PluginUpdater, type UpdatablePluginTarget } from './updater.ts';
@@ -182,11 +196,50 @@ interface RegisteredCssEntry {
 
 const errorCodeMap: Record<AppErrorKind, TRPCError['code']> = {
   bad_request: 'BAD_REQUEST',
+  forbidden: 'FORBIDDEN',
   not_found: 'NOT_FOUND',
   conflict: 'CONFLICT',
   precondition_failed: 'PRECONDITION_FAILED',
+  too_many_requests: 'TOO_MANY_REQUESTS',
   bad_gateway: 'BAD_GATEWAY',
 };
+
+interface RegisteredProtocolPush {
+  readonly cmd: string;
+  readonly service: ProtocolPushService<unknown>;
+  readonly listener: (payload: unknown, ctx: ProtocolPushContext) => void | Promise<void>;
+  readonly identity: ProtocolIdentityResolver;
+}
+
+interface PluginPushSubscriptionState {
+  readonly entries: Set<RegisteredProtocolPush>;
+  commandsKey: string;
+  stopCore?: (() => void) | undefined;
+}
+
+function toUint8Array(value: unknown, label: string): Uint8Array {
+  if (value instanceof Uint8Array) return value;
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  throw new AppError('bad_gateway', `${label}返回了无效的二进制数据`);
+}
+
+function mapProtocolRpcError(error: unknown, fallbackMessage: string): AppError {
+  if (error instanceof AppError) return error;
+  if (error instanceof TRPCError) {
+    if (error.code === 'NOT_FOUND') {
+      return new AppError('precondition_failed', '远端服务版本过旧，不支持插件底层协议收发');
+    }
+    if (error.code === 'FORBIDDEN') return new AppError('forbidden', error.message || fallbackMessage);
+    if (error.code === 'TOO_MANY_REQUESTS') return new AppError('too_many_requests', error.message || fallbackMessage);
+    if (error.code === 'BAD_REQUEST') return new AppError('bad_request', error.message || fallbackMessage);
+    if (error.code === 'PRECONDITION_FAILED') {
+      return new AppError('precondition_failed', error.message || fallbackMessage);
+    }
+    return new AppError('bad_gateway', error.message || fallbackMessage);
+  }
+  return new AppError('bad_gateway', error instanceof Error ? error.message : fallbackMessage);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -351,10 +404,13 @@ export class ExtensionHostService {
     { expiresAt: number; preview: Omit<GitHubPluginPreview, 'installedPlugin'> }
   >();
   private readonly kvQueues = new Map<string, Promise<unknown>>();
+  private readonly protocolPushSubscriptions = new Map<string, PluginPushSubscriptionState>();
+  private cachedProtocolContext: { key: string; snapshot: ProtocolContextSnapshot } | undefined;
   private persistedState: PersistedHostState;
   private safeMode: boolean;
   private externalRevision = 1;
   private offPrefs: (() => void) | undefined;
+  private offBackendState: (() => void) | undefined;
   private writeQueue: Promise<void> = Promise.resolve();
   private transitionQueue: Promise<unknown> = Promise.resolve();
   private disposed = false;
@@ -1429,6 +1485,11 @@ export class ExtensionHostService {
     }
     this.offPrefs = this.prefs.onChange(() => {
       this.syncDevWatchers(true);
+      this.syncAllPluginPushSubscriptions();
+    });
+    this.offBackendState = this.accounts.onBackendStateChange(() => {
+      this.cachedProtocolContext = undefined;
+      this.syncAllPluginPushSubscriptions();
     });
     this.syncDevWatchers(false);
     this.updater.start();
@@ -2227,6 +2288,36 @@ export class ExtensionHostService {
           return await this.accounts.queryCore<GroupMember[]>('contacts.members', { group }, signal);
         },
       },
+      identity: this.createIdentityResolverFor(manifest),
+      protocol: {
+        isEnabled: () => this.isProtocolPacketsEnabled(),
+        send: async (service, ...args) => {
+          const [input, options] = args as [unknown, { timeoutMs?: number; signal?: AbortSignal } | undefined];
+          return await this.sendPluginProtocolService(manifest, service, input, options);
+        },
+        onPush: (service, listener) => {
+          assertPermission(manifest, 'protocol:receive');
+          const declared = manifest.protocolPushCommands ?? [];
+          if (!declared.includes(service.cmd)) {
+            throw new AppError(
+              'forbidden',
+              `插件「${manifest.name}」未在 manifest.json 的 protocolPushCommands 中声明推送命令「${service.cmd}」`,
+            );
+          }
+          const check = checkProtocolCommandAllowed(service.cmd);
+          if (!check.ok) {
+            throw new AppError('forbidden', check.reason ?? `推送命令被禁止：${service.cmd}`);
+          }
+          return bag.add(
+            this.registerPluginPushListener(
+              id,
+              service as ProtocolPushService<unknown>,
+              listener as (payload: unknown, ctx: ProtocolPushContext) => void | Promise<void>,
+              this.createIdentityResolverFor(manifest),
+            ),
+          );
+        },
+      },
       media: {
         resolveUrl: async (segment, context) => {
           assertPermission(manifest, 'media:read');
@@ -2289,6 +2380,285 @@ export class ExtensionHostService {
         },
       },
     };
+  }
+
+  private isProtocolPacketsEnabled(): boolean {
+    if (!this.prefs.get().allowPluginProtocolPackets) return false;
+    const backend = this.accounts.getBackendState();
+    if (backend.mode === 'remote' && backend.allowPluginProtocolPackets === false) return false;
+    return true;
+  }
+
+  private createIdentityResolverFor(manifest: ExtensionManifest): ProtocolIdentityResolver {
+    const pluginId = manifest.id;
+    const resolver: ProtocolIdentityResolver = {
+      resolveUid: async (uin, options) => {
+        assertPermission(manifest, 'identity:read');
+        try {
+          return await this.accounts.queryCore<string | null>(
+            'protocol.resolveUid',
+            {
+              pluginId,
+              uin,
+              ...(options?.groupHint !== undefined ? { groupHint: options.groupHint } : {}),
+              ...(options?.cacheOnly !== undefined ? { cacheOnly: options.cacheOnly } : {}),
+            },
+            options?.signal,
+          );
+        } catch (error) {
+          throw mapProtocolRpcError(error, '查询 UID 映射失败');
+        }
+      },
+      resolveUin: async (uid, options) => {
+        assertPermission(manifest, 'identity:read');
+        try {
+          return await this.accounts.queryCore<number | null>(
+            'protocol.resolveUin',
+            {
+              pluginId,
+              uid,
+              ...(options?.cacheOnly !== undefined ? { cacheOnly: options.cacheOnly } : {}),
+            },
+            options?.signal,
+          );
+        } catch (error) {
+          throw mapProtocolRpcError(error, '查询 QQ 号映射失败');
+        }
+      },
+    };
+    return Object.freeze(resolver);
+  }
+
+  private async resolveProtocolContextSnapshot(signal?: AbortSignal): Promise<ProtocolContextSnapshot> {
+    const status = this.accounts.getStatus();
+    if (status.login !== 'online') {
+      this.cachedProtocolContext = undefined;
+      throw new AppError('precondition_failed', '账号尚未在线，无法执行协议操作');
+    }
+    const profileId = this.accounts.getAccountsState().activeId ?? '';
+    const backend = this.accounts.getBackendState();
+    const cacheKey = `${status.login}:${status.uin ?? ''}:${profileId}:${backend.mode}:${backend.connection}`;
+    if (this.cachedProtocolContext && this.cachedProtocolContext.key === cacheKey) {
+      return this.cachedProtocolContext.snapshot;
+    }
+    try {
+      const snapshot = await this.accounts.queryCore<ProtocolContextSnapshot>('protocol.context', undefined, signal);
+      const frozen: ProtocolContextSnapshot = Object.freeze({
+        self: Object.freeze({ ...snapshot.self }),
+        protocol: Object.freeze({ ...snapshot.protocol }),
+        app: Object.freeze({ ...snapshot.app }),
+      });
+      this.cachedProtocolContext = { key: cacheKey, snapshot: frozen };
+      return frozen;
+    } catch (error) {
+      throw mapProtocolRpcError(error, '无法获取协议上下文');
+    }
+  }
+
+  private async sendPluginProtocolService<TReq, TResp>(
+    manifest: ExtensionManifest,
+    service: {
+      readonly cmd: string;
+      readonly timeoutMs?: number;
+      readonly allowNonZeroRetCode?: boolean;
+      build(input: TReq, ctx: ProtocolServiceContext): Uint8Array | Promise<Uint8Array>;
+      parse(payload: Uint8Array, ctx: ProtocolParseContext): TResp | Promise<TResp>;
+    },
+    input: TReq,
+    options?: { timeoutMs?: number; signal?: AbortSignal },
+  ): Promise<TResp> {
+    assertPermission(manifest, 'protocol:send');
+    if (!this.prefs.get().allowPluginProtocolPackets) {
+      throw new AppError('forbidden', '未启用「允许插件收发底层协议包」，请在插件设置中开启');
+    }
+    const backend = this.accounts.getBackendState();
+    if (backend.mode === 'remote' && backend.allowPluginProtocolPackets === false) {
+      throw new AppError(
+        'forbidden',
+        '当前连接的远端服务未开启插件底层协议收发（需配置 --allow-plugin-protocol-packets）',
+      );
+    }
+
+    const declared = manifest.protocolCommands ?? [];
+    if (!declared.includes(service.cmd)) {
+      throw new AppError(
+        'forbidden',
+        `插件「${manifest.name}」未在 manifest.json 的 protocolCommands 中声明命令「${service.cmd}」`,
+      );
+    }
+    const check = checkProtocolCommandAllowed(service.cmd);
+    if (!check.ok) {
+      throw new AppError('forbidden', check.reason ?? `协议命令被禁止：${service.cmd}`);
+    }
+
+    const snapshot = await this.resolveProtocolContextSnapshot(options?.signal);
+    const identity = this.createIdentityResolverFor(manifest);
+    const serviceCtx: ProtocolServiceContext = Object.freeze({
+      self: snapshot.self,
+      protocol: snapshot.protocol,
+      app: snapshot.app,
+      identity,
+    });
+
+    const rawPayload = await service.build(input, serviceCtx);
+    if (!(rawPayload instanceof Uint8Array)) {
+      throw new AppError('bad_request', `协议服务 ${service.cmd} 的 build() 必须返回 Uint8Array`);
+    }
+    if (rawPayload.byteLength > maxProtocolPayloadBytes) {
+      throw new AppError(
+        'bad_request',
+        `协议请求体超过上限（${rawPayload.byteLength} > ${maxProtocolPayloadBytes} 字节）`,
+      );
+    }
+
+    const timeoutMs = clampProtocolTimeoutMs(options?.timeoutMs ?? service.timeoutMs);
+    let rawResponse: RawSsoResponse;
+    try {
+      rawResponse = await this.accounts.mutateCore<RawSsoResponse>(
+        'protocol.send',
+        {
+          pluginId: manifest.id,
+          cmd: service.cmd,
+          payload: rawPayload,
+          timeoutMs,
+        },
+        options?.signal,
+      );
+    } catch (error) {
+      throw mapProtocolRpcError(error, `发送协议包 ${service.cmd} 失败`);
+    }
+
+    const responseBytes = toUint8Array(rawResponse.response, `协议响应 ${service.cmd}`);
+    if (rawResponse.retCode !== 0 && !service.allowNonZeroRetCode) {
+      throw new ProtocolError({
+        kind: 'sso',
+        cmd: rawResponse.command || service.cmd,
+        retCode: rawResponse.retCode,
+        extra: rawResponse.extra ?? null,
+      });
+    }
+
+    const parseCtx: ProtocolParseContext = Object.freeze({
+      self: snapshot.self,
+      protocol: snapshot.protocol,
+      app: snapshot.app,
+      identity,
+      response: Object.freeze({
+        cmd: rawResponse.command || service.cmd,
+        sequence: rawResponse.sequence,
+        retCode: rawResponse.retCode,
+        extra: rawResponse.extra ?? null,
+      }),
+    });
+    return await service.parse(responseBytes, parseCtx);
+  }
+
+  private registerPluginPushListener(
+    pluginId: string,
+    service: ProtocolPushService<unknown>,
+    listener: (payload: unknown, ctx: ProtocolPushContext) => void | Promise<void>,
+    identity: ProtocolIdentityResolver,
+  ): Disposable {
+    let state = this.protocolPushSubscriptions.get(pluginId);
+    if (!state) {
+      state = { entries: new Set(), commandsKey: '' };
+      this.protocolPushSubscriptions.set(pluginId, state);
+    }
+    const entry: RegisteredProtocolPush = { cmd: service.cmd, service, listener, identity };
+    state.entries.add(entry);
+    this.syncPluginPushSubscription(pluginId);
+
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      const current = this.protocolPushSubscriptions.get(pluginId);
+      if (!current) return;
+      current.entries.delete(entry);
+      this.syncPluginPushSubscription(pluginId);
+    };
+  }
+
+  private syncAllPluginPushSubscriptions() {
+    for (const pluginId of [...this.protocolPushSubscriptions.keys()]) {
+      this.syncPluginPushSubscription(pluginId);
+    }
+  }
+
+  private syncPluginPushSubscription(pluginId: string) {
+    const state = this.protocolPushSubscriptions.get(pluginId);
+    if (!state) return;
+
+    const commands = [...new Set([...state.entries].map((entry) => entry.cmd))].sort();
+    const shouldSubscribe = !this.disposed && commands.length > 0 && this.isProtocolPacketsEnabled();
+    const nextKey = shouldSubscribe ? commands.join('\n') : '';
+
+    if (state.commandsKey === nextKey) {
+      if (state.entries.size === 0) this.protocolPushSubscriptions.delete(pluginId);
+      return;
+    }
+
+    state.stopCore?.();
+    state.stopCore = undefined;
+    state.commandsKey = nextKey;
+
+    if (!shouldSubscribe) {
+      if (state.entries.size === 0) this.protocolPushSubscriptions.delete(pluginId);
+      return;
+    }
+
+    state.stopCore = this.accounts.subscribeCore<RawSsoPushPacket>(
+      'protocol.pushes',
+      { pluginId, commands },
+      {
+        onData: (packet) => {
+          void this.dispatchPluginPushPacket(pluginId, packet);
+        },
+        onError: (error) => {
+          this.logger.warn(`Plugin ${pluginId} protocol push subscription error`, error);
+        },
+      },
+    );
+  }
+
+  private async dispatchPluginPushPacket(pluginId: string, packet: RawSsoPushPacket) {
+    if (this.disposed || !this.isProtocolPacketsEnabled()) return;
+    const state = this.protocolPushSubscriptions.get(pluginId);
+    if (!state || state.entries.size === 0) return;
+
+    const matching = [...state.entries].filter((entry) => entry.cmd === packet.command);
+    if (matching.length === 0) return;
+
+    let snapshot: ProtocolContextSnapshot;
+    try {
+      snapshot = await this.resolveProtocolContextSnapshot();
+    } catch (error) {
+      this.logger.debug(`Skipping protocol push ${packet.command} for ${pluginId}: ${String(error)}`);
+      return;
+    }
+
+    const payloadBytes = toUint8Array(packet.payload, `推送包 ${packet.command}`);
+    const pushMeta = Object.freeze({
+      cmd: packet.command,
+      sequence: packet.sequence,
+      handledInternally: packet.handledInternally,
+    });
+
+    for (const entry of matching) {
+      const pushCtx: ProtocolPushContext = Object.freeze({
+        self: snapshot.self,
+        protocol: snapshot.protocol,
+        app: snapshot.app,
+        identity: entry.identity,
+        push: pushMeta,
+      });
+      try {
+        const parsed = await entry.service.parse(payloadBytes, pushCtx);
+        await entry.listener(parsed, pushCtx);
+      } catch (error) {
+        this.logger.warn(`Plugin ${pluginId} protocol push handler for ${packet.command} failed`, error);
+      }
+    }
   }
 
   private computeAccountSnapshot(): ExtensionAccountSnapshot {
@@ -2582,8 +2952,16 @@ export class ExtensionHostService {
     this.offAccountProfiles?.();
     this.offAccountProfiles = undefined;
     this.domainEventListeners.clear();
+    for (const state of this.protocolPushSubscriptions.values()) {
+      state.stopCore?.();
+      state.entries.clear();
+    }
+    this.protocolPushSubscriptions.clear();
+    this.cachedProtocolContext = undefined;
     this.offPrefs?.();
     this.offPrefs = undefined;
+    this.offBackendState?.();
+    this.offBackendState = undefined;
     for (const id of [...this.devWatchers.keys()]) {
       this.closeDevWatcher(id);
     }

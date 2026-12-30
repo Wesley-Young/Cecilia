@@ -11,6 +11,7 @@ import {
   type PluginConfigSchema,
   pluginApiVersion,
 } from './index.ts';
+import { maxProtocolCommandsPerPlugin, protocolCommandPattern } from './protocol.ts';
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -313,6 +314,45 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
     record.renderer !== undefined ? assertRelativeEntry(record.renderer, rendererEntryExts, 'renderer') : undefined;
   const styles = record.styles !== undefined ? assertRelativeEntry(record.styles, styleEntryExts, 'styles') : undefined;
 
+  const parseCommandList = (rawList: unknown, field: string): string[] | undefined => {
+    if (rawList === undefined) return undefined;
+    if (!Array.isArray(rawList)) {
+      throw new Error(`manifest.json: "${field}" must be an array of exact SSO command strings`);
+    }
+    const out: string[] = [];
+    for (const item of rawList) {
+      if (typeof item !== 'string' || !protocolCommandPattern.test(item.trim())) {
+        throw new Error(`manifest.json: invalid command "${String(item)}" in "${field}"`);
+      }
+      const cmd = item.trim();
+      if (!out.includes(cmd)) out.push(cmd);
+    }
+    if (out.length > maxProtocolCommandsPerPlugin) {
+      throw new Error(`manifest.json: "${field}" cannot exceed ${maxProtocolCommandsPerPlugin} commands`);
+    }
+    return out;
+  };
+
+  const protocolCommands = parseCommandList(record.protocolCommands, 'protocolCommands');
+  const protocolPushCommands = parseCommandList(record.protocolPushCommands, 'protocolPushCommands');
+  const hasSendPerm = permissions?.includes('protocol:send') ?? false;
+  const hasReceivePerm = permissions?.includes('protocol:receive') ?? false;
+  if (hasSendPerm && (!protocolCommands || protocolCommands.length === 0)) {
+    throw new Error('manifest.json: "protocol:send" requires a non-empty "protocolCommands" array');
+  }
+  if (!hasSendPerm && protocolCommands && protocolCommands.length > 0) {
+    throw new Error('manifest.json: "protocolCommands" requires the "protocol:send" permission');
+  }
+  if (hasReceivePerm && (!protocolPushCommands || protocolPushCommands.length === 0)) {
+    throw new Error('manifest.json: "protocol:receive" requires a non-empty "protocolPushCommands" array');
+  }
+  if (!hasReceivePerm && protocolPushCommands && protocolPushCommands.length > 0) {
+    throw new Error('manifest.json: "protocolPushCommands" requires the "protocol:receive" permission');
+  }
+  if ((hasSendPerm || hasReceivePerm) && !main) {
+    throw new Error('manifest.json: protocol permissions require a "main" entrypoint');
+  }
+
   if (
     record.defaultConfig !== undefined &&
     (record.defaultConfig === null || typeof record.defaultConfig !== 'object' || Array.isArray(record.defaultConfig))
@@ -332,6 +372,8 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
     ...(record.author !== undefined ? { author: record.author.trim() } : {}),
     ...(minCeciliaVersion ? { minCeciliaVersion } : {}),
     ...(permissions ? { permissions } : {}),
+    ...(protocolCommands && protocolCommands.length > 0 ? { protocolCommands } : {}),
+    ...(protocolPushCommands && protocolPushCommands.length > 0 ? { protocolPushCommands } : {}),
     ...(main ? { main } : {}),
     ...(renderer ? { renderer } : {}),
     ...(styles ? { styles } : {}),

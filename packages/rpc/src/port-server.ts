@@ -99,8 +99,9 @@ export class PortRpcServer<TContext> {
     this.options = options;
   }
 
-  connect(port: MessagePortServerLike) {
-    const close = servePort(port, this.options);
+  connect(port: MessagePortServerLike, createContext?: () => TContext) {
+    const options = createContext ? { ...this.options, createContext } : this.options;
+    const close = servePort(port, options);
     this.connections.add(close);
     port.on('close', () => this.connections.delete(close));
   }

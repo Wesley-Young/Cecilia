@@ -45,6 +45,7 @@ import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import type { ForwardedMessage, RemoteDatalineMessage, RemoteMessage } from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
+import type { ProtocolContextSnapshot, RawSsoPushPacket, RawSsoResponse } from '#core/model/protocol.ts';
 import type {
   QzoneCommentPage,
   QzoneCommentRef,
@@ -399,4 +400,19 @@ export abstract class ChatClient {
 
   /** Fetches the lossless raw `CommonMessage` protobuf bytes for a friend or group message by `(peer, seq)`. */
   abstract getRawMessageProtobuf(peer: Peer, seq: number): Promise<Uint8Array | null>;
+
+  /** Returns the non-sensitive static protocol and AppInfo metadata for the active online account, or `null` when offline. */
+  abstract getProtocolContext(): ProtocolContextSnapshot | null;
+
+  /** Sends a bounded, authenticated business SSO packet using default session encryption (no login/encrypt overrides). */
+  abstract sendRawPacket(cmd: string, payload: Uint8Array, options?: { timeoutMs?: number }): Promise<RawSsoResponse>;
+
+  /** Subscribes to incoming server SSO push packets for one exact command; survives reconnects until disposed. */
+  abstract onPushPacket(command: string, listener: (packet: RawSsoPushPacket) => void): () => void;
+
+  /** Resolves a QQ number to its NT UID (`u_...`), checking the local identity cache first. */
+  abstract resolveUid(uin: number, options?: { groupHint?: number; cacheOnly?: boolean }): Promise<string | null>;
+
+  /** Resolves an NT UID (`u_...`) to its QQ number, checking the local identity cache first. */
+  abstract resolveUin(uid: string, options?: { cacheOnly?: boolean }): Promise<number | null>;
 }

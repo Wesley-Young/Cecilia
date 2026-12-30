@@ -51,9 +51,11 @@ const readyTimeout = 15_000;
 
 const trpcCodeByKind = {
   bad_request: 'BAD_REQUEST',
+  forbidden: 'FORBIDDEN',
   not_found: 'NOT_FOUND',
   conflict: 'CONFLICT',
   precondition_failed: 'PRECONDITION_FAILED',
+  too_many_requests: 'TOO_MANY_REQUESTS',
   bad_gateway: 'BAD_GATEWAY',
   internal: 'INTERNAL_SERVER_ERROR',
 } satisfies Record<AppErrorKind | 'internal', TRPCError['code']>;
@@ -67,6 +69,7 @@ export interface LocalAccountOptions {
   profilesDir: string;
   mock: boolean;
   mockQuiet?: boolean | undefined;
+  allowPluginProtocolPackets?: boolean | undefined;
 }
 
 /**
@@ -108,6 +111,7 @@ export class LocalAccountBackend implements AccountRunner {
   private validAppInfos = new Set<string>();
   private restarts = 0;
   private restartTimer: NodeJS.Timeout | undefined;
+  private pluginProtocolPacketsEnabled: boolean;
   private stopping = false;
   private transitioning = false;
 
@@ -123,6 +127,7 @@ export class LocalAccountBackend implements AccountRunner {
     this.secrets = secrets;
     this.network = network;
     this.logger = logger;
+    this.pluginProtocolPacketsEnabled = options.allowPluginProtocolPackets === true;
   }
 
   getStatus(): AccountStatus {
@@ -328,6 +333,7 @@ export class LocalAccountBackend implements AccountRunner {
       signBridgeUrl: this.network.signBridgeUrl,
       mock: this.options.mock,
       mockQuiet: this.options.mockQuiet,
+      allowPluginProtocolPackets: this.pluginProtocolPacketsEnabled,
       ...(initialSettings ? { initialSettings } : {}),
     };
     child.postMessage({ type: 'init', config } satisfies HostMessage);
@@ -485,14 +491,14 @@ export class LocalAccountBackend implements AccountRunner {
   openFileUploadTransport(): FileUploadTransport | undefined {
     if (!this.child) return undefined;
     const { port1, port2 } = new MessageChannelMain();
-    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    this.child.postMessage({ type: 'connect', role: 'host' } satisfies HostMessage, [port1]);
     return new PortFileUploadTransport(port2);
   }
 
   openHistoryImportTransport(): HistoryImportTransport | undefined {
     if (!this.child) return undefined;
     const { port1, port2 } = new MessageChannelMain();
-    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    this.child.postMessage({ type: 'connect', role: 'host' } satisfies HostMessage, [port1]);
     return new PortHistoryImportTransport(port2);
   }
 
@@ -539,7 +545,7 @@ export class LocalAccountBackend implements AccountRunner {
     if (this.stopping || !this.child) return undefined;
     if (this.coreSession && !this.coreSession.isClosed) return this.coreSession;
     const { port1, port2 } = new MessageChannelMain();
-    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    this.child.postMessage({ type: 'connect', role: 'host' } satisfies HostMessage, [port1]);
     const session = new PortCoreRpcSession(port2, () => {
       if (this.coreSession === session) {
         this.coreSession = undefined;
@@ -577,11 +583,18 @@ export class LocalAccountBackend implements AccountRunner {
       return Promise.reject(new TRPCError({ code: 'PRECONDITION_FAILED', message: '尚未登录' }));
     }
     const { port1, port2 } = new MessageChannelMain();
-    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    this.child.postMessage({ type: 'connect', role: 'host' } satisfies HostMessage, [port1]);
     return callPortMutation<QuickLoginCredentials>(port2, 'login.quickLoginCredentials', undefined, {
       signal,
       fallbackErrorMessage: '无法获取快捷登录凭据',
     });
+  }
+
+  setPluginProtocolPacketsEnabled(enabled: boolean): void {
+    this.pluginProtocolPacketsEnabled = enabled;
+    if (this.child && !this.stopping) {
+      this.child.postMessage({ type: 'set-protocol-packets-enabled', enabled } satisfies HostMessage);
+    }
   }
 
   /** Gives the window a port to the account, now and after every restart or switch, until the window is destroyed. */
@@ -596,7 +609,7 @@ export class LocalAccountBackend implements AccountRunner {
   private connectTo(window: WebContents) {
     if (!this.child || window.isDestroyed()) return;
     const { port1, port2 } = new MessageChannelMain();
-    this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
+    this.child.postMessage({ type: 'connect', role: 'window' } satisfies HostMessage, [port1]);
     window.postMessage(corePortChannel, null, [port2]);
   }
 

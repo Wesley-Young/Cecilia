@@ -14,7 +14,10 @@ export const extensionPermissions = [
   'chat:write',
   'chat:raw',
   'contacts:read',
+  'identity:read',
   'media:read',
+  'protocol:send',
+  'protocol:receive',
   'network',
   'secrets',
   'storage',
@@ -161,6 +164,10 @@ export interface ExternalPluginManifest {
   /** Minimum Cecilia host version (SemVer) required by this plugin. */
   minCeciliaVersion?: string;
   permissions?: readonly ExtensionPermission[];
+  /** Exact SSO commands this plugin may send via `ctx.protocol.send` (required when requesting `protocol:send`). */
+  protocolCommands?: readonly string[];
+  /** Exact SSO push commands this plugin may subscribe to via `ctx.protocol.onPush` (required when requesting `protocol:receive`). */
+  protocolPushCommands?: readonly string[];
   /** Relative path to the main-process entrypoint (`.mjs`, `.js`, or `.cjs`). */
   main?: string;
   /** Relative path to the renderer-process ESM entrypoint (`.mjs` or `.js`). */
@@ -190,6 +197,10 @@ export interface ExtensionManifest {
   toggleable: boolean;
   defaultEnabled: boolean;
   permissions: readonly ExtensionPermission[];
+  /** Exact SSO commands declared for `ctx.protocol.send`. */
+  protocolCommands?: readonly string[];
+  /** Exact SSO push commands declared for `ctx.protocol.onPush`. */
+  protocolPushCommands?: readonly string[];
   /** Optional declarative settings schema rendered automatically by Cecilia's plugin settings dialog. */
   configSchema?: PluginConfigSchema;
   /** Optional declarative update source for external plugins. */

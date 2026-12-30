@@ -22,8 +22,17 @@ import type {
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  ProtocolIdentityResolver,
+  ProtocolParseContext,
+  ProtocolPushContext,
+  ProtocolPushService,
+  ProtocolSendOptions,
+  ProtocolService,
+  ProtocolServiceContext,
   ReadableMediaTarget,
   ResolvableMediaSegment,
+  ResolveUidOptions,
+  ResolveUinOptions,
 } from '@acidify/cecilia-plugin-sdk/main';
 
 export {
@@ -50,8 +59,17 @@ export {
   type MessageAroundPage,
   type MessageSearchOptions,
   type MessageSearchPage,
+  type ProtocolIdentityResolver,
+  type ProtocolParseContext,
+  type ProtocolPushContext,
+  type ProtocolPushService,
+  type ProtocolSendOptions,
+  type ProtocolService,
+  type ProtocolServiceContext,
   type ReadableMediaTarget,
   type ResolvableMediaSegment,
+  type ResolveUidOptions,
+  type ResolveUinOptions,
 };
 
 /** Internal host-extended context available only to bundled extensions for internal host integrations. */

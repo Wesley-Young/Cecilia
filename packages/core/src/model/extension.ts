@@ -69,6 +69,8 @@ export interface ExtensionsState {
 export interface ExternalPluginUpdateDiff {
   addedPermissions: readonly ExtensionPermission[];
   addedMainEntry: boolean;
+  addedProtocolCommands: readonly string[];
+  addedProtocolPushCommands: readonly string[];
   updateSourceChanged: boolean;
   previousUpdate?: ExternalPluginUpdateConfig;
 }

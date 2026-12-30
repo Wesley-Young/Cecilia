@@ -60,7 +60,10 @@
           "chat:write",
           "chat:raw",
           "contacts:read",
+          "identity:read",
           "media:read",
+          "protocol:send",
+          "protocol:receive",
           "network",
           "secrets",
           "storage",
@@ -70,6 +73,26 @@
         ]
       },
       "description": "Capabilities requested by the plugin."
+    },
+    "protocolCommands": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]{1,128}$"
+      },
+      "description": "Exact SSO command names this plugin may send via ctx.protocol.send (required when requesting protocol:send)."
+    },
+    "protocolPushCommands": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]{1,128}$"
+      },
+      "description": "Exact SSO push command names this plugin may listen to via ctx.protocol.onPush (required when requesting protocol:receive)."
     },
     "main": {
       "type": "string",

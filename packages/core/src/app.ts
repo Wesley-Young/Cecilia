@@ -11,6 +11,7 @@ import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
 import { ImportPlugin } from '#core/import/index.ts';
 import type { AccountConfig } from '#core/model/settings.ts';
+import { ProtocolPlugin } from '#core/protocol/index.ts';
 import { QzonePlugin } from '#core/qzone/index.ts';
 import { HostSecretsPlugin } from '#core/secrets/index.ts';
 import type { Secrets } from '#core/secrets/service.ts';
@@ -62,6 +63,7 @@ export function createAccount(
   ctx.install(QzonePlugin);
   ctx.install(CollectionsPlugin);
   ctx.install(ImportPlugin);
+  ctx.install(ProtocolPlugin, { enabled: config.allowPluginProtocolPackets === true });
   ctx.install(AccountPlugin);
   return ctx;
 }

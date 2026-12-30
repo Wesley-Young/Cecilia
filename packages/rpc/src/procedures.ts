@@ -3,8 +3,11 @@ import type { Logger } from '@fraqjs/kernel';
 import { initTRPC, type TRPC_ERROR_CODE_KEY, TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+export type RpcCallerRole = 'host' | 'window';
+
 export interface RpcContext {
   logger: Logger;
+  caller: RpcCallerRole;
 }
 
 const t = initTRPC.context<RpcContext>().create({
@@ -29,9 +32,11 @@ const t = initTRPC.context<RpcContext>().create({
 
 const errorCodes = {
   bad_request: 'BAD_REQUEST',
+  forbidden: 'FORBIDDEN',
   not_found: 'NOT_FOUND',
   conflict: 'CONFLICT',
   precondition_failed: 'PRECONDITION_FAILED',
+  too_many_requests: 'TOO_MANY_REQUESTS',
   bad_gateway: 'BAD_GATEWAY',
 } as const satisfies Record<AppErrorKind, TRPC_ERROR_CODE_KEY>;
 
@@ -45,6 +50,14 @@ export const publicProcedure = t.procedure.use(async ({ next }) => {
     throw new TRPCError({ code: errorCodes[cause.kind], message: cause.message, cause });
   }
   return result;
+});
+
+/** Procedure restricted exclusively to trusted main-process host callers (blocked from renderer window ports). */
+export const hostProcedure = publicProcedure.use(({ ctx, next }) => {
+  if (ctx.caller !== 'host') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: '该接口仅允许宿主进程调用' });
+  }
+  return next();
 });
 
 export const peerInput = z.object({

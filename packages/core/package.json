@@ -121,6 +121,14 @@
       "cecilia-source": "./src/mock/index.ts",
       "default": "./src/mock/index.ts"
     },
+    "./protocol": {
+      "cecilia-source": "./src/protocol/index.ts",
+      "default": "./src/protocol/index.ts"
+    },
+    "./protocol/service": {
+      "cecilia-source": "./src/protocol/service.ts",
+      "default": "./src/protocol/service.ts"
+    },
     "./qzone": {
       "cecilia-source": "./src/qzone/index.ts",
       "default": "./src/qzone/index.ts"

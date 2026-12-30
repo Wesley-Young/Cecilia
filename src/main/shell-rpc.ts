@@ -1103,6 +1103,7 @@ export function createShellRouter(
             proxyMode: z.enum(['system', 'direct', 'custom']).optional(),
             proxyUrl: z.string().max(500).optional(),
             developerMode: z.boolean().optional(),
+            allowPluginProtocolPackets: z.boolean().optional(),
             appearance: z
               .object({
                 accent: z.enum([...accentPresets, 'system', 'custom']),

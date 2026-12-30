@@ -918,13 +918,24 @@ export class PluginUpdater {
     const currentPerms = new Set(current.permissions);
     const addedPermissions = next.permissions.filter((perm) => !currentPerms.has(perm));
     const addedMainEntry = current.hasMainEntry !== true && nextHasMain;
+    const currentCmds = new Set(current.protocolCommands ?? []);
+    const addedProtocolCommands = (next.protocolCommands ?? []).filter((cmd) => !currentCmds.has(cmd));
+    const currentPushCmds = new Set(current.protocolPushCommands ?? []);
+    const addedProtocolPushCommands = (next.protocolPushCommands ?? []).filter((cmd) => !currentPushCmds.has(cmd));
     const updateSourceChanged = !sameExternalUpdateConfig(current.update, next.update);
-    const requiresConfirmation = addedPermissions.length > 0 || addedMainEntry || updateSourceChanged;
+    const requiresConfirmation =
+      addedPermissions.length > 0 ||
+      addedMainEntry ||
+      addedProtocolCommands.length > 0 ||
+      addedProtocolPushCommands.length > 0 ||
+      updateSourceChanged;
     return {
       requiresConfirmation,
       diff: {
         addedPermissions,
         addedMainEntry,
+        addedProtocolCommands,
+        addedProtocolPushCommands,
         updateSourceChanged,
         ...(updateSourceChanged && current.update ? { previousUpdate: current.update } : {}),
       },

@@ -84,6 +84,8 @@ export class AccountManager extends AccountBackend {
   private connectionState: BackendConnectionState = 'local';
   private connectionError: string | undefined;
   private serverVersion: string | undefined;
+  private remoteAllowPluginProtocolPackets: boolean | undefined;
+  private offPrefs: (() => void) | undefined;
   private started = false;
   private switching = false;
   private stopping = false;
@@ -204,7 +206,11 @@ export class AccountManager extends AccountBackend {
       this.started = true;
       powerMonitor.on('suspend', this.onPowerSuspend);
       powerMonitor.on('resume', this.onPowerResume);
+      this.offPrefs = this.prefs.onChange((next) => {
+        this.active?.setPluginProtocolPacketsEnabled(next.allowPluginProtocolPackets);
+      });
     }
+    this.active?.setPluginProtocolPacketsEnabled(this.prefs.get().allowPluginProtocolPackets);
     this.active?.start();
   }
 
@@ -274,6 +280,9 @@ export class AccountManager extends AccountBackend {
       insecure: this.activeInsecure,
       connection: mode === 'local' ? 'local' : this.connectionState,
       ...(mode === 'remote' && this.serverVersion ? { serverVersion: this.serverVersion } : {}),
+      ...(mode === 'remote' && this.remoteAllowPluginProtocolPackets !== undefined
+        ? { allowPluginProtocolPackets: this.remoteAllowPluginProtocolPackets }
+        : {}),
       ...(mode === 'remote' && this.connectionError ? { error: this.connectionError } : {}),
     };
   }
@@ -479,8 +488,14 @@ export class AccountManager extends AccountBackend {
     return this.active.fetchQuickLoginCredentials(signal);
   }
 
+  setPluginProtocolPacketsEnabled(enabled: boolean): void {
+    this.active?.setPluginProtocolPacketsEnabled(enabled);
+  }
+
   async dispose(): Promise<void> {
     this.stopping = true;
+    this.offPrefs?.();
+    this.offPrefs = undefined;
     if (this.started) {
       powerMonitor.off('suspend', this.onPowerSuspend);
       powerMonitor.off('resume', this.onPowerResume);
@@ -510,6 +525,7 @@ export class AccountManager extends AccountBackend {
         profilesDir: this.options.profilesDir,
         mock: this.options.mock,
         mockQuiet: this.options.mockQuiet,
+        allowPluginProtocolPackets: this.prefs.get().allowPluginProtocolPackets,
       },
       profiles,
       this.secrets,
@@ -538,16 +554,21 @@ export class AccountManager extends AccountBackend {
       this.connectionState = info.state;
       this.connectionError = info.error;
       this.serverVersion = info.serverVersion;
-      this.offRunnerConnection = runner.onConnectionChange((state, error, serverVersion) => {
-        this.connectionState = state;
-        this.connectionError = error;
-        this.serverVersion = serverVersion;
-        this.emitBackendState();
-      });
+      this.remoteAllowPluginProtocolPackets = info.allowPluginProtocolPackets;
+      this.offRunnerConnection = runner.onConnectionChange(
+        (state, error, serverVersion, allowPluginProtocolPackets) => {
+          this.connectionState = state;
+          this.connectionError = error;
+          this.serverVersion = serverVersion;
+          this.remoteAllowPluginProtocolPackets = allowPluginProtocolPackets;
+          this.emitBackendState();
+        },
+      );
     } else {
       this.connectionState = 'local';
       this.connectionError = undefined;
       this.serverVersion = undefined;
+      this.remoteAllowPluginProtocolPackets = undefined;
     }
   }
 

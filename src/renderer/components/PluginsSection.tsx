@@ -42,6 +42,7 @@ import {
   Download,
   Ellipsis,
   FileArchive,
+  Fingerprint,
   FolderGit2,
   FolderOpen,
   FolderPlus,
@@ -59,8 +60,10 @@ import {
   Plus,
   Puzzle,
   QrCode,
+  Radio,
   RefreshCw,
   ScanQrCode,
+  Send,
   SeparatorVertical,
   Settings,
   ShieldAlert,
@@ -156,7 +159,10 @@ const permissionMeta = {
   'chat:write': { label: '发送消息与编辑草稿', icon: MessageSquarePlus, elevated: true },
   'chat:raw': { label: '读取原始协议报文', icon: Binary, elevated: true },
   'contacts:read': { label: '读取联系人与群资料', icon: Users },
+  'identity:read': { label: '查询 QQ 号与 UID 映射', icon: Fingerprint },
   'media:read': { label: '读取消息媒体资源', icon: ImageIcon },
+  'protocol:send': { label: '发送底层 QQ 协议包', icon: Send, elevated: true },
+  'protocol:receive': { label: '接收底层 QQ 协议推送', icon: Radio, elevated: true },
   network: { label: '访问外部网络', icon: Globe },
   secrets: { label: '存取加密凭据', icon: KeyRound },
   storage: { label: '读写持久化数据', icon: Database },
@@ -280,6 +286,8 @@ function PluginManifestPreview({
   capabilitiesHeading,
   capabilitiesOverrides,
   addedCapabilityKeys,
+  addedProtocolCommands,
+  addedProtocolPushCommands,
   emptyCapabilitiesText,
   devLink,
   watching,
@@ -292,6 +300,8 @@ function PluginManifestPreview({
   capabilitiesHeading: string;
   capabilitiesOverrides?: { hasMainEntry?: boolean; hasRendererEntry?: boolean };
   addedCapabilityKeys?: ReadonlySet<string>;
+  addedProtocolCommands?: ReadonlySet<string>;
+  addedProtocolPushCommands?: ReadonlySet<string>;
   emptyCapabilitiesText?: string;
   devLink?: boolean;
   watching?: boolean;
@@ -303,6 +313,8 @@ function PluginManifestPreview({
   const capabilities = capabilitiesOf(manifest, capabilitiesOverrides);
   const elevatedCapabilities = capabilities.filter((item) => item.elevated);
   const standardCapabilities = capabilities.filter((item) => !item.elevated);
+  const protocolCommands = manifest.protocolCommands ?? [];
+  const protocolPushCommands = manifest.protocolPushCommands ?? [];
   const updateInfo = manifest.update ? updateSourceSummary(manifest.update) : undefined;
 
   return (
@@ -438,6 +450,55 @@ function PluginManifestPreview({
               )}
             </>
           )}
+        </div>
+      )}
+      {(protocolCommands.length > 0 || protocolPushCommands.length > 0) && (
+        <div className="flex flex-col gap-1.5">
+          <p className="px-0.5 font-medium text-muted text-xs">声明的底层协议命令</p>
+          <div className="flex flex-col gap-2 rounded-xl border border-danger/25 bg-danger-soft/40 px-3 py-2.5 text-xs">
+            {protocolCommands.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] text-danger-soft-foreground opacity-85">主动发包（send）</span>
+                <ul className="flex flex-col gap-1">
+                  {protocolCommands.map((cmd) => {
+                    const isAdded = addedProtocolCommands?.has(cmd) === true;
+                    return (
+                      <li key={cmd} className="flex items-center justify-between gap-2">
+                        <span className="break-all font-mono text-[11px] text-foreground">{cmd}</span>
+                        {isAdded && (
+                          <Chip size="sm" variant="soft" color="danger" className="h-4 shrink-0 px-1.5 text-[10px]">
+                            新增
+                          </Chip>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+            {protocolPushCommands.length > 0 && (
+              <div
+                className={`flex flex-col gap-1 ${protocolCommands.length > 0 ? 'border-danger/20 border-t pt-2' : ''}`}
+              >
+                <span className="text-[11px] text-danger-soft-foreground opacity-85">监听推送（push）</span>
+                <ul className="flex flex-col gap-1">
+                  {protocolPushCommands.map((cmd) => {
+                    const isAdded = addedProtocolPushCommands?.has(cmd) === true;
+                    return (
+                      <li key={cmd} className="flex items-center justify-between gap-2">
+                        <span className="break-all font-mono text-[11px] text-foreground">{cmd}</span>
+                        {isAdded && (
+                          <Chip size="sm" variant="soft" color="danger" className="h-4 shrink-0 px-1.5 text-[10px]">
+                            新增
+                          </Chip>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </>
@@ -881,9 +942,13 @@ function InstallPluginDialog({
   const diff = active?.updateDiff;
 
   const addedCapabilityKeys = new Set<string>();
+  const addedProtocolCommands = new Set<string>();
+  const addedProtocolPushCommands = new Set<string>();
   if (diff) {
     if (diff.addedMainEntry) addedCapabilityKeys.add('main');
     for (const perm of diff.addedPermissions) addedCapabilityKeys.add(perm);
+    for (const cmd of diff.addedProtocolCommands ?? []) addedProtocolCommands.add(cmd);
+    for (const cmd of diff.addedProtocolPushCommands ?? []) addedProtocolPushCommands.add(cmd);
   }
   const previousUpdateInfo = diff?.previousUpdate ? updateSourceSummary(diff.previousUpdate) : undefined;
   const nextUpdateInfo = manifest?.update ? updateSourceSummary(manifest.update) : undefined;
@@ -923,7 +988,7 @@ function InstallPluginDialog({
                 <p className="font-semibold">{isUpdate ? '新版本包含高风险变更' : '外部插件代码不受信任'}</p>
                 <p className="opacity-90">
                   {isUpdate
-                    ? '本次更新新增了权限、引入了后台本地代码或变更了更新源。请确认来源可信后再继续。'
+                    ? '本次更新新增了权限或底层协议命令、引入了后台本地代码，或变更了更新源。请确认来源可信后再继续。'
                     : 'Cecilia 不会审查外部插件。恶意代码可能窃取账号与本地数据，甚至对计算机造成破坏，请仅安装来源完全可信的插件。'}
                 </p>
               </div>
@@ -959,6 +1024,8 @@ function InstallPluginDialog({
                   hasRendererEntry: active.hasRendererEntry,
                 }}
                 addedCapabilityKeys={addedCapabilityKeys.size > 0 ? addedCapabilityKeys : undefined}
+                addedProtocolCommands={addedProtocolCommands.size > 0 ? addedProtocolCommands : undefined}
+                addedProtocolPushCommands={addedProtocolPushCommands.size > 0 ? addedProtocolPushCommands : undefined}
                 devLink={isDevLink}
                 devDir={isDevLink ? active.sourceDir : undefined}
                 onOpenLink={onOpenLink}
@@ -1382,24 +1449,107 @@ function UninstallPluginDialog({
   );
 }
 
+function ProtocolPacketsWarningDialog({
+  isOpen,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  isOpen: boolean;
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const [acknowledged, setAcknowledged] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) setAcknowledged(false);
+  }, [isOpen]);
+
+  return (
+    <AlertDialog.Backdrop
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && !pending && onCancel()}
+      isDismissable={!pending}
+      isKeyboardDismissDisabled={pending}
+      className="app-no-drag"
+    >
+      <AlertDialog.Container>
+        <AlertDialog.Dialog className="w-[26rem] max-w-[calc(100vw-2rem)]">
+          <AlertDialog.Header>
+            <AlertDialog.Icon status="danger">
+              <TriangleAlert className="size-5" aria-hidden="true" />
+            </AlertDialog.Icon>
+            <AlertDialog.Heading>启用插件底层协议收发？</AlertDialog.Heading>
+          </AlertDialog.Header>
+          <AlertDialog.Body className="flex flex-col gap-3">
+            <div className="rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-3 text-danger-soft-foreground text-xs leading-relaxed">
+              <ul className="flex list-disc flex-col gap-1.5 pl-4 opacity-90">
+                <li>插件可直接向 QQ 服务器收发声明过的底层协议包，异常或高频调用可能触发账号风控、下线或冻结。</li>
+                <li>
+                  Cecilia
+                  会硬性拦截已知登录凭据与系统敏感通道，但无法穷举全部协议命令的风险，仅应信任你审查过来源的插件。
+                </li>
+                <li>绕过常规接口的协议操作可能导致本地消息或状态与服务端不同步。</li>
+              </ul>
+            </div>
+            <Checkbox isSelected={acknowledged} onChange={setAcknowledged} isDisabled={pending}>
+              <Checkbox.Content className="items-start">
+                <Checkbox.Control className="mt-0.5">
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                <Label className="cursor-pointer font-normal text-foreground text-xs leading-relaxed">
+                  我已了解可能带来的账号风控与安全风险，确认启用
+                </Label>
+              </Checkbox.Content>
+            </Checkbox>
+          </AlertDialog.Body>
+          <AlertDialog.Footer>
+            <Button variant="secondary" autoFocus onPress={onCancel} isDisabled={pending}>
+              取消
+            </Button>
+            <Button variant="danger" isDisabled={!acknowledged} isPending={pending} onPress={onConfirm}>
+              确认启用
+            </Button>
+          </AlertDialog.Footer>
+        </AlertDialog.Dialog>
+      </AlertDialog.Container>
+    </AlertDialog.Backdrop>
+  );
+}
+
 /** Settings section for managing bundled and external Cecilia plugins. */
 export default function PluginsSection() {
   const stateQuery = useQuery(shell.extensions.state.queryOptions());
   const updatesQuery = useQuery(shell.extensions.updateState.queryOptions());
   const prefsQuery = useQuery(shell.prefs.get.queryOptions());
+  const backendQuery = useQuery(shell.backend.state.queryOptions());
   const openExternalLink = useExternalLink();
   const developerMode = prefsQuery.data?.developerMode ?? false;
+  const allowPluginProtocolPackets = prefsQuery.data?.allowPluginProtocolPackets ?? false;
+  const backend = backendQuery.data;
   const rendererErrors = useRendererExtensionErrors();
   const settingsPanels = useSettingsPanels();
   const [detailsId, setDetailsId] = useState<string>();
   const [configuringId, setConfiguringId] = useState<string>();
   const [uninstallingItem, setUninstallingItem] = useState<ExtensionSnapshot>();
   const [pendingInstall, setPendingInstall] = useState<ExternalPluginInstallPreview>();
+  const [protocolWarningOpen, setProtocolWarningOpen] = useState(false);
   const [githubDialogOpen, setGithubDialogOpen] = useState(false);
   const [droppingZip, setDroppingZip] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const batchQueueRef = useRef<string[]>([]);
   const drainBatchQueueRef = useRef<() => Promise<void>>(async () => {});
+
+  const updatePrefs = useMutation(
+    shell.prefs.update.mutationOptions({
+      onSuccess: (next) => {
+        queryClient.setQueryData(shell.prefs.get.queryKey(), next);
+        setProtocolWarningOpen(false);
+      },
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
 
   const setEnabled = useMutation(
     shell.extensions.setEnabled.mutationOptions({
@@ -1884,6 +2034,52 @@ export default function PluginsSection() {
         )}
       </div>
 
+      <div className="flex flex-col gap-2">
+        <h3 className="px-1 font-medium text-muted text-xs">协议与安全</h3>
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-separator bg-surface px-4 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-foreground text-sm">允许插件收发底层协议包</span>
+                {allowPluginProtocolPackets && (
+                  <Chip size="sm" variant="soft" color="warning" className="h-5 shrink-0 px-2 text-[11px]">
+                    已启用
+                  </Chip>
+                )}
+              </div>
+            </div>
+            <Switch
+              aria-label="允许插件收发底层协议包"
+              isSelected={allowPluginProtocolPackets}
+              isDisabled={updatePrefs.isPending}
+              onChange={(selected) => {
+                if (selected) {
+                  setProtocolWarningOpen(true);
+                } else {
+                  updatePrefs.mutate({ allowPluginProtocolPackets: false });
+                }
+              }}
+              className="shrink-0"
+            >
+              <Switch.Content>
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+              </Switch.Content>
+            </Switch>
+          </div>
+          {allowPluginProtocolPackets && backend?.mode === 'remote' && backend.allowPluginProtocolPackets === false && (
+            <div className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning-soft/50 px-3 py-2 text-warning-soft-foreground text-xs">
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden="true" />
+              <span>
+                当前连接的远端服务未开启此能力，启动服务端时需显式传入{' '}
+                <span className="font-mono">--allow-plugin-protocol-packets</span>。
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
       {bundledGroups.length > 0 && (
         <div className="flex flex-col gap-2">
           <h3 className="px-1 font-medium text-muted text-xs">内置插件</h3>
@@ -1998,6 +2194,13 @@ export default function PluginsSection() {
           setUninstallingItem(undefined);
         }}
         onConfirm={(id) => uninstall.mutate({ id })}
+      />
+
+      <ProtocolPacketsWarningDialog
+        isOpen={protocolWarningOpen}
+        pending={updatePrefs.isPending}
+        onCancel={() => setProtocolWarningOpen(false)}
+        onConfirm={() => updatePrefs.mutate({ allowPluginProtocolPackets: true })}
       />
     </div>
   );

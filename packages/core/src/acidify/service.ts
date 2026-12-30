@@ -119,6 +119,7 @@ import {
   extractGroupRawMessages,
   selectRawMessageBySeq,
 } from '#core/model/protobuf.ts';
+import type { ProtocolContextSnapshot, RawSsoPushPacket, RawSsoResponse } from '#core/model/protocol.ts';
 import type {
   QzoneCommentPage,
   QzoneCommentRef,
@@ -142,7 +143,7 @@ import type {
 } from '#core/model/sync.ts';
 import type { Secrets } from '#core/secrets/service.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
-import { parsePcAppInfoSummary, resolveAppInfoJson } from './app-info.ts';
+import { parsePcAppInfoProtocolFields, parsePcAppInfoSummary, resolveAppInfoJson } from './app-info.ts';
 import { type DeferredFileSignProvider, type FileSignerIdentity, FileSignHost } from './file-sign.ts';
 import type { IdentityCache } from './identities.ts';
 import {
@@ -354,6 +355,7 @@ interface Connection {
   scope: CoroutineScope;
   uin: number;
   unsubscribeEvents: () => void;
+  unsubscribePushes: Map<string, () => void>;
   abortController: AbortController;
   terminalDisconnect?: DisconnectNotice;
   pendingTranscriptions: Set<PendingVoiceTranscription>;
@@ -381,6 +383,7 @@ export class AcidifyClient extends ChatClient {
   private retries = 0;
   private readonly lastCustomFaceDescs = new Map<string, string>();
   private readonly rkeys = new MediaRKeyCache();
+  private readonly pushListeners = new Map<string, Set<(packet: RawSsoPushPacket) => void>>();
   private retryTimer: NodeJS.Timeout | undefined;
   private lastDisconnectNoticeAt = 0;
   private transcriptionRequestSeq = Math.floor(Math.random() * 0x7fff_0000);
@@ -570,6 +573,7 @@ export class AcidifyClient extends ChatClient {
       scope,
       uin: config.uin,
       unsubscribeEvents: () => {},
+      unsubscribePushes: new Map(),
       abortController,
       pendingTranscriptions: new Set(),
       recentTranscriptions: new Map(),
@@ -581,6 +585,10 @@ export class AcidifyClient extends ChatClient {
         this.ctx.logger.warn(`Error handling protocol event ${event.type}`, error);
       });
     });
+
+    for (const command of this.pushListeners.keys()) {
+      this.attachPushCommand(connection, command);
+    }
 
     return connection;
   }
@@ -950,6 +958,8 @@ export class AcidifyClient extends ChatClient {
     }
     connection.abortController.abort();
     connection.unsubscribeEvents();
+    for (const unsub of connection.unsubscribePushes.values()) unsub();
+    connection.unsubscribePushes.clear();
     const disconnectError = new AppError('precondition_failed', '连接已断开');
     for (const pending of [...connection.pendingTranscriptions]) {
       pending.reject(disconnectError);
@@ -981,6 +991,8 @@ export class AcidifyClient extends ChatClient {
     this.fileSign.setOnline(false);
     connection.abortController.abort();
     connection.unsubscribeEvents();
+    for (const unsub of connection.unsubscribePushes.values()) unsub();
+    connection.unsubscribePushes.clear();
     const disconnectError = new AppError('precondition_failed', '连接已断开');
     for (const pending of [...connection.pendingTranscriptions]) {
       pending.reject(disconnectError);
@@ -2524,6 +2536,168 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
+  getProtocolContext(): ProtocolContextSnapshot | null {
+    const self = this.self;
+    const selfUid = this.selfUid;
+    const config = this.config;
+    const connection = this.connection;
+    if (!self || !selfUid || !config || !connection) return null;
+    const fields = parsePcAppInfoProtocolFields(config.appInfoJson);
+    const kindName = String(connection.client.capabilities.kind).toLowerCase();
+    return {
+      self: { uin: self.uin, uid: selfUid },
+      protocol: {
+        kind: kindName.includes('android') ? 'android' : 'pc',
+        ssoVersion: fields.ssoVersion,
+      },
+      app: {
+        os: fields.os,
+        vendorOs: fields.vendorOs,
+        kernel: fields.kernel,
+        currentVersion: fields.currentVersion,
+        buildVersion: fields.buildVersion,
+        appId: fields.appId,
+        subAppId: fields.subAppId,
+        packageName: fields.packageName,
+        qua: fields.qua,
+      },
+    };
+  }
+
+  async sendRawPacket(cmd: string, payload: Uint8Array, options?: { timeoutMs?: number }): Promise<RawSsoResponse> {
+    const client = this.online();
+    try {
+      const ssoResponse = await client.sendPacket(
+        cmd,
+        toInt8Array(payload),
+        options?.timeoutMs !== undefined ? { timeoutMillis: options.timeoutMs } : undefined,
+      );
+      const response = new Uint8Array(
+        ssoResponse.response.buffer,
+        ssoResponse.response.byteOffset,
+        ssoResponse.response.byteLength,
+      ).slice();
+      return {
+        retCode: ssoResponse.retCode,
+        command: ssoResponse.command,
+        response,
+        sequence: ssoResponse.sequence,
+        extra: ssoResponse.extra ?? null,
+      };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Raw SSO packet failed for ${cmd}`, error);
+      throw new AppError('bad_gateway', `发送协议包 ${cmd} 失败`);
+    }
+  }
+
+  onPushPacket(command: string, listener: (packet: RawSsoPushPacket) => void): () => void {
+    let listeners = this.pushListeners.get(command);
+    if (!listeners) {
+      listeners = new Set();
+      this.pushListeners.set(command, listeners);
+      if (this.connection) {
+        this.attachPushCommand(this.connection, command);
+      }
+    }
+    listeners.add(listener);
+
+    return () => {
+      const current = this.pushListeners.get(command);
+      if (!current) return;
+      current.delete(listener);
+      if (current.size === 0) {
+        this.pushListeners.delete(command);
+        const unsub = this.connection?.unsubscribePushes.get(command);
+        if (unsub) {
+          unsub();
+          this.connection?.unsubscribePushes.delete(command);
+        }
+      }
+    };
+  }
+
+  private attachPushCommand(connection: Connection, command: string) {
+    if (connection.unsubscribePushes.has(command)) return;
+    const unsub = connection.client.onPush((raw) => {
+      if (this.connection !== connection || this.disposed) return;
+      const listeners = this.pushListeners.get(command);
+      if (!listeners || listeners.size === 0) return;
+      const payload = new Uint8Array(raw.payload.buffer, raw.payload.byteOffset, raw.payload.byteLength).slice();
+      const packet: RawSsoPushPacket = {
+        command: raw.command,
+        sequence: raw.sequence,
+        payload,
+        handledInternally: raw.handledInternally,
+      };
+      for (const listener of [...listeners]) {
+        try {
+          listener(packet);
+        } catch (error) {
+          this.ctx.logger.warn(`Error in protocol push listener for ${command}`, error);
+        }
+      }
+    }, command);
+    connection.unsubscribePushes.set(command, unsub);
+  }
+
+  async resolveUid(uin: number, options?: { groupHint?: number; cacheOnly?: boolean }): Promise<string | null> {
+    if (this.self?.uin === uin && this.selfUid) return this.selfUid;
+    const cached = this.identities.getUid(uin);
+    if (cached) return cached;
+    if (options?.cacheOnly) return null;
+
+    const client = this.online();
+    if (options?.groupHint !== undefined && Number.isSafeInteger(options.groupHint) && options.groupHint > 0) {
+      try {
+        const members = await client.groups.fetchMembers(BigInt(options.groupHint));
+        for (const member of members) {
+          const memberUin = Number(member.uin);
+          if (memberUin > 0 && member.uid) {
+            this.identities.record(memberUin, member.uid);
+          }
+        }
+        const resolved = this.identities.getUid(uin);
+        if (resolved) return resolved;
+      } catch (error) {
+        this.ctx.logger.debug(`Cannot resolve uid for ${uin} via group ${options.groupHint}: ${describe(error)}`);
+      }
+    }
+
+    try {
+      const friends = await client.contacts.fetchFriends();
+      for (const friend of friends) {
+        const friendUin = Number(friend.uin);
+        if (friendUin > 0 && friend.uid) {
+          this.identities.record(friendUin, friend.uid);
+        }
+      }
+    } catch (error) {
+      this.ctx.logger.debug(`Cannot resolve uid for ${uin} via friends: ${describe(error)}`);
+    }
+    return this.identities.getUid(uin) ?? null;
+  }
+
+  async resolveUin(uid: string, options?: { cacheOnly?: boolean }): Promise<number | null> {
+    if (this.selfUid === uid && this.self) return this.self.uin;
+    const cached = this.identities.getUin(uid);
+    if (cached !== undefined) return cached;
+    if (options?.cacheOnly) return null;
+
+    const client = this.online();
+    try {
+      const info = await client.contacts.fetchUserInfoByUid(uid);
+      if (info.uin > 0n) {
+        const resolved = Number(info.uin);
+        this.identities.record(resolved, uid);
+        return resolved;
+      }
+    } catch (error) {
+      this.ctx.logger.debug(`Cannot resolve uin for uid ${uid}: ${describe(error)}`);
+    }
+    return null;
+  }
+
   private setState(state: LoginState) {
     this.state = state;
     this.fileSign.setOnline(state.kind === 'online');
@@ -2534,6 +2708,7 @@ export class AcidifyClient extends ChatClient {
     this.disposed = true;
     this.generation += 1;
     this.loggingIn = undefined;
+    this.pushListeners.clear();
     await this.disconnect();
     await this.fileSign.dispose();
     await this.identities.dispose();

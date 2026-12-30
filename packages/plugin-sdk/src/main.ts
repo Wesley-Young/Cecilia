@@ -29,6 +29,26 @@ import type {
   ReadableMediaTarget,
   ResolvableMediaSegment,
 } from './model.ts';
+import type {
+  OidbCommandPrefix,
+  OidbParseContext,
+  OidbResponseMeta,
+  OidbServiceOptions,
+  ProtocolError,
+  ProtocolIdentityResolver,
+  ProtocolParseContext,
+  ProtocolPushContext,
+  ProtocolPushMeta,
+  ProtocolPushService,
+  ProtocolPushServiceOptions,
+  ProtocolResponseMeta,
+  ProtocolSendOptions,
+  ProtocolService,
+  ProtocolServiceContext,
+  ProtocolServiceOptions,
+  ResolveUidOptions,
+  ResolveUinOptions,
+} from './protocol.ts';
 
 export type {
   ExtensionAccountSnapshot,
@@ -43,8 +63,26 @@ export type {
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  OidbCommandPrefix,
+  OidbParseContext,
+  OidbResponseMeta,
+  OidbServiceOptions,
+  ProtocolError,
+  ProtocolIdentityResolver,
+  ProtocolParseContext,
+  ProtocolPushContext,
+  ProtocolPushMeta,
+  ProtocolPushService,
+  ProtocolPushServiceOptions,
+  ProtocolResponseMeta,
+  ProtocolSendOptions,
+  ProtocolService,
+  ProtocolServiceContext,
+  ProtocolServiceOptions,
   ReadableMediaTarget,
   ResolvableMediaSegment,
+  ResolveUidOptions,
+  ResolveUinOptions,
 };
 
 /** Minimal structured logger handed to main-process extensions (structurally compatible with `@fraqjs/kernel` Logger). */
@@ -223,6 +261,36 @@ export interface MainExtensionContext {
     getGroup(uin: number, signal?: AbortSignal): Promise<Group | null>;
     /** Requires `contacts:read`. */
     getGroupMembers(groupUin: number, signal?: AbortSignal): Promise<GroupMember[]>;
+  };
+
+  /** Bidirectional `uin <-> uid` identity lookup (requires `identity:read`). */
+  readonly identity: ProtocolIdentityResolver;
+
+  /**
+   * Low-level SSO/OIDB protocol gateway gated by explicit user preference, manifest command allowlists,
+   * and account-side denylists & rate limits.
+   */
+  readonly protocol: {
+    /** Reports whether the host user setting currently allows plugin protocol packet send/receive. */
+    isEnabled(): boolean;
+    /**
+     * Requires `protocol:send`, `service.cmd` declared in `manifest.protocolCommands`, and the host
+     * protocol-packet setting enabled.
+     */
+    send<TReq, TResp>(
+      service: ProtocolService<TReq, TResp>,
+      ...args: TReq extends void
+        ? [input?: TReq, options?: ProtocolSendOptions]
+        : [input: TReq, options?: ProtocolSendOptions]
+    ): Promise<TResp>;
+    /**
+     * Requires `protocol:receive`, `service.cmd` declared in `manifest.protocolPushCommands`, and the host
+     * protocol-packet setting enabled.
+     */
+    onPush<TPayload>(
+      service: ProtocolPushService<TPayload>,
+      listener: (payload: TPayload, ctx: ProtocolPushContext) => void | Promise<void>,
+    ): Disposable;
   };
 
   readonly media: {

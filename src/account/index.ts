@@ -5,11 +5,13 @@ import { ChatStore } from '@acidify/cecilia-core/chat-store/service';
 import { ChatClient } from '@acidify/cecilia-core/client';
 import type { ChatContext } from '@acidify/cecilia-core/context';
 import { AppError } from '@acidify/cecilia-core/errors';
+import { ProtocolService } from '@acidify/cecilia-core/protocol/service';
 import { trackAccountAlerts, trackAccountStatus } from '@acidify/cecilia-core/status';
 import { RpcPlugin } from '@acidify/cecilia-rpc';
 import { PortRpcServer } from '@acidify/cecilia-rpc/port-server';
+import type { RpcContext } from '@acidify/cecilia-rpc/procedures';
 import { CoreRpc } from '@acidify/cecilia-rpc/service';
-import type { Logger, LogMessage } from '@fraqjs/kernel';
+import type { LogMessage } from '@fraqjs/kernel';
 import type { MessagePortMain } from 'electron';
 
 import type { AccountMessage, HostMessage, LocalFileUploadRequest } from './control.ts';
@@ -26,11 +28,15 @@ const post = (message: AccountMessage) => parent.postMessage(message);
 const describe = formatAccountError;
 
 const secrets = new HostSecrets();
-let rpc: PortRpcServer<{ logger: Logger }> | undefined;
+let rpc: PortRpcServer<RpcContext> | undefined;
+let rpcLogger: RpcContext['logger'] | undefined;
 let client: ChatClient | undefined;
 let store: ChatStore | undefined;
-/** Windows that connect before the context has started wait here. */
-const waitingPorts: MessagePortMain[] = [];
+let protocolService: ProtocolService | undefined;
+/** Latest opt-in state synced from the main process (buffered if received before context start). */
+let pendingProtocolPacketsEnabled: boolean | undefined;
+/** Windows or host sessions that connect before the context has started wait here. */
+const waitingPorts: Array<{ port: MessagePortMain; role: 'host' | 'window' }> = [];
 let stopping = false;
 let starting: Promise<void> | undefined;
 let stop: (() => Promise<void>) | undefined;
@@ -64,8 +70,10 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   stop = async () => {
     rpc?.dispose();
     rpc = undefined;
+    rpcLogger = undefined;
     client = undefined;
     store = undefined;
+    protocolService = undefined;
     stopStatus?.();
     stopStatus = undefined;
     stopAlerts?.();
@@ -75,14 +83,21 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   await ctx.start();
   if (stopping) return;
   const coreRpc = ctx.resolve(CoreRpc);
-  rpc = new PortRpcServer({
+  rpcLogger = coreRpc.logger;
+  rpc = new PortRpcServer<RpcContext>({
     router: coreRpc.router,
-    createContext: () => ({ logger: coreRpc.logger }),
+    createContext: () => ({ logger: coreRpc.logger, caller: 'window' }),
     onError: (error, path) => coreRpc.logger.error(`RPC ${path} failed`, error),
   });
   client = ctx.resolve(ChatClient);
   store = ctx.resolve(ChatStore);
-  for (const port of waitingPorts.splice(0)) rpc.connect(port);
+  protocolService = ctx.resolve(ProtocolService);
+  if (pendingProtocolPacketsEnabled !== undefined) {
+    protocolService.setEnabled(pendingProtocolPacketsEnabled);
+  }
+  for (const { port, role } of waitingPorts.splice(0)) {
+    rpc.connect(port, () => ({ logger: coreRpc.logger, caller: role }));
+  }
   stopStatus = await trackAccountStatus(ctx, (status) => {
     if (!stopping) post({ type: 'status', status });
   });
@@ -181,11 +196,21 @@ parent.on('message', (event: { data: HostMessage; ports: MessagePortMain[] }) =>
         process.exit(1);
       });
       break;
-    case 'connect':
+    case 'connect': {
+      const role = message.role === 'host' ? 'host' : 'window';
       for (const port of event.ports) {
-        if (rpc) rpc.connect(port);
-        else waitingPorts.push(port);
+        if (rpc && rpcLogger) {
+          const logger = rpcLogger;
+          rpc.connect(port, () => ({ logger, caller: role }));
+        } else {
+          waitingPorts.push({ port, role });
+        }
       }
+      break;
+    }
+    case 'set-protocol-packets-enabled':
+      pendingProtocolPacketsEnabled = message.enabled;
+      protocolService?.setEnabled(message.enabled);
       break;
     case 'secret-result':
       secrets.settle(message.id, message.value, message.error);

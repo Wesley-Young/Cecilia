@@ -37,6 +37,11 @@
       "types": "./dist/main.d.ts",
       "import": "./dist/main.js"
     },
+    "./protocol": {
+      "cecilia-source": "./src/protocol.ts",
+      "types": "./dist/protocol.d.ts",
+      "import": "./dist/protocol.js"
+    },
     "./renderer": {
       "cecilia-source": "./src/renderer.ts",
       "types": "./dist/renderer.d.ts",

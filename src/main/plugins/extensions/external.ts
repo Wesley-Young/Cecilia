@@ -11,6 +11,11 @@ import {
   type PluginConfigSchema,
   pluginApiVersion,
 } from '@acidify/cecilia-core/model/extension';
+import {
+  checkProtocolCommandAllowed,
+  maxProtocolCommandsPerPlugin,
+  protocolCommandPattern,
+} from '@acidify/cecilia-core/model/protocol';
 import { parseSemVer, satisfiesMinVersion } from '@acidify/cecilia-core/model/semver';
 import type { Logger } from '@fraqjs/kernel';
 import { z } from 'zod';
@@ -171,6 +176,11 @@ const configFieldSchema: z.ZodType<PluginConfigField> = z.discriminatedUnion('ty
   }),
 ]);
 
+const protocolCommandListSchema = z
+  .array(z.string().trim().regex(protocolCommandPattern, '协议命令格式无效（不允许通配符或空白字符）'))
+  .max(maxProtocolCommandsPerPlugin, `单插件最多声明 ${maxProtocolCommandsPerPlugin} 个协议命令`)
+  .optional();
+
 const externalManifestSchema = z.object({
   apiVersion: z.number({ error: `manifest.json 缺少有效的 apiVersion（必须为 ${pluginApiVersion}）` }).int(),
   id: z.string().trim().regex(extensionIdPattern, '插件 ID 格式无效（仅允许小写字母、数字和 . _ -）'),
@@ -185,6 +195,8 @@ const externalManifestSchema = z.object({
     .refine((value) => parseSemVer(value) !== null, 'minCeciliaVersion 必须为有效的 SemVer 版本号')
     .optional(),
   permissions: z.array(z.enum(extensionPermissions)).default([]),
+  protocolCommands: protocolCommandListSchema,
+  protocolPushCommands: protocolCommandListSchema,
   main: z.string().trim().min(1).max(200).optional(),
   renderer: z.string().trim().min(1).max(200).optional(),
   styles: z.string().trim().min(1).max(200).optional(),
@@ -326,6 +338,34 @@ export async function loadExternalExtensionManifest(
       ? { ...schemaDefaults, ...(data.defaultConfig ?? {}) }
       : undefined;
 
+  const permissions = [...new Set(data.permissions)];
+  const protocolCommands = data.protocolCommands ? [...new Set(data.protocolCommands)] : [];
+  const protocolPushCommands = data.protocolPushCommands ? [...new Set(data.protocolPushCommands)] : [];
+  const hasProtocolSend = permissions.includes('protocol:send');
+  const hasProtocolReceive = permissions.includes('protocol:receive');
+
+  if (hasProtocolSend && protocolCommands.length === 0) {
+    throw new AppError('bad_request', '声明 protocol:send 权限时必须在 protocolCommands 中列出具体命令');
+  }
+  if (!hasProtocolSend && protocolCommands.length > 0) {
+    throw new AppError('bad_request', '声明 protocolCommands 时必须同时申请 protocol:send 权限');
+  }
+  if (hasProtocolReceive && protocolPushCommands.length === 0) {
+    throw new AppError('bad_request', '声明 protocol:receive 权限时必须在 protocolPushCommands 中列出具体推送命令');
+  }
+  if (!hasProtocolReceive && protocolPushCommands.length > 0) {
+    throw new AppError('bad_request', '声明 protocolPushCommands 时必须同时申请 protocol:receive 权限');
+  }
+  if ((hasProtocolSend || hasProtocolReceive) && !mainPath) {
+    throw new AppError('bad_request', '使用底层协议收发权限的插件必须提供 main 后台入口');
+  }
+  for (const cmd of [...protocolCommands, ...protocolPushCommands]) {
+    const check = checkProtocolCommandAllowed(cmd);
+    if (!check.ok) {
+      throw new AppError('bad_request', check.reason ?? `插件声明了禁止访问的协议命令：${cmd}`);
+    }
+  }
+
   const manifest: ExtensionManifest = {
     id: data.id,
     name: data.name,
@@ -337,7 +377,9 @@ export async function loadExternalExtensionManifest(
     essential: false,
     toggleable: true,
     defaultEnabled: false,
-    permissions: [...new Set(data.permissions)],
+    permissions,
+    ...(protocolCommands.length > 0 ? { protocolCommands } : {}),
+    ...(protocolPushCommands.length > 0 ? { protocolPushCommands } : {}),
     ...(configSchema ? { configSchema } : {}),
     ...(data.update ? { update: data.update } : {}),
     ...(mainPath ? { hasMainEntry: true } : {}),

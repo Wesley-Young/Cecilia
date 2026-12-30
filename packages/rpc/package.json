@@ -42,6 +42,10 @@
       "cecilia-source": "./src/port-server.ts",
       "default": "./src/port-server.ts"
     },
+    "./procedures": {
+      "cecilia-source": "./src/procedures.ts",
+      "default": "./src/procedures.ts"
+    },
     "./router": {
       "cecilia-source": "./src/router.ts",
       "default": "./src/router.ts"

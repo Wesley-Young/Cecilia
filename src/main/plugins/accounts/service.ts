@@ -42,6 +42,8 @@ export interface BackendState {
   connection: BackendConnectionState;
   /** Remote daemon application version reported during handshake, when connected in remote mode. */
   serverVersion?: string | undefined;
+  /** Whether the connected remote daemon allows plugin raw protocol packet send/receive. */
+  allowPluginProtocolPackets?: boolean | undefined;
   /** Most recent connection or authentication failure message, cleared once connected. */
   error?: string | undefined;
 }
@@ -121,6 +123,7 @@ export interface AccountRunner extends AccountsSession {
   mutateCore<TOutput = unknown>(path: string, input?: unknown, signal?: AbortSignal): Promise<TOutput>;
   subscribeCore<TData = unknown>(path: string, input: unknown, handlers: CoreRpcSubscribeHandlers<TData>): () => void;
   fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
+  setPluginProtocolPacketsEnabled(enabled: boolean): void;
   onSystemResume(sleepMs?: number): void;
   dispose(): Promise<void>;
 }
@@ -187,6 +190,9 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
 
   /** Fetches fresh `0x773_0` channel cipher and `0x102a_1` clientKey from the active account backend. */
   abstract fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials>;
+
+  /** Syncs the desktop opt-in switch for plugin raw protocol packet send/receive to the active backend. */
+  abstract setPluginProtocolPacketsEnabled(enabled: boolean): void;
 
   /** Notifies the active backend that the host machine resumed from system sleep. */
   abstract onSystemResume(sleepMs?: number): void;

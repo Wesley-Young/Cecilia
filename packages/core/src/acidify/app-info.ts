@@ -110,11 +110,23 @@ export interface PcAppInfoSummary {
   subAppId: number;
 }
 
-/** Extracts `qua`, `version` (`CurrentVersion`), and `subAppId` from a `PcAppInfo` JSON string. */
-export function parsePcAppInfoSummary(appInfoJson: string): PcAppInfoSummary {
-  const payload = JSON.parse(appInfoJson) as PcAppInfoPayload;
+/** Non-sensitive protocol/client metadata derived from a serialized `PcAppInfo` JSON string. */
+export interface PcAppInfoProtocolFields {
+  os: string;
+  vendorOs: string;
+  kernel: string;
+  currentVersion: string;
+  buildVersion: number;
+  appId: number;
+  subAppId: number;
+  packageName: string;
+  qua: string;
+  ssoVersion: number;
+}
+
+function buildQua(os: string, currentVersion: string): string {
   let osTag: string;
-  switch (payload.Os.toLowerCase()) {
+  switch (os.toLowerCase()) {
     case 'windows':
       osTag = 'WIN';
       break;
@@ -126,11 +138,34 @@ export function parsePcAppInfoSummary(appInfoJson: string): PcAppInfoSummary {
       osTag = 'LNX';
       break;
     default:
-      osTag = payload.Os.toUpperCase();
+      osTag = os.toUpperCase();
   }
+  return `V1_${osTag}_NQ_${currentVersion.replaceAll('-', '_')}_GW_B`;
+}
+
+/** Extracts `qua`, `version` (`CurrentVersion`), and `subAppId` from a `PcAppInfo` JSON string. */
+export function parsePcAppInfoSummary(appInfoJson: string): PcAppInfoSummary {
+  const payload = JSON.parse(appInfoJson) as PcAppInfoPayload;
   return {
-    qua: `V1_${osTag}_NQ_${payload.CurrentVersion.replaceAll('-', '_')}_GW_B`,
+    qua: buildQua(payload.Os, payload.CurrentVersion),
     version: payload.CurrentVersion,
     subAppId: payload.SubAppId,
+  };
+}
+
+/** Extracts non-sensitive client and protocol metadata from a `PcAppInfo` JSON string. */
+export function parsePcAppInfoProtocolFields(appInfoJson: string): PcAppInfoProtocolFields {
+  const payload = JSON.parse(appInfoJson) as PcAppInfoPayload;
+  return {
+    os: payload.Os,
+    vendorOs: payload.VendorOs,
+    kernel: payload.Kernel,
+    currentVersion: payload.CurrentVersion,
+    buildVersion: payload.AppClientVersion,
+    appId: payload.AppId,
+    subAppId: payload.SubAppId,
+    packageName: payload.PackageName,
+    qua: buildQua(payload.Os, payload.CurrentVersion),
+    ssoVersion: payload.SsoVersion,
   };
 }

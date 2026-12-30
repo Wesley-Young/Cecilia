@@ -88,7 +88,7 @@ export class RemoteAccountBackend implements AccountRunner {
   private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
   private readonly connectionListeners = new Set<
-    (state: Http2ConnectionState, error?: string, serverVersion?: string) => void
+    (state: Http2ConnectionState, error?: string, serverVersion?: string, allowPluginProtocolPackets?: boolean) => void
   >();
 
   private status: AccountStatus = { login: 'offline', unread: 0 };
@@ -96,6 +96,7 @@ export class RemoteAccountBackend implements AccountRunner {
   private connectionState: Http2ConnectionState = 'disconnected';
   private connectionError: string | undefined;
   private serverVersion: string | undefined;
+  private allowPluginProtocolPackets: boolean | undefined;
   private hasInitialSnapshot = false;
   private stopControlStream: (() => void) | undefined;
   private offClientState: (() => void) | undefined;
@@ -117,12 +118,23 @@ export class RemoteAccountBackend implements AccountRunner {
     state: Http2ConnectionState;
     error?: string | undefined;
     serverVersion?: string | undefined;
+    allowPluginProtocolPackets?: boolean | undefined;
   } {
-    return { state: this.connectionState, error: this.connectionError, serverVersion: this.serverVersion };
+    return {
+      state: this.connectionState,
+      error: this.connectionError,
+      serverVersion: this.serverVersion,
+      allowPluginProtocolPackets: this.allowPluginProtocolPackets,
+    };
   }
 
   onConnectionChange(
-    listener: (state: Http2ConnectionState, error?: string, serverVersion?: string) => void,
+    listener: (
+      state: Http2ConnectionState,
+      error?: string,
+      serverVersion?: string,
+      allowPluginProtocolPackets?: boolean,
+    ) => void,
   ): () => void {
     this.connectionListeners.add(listener);
     return () => {
@@ -162,6 +174,7 @@ export class RemoteAccountBackend implements AccountRunner {
       this.accountsState = snapshot.accounts;
       this.status = snapshot.status;
       this.serverVersion = snapshot.serverVersion || undefined;
+      this.allowPluginProtocolPackets = snapshot.allowPluginProtocolPackets === true;
       this.connectionState = 'connected';
       this.connectionError = undefined;
       this.hasInitialSnapshot = true;
@@ -393,6 +406,10 @@ export class RemoteAccountBackend implements AccountRunner {
     }
   }
 
+  setPluginProtocolPacketsEnabled(_enabled: boolean): void {
+    // Remote daemon enforces its own `--allow-plugin-protocol-packets` flag independently.
+  }
+
   async dispose(): Promise<void> {
     this.stopping = true;
     this.offClientState?.();
@@ -417,14 +434,27 @@ export class RemoteAccountBackend implements AccountRunner {
     });
   }
 
-  private emitConnection(state: Http2ConnectionState, error: string | undefined, serverVersion = this.serverVersion) {
-    if (this.connectionState === state && this.connectionError === error && this.serverVersion === serverVersion) {
+  private emitConnection(
+    state: Http2ConnectionState,
+    error: string | undefined,
+    serverVersion = this.serverVersion,
+    allowPluginProtocolPackets = this.allowPluginProtocolPackets,
+  ) {
+    if (
+      this.connectionState === state &&
+      this.connectionError === error &&
+      this.serverVersion === serverVersion &&
+      this.allowPluginProtocolPackets === allowPluginProtocolPackets
+    ) {
       return;
     }
     this.connectionState = state;
     this.connectionError = error;
     this.serverVersion = serverVersion;
-    for (const listener of this.connectionListeners) listener(state, error, serverVersion);
+    this.allowPluginProtocolPackets = allowPluginProtocolPackets;
+    for (const listener of this.connectionListeners) {
+      listener(state, error, serverVersion, allowPluginProtocolPackets);
+    }
   }
 
   private setStatus(status: AccountStatus) {
@@ -454,9 +484,12 @@ export class RemoteAccountBackend implements AccountRunner {
   private applyControlFrame(frame: ControlStreamFrame) {
     switch (frame.kind) {
       case 'snapshot':
-        if (frame.serverVersion) {
-          this.emitConnection(this.connectionState, this.connectionError, frame.serverVersion);
-        }
+        this.emitConnection(
+          this.connectionState,
+          this.connectionError,
+          frame.serverVersion || this.serverVersion,
+          frame.allowPluginProtocolPackets === true,
+        );
         this.updateAccountsState(frame.accounts);
         this.setStatus(frame.status);
         break;

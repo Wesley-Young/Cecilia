@@ -195,9 +195,11 @@ export const ProtocolPlugin = definePlugin({
           }
           const statusByKind: Record<AppErrorKind, number> = {
             bad_request: 400,
+            forbidden: 403,
             precondition_failed: 403,
             not_found: 404,
             conflict: 409,
+            too_many_requests: 429,
             bad_gateway: 502,
           };
           const status = error instanceof AppError ? statusByKind[error.kind] : 500;

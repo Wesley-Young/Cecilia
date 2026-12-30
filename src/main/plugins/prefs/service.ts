@@ -328,6 +328,8 @@ export interface ShellPrefs {
   customCssEnabled: boolean;
   /** Whether Developer Mode is enabled (local plugin linking, hot reload, and inspection tools). */
   developerMode: boolean;
+  /** Whether plugins are explicitly allowed to send and receive low-level QQ protocol packets (default `false`). */
+  allowPluginProtocolPackets: boolean;
   /** Saved account backend mode (`local` colocated process or `remote` HTTP/2 daemon). */
   backendMode: BackendMode;
   /** Saved remote daemon URL used when `backendMode` is `'remote'`. */
@@ -367,6 +369,7 @@ const defaultPrefs: ShellPrefs = {
   proxyUrl: '',
   customCssEnabled: false,
   developerMode: false,
+  allowPluginProtocolPackets: false,
   backendMode: 'local',
   remoteUrl: '',
   remoteInsecure: false,
@@ -408,6 +411,10 @@ function parsePrefs(raw: unknown, defaults: ShellPrefs): ShellPrefs {
     customCssEnabled:
       typeof record.customCssEnabled === 'boolean' ? record.customCssEnabled : defaults.customCssEnabled,
     developerMode: typeof record.developerMode === 'boolean' ? record.developerMode : defaults.developerMode,
+    allowPluginProtocolPackets:
+      typeof record.allowPluginProtocolPackets === 'boolean'
+        ? record.allowPluginProtocolPackets
+        : defaults.allowPluginProtocolPackets,
     backendMode: rawBackendMode === 'remote' && !normalizedRemote ? 'local' : rawBackendMode,
     remoteUrl: normalizedRemote ?? '',
     remoteInsecure: typeof record.remoteInsecure === 'boolean' ? record.remoteInsecure : defaults.remoteInsecure,
@@ -528,6 +535,7 @@ export class ShellPrefsStore {
       proxyUrl: nextProxyUrl,
       customCssEnabled: patch.customCssEnabled ?? this.current.customCssEnabled,
       developerMode: patch.developerMode ?? this.current.developerMode,
+      allowPluginProtocolPackets: patch.allowPluginProtocolPackets ?? this.current.allowPluginProtocolPackets,
       backendMode: nextBackendMode,
       remoteUrl: nextRemoteUrl,
       remoteInsecure: patch.remoteInsecure ?? this.current.remoteInsecure,
@@ -550,6 +558,7 @@ export class ShellPrefsStore {
       next.proxyUrl === this.current.proxyUrl &&
       next.customCssEnabled === this.current.customCssEnabled &&
       next.developerMode === this.current.developerMode &&
+      next.allowPluginProtocolPackets === this.current.allowPluginProtocolPackets &&
       next.backendMode === this.current.backendMode &&
       next.remoteUrl === this.current.remoteUrl &&
       next.remoteInsecure === this.current.remoteInsecure &&

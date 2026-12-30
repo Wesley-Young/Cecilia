@@ -72,6 +72,7 @@ import type {
 } from '#core/model/notification.ts';
 import { isSendableDatalinePeer, type Peer, peerKey } from '#core/model/peer.ts';
 import { concatBytes, encodeBytesField, encodeStringField, encodeVarintField } from '#core/model/protobuf.ts';
+import type { ProtocolContextSnapshot, RawSsoPushPacket, RawSsoResponse } from '#core/model/protocol.ts';
 import type {
   QzoneCommentPage,
   QzoneCommentRef,
@@ -1950,6 +1951,46 @@ export class MockClient extends ChatClient {
     const groupName =
       peer.scene === 'group' ? this.groupList.find((candidate) => candidate.uin === peer.uin)?.name : undefined;
     return encodeMockCommonMessage(peer, message, this.self?.uin ?? 10001, groupName);
+  }
+
+  getProtocolContext(): ProtocolContextSnapshot | null {
+    const self = this.self;
+    if (!self) return null;
+    return {
+      self: { uin: self.uin, uid: `u_mock_${self.uin}` },
+      protocol: { kind: 'pc', ssoVersion: 12 },
+      app: {
+        os: 'Linux',
+        vendorOs: 'linux',
+        kernel: 'Linux',
+        currentVersion: '3.2.15-30366',
+        buildVersion: 30366,
+        appId: 1600001615,
+        subAppId: 537258424,
+        packageName: 'com.tencent.qq',
+        qua: 'V1_LNX_NQ_3.2.15_30366_GW_B',
+      },
+    };
+  }
+
+  sendRawPacket(_cmd: string, _payload: Uint8Array, _options?: { timeoutMs?: number }): Promise<RawSsoResponse> {
+    return Promise.reject(new AppError('precondition_failed', '模拟账号不支持发送底层 QQ 协议包'));
+  }
+
+  onPushPacket(_command: string, _listener: (packet: RawSsoPushPacket) => void): () => void {
+    return () => {};
+  }
+
+  async resolveUid(uin: number): Promise<string | null> {
+    this.ensureOnline();
+    if (!Number.isSafeInteger(uin) || uin <= 0) return null;
+    return `u_mock_${uin}`;
+  }
+
+  async resolveUin(uid: string): Promise<number | null> {
+    this.ensureOnline();
+    const match = /^u_mock_([1-9]\d{3,10})$/.exec(uid.trim());
+    return match ? Number(match[1]) : null;
   }
 
   private setState(state: LoginState) {

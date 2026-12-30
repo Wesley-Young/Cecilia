@@ -21,6 +21,7 @@ interface CliOptions {
   tlsCert?: string | undefined;
   tlsKey?: string | undefined;
   allowNoToken?: boolean | undefined;
+  allowPluginProtocolPackets?: boolean | undefined;
   printReady?: boolean | undefined;
 }
 
@@ -85,6 +86,7 @@ async function run(options: CliOptions) {
     tls,
     appVersion: manifest.version,
     mock: false,
+    allowPluginProtocolPackets: options.allowPluginProtocolPackets === true,
   });
 
   let stopping = false;
@@ -149,6 +151,11 @@ program
   )
   .option('--tls-key <file>', 'PEM TLS private key file', env.CECILIA_TLS_KEY?.trim() || undefined)
   .option('--allow-no-token', 'Allow binding a non-loopback address without bearer token auth', false)
+  .option(
+    '--allow-plugin-protocol-packets',
+    'Allow connected clients to send/receive raw QQ protocol packets on behalf of plugins (high risk)',
+    env.CECILIA_ALLOW_PLUGIN_PROTOCOL_PACKETS === '1',
+  )
   .option(
     '--print-ready',
     'Print a machine-readable CECILIA_SERVER_READY JSON line on stdout',

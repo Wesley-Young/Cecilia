@@ -128,4 +128,6 @@ export interface AccountConfig {
   mockQuiet?: boolean | undefined;
   /** Seed settings written once when starting a freshly added account profile. */
   initialSettings?: AccountSettings | undefined;
+  /** Whether plugins are permitted to send/receive raw protocol packets on this account backend. */
+  allowPluginProtocolPackets?: boolean | undefined;
 }

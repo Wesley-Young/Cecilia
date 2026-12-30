@@ -30,6 +30,8 @@ export interface ControlStateSnapshot {
   status: AccountStatus;
   protocolVersion: number;
   serverVersion: string;
+  /** Whether the remote daemon explicitly enabled plugin raw protocol packet send/receive. */
+  allowPluginProtocolPackets?: boolean | undefined;
 }
 
 export type ControlAddAccountPayload = AddAccountInput;
@@ -39,7 +41,14 @@ export interface ControlAccountIdPayload {
 }
 
 export type ControlStreamFrame =
-  | { kind: 'snapshot'; accounts: AccountsState; status: AccountStatus; protocolVersion: number; serverVersion: string }
+  | {
+      kind: 'snapshot';
+      accounts: AccountsState;
+      status: AccountStatus;
+      protocolVersion: number;
+      serverVersion: string;
+      allowPluginProtocolPackets?: boolean | undefined;
+    }
   | { kind: 'accounts'; state: AccountsState }
   | { kind: 'status'; status: AccountStatus }
   | { kind: 'alert'; alert: MessageAlert }

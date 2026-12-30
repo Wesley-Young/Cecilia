@@ -44,11 +44,13 @@ export interface LocalFileUploadError {
 /** Main process → account process. */
 export type HostMessage =
   | { type: 'init'; config: AccountConfig }
-  /** Carries a MessagePort for a new RPC connection. */
-  | { type: 'connect' }
+  /** Carries a MessagePort for a new RPC connection (`role` defaults to `'window'` when omitted). */
+  | { type: 'connect'; role?: 'host' | 'window' | undefined }
   | { type: 'stop' }
   | { type: 'secret-result'; id: number; value?: string | undefined; error?: string }
   | { type: 'upload-local-file'; id: number; request: LocalFileUploadRequest }
+  /** Syncs the desktop opt-in switch for plugin raw protocol packet send/receive at runtime. */
+  | { type: 'set-protocol-packets-enabled'; enabled: boolean }
   /** Host resumed from system sleep; `sleepMs` is the elapsed sleep duration when known. */
   | { type: 'system-resume'; sleepMs?: number | undefined };
 

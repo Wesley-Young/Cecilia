@@ -71,6 +71,8 @@ export interface CeciliaDaemonOptions {
   appVersion?: string | undefined;
   /** Run in mock mode instead of real QQ accounts (requires `loadMockClient` in dev builds). */
   mock: boolean;
+  /** Whether to allow desktop plugins to send/receive raw QQ protocol packets through this daemon (default `false`). */
+  allowPluginProtocolPackets?: boolean | undefined;
   /** Optional lazy loader for `MockPlugin` so standalone production bundles never import `mock` or `silk-wasm`. */
   loadMockClient?: (() => Promise<(ctx: ChatContext) => void>) | undefined;
 }
@@ -258,7 +260,7 @@ export class CeciliaDaemon {
           updates: this.activeUpdates,
         };
       },
-      createContext: () => ({ logger: this.logger }),
+      createContext: () => ({ logger: this.logger, caller: 'host' as const }),
       authToken: this.options.authToken,
       appVersion: this.appVersion,
       onError: (error, path) => this.logger.error(`RPC ${path} failed`, error),
@@ -294,6 +296,11 @@ export class CeciliaDaemon {
     const hostForUrl = address.address.includes(':') ? `[${address.address}]` : address.address;
     const url = `${scheme}://${hostForUrl}:${address.port}`;
     this.logger.info(`Cecilia HTTP/2 daemon listening on ${url} (mock=${this.options.mock})`);
+    if (this.options.allowPluginProtocolPackets) {
+      this.logger.warn(
+        'Plugin raw protocol packet send/receive is ENABLED on this daemon (--allow-plugin-protocol-packets)',
+      );
+    }
     return { url, host: address.address, port: address.port };
   }
 
@@ -365,6 +372,7 @@ export class CeciliaDaemon {
       profileId,
       profileDir,
       mock: this.options.mock,
+      allowPluginProtocolPackets: this.options.allowPluginProtocolPackets === true,
       ...(initialSettings ? { initialSettings } : {}),
     };
 
@@ -551,6 +559,7 @@ export class CeciliaDaemon {
         status: this.status,
         protocolVersion: h2ProtocolVersion,
         serverVersion: this.appVersion,
+        allowPluginProtocolPackets: this.options.allowPluginProtocolPackets === true,
       };
       sendCbor(
         stream,
@@ -647,6 +656,7 @@ export class CeciliaDaemon {
       status: this.status,
       protocolVersion: h2ProtocolVersion,
       serverVersion: this.appVersion,
+      allowPluginProtocolPackets: this.options.allowPluginProtocolPackets === true,
     });
   }
 }
