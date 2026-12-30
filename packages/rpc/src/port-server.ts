@@ -29,18 +29,18 @@ export interface PortServerOptions<TContext> {
  */
 export function servePort<TContext>(port: MessagePortServerLike, options: PortServerOptions<TContext>): () => void {
   const { router } = options;
-  const subscriptions = new Map<number, AbortController>();
+  const inFlight = new Map<number, AbortController>();
   const send = (message: PortServerMessage) => port.postMessage(message);
 
   const handle = async (message: PortClientMessage) => {
     if (message.kind === 'stop') {
-      subscriptions.get(message.id)?.abort();
-      subscriptions.delete(message.id);
+      inFlight.get(message.id)?.abort();
+      inFlight.delete(message.id);
       return;
     }
     const { id, type, path, input } = message;
     const abort = new AbortController();
-    if (type === 'subscription') subscriptions.set(id, abort);
+    inFlight.set(id, abort);
     const ctx = options.createContext();
     try {
       const result = await callProcedure({
@@ -52,6 +52,7 @@ export function servePort<TContext>(port: MessagePortServerLike, options: PortSe
         signal: abort.signal,
         batchIndex: 0,
       });
+      if (abort.signal.aborted) return;
       if (type !== 'subscription') {
         send({ kind: 'result', id, data: result });
         return;
@@ -72,13 +73,13 @@ export function servePort<TContext>(port: MessagePortServerLike, options: PortSe
         error: getErrorShape({ config: router._def._config, error, type, path, input, ctx }),
       });
     } finally {
-      if (type === 'subscription') subscriptions.delete(id);
+      inFlight.delete(id);
     }
   };
 
   const close = () => {
-    for (const abort of subscriptions.values()) abort.abort();
-    subscriptions.clear();
+    for (const abort of inFlight.values()) abort.abort();
+    inFlight.clear();
   };
 
   port.on('message', (event) => void handle(event.data as PortClientMessage));

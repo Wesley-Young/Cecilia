@@ -11,7 +11,7 @@ export const ChatStorePlugin = definePlugin({
   name: 'chat-store',
   inject: { kysely: KyselyService, client: ChatClient, contacts: ContactService, faces: FaceService },
   provides: [ChatStore],
-  apply(ctx, options: { mediaDir: string; uploadsDir: string }) {
+  apply(ctx, options: { mediaDir: string; uploadsDir: string; searchDbPath?: string | undefined }) {
     ctx.kysely.schemas.register(messageSchema);
     const store = new ChatStore(
       ctx,
@@ -21,6 +21,7 @@ export const ChatStorePlugin = definePlugin({
       ctx.faces,
       options.mediaDir,
       options.uploadsDir,
+      options.searchDbPath,
     );
     ctx.provide(ChatStore, store);
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));

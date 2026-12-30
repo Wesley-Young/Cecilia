@@ -292,5 +292,21 @@ export const messageSchema: SchemaDefinition = {
         `.execute(db);
       },
     },
+    '012_message_search_global_indexes': {
+      async up(db) {
+        await sql`
+          create index cecilia_messages_sender_time
+          on cecilia_messages (sender_uin, time desc, id desc)
+        `.execute(db);
+        await sql`
+          create index cecilia_message_types_global_lookup
+          on cecilia_message_types (type, time desc, message_id desc)
+        `.execute(db);
+        await sql`
+          create index cecilia_messages_time
+          on cecilia_messages (time desc, id desc)
+        `.execute(db);
+      },
+    },
   },
 };

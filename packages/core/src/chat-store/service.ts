@@ -173,6 +173,7 @@ export class ChatStore {
     faces: FaceService,
     mediaDir: string,
     uploadsDir: string,
+    searchDbPath?: string,
   ) {
     this.ctx = ctx;
     this.kysely = kysely;
@@ -192,7 +193,7 @@ export class ChatStore {
     });
     this.quotes = new QuoteResolver(ctx, kysely, client);
     this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
-    this.searchIndex = new MessageSearchIndex(ctx, kysely, client, contacts);
+    this.searchIndex = new MessageSearchIndex(ctx, kysely, client, contacts, searchDbPath);
     this.outgoing = new OutgoingCoordinator(ctx, kysely, client, contacts, faces, this.images, this.reactions, {
       senderName: (peer, uin) => this.senderName(peer, uin),
       withSenderNames: (peer, messages, options) => this.withSenderNames(peer, messages, options),
@@ -618,13 +619,14 @@ export class ChatStore {
     windows: readonly SearchDateWindow[],
     type: SearchMessageType = 'all',
     senderUins?: readonly number[],
+    signal?: AbortSignal,
   ): Promise<SearchActiveDatesResult> {
-    return this.searchIndex.getActiveDates(peer, windows, type, senderUins);
+    return this.searchIndex.getActiveDates(peer, windows, type, senderUins, signal);
   }
 
   /** Lists distinct speakers with sent local messages in `peer`, ordered by most recent message first. */
-  getSearchSenders(peer: Peer): Promise<MessageSearchSender[]> {
-    return this.searchIndex.getSenders(peer);
+  getSearchSenders(peer: Peer, signal?: AbortSignal): Promise<MessageSearchSender[]> {
+    return this.searchIndex.getSenders(peer, signal);
   }
 
   /** Loads the messages inside a forwarded bundle from the server. */

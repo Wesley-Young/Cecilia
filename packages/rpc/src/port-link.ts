@@ -64,7 +64,7 @@ export class PortConnection {
     const call = this.calls.get(id);
     if (!call) return;
     this.calls.delete(id);
-    if (call.type === 'subscription' && call.sent) this.post({ kind: 'stop', id });
+    if (call.type !== 'mutation' && call.sent) this.post({ kind: 'stop', id });
   }
 
   private send(id: number, call: Call) {

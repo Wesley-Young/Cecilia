@@ -118,7 +118,7 @@ export function messageRoutes(store: ChatStore) {
             '无效的日期范围',
           ),
       )
-      .query(({ input }) =>
+      .query(({ input, signal }) =>
         store.searchMessages({
           peer: input.peer,
           query: input.query,
@@ -129,6 +129,7 @@ export function messageRoutes(store: ChatStore) {
           ...(input.senderUins && input.senderUins.length > 0 ? { senderUins: input.senderUins } : {}),
           cursor: input.cursor ?? undefined,
           limit: input.limit,
+          signal,
         }),
       ),
     searchIndexState: publicProcedure.query(() => store.getSearchIndexState()),
@@ -149,10 +150,12 @@ export function messageRoutes(store: ChatStore) {
             .max(62),
         }),
       )
-      .query(({ input }) => store.getSearchActiveDates(input.peer, input.windows, input.type, input.senderUins)),
+      .query(({ input, signal }) =>
+        store.getSearchActiveDates(input.peer, input.windows, input.type, input.senderUins, signal),
+      ),
     searchSenders: publicProcedure
       .input(z.object({ peer: peerInput }))
-      .query(({ input }) => store.getSearchSenders(input.peer)),
+      .query(({ input, signal }) => store.getSearchSenders(input.peer, signal)),
     send: publicProcedure
       .input(
         z.object({

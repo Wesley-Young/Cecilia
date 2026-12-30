@@ -41,8 +41,9 @@ export function createAccount(
 ): ChatContext {
   const ctx = ChatContext.create(undefined);
   ctx.install(HostSecretsPlugin, secrets);
+  const sqliteUrl = config.profileDir ? join(config.profileDir, 'cecilia.db') : ':memory:';
   ctx.install(KyselyPlugin, {
-    sqliteUrl: config.profileDir ? join(config.profileDir, 'cecilia.db') : ':memory:',
+    sqliteUrl,
     autoVacuum: { enabled: false },
   });
   ctx.install(DatabasePlugin);
@@ -57,6 +58,7 @@ export function createAccount(
   ctx.install(ChatStorePlugin, {
     mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
     uploadsDir: config.profileDir ? join(config.profileDir, 'outgoing-files') : '',
+    searchDbPath: config.profileDir ? sqliteUrl : undefined,
   });
   ctx.install(ConversationsPlugin);
   ctx.install(SyncPlugin);
