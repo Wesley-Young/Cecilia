@@ -63,13 +63,24 @@ export type Http2TransportErrorCode =
   | 'PAYLOAD_TOO_LARGE'
   | 'SERVICE_UNAVAILABLE';
 
+export type Http2ProtocolMismatch = 'client-outdated' | 'server-outdated';
+
+export interface Http2TransportErrorDetails {
+  protocolMismatch?: Http2ProtocolMismatch | undefined;
+  serverVersion?: string | undefined;
+}
+
 export class Http2TransportError extends Error {
   readonly code: Http2TransportErrorCode;
+  readonly protocolMismatch: Http2ProtocolMismatch | undefined;
+  readonly serverVersion: string | undefined;
 
-  constructor(code: Http2TransportErrorCode, message: string) {
+  constructor(code: Http2TransportErrorCode, message: string, details?: Http2TransportErrorDetails) {
     super(message);
     this.name = 'Http2TransportError';
     this.code = code;
+    this.protocolMismatch = details?.protocolMismatch;
+    this.serverVersion = details?.serverVersion;
   }
 }
 
@@ -161,23 +172,38 @@ function isFatalHttpStatus(status: number, error: Http2TransportError): boolean 
   return error.code === 'INCOMPATIBLE_PROTOCOL' || error.code === 'UNAUTHORIZED' || status === 404 || status === 405;
 }
 
+interface ParsedErrorBody {
+  message?: string | undefined;
+  serverProtocol?: number | undefined;
+  serverVersion?: string | undefined;
+}
+
+function classifyProtocolMismatch(serverProtocol: number | null): Http2ProtocolMismatch | undefined {
+  if (serverProtocol === null || serverProtocol === h2ProtocolVersion) return undefined;
+  return serverProtocol > h2ProtocolVersion ? 'client-outdated' : 'server-outdated';
+}
+
 function statusToTransportError(
   status: number,
   responseHeaders?: http2.IncomingHttpHeaders,
-  bodyMessage?: string,
+  errorBody?: ParsedErrorBody,
 ): Http2TransportError {
   if (status === 401 || status === 403) {
     return new Http2TransportError('UNAUTHORIZED', '远端服务认证失败，请检查访问令牌');
   }
   if (status === 426) {
-    if (bodyMessage) return new Http2TransportError('INCOMPATIBLE_PROTOCOL', bodyMessage);
-    const serverProtocol = parseProtocolHeader(responseHeaders?.[h2ProtocolHeader]) ?? 0;
+    const headerProtocol = parseProtocolHeader(responseHeaders?.[h2ProtocolHeader]);
+    const serverProtocol = errorBody?.serverProtocol ?? headerProtocol;
     const rawVersion = responseHeaders?.[h2AppVersionHeader];
-    const serverVersion = typeof rawVersion === 'string' ? rawVersion : undefined;
-    return new Http2TransportError(
-      'INCOMPATIBLE_PROTOCOL',
-      formatProtocolMismatchMessage(serverProtocol, h2ProtocolVersion, serverVersion),
-    );
+    const headerVersion = typeof rawVersion === 'string' && rawVersion ? rawVersion : undefined;
+    const serverVersion = errorBody?.serverVersion ?? headerVersion;
+    const protocolMismatch = classifyProtocolMismatch(serverProtocol);
+    const message =
+      errorBody?.message ?? formatProtocolMismatchMessage(serverProtocol ?? 0, h2ProtocolVersion, serverVersion);
+    return new Http2TransportError('INCOMPATIBLE_PROTOCOL', message, {
+      protocolMismatch,
+      serverVersion,
+    });
   }
   if (status === 413) {
     return new Http2TransportError('PAYLOAD_TOO_LARGE', '请求数据过大');
@@ -191,11 +217,25 @@ function statusToTransportError(
   return new Http2TransportError('SERVICE_UNAVAILABLE', `远端服务暂不可用（HTTP ${status}）`);
 }
 
-function tryExtractJsonMessage(chunks: readonly Buffer[], total: number): string | undefined {
+function tryExtractErrorBody(chunks: readonly Buffer[], total: number): ParsedErrorBody | undefined {
   if (total === 0 || total > 64 * 1024) return undefined;
   try {
-    const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as { message?: unknown };
-    return typeof parsed.message === 'string' && parsed.message ? parsed.message : undefined;
+    const parsed = JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as {
+      message?: unknown;
+      serverProtocol?: unknown;
+      serverVersion?: unknown;
+    };
+    return {
+      message: typeof parsed.message === 'string' && parsed.message ? parsed.message : undefined,
+      serverProtocol:
+        typeof parsed.serverProtocol === 'number' &&
+        Number.isSafeInteger(parsed.serverProtocol) &&
+        parsed.serverProtocol >= 0
+          ? parsed.serverProtocol
+          : undefined,
+      serverVersion:
+        typeof parsed.serverVersion === 'string' && parsed.serverVersion ? parsed.serverVersion : undefined,
+    };
   } catch {
     return undefined;
   }
@@ -265,6 +305,14 @@ export class Http2CoreClient {
 
   get lastError(): string | undefined {
     return this.lastErrorMessage;
+  }
+
+  get protocolMismatch(): Http2ProtocolMismatch | undefined {
+    return this.haltedError?.protocolMismatch;
+  }
+
+  get protocolServerVersion(): string | undefined {
+    return this.haltedError?.serverVersion;
   }
 
   onStateChange(listener: (state: Http2ConnectionState, error?: string) => void): () => void {
@@ -340,7 +388,7 @@ export class Http2CoreClient {
       req.on('end', () => {
         done(() => {
           if (status !== 200) {
-            reject(statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total)));
+            reject(statusToTransportError(status, responseHeaders, tryExtractErrorBody(chunks, total)));
             return;
           }
           try {
@@ -356,6 +404,10 @@ export class Http2CoreClient {
                 new Http2TransportError(
                   'INCOMPATIBLE_PROTOCOL',
                   formatProtocolMismatchMessage(serverProtocol, h2ProtocolVersion, serverVersion || undefined),
+                  {
+                    protocolMismatch: classifyProtocolMismatch(serverProtocol),
+                    serverVersion: serverVersion || undefined,
+                  },
                 ),
               );
               return;
@@ -432,7 +484,7 @@ export class Http2CoreClient {
       req.on('end', () => {
         finish(() => {
           if (status !== 200) {
-            const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total));
+            const err = statusToTransportError(status, responseHeaders, tryExtractErrorBody(chunks, total));
             if (isFatalHttpStatus(status, err)) this.haltOnFatalError(err);
             reject(err);
             return;
@@ -547,7 +599,7 @@ export class Http2CoreClient {
       req.on('end', () => {
         if (settled) return;
         if (status !== 200) {
-          const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(errorChunks, errorTotal));
+          const err = statusToTransportError(status, responseHeaders, tryExtractErrorBody(errorChunks, errorTotal));
           if (isFatalHttpStatus(status, err)) this.haltOnFatalError(err);
           finish(() => reject(err));
           return;
@@ -622,7 +674,7 @@ export class Http2CoreClient {
       req.on('end', () => {
         finish(() => {
           if (status !== 200) {
-            const err = statusToTransportError(status, responseHeaders, tryExtractJsonMessage(chunks, total));
+            const err = statusToTransportError(status, responseHeaders, tryExtractErrorBody(chunks, total));
             if (isFatalHttpStatus(status, err)) this.haltOnFatalError(err);
             reject(err);
             return;

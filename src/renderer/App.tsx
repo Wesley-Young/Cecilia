@@ -1,7 +1,7 @@
 import { Button, Spinner, Toast, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { RotateCw } from 'lucide-react';
+import { Download, RotateCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import AppLogo from '@/components/AppLogo';
@@ -9,6 +9,7 @@ import { backendConnectionLabels, RemoteBackendDialog } from '@/components/Backe
 import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { ImageViewerProvider } from '@/components/ImageViewer';
+import InputContextMenu from '@/components/InputContextMenu';
 import { OverlayHost } from '@/components/OverlayHost';
 import OverlayScrollbars from '@/components/OverlayScrollbars';
 import { PeerAvatarModeProvider } from '@/components/PeerAvatar';
@@ -123,6 +124,7 @@ export default function App() {
   useKeybindingAction('window.close', () => void shellClient.window.close.mutate());
   useKeybindingAction('window.minimize', () => void shellClient.window.minimize.mutate());
   const info = useQuery(shell.system.info.queryOptions());
+  const update = useQuery(shell.updater.state.queryOptions());
   const backend = useQuery(shell.backend.state.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());
   const login = useQuery(core.login.state.queryOptions());
@@ -144,8 +146,20 @@ export default function App() {
     },
     onError: (error) => toast.danger(errorMessage(error)),
   });
+  const checkUpdate = useMutation({
+    ...shell.updater.check.mutationOptions(),
+    onSuccess: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const installUpdate = useMutation({
+    ...shell.updater.installAndRestart.mutationOptions(),
+    onSuccess: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
   const hadLoginScreen = useRef(false);
+  const autoCheckedOutdated = useRef(false);
   const { mutate: syncActiveChat } = setActiveChat;
+  const { mutate: triggerUpdateCheck } = checkUpdate;
   const { refetch: refetchLogin } = login;
   const { refetch: refetchConversations } = conversations;
 
@@ -185,6 +199,19 @@ export default function App() {
       conversations.isError ||
       backendState.connection === 'disconnected' ||
       Boolean(backendState.error));
+  const clientOutdated = backendState?.protocolMismatch === 'client-outdated';
+  const updateState = update.data;
+
+  // Proactively check for an OTA update when blocked on cold start by an outdated client protocol.
+  useEffect(() => {
+    if (!remoteColdStartFailed || !clientOutdated) {
+      autoCheckedOutdated.current = false;
+      return;
+    }
+    if (autoCheckedOutdated.current || updateState?.kind !== 'idle') return;
+    autoCheckedOutdated.current = true;
+    triggerUpdateCheck();
+  }, [remoteColdStartFailed, clientOutdated, updateState?.kind, triggerUpdateCheck]);
 
   // When the remote HTTP/2 session recovers after a cold-start failure, re-query initial state automatically.
   useEffect(() => {
@@ -238,7 +265,9 @@ export default function App() {
                     <div className="my-auto flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl border border-separator bg-surface p-6 text-center">
                       <AppLogo size="lg" className="shadow-sm" />
                       <div className="flex w-full flex-col gap-1.5">
-                        <h1 className="font-semibold text-lg">无法连接远端服务</h1>
+                        <h1 className="font-semibold text-lg">
+                          {clientOutdated ? '需要更新 Cecilia' : '无法连接远端服务'}
+                        </h1>
                         {backendState.url && (
                           <p className="selectable truncate font-mono text-muted text-xs">{backendState.url}</p>
                         )}
@@ -250,15 +279,55 @@ export default function App() {
                         </p>
                       </div>
                       <div className="flex w-full flex-col gap-2">
-                        <Button
-                          variant="primary"
-                          fullWidth
-                          isPending={reconnectRemote.isPending || login.isFetching || conversations.isFetching}
-                          onPress={() => reconnectRemote.mutate()}
-                        >
-                          <RotateCw className="size-4" aria-hidden="true" />
-                          重试连接
-                        </Button>
+                        {clientOutdated ? (
+                          updateState?.kind === 'ready' ? (
+                            <Button
+                              variant="primary"
+                              fullWidth
+                              isPending={installUpdate.isPending}
+                              onPress={() => installUpdate.mutate()}
+                            >
+                              <RotateCw className="size-4" aria-hidden="true" />
+                              重启并更新
+                            </Button>
+                          ) : updateState?.kind === 'downloading' ? (
+                            <Button variant="primary" fullWidth onPress={() => setUpdateDialogOpen(true)}>
+                              <span className="tabular-nums">正在下载更新（{updateState.progress}%）</span>
+                            </Button>
+                          ) : updateState?.kind === 'available' ? (
+                            <Button variant="primary" fullWidth onPress={() => setUpdateDialogOpen(true)}>
+                              <Download className="size-4" aria-hidden="true" />
+                              <span>
+                                更新到 <span className="font-mono">v{updateState.version}</span>
+                              </span>
+                            </Button>
+                          ) : updateState?.kind === 'unsupported' ? (
+                            <Button variant="primary" fullWidth onPress={() => setUpdateDialogOpen(true)}>
+                              <Download className="size-4" aria-hidden="true" />
+                              获取更新
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="primary"
+                              fullWidth
+                              isPending={updateState?.kind === 'checking' || checkUpdate.isPending}
+                              onPress={() => setUpdateDialogOpen(true)}
+                            >
+                              <Download className="size-4" aria-hidden="true" />
+                              检查更新
+                            </Button>
+                          )
+                        ) : (
+                          <Button
+                            variant="primary"
+                            fullWidth
+                            isPending={reconnectRemote.isPending || login.isFetching || conversations.isFetching}
+                            onPress={() => reconnectRemote.mutate()}
+                          >
+                            <RotateCw className="size-4" aria-hidden="true" />
+                            重试连接
+                          </Button>
+                        )}
                         {!backendState.overriddenByEnv && !backendState.mock && (
                           <div className="flex w-full gap-2">
                             <Button
@@ -278,6 +347,18 @@ export default function App() {
                             </Button>
                           </div>
                         )}
+                        {clientOutdated && (
+                          <Button
+                            variant={backendState.overriddenByEnv || backendState.mock ? 'secondary' : 'ghost'}
+                            size={backendState.overriddenByEnv || backendState.mock ? 'md' : 'sm'}
+                            fullWidth
+                            isPending={reconnectRemote.isPending || login.isFetching || conversations.isFetching}
+                            onPress={() => reconnectRemote.mutate()}
+                          >
+                            <RotateCw className="size-3.5" aria-hidden="true" />
+                            重试连接
+                          </Button>
+                        )}
                       </div>
                     </div>
                     {info.data && (
@@ -294,7 +375,11 @@ export default function App() {
                       void refetchConversations();
                     }}
                   />
-                  <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} />
+                  <UpdateDialog
+                    isOpen={updateDialogOpen}
+                    onClose={() => setUpdateDialogOpen(false)}
+                    autoCheck={clientOutdated}
+                  />
                 </div>
               ) : !ready && !keepLoginShell ? (
                 <div className="app-drag flex h-full items-center justify-center">
@@ -312,6 +397,7 @@ export default function App() {
               )}
               {hasCustomWindowControls && <WindowControls />}
               <OverlayHost />
+              <InputContextMenu />
               <TelemetryConsentDialog ready={ready} />
               <OverlayScrollbars />
               {/* Says what an action with no other visible result did, such as copying. Offset clears the 56px top bar. */}

@@ -7,7 +7,7 @@ import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import type { WindowState } from '#main/shell-rpc.ts';
+import type { WindowEditAction, WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
 import { join } from 'node:path';
@@ -409,6 +409,15 @@ export class WindowService {
 
   close() {
     this.window?.close();
+  }
+
+  /** Runs a native Chromium edit command (`cut` / `copy` / `paste`) against the focused renderer selection. */
+  edit(action: WindowEditAction) {
+    const win = this.window;
+    if (!win || win.isDestroyed()) return;
+    if (action === 'cut') win.webContents.cut();
+    else if (action === 'copy') win.webContents.copy();
+    else win.webContents.paste();
   }
 
   /** Starts a native OS file drag from the main window so the file can be dropped into Explorer/Finder or other apps. */

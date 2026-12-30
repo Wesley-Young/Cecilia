@@ -690,6 +690,8 @@ export interface WindowState {
   maximized: boolean;
 }
 
+export type WindowEditAction = 'cut' | 'copy' | 'paste';
+
 /** The OS accent color as `#rrggbb`, or `null` where the platform does not report one. */
 export interface SystemAccentState {
   color: string | null;
@@ -709,6 +711,7 @@ export interface WindowSession {
   minimize(): void;
   toggleMaximize(): void;
   close(): void;
+  edit(action: WindowEditAction): void;
   startDrag(filePath: string, icon?: Electron.NativeImage): void;
 }
 
@@ -1221,6 +1224,9 @@ export function createShellRouter(
       minimize: t.procedure.mutation(() => window.minimize()),
       toggleMaximize: t.procedure.mutation(() => window.toggleMaximize()),
       close: t.procedure.mutation(() => window.close()),
+      edit: t.procedure
+        .input(z.object({ action: z.enum(['cut', 'copy', 'paste']) }))
+        .mutation(({ input }) => window.edit(input.action)),
     },
     updater: {
       state: t.procedure.query(() => updater.getState()),

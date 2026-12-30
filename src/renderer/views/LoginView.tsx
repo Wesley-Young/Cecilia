@@ -1,7 +1,7 @@
 import type { DisconnectNotice, LoginState, QrCodeState } from '@acidify/cecilia-core/model/login';
 import { AlertDialog, Button, Chip, Dropdown, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CircleAlert, Ellipsis, KeyRound, Laptop, RotateCw, Server } from 'lucide-react';
+import { CircleAlert, Download, Ellipsis, KeyRound, Laptop, RotateCw, Server } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import AccountList from '@/components/AccountList';
@@ -638,10 +638,17 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
                     配置
                   </Button>
                 )}
-                <Button variant="ghost" size="sm" isPending={reconnect.isPending} onPress={() => reconnect.mutate()}>
-                  <RotateCw className="size-3.5" aria-hidden="true" />
-                  重试
-                </Button>
+                {backendState.protocolMismatch === 'client-outdated' ? (
+                  <Button variant="ghost" size="sm" onPress={() => setUpdateDialogOpen(true)}>
+                    <Download className="size-3.5" aria-hidden="true" />
+                    更新
+                  </Button>
+                ) : (
+                  <Button variant="ghost" size="sm" isPending={reconnect.isPending} onPress={() => reconnect.mutate()}>
+                    <RotateCw className="size-3.5" aria-hidden="true" />
+                    重试
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -680,7 +687,11 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
         </div>
       </div>
       <RemoteBackendDialog isOpen={remoteDialogOpen} onClose={() => setRemoteDialogOpen(false)} />
-      <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} />
+      <UpdateDialog
+        isOpen={updateDialogOpen}
+        onClose={() => setUpdateDialogOpen(false)}
+        autoCheck={backendState?.protocolMismatch === 'client-outdated'}
+      />
     </div>
   );
 }

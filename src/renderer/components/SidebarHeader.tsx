@@ -1,7 +1,7 @@
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { Button, Chip, Dropdown, Spinner, Tooltip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ChevronDown, RotateCw, WifiOff } from 'lucide-react';
+import { ChevronDown, Download, RotateCw, WifiOff } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import AppLogo from '@/components/AppLogo';
@@ -20,7 +20,7 @@ const sidebarHeaderClass = hasCustomWindowControls
  * list below never shifts. Clicking the header opens a quick account switcher dropdown: when showing the active
  * account's avatar it lists only the remaining accounts; otherwise it lists every account with the current one marked.
  */
-export default function SidebarHeader({ state }: { state: LoginState }) {
+export default function SidebarHeader({ state, onOpenUpdater }: { state: LoginState; onOpenUpdater?: () => void }) {
   const mode = useSidebarHeaderMode();
   const backend = useQuery(shell.backend.state.queryOptions());
   const accounts = useQuery(shell.accounts.state.queryOptions());
@@ -55,17 +55,30 @@ export default function SidebarHeader({ state }: { state: LoginState }) {
             <span className="truncate">{backend.data.error ?? backendConnectionLabels[backend.data.connection]}</span>
           </span>
         </div>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label="重新连接远端服务"
-          isPending={reconnect.isPending}
-          onPress={() => reconnect.mutate()}
-          className="app-no-drag size-7 shrink-0"
-        >
-          <RotateCw className="size-3.5" aria-hidden="true" />
-        </Button>
+        {backend.data.protocolMismatch === 'client-outdated' && onOpenUpdater ? (
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label="更新 Cecilia"
+            onPress={onOpenUpdater}
+            className="app-no-drag size-7 shrink-0"
+          >
+            <Download className="size-3.5" aria-hidden="true" />
+          </Button>
+        ) : (
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label="重新连接远端服务"
+            isPending={reconnect.isPending}
+            onPress={() => reconnect.mutate()}
+            className="app-no-drag size-7 shrink-0"
+          >
+            <RotateCw className="size-3.5" aria-hidden="true" />
+          </Button>
+        )}
       </div>
     );
   }

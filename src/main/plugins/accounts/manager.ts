@@ -1,6 +1,6 @@
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import { type AccountsState, type AddAccountInput, ProfileStore } from '@acidify/cecilia-core/profiles';
-import { Http2CoreClient, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
+import { Http2CoreClient, type Http2ProtocolMismatch, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { powerMonitor, type WebContents } from 'electron';
@@ -83,6 +83,7 @@ export class AccountManager extends AccountBackend {
   private hasSavedToken = false;
   private connectionState: BackendConnectionState = 'local';
   private connectionError: string | undefined;
+  private protocolMismatch: Http2ProtocolMismatch | undefined;
   private serverVersion: string | undefined;
   private remoteAllowPluginProtocolPackets: boolean | undefined;
   private offPrefs: (() => void) | undefined;
@@ -283,6 +284,7 @@ export class AccountManager extends AccountBackend {
       ...(mode === 'remote' && this.remoteAllowPluginProtocolPackets !== undefined
         ? { allowPluginProtocolPackets: this.remoteAllowPluginProtocolPackets }
         : {}),
+      ...(mode === 'remote' && this.protocolMismatch ? { protocolMismatch: this.protocolMismatch } : {}),
       ...(mode === 'remote' && this.connectionError ? { error: this.connectionError } : {}),
     };
   }
@@ -553,12 +555,14 @@ export class AccountManager extends AccountBackend {
       const info = runner.getConnectionInfo();
       this.connectionState = info.state;
       this.connectionError = info.error;
+      this.protocolMismatch = info.protocolMismatch;
       this.serverVersion = info.serverVersion;
       this.remoteAllowPluginProtocolPackets = info.allowPluginProtocolPackets;
       this.offRunnerConnection = runner.onConnectionChange(
-        (state, error, serverVersion, allowPluginProtocolPackets) => {
+        (state, error, serverVersion, allowPluginProtocolPackets, protocolMismatch) => {
           this.connectionState = state;
           this.connectionError = error;
+          this.protocolMismatch = protocolMismatch;
           this.serverVersion = serverVersion;
           this.remoteAllowPluginProtocolPackets = allowPluginProtocolPackets;
           this.emitBackendState();
@@ -567,6 +571,7 @@ export class AccountManager extends AccountBackend {
     } else {
       this.connectionState = 'local';
       this.connectionError = undefined;
+      this.protocolMismatch = undefined;
       this.serverVersion = undefined;
       this.remoteAllowPluginProtocolPackets = undefined;
     }

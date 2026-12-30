@@ -1458,7 +1458,7 @@ export default function MainView({
       <aside ref={sidebar} className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
-        <SidebarHeader state={state} />
+        <SidebarHeader state={state} onOpenUpdater={() => setUpdateDialogOpen(true)} />
         <NoticeBanner
           className="mx-3 mb-2"
           onOpenUpdater={() => setUpdateDialogOpen(true)}
@@ -1606,7 +1606,7 @@ export default function MainView({
         );
       })}
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
-      <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} />
+      <UpdateDialog isOpen={updateDialogOpen} onClose={() => setUpdateDialogOpen(false)} autoCheck />
       <CommandPalette isOpen={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
     </div>
   );

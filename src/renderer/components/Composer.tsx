@@ -7,7 +7,7 @@ import {
   maxImageSize,
   type Segment,
 } from '@acidify/cecilia-core/model/segment';
-import { Button, Dropdown, Spinner, toast } from '@heroui/react';
+import { Button, Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { HistoryExtension } from '@lexical/history';
 import { PlainTextExtension } from '@lexical/plain-text';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
@@ -29,6 +29,7 @@ import {
   $isTextNode,
   $nodesOfType,
   $setSelection,
+  type BaseSelection,
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
@@ -45,7 +46,18 @@ import {
   PASTE_COMMAND,
   PASTE_TAG,
 } from 'lexical';
-import { ArrowUp, MicOff, MonitorSmartphone, Quote, RefreshCw, UserX, X } from 'lucide-react';
+import {
+  ArrowUp,
+  ClipboardPaste,
+  Copy,
+  MicOff,
+  MonitorSmartphone,
+  Quote,
+  RefreshCw,
+  Scissors,
+  UserX,
+  X,
+} from 'lucide-react';
 import {
   type MouseEvent,
   type Ref,
@@ -785,10 +797,19 @@ function Editor({
   const unmounted = useRef(false);
   const mentioning = useRef(false);
   const pickingTrigger = useRef(false);
-  const [composerMenu, setComposerMenu] = useState<{ at: MenuPosition; selectedText?: string; draftText: string }>();
+  const [composerMenu, setComposerMenu] = useState<{
+    at: MenuPosition;
+    selectedText?: string;
+    draftText: string;
+    canCut: boolean;
+    canCopy: boolean;
+    canPaste: boolean;
+    selection: BaseSelection | null;
+    domRange: Range | null;
+  }>();
   const composerMenuItems = useMenuItems(
     'menu.composer',
-    composerMenu
+    composerMenu && !disabled
       ? {
           peer,
           ...(composerMenu.selectedText ? { selectedText: composerMenu.selectedText } : {}),
@@ -796,7 +817,10 @@ function Editor({
         }
       : undefined,
   );
-  const probeComposerMenuItems = useMenuItems('menu.composer', { peer, draftText: '' });
+  const composerMenuDisabledKeys: string[] = [];
+  if (composerMenu && !composerMenu.canCut) composerMenuDisabledKeys.push('cut');
+  if (composerMenu && !composerMenu.canCopy) composerMenuDisabledKeys.push('copy');
+  if (composerMenu && !composerMenu.canPaste) composerMenuDisabledKeys.push('paste');
   const draftRef = useRef<ComposerDraft | undefined>(initialDraft);
   const replyToRef = useRef<ChatMessage | undefined>(replyTo);
   replyToRef.current = replyTo;
@@ -1956,15 +1980,42 @@ function Editor({
                 title={disabled ? disabledTooltip : undefined}
                 className="relative flex flex-1 flex-col motion-safe:animate-fade-in"
                 onContextMenu={(event) => {
-                  if (disabled || probeComposerMenuItems.length === 0) return;
+                  const rootElement = editor.getRootElement();
+                  const domSelection = window.getSelection();
+                  const rawRange = domSelection && domSelection.rangeCount > 0 ? domSelection.getRangeAt(0) : null;
+                  const domRange =
+                    rawRange &&
+                    rootElement?.contains(rawRange.startContainer) &&
+                    rootElement.contains(rawRange.endContainer)
+                      ? rawRange.cloneRange()
+                      : null;
+                  const { selection, hasLexicalSelection, draftText } = editor.getEditorState().read(() => {
+                    const current = $getSelection();
+                    const hasRange = $isRangeSelection(current) && !current.isCollapsed();
+                    return {
+                      selection: current?.clone() ?? null,
+                      hasLexicalSelection: hasRange,
+                      draftText: $getRoot().getTextContent(),
+                    };
+                  });
+                  const hasSelection = hasLexicalSelection || Boolean(domRange && !domRange.collapsed);
+                  const canCut = !disabled && hasSelection;
+                  const canCopy = hasSelection;
+                  const canPaste = !disabled;
+                  if (!canCut && !canCopy && !canPaste) return;
+
                   event.preventDefault();
                   event.stopPropagation();
-                  const selectedText = window.getSelection()?.toString().trim() || undefined;
-                  const draftText = editor.getEditorState().read(() => $getRoot().getTextContent());
+                  const selectedText = domSelection?.toString().trim() || undefined;
                   setComposerMenu({
                     at: { x: event.clientX, y: event.clientY },
                     ...(selectedText ? { selectedText } : {}),
                     draftText,
+                    canCut,
+                    canCopy,
+                    canPaste,
+                    selection,
+                    domRange,
                   });
                 }}
               >
@@ -2089,12 +2140,47 @@ function Editor({
         <Dropdown.Menu
           aria-label="输入框操作"
           autoFocus="first"
+          disabledKeys={composerMenuDisabledKeys.length > 0 ? composerMenuDisabledKeys : undefined}
           className="gap-0.5"
           onAction={(action) => {
+            const current = composerMenu;
             setComposerMenu(undefined);
+            if (action === 'cut' || action === 'copy' || action === 'paste') {
+              if (!current) return;
+              // Wait for React Aria's dropdown unmount to finish before restoring selection and invoking Chromium edit.
+              requestAnimationFrame(() => {
+                if (unmounted.current) return;
+                if (disabled) {
+                  if (action !== 'copy' || !current.domRange) return;
+                  const domSelection = window.getSelection();
+                  if (domSelection) {
+                    domSelection.removeAllRanges();
+                    domSelection.addRange(current.domRange);
+                  }
+                  void shellClient.window.edit.mutate({ action });
+                  return;
+                }
+                editor.focus(() => {
+                  if (current.selection) {
+                    editor.update(
+                      () => {
+                        $setSelection(current.selection?.clone() ?? null);
+                      },
+                      { discrete: true },
+                    );
+                  }
+                  void shellClient.window.edit.mutate({ action });
+                });
+              });
+              return;
+            }
             composerMenuItems.find((item) => item.key === action)?.run();
           }}
         >
+          <ContextMenuItem id="cut" icon={<Scissors className="size-3.5" aria-hidden="true" />} label="剪切" />
+          <ContextMenuItem id="copy" icon={<Copy className="size-3.5" aria-hidden="true" />} label="复制" />
+          <ContextMenuItem id="paste" icon={<ClipboardPaste className="size-3.5" aria-hidden="true" />} label="粘贴" />
+          {composerMenuItems.length > 0 && <Separator />}
           {composerMenuItems.map((item) => (
             <ContextMenuItem
               key={item.key}

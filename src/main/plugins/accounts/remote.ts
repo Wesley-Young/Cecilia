@@ -14,7 +14,12 @@ import {
   h2ControlStatePath,
   h2ControlSwitchAccountPath,
 } from '@acidify/cecilia-rpc/control-protocol';
-import { type Http2ConnectionState, Http2CoreClient, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
+import {
+  type Http2ConnectionState,
+  Http2CoreClient,
+  type Http2ProtocolMismatch,
+  Http2TransportError,
+} from '@acidify/cecilia-rpc/h2-client';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
 import { MessageChannelMain, type WebContents } from 'electron';
@@ -88,13 +93,20 @@ export class RemoteAccountBackend implements AccountRunner {
   private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
   private readonly accountsListeners = new Set<(state: AccountsState | null) => void>();
   private readonly connectionListeners = new Set<
-    (state: Http2ConnectionState, error?: string, serverVersion?: string, allowPluginProtocolPackets?: boolean) => void
+    (
+      state: Http2ConnectionState,
+      error?: string,
+      serverVersion?: string,
+      allowPluginProtocolPackets?: boolean,
+      protocolMismatch?: Http2ProtocolMismatch,
+    ) => void
   >();
 
   private status: AccountStatus = { login: 'offline', unread: 0 };
   private accountsState: AccountsState = { activeId: null, profiles: [] };
   private connectionState: Http2ConnectionState = 'disconnected';
   private connectionError: string | undefined;
+  private protocolMismatch: Http2ProtocolMismatch | undefined;
   private serverVersion: string | undefined;
   private allowPluginProtocolPackets: boolean | undefined;
   private hasInitialSnapshot = false;
@@ -119,12 +131,14 @@ export class RemoteAccountBackend implements AccountRunner {
     error?: string | undefined;
     serverVersion?: string | undefined;
     allowPluginProtocolPackets?: boolean | undefined;
+    protocolMismatch?: Http2ProtocolMismatch | undefined;
   } {
     return {
       state: this.connectionState,
       error: this.connectionError,
       serverVersion: this.serverVersion,
       allowPluginProtocolPackets: this.allowPluginProtocolPackets,
+      protocolMismatch: this.protocolMismatch,
     };
   }
 
@@ -134,6 +148,7 @@ export class RemoteAccountBackend implements AccountRunner {
       error?: string,
       serverVersion?: string,
       allowPluginProtocolPackets?: boolean,
+      protocolMismatch?: Http2ProtocolMismatch,
     ) => void,
   ): () => void {
     this.connectionListeners.add(listener);
@@ -145,6 +160,7 @@ export class RemoteAccountBackend implements AccountRunner {
   reconnectNow() {
     if (this.stopping) return;
     this.connectionError = undefined;
+    this.protocolMismatch = undefined;
     this.client.reconnectNow();
   }
 
@@ -177,16 +193,25 @@ export class RemoteAccountBackend implements AccountRunner {
       this.allowPluginProtocolPackets = snapshot.allowPluginProtocolPackets === true;
       this.connectionState = 'connected';
       this.connectionError = undefined;
+      this.protocolMismatch = undefined;
       this.hasInitialSnapshot = true;
     } catch (error) {
       if (controller.signal.aborted) {
         this.connectionError = this.client.lastError ?? '连接远端服务超时';
+        this.protocolMismatch = this.client.protocolMismatch;
       } else if (error instanceof Http2TransportError) {
         this.connectionError = error.message;
+        this.protocolMismatch = error.protocolMismatch;
+        if (error.serverVersion) this.serverVersion = error.serverVersion;
       } else if (error instanceof TRPCError) {
         this.connectionError = error.message;
+        this.protocolMismatch = this.client.protocolMismatch;
       } else {
         this.connectionError = this.client.lastError ?? '无法连接到远端服务';
+        this.protocolMismatch = this.client.protocolMismatch;
+      }
+      if (!this.serverVersion && this.client.protocolServerVersion) {
+        this.serverVersion = this.client.protocolServerVersion;
       }
       this.connectionState = this.client.state;
       this.logger.warn('Initial remote daemon snapshot failed; will sync once connected', error);
@@ -199,7 +224,9 @@ export class RemoteAccountBackend implements AccountRunner {
     this.client.start();
     this.offClientState = this.client.onStateChange((state, error) => {
       const nextError = state === 'connected' ? undefined : (error ?? this.connectionError);
-      this.emitConnection(state, nextError);
+      const nextMismatch = state === 'connected' ? undefined : (this.client.protocolMismatch ?? this.protocolMismatch);
+      const nextServerVersion = this.client.protocolServerVersion ?? this.serverVersion;
+      this.emitConnection(state, nextError, nextServerVersion, this.allowPluginProtocolPackets, nextMismatch);
       if (state === 'reconnecting' || state === 'disconnected') {
         this.setStatus({ login: 'offline', unread: 0 });
       }
@@ -209,7 +236,7 @@ export class RemoteAccountBackend implements AccountRunner {
     this.stopControlStream = this.client.openRawStream(h2ControlEventsPath, {
       onStart: () => {
         decoder = new ControlFrameDecoder();
-        this.emitConnection('connected', undefined);
+        this.emitConnection('connected', undefined, this.serverVersion, this.allowPluginProtocolPackets, undefined);
       },
       onChunk: (chunk) => {
         try {
@@ -221,7 +248,13 @@ export class RemoteAccountBackend implements AccountRunner {
         }
       },
       onError: (error) => {
-        this.emitConnection(this.client.state, error.message);
+        this.emitConnection(
+          this.client.state,
+          error.message,
+          error.serverVersion ?? this.serverVersion,
+          this.allowPluginProtocolPackets,
+          error.protocolMismatch,
+        );
         this.logger.warn(`Remote control stream error (${error.code}): ${error.message}`);
       },
     });
@@ -439,12 +472,14 @@ export class RemoteAccountBackend implements AccountRunner {
     error: string | undefined,
     serverVersion = this.serverVersion,
     allowPluginProtocolPackets = this.allowPluginProtocolPackets,
+    protocolMismatch = this.protocolMismatch,
   ) {
     if (
       this.connectionState === state &&
       this.connectionError === error &&
       this.serverVersion === serverVersion &&
-      this.allowPluginProtocolPackets === allowPluginProtocolPackets
+      this.allowPluginProtocolPackets === allowPluginProtocolPackets &&
+      this.protocolMismatch === protocolMismatch
     ) {
       return;
     }
@@ -452,8 +487,9 @@ export class RemoteAccountBackend implements AccountRunner {
     this.connectionError = error;
     this.serverVersion = serverVersion;
     this.allowPluginProtocolPackets = allowPluginProtocolPackets;
+    this.protocolMismatch = protocolMismatch;
     for (const listener of this.connectionListeners) {
-      listener(state, error, serverVersion, allowPluginProtocolPackets);
+      listener(state, error, serverVersion, allowPluginProtocolPackets, protocolMismatch);
     }
   }
 

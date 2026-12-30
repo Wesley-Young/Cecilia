@@ -1,6 +1,7 @@
 import { Button, Description, Label, Modal, Switch, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Download, RotateCw } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 
 import { fileSize } from '@/lib/format';
 import { errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
@@ -23,10 +24,12 @@ const updateStatusLabels = {
 interface UpdateCardProps {
   /** Renders without the outer card chrome and title when embedded inside `UpdateDialog`. */
   bare?: boolean;
+  /** Automatically starts an update check once when mounted in the `idle` state. */
+  autoCheck?: boolean;
 }
 
 /** Displays app update status, download progress, and auto-update preferences. */
-export default function UpdateCard({ bare = false }: UpdateCardProps) {
+export default function UpdateCard({ bare = false, autoCheck = false }: UpdateCardProps) {
   const info = useQuery(shell.system.info.queryOptions());
   const update = useQuery(shell.updater.state.queryOptions());
   const prefs = useQuery(shell.prefs.get.queryOptions());
@@ -40,6 +43,13 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
     onSuccess: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
     onError: (error) => toast.danger(errorMessage(error)),
   });
+  const { mutate: triggerCheck } = check;
+  const autoChecked = useRef(false);
+  useEffect(() => {
+    if (!autoCheck || autoChecked.current || update.data?.kind !== 'idle') return;
+    autoChecked.current = true;
+    triggerCheck();
+  }, [autoCheck, update.data?.kind, triggerCheck]);
   const download = useMutation({
     ...shell.updater.download.mutationOptions(),
     onSuccess: (next) => queryClient.setQueryData(shell.updater.state.queryKey(), next),
@@ -267,7 +277,15 @@ export default function UpdateCard({ bare = false }: UpdateCardProps) {
 }
 
 /** Modal dialog wrapping `UpdateCard` so users can check and install updates without signing in first. */
-export function UpdateDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export function UpdateDialog({
+  isOpen,
+  onClose,
+  autoCheck = false,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  autoCheck?: boolean;
+}) {
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !open && onClose()} isDismissable className="app-no-drag">
       <Modal.Container>
@@ -276,7 +294,7 @@ export function UpdateDialog({ isOpen, onClose }: { isOpen: boolean; onClose: ()
             <Modal.Heading>软件更新</Modal.Heading>
           </Modal.Header>
           <Modal.Body className="max-h-[calc(100vh-10rem)] overflow-y-auto pt-1 pb-5">
-            {isOpen && <UpdateCard bare />}
+            {isOpen && <UpdateCard bare autoCheck={autoCheck} />}
           </Modal.Body>
         </Modal.Dialog>
       </Modal.Container>
