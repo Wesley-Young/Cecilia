@@ -50,6 +50,22 @@ export interface SelfInfo {
 
 export type Gender = 'male' | 'female' | 'unknown';
 
+/** Public user profile for any QQ user (friend or non-friend). Empty strings and 0 mean unset. */
+export interface UserProfile {
+  uin: number;
+  nickname: string;
+  bio: string;
+  gender: Gender;
+  age: number;
+  qid: string;
+  level: number;
+  country: string;
+  city: string;
+}
+
+/** Supported avatar pixel sizes served by Cecilia's local avatar cache. */
+export type AvatarSize = 100 | 640;
+
 export interface Friend {
   uin: number;
   nickname: string;
@@ -450,6 +466,128 @@ export interface MessageSearchOptions {
   endTime?: number;
   senderUins?: readonly number[];
   cursor?: MessageSearchCursor | null;
+  limit?: number;
+}
+
+/** One speaker who has sent local messages in a conversation, for multi-select search filtering. */
+export interface MessageSearchSender {
+  uin: number;
+  name: string;
+  /** Searchable aliases (live card/remark/nickname plus stored fallback name) for client-side filtering. */
+  searchNames: string[];
+  /** Unix time in seconds of the speaker's latest sent local message in this conversation. */
+  lastTime: number;
+  /** Whether this speaker is the signed-in account. */
+  isSelf: boolean;
+}
+
+/** One day-bucket window in the user's local timezone for querying message activity. */
+export interface SearchDateWindow {
+  /** Calendar date key (`YYYY-MM-DD`). */
+  date: string;
+  /** Inclusive Unix timestamp in seconds (local midnight). */
+  startTime: number;
+  /** Exclusive Unix timestamp in seconds (next local midnight). */
+  endTime: number;
+}
+
+/** Options for querying which local day windows contain matching messages in a conversation. */
+export interface SearchActiveDatesOptions {
+  peer: Peer;
+  windows: readonly SearchDateWindow[];
+  type?: SearchMessageType;
+  senderUins?: readonly number[];
+}
+
+/** Local message calendar availability for one conversation across requested day windows. */
+export interface SearchActiveDatesResult {
+  /** Earliest sent local message Unix timestamp in seconds, or `null` when empty. */
+  minTime: number | null;
+  /** Latest sent local message Unix timestamp in seconds, or `null` when empty. */
+  maxTime: number | null;
+  /** Subset of requested `date` keys that contain at least one sent local message. */
+  activeDates: string[];
+}
+
+/** Default page size for bulk local message scanning. */
+export const defaultLocalMessageScanLimit = 200;
+
+/** Hard upper bound on rows returned per bulk local message scan request. */
+export const maxLocalMessageScanLimit = 500;
+
+/** Sort direction for scanning locally persisted messages by `(time, id)`. */
+export type LocalMessageScanOrder = 'desc' | 'asc';
+
+/** Keyset cursor for scanning locally persisted messages ordered by `(time, id)`. */
+export interface LocalMessageScanCursor {
+  time: number;
+  id: number;
+}
+
+/** Structured participant metadata extracted from a stored grey-tip notice segment. */
+export type LocalMessageNoticeSummary =
+  | { type: 'nudge'; senderUin: number; receiverUin: number }
+  | { type: 'group-member-increase'; userUin: number; invitorUin: number | null }
+  | { type: 'group-mute'; userUin: number; operatorUin: number; duration: number }
+  | { type: 'group-whole-mute'; operatorUin: number; isMute: boolean }
+  | { type: 'group-essence'; seq: number; operatorUin: number; senderUin: number | null; isSet: boolean };
+
+/** Compact metadata summary for one locally persisted message, optimized for analytics and bulk indexing. */
+export interface LocalMessageSummary {
+  id: number;
+  peer: Peer;
+  seq: number | null;
+  /** Unix time in seconds. */
+  time: number;
+  senderUin: number;
+  /** Stored sender display name snapshot (no live contact hydration). */
+  senderName: string;
+  outgoing: boolean;
+  status: MessageStatus;
+  /** Deduplicated segment types present in the message. */
+  segmentTypes: SegmentType[];
+  /** Deduplicated user UINs mentioned via `@` (excluding `@all`). */
+  mentionUins: number[];
+  /** True when the message contains an `@all` mention. */
+  mentionAll: boolean;
+  /** Quoted message server seq, or `null` when not a reply. */
+  replyToSeq: number | null;
+  /** Sender UIN of the quoted message, or `null` when unknown or not a reply. */
+  replyToSenderUin: number | null;
+  /** Combined visible text character count (excluding quoted reply previews). */
+  textLength: number;
+  /** Recall operator UIN when `status === 'recalled'` and known, otherwise `null`. */
+  recalledByUin: number | null;
+  /** Structured notice metadata when the message is a stored grey-tip notice. */
+  notice?: LocalMessageNoticeSummary;
+  /** Stored group emoji reactions when requested via `includeReactions: true`. */
+  reactions?: MessageReaction[];
+}
+
+/** One page returned by `ctx.chat.scanLocalMessages`. */
+export interface LocalMessageScanPage {
+  items: LocalMessageSummary[];
+  nextCursor: LocalMessageScanCursor | null;
+}
+
+/** Options for bulk read-only scanning of locally persisted messages without triggering server history fetches. */
+export interface LocalMessageScanOptions {
+  peer?: Peer;
+  /** Inclusive Unix timestamp in seconds. */
+  startTime?: number;
+  /** Exclusive Unix timestamp in seconds. */
+  endTime?: number;
+  senderUins?: readonly number[];
+  /** Include recalled messages (`status === 'recalled'`). Defaults to `false`. */
+  includeRecalled?: boolean;
+  /** Include locally stored grey-tip notices (`seq === null`, `status === 'sent'`). Defaults to `false`. */
+  includeNotices?: boolean;
+  /** Hydrate stored group emoji reactions from the local reaction table. Defaults to `false`. */
+  includeReactions?: boolean;
+  /** Sort direction by `(time, id)`. Defaults to `'desc'` (newest first). */
+  order?: LocalMessageScanOrder;
+  cursor?: LocalMessageScanCursor | null;
+  /** Page size (`1..500`, defaults to `200`). */
   limit?: number;
 }
 

@@ -6,6 +6,7 @@ import type * as ReactDOM from 'react-dom';
 
 import type { Disposable, DisposableBag, ExtensionCache, ExtensionStorage, PluginApiVersion } from './index.ts';
 import type {
+  AvatarSize,
   ChatMessage,
   Conversation,
   CustomFace,
@@ -22,6 +23,12 @@ import type {
   GroupMember,
   ImageFormat,
   ImageSubType,
+  LocalMessageNoticeSummary,
+  LocalMessageScanCursor,
+  LocalMessageScanOptions,
+  LocalMessageScanOrder,
+  LocalMessageScanPage,
+  LocalMessageSummary,
   MarketFace,
   MediaReadOptions,
   MediaReadResult,
@@ -30,31 +37,48 @@ import type {
   MessagePage,
   MessageSearchOptions,
   MessageSearchPage,
+  MessageSearchSender,
   MessageStatus,
   NoticeSegment,
   OutgoingContentSegment,
   Peer,
   ReadableMediaTarget,
   ResolvableMediaSegment,
+  SearchActiveDatesOptions,
+  SearchActiveDatesResult,
+  SearchDateWindow,
   Segment,
   SelfInfo,
   SystemFaceItem,
+  UserProfile,
   VideoSegment,
 } from './model.ts';
 import type { CeciliaUiBridge } from './ui.ts';
 
 export type {
+  AvatarSize,
   ExtensionAccountSnapshot,
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
+  LocalMessageNoticeSummary,
+  LocalMessageScanCursor,
+  LocalMessageScanOptions,
+  LocalMessageScanOrder,
+  LocalMessageScanPage,
+  LocalMessageSummary,
   MediaReadOptions,
   MediaReadResult,
   MessageAroundOptions,
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  MessageSearchSender,
   ReadableMediaTarget,
   ResolvableMediaSegment,
+  SearchActiveDatesOptions,
+  SearchActiveDatesResult,
+  SearchDateWindow,
+  UserProfile,
 };
 
 /** Named UI slots and their strongly typed props contract. */
@@ -804,6 +828,18 @@ export interface RendererExtensionContext {
     getMessagesAround(peer: Peer, seq: number, options?: MessageAroundOptions): Promise<MessageAroundPage>;
     /** Requires `chat:read`. */
     searchMessages(options: MessageSearchOptions): Promise<MessageSearchPage>;
+    /**
+     * Requires `chat:read`. Bulk read-only cursor scan over locally persisted messages without triggering server
+     * history fetches (up to 500 rows per page).
+     */
+    scanLocalMessages(options?: LocalMessageScanOptions & RendererRpcCallOptions): Promise<LocalMessageScanPage>;
+    /** Requires `chat:read`. Lists distinct speakers with locally stored messages in `peer`, most recent first. */
+    listSearchSenders(peer: Peer, options?: RendererRpcCallOptions): Promise<MessageSearchSender[]>;
+    /**
+     * Requires `chat:read`. Returns earliest/latest local message timestamps and active local-day keys for a peer
+     * across the requested day windows.
+     */
+    getSearchActiveDates(options: SearchActiveDatesOptions & RendererRpcCallOptions): Promise<SearchActiveDatesResult>;
     /** Requires `chat:read`. Fetches the messages inside a merged forward bundle by its `resId`. */
     getForwardedMessages(resId: string, options?: RendererRpcCallOptions): Promise<ForwardedMessage[]>;
     /** Requires `chat:write`. Runs `beforeSend` and `afterSend` pipelines. */
@@ -831,6 +867,18 @@ export interface RendererExtensionContext {
     getGroup(uin: number): Promise<Group | null>;
     /** Requires `contacts:read`. */
     getGroupMembers(groupUin: number): Promise<GroupMember[]>;
+    /**
+     * Requires `contacts:read`. Returns the currently cached member list for `groupUin`, or `null` when not yet
+     * loaded in memory (never triggers a server fetch).
+     */
+    getCachedGroupMembers(groupUin: number, options?: RendererRpcCallOptions): Promise<GroupMember[] | null>;
+    /**
+     * Requires `contacts:read`. Lists group UINs whose member lists are currently cached in memory (never triggers a
+     * server fetch).
+     */
+    listCachedMemberGroups(options?: RendererRpcCallOptions): Promise<number[]>;
+    /** Requires `contacts:read`. Fetches a QQ user's public profile (friend or non-friend). */
+    getUserProfile(uin: number, options?: RendererRpcCallOptions): Promise<UserProfile>;
     /** Requires `contacts:read`. Returns local per-profile group categories and group-to-category assignments. */
     getGroupCategories(): Promise<GroupCategoriesState>;
     /** Requires `contacts:write`. Sets a friend's server remark (an empty string clears it). */
@@ -975,6 +1023,11 @@ export interface RendererExtensionContext {
   readonly media: {
     openImage(image: MediaViewerImage | { url: string; summary?: string }): void;
     openVideo(segment: VideoSegment, posterSrc?: string): void;
+    /**
+     * Returns a same-origin cached avatar URL for `peer` (suitable for `<img>` and `<canvas>` without CORS tainting),
+     * a deterministic mock SVG data URL in mock mode, or `null` when unavailable (e.g. `dataline` peers).
+     */
+    getAvatarUrl(peer: Peer, options?: { size?: AvatarSize; name?: string }): string | null;
     /** Requires `media:read`. Resolves a temporary media URL for an image, video, record, or file segment. */
     resolveUrl(segment: ResolvableMediaSegment, context?: { peer: Peer; outgoing?: boolean }): Promise<string | null>;
     /** Requires `media:read`. Reads bounded binary content for a media target, reusing host caches when available. */

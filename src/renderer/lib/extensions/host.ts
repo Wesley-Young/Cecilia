@@ -10,6 +10,7 @@ import { maxDatalineFaceId } from '@acidify/cecilia-core/model/segment';
 import { hashKey, useQuery } from '@tanstack/react-query';
 import { useMemo, useSyncExternalStore } from 'react';
 
+import { resolvePeerAvatarUrl } from '@/lib/avatar';
 import {
   getRecentNormalFaces,
   loadCustomFaceImage,
@@ -486,6 +487,48 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
           ...(options.limit !== undefined ? { limit: options.limit } : {}),
         });
       },
+      scanLocalMessages: async (options) => {
+        assertExtensionPermission(id, 'chat:read');
+        return await coreClient.messages.scanLocal.query(
+          {
+            ...(options?.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
+            ...(options?.startTime !== undefined ? { startTime: options.startTime } : {}),
+            ...(options?.endTime !== undefined ? { endTime: options.endTime } : {}),
+            ...(options?.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+            ...(options?.includeRecalled !== undefined ? { includeRecalled: options.includeRecalled } : {}),
+            ...(options?.includeNotices !== undefined ? { includeNotices: options.includeNotices } : {}),
+            ...(options?.includeReactions !== undefined ? { includeReactions: options.includeReactions } : {}),
+            ...(options?.order !== undefined ? { order: options.order } : {}),
+            ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+            ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+          },
+          options?.signal ? { signal: options.signal } : undefined,
+        );
+      },
+      listSearchSenders: async (peer, options) => {
+        assertExtensionPermission(id, 'chat:read');
+        const normalizedPeer = { scene: peer.scene, uin: peer.uin };
+        if (!options?.signal) {
+          return await queryClient.ensureQueryData(core.messages.searchSenders.queryOptions({ peer: normalizedPeer }));
+        }
+        return await coreClient.messages.searchSenders.query({ peer: normalizedPeer }, { signal: options.signal });
+      },
+      getSearchActiveDates: async (options) => {
+        assertExtensionPermission(id, 'chat:read');
+        return await coreClient.messages.searchActiveDates.query(
+          {
+            peer: { scene: options.peer.scene, uin: options.peer.uin },
+            windows: options.windows.map((window) => ({
+              date: window.date,
+              startTime: window.startTime,
+              endTime: window.endTime,
+            })),
+            ...(options.type !== undefined ? { type: options.type } : {}),
+            ...(options.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+          },
+          options.signal ? { signal: options.signal } : undefined,
+        );
+      },
       getForwardedMessages: async (resId, options) => {
         assertExtensionPermission(id, 'chat:read');
         const normalizedResId = resId.trim();
@@ -597,6 +640,27 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       getGroupMembers: async (group) => {
         assertExtensionPermission(id, 'contacts:read');
         return await queryClient.ensureQueryData(core.contacts.members.queryOptions({ group }));
+      },
+      getCachedGroupMembers: async (group, options) => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await coreClient.contacts.cachedMembers.query(
+          { group },
+          options?.signal ? { signal: options.signal } : undefined,
+        );
+      },
+      listCachedMemberGroups: async (options) => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await coreClient.contacts.cachedMemberGroups.query(
+          undefined,
+          options?.signal ? { signal: options.signal } : undefined,
+        );
+      },
+      getUserProfile: async (uin, options) => {
+        assertExtensionPermission(id, 'contacts:read');
+        if (!options?.signal) {
+          return await queryClient.ensureQueryData(core.contacts.profile.queryOptions({ uin }));
+        }
+        return await coreClient.contacts.profile.query({ uin }, { signal: options.signal });
       },
       getGroupCategories: async () => {
         assertExtensionPermission(id, 'contacts:read');
@@ -794,6 +858,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
     media: {
       openImage: (image) => openMediaImage(image),
       openVideo: (segment, posterSrc) => openMediaVideo(segment, posterSrc),
+      getAvatarUrl: (peer, options) => resolvePeerAvatarUrl(peer, options),
       resolveUrl: async (segment, context) => {
         assertExtensionPermission(id, 'media:read');
         switch (segment.type) {

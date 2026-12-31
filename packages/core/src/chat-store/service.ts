@@ -25,6 +25,7 @@ import {
 import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import type {
+  LocalMessageScanPage,
   MessageSearchIndexState,
   MessageSearchPage,
   MessageSearchSender,
@@ -50,7 +51,7 @@ import { OutgoingCoordinator } from './outgoing.ts';
 import { matchesResolvedQuote, QuoteResolver, shouldReplaceReplySegments } from './quotes.ts';
 import { ReactionCoordinator } from './reactions.ts';
 import { type MessageRow, toChatMessage } from './schema.ts';
-import { MessageSearchIndex, type SearchMessagesOptions } from './search.ts';
+import { MessageSearchIndex, type ScanLocalMessagesOptions, type SearchMessagesOptions } from './search.ts';
 
 /** The server returns at most this many messages per history request. */
 export const historyPageSize = 30;
@@ -611,6 +612,11 @@ export class ChatStore {
   /** Searches locally persisted sent messages via SQLite FTS5 and/or type filters, newest first. */
   searchMessages(options: SearchMessagesOptions): Promise<MessageSearchPage> {
     return this.searchIndex.search(options);
+  }
+
+  /** Bulk read-only scan over locally persisted messages without touching the server. */
+  scanLocalMessages(options: ScanLocalMessagesOptions): Promise<LocalMessageScanPage> {
+    return this.searchIndex.scanLocalMessages(options);
   }
 
   /** Returns earliest/latest message timestamps and active local-day keys for a peer's date-filter calendar. */

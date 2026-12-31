@@ -8,14 +8,23 @@ import { foldTraditionalChinese } from '#core/model/cjk-fold.ts';
 import { friendName, memberName } from '#core/model/contact.ts';
 import { lightAppSummary, parseLightApp } from '#core/model/light-app.ts';
 import { markdownSummary } from '#core/model/markdown.ts';
+import type { MessageStatus } from '#core/model/message.ts';
 import { isDeletedPlaceholder } from '#core/model/message.ts';
 import { datalineNameOf, type Peer, type Scene } from '#core/model/peer.ts';
+import type { MessageReaction } from '#core/model/reaction.ts';
 import {
+  defaultLocalMessageScanLimit,
+  type LocalMessageNoticeSummary,
+  type LocalMessageScanCursor,
+  type LocalMessageScanOrder,
+  type LocalMessageScanPage,
+  type LocalMessageSummary,
   type MessageSearchCursor,
   type MessageSearchHit,
   type MessageSearchIndexState,
   type MessageSearchPage,
   type MessageSearchSender,
+  maxLocalMessageScanLimit,
   maxSearchQueryLength,
   maxSearchQueryTerms,
   maxSearchSenderFilters,
@@ -23,8 +32,14 @@ import {
   type SearchDateWindow,
   type SearchMessageType,
 } from '#core/model/search.ts';
-import { defaultImageSummary, mergeAdjacentTextSegments, type Segment, visibleSegments } from '#core/model/segment.ts';
-import type { MessageRow } from './schema.ts';
+import {
+  defaultImageSummary,
+  mergeAdjacentTextSegments,
+  type Segment,
+  type SegmentType,
+  visibleSegments,
+} from '#core/model/segment.ts';
+import type { MessageReactionRow, MessageRow } from './schema.ts';
 import { SearchQueryWorker } from './search-worker.ts';
 
 /** Bump whenever the tokenization or segment extraction rules change to trigger an automatic background rebuild. */
@@ -417,6 +432,152 @@ export interface SearchMessagesOptions {
   cursor?: MessageSearchCursor;
   limit?: number;
   signal?: AbortSignal | undefined;
+}
+
+export interface ScanLocalMessagesOptions {
+  peer?: Peer;
+  startTime?: number;
+  endTime?: number;
+  senderUins?: readonly number[];
+  includeRecalled?: boolean;
+  includeNotices?: boolean;
+  includeReactions?: boolean;
+  order?: LocalMessageScanOrder;
+  cursor?: LocalMessageScanCursor;
+  limit?: number;
+  signal?: AbortSignal | undefined;
+}
+
+interface LocalScanRow {
+  id: number;
+  scene: Scene;
+  peer_uin: number;
+  seq: number | null;
+  time: number;
+  sender_uin: number;
+  sender_name: string;
+  segments: string;
+  status: MessageStatus;
+  outgoing: number;
+  recall_operator_uin: number | null;
+}
+
+function parseReactionSampleUins(raw: string, maxCount: number): number[] {
+  const cap = Math.min(Math.max(0, maxCount), 3);
+  if (cap === 0) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const result: number[] = [];
+    for (const value of parsed) {
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || result.includes(value)) continue;
+      result.push(value);
+      if (result.length >= cap) break;
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+function summarizeLocalScanRow(row: LocalScanRow): LocalMessageSummary | null {
+  let segments: Segment[];
+  try {
+    segments = mergeAdjacentTextSegments(JSON.parse(row.segments) as Segment[]);
+  } catch {
+    segments = [];
+  }
+  if (isDeletedPlaceholder(row.sender_uin, segments)) return null;
+
+  const segmentTypes = new Set<SegmentType>();
+  const mentionUins = new Set<number>();
+  let mentionAll = false;
+  let replyToSeq: number | null = null;
+  let replyToSenderUin: number | null = null;
+  let textLength = 0;
+  let notice: LocalMessageNoticeSummary | undefined;
+
+  for (const segment of segments) {
+    segmentTypes.add(segment.type);
+    switch (segment.type) {
+      case 'text':
+        textLength += segment.text.length;
+        break;
+      case 'markdown':
+        textLength += segment.content.length;
+        break;
+      case 'mention':
+        if (segment.uin === null) {
+          mentionAll = true;
+        } else if (segment.uin > 0) {
+          mentionUins.add(segment.uin);
+        }
+        break;
+      case 'reply':
+        if (replyToSeq === null) {
+          replyToSeq = segment.seq;
+          replyToSenderUin = segment.senderUin > 0 ? segment.senderUin : null;
+        }
+        break;
+      case 'nudge':
+        notice ??= { type: 'nudge', senderUin: segment.senderUin, receiverUin: segment.receiverUin };
+        break;
+      case 'group-member-increase':
+        notice ??= { type: 'group-member-increase', userUin: segment.userUin, invitorUin: segment.invitorUin };
+        break;
+      case 'group-mute':
+        notice ??= {
+          type: 'group-mute',
+          userUin: segment.userUin,
+          operatorUin: segment.operatorUin,
+          duration: segment.duration,
+        };
+        break;
+      case 'group-whole-mute':
+        notice ??= { type: 'group-whole-mute', operatorUin: segment.operatorUin, isMute: segment.isMute };
+        break;
+      case 'group-essence':
+        notice ??= {
+          type: 'group-essence',
+          seq: segment.seq,
+          operatorUin: segment.operatorUin,
+          senderUin: segment.senderUin,
+          isSet: segment.isSet,
+        };
+        break;
+      case 'face':
+      case 'image':
+      case 'record':
+      case 'video':
+      case 'file':
+      case 'forward':
+      case 'market-face':
+      case 'light-app':
+      case 'unknown':
+        break;
+      default:
+        unreachable(segment);
+    }
+  }
+
+  return {
+    id: row.id,
+    peer: { scene: row.scene, uin: row.peer_uin },
+    seq: row.seq,
+    time: row.time,
+    senderUin: row.sender_uin,
+    senderName: row.sender_name,
+    outgoing: row.outgoing === 1,
+    status: row.status,
+    segmentTypes: [...segmentTypes],
+    mentionUins: [...mentionUins],
+    mentionAll,
+    replyToSeq,
+    replyToSenderUin,
+    textLength,
+    recalledByUin: row.status === 'recalled' ? row.recall_operator_uin : null,
+    ...(notice ? { notice } : {}),
+  };
 }
 
 const maxListedSearchSenders = 2000;
@@ -1204,6 +1365,152 @@ export class MessageSearchIndex {
       maxTime,
       activeDates: rows.map((row) => row.date),
     };
+  }
+
+  /**
+   * Bulk read-only scan over locally persisted messages in SQLite without touching the server or hydrating live
+   * contact names. Optimized for analytics, social-graph indexing, and export plugins.
+   */
+  async scanLocalMessages(options: ScanLocalMessagesOptions = {}): Promise<LocalMessageScanPage> {
+    const limit = Math.min(
+      Math.max(1, Math.floor(options.limit ?? defaultLocalMessageScanLimit)),
+      maxLocalMessageScanLimit,
+    );
+    const ascending = options.order === 'asc';
+    const includeRecalled = Boolean(options.includeRecalled);
+    const includeNotices = Boolean(options.includeNotices);
+    const includeReactions = Boolean(options.includeReactions);
+    const senderUins = normalizeSenderUins(options.senderUins);
+
+    const statusFilter = includeRecalled ? sql`status in ('sent', 'recalled')` : sql`status = 'sent'`;
+    const seqFilter = includeNotices ? sql`` : sql`and seq is not null`;
+    const peerFilter = options.peer ? sql`and scene = ${options.peer.scene} and peer_uin = ${options.peer.uin}` : sql``;
+    const startFilter = options.startTime !== undefined ? sql`and time >= ${options.startTime}` : sql``;
+    const endFilter = options.endTime !== undefined ? sql`and time < ${options.endTime}` : sql``;
+    const cursorFilter = options.cursor
+      ? ascending
+        ? sql`and (time > ${options.cursor.time} or (time = ${options.cursor.time} and id > ${options.cursor.id}))`
+        : sql`and (time < ${options.cursor.time} or (time = ${options.cursor.time} and id < ${options.cursor.id}))`
+      : sql``;
+    const orderClause = ascending ? sql`order by time asc, id asc` : sql`order by time desc, id desc`;
+
+    let rows: LocalScanRow[];
+    if (senderUins.length > 1) {
+      const branches = sql.join(
+        senderUins.map(
+          (uin) => sql`
+            select * from (
+              select
+                id, scene, peer_uin, seq, time, sender_uin, sender_name,
+                segments, status, outgoing, recall_operator_uin
+              from cecilia_messages
+              where ${statusFilter}
+                ${seqFilter}
+                ${peerFilter}
+                and sender_uin = ${uin}
+                ${startFilter}
+                ${endFilter}
+                ${cursorFilter}
+              ${orderClause}
+              limit ${limit + 1}
+            )
+          `,
+        ),
+        sql`union all`,
+      );
+      rows = await this.executeReadQuery(
+        sql<LocalScanRow>`
+          select * from (${branches})
+          ${orderClause}
+          limit ${limit + 1}
+        `.compile(this.db),
+        options.signal,
+      );
+    } else {
+      const senderFilter = senderUins.length === 1 ? sql`and sender_uin = ${senderUins[0]}` : sql``;
+      rows = await this.executeReadQuery(
+        sql<LocalScanRow>`
+          select
+            id, scene, peer_uin, seq, time, sender_uin, sender_name,
+            segments, status, outgoing, recall_operator_uin
+          from cecilia_messages
+          where ${statusFilter}
+            ${seqFilter}
+            ${peerFilter}
+            ${senderFilter}
+            ${startFilter}
+            ${endFilter}
+            ${cursorFilter}
+          ${orderClause}
+          limit ${limit + 1}
+        `.compile(this.db),
+        options.signal,
+      );
+    }
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const last = pageRows.at(-1);
+    const nextCursor: LocalMessageScanCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
+
+    const items: LocalMessageSummary[] = [];
+    for (const row of pageRows) {
+      const summary = summarizeLocalScanRow(row);
+      if (summary) items.push(summary);
+    }
+
+    if (includeReactions) {
+      const seqsByGroup = new Map<number, number[]>();
+      for (const item of items) {
+        if (item.peer.scene !== 'group' || item.seq === null) continue;
+        let list = seqsByGroup.get(item.peer.uin);
+        if (!list) {
+          list = [];
+          seqsByGroup.set(item.peer.uin, list);
+        }
+        list.push(item.seq);
+      }
+
+      const reactionsByKey = new Map<string, MessageReaction[]>();
+      if (seqsByGroup.size > 0) {
+        const predicates = [...seqsByGroup.entries()].map(
+          ([groupUin, seqs]) => sql`(group_uin = ${groupUin} and seq in (${sql.join(seqs)}))`,
+        );
+        const reactionRows = await this.executeReadQuery(
+          sql<MessageReactionRow>`
+            select group_uin, seq, code, type, count, is_added, position, sample_uins
+            from cecilia_message_reactions
+            where ${sql.join(predicates, sql` or `)}
+            order by group_uin asc, seq asc, position asc
+          `.compile(this.db),
+          options.signal,
+        );
+        for (const r of reactionRows) {
+          const key = `${r.group_uin}:${r.seq}`;
+          let list = reactionsByKey.get(key);
+          if (!list) {
+            list = [];
+            reactionsByKey.set(key, list);
+          }
+          list.push({
+            code: r.code,
+            type: r.type,
+            count: r.count,
+            isAdded: r.is_added === 1,
+            sampleUins: parseReactionSampleUins(r.sample_uins, r.count),
+          });
+        }
+      }
+
+      for (const item of items) {
+        item.reactions =
+          item.peer.scene === 'group' && item.seq !== null
+            ? (reactionsByKey.get(`${item.peer.uin}:${item.seq}`) ?? [])
+            : [];
+      }
+    }
+
+    return { items, nextCursor };
   }
 
   private async hydrateHits(rows: readonly SearchHitRow[], allowEmptyText: boolean): Promise<MessageSearchHit[]> {

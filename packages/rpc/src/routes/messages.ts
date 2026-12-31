@@ -1,5 +1,11 @@
 import type { ChatStore } from '@acidify/cecilia-core/chat-store/service';
-import { maxSearchQueryLength, maxSearchSenderFilters, searchMessageTypes } from '@acidify/cecilia-core/model/search';
+import {
+  defaultLocalMessageScanLimit,
+  maxLocalMessageScanLimit,
+  maxSearchQueryLength,
+  maxSearchSenderFilters,
+  searchMessageTypes,
+} from '@acidify/cecilia-core/model/search';
 import {
   imageFormats,
   maxForwardMessages,
@@ -156,6 +162,48 @@ export function messageRoutes(store: ChatStore) {
     searchSenders: publicProcedure
       .input(z.object({ peer: peerInput }))
       .query(({ input, signal }) => store.getSearchSenders(input.peer, signal)),
+    /** Bulk read-only scan over locally persisted messages without triggering server history fetches. */
+    scanLocal: publicProcedure
+      .input(
+        z
+          .object({
+            peer: peerInput.optional(),
+            startTime: z.number().int().optional(),
+            endTime: z.number().int().optional(),
+            senderUins: z.array(z.number().int().positive()).max(maxSearchSenderFilters).optional(),
+            includeRecalled: z.boolean().optional(),
+            includeNotices: z.boolean().optional(),
+            includeReactions: z.boolean().optional(),
+            order: z.enum(['desc', 'asc']).optional(),
+            cursor: z
+              .object({
+                time: z.number().int(),
+                id: z.number().int().positive(),
+              })
+              .nullish(),
+            limit: z.number().int().min(1).max(maxLocalMessageScanLimit).default(defaultLocalMessageScanLimit),
+          })
+          .refine(
+            (input) => input.startTime === undefined || input.endTime === undefined || input.endTime > input.startTime,
+            '无效的日期范围',
+          )
+          .default({ limit: defaultLocalMessageScanLimit }),
+      )
+      .query(({ input, signal }) =>
+        store.scanLocalMessages({
+          ...(input.peer ? { peer: input.peer } : {}),
+          ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
+          ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
+          ...(input.senderUins && input.senderUins.length > 0 ? { senderUins: input.senderUins } : {}),
+          ...(input.includeRecalled !== undefined ? { includeRecalled: input.includeRecalled } : {}),
+          ...(input.includeNotices !== undefined ? { includeNotices: input.includeNotices } : {}),
+          ...(input.includeReactions !== undefined ? { includeReactions: input.includeReactions } : {}),
+          ...(input.order !== undefined ? { order: input.order } : {}),
+          ...(input.cursor ? { cursor: input.cursor } : {}),
+          limit: input.limit,
+          signal,
+        }),
+      ),
     send: publicProcedure
       .input(
         z.object({

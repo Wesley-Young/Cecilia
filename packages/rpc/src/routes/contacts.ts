@@ -95,6 +95,12 @@ export function contactRoutes(contacts: ContactService) {
     /** Null until the group list has loaded, or for a group this account has left. */
     group: publicProcedure.input(z.object({ uin })).query(({ input }) => contacts.group(input.uin) ?? null),
     members: publicProcedure.input(z.object({ group: uin })).query(({ input }) => contacts.membersOf(input.group)),
+    /** Currently cached group members without triggering a server fetch (`null` when uncached). */
+    cachedMembers: publicProcedure
+      .input(z.object({ group: uin }))
+      .query(({ input }) => contacts.cachedMembersOf(input.group)),
+    /** Group UINs whose member lists are currently cached in memory. */
+    cachedMemberGroups: publicProcedure.query(() => contacts.listCachedMemberGroupUins()),
     /** A group's member level/title visibility flags and configured level names. */
     memberLevelInfo: publicProcedure
       .input(z.object({ group: uin }))

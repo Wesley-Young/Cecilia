@@ -81,18 +81,22 @@ import {
   type ExtensionDomainEventMap,
   type ExtensionDomainEventName,
   type ExtensionMenuItemInput,
+  type LocalMessageScanPage,
   type MainExtensionContext,
   type MainExtensionRpcHandler,
   type MediaReadOptions,
   type MediaReadResult,
   type MessageAroundPage,
   type MessageSearchPage,
+  type MessageSearchSender,
   type ProtocolIdentityResolver,
   type ProtocolParseContext,
   type ProtocolPushContext,
   type ProtocolPushService,
   type ProtocolServiceContext,
   type ReadableMediaTarget,
+  type SearchActiveDatesResult,
+  type UserProfile,
 } from './types.ts';
 import { PluginUpdater, type UpdatablePluginTarget } from './updater.ts';
 
@@ -2220,6 +2224,50 @@ export class ExtensionHostService {
             options.signal,
           );
         },
+        scanLocalMessages: async (options) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<LocalMessageScanPage>(
+            'messages.scanLocal',
+            {
+              ...(options?.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
+              ...(options?.startTime !== undefined ? { startTime: options.startTime } : {}),
+              ...(options?.endTime !== undefined ? { endTime: options.endTime } : {}),
+              ...(options?.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+              ...(options?.includeRecalled !== undefined ? { includeRecalled: options.includeRecalled } : {}),
+              ...(options?.includeNotices !== undefined ? { includeNotices: options.includeNotices } : {}),
+              ...(options?.includeReactions !== undefined ? { includeReactions: options.includeReactions } : {}),
+              ...(options?.order !== undefined ? { order: options.order } : {}),
+              ...(options?.cursor != null ? { cursor: options.cursor } : {}),
+              ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+            },
+            options?.signal,
+          );
+        },
+        listSearchSenders: async (peer, signal) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<MessageSearchSender[]>(
+            'messages.searchSenders',
+            { peer: { scene: peer.scene, uin: peer.uin } },
+            signal,
+          );
+        },
+        getSearchActiveDates: async (options) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<SearchActiveDatesResult>(
+            'messages.searchActiveDates',
+            {
+              peer: { scene: options.peer.scene, uin: options.peer.uin },
+              windows: options.windows.map((window) => ({
+                date: window.date,
+                startTime: window.startTime,
+                endTime: window.endTime,
+              })),
+              ...(options.type !== undefined ? { type: options.type } : {}),
+              ...(options.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+            },
+            options.signal,
+          );
+        },
         getForwardedMessages: async (resId, signal) => {
           assertPermission(manifest, 'chat:read');
           const normalizedResId = resId.trim();
@@ -2311,6 +2359,18 @@ export class ExtensionHostService {
         getGroupMembers: async (group, signal) => {
           assertPermission(manifest, 'contacts:read');
           return await this.accounts.queryCore<GroupMember[]>('contacts.members', { group }, signal);
+        },
+        getCachedGroupMembers: async (group, signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<GroupMember[] | null>('contacts.cachedMembers', { group }, signal);
+        },
+        listCachedMemberGroups: async (signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<number[]>('contacts.cachedMemberGroups', undefined, signal);
+        },
+        getUserProfile: async (uin, signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<UserProfile>('contacts.profile', { uin }, signal);
         },
         getGroupCategories: async (signal) => {
           assertPermission(manifest, 'contacts:read');

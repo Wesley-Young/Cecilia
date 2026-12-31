@@ -10,6 +10,12 @@ import type {
   ExtensionDomainEventName,
   ExtensionLogger,
   ExtensionMenuItemInput,
+  LocalMessageNoticeSummary,
+  LocalMessageScanCursor,
+  LocalMessageScanOptions,
+  LocalMessageScanOrder,
+  LocalMessageScanPage,
+  LocalMessageSummary,
   MainChatSendOptions,
   MainExtensionContext,
   MainExtensionDefinition,
@@ -22,6 +28,7 @@ import type {
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  MessageSearchSender,
   ProtocolIdentityResolver,
   ProtocolParseContext,
   ProtocolPushContext,
@@ -33,6 +40,10 @@ import type {
   ResolvableMediaSegment,
   ResolveUidOptions,
   ResolveUinOptions,
+  SearchActiveDatesOptions,
+  SearchActiveDatesResult,
+  SearchDateWindow,
+  UserProfile,
 } from '@acidify/cecilia-plugin-sdk/main';
 
 export {
@@ -47,6 +58,12 @@ export {
   type ExtensionDomainEventName,
   type ExtensionLogger,
   type ExtensionMenuItemInput,
+  type LocalMessageNoticeSummary,
+  type LocalMessageScanCursor,
+  type LocalMessageScanOptions,
+  type LocalMessageScanOrder,
+  type LocalMessageScanPage,
+  type LocalMessageSummary,
   type MainChatSendOptions,
   type MainExtensionContext,
   type MainExtensionDefinition,
@@ -59,6 +76,7 @@ export {
   type MessageAroundPage,
   type MessageSearchOptions,
   type MessageSearchPage,
+  type MessageSearchSender,
   type ProtocolIdentityResolver,
   type ProtocolParseContext,
   type ProtocolPushContext,
@@ -70,6 +88,10 @@ export {
   type ResolvableMediaSegment,
   type ResolveUidOptions,
   type ResolveUinOptions,
+  type SearchActiveDatesOptions,
+  type SearchActiveDatesResult,
+  type SearchDateWindow,
+  type UserProfile,
 };
 
 /** Internal host-extended context available only to bundled extensions for internal host integrations. */

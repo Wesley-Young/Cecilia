@@ -20,6 +20,12 @@ import type {
   Group,
   GroupCategoriesState,
   GroupMember,
+  LocalMessageNoticeSummary,
+  LocalMessageScanCursor,
+  LocalMessageScanOptions,
+  LocalMessageScanOrder,
+  LocalMessageScanPage,
+  LocalMessageSummary,
   MediaReadOptions,
   MediaReadResult,
   MessageAlert,
@@ -28,10 +34,15 @@ import type {
   MessagePage,
   MessageSearchOptions,
   MessageSearchPage,
+  MessageSearchSender,
   OutgoingContentSegment,
   Peer,
   ReadableMediaTarget,
   ResolvableMediaSegment,
+  SearchActiveDatesOptions,
+  SearchActiveDatesResult,
+  SearchDateWindow,
+  UserProfile,
 } from './model.ts';
 import type {
   OidbCommandPrefix,
@@ -61,12 +72,19 @@ export type {
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
   ExtensionStorage,
+  LocalMessageNoticeSummary,
+  LocalMessageScanCursor,
+  LocalMessageScanOptions,
+  LocalMessageScanOrder,
+  LocalMessageScanPage,
+  LocalMessageSummary,
   MediaReadOptions,
   MediaReadResult,
   MessageAroundOptions,
   MessageAroundPage,
   MessageSearchOptions,
   MessageSearchPage,
+  MessageSearchSender,
   OidbCommandPrefix,
   OidbParseContext,
   OidbResponseMeta,
@@ -87,6 +105,10 @@ export type {
   ResolvableMediaSegment,
   ResolveUidOptions,
   ResolveUinOptions,
+  SearchActiveDatesOptions,
+  SearchActiveDatesResult,
+  SearchDateWindow,
+  UserProfile,
 };
 
 /** Minimal structured logger handed to main-process extensions (structurally compatible with `@fraqjs/kernel` Logger). */
@@ -232,6 +254,20 @@ export interface MainExtensionContext {
     ): Promise<MessageAroundPage>;
     /** Requires `chat:read`. */
     searchMessages(options: MessageSearchOptions & { signal?: AbortSignal }): Promise<MessageSearchPage>;
+    /**
+     * Requires `chat:read`. Bulk read-only cursor scan over locally persisted messages without triggering server
+     * history fetches (up to 500 rows per page).
+     */
+    scanLocalMessages(options?: LocalMessageScanOptions & { signal?: AbortSignal }): Promise<LocalMessageScanPage>;
+    /** Requires `chat:read`. Lists distinct speakers with locally stored messages in `peer`, most recent first. */
+    listSearchSenders(peer: Peer, signal?: AbortSignal): Promise<MessageSearchSender[]>;
+    /**
+     * Requires `chat:read`. Returns earliest/latest local message timestamps and active local-day keys for a peer
+     * across the requested day windows.
+     */
+    getSearchActiveDates(
+      options: SearchActiveDatesOptions & { signal?: AbortSignal },
+    ): Promise<SearchActiveDatesResult>;
     /** Requires `chat:read`. Fetches the messages inside a merged forward bundle by its `resId`. */
     getForwardedMessages(resId: string, signal?: AbortSignal): Promise<ForwardedMessage[]>;
     /**
@@ -269,6 +305,18 @@ export interface MainExtensionContext {
     getGroup(uin: number, signal?: AbortSignal): Promise<Group | null>;
     /** Requires `contacts:read`. */
     getGroupMembers(groupUin: number, signal?: AbortSignal): Promise<GroupMember[]>;
+    /**
+     * Requires `contacts:read`. Returns the currently cached member list for `groupUin`, or `null` when not yet
+     * loaded in memory (never triggers a server fetch).
+     */
+    getCachedGroupMembers(groupUin: number, signal?: AbortSignal): Promise<GroupMember[] | null>;
+    /**
+     * Requires `contacts:read`. Lists group UINs whose member lists are currently cached in memory (never triggers a
+     * server fetch).
+     */
+    listCachedMemberGroups(signal?: AbortSignal): Promise<number[]>;
+    /** Requires `contacts:read`. Fetches a QQ user's public profile (friend or non-friend). */
+    getUserProfile(uin: number, signal?: AbortSignal): Promise<UserProfile>;
     /** Requires `contacts:read`. Returns local per-profile group categories and group-to-category assignments. */
     getGroupCategories(signal?: AbortSignal): Promise<GroupCategoriesState>;
     /** Requires `contacts:write`. Sets a friend's server remark (an empty string clears it). */

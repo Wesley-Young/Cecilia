@@ -453,6 +453,17 @@ export class ContactService {
     return this.members.get(group);
   }
 
+  /** Returns the currently cached member list for a group, or `null` when not yet fetched. */
+  cachedMembersOf(group: number): GroupMember[] | null {
+    const members = this.members.get(group);
+    return members ? [...members.values()] : null;
+  }
+
+  /** Lists group UINs whose member lists are currently cached in memory. */
+  listCachedMemberGroupUins(): number[] {
+    return [...this.members.keys()];
+  }
+
   /** The display name of a conversation, when the contact or fallback profile is known. */
   nameOf(peer: Peer): string | undefined {
     if (peer.scene === 'dataline') return datalineNameOf(peer.uin);

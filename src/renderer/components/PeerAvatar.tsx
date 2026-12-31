@@ -4,8 +4,11 @@ import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react';
 import { createContext, memo, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
 
 import { useImageViewer } from '@/components/ImageViewer';
+import { getAvatarCacheVersion, invalidateAvatarCache, subscribeAvatarCache } from '@/lib/avatar';
 import { avatarUrl, initial } from '@/lib/format';
 import { mockAvatarUrl } from '@/lib/mock-avatar';
+
+export { invalidateAvatarCache };
 
 type AvatarMode = 'pending' | 'mock' | 'remote';
 
@@ -15,26 +18,6 @@ interface AvatarContextValue {
 }
 
 const AvatarModeContext = createContext<AvatarContextValue>({ mode: 'pending', version: 0 });
-
-let avatarCacheVersion = 0;
-const avatarCacheListeners = new Set<() => void>();
-
-function subscribeAvatarCache(listener: () => void) {
-  avatarCacheListeners.add(listener);
-  return () => {
-    avatarCacheListeners.delete(listener);
-  };
-}
-
-function getAvatarCacheVersion() {
-  return avatarCacheVersion;
-}
-
-/** Forces mounted peer avatars to re-fetch from the main-process cache after clearing local avatar storage. */
-export function invalidateAvatarCache() {
-  avatarCacheVersion += 1;
-  for (const listener of avatarCacheListeners) listener();
-}
 
 /** Shares whether the app runs against the mock client so individual avatars do not each subscribe to `useQuery`. */
 export function PeerAvatarModeProvider({ mock, children }: { mock: boolean | undefined; children: ReactNode }) {

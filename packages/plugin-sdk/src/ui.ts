@@ -181,6 +181,19 @@ export interface PluginAvatarProps {
   className?: string;
 }
 
+export type PluginPeerAvatarSize = '2xs' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+
+export interface PluginPeerAvatarProps {
+  peer: Peer;
+  name: string;
+  size?: PluginPeerAvatarSize;
+  /** Clicking opens the high-resolution avatar in Cecilia's image viewer (skipped in mock mode). */
+  previewable?: boolean;
+  /** Adapts fallback/icon colors when rendered on top of a solid `bg-accent` surface. */
+  onAccent?: boolean;
+  className?: string;
+}
+
 export interface PluginSkeletonProps {
   className?: string;
 }
@@ -472,6 +485,7 @@ export interface CeciliaUiBridge {
   readonly Tabs: ComponentType<PluginTabsProps>;
   readonly Chip: ComponentType<PluginChipProps>;
   readonly Avatar: ComponentType<PluginAvatarProps>;
+  readonly PeerAvatar: ComponentType<PluginPeerAvatarProps>;
   readonly Skeleton: ComponentType<PluginSkeletonProps>;
   readonly Spinner: ComponentType<PluginSpinnerProps>;
   readonly Card: ComponentType<PluginCardProps>;
@@ -564,6 +578,12 @@ export function Tabs(props: PluginTabsProps): ReactNode {
 export function Avatar(props: PluginAvatarProps): ReactNode {
   const sdk = getCeciliaSdk();
   return sdk.h(sdk.ui.Avatar, props);
+}
+
+/** Renders a cached QQ friend/group/dataline avatar using Cecilia's native avatar resolver and mock fallback. */
+export function PeerAvatar(props: PluginPeerAvatarProps): ReactNode {
+  const sdk = getCeciliaSdk();
+  return sdk.h(sdk.ui.PeerAvatar, props);
 }
 
 export function Skeleton(props: PluginSkeletonProps): ReactNode {

@@ -12,6 +12,7 @@ import type {
   PluginDialogProps,
   PluginFaceViewProps,
   PluginMessageSegmentsProps,
+  PluginPeerAvatarProps,
   PluginPopoverProps,
   PluginQrCodeProps,
   PluginSelectProps,
@@ -57,6 +58,7 @@ import { useState } from 'react';
 
 import { ContextMenu as HostContextMenu, ContextMenuItem as HostContextMenuItem } from '@/components/ContextMenu';
 import { FaceView as HostFaceView } from '@/components/FaceView';
+import HostPeerAvatar from '@/components/PeerAvatar';
 import HostQrCode from '@/components/QrCode';
 import { SegmentView } from '@/components/SegmentView';
 import {
@@ -364,6 +366,10 @@ function PluginAvatar({ src, name, fallback, size = 'sm', className }: PluginAva
   );
 }
 
+function PluginPeerAvatar(props: PluginPeerAvatarProps) {
+  return <HostPeerAvatar {...props} />;
+}
+
 function PluginSkeleton({ className }: PluginSkeletonProps) {
   return <HeroSkeleton className={className} />;
 }
@@ -635,6 +641,7 @@ export const extensionUiBridge: CeciliaUiBridge = Object.freeze({
   Tabs: PluginTabs,
   Chip: PluginChip,
   Avatar: PluginAvatar,
+  PeerAvatar: PluginPeerAvatar,
   Skeleton: PluginSkeleton,
   Spinner: PluginSpinner,
   Card: PluginCard,
