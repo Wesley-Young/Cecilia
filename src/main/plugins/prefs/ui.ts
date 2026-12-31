@@ -13,6 +13,16 @@ export interface ComposerToolbarLayout {
   showSend: boolean;
 }
 
+/**
+ * Ordered layout of configurable buttons in the chat header action bar.
+ * The group members button is excluded from configuration and always shown.
+ */
+export interface ChatHeaderButtonsLayout {
+  visible: string[];
+  /** Explicitly hidden action keys (`<extensionId>:<slotId>`) so newly installed extensions still appear by default. */
+  hidden: string[];
+}
+
 /** Renderer UI and interaction preferences persisted under `shell-prefs.json` -> `ui`. */
 export interface UiPrefs {
   sidebarHeader: SidebarHeaderMode;
@@ -25,6 +35,7 @@ export interface UiPrefs {
   upToReedit: boolean;
   mentionOnReply: boolean;
   composerButtons: ComposerToolbarLayout;
+  chatHeaderButtons: ChatHeaderButtonsLayout;
   pinnedNavModules: string[];
   showMoreInNavBar: boolean;
 }
@@ -54,6 +65,11 @@ export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
   showSend: true,
 };
 
+export const defaultChatHeaderButtonsLayout: ChatHeaderButtonsLayout = {
+  visible: [],
+  hidden: [],
+};
+
 export const defaultUiPrefs: UiPrefs = {
   sidebarHeader: 'account',
   composerMessageFlow: 'passthrough',
@@ -65,6 +81,7 @@ export const defaultUiPrefs: UiPrefs = {
   upToReedit: false,
   mentionOnReply: false,
   composerButtons: defaultComposerToolbarLayout,
+  chatHeaderButtons: defaultChatHeaderButtonsLayout,
   pinnedNavModules: [qzoneNavModuleId],
   showMoreInNavBar: true,
 };
@@ -79,6 +96,36 @@ function isComposerMessageFlow(value: unknown): value is ComposerMessageFlow {
 
 function isValidToolButtonId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 128 && value !== 'send';
+}
+
+function isValidHeaderActionKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 160;
+}
+
+function normalizeChatHeaderButtonsLayout(raw: unknown, fallback: ChatHeaderButtonsLayout): ChatHeaderButtonsLayout {
+  if (!raw || typeof raw !== 'object') return cloneChatHeaderButtonsLayout(fallback);
+  const record = raw as Record<string, unknown>;
+  if (!Array.isArray(record.visible) && !Array.isArray(record.hidden)) {
+    return cloneChatHeaderButtonsLayout(fallback);
+  }
+  const seen = new Set<string>();
+  const visible: string[] = [];
+  const hidden: string[] = [];
+  const rawVisible = Array.isArray(record.visible) ? record.visible : fallback.visible;
+  const rawHidden = Array.isArray(record.hidden) ? record.hidden : fallback.hidden;
+  for (const item of rawVisible) {
+    if (isValidHeaderActionKey(item) && !seen.has(item)) {
+      seen.add(item);
+      visible.push(item);
+    }
+  }
+  for (const item of rawHidden) {
+    if (isValidHeaderActionKey(item) && !seen.has(item)) {
+      seen.add(item);
+      hidden.push(item);
+    }
+  }
+  return { visible, hidden };
 }
 
 function normalizeComposerToolbarLayout(raw: unknown, fallback: ComposerToolbarLayout): ComposerToolbarLayout {
@@ -142,10 +189,18 @@ function cloneComposerToolbarLayout(layout: ComposerToolbarLayout): ComposerTool
   };
 }
 
+function cloneChatHeaderButtonsLayout(layout: ChatHeaderButtonsLayout): ChatHeaderButtonsLayout {
+  return {
+    visible: [...layout.visible],
+    hidden: [...layout.hidden],
+  };
+}
+
 export function cloneUiPrefs(ui: UiPrefs): UiPrefs {
   return {
     ...ui,
     composerButtons: cloneComposerToolbarLayout(ui.composerButtons),
+    chatHeaderButtons: cloneChatHeaderButtonsLayout(ui.chatHeaderButtons),
     pinnedNavModules: [...ui.pinnedNavModules],
   };
 }
@@ -172,6 +227,10 @@ export function mergeUiPrefs(base: UiPrefs, raw: unknown): UiPrefs {
       record.composerButtons === undefined
         ? cloneComposerToolbarLayout(base.composerButtons)
         : normalizeComposerToolbarLayout(record.composerButtons, base.composerButtons),
+    chatHeaderButtons:
+      record.chatHeaderButtons === undefined
+        ? cloneChatHeaderButtonsLayout(base.chatHeaderButtons)
+        : normalizeChatHeaderButtonsLayout(record.chatHeaderButtons, base.chatHeaderButtons),
     pinnedNavModules:
       record.pinnedNavModules === undefined
         ? [...base.pinnedNavModules]
@@ -193,6 +252,10 @@ function sameComposerToolbarLayout(a: ComposerToolbarLayout, b: ComposerToolbarL
   );
 }
 
+function sameChatHeaderButtonsLayout(a: ChatHeaderButtonsLayout, b: ChatHeaderButtonsLayout): boolean {
+  return sameStringArray(a.visible, b.visible) && sameStringArray(a.hidden, b.hidden);
+}
+
 export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
   return (
     a.sidebarHeader === b.sidebarHeader &&
@@ -205,6 +268,7 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
     a.upToReedit === b.upToReedit &&
     a.mentionOnReply === b.mentionOnReply &&
     sameComposerToolbarLayout(a.composerButtons, b.composerButtons) &&
+    sameChatHeaderButtonsLayout(a.chatHeaderButtons, b.chatHeaderButtons) &&
     sameStringArray(a.pinnedNavModules, b.pinnedNavModules) &&
     a.showMoreInNavBar === b.showMoreInNavBar
   );

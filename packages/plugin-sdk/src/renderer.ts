@@ -168,10 +168,27 @@ export interface SlotPropsMap {
 
 export type SlotName = keyof SlotPropsMap;
 
+/** Optional display metadata for `chat.header.actions` entries shown in Cecilia's chat header button configurator. */
+export interface ChatHeaderActionMeta {
+  /** Human-readable label shown in Cecilia's chat header button configurator. */
+  label?: string;
+  /** Icon renderer used in Cecilia's chat header button configurator (falls back to the plugin's icon). */
+  renderIcon?: (sizeClass: string) => ReactNode;
+}
+
+/** Optional slot-specific metadata attached to slot contributions. */
+export interface SlotMetaMap {
+  'chat.header.actions': ChatHeaderActionMeta;
+}
+
 export interface SlotContribution<K extends SlotName = SlotName> {
   id: string;
   extensionId: string;
   priority: number;
+  /** Optional display label (used by configurable slots such as `chat.header.actions`). */
+  label?: string;
+  /** Optional icon renderer (used by configurable slots such as `chat.header.actions`). */
+  renderIcon?: (sizeClass: string) => ReactNode;
   when?: (props: SlotPropsMap[K]) => boolean;
   render: (props: SlotPropsMap[K]) => ReactNode;
 }
@@ -928,7 +945,7 @@ export interface RendererExtensionContext {
         priority?: number;
         when?: (props: SlotPropsMap[K]) => boolean;
         render: (props: SlotPropsMap[K]) => ReactNode;
-      },
+      } & (K extends keyof SlotMetaMap ? SlotMetaMap[K] : unknown),
     ): Disposable;
   };
 

@@ -1,3 +1,4 @@
+import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { Button, Popover, Tooltip } from '@heroui/react';
 import { Ellipsis } from 'lucide-react';
 import {
@@ -16,7 +17,7 @@ import {
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { filterSlotEntries, useSlotEntries } from '@/lib/extensions/registry';
 import type { SlotContribution, SlotPropsMap } from '@/lib/extensions/types';
-import { hasCustomWindowControls } from '@/lib/preferences';
+import { hasCustomWindowControls, resolveChatHeaderButtonsLayout, useChatHeaderButtonsLayout } from '@/lib/preferences';
 
 /**
  * Right edge space reserved in the chat header:
@@ -120,8 +121,18 @@ export function ChatHeaderActionButton({
   );
 }
 
-function entryKey(entry: SlotContribution<'chat.header.actions'>): string {
+/** Stable key identifying a `chat.header.actions` slot entry across layout persistence and rendering. */
+export function chatHeaderActionKey(
+  entry: Pick<SlotContribution<'chat.header.actions'>, 'extensionId' | 'id'>,
+): string {
   return `${entry.extensionId}:${entry.id}`;
+}
+
+/** Whether a `chat.header.actions` entry is excluded from user layout configuration and always shown. */
+export function isFixedChatHeaderAction(
+  entry: Pick<SlotContribution<'chat.header.actions'>, 'extensionId' | 'id'>,
+): boolean {
+  return entry.extensionId === essentialExtensionIds.groupMembers && entry.id === 'member-toggle';
 }
 
 function sameKeySet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -203,8 +214,26 @@ export default function ChatHeaderActions({
   className?: string;
 }) {
   const registered = useSlotEntries('chat.header.actions');
-  const entries = useMemo(() => filterSlotEntries(registered, slotProps), [registered, slotProps]);
-  const entryKeySignature = useMemo(() => entries.map(entryKey).join('\0'), [entries]);
+  const savedLayout = useChatHeaderButtonsLayout();
+  const orderedEntries = useMemo(() => {
+    const fixed: SlotContribution<'chat.header.actions'>[] = [];
+    const configurable: SlotContribution<'chat.header.actions'>[] = [];
+    for (const entry of registered) {
+      if (isFixedChatHeaderAction(entry)) fixed.push(entry);
+      else configurable.push(entry);
+    }
+    const configurableKeys = configurable.map(chatHeaderActionKey);
+    const resolved = resolveChatHeaderButtonsLayout(savedLayout, configurableKeys);
+    const entryByKey = new Map(configurable.map((entry) => [chatHeaderActionKey(entry), entry]));
+    const orderedConfigurable: SlotContribution<'chat.header.actions'>[] = [];
+    for (const key of resolved.visible) {
+      const entry = entryByKey.get(key);
+      if (entry) orderedConfigurable.push(entry);
+    }
+    return [...fixed, ...orderedConfigurable];
+  }, [registered, savedLayout]);
+  const entries = useMemo(() => filterSlotEntries(orderedEntries, slotProps), [orderedEntries, slotProps]);
+  const entryKeySignature = useMemo(() => entries.map(chatHeaderActionKey).join('\0'), [entries]);
 
   const actionsRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
@@ -234,7 +263,7 @@ export default function ChatHeaderActions({
     const currentEntries = entriesRef.current;
     const activeKeys = new Set<string>();
     for (const entry of currentEntries) {
-      const key = entryKey(entry);
+      const key = chatHeaderActionKey(entry);
       activeKeys.add(key);
       const wrapper = itemRefs.current.get(key);
       if (wrapper) {
@@ -269,7 +298,7 @@ export default function ChatHeaderActions({
 
     const nonEmptyItems: { key: string; width: number }[] = [];
     for (const entry of currentEntries) {
-      const key = entryKey(entry);
+      const key = chatHeaderActionKey(entry);
       const width = measuredWidthsRef.current.get(key) ?? 0;
       if (width > 0) nonEmptyItems.push({ key, width });
     }
@@ -281,10 +310,10 @@ export default function ChatHeaderActions({
   const inlineEntries: SlotContribution<'chat.header.actions'>[] = [];
   const overflowEntries: SlotContribution<'chat.header.actions'>[] = [];
   for (const entry of entries) {
-    if (overflowKeys.has(entryKey(entry))) overflowEntries.push(entry);
+    if (overflowKeys.has(chatHeaderActionKey(entry))) overflowEntries.push(entry);
     else inlineEntries.push(entry);
   }
-  const inlineKeySignature = inlineEntries.map(entryKey).join('\0');
+  const inlineKeySignature = inlineEntries.map(chatHeaderActionKey).join('\0');
 
   // Synchronous pre-paint measurement whenever slot entries, title text, or inline set changes.
   useLayoutEffect(() => {
@@ -340,7 +369,7 @@ export default function ChatHeaderActions({
     <div ref={setActionsNode} className={`app-no-drag flex shrink-0 items-center gap-1 ${className}`}>
       <ChatHeaderActionContext value={inlineActionContext}>
         {inlineEntries.map((entry) => {
-          const key = entryKey(entry);
+          const key = chatHeaderActionKey(entry);
           return (
             <div
               key={key}
@@ -385,7 +414,7 @@ export default function ChatHeaderActions({
               <ChatHeaderActionContext value={overflowContext}>
                 <div className="flex flex-col gap-0.5">
                   {overflowEntries.map((entry) => (
-                    <div key={entryKey(entry)} className="flex empty:hidden">
+                    <div key={chatHeaderActionKey(entry)} className="flex empty:hidden">
                       <ExtensionErrorBoundary extensionId={entry.extensionId}>
                         {entry.render(slotProps)}
                       </ExtensionErrorBoundary>

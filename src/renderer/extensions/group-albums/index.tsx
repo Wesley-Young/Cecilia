@@ -36,6 +36,8 @@ export const groupAlbumsEssentialExtension: RendererExtensionDefinition = {
     ctx.slots.register('chat.header.actions', {
       id: 'albums',
       priority: 60,
+      label: '群相册',
+      renderIcon: (sizeClass) => <Images className={sizeClass} aria-hidden="true" />,
       when: ({ conversation }) => conversation.peer.scene === 'group',
       render: ({ conversation }) => (
         <ChatHeaderActionButton icon={<Images />} label="群相册" onPress={() => open(conversation.peer.uin)} />

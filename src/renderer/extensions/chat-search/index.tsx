@@ -73,11 +73,11 @@ export const chatSearchEssentialExtension: RendererExtensionDefinition = {
       ),
     });
 
-    // Dataline conversations have no profile card popover; keep a header trigger there.
     ctx.slots.register('chat.header.actions', {
       id: 'chat-search-toggle',
       priority: 90,
-      when: ({ conversation }) => conversation.peer.scene === 'dataline',
+      label: '搜索聊天记录',
+      renderIcon: (sizeClass) => <Search className={sizeClass} aria-hidden="true" />,
       render: ({ conversation }) => (
         <ChatHeaderActionButton icon={<Search />} label="搜索聊天记录" onPress={() => open(conversation.peer)} />
       ),

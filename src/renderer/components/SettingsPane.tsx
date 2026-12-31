@@ -64,6 +64,7 @@ import AccountList from '@/components/AccountList';
 import AddAccountDialog from '@/components/AddAccountDialog';
 import AppLogo from '@/components/AppLogo';
 import BackendCard from '@/components/BackendCard';
+import ChatHeaderButtonsEditor from '@/components/ChatHeaderButtonsEditor';
 import ComposerButtonsEditor from '@/components/ComposerButtonsEditor';
 import { ContextMenuItem } from '@/components/ContextMenu';
 import KeybindingsSection from '@/components/KeybindingsSection';
@@ -432,6 +433,8 @@ function ChatSection() {
       </div>
 
       <ComposerButtonsEditor />
+
+      <ChatHeaderButtonsEditor />
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <span id="composer-message-flow-label" className="font-semibold text-sm">

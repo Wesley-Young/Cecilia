@@ -36,6 +36,8 @@ export const groupFilesEssentialExtension: RendererExtensionDefinition = {
     ctx.slots.register('chat.header.actions', {
       id: 'files',
       priority: 70,
+      label: '群文件',
+      renderIcon: (sizeClass) => <FolderOpen className={sizeClass} aria-hidden="true" />,
       when: ({ conversation }) => conversation.peer.scene === 'group',
       render: ({ conversation }) => (
         <ChatHeaderActionButton icon={<FolderOpen />} label="群文件" onPress={() => open(conversation.peer.uin)} />

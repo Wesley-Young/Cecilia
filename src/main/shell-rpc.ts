@@ -1168,6 +1168,10 @@ export function createShellRouter(
                   hidden: z.array(z.string().min(1).max(128)).max(64),
                   showSend: z.boolean(),
                 }),
+                chatHeaderButtons: z.object({
+                  visible: z.array(z.string().min(1).max(160)).max(64),
+                  hidden: z.array(z.string().min(1).max(160)).max(64),
+                }),
                 pinnedNavModules: z.array(z.string().max(128)).max(maxPinnedNavModules),
                 showMoreInNavBar: z.boolean(),
               })

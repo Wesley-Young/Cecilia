@@ -69,6 +69,21 @@ export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
   showSend: true,
 };
 
+/** Configurable action key (`<extensionId>:<slotId>`) in the chat header action bar. */
+export type ChatHeaderActionKey = string;
+
+/** Ordered layout of configurable buttons in the chat header action bar (excluding the always-shown group members button). */
+export interface ChatHeaderButtonsLayout {
+  visible: readonly ChatHeaderActionKey[];
+  /** Explicitly hidden action keys so newly installed extensions still appear in the header by default. */
+  hidden: readonly ChatHeaderActionKey[];
+}
+
+export const defaultChatHeaderButtonsLayout: ChatHeaderButtonsLayout = {
+  visible: [],
+  hidden: [],
+};
+
 export const maxPinnedNavModules = 2;
 
 const qzoneNavModuleId = 'ext:cecilia.qzone:qzone';
@@ -88,6 +103,10 @@ const defaultUiPrefs: UiPrefs = {
     right: [...defaultComposerToolbarLayout.right],
     hidden: [...defaultComposerToolbarLayout.hidden],
     showSend: defaultComposerToolbarLayout.showSend,
+  },
+  chatHeaderButtons: {
+    visible: [...defaultChatHeaderButtonsLayout.visible],
+    hidden: [...defaultChatHeaderButtonsLayout.hidden],
   },
   pinnedNavModules: [qzoneNavModuleId],
   showMoreInNavBar: true,
@@ -156,6 +175,7 @@ const selectMemberPanelOpen = (prefs: ShellPrefsOutput) => prefs.ui.memberPanelO
 const selectUpToReedit = (prefs: ShellPrefsOutput) => prefs.ui.upToReedit;
 const selectMentionOnReply = (prefs: ShellPrefsOutput) => prefs.ui.mentionOnReply;
 const selectComposerButtons = (prefs: ShellPrefsOutput) => prefs.ui.composerButtons;
+const selectChatHeaderButtons = (prefs: ShellPrefsOutput) => prefs.ui.chatHeaderButtons;
 const selectPinnedNavModules = (prefs: ShellPrefsOutput) => prefs.ui.pinnedNavModules;
 const selectShowMoreInNavBar = (prefs: ShellPrefsOutput) => prefs.ui.showMoreInNavBar;
 
@@ -425,6 +445,109 @@ export function useComposerToolbarLayout(): ComposerToolbarLayout {
   return (
     useQuery({ ...shell.prefs.get.queryOptions(), select: selectComposerButtons }).data ??
     defaultUiPrefs.composerButtons
+  );
+}
+
+function isValidHeaderActionKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= 160;
+}
+
+function normalizeChatHeaderButtonsLayout(raw: {
+  visible?: readonly unknown[];
+  hidden?: readonly unknown[];
+}): UiPrefs['chatHeaderButtons'] {
+  const seen = new Set<string>();
+  const visible: string[] = [];
+  const hidden: string[] = [];
+  if (Array.isArray(raw.visible)) {
+    for (const item of raw.visible) {
+      if (isValidHeaderActionKey(item) && !seen.has(item)) {
+        seen.add(item);
+        visible.push(item);
+      }
+    }
+  }
+  if (Array.isArray(raw.hidden)) {
+    for (const item of raw.hidden) {
+      if (isValidHeaderActionKey(item) && !seen.has(item)) {
+        seen.add(item);
+        hidden.push(item);
+      }
+    }
+  }
+  return { visible, hidden };
+}
+
+function sameChatHeaderButtonsLayout(a: ChatHeaderButtonsLayout, b: ChatHeaderButtonsLayout): boolean {
+  return sameStringArray(a.visible, b.visible) && sameStringArray(a.hidden, b.hidden);
+}
+
+/** Builds the default chat header action bar arrangement from the currently registered configurable action keys. */
+export function buildDefaultChatHeaderButtonsLayout(
+  registeredKeys: readonly ChatHeaderActionKey[],
+): ChatHeaderButtonsLayout {
+  return { visible: [...registeredKeys], hidden: [] };
+}
+
+/**
+ * Projects a persisted chat header button layout onto currently registered configurable actions: drops unavailable
+ * actions (e.g. disabled extensions) while appending newly registered non-hidden actions in priority order.
+ */
+export function resolveChatHeaderButtonsLayout(
+  layout: ChatHeaderButtonsLayout,
+  registeredKeys: readonly ChatHeaderActionKey[],
+): ChatHeaderButtonsLayout {
+  const knownKeys = new Set(registeredKeys);
+  const placed = new Set<string>();
+  const visible: string[] = [];
+  const hidden: string[] = [];
+  for (const key of layout.visible) {
+    if (knownKeys.has(key) && !placed.has(key)) {
+      placed.add(key);
+      visible.push(key);
+    }
+  }
+  for (const key of layout.hidden) {
+    if (knownKeys.has(key) && !placed.has(key)) {
+      placed.add(key);
+      hidden.push(key);
+    }
+  }
+  for (const key of registeredKeys) {
+    if (placed.has(key)) continue;
+    placed.add(key);
+    visible.push(key);
+  }
+  return { visible, hidden };
+}
+
+/** Whether `layout` matches the default chat header arrangement for the currently registered configurable actions. */
+export function isDefaultChatHeaderButtonsLayout(
+  layout: ChatHeaderButtonsLayout,
+  registeredKeys: readonly ChatHeaderActionKey[],
+): boolean {
+  const resolved = resolveChatHeaderButtonsLayout(layout, registeredKeys);
+  const expected = buildDefaultChatHeaderButtonsLayout(registeredKeys);
+  return sameChatHeaderButtonsLayout(resolved, expected);
+}
+
+/** Updates the chat header action bar layout and persists it in `shell-prefs.json`. */
+export function setChatHeaderButtonsLayout(next: ChatHeaderButtonsLayout): void {
+  const normalized = normalizeChatHeaderButtonsLayout(next);
+  if (sameChatHeaderButtonsLayout(getUiPrefs().chatHeaderButtons, normalized)) return;
+  saveUiPrefsFireAndForget({ chatHeaderButtons: normalized });
+}
+
+/** Restores the chat header action bar to its default priority order with all configurable buttons shown. */
+export function resetChatHeaderButtonsLayout(): void {
+  setChatHeaderButtonsLayout(defaultChatHeaderButtonsLayout);
+}
+
+/** Current arrangement of configurable buttons in the chat header action bar. */
+export function useChatHeaderButtonsLayout(): ChatHeaderButtonsLayout {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectChatHeaderButtons }).data ??
+    defaultUiPrefs.chatHeaderButtons
   );
 }
 

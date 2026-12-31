@@ -9,6 +9,7 @@ import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { tintedBackground } from '#main/plugins/appearance/colors.ts';
 import { defaultTheme, isThemeChoice } from '#main/plugins/appearance/themes.ts';
 import {
+  type ChatHeaderButtonsLayout,
   type ComposerMessageFlow,
   type ComposerToolbarLayout,
   cloneUiPrefs,
@@ -26,6 +27,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 export {
+  type ChatHeaderButtonsLayout,
   type ComposerMessageFlow,
   type ComposerToolbarLayout,
   maxPinnedNavModules,

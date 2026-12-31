@@ -43,6 +43,8 @@ export const groupEssenceEssentialExtension: RendererExtensionDefinition = {
     ctx.slots.register('chat.header.actions', {
       id: 'essence',
       priority: 80,
+      label: '群精华',
+      renderIcon: (sizeClass) => <Sparkles className={sizeClass} aria-hidden="true" />,
       when: ({ conversation }) => conversation.peer.scene === 'group',
       render: ({ conversation }) => (
         <ChatHeaderActionButton icon={<Sparkles />} label="群精华" onPress={() => open(conversation.peer.uin)} />

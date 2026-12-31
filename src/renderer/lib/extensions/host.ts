@@ -72,10 +72,12 @@ import {
   useComposerTriggers,
 } from './registry';
 import {
+  type ChatHeaderActionMeta,
   type Disposable,
   DisposableBag,
   type RendererExtensionContext,
   type RendererExtensionDefinition,
+  type SlotContribution,
 } from './types';
 import {
   getActiveWorkspaceView,
@@ -734,16 +736,20 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       },
     },
     slots: {
-      register: (slot, entry) =>
-        bag.add(
+      register: (slot, entry) => {
+        const meta = entry as ChatHeaderActionMeta;
+        return bag.add(
           registerSlot(slot, {
             id: entry.id,
             extensionId: id,
             priority: entry.priority ?? 0,
             ...(entry.when ? { when: entry.when } : {}),
+            ...(typeof meta.label === 'string' ? { label: meta.label } : {}),
+            ...(typeof meta.renderIcon === 'function' ? { renderIcon: meta.renderIcon } : {}),
             render: entry.render,
-          }),
-        ),
+          } as SlotContribution<typeof slot>),
+        );
+      },
     },
     commands: {
       register: (command) => bag.add(registerCommand(id, command)),
