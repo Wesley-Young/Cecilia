@@ -9,7 +9,7 @@ import type {
 } from '@acidify/cecilia-core/model/import';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
-import type { Http2ConnectionState } from '@acidify/cecilia-rpc/h2-client';
+import type { Http2ConnectionState, Http2ProtocolMismatch } from '@acidify/cecilia-rpc/h2-client';
 import { serviceToken } from '@fraqjs/kernel';
 import type { WebContents } from 'electron';
 
@@ -44,6 +44,8 @@ export interface BackendState {
   serverVersion?: string | undefined;
   /** Whether the connected remote daemon allows plugin raw protocol packet send/receive. */
   allowPluginProtocolPackets?: boolean | undefined;
+  /** Protocol incompatibility direction reported by a 426 response, cleared once connected. */
+  protocolMismatch?: Http2ProtocolMismatch | undefined;
   /** Most recent connection or authentication failure message, cleared once connected. */
   error?: string | undefined;
 }

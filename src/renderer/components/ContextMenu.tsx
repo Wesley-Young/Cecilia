@@ -189,7 +189,11 @@ function OpenContextMenu({
             className="app-no-drag min-w-0! overflow-visible! rounded-none! bg-transparent! p-0! shadow-none!"
           >
             <div className="relative">
-              <div className={`overflow-hidden rounded-xl bg-overlay shadow-overlay ${className}`}>{children}</div>
+              <div
+                className={`overflow-hidden rounded-xl border border-separator bg-overlay shadow-overlay ${className}`}
+              >
+                {children}
+              </div>
               <div
                 className={`absolute ${placeCapsuleBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'} ${alignCapsuleRight ? 'right-0' : 'left-0'}`}
               >
@@ -204,7 +208,7 @@ function OpenContextMenu({
             data-react-aria-top-layer=""
             placement="bottom start"
             offset={2}
-            className={`app-no-drag rounded-xl ${className}`}
+            className={`app-no-drag rounded-xl border border-separator ${className}`}
           >
             {children}
           </Dropdown.Popover>
@@ -317,7 +321,7 @@ export function ContextSubmenu({
         data-react-aria-top-layer=""
         offset={2}
         crossOffset={-6}
-        className={`app-no-drag rounded-xl ${popoverClassName}`}
+        className={`app-no-drag rounded-xl border border-separator ${popoverClassName}`}
       >
         {children}
       </Dropdown.Popover>
