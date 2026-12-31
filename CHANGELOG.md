@@ -2,6 +2,19 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.29.3] - 2026-12-31
+
+### Features
+
+- Add host-owned message preview modal with native reply composer ([c03fd18](https://github.com/Wesley-Young/Cecilia/commit/c03fd18b4028eb52a385190a72f3e015b33eaf01))
+- Add OTA update entry on remote mismatch and unified input context menu ([#61](https://github.com/Wesley-Young/Cecilia/issues/61)) ([9584b3b](https://github.com/Wesley-Young/Cecilia/commit/9584b3b4472d8d4a72adcbbc2d8a3b4a915ad753))
+
+### Other Changes
+
+- Preserve text selection when opening context menu ([d857e5b](https://github.com/Wesley-Young/Cecilia/commit/d857e5b4c320ee50e502ada59414056668ecc7ab))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.29.2...v0.29.3
+
 ## [v0.29.2] - 2026-12-30
 
 ### Improvements & Refactors
