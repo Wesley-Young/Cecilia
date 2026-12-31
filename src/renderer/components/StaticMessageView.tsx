@@ -11,7 +11,17 @@ import type {
 import { Button } from '@heroui/react';
 import { useQuery } from '@tanstack/react-query';
 import { Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import { MessageBubbleRow, type ResolveMessageRowActions } from '@/components/MessageBubble';
@@ -362,6 +372,22 @@ function buildListRows(
   return rows;
 }
 
+/** Host-only extensions to `StaticMessageList` (not exposed on `@acidify/cecilia-plugin-sdk/ui`). */
+export interface HostStaticMessageListProps extends PluginMessageListProps {
+  /** Optional content rendered above the message rows inside the scroll container (`showReturnToOrigin` mode). */
+  topSlot?: ReactNode;
+  /** Optional content rendered below the message rows inside the scroll container (`showReturnToOrigin` mode). */
+  bottomSlot?: ReactNode;
+  /** Optional ref to the internal scroll container when `showReturnToOrigin` is enabled. */
+  scrollContainerRef?: Ref<HTMLDivElement>;
+  /** Enables double-click and right-click reply actions on eligible message bubbles. */
+  onReply?: (message: ChatMessage) => void;
+  /** Whether `@全体成员` is allowed for interactive mention segments. */
+  canMentionAll?: boolean;
+  /** Inserts a mention into an adjacent composer when an `@` segment is clicked. */
+  onMention?: (uin: number | null, name: string) => void;
+}
+
 /**
  * Shared read-only message list component used both by host non-chat surfaces (such as `ForwardViewer`) and bridged to
  * `@acidify/cecilia-plugin-sdk/ui` as `MessageList`.
@@ -389,7 +415,13 @@ export function StaticMessageList({
   getMenuItems,
   empty,
   className,
-}: PluginMessageListProps) {
+  topSlot,
+  bottomSlot,
+  scrollContainerRef,
+  onReply,
+  canMentionAll = false,
+  onMention,
+}: HostStaticMessageListProps) {
   const rows = useMemo(
     () => buildListRows(messages, { showTimeSeparators, groupMessages, forceBubble, align }),
     [messages, showTimeSeparators, groupMessages, forceBubble, align],
@@ -470,6 +502,17 @@ export function StaticMessageList({
   );
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const setScrollContainer = useCallback(
+    (element: HTMLDivElement | null) => {
+      scrollRef.current = element;
+      if (typeof scrollContainerRef === 'function') {
+        scrollContainerRef(element);
+      } else if (scrollContainerRef && typeof scrollContainerRef === 'object') {
+        scrollContainerRef.current = element;
+      }
+    },
+    [scrollContainerRef],
+  );
   const rowElementsRef = useRef(new Map<string, HTMLDivElement>());
   const [highlight, setHighlight] = useState<{ key: string; seq: number }>();
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -580,7 +623,16 @@ export function StaticMessageList({
         : row.replySeq !== undefined && onJumpToReply
           ? () => onJumpToReply(row.replySeq as number, row.raw)
           : undefined;
-    const resolveActions: ResolveMessageRowActions = () => (handleJump ? { onJumpToReply: handleJump } : {});
+    const canReplyRow =
+      onReply !== undefined &&
+      !row.isGreyTip &&
+      row.message.seq !== null &&
+      row.message.status === 'sent' &&
+      row.message.peer.scene !== 'dataline';
+    const resolveActions: ResolveMessageRowActions = () => ({
+      ...(handleJump ? { onJumpToReply: handleJump } : {}),
+      ...(canReplyRow ? { onReply: () => onReply(row.message) } : {}),
+    });
     const isFlashTarget = highlight?.key === row.key;
     const highlighted = (highlightedId !== undefined && row.raw.id === highlightedId) || isFlashTarget;
     return (
@@ -612,8 +664,8 @@ export function StaticMessageList({
           senderMember={senderMember}
           memberLevelInfo={resolveLevelInfoForRow(row.message.peer)}
           resolveSenderName={rowResolveSenderName}
-          canMentionAll={false}
-          onMention={undefined}
+          canMentionAll={canMentionAll}
+          onMention={onMention}
           continued={row.continued}
           followed={row.followed}
           separated={row.separated}
@@ -632,8 +684,10 @@ export function StaticMessageList({
     return (
       <ImageViewerProvider items={pictures}>
         <div className={joinClass('relative flex min-h-0 flex-1 flex-col', className)}>
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pb-4">
+          <div ref={setScrollContainer} className="min-h-0 flex-1 overflow-y-auto pb-4">
+            {topSlot}
             {rowNodes}
+            {bottomSlot}
           </div>
           <div
             inert={activeJumpStack.length === 0}

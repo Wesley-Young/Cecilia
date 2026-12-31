@@ -571,6 +571,13 @@ export interface NavViewContribution {
   renderMain: () => ReactNode;
 }
 
+export interface MessagePreviewOptions {
+  /** Whether to include Cecilia's native reply composer in the preview modal. Defaults to `true`. */
+  reply?: boolean;
+  /** Optional initial plain text pre-filled into the reply composer for the user to review and send. */
+  initialDraft?: string;
+}
+
 export type ComposerToolbarSide = 'left' | 'right';
 
 export type ComposerInlineItem =
@@ -756,6 +763,11 @@ export interface RendererExtensionContext {
     openNavView(viewId: string, options?: { extensionId?: string }): void;
     openChat(peer: Peer): void;
     jumpToMessage(peer: Peer, seq: number): Promise<boolean>;
+    /**
+     * Opens Cecilia's native message context preview modal anchored on `seq`, with an optional host-owned native
+     * reply composer (requires no `chat:write` permission on the calling extension).
+     */
+    openMessagePreview(peer: Peer, seq: number, options?: MessagePreviewOptions): void;
     openSidePanel(id: string): void;
     toggleSidePanel(id: string): void;
     closeSidePanel(): void;

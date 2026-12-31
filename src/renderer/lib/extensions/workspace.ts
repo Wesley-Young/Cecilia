@@ -6,11 +6,21 @@ import type {
   ActiveWorkspaceView,
   Disposable,
   HostAppInfo,
+  MessagePreviewOptions,
   WindowTitleProvider,
   WorkspaceWindowContext,
 } from './types';
 
-export type { HostAppInfo, WindowTitleProvider, WorkspaceWindowContext };
+export type { HostAppInfo, MessagePreviewOptions, WindowTitleProvider, WorkspaceWindowContext };
+
+export interface MessagePreviewRequest {
+  peer: Peer;
+  seq: number;
+  reply: boolean;
+  initialDraft?: string;
+}
+
+type MessagePreviewOpener = (request: MessagePreviewRequest) => void;
 
 /** MainView-level navigation controller available across all tabs (chats, contacts, settings, and nav views). */
 export interface WorkspaceController {
@@ -28,6 +38,7 @@ interface PendingJump {
 }
 
 let controller: WorkspaceController | null = null;
+let messagePreviewOpener: MessagePreviewOpener | null = null;
 let activeView: ActiveWorkspaceView = Object.freeze({ kind: 'builtin', tab: 'chats' });
 const viewStoreListeners = new Set<() => void>();
 const viewChangeListeners = new Set<(view: ActiveWorkspaceView) => void>();
@@ -272,6 +283,29 @@ export function openWorkspaceChat(peer: Peer) {
 
 export function openWorkspaceNavView(extensionId: string, viewId: string) {
   controller?.openNavView(extensionId, viewId);
+}
+
+export function registerMessagePreviewOpener(opener: MessagePreviewOpener): Disposable {
+  messagePreviewOpener = opener;
+  return () => {
+    if (messagePreviewOpener === opener) {
+      messagePreviewOpener = null;
+    }
+  };
+}
+
+export function openWorkspaceMessagePreview(peer: Peer, seq: number, options?: MessagePreviewOptions) {
+  const normalizedPeer: Peer = { scene: peer.scene, uin: peer.uin };
+  if (messagePreviewOpener) {
+    messagePreviewOpener({
+      peer: normalizedPeer,
+      seq,
+      reply: options?.reply ?? true,
+      ...(options?.initialDraft ? { initialDraft: options.initialDraft } : {}),
+    });
+    return;
+  }
+  void jumpToWorkspaceMessage(normalizedPeer, seq);
 }
 
 /**

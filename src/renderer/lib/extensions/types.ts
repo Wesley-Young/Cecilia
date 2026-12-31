@@ -62,6 +62,7 @@ export type {
   MessageActionHandlers,
   MessageAroundOptions,
   MessageAroundPage,
+  MessagePreviewOptions,
   MessageRowBubbleActionOverrides,
   MessageRowBubbleOptions,
   MessageRowKind,

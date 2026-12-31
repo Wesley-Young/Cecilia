@@ -560,6 +560,12 @@ interface Props {
   refreshingReadOnly?: boolean;
   /** Hides the floating composer (e.g. during message multi-select) while preserving its draft state. */
   hidden?: boolean;
+  /**
+   * Renders an inline, self-contained composer for secondary surfaces (such as the message preview modal): skips
+   * global active-composer registration, global type-to-focus, and chat-pane extension slots, and lets `Esc` close the
+   * enclosing dialog instead of cancelling the reply bar (Backspace / × still cancel reply).
+   */
+  isolated?: boolean;
   replyTo: ChatMessage | undefined;
   /** Unsent draft restored when returning to this conversation. */
   initialDraft?: ComposerDraft;
@@ -755,6 +761,7 @@ function Editor({
   onRefreshReadOnly,
   refreshingReadOnly = false,
   hidden = false,
+  isolated = false,
   replyTo,
   initialDraft,
   onDraftChange,
@@ -1351,11 +1358,20 @@ function Editor({
   // Opening a conversation goes straight on to typing in it. Read once on mount: each conversation mounts its own.
   const focusOnOpenRef = useRef(focusOnOpen);
   useEffect(() => {
+    if (isolated) {
+      if (disabled) return;
+      const frame = requestAnimationFrame(() => {
+        if (editor.isEditable() && editor.getRootElement()?.isConnected) {
+          editor.focus(undefined, { defaultSelection: 'rootEnd' });
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }
     if (focusOnOpenRef.current && editor.isEditable()) editor.focus(undefined, { defaultSelection: 'rootEnd' });
-  }, [editor]);
+  }, [disabled, editor, isolated]);
   // Typing while nothing editable has focus sends the keystroke into the composer.
   useEffect(() => {
-    if (!typeToFocus || hidden) return;
+    if (!typeToFocus || hidden || isolated) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const root = editor.getRootElement();
       if (!root?.isConnected || !editor.isEditable() || !isTypingKey(event)) return;
@@ -1371,10 +1387,11 @@ function Editor({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editor, hidden, typeToFocus]);
+  }, [editor, hidden, isolated, typeToFocus]);
   // Measure the floating composer overlay via ResizeObserver (without a synchronous mount-time reflow) so the message
   // list beneath it stays clear when the window resizes or the upload banner appears.
   useEffect(() => {
+    if (isolated) return;
     const element = containerRef.current;
     if (!element) return;
     let last = -1;
@@ -1389,7 +1406,7 @@ function Editor({
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [isolated]);
 
   // Choosing a message to reply to goes straight on to typing the reply.
   useEffect(() => {
@@ -1668,7 +1685,7 @@ function Editor({
       event.preventDefault();
       return editor.dispatchCommand(INSERT_LINE_BREAK_COMMAND, false);
     }
-    if (replyTo && bindings['composer.cancelReply'].includes(chord)) {
+    if (!isolated && replyTo && bindings['composer.cancelReply'].includes(chord)) {
       event.preventDefault();
       onCancelReply();
       return true;
@@ -1835,6 +1852,7 @@ function Editor({
     [insertInlineItems],
   );
   useEffect(() => {
+    if (isolated) return;
     const controller = {
       getDraftText: () => editor.getEditorState().read(() => $getRoot().getTextContent()),
       clearDraft,
@@ -1850,7 +1868,7 @@ function Editor({
     return () => {
       setActiveComposerController(null);
     };
-  }, [clearDraft, editor, focusEditorLater, insertInlineItems, insertText, replaceDraft]);
+  }, [clearDraft, editor, focusEditorLater, insertInlineItems, insertText, isolated, replaceDraft]);
   const draftSnapshot = useMemo<ComposerDraftSnapshot>(
     () => ({
       peer,
@@ -1865,9 +1883,15 @@ function Editor({
     [composing, disabled, draftText, editorFocused, mentionOpen, peer, plainTextOnly, replyTo, triggerOpen],
   );
   useEffect(() => {
+    if (isolated) return;
     setActiveComposerDraft(draftSnapshot);
-  }, [draftSnapshot]);
-  useEffect(() => () => setActiveComposerDraft(null), []);
+  }, [draftSnapshot, isolated]);
+  useEffect(
+    () => () => {
+      if (!isolated) setActiveComposerDraft(null);
+    },
+    [isolated],
+  );
   const notifySent = useCallback(() => {
     if (!unmounted.current) onSend?.();
   }, [onSend]);
@@ -1917,11 +1941,17 @@ function Editor({
       ref={containerRef}
       inert={hidden}
       data-hidden={hidden}
-      className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
+      className={
+        isolated
+          ? 'relative shrink-0 bg-background px-3.5 pt-1.5 pb-3.5'
+          : 'dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5'
+      }
     >
-      <div className="pointer-events-auto empty:hidden">
-        <ExtensionSlot name="composer.above" props={{ peer, online: online ?? !disabled }} />
-      </div>
+      {!isolated && (
+        <div className="pointer-events-auto empty:hidden">
+          <ExtensionSlot name="composer.above" props={{ peer, online: online ?? !disabled }} />
+        </div>
+      )}
       <div inert={!uploadingFile} data-open={Boolean(uploadingFile)} className="collapsible-row pointer-events-auto">
         <div className="collapsible-row__inner">
           {shownUpload && (
@@ -1973,9 +2003,11 @@ function Editor({
             </div>
           </div>
           {/* Keep the minimum height on the editor+toolbar body so toggling the reply bar expands upward without shifting the input. */}
-          <div className="flex min-h-[calc(clamp(4.5rem,11.25vh,8rem)-2px)] flex-col">
+          <div className={`flex flex-col ${isolated ? 'min-h-14' : 'min-h-[calc(clamp(4.5rem,11.25vh,8rem)-2px)]'}`}>
             {/* The text spans the full width and fills the height above the tools, so a click anywhere there lands in it. */}
-            <div className="flex max-h-[min(40vh,16rem)] min-h-0 flex-1 flex-col overflow-y-auto">
+            <div
+              className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${isolated ? 'max-h-[min(24vh,9rem)]' : 'max-h-[min(40vh,16rem)]'}`}
+            >
               <div
                 title={disabled ? disabledTooltip : undefined}
                 className="relative flex flex-1 flex-col motion-safe:animate-fade-in"
@@ -2117,24 +2149,26 @@ function Editor({
           <MentionMenu group={peer.uin} active={mentioning} onActiveChange={setMentionOpen} />
         )}
         {!disabled && <ExtensionTriggerMenu peer={peer} active={pickingTrigger} onActiveChange={setTriggerOpen} />}
-        <div ref={overlayRef} className="empty:hidden">
-          {!disabled && (
-            <ExtensionSlot
-              name="composer.overlay"
-              props={{
-                peer,
-                online: online ?? !disabled,
-                disabled,
-                draft: draftSnapshot,
-                clearDraft,
-                replaceDraft,
-                sendContent: sendExternalContent,
-                setError: setPasteError,
-                focus: focusEditorLater,
-              }}
-            />
-          )}
-        </div>
+        {!isolated && (
+          <div ref={overlayRef} className="empty:hidden">
+            {!disabled && (
+              <ExtensionSlot
+                name="composer.overlay"
+                props={{
+                  peer,
+                  online: online ?? !disabled,
+                  disabled,
+                  draft: draftSnapshot,
+                  clearDraft,
+                  replaceDraft,
+                  sendContent: sendExternalContent,
+                  setError: setPasteError,
+                  focus: focusEditorLater,
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
       <ContextMenu at={composerMenu?.at} onClose={() => setComposerMenu(undefined)} reactions={false}>
         <Dropdown.Menu

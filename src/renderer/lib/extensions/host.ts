@@ -83,6 +83,7 @@ import {
   invalidateWindowTitle,
   jumpToWorkspaceMessage,
   openWorkspaceChat,
+  openWorkspaceMessagePreview,
   openWorkspaceNavView,
   registerWindowTitleProvider,
   subscribeActiveWorkspaceView,
@@ -403,6 +404,7 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         openWorkspaceChat(peer);
       },
       jumpToMessage: (peer, seq) => jumpToWorkspaceMessage(peer, seq),
+      openMessagePreview: (peer, seq, options) => openWorkspaceMessagePreview(peer, seq, options),
       openSidePanel: (panelId) => {
         getActiveChatSession()?.openSidePanel(panelId);
       },

@@ -10,6 +10,7 @@ import { ExternalLinkProvider } from '@/components/ExternalLinkDialog';
 import { ForwardViewerProvider } from '@/components/ForwardViewer';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import InputContextMenu from '@/components/InputContextMenu';
+import { MessagePreviewHost } from '@/components/MessagePreviewModal';
 import { OverlayHost } from '@/components/OverlayHost';
 import OverlayScrollbars from '@/components/OverlayScrollbars';
 import { PeerAvatarModeProvider } from '@/components/PeerAvatar';
@@ -396,6 +397,7 @@ export default function App() {
                 <LoginView state={state} profileKey={profileKey} />
               )}
               {hasCustomWindowControls && <WindowControls />}
+              <MessagePreviewHost resetKey={profileKey} />
               <OverlayHost />
               <InputContextMenu />
               <TelemetryConsentDialog ready={ready} />
