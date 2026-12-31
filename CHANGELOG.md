@@ -2,6 +2,24 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.29.4] - 2026-12-31
+
+### Features
+
+- Add local message scan, cached group members, user profile, and avatar plugin APIs ([90336af](https://github.com/Wesley-Young/Cecilia/commit/90336af55d11e42e16b2bbe464a69903c74dc7f5))
+- Add contact grouping read & write API for plugins ([e6d44e0](https://github.com/Wesley-Young/Cecilia/commit/e6d44e0b688c562990a41033ccb0016d05b2faab))
+
+### Bug Fixes
+
+- Fix NTQQ reaction decoding and preserve expired historical reactions ([fb6c958](https://github.com/Wesley-Young/Cecilia/commit/fb6c958f9214783aa1e89afedf7b8ecd36a44cc0))
+
+### Improvements & Refactors
+
+- Make chat action bar buttons configurable ([8ff8225](https://github.com/Wesley-Young/Cecilia/commit/8ff82259d67e288161259915efcdc287822d0e35))
+- Remove the logic of prefilling reply upon opening preview modal ([2d3e296](https://github.com/Wesley-Young/Cecilia/commit/2d3e2961f471634c6dfad7bc53ac154f9196102a))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.29.3...v0.29.4
+
 ## [v0.29.3] - 2026-12-31
 
 ### Features
