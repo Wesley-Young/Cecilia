@@ -87,7 +87,6 @@ function MessagePreviewBody({ request, onClose }: { request: ActivePreviewReques
   const composerRef = useRef<ComposerHandle>(null);
   const scrolledSeqRef = useRef<number | undefined>(undefined);
   const prependAnchorRef = useRef<{ scrollHeight: number; scrollTop: number; count: number } | null>(null);
-  const replyTouchedRef = useRef(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(undefined);
 
   const group = peer.scene === 'group';
@@ -194,15 +193,8 @@ function MessagePreviewBody({ request, onClose }: { request: ActivePreviewReques
   const hasNewer = contextQuery.data?.pages.at(-1)?.hasNewer ?? false;
   const targetMessage = useMemo(() => messages.find((message) => message.seq === activeSeq), [activeSeq, messages]);
 
-  // Pre-fill the reply bar with the originally cited message once it loads (unless the user already changed/cleared it).
-  useEffect(() => {
-    if (!allowReply || dataline || replyTouchedRef.current || nav.stack.length > 1) return;
-    if (!targetMessage || !canReplyMessage(targetMessage)) return;
-    setReplyTo(targetMessage);
-  }, [allowReply, dataline, nav.stack.length, targetMessage]);
-
-  // Center and highlight the anchored message once its page renders, and keep it centered briefly while the reply bar
-  // animation or nearby images finish settling unless the user scrolls manually.
+  // Center and highlight the anchored message once its page renders, and keep it centered briefly while nearby images
+  // finish settling unless the user scrolls manually.
   useEffect(() => {
     if (!targetMessage || scrolledSeqRef.current === activeSeq) return;
     scrolledSeqRef.current = activeSeq;
@@ -319,7 +311,6 @@ function MessagePreviewBody({ request, onClose }: { request: ActivePreviewReques
   const handleReply = useCallback(
     (message: ChatMessage) => {
       if (!allowReply || dataline || !canCompose || !canReplyMessage(message)) return;
-      replyTouchedRef.current = true;
       setReplyTo(message);
       if (mentionOnReply && group && !message.outgoing && message.sender.uin > 0 && message.sender.uin !== selfUin) {
         const member = groupMembers.data?.find((item) => item.uin === message.sender.uin);
@@ -331,7 +322,6 @@ function MessagePreviewBody({ request, onClose }: { request: ActivePreviewReques
   );
 
   const handleCancelReply = useCallback(() => {
-    replyTouchedRef.current = true;
     setReplyTo(undefined);
   }, []);
 
