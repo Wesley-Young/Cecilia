@@ -1,5 +1,13 @@
 import { AppError, type AppErrorKind } from '@acidify/cecilia-core/errors';
-import type { Conversation, Friend, Group, GroupMember } from '@acidify/cecilia-core/model/contact';
+import type {
+  Conversation,
+  Friend,
+  FriendCategory,
+  FriendCategoryMembersResult,
+  Group,
+  GroupCategoriesState,
+  GroupMember,
+} from '@acidify/cecilia-core/model/contact';
 import {
   type ApplyPluginUpdateResult,
   bundledExtensionIds,
@@ -2288,6 +2296,10 @@ export class ExtensionHostService {
           assertPermission(manifest, 'contacts:read');
           return await this.accounts.queryCore<Friend | null>('contacts.friend', { uin }, signal);
         },
+        listFriendCategories: async (signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<FriendCategory[]>('contacts.categories', undefined, signal);
+        },
         listGroups: async (signal) => {
           assertPermission(manifest, 'contacts:read');
           return await this.accounts.queryCore<Group[]>('contacts.groups', undefined, signal);
@@ -2299,6 +2311,98 @@ export class ExtensionHostService {
         getGroupMembers: async (group, signal) => {
           assertPermission(manifest, 'contacts:read');
           return await this.accounts.queryCore<GroupMember[]>('contacts.members', { group }, signal);
+        },
+        getGroupCategories: async (signal) => {
+          assertPermission(manifest, 'contacts:read');
+          return await this.accounts.queryCore<GroupCategoriesState>('contacts.groupCategories', undefined, signal);
+        },
+        setFriendRemark: async (uin, remark, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          await this.accounts.mutateCore<void>('contacts.setFriendRemark', { uin, remark }, signal);
+        },
+        createFriendCategory: async (name, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<FriendCategory>('contacts.createFriendCategory', { name }, signal);
+        },
+        renameFriendCategory: async (categoryId, name, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<FriendCategory[]>(
+            'contacts.renameFriendCategory',
+            { categoryId, name },
+            signal,
+          );
+        },
+        deleteFriendCategory: async (categoryId, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<FriendCategory[]>(
+            'contacts.deleteFriendCategory',
+            { categoryId },
+            signal,
+          );
+        },
+        reorderFriendCategories: async (categoryIds, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<FriendCategory[]>(
+            'contacts.reorderFriendCategories',
+            { categoryIds: [...categoryIds] },
+            signal,
+          );
+        },
+        setFriendCategory: async (uin, categoryId, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          await this.accounts.mutateCore<void>('contacts.setFriendCategory', { uin, categoryId }, signal);
+        },
+        setFriendCategoryMembers: async (categoryId, friendUins, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<FriendCategoryMembersResult>(
+            'contacts.setFriendCategoryMembers',
+            { categoryId, friendUins: [...friendUins] },
+            signal,
+          );
+        },
+        createGroupCategory: async (name, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<GroupCategoriesState>('contacts.createGroupCategory', { name }, signal);
+        },
+        renameGroupCategory: async (categoryId, name, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<GroupCategoriesState>(
+            'contacts.renameGroupCategory',
+            { categoryId, name },
+            signal,
+          );
+        },
+        deleteGroupCategory: async (categoryId, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<GroupCategoriesState>(
+            'contacts.deleteGroupCategory',
+            { categoryId },
+            signal,
+          );
+        },
+        reorderGroupCategories: async (categoryIds, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<GroupCategoriesState>(
+            'contacts.reorderGroupCategories',
+            { categoryIds: [...categoryIds] },
+            signal,
+          );
+        },
+        setGroupCategory: async (group, categoryId, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<GroupCategoriesState>(
+            'contacts.setGroupCategory',
+            { group, categoryId },
+            signal,
+          );
+        },
+        setGroupCategoryMembers: async (categoryId, groupUins, signal) => {
+          assertPermission(manifest, 'contacts:write');
+          return await this.accounts.mutateCore<GroupCategoriesState>(
+            'contacts.setGroupCategoryMembers',
+            { categoryId, groupUins: [...groupUins] },
+            signal,
+          );
         },
       },
       identity: this.createIdentityResolverFor(manifest),

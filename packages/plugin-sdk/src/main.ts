@@ -15,7 +15,10 @@ import type {
   ExtensionDomainEventName,
   ForwardedMessage,
   Friend,
+  FriendCategory,
+  FriendCategoryMembersResult,
   Group,
+  GroupCategoriesState,
   GroupMember,
   MediaReadOptions,
   MediaReadResult,
@@ -258,12 +261,53 @@ export interface MainExtensionContext {
     listFriends(signal?: AbortSignal): Promise<Friend[]>;
     /** Requires `contacts:read`. */
     getFriend(uin: number, signal?: AbortSignal): Promise<Friend | null>;
+    /** Requires `contacts:read`. Lists all server friend categories in display order. */
+    listFriendCategories(signal?: AbortSignal): Promise<FriendCategory[]>;
     /** Requires `contacts:read`. */
     listGroups(signal?: AbortSignal): Promise<Group[]>;
     /** Requires `contacts:read`. */
     getGroup(uin: number, signal?: AbortSignal): Promise<Group | null>;
     /** Requires `contacts:read`. */
     getGroupMembers(groupUin: number, signal?: AbortSignal): Promise<GroupMember[]>;
+    /** Requires `contacts:read`. Returns local per-profile group categories and group-to-category assignments. */
+    getGroupCategories(signal?: AbortSignal): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Sets a friend's server remark (an empty string clears it). */
+    setFriendRemark(uin: number, remark: string, signal?: AbortSignal): Promise<void>;
+    /** Requires `contacts:write`. Creates a new server friend category. */
+    createFriendCategory(name: string, signal?: AbortSignal): Promise<FriendCategory>;
+    /** Requires `contacts:write`. Renames an existing server friend category. */
+    renameFriendCategory(categoryId: number, name: string, signal?: AbortSignal): Promise<FriendCategory[]>;
+    /** Requires `contacts:write`. Deletes a non-default server friend category (moves its friends back to default `0`). */
+    deleteFriendCategory(categoryId: number, signal?: AbortSignal): Promise<FriendCategory[]>;
+    /** Requires `contacts:write`. Saves a new display order for server friend categories. */
+    reorderFriendCategories(categoryIds: readonly number[], signal?: AbortSignal): Promise<FriendCategory[]>;
+    /** Requires `contacts:write`. Moves one non-robot friend into another server friend category. */
+    setFriendCategory(uin: number, categoryId: number, signal?: AbortSignal): Promise<void>;
+    /**
+     * Requires `contacts:write`. Replaces all non-robot friends assigned to `categoryId` (for non-default categories,
+     * omitted previous members are moved back to default category `0`).
+     */
+    setFriendCategoryMembers(
+      categoryId: number,
+      friendUins: readonly number[],
+      signal?: AbortSignal,
+    ): Promise<FriendCategoryMembersResult>;
+    /** Requires `contacts:write`. Creates a new local per-profile group category. */
+    createGroupCategory(name: string, signal?: AbortSignal): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Renames an existing local group category. */
+    renameGroupCategory(categoryId: string, name: string, signal?: AbortSignal): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Deletes a local group category and returns its groups to ungrouped. */
+    deleteGroupCategory(categoryId: string, signal?: AbortSignal): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Saves a new display order for local group categories. */
+    reorderGroupCategories(categoryIds: readonly string[], signal?: AbortSignal): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Assigns a group chat to a local category, or ungroups it when `categoryId` is `null`. */
+    setGroupCategory(groupUin: number, categoryId: string | null, signal?: AbortSignal): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Replaces all group chats assigned to one local group category. */
+    setGroupCategoryMembers(
+      categoryId: string,
+      groupUins: readonly number[],
+      signal?: AbortSignal,
+    ): Promise<GroupCategoriesState>;
   };
 
   /** Bidirectional `uin <-> uid` identity lookup (requires `identity:read`). */

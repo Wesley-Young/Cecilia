@@ -14,6 +14,7 @@ export const extensionPermissions = [
   'chat:write',
   'chat:raw',
   'contacts:read',
+  'contacts:write',
   'identity:read',
   'media:read',
   'protocol:send',

@@ -65,6 +65,7 @@ import {
   Terminal,
   Trash2,
   TriangleAlert,
+  UserPen,
   Users,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -140,6 +141,7 @@ const permissionMeta = {
   'protocol:receive': { label: '接收底层 QQ 协议推送', icon: Radio, elevated: true },
   'chat:write': { label: '发送消息与编辑草稿', icon: MessageSquarePlus, elevated: true },
   'chat:raw': { label: '读取原始协议报文', icon: Binary, elevated: true },
+  'contacts:write': { label: '修改联系人备注与分组', icon: UserPen, elevated: true },
   'shell:ui': { label: '扩展窗口样式与系统菜单', icon: PanelTop },
   notifications: { label: '拦截或修改系统通知', icon: Bell },
   'chat:read': { label: '读取会话与消息', icon: MessageSquare },

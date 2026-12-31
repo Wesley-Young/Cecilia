@@ -582,6 +582,10 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         assertExtensionPermission(id, 'contacts:read');
         return await queryClient.ensureQueryData(core.contacts.friend.queryOptions({ uin }));
       },
+      listFriendCategories: async () => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await queryClient.ensureQueryData(core.contacts.categories.queryOptions());
+      },
       listGroups: async () => {
         assertExtensionPermission(id, 'contacts:read');
         return await queryClient.ensureQueryData(core.contacts.groups.queryOptions());
@@ -593,6 +597,68 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       getGroupMembers: async (group) => {
         assertExtensionPermission(id, 'contacts:read');
         return await queryClient.ensureQueryData(core.contacts.members.queryOptions({ group }));
+      },
+      getGroupCategories: async () => {
+        assertExtensionPermission(id, 'contacts:read');
+        return await queryClient.ensureQueryData(core.contacts.groupCategories.queryOptions());
+      },
+      setFriendRemark: async (uin, remark) => {
+        assertExtensionPermission(id, 'contacts:write');
+        await coreClient.contacts.setFriendRemark.mutate({ uin, remark });
+      },
+      createFriendCategory: async (name) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.createFriendCategory.mutate({ name });
+      },
+      renameFriendCategory: async (categoryId, name) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.renameFriendCategory.mutate({ categoryId, name });
+      },
+      deleteFriendCategory: async (categoryId) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.deleteFriendCategory.mutate({ categoryId });
+      },
+      reorderFriendCategories: async (categoryIds) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.reorderFriendCategories.mutate({ categoryIds: [...categoryIds] });
+      },
+      setFriendCategory: async (uin, categoryId) => {
+        assertExtensionPermission(id, 'contacts:write');
+        await coreClient.contacts.setFriendCategory.mutate({ uin, categoryId });
+      },
+      setFriendCategoryMembers: async (categoryId, friendUins) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.setFriendCategoryMembers.mutate({
+          categoryId,
+          friendUins: [...friendUins],
+        });
+      },
+      createGroupCategory: async (name) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.createGroupCategory.mutate({ name });
+      },
+      renameGroupCategory: async (categoryId, name) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.renameGroupCategory.mutate({ categoryId, name });
+      },
+      deleteGroupCategory: async (categoryId) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.deleteGroupCategory.mutate({ categoryId });
+      },
+      reorderGroupCategories: async (categoryIds) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.reorderGroupCategories.mutate({ categoryIds: [...categoryIds] });
+      },
+      setGroupCategory: async (group, categoryId) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.setGroupCategory.mutate({ group, categoryId });
+      },
+      setGroupCategoryMembers: async (categoryId, groupUins) => {
+        assertExtensionPermission(id, 'contacts:write');
+        return await coreClient.contacts.setGroupCategoryMembers.mutate({
+          categoryId,
+          groupUins: [...groupUins],
+        });
       },
     },
     events: {

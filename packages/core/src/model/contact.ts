@@ -2,32 +2,52 @@ import {
   type Conversation,
   type Friend,
   type FriendCategory,
+  type FriendCategoryMembersResult,
+  friendCategoryLabel,
   friendName,
   type Gender,
   type Group,
+  type GroupCategoriesState,
+  type GroupCategory,
   type GroupMember,
   type GroupMsgMask,
   groupMsgMasks,
   groupName,
+  isRobotUin,
   type MemberRole,
+  maxFriendCategoryNameLength,
+  maxGroupCategories,
+  maxGroupCategoryNameLength,
   memberName,
   type SelfInfo,
+  sortFriendCategories,
+  sortGroupCategories,
 } from '@acidify/cecilia-model';
 
 export {
   type Conversation,
   type Friend,
   type FriendCategory,
+  type FriendCategoryMembersResult,
+  friendCategoryLabel,
   friendName,
   type Gender,
   type Group,
+  type GroupCategoriesState,
+  type GroupCategory,
   type GroupMember,
   type GroupMsgMask,
   groupMsgMasks,
   groupName,
+  isRobotUin,
   type MemberRole,
+  maxFriendCategoryNameLength,
+  maxGroupCategories,
+  maxGroupCategoryNameLength,
   memberName,
   type SelfInfo,
+  sortFriendCategories,
+  sortGroupCategories,
 };
 
 /** One published announcement in a group. */
@@ -207,59 +227,7 @@ export function isServerCategoryId(id: number): boolean {
   return Number.isInteger(id) && id >= 0 && id <= maxServerCategoryId;
 }
 
-/** Maximum character length for a server friend category name. */
-export const maxFriendCategoryNameLength = 48;
-
 export interface FriendCategoryOption {
   id: number;
   name: string;
-}
-
-export function friendCategoryLabel(id: number, name: string): string {
-  return name || (id === 0 ? '我的好友' : `分组 ${id}`);
-}
-
-/** Sorts friend categories in server display order (`sortId` ascending, then `id` ascending). */
-export function sortFriendCategories(categories: readonly FriendCategory[]): FriendCategory[] {
-  return categories.toSorted((a, b) => a.sortId - b.sortId || a.id - b.id);
-}
-
-/** Maximum character length for a local group category name. */
-export const maxGroupCategoryNameLength = 48;
-
-/** Maximum number of local group categories per profile. */
-export const maxGroupCategories = 100;
-
-/** One user-defined local category for organizing group chats. */
-export interface GroupCategory {
-  /** Stable UUID identifier so categories can be synced across devices without ID collisions. */
-  id: string;
-  name: string;
-  /** Display order (ascending, 0-based). */
-  sortId: number;
-}
-
-/** Snapshot of local group categories and group-to-category assignments for the active profile. */
-export interface GroupCategoriesState {
-  categories: GroupCategory[];
-  /** Mapping from decimal group UIN string (`String(group.uin)`) to `GroupCategory.id`. */
-  assignments: Record<string, string>;
-}
-
-/** Sorts local group categories in display order (`sortId` ascending, then `id` ascending). */
-export function sortGroupCategories(categories: readonly GroupCategory[]): GroupCategory[] {
-  return categories.toSorted((a, b) => a.sortId - b.sortId || a.id.localeCompare(b.id));
-}
-
-/** Official QQ robot UIN ranges (`minUin`..`maxUin`, inclusive). */
-const robotUinRanges: readonly (readonly [number, number])[] = [
-  [66_600_000, 66_600_000],
-  [2_854_196_301, 2_854_216_399],
-  [3_328_144_510, 3_328_144_510],
-  [3_889_000_000, 3_889_999_999],
-  [4_010_000_000, 4_019_999_999],
-];
-
-export function isRobotUin(uin: number): boolean {
-  return robotUinRanges.some(([min, max]) => uin >= min && uin <= max);
 }

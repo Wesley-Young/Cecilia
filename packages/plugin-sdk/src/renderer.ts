@@ -15,7 +15,10 @@ import type {
   ExtensionDomainEventName,
   ForwardedMessage,
   Friend,
+  FriendCategory,
+  FriendCategoryMembersResult,
   Group,
+  GroupCategoriesState,
   GroupMember,
   ImageFormat,
   ImageSubType,
@@ -820,12 +823,45 @@ export interface RendererExtensionContext {
     listFriends(): Promise<Friend[]>;
     /** Requires `contacts:read`. */
     getFriend(uin: number): Promise<Friend | null>;
+    /** Requires `contacts:read`. Lists all server friend categories in display order. */
+    listFriendCategories(): Promise<FriendCategory[]>;
     /** Requires `contacts:read`. */
     listGroups(): Promise<Group[]>;
     /** Requires `contacts:read`. */
     getGroup(uin: number): Promise<Group | null>;
     /** Requires `contacts:read`. */
     getGroupMembers(groupUin: number): Promise<GroupMember[]>;
+    /** Requires `contacts:read`. Returns local per-profile group categories and group-to-category assignments. */
+    getGroupCategories(): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Sets a friend's server remark (an empty string clears it). */
+    setFriendRemark(uin: number, remark: string): Promise<void>;
+    /** Requires `contacts:write`. Creates a new server friend category. */
+    createFriendCategory(name: string): Promise<FriendCategory>;
+    /** Requires `contacts:write`. Renames an existing server friend category. */
+    renameFriendCategory(categoryId: number, name: string): Promise<FriendCategory[]>;
+    /** Requires `contacts:write`. Deletes a non-default server friend category (moves its friends back to default `0`). */
+    deleteFriendCategory(categoryId: number): Promise<FriendCategory[]>;
+    /** Requires `contacts:write`. Saves a new display order for server friend categories. */
+    reorderFriendCategories(categoryIds: readonly number[]): Promise<FriendCategory[]>;
+    /** Requires `contacts:write`. Moves one non-robot friend into another server friend category. */
+    setFriendCategory(uin: number, categoryId: number): Promise<void>;
+    /**
+     * Requires `contacts:write`. Replaces all non-robot friends assigned to `categoryId` (for non-default categories,
+     * omitted previous members are moved back to default category `0`).
+     */
+    setFriendCategoryMembers(categoryId: number, friendUins: readonly number[]): Promise<FriendCategoryMembersResult>;
+    /** Requires `contacts:write`. Creates a new local per-profile group category. */
+    createGroupCategory(name: string): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Renames an existing local group category. */
+    renameGroupCategory(categoryId: string, name: string): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Deletes a local group category and returns its groups to ungrouped. */
+    deleteGroupCategory(categoryId: string): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Saves a new display order for local group categories. */
+    reorderGroupCategories(categoryIds: readonly string[]): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Assigns a group chat to a local category, or ungroups it when `categoryId` is `null`. */
+    setGroupCategory(groupUin: number, categoryId: string | null): Promise<GroupCategoriesState>;
+    /** Requires `contacts:write`. Replaces all group chats assigned to one local group category. */
+    setGroupCategoryMembers(categoryId: string, groupUins: readonly number[]): Promise<GroupCategoriesState>;
   };
 
   readonly events: {
