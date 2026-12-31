@@ -97,8 +97,8 @@ export const NtMsgElements = ProtoMessage.of({
 /** Single group emoji reaction summary stored repeated in `nt_msg.db` column `[40062]`. */
 export const NtEmojiReaction = ProtoMessage.of({
   code: ProtoField(48301, 'string', 'optional'),
-  count: ProtoField(48302, 'uint32', 'optional'),
-  type: ProtoField(48303, 'uint32', 'optional'),
+  type: ProtoField(48302, 'uint32', 'optional'),
+  count: ProtoField(48303, 'uint32', 'optional'),
   isClicked: ProtoField(48304, 'bool', 'optional'),
 });
 

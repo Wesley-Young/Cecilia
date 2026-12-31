@@ -41,6 +41,7 @@ export function invalidateAfterNtqqImport() {
   void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
   void queryClient.invalidateQueries({ queryKey: core.messages.history.pathKey() });
   void queryClient.invalidateQueries({ queryKey: core.messages.historyAround.pathKey() });
+  void queryClient.invalidateQueries({ queryKey: core.messages.reactionUsers.pathKey() });
   void queryClient.invalidateQueries({ queryKey: core.messages.search.pathKey() });
   void queryClient.invalidateQueries({ queryKey: core.messages.searchActiveDates.pathKey() });
   void queryClient.invalidateQueries({ queryKey: core.messages.searchSenders.pathKey() });
@@ -123,7 +124,12 @@ function NtqqImportContent({ onClose }: ContentProps) {
         }
         if ((next.phase === 'done' || next.phase === 'cancelled') && lastTerminalInvalidated.current !== next.phase) {
           lastTerminalInvalidated.current = next.phase;
-          if (next.summary.inserted > 0 || next.summary.mediaImported > 0 || next.summary.conversationsCreated > 0) {
+          if (
+            next.summary.inserted > 0 ||
+            next.summary.reactionsInserted > 0 ||
+            next.summary.mediaImported > 0 ||
+            next.summary.conversationsCreated > 0
+          ) {
             invalidateAfterNtqqImport();
           }
         }

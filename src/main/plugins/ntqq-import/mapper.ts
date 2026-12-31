@@ -5,6 +5,7 @@ import type {
   ImportedReaction,
 } from '@acidify/cecilia-core/model/import';
 import { datalinePeer, type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
+import { reactionKey, reactionTypeFace } from '@acidify/cecilia-core/model/reaction';
 import {
   defaultImageSummary,
   isMarketFaceEmojiId,
@@ -839,13 +840,18 @@ function mapReactionsBlob(blob: Uint8Array | null): ImportedReaction[] | undefin
   try {
     const decoded = NtMsgReactions.decode(Buffer.from(blob.buffer, blob.byteOffset, blob.byteLength));
     const out: ImportedReaction[] = [];
+    const seen = new Set<string>();
     for (const item of decoded.reactions) {
       const code = item.code?.trim();
+      const type = item.type ?? reactionTypeFace;
       const count = item.count ?? 0;
-      if (!code || count <= 0) continue;
+      if (!code || type <= 0 || count <= 0) continue;
+      const key = reactionKey(code, type);
+      if (seen.has(key)) continue;
+      seen.add(key);
       out.push({
         code,
-        type: item.type ?? 1,
+        type,
         count,
         isAdded: Boolean(item.isClicked),
       });

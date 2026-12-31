@@ -45,6 +45,7 @@ export class ImportService {
   private readonly contacts: ContactService;
   private readonly pendingPeers = new Map<string, Peer>();
   private readonly pendingNames = new Map<string, string>();
+  private hasInsertedMessages = false;
 
   constructor(ctx: ChatContext, kysely: KyselyService, client: ChatClient, store: ChatStore, contacts: ContactService) {
     this.ctx = ctx;
@@ -143,6 +144,7 @@ export class ImportService {
 
         if (row) {
           inserted += 1;
+          this.hasInsertedMessages = true;
           this.pendingPeers.set(peerKey(message.peer), message.peer);
         } else {
           skipped += 1;
@@ -152,6 +154,22 @@ export class ImportService {
           for (let position = 0; position < message.reactions.length; position += 1) {
             const reaction = message.reactions[position];
             if (!reaction?.code || reaction.count <= 0) continue;
+            // Migration introduced after v0.29.2 (2026-12-31): earlier NTQQ imports swapped protobuf fields 48302
+            // (`type`) and 48303 (`count`) in `NtEmojiReaction`, persisting mirrored `(type = count, count = type)`
+            // rows with empty `sample_uins`. Remove any matching legacy row on re-import so the corrected row replaces it.
+            if (reaction.type !== reaction.count) {
+              const removed = await trx
+                .deleteFrom('cecilia_message_reactions')
+                .where('group_uin', '=', message.peer.uin)
+                .where('seq', '=', message.seq)
+                .where('code', '=', reaction.code)
+                .where('type', '=', reaction.count)
+                .where('count', '=', reaction.type)
+                .where('sample_uins', '=', '[]')
+                .returning('seq')
+                .executeTakeFirst();
+              if (removed) this.pendingPeers.set(peerKey(message.peer), message.peer);
+            }
             const added = await trx
               .insertInto('cecilia_message_reactions')
               .values({
@@ -167,7 +185,10 @@ export class ImportService {
               .onConflict((oc) => oc.columns(['group_uin', 'seq', 'code', 'type']).doNothing())
               .returning('seq')
               .executeTakeFirst();
-            if (added) reactionsInserted += 1;
+            if (added) {
+              reactionsInserted += 1;
+              this.pendingPeers.set(peerKey(message.peer), message.peer);
+            }
           }
         }
       }
@@ -190,8 +211,10 @@ export class ImportService {
 
     const peers = [...this.pendingPeers.values()];
     const names = new Map(this.pendingNames);
+    const shouldRebuildSearch = this.hasInsertedMessages;
     this.pendingPeers.clear();
     this.pendingNames.clear();
+    this.hasInsertedMessages = false;
 
     let conversationsCreated = 0;
     const createdConversations = [];
@@ -264,10 +287,11 @@ export class ImportService {
     }
 
     if (peers.length > 0) {
+      this.store.clearReactionCache(peers);
       this.ctx.emit('store/messages-synced', { peers });
     }
 
-    const ftsScheduled = peers.length > 0 ? await this.store.scheduleSearchRebuild() : false;
+    const ftsScheduled = shouldRebuildSearch ? await this.store.scheduleSearchRebuild() : false;
 
     return {
       affectedPeers: peers.length,

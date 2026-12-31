@@ -252,7 +252,7 @@ export class ChatStore {
         }
       }
       if (!live && peer.scene === 'group' && existing.status !== 'recalled' && snapshotRev !== undefined) {
-        await this.reactions.applySnapshot(peer.uin, message.seq, message.reactions, snapshotRev, true);
+        await this.reactions.applySnapshot(peer.uin, message.seq, message.reactions, snapshotRev, true, message.time);
       }
       return undefined;
     }
@@ -311,7 +311,7 @@ export class ChatStore {
     if (!row) return undefined;
     await this.searchIndex.syncRow(row);
     if (!live && peer.scene === 'group' && row.status !== 'recalled' && snapshotRev !== undefined) {
-      await this.reactions.applySnapshot(peer.uin, message.seq, message.reactions, snapshotRev, false);
+      await this.reactions.applySnapshot(peer.uin, message.seq, message.reactions, snapshotRev, false, message.time);
     }
     const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
     const saved = hydrated ?? toChatMessage(row);
@@ -1420,6 +1420,12 @@ export class ChatStore {
   /** Resets and schedules a non-blocking background rebuild of the FTS5 message search index. */
   scheduleSearchRebuild(): Promise<boolean> {
     return this.searchIndex.scheduleRebuild();
+  }
+
+  /** Clears cached S3 reaction user sets for the given peers after bulk history ingestion. */
+  clearReactionCache(peers: readonly Peer[]): void {
+    const groups = peers.filter((peer) => peer.scene === 'group').map((peer) => peer.uin);
+    if (groups.length > 0) this.reactions.invalidateKnownUsersForGroups(groups);
   }
 
   /** Returns the current background FTS5 search index backfill status and remaining row count. */

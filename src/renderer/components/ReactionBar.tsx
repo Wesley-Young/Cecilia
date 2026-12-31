@@ -280,11 +280,19 @@ function ReactionUsersContent({
   onPin: () => void;
 }) {
   const usersQuery = useQuery(reactionUsersQueryOptions(peer, seq, reaction));
-  const exactFallback =
-    usersQuery.isPending && reaction.sampleUins.length === reaction.count && reaction.sampleUins.length > 0
+  const knownFallback =
+    reaction.sampleUins.length > 0
       ? reaction.sampleUins.map((uin) => ({ uin, nickname: resolveSenderName?.(uin) || String(uin) }))
       : undefined;
-  const displayUsers = usersQuery.data ?? exactFallback;
+  const serverEmpty = usersQuery.data !== undefined && usersQuery.data.length === 0;
+  const exactPendingFallback =
+    usersQuery.isPending && reaction.sampleUins.length === reaction.count ? knownFallback : undefined;
+  const displayUsers =
+    usersQuery.data && usersQuery.data.length > 0
+      ? usersQuery.data
+      : serverEmpty && reaction.count > 0
+        ? knownFallback
+        : exactPendingFallback;
 
   return (
     <div className="max-h-56 overflow-y-auto p-1.5">
@@ -305,7 +313,7 @@ function ReactionUsersContent({
           </Button>
         </div>
       ) : !displayUsers || displayUsers.length === 0 ? (
-        <p className="py-3 text-center text-muted text-xs">暂无成员回应</p>
+        <p className="py-3 text-center text-muted text-xs">{reaction.count > 0 ? '回应详情已过期' : '暂无成员回应'}</p>
       ) : (
         <ul className="space-y-0.5">
           {displayUsers.map((user) => {

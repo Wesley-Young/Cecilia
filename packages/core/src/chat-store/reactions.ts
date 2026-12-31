@@ -22,6 +22,11 @@ const maxKnownUserSets = 200;
 const maxSampleUins = 3;
 /** Window during which identical push events from the server are ignored as duplicates. */
 const pushDedupeWindowMs = 3_000;
+/**
+ * Age threshold (seconds) beyond which an empty S1 history snapshot is treated as server-expired rather than an
+ * authoritative deletion of locally persisted or imported reactions.
+ */
+const snapshotEmptyPreserveAgeSec = 7 * 24 * 60 * 60;
 
 interface StoredReaction extends MessageReaction {
   position: number;
@@ -205,11 +210,20 @@ export class ReactionCoordinator {
     incoming: readonly MessageReaction[],
     startRev: number,
     announceIfChanged: boolean,
+    messageTime?: number,
   ): Promise<void> {
     const collided: Array<{ code: string; type: number }> = [];
     await this.enqueueMessage(group, seq, async () => {
       const mKey = messageKey(group, seq);
       const current = await this.readMessage(group, seq);
+      if (
+        incoming.length === 0 &&
+        current.length > 0 &&
+        messageTime !== undefined &&
+        Math.floor(Date.now() / 1000) - messageTime > snapshotEmptyPreserveAgeSec
+      ) {
+        return;
+      }
       const currentByKey = new Map(current.map((item) => [reactionKey(item.code, item.type), item]));
       const selfUin = this.client.self?.uin;
       const touched = this.messageTouchRev.get(mKey) ?? 0;
@@ -428,8 +442,17 @@ export class ReactionCoordinator {
   /**
    * Fetches the authoritative list of users for `(group, seq, code, type)` (S3), reconciles the exact `count` and
    * `isAdded` back into SQLite when no newer live event intervened, and enriches names from `ContactService`.
+   *
+   * Read-only hover lookups (`allowEmptyDelete = false`) preserve locally persisted reactions when the server returns
+   * an empty user list, since Tencent expires reaction detail lists on older messages without returning an error.
    */
-  async getReactionUsers(group: number, seq: number, code: string, type: number): Promise<ReactionUser[]> {
+  async getReactionUsers(
+    group: number,
+    seq: number,
+    code: string,
+    type: number,
+    options?: { allowEmptyDelete?: boolean },
+  ): Promise<ReactionUser[]> {
     const startRev = this.rev;
     const rawUsers = await this.client.getGroupMessageReactionUsers(group, seq, code, type);
     const rKey = itemKey(group, seq, code, type);
@@ -437,18 +460,23 @@ export class ReactionCoordinator {
     await this.enqueueMessage(group, seq, async () => {
       if ((this.reactionTouchRev.get(rKey) ?? 0) > startRev) return;
       if ((this.pendingSelfOps.get(rKey) ?? 0) > 0) return;
-
-      const rawUins = rawUsers.map((user) => user.uin);
-      const rawSet = new Set(rawUins);
-      this.setKnownUsers(rKey, rawSet);
-      this.authoritativeRev.set(rKey, this.rev);
       if (!(await this.hasActiveGroupMessage(group, seq))) return;
 
       const current = await this.readMessage(group, seq);
       const index = current.findIndex((item) => item.code === code && item.type === type);
       const existing = index >= 0 ? current[index] : undefined;
-      const selfUin = this.client.self?.uin;
       const exactCount = rawUsers.length;
+
+      if (exactCount === 0 && existing && existing.count > 0 && !options?.allowEmptyDelete) {
+        return;
+      }
+
+      const rawUins = rawUsers.map((user) => user.uin);
+      const rawSet = new Set(rawUins);
+      this.setKnownUsers(rKey, rawSet);
+      this.authoritativeRev.set(rKey, this.rev);
+
+      const selfUin = this.client.self?.uin;
       const exactIsAdded =
         selfUin !== undefined ? rawUsers.some((user) => user.uin === selfUin) : (existing?.isAdded ?? false);
       // Preserve previously shown sample order for users still present so hovering does not shuffle avatars.
@@ -481,6 +509,17 @@ export class ReactionCoordinator {
     return enriched;
   }
 
+  /** Drops cached S3 user-list snapshots for the given groups (e.g. after bulk history re-import). */
+  invalidateKnownUsersForGroups(groupUins: Iterable<number>): void {
+    const prefixes = Array.from(new Set(groupUins), (group) => `${group}:`);
+    if (prefixes.length === 0) return;
+    for (const key of this.knownUsers.keys()) {
+      if (prefixes.some((prefix) => key.startsWith(prefix))) {
+        this.knownUsers.delete(key);
+      }
+    }
+  }
+
   /** Drops all persisted and cached reactions for one recalled message. */
   async clearMessage(group: number, seq: number): Promise<void> {
     await this.enqueueMessage(group, seq, async () => {
@@ -498,7 +537,7 @@ export class ReactionCoordinator {
     const rKey = itemKey(group, seq, code, type);
     if (this.activeReconciles.has(rKey)) return;
     this.activeReconciles.add(rKey);
-    void this.getReactionUsers(group, seq, code, type)
+    void this.getReactionUsers(group, seq, code, type, { allowEmptyDelete: true })
       .catch((error: unknown) => {
         this.ctx.logger.warn(`Cannot reconcile reaction ${type}:${code} on ${group}#${seq}`, error);
       })
