@@ -138,8 +138,44 @@ export interface ExtensionDomainEventMap {
 /** Media targets whose bounded binary content can be read via `ctx.media.read`. */
 export type ReadableMediaTarget =
   | { type: 'image'; fileId: string }
+  /** Reads a voice message, returning host-cached decoded `audio/wav` audio (including offline archives). */
+  | { type: 'record'; fileId: string }
   | { type: 'market-face'; url: string }
   | { type: 'url'; url: string; summary?: string };
+
+/** Supported sample rates (Hz) for Cecilia's host SILK V3 voice encoder and decoder. */
+export const voiceCodecSampleRates = [8000, 12000, 16000, 24000, 32000, 44100, 48000] as const;
+export type VoiceCodecSampleRate = (typeof voiceCodecSampleRates)[number];
+
+/** Input options for `ctx.media.encodeVoice`: either mono `pcm_s16le` with its sample rate, or a standard RIFF/WAVE file. */
+export type VoiceEncodeOptions =
+  | { readonly format?: 'pcm'; readonly sampleRate: VoiceCodecSampleRate }
+  | { readonly format: 'wav' };
+
+/** Tencent SILK V3 voice payload returned by `ctx.media.encodeVoice`, ready to send as an outgoing `record` segment. */
+export interface VoiceEncodeResult {
+  readonly data: Uint8Array;
+  /** Duration rounded to whole seconds (`>= 1`). */
+  readonly duration: number;
+}
+
+/** Output container/sample format for `ctx.media.decodeVoice`. */
+export type VoiceDecodeFormat = 'wav' | 'pcm';
+
+/** Output options for `ctx.media.decodeVoice`. Defaults to 24 kHz mono RIFF/WAVE (`format: 'wav'`). */
+export interface VoiceDecodeOptions {
+  readonly sampleRate?: VoiceCodecSampleRate;
+  readonly format?: VoiceDecodeFormat;
+}
+
+/** Decoded audio returned by `ctx.media.decodeVoice`. */
+export interface VoiceDecodeResult {
+  readonly data: Uint8Array;
+  /** Decoded duration in seconds. */
+  readonly duration: number;
+  readonly sampleRate: VoiceCodecSampleRate;
+  readonly format: VoiceDecodeFormat;
+}
 
 /** Optional controls for reading bounded binary media via `ctx.media.read`. */
 export interface MediaReadOptions {

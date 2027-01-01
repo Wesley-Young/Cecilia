@@ -108,6 +108,12 @@ export type {
   StandaloneRendererContribution,
   TextTransform,
   UserProfile,
+  VoiceCodecSampleRate,
+  VoiceDecodeFormat,
+  VoiceDecodeOptions,
+  VoiceDecodeResult,
+  VoiceEncodeOptions,
+  VoiceEncodeResult,
   WindowTitleProvider,
   WorkspaceWindowContext,
 } from '@acidify/cecilia-plugin-sdk/renderer';

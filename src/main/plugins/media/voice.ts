@@ -1,7 +1,16 @@
 import { maxRecordSize } from '@acidify/cecilia-core/model/segment';
+import {
+  type VoiceCodecSampleRate,
+  type VoiceDecodeFormat,
+  type VoiceDecodeOptions,
+  type VoiceDecodeResult,
+  type VoiceEncodeOptions,
+  type VoiceEncodeResult,
+  voiceCodecSampleRates,
+} from '@acidify/cecilia-plugin-sdk/model';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-import { decode as decodeSilk, encode as encodeSilk, isSilk, isWav } from 'silk-wasm';
+import { decode as decodeSilk, encode as encodeSilk, getWavFileInfo, isSilk, isWav } from 'silk-wasm';
 
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -13,19 +22,39 @@ const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
 const silkSampleRate = 24_000;
 const fetchTimeoutMs = 20_000;
 const maxRecordBytes = maxRecordSize;
-/** Upper bound on raw mono `pcm_s16le` input accepted for SILK encoding (~120s at 48 kHz). */
-const maxEncodePcmBytes = 12 * 1024 * 1024;
+/** Upper bound on raw mono `pcm_s16le` or RIFF/WAVE input accepted for SILK encoding (~120s at 48 kHz). */
+const maxEncodeInputBytes = 12 * 1024 * 1024;
 const defaultMaxCacheBytes = 100 * 1024 * 1024;
 const pruneTargetRatio = 0.8;
 
-export const voiceEncodeSampleRates = [8000, 12000, 16000, 24000, 32000, 44100, 48000] as const;
-export type VoiceEncodeSampleRate = (typeof voiceEncodeSampleRates)[number];
+export {
+  type VoiceCodecSampleRate,
+  type VoiceDecodeFormat,
+  type VoiceDecodeOptions,
+  type VoiceDecodeResult,
+  type VoiceEncodeOptions,
+  type VoiceEncodeResult,
+  voiceCodecSampleRates,
+};
 
 export interface EncodedVoice {
   /** Base64-encoded Tencent SILK V3 voice payload. */
   silkBase64: string;
   /** Encoded duration rounded to whole seconds (`>= 1`). */
   duration: number;
+}
+
+export interface DecodedVoice {
+  /** Base64-encoded decoded RIFF/WAVE or raw mono `pcm_s16le` payload. */
+  dataBase64: string;
+  /** Decoded duration in seconds. */
+  duration: number;
+  sampleRate: VoiceCodecSampleRate;
+  format: VoiceDecodeFormat;
+}
+
+function isSupportedSampleRate(value: number): value is VoiceCodecSampleRate {
+  return (voiceCodecSampleRates as readonly number[]).includes(value);
 }
 
 function assertProfileId(accountId: string): string {
@@ -119,8 +148,8 @@ export class VoiceCache {
     return `${voiceUrlPrefix}/${encodeURIComponent(profileId)}/${hash}.wav`;
   }
 
-  /** Returns the `/voice/` path if this `fileId` is already decoded and cached on disk, or null on cache miss. */
-  async getCached(accountId: string, fileId: string): Promise<CachedVoice | null> {
+  /** Returns the local disk path of a cached or imported decoded voice WAV for `fileId`, or null on cache miss. */
+  async getCachedFilePath(accountId: string, fileId: string): Promise<string | null> {
     const profileId = assertProfileId(accountId);
     const hash = hashFileId(fileId);
     const filePath = join(this.cacheDirOf(profileId), `${hash}.wav`);
@@ -129,20 +158,29 @@ export class VoiceCache {
       if (info.isFile() && info.size > 0) {
         const now = new Date();
         void utimes(filePath, now, now).catch(() => undefined);
-        return { src: this.publicUrlOf(profileId, hash) };
+        return filePath;
       }
     } catch {
       // Fall through to imported offline archive.
     }
+    const archivedPath = join(this.importedDirOf(profileId), `${hash}.wav`);
     try {
-      const archived = await stat(join(this.importedDirOf(profileId), `${hash}.wav`));
+      const archived = await stat(archivedPath);
       if (archived.isFile() && archived.size > 0) {
-        return { src: this.publicUrlOf(profileId, hash) };
+        return archivedPath;
       }
     } catch {
       // Cache miss.
     }
     return null;
+  }
+
+  /** Returns the `/voice/` path if this `fileId` is already decoded and cached on disk, or null on cache miss. */
+  async getCached(accountId: string, fileId: string): Promise<CachedVoice | null> {
+    const filePath = await this.getCachedFilePath(accountId, fileId);
+    if (!filePath) return null;
+    const profileId = assertProfileId(accountId);
+    return { src: this.publicUrlOf(profileId, hashFileId(fileId)) };
   }
 
   /**
@@ -217,23 +255,49 @@ export class VoiceCache {
     return promise;
   }
 
-  /** Encodes base64 mono `pcm_s16le` audio into a Tencent SILK V3 payload for outgoing voice messages. */
-  async encode(pcmBase64: string, sampleRate: VoiceEncodeSampleRate): Promise<EncodedVoice> {
-    const trimmed = pcmBase64.trim();
-    if (!trimmed) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的录音数据' });
-    const pcm = Buffer.from(trimmed, 'base64');
-    if (pcm.byteLength === 0 || pcm.byteLength % 2 !== 0) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的录音数据' });
+  /** Encodes raw mono `pcm_s16le` or RIFF/WAVE bytes into a Tencent SILK V3 payload for outgoing voice messages. */
+  async encodeBytes(input: Uint8Array, options: VoiceEncodeOptions): Promise<VoiceEncodeResult> {
+    if (!(input instanceof Uint8Array) || input.byteLength === 0) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的音频数据' });
     }
-    if (pcm.byteLength > maxEncodePcmBytes) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: '录音文件过大' });
+    if (input.byteLength > maxEncodeInputBytes) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '音频文件过大' });
     }
-    const minSamples = Math.floor(sampleRate * 0.25);
-    if (pcm.byteLength / 2 < minSamples) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: '说话时间太短' });
+
+    let sampleRate: number;
+    if (options.format === 'wav') {
+      if (!isWav(input)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的 WAV 音频文件' });
+      }
+      let fmt: ReturnType<typeof getWavFileInfo>['fmt'];
+      try {
+        fmt = getWavFileInfo(input).fmt;
+      } catch {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '无法解析 WAV 文件头' });
+      }
+      if (fmt.formatCode !== 1 || fmt.bitsPerSample !== 16 || fmt.numberOfChannels !== 1) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '仅支持 16-bit 单声道 PCM WAV 音频' });
+      }
+      if (!isSupportedSampleRate(fmt.sampleRate)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `不支持的采样率：${fmt.sampleRate} Hz` });
+      }
+      sampleRate = 0;
+    } else {
+      if (!isSupportedSampleRate(options.sampleRate)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的采样率' });
+      }
+      if (input.byteLength % 2 !== 0) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的录音数据' });
+      }
+      const minSamples = Math.floor(options.sampleRate * 0.25);
+      if (input.byteLength / 2 < minSamples) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '说话时间太短' });
+      }
+      sampleRate = options.sampleRate;
     }
+
     try {
-      const encoded = await encodeSilk(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), sampleRate);
+      const encoded = await encodeSilk(input, sampleRate);
       if (encoded.data.byteLength === 0 || !isSilk(encoded.data)) {
         throw new Error('Encoded SILK payload is empty or invalid');
       }
@@ -241,17 +305,74 @@ export class VoiceCache {
         throw new TRPCError({ code: 'BAD_REQUEST', message: '语音不能超过 10 MB' });
       }
       const duration = Math.max(1, Math.round(encoded.duration / 1000));
+      return { data: encoded.data, duration };
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      this.logger.warn('Cannot encode audio to SILK V3 voice stream', error);
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '语音编码失败，请重试' });
+    }
+  }
+
+  /** Base64 wrapper around `encodeBytes` for JSON RPC callers. */
+  async encode(dataBase64: string, options: VoiceEncodeOptions): Promise<EncodedVoice> {
+    const trimmed = dataBase64.trim();
+    if (!trimmed) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的音频数据' });
+    const bytes = Buffer.from(trimmed, 'base64');
+    const encoded = await this.encodeBytes(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), options);
+    return {
+      silkBase64: Buffer.from(encoded.data.buffer, encoded.data.byteOffset, encoded.data.byteLength).toString('base64'),
+      duration: encoded.duration,
+    };
+  }
+
+  /** Decodes a Tencent SILK V3 voice payload into mono RIFF/WAVE (default) or raw `pcm_s16le` bytes. */
+  async decodeBytes(silk: Uint8Array, options?: VoiceDecodeOptions): Promise<VoiceDecodeResult> {
+    if (!(silk instanceof Uint8Array) || silk.byteLength === 0) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的语音数据' });
+    }
+    if (silk.byteLength > maxRecordBytes) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '语音不能超过 10 MB' });
+    }
+    if (!isSilk(silk)) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的语音格式' });
+    }
+    const sampleRate = options?.sampleRate ?? silkSampleRate;
+    if (!isSupportedSampleRate(sampleRate)) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的采样率' });
+    }
+    const format: VoiceDecodeFormat = options?.format ?? 'wav';
+    if (format !== 'wav' && format !== 'pcm') {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的输出格式' });
+    }
+    try {
+      const decoded = await decodeSilk(silk, sampleRate);
+      if (decoded.data.byteLength === 0) throw new Error('Decoded SILK buffer is empty');
+      const data = format === 'wav' ? encodeWav(decoded.data, sampleRate) : decoded.data;
       return {
-        silkBase64: Buffer.from(encoded.data.buffer, encoded.data.byteOffset, encoded.data.byteLength).toString(
-          'base64',
-        ),
-        duration,
+        data,
+        duration: decoded.duration / 1000,
+        sampleRate,
+        format,
       };
     } catch (error) {
       if (error instanceof TRPCError) throw error;
-      this.logger.warn('Cannot encode PCM to SILK V3 voice stream', error);
-      throw new TRPCError({ code: 'BAD_GATEWAY', message: '语音编码失败，请重试' });
+      this.logger.warn('Cannot decode SILK V3 voice stream', error);
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '语音解码失败' });
     }
+  }
+
+  /** Base64 wrapper around `decodeBytes` for JSON RPC callers. */
+  async decode(silkBase64: string, options?: VoiceDecodeOptions): Promise<DecodedVoice> {
+    const trimmed = silkBase64.trim();
+    if (!trimmed) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的语音数据' });
+    const bytes = Buffer.from(trimmed, 'base64');
+    const decoded = await this.decodeBytes(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), options);
+    return {
+      dataBase64: Buffer.from(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength).toString('base64'),
+      duration: decoded.duration,
+      sampleRate: decoded.sampleRate,
+      format: decoded.format,
+    };
   }
 
   /** Removes all cached decoded voice WAV files for `accountId` without interrupting active temp writes. */

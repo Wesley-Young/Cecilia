@@ -29,7 +29,16 @@ import {
   type VideoSaveDirectEvent,
   type VideoStreamHandle,
 } from './video.ts';
-import { type CachedVoice, type EncodedVoice, VoiceCache, type VoiceEncodeSampleRate } from './voice.ts';
+import {
+  type CachedVoice,
+  type DecodedVoice,
+  type EncodedVoice,
+  VoiceCache,
+  type VoiceDecodeOptions,
+  type VoiceDecodeResult,
+  type VoiceEncodeOptions,
+  type VoiceEncodeResult,
+} from './voice.ts';
 
 export interface MediaCacheOptions {
   facesDir: string;
@@ -186,12 +195,28 @@ export class MediaCacheService {
     return this.voice.getCached(accountId, fileId);
   }
 
+  getCachedVoicePath(accountId: string, fileId: string): Promise<string | null> {
+    return this.voice.getCachedFilePath(accountId, fileId);
+  }
+
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice> {
     return this.voice.cache(accountId, fileId, url);
   }
 
-  encodeVoice(pcmBase64: string, sampleRate: VoiceEncodeSampleRate): Promise<EncodedVoice> {
-    return this.voice.encode(pcmBase64, sampleRate);
+  encodeVoice(dataBase64: string, options: VoiceEncodeOptions): Promise<EncodedVoice> {
+    return this.voice.encode(dataBase64, options);
+  }
+
+  encodeVoiceBytes(input: Uint8Array, options: VoiceEncodeOptions): Promise<VoiceEncodeResult> {
+    return this.voice.encodeBytes(input, options);
+  }
+
+  decodeVoice(silkBase64: string, options?: VoiceDecodeOptions): Promise<DecodedVoice> {
+    return this.voice.decode(silkBase64, options);
+  }
+
+  decodeVoiceBytes(silk: Uint8Array, options?: VoiceDecodeOptions): Promise<VoiceDecodeResult> {
+    return this.voice.decodeBytes(silk, options);
   }
 
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null> {

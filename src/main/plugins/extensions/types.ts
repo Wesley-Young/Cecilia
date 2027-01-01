@@ -44,6 +44,12 @@ import type {
   SearchActiveDatesResult,
   SearchDateWindow,
   UserProfile,
+  VoiceCodecSampleRate,
+  VoiceDecodeFormat,
+  VoiceDecodeOptions,
+  VoiceDecodeResult,
+  VoiceEncodeOptions,
+  VoiceEncodeResult,
 } from '@acidify/cecilia-plugin-sdk/main';
 
 export {
@@ -92,6 +98,12 @@ export {
   type SearchActiveDatesResult,
   type SearchDateWindow,
   type UserProfile,
+  type VoiceCodecSampleRate,
+  type VoiceDecodeFormat,
+  type VoiceDecodeOptions,
+  type VoiceDecodeResult,
+  type VoiceEncodeOptions,
+  type VoiceEncodeResult,
 };
 
 /** Internal host-extended context available only to bundled extensions for internal host integrations. */

@@ -43,6 +43,12 @@ import type {
   SearchActiveDatesResult,
   SearchDateWindow,
   UserProfile,
+  VoiceCodecSampleRate,
+  VoiceDecodeFormat,
+  VoiceDecodeOptions,
+  VoiceDecodeResult,
+  VoiceEncodeOptions,
+  VoiceEncodeResult,
 } from './model.ts';
 import type {
   OidbCommandPrefix,
@@ -109,6 +115,12 @@ export type {
   SearchActiveDatesResult,
   SearchDateWindow,
   UserProfile,
+  VoiceCodecSampleRate,
+  VoiceDecodeFormat,
+  VoiceDecodeOptions,
+  VoiceDecodeResult,
+  VoiceEncodeOptions,
+  VoiceEncodeResult,
 };
 
 /** Minimal structured logger handed to main-process extensions (structurally compatible with `@fraqjs/kernel` Logger). */
@@ -396,6 +408,10 @@ export interface MainExtensionContext {
     ): Promise<string | null>;
     /** Requires `media:read`. Reads bounded binary content for a media target, reusing host caches when available. */
     read(target: ReadableMediaTarget, options?: MediaReadOptions): Promise<MediaReadResult>;
+    /** Encodes mono `pcm_s16le` or RIFF/WAVE audio into a Tencent SILK V3 voice payload ready for `record` messages. */
+    encodeVoice(input: Uint8Array, options: VoiceEncodeOptions): Promise<VoiceEncodeResult>;
+    /** Decodes a Tencent SILK V3 voice payload into mono RIFF/WAVE (default) or raw `pcm_s16le` bytes. */
+    decodeVoice(silk: Uint8Array, options?: VoiceDecodeOptions): Promise<VoiceDecodeResult>;
   };
 
   readonly events: {

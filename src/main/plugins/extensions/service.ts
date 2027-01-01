@@ -2545,6 +2545,18 @@ export class ExtensionHostService {
             accounts: this.accounts,
           });
         },
+        encodeVoice: async (input, options) => {
+          if (!this.protocolMediaReaders) {
+            throw new AppError('bad_gateway', '媒体服务尚未就绪');
+          }
+          return await this.protocolMediaReaders.media.encodeVoiceBytes(input, options);
+        },
+        decodeVoice: async (silk, options) => {
+          if (!this.protocolMediaReaders) {
+            throw new AppError('bad_gateway', '媒体服务尚未就绪');
+          }
+          return await this.protocolMediaReaders.media.decodeVoiceBytes(silk, options);
+        },
       },
       events: {
         on: (event, listener) => {

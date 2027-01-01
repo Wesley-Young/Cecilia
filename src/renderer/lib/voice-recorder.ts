@@ -624,7 +624,8 @@ export async function sendVoiceRecording(): Promise<void> {
     const pcm = recordedPcm ?? (await decodeToMono24kPcm(blob)).pcm;
     if (token !== generation) return;
     const encoded = await shellClient.media.encodeVoice.mutate({
-      pcmBase64: bytesToBase64(pcm),
+      format: 'pcm',
+      dataBase64: bytesToBase64(pcm),
       sampleRate: targetSampleRate,
     });
     if (token !== generation) return;

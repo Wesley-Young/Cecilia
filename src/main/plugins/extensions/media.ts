@@ -52,6 +52,10 @@ const readableMediaTargetSchema = z.discriminatedUnion('type', [
     fileId: z.string().min(1),
   }),
   z.object({
+    type: z.literal('record'),
+    fileId: z.string().min(1),
+  }),
+  z.object({
     type: z.literal('market-face'),
     url: z.string().min(1),
   }),
@@ -354,6 +358,44 @@ async function readChatImageTarget(
   }
 }
 
+async function readChatRecordTarget(
+  fileId: string,
+  limit: number,
+  deps: ExtensionMediaReadDeps,
+  signal?: AbortSignal,
+): Promise<MediaReadResult> {
+  const activeId = deps.accounts.getAccountsState().activeId;
+  if (!activeId) throw new AppError('precondition_failed', '尚未选择账号');
+
+  const cachedPath = await deps.media.getCachedVoicePath(activeId, fileId);
+  if (cachedPath) {
+    return await readCachedChatImageFile(cachedPath, 'audio/wav', limit);
+  }
+
+  const url = await deps.accounts.queryCore<string>('media.recordUrl', { fileId }, signal);
+  if (!url) throw new AppError('not_found', '无法解析语音地址');
+
+  const cacheAndRead = async (recordUrl: string): Promise<MediaReadResult> => {
+    await deps.media.cacheVoice(activeId, fileId, recordUrl);
+    const nextPath = await deps.media.getCachedVoicePath(activeId, fileId);
+    if (!nextPath) throw new AppError('bad_gateway', '语音缓存读取失败');
+    return await readCachedChatImageFile(nextPath, 'audio/wav', limit);
+  };
+
+  try {
+    return await cacheAndRead(url);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    if (hasRKeyParam(url)) {
+      const freshUrl = await deps.accounts.queryCore<string>('media.recordUrl', { fileId, refresh: true }, signal);
+      if (freshUrl && freshUrl !== url) {
+        return await cacheAndRead(freshUrl);
+      }
+    }
+    throw error;
+  }
+}
+
 async function readUrlTarget(
   rawUrl: string,
   limit: number,
@@ -435,6 +477,8 @@ export async function readExtensionMediaTarget(
   switch (target.type) {
     case 'image':
       return await readChatImageTarget(target.fileId, limit, deps, signal);
+    case 'record':
+      return await readChatRecordTarget(target.fileId, limit, deps, signal);
     case 'market-face':
       return await fetchSafeRemoteImage(target.url, limit, signal);
     case 'url':

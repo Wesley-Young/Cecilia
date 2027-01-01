@@ -923,6 +923,40 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
         }
         return { data, mimeType, ...(fileName ? { fileName } : {}) };
       },
+      encodeVoice: async (input, options) => {
+        if (!(input instanceof Uint8Array) || input.byteLength === 0) {
+          throw new Error('无效的音频数据');
+        }
+        const dataBase64 = encodeBase64Bytes(input);
+        const encoded =
+          options.format === 'wav'
+            ? await shellClient.media.encodeVoice.mutate({ format: 'wav', dataBase64 })
+            : await shellClient.media.encodeVoice.mutate({
+                format: 'pcm',
+                dataBase64,
+                sampleRate: options.sampleRate,
+              });
+        return {
+          data: decodeBase64Bytes(encoded.silkBase64),
+          duration: encoded.duration,
+        };
+      },
+      decodeVoice: async (silk, options) => {
+        if (!(silk instanceof Uint8Array) || silk.byteLength === 0) {
+          throw new Error('无效的语音数据');
+        }
+        const decoded = await shellClient.media.decodeVoice.mutate({
+          silkBase64: encodeBase64Bytes(silk),
+          ...(options?.sampleRate !== undefined ? { sampleRate: options.sampleRate } : {}),
+          ...(options?.format !== undefined ? { format: options.format } : {}),
+        });
+        return {
+          data: decodeBase64Bytes(decoded.dataBase64),
+          duration: decoded.duration,
+          sampleRate: decoded.sampleRate,
+          format: decoded.format,
+        };
+      },
     },
     links: {
       registerHandler: (handler) => bag.add(registerLinkHandler(id, handler)),
@@ -933,6 +967,25 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       close: (key) => closeOverlay(id, key),
     },
   };
+}
+
+function encodeBase64Bytes(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.byteLength; offset += chunkSize) {
+    const slice = bytes.subarray(offset, offset + chunkSize);
+    parts.push(String.fromCharCode(...slice));
+  }
+  return btoa(parts.join(''));
+}
+
+function decodeBase64Bytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
 }
 
 function activateExtension(definition: RendererExtensionDefinition) {

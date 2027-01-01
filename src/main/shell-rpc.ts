@@ -71,9 +71,12 @@ import type {
 } from '#main/plugins/media/video.ts';
 import {
   type CachedVoice,
+  type DecodedVoice,
   type EncodedVoice,
-  type VoiceEncodeSampleRate,
-  voiceEncodeSampleRates,
+  type VoiceCodecSampleRate,
+  type VoiceDecodeOptions,
+  type VoiceEncodeOptions,
+  voiceCodecSampleRates,
 } from '#main/plugins/media/voice.ts';
 import type { NoticesState } from '#main/plugins/notices/schema.ts';
 import type {
@@ -853,11 +856,11 @@ export interface MicrophoneAccessResult {
   canOpenSettings: boolean;
 }
 
-const voiceEncodeSampleRateSchema = z
+const voiceCodecSampleRateSchema = z
   .number()
   .int()
   .refine(
-    (value): value is VoiceEncodeSampleRate => (voiceEncodeSampleRates as readonly number[]).includes(value),
+    (value): value is VoiceCodecSampleRate => (voiceCodecSampleRates as readonly number[]).includes(value),
     '不支持的采样率',
   );
 
@@ -904,7 +907,8 @@ export interface MediaCacheSession {
   lookupCopiedImage(filePath: string): CopiedImageMeta | undefined;
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
-  encodeVoice(pcmBase64: string, sampleRate: VoiceEncodeSampleRate): Promise<EncodedVoice>;
+  encodeVoice(dataBase64: string, options: VoiceEncodeOptions): Promise<EncodedVoice>;
+  decodeVoice(silkBase64: string, options?: VoiceDecodeOptions): Promise<DecodedVoice>;
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null>;
   cacheVideo(
     accountId: string,
@@ -1419,12 +1423,37 @@ export function createShellRouter(
         .mutation(({ input }) => media.cacheVoice(input.accountId, input.fileId, input.url)),
       encodeVoice: t.procedure
         .input(
+          z.discriminatedUnion('format', [
+            z.object({
+              format: z.literal('pcm'),
+              dataBase64: z.string().min(1, '无效的录音数据'),
+              sampleRate: voiceCodecSampleRateSchema,
+            }),
+            z.object({
+              format: z.literal('wav'),
+              dataBase64: z.string().min(1, '无效的音频数据'),
+            }),
+          ]),
+        )
+        .mutation(({ input }) =>
+          input.format === 'wav'
+            ? media.encodeVoice(input.dataBase64, { format: 'wav' })
+            : media.encodeVoice(input.dataBase64, { format: 'pcm', sampleRate: input.sampleRate }),
+        ),
+      decodeVoice: t.procedure
+        .input(
           z.object({
-            pcmBase64: z.string().min(1, '无效的录音数据'),
-            sampleRate: voiceEncodeSampleRateSchema,
+            silkBase64: z.string().min(1, '无效的语音数据'),
+            sampleRate: voiceCodecSampleRateSchema.optional(),
+            format: z.enum(['wav', 'pcm']).optional(),
           }),
         )
-        .mutation(({ input }) => media.encodeVoice(input.pcmBase64, input.sampleRate)),
+        .mutation(({ input }) =>
+          media.decodeVoice(input.silkBase64, {
+            ...(input.sampleRate !== undefined ? { sampleRate: input.sampleRate } : {}),
+            ...(input.format !== undefined ? { format: input.format } : {}),
+          }),
+        ),
       requestMicrophoneAccess: t.procedure.input(z.object({})).mutation(() => requestMicrophoneAccess()),
       openMicrophoneSettings: t.procedure.input(z.object({})).mutation(() => openMicrophoneSettings()),
       videoCached: t.procedure
