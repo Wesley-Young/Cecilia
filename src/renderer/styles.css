@@ -15,6 +15,7 @@
   --color-bubble-in: var(--bubble-in);
   --color-bubble-in-foreground: var(--bubble-in-foreground);
   --color-sidebar: var(--sidebar);
+  --color-unread-muted-foreground: var(--unread-muted-foreground);
   --color-viewer: var(--viewer);
   --color-viewer-foreground: var(--viewer-foreground);
   --color-badge-owner: var(--badge-owner);
@@ -289,6 +290,8 @@
   --bubble-out: color-mix(in oklab, var(--accent) 16%, var(--bubble-in));
   --bubble-out-foreground: var(--foreground);
   --sidebar: color-mix(in oklab, var(--background) 70%, var(--surface) 30%);
+  /* Muted conversation unread pill uses a light foreground in both light and dark modes. */
+  --unread-muted-foreground: oklch(0.99 0 0);
   /* The image viewer dims the whole window, in either mode. */
   --viewer: oklch(0 0 0 / 0.85);
   --viewer-foreground: oklch(0.98 0 0);

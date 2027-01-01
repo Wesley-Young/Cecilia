@@ -278,7 +278,7 @@ const ConversationRow = memo(function ConversationRow({
                         ? 'bg-accent-foreground/20 text-accent-foreground'
                         : 'bg-accent-foreground text-accent'
                       : conversation.muted
-                        ? 'bg-muted/20 text-muted'
+                        ? 'bg-muted/30 text-unread-muted-foreground dark:bg-muted/20'
                         : 'bg-accent text-accent-foreground'
                   }`}
                 >
