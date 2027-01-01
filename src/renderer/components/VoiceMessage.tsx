@@ -2,7 +2,19 @@ import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { Button, Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { Captions, ChevronUp, Copy, Forward, ListChecks, Pause, Play, Quote, Undo2 } from 'lucide-react';
+import {
+  Captions,
+  ChevronUp,
+  Copy,
+  Forward,
+  ListChecks,
+  Pause,
+  Play,
+  Quote,
+  RotateCw,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
@@ -57,6 +69,8 @@ export function VoiceMessage({
   onForward,
   onSelect,
   onRecall,
+  onRetry,
+  onDelete,
   className = '',
 }: {
   segment: RecordSegment;
@@ -71,6 +85,8 @@ export function VoiceMessage({
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
   className?: string;
 }) {
   const playback = useVoicePlayback();
@@ -133,7 +149,10 @@ export function VoiceMessage({
         : totalDuration;
   const timeLabel = totalDuration > 0 || playing || paused ? voiceDuration(displayedSeconds) : '--:--';
 
+  const playable = segment.fileId.length > 0;
+
   const handleToggle = () => {
+    if (!playable) return;
     void toggleVoicePlayback(playbackId, segment.fileId, segment.duration).catch((error) => {
       toast.danger(errorMessage(error));
     });
@@ -198,10 +217,11 @@ export function VoiceMessage({
   const extMenuItems = useRowMessageMenuItems(!embedded);
   const customMenuItems = useCustomMessageMenuItems();
   const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
-  const hasPrimary = Boolean(transcribeTarget || onReply || onForward || onSelect);
+  const hasPrimary = Boolean(transcribeTarget || onReply || onForward || onSelect || onRetry);
+  const hasDanger = Boolean(onRecall || onDelete);
   const hasExt = extMenuItems.length > 0;
   const hasCustom = !embedded && customMenuItems.length > 0;
-  const hasItems = Boolean(hasPrimary || hasExt || hasCustom || onRecall);
+  const hasItems = Boolean(hasPrimary || hasExt || hasCustom || hasDanger);
   const hasMenu = !embedded && (hasItems || hasMenuHeader);
   const onContextMenu = hasMenu
     ? (event: MouseEvent) => {
@@ -230,10 +250,10 @@ export function VoiceMessage({
 
   const body = (
     <div
-      onClick={playing ? undefined : handleToggle}
+      onClick={playing || !playable ? undefined : handleToggle}
       onDoubleClick={(event) => event.stopPropagation()}
       style={{ width: bubbleWidth(segment.duration) }}
-      className={`group/voice flex max-w-full items-center gap-1.5 select-none ${playing ? '' : 'cursor-pointer'} ${
+      className={`group/voice flex max-w-full items-center gap-1.5 select-none ${playing || !playable ? '' : 'cursor-pointer'} ${
         embedded
           ? 'my-0.5 py-0.5'
           : `py-2 pr-2.5 pl-2 ${hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''}`
@@ -241,13 +261,16 @@ export function VoiceMessage({
     >
       <button
         type="button"
+        disabled={!playable}
         aria-label={buttonActionLabel}
         aria-busy={loading}
         onClick={(event) => {
           event.stopPropagation();
           handleToggle();
         }}
-        className={`flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${buttonTone}`}
+        className={`flex size-7 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus ${
+          playable ? `cursor-pointer press-scale ${buttonTone}` : 'cursor-default opacity-60'
+        }`}
       >
         {loading ? (
           <Spinner size="sm" color="current" />
@@ -388,7 +411,9 @@ export function VoiceMessage({
                 if (actionKey === 'reply') onReply?.();
                 if (actionKey === 'forward') onForward?.();
                 if (actionKey === 'select') onSelect?.();
+                if (actionKey === 'retry') onRetry?.();
                 if (actionKey === 'recall') onRecall?.();
+                if (actionKey === 'delete') onDelete?.();
                 extMenuItems.find((item) => item.key === actionKey)?.run();
                 runCustomMessageMenuItem(customMenuItems, actionKey);
               }}
@@ -402,6 +427,7 @@ export function VoiceMessage({
               {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
               {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
               {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
+              {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
               {hasPrimary && hasExt && <Separator />}
               {extMenuItems.map((item) => (
                 <ContextMenuItem
@@ -426,9 +452,12 @@ export function VoiceMessage({
                   />
                 ),
               )}
-              {(hasPrimary || hasExt || hasCustom) && onRecall && <Separator />}
+              {(hasPrimary || hasExt || hasCustom) && hasDanger && <Separator />}
               {onRecall && (
                 <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+              )}
+              {onDelete && (
+                <ContextMenuItem id="delete" variant="danger" icon={<Trash2 className="size-3.5" />} label="删除" />
               )}
             </Dropdown.Menu>
           )}

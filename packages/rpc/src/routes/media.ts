@@ -33,7 +33,7 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
       .query(({ input }) => client.getVideoUrl(input.fileId, input.refresh ? { refresh: true } : undefined)),
     recordUrl: publicProcedure
       .input(z.object({ fileId: z.string().min(1), refresh: z.boolean().optional() }))
-      .query(({ input }) => client.getRecordUrl(input.fileId, input.refresh ? { refresh: true } : undefined)),
+      .query(({ input }) => store.records.recordUrl(input.fileId, input.refresh ? { refresh: true } : undefined)),
     transcribeVoice: publicProcedure
       .input(z.object({ peer: peerInput, seq: z.number().int().positive() }))
       .query(({ input }) => client.transcribeVoice(input.peer, input.seq)),

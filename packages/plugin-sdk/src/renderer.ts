@@ -355,7 +355,7 @@ export interface GalleryExtractorContribution {
   extract: (segment: Segment, baseId: string) => readonly ExtractedGalleryImage[];
 }
 
-export type OutgoingMessageSource = 'composer' | 'super-face' | 'custom-face' | 'market-face' | 'extension';
+export type OutgoingMessageSource = 'composer' | 'super-face' | 'custom-face' | 'market-face' | 'voice' | 'extension';
 
 export interface OutgoingMessageDraft {
   peer: Peer;

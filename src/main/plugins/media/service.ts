@@ -29,7 +29,7 @@ import {
   type VideoSaveDirectEvent,
   type VideoStreamHandle,
 } from './video.ts';
-import { type CachedVoice, VoiceCache } from './voice.ts';
+import { type CachedVoice, type EncodedVoice, VoiceCache, type VoiceEncodeSampleRate } from './voice.ts';
 
 export interface MediaCacheOptions {
   facesDir: string;
@@ -188,6 +188,10 @@ export class MediaCacheService {
 
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice> {
     return this.voice.cache(accountId, fileId, url);
+  }
+
+  encodeVoice(pcmBase64: string, sampleRate: VoiceEncodeSampleRate): Promise<EncodedVoice> {
+    return this.voice.encode(pcmBase64, sampleRate);
   }
 
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null> {

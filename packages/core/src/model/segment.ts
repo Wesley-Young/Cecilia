@@ -10,6 +10,8 @@ import {
   type MarketFaceSegment,
   maxImageSummaryLength,
   maxMessageTextLength,
+  maxRecordDuration,
+  maxRecordSize,
   type NoticeSegment,
   type NudgeSegment,
   type OutgoingContentSegment,
@@ -34,6 +36,8 @@ export {
   type MarketFaceSegment,
   maxImageSummaryLength,
   maxMessageTextLength,
+  maxRecordDuration,
+  maxRecordSize,
   type NoticeSegment,
   type NudgeSegment,
   type OutgoingContentSegment,
@@ -365,9 +369,6 @@ export function sniffImageDimensions(data: Uint8Array): { width: number; height:
 /** The largest image that can be sent, in bytes. */
 export const maxImageSize = 30 * 1024 * 1024;
 
-/** The largest voice record that can be re-uploaded in a merged forward, in bytes. */
-export const maxRecordSize = 10 * 1024 * 1024;
-
 /** The largest video that can be re-uploaded in a merged forward, in bytes. */
 export const maxVideoSize = 100 * 1024 * 1024;
 
@@ -563,7 +564,6 @@ export interface OutgoingForwardSegment {
 export type OutgoingSegment =
   | OutgoingContentSegment
   | { type: 'reply'; seq: number; quote?: OutgoingReplyQuote }
-  | { type: 'record'; data: Uint8Array; duration: number }
   | {
       type: 'video';
       data: Uint8Array;

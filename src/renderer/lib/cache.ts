@@ -14,6 +14,7 @@ import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './r
 import { clearActiveUploads } from './upload.ts';
 import { clearVideoCache } from './video-cache.ts';
 import { clearVoiceCache } from './voice-player.ts';
+import { cancelVoiceRecording } from './voice-recorder.ts';
 
 // Every change pushed by the account process lands in the query cache here, so screens only read queries.
 
@@ -75,6 +76,7 @@ export function resetAccountCache() {
   clearActiveUploads();
   clearImageCacheProgress();
   clearVoiceCache();
+  cancelVoiceRecording();
   clearVideoCache();
   resetKnownFriendCategories();
   patchExtensionAccountSnapshot({ online: false, self: null, loginState: 'idle' });

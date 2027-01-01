@@ -33,7 +33,7 @@ import {
 } from '@acidify/cecilia-core/model/settings';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import { type inferRouterInputs, type inferRouterOutputs, initTRPC, TRPCError } from '@trpc/server';
-import { ClipboardItem, clipboard, nativeImage, net, shell } from 'electron';
+import { ClipboardItem, clipboard, nativeImage, net, shell, systemPreferences } from 'electron';
 import { z } from 'zod';
 
 import type {
@@ -69,7 +69,12 @@ import type {
   VideoRefererKind,
   VideoSaveDirectEvent,
 } from '#main/plugins/media/video.ts';
-import type { CachedVoice } from '#main/plugins/media/voice.ts';
+import {
+  type CachedVoice,
+  type EncodedVoice,
+  type VoiceEncodeSampleRate,
+  voiceEncodeSampleRates,
+} from '#main/plugins/media/voice.ts';
 import type { NoticesState } from '#main/plugins/notices/schema.ts';
 import type {
   NtqqDetectResult,
@@ -840,6 +845,46 @@ export interface CustomCssSession {
 
 export type { ImageCacheProgressUpdate };
 
+export type MicrophoneAccessStatus = 'granted' | 'denied' | 'restricted' | 'unknown';
+
+export interface MicrophoneAccessResult {
+  status: MicrophoneAccessStatus;
+  /** True when the OS provides a direct privacy settings screen Cecilia can open. */
+  canOpenSettings: boolean;
+}
+
+const voiceEncodeSampleRateSchema = z
+  .number()
+  .int()
+  .refine(
+    (value): value is VoiceEncodeSampleRate => (voiceEncodeSampleRates as readonly number[]).includes(value),
+    '不支持的采样率',
+  );
+
+async function requestMicrophoneAccess(): Promise<MicrophoneAccessResult> {
+  if (process.platform === 'darwin') {
+    const current = systemPreferences.getMediaAccessStatus('microphone');
+    if (current === 'granted') return { status: 'granted', canOpenSettings: true };
+    if (current === 'not-determined') {
+      const granted = await systemPreferences.askForMediaAccess('microphone');
+      return { status: granted ? 'granted' : 'denied', canOpenSettings: true };
+    }
+    return {
+      status: current === 'restricted' ? 'restricted' : current === 'denied' ? 'denied' : 'unknown',
+      canOpenSettings: true,
+    };
+  }
+  return { status: 'granted', canOpenSettings: process.platform === 'win32' };
+}
+
+async function openMicrophoneSettings(): Promise<void> {
+  if (process.platform === 'darwin') {
+    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
+  } else if (process.platform === 'win32') {
+    await shell.openExternal('ms-settings:privacy-microphone');
+  }
+}
+
 export interface MediaCacheSession {
   getAvatar(peer: Peer, size: AvatarSize): Promise<CachedAvatar | undefined>;
   getFaceBase(request: FaceBaseRequest): Promise<FaceBaseAsset>;
@@ -859,6 +904,7 @@ export interface MediaCacheSession {
   lookupCopiedImage(filePath: string): CopiedImageMeta | undefined;
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
+  encodeVoice(pcmBase64: string, sampleRate: VoiceEncodeSampleRate): Promise<EncodedVoice>;
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null>;
   cacheVideo(
     accountId: string,
@@ -1371,6 +1417,16 @@ export function createShellRouter(
       cacheVoice: t.procedure
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
         .mutation(({ input }) => media.cacheVoice(input.accountId, input.fileId, input.url)),
+      encodeVoice: t.procedure
+        .input(
+          z.object({
+            pcmBase64: z.string().min(1, '无效的录音数据'),
+            sampleRate: voiceEncodeSampleRateSchema,
+          }),
+        )
+        .mutation(({ input }) => media.encodeVoice(input.pcmBase64, input.sampleRate)),
+      requestMicrophoneAccess: t.procedure.input(z.object({})).mutation(() => requestMicrophoneAccess()),
+      openMicrophoneSettings: t.procedure.input(z.object({})).mutation(() => openMicrophoneSettings()),
       videoCached: t.procedure
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
         .query(({ input }) => media.getVideoCached(input.accountId, input.fileId)),

@@ -65,6 +65,8 @@ export {
   maxImageSummaryLength,
   maxLocalMessageScanLimit,
   maxMessageTextLength,
+  maxRecordDuration,
+  maxRecordSize,
   memberName,
   type NoticeSegment,
   type NudgeSegment,

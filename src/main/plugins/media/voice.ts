@@ -1,6 +1,7 @@
+import { maxRecordSize } from '@acidify/cecilia-core/model/segment';
 import type { Logger } from '@fraqjs/kernel';
 import { TRPCError } from '@trpc/server';
-import { decode as decodeSilk, isSilk, isWav } from 'silk-wasm';
+import { decode as decodeSilk, encode as encodeSilk, isSilk, isWav } from 'silk-wasm';
 
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -11,9 +12,21 @@ const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
 /** Output sample rate for decoded SILK V3 audio, matching QQ's standard 24 kHz voice streams. */
 const silkSampleRate = 24_000;
 const fetchTimeoutMs = 20_000;
-const maxRecordBytes = 10 * 1024 * 1024;
+const maxRecordBytes = maxRecordSize;
+/** Upper bound on raw mono `pcm_s16le` input accepted for SILK encoding (~120s at 48 kHz). */
+const maxEncodePcmBytes = 12 * 1024 * 1024;
 const defaultMaxCacheBytes = 100 * 1024 * 1024;
 const pruneTargetRatio = 0.8;
+
+export const voiceEncodeSampleRates = [8000, 12000, 16000, 24000, 32000, 44100, 48000] as const;
+export type VoiceEncodeSampleRate = (typeof voiceEncodeSampleRates)[number];
+
+export interface EncodedVoice {
+  /** Base64-encoded Tencent SILK V3 voice payload. */
+  silkBase64: string;
+  /** Encoded duration rounded to whole seconds (`>= 1`). */
+  duration: number;
+}
 
 function assertProfileId(accountId: string): string {
   if (!safeProfile.test(accountId)) {
@@ -202,6 +215,43 @@ export class VoiceCache {
     });
     this.inFlight.set(key, promise);
     return promise;
+  }
+
+  /** Encodes base64 mono `pcm_s16le` audio into a Tencent SILK V3 payload for outgoing voice messages. */
+  async encode(pcmBase64: string, sampleRate: VoiceEncodeSampleRate): Promise<EncodedVoice> {
+    const trimmed = pcmBase64.trim();
+    if (!trimmed) throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的录音数据' });
+    const pcm = Buffer.from(trimmed, 'base64');
+    if (pcm.byteLength === 0 || pcm.byteLength % 2 !== 0) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的录音数据' });
+    }
+    if (pcm.byteLength > maxEncodePcmBytes) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '录音文件过大' });
+    }
+    const minSamples = Math.floor(sampleRate * 0.25);
+    if (pcm.byteLength / 2 < minSamples) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: '说话时间太短' });
+    }
+    try {
+      const encoded = await encodeSilk(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength), sampleRate);
+      if (encoded.data.byteLength === 0 || !isSilk(encoded.data)) {
+        throw new Error('Encoded SILK payload is empty or invalid');
+      }
+      if (encoded.data.byteLength > maxRecordBytes) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: '语音不能超过 10 MB' });
+      }
+      const duration = Math.max(1, Math.round(encoded.duration / 1000));
+      return {
+        silkBase64: Buffer.from(encoded.data.buffer, encoded.data.byteOffset, encoded.data.byteLength).toString(
+          'base64',
+        ),
+        duration,
+      };
+    } catch (error) {
+      if (error instanceof TRPCError) throw error;
+      this.logger.warn('Cannot encode PCM to SILK V3 voice stream', error);
+      throw new TRPCError({ code: 'BAD_GATEWAY', message: '语音编码失败，请重试' });
+    }
   }
 
   /** Removes all cached decoded voice WAV files for `accountId` without interrupting active temp writes. */

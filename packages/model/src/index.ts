@@ -615,7 +615,19 @@ export type OutgoingContentSegment =
       emojiPackageId: number;
       key: string;
       summary?: string;
+    }
+  | {
+      type: 'record';
+      data: Uint8Array;
+      /** Voice duration in whole seconds (`>= 1`). */
+      duration: number;
     };
+
+/** The largest voice record that can be sent or re-uploaded, in bytes. */
+export const maxRecordSize = 10 * 1024 * 1024;
+
+/** Maximum recorded voice duration supported by the composer, in seconds. */
+export const maxRecordDuration = 60;
 
 /** Maximum length of a custom summary attached to an outgoing image. */
 export const maxImageSummaryLength = 100;

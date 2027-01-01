@@ -18,6 +18,7 @@ import { composerCustomFaceEssentialExtension } from './composer-custom-face';
 import { composerFaceEssentialExtension } from './composer-face';
 import { composerFileEssentialExtension } from './composer-file';
 import { composerSuperFaceEssentialExtension } from './composer-super-face';
+import { composerVoiceEssentialExtension } from './composer-voice';
 import { fileMessagesEssentialExtension } from './file-messages';
 import { forwardMessagesEssentialExtension } from './forward-messages';
 import { groupAlbumsEssentialExtension } from './group-albums';
@@ -41,6 +42,7 @@ export const essentialRendererExtensions: readonly RendererExtensionDefinition[]
   groupFilesEssentialExtension,
   groupAlbumsEssentialExtension,
   composerFileEssentialExtension,
+  composerVoiceEssentialExtension,
   composerFaceEssentialExtension,
   composerSuperFaceEssentialExtension,
   composerCustomFaceEssentialExtension,

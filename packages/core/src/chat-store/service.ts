@@ -50,6 +50,7 @@ import { hasLocalImage, ImageTransfer } from './images.ts';
 import { OutgoingCoordinator } from './outgoing.ts';
 import { matchesResolvedQuote, QuoteResolver, shouldReplaceReplySegments } from './quotes.ts';
 import { ReactionCoordinator } from './reactions.ts';
+import { hasLocalRecord, RecordTransfer } from './records.ts';
 import { type MessageRow, toChatMessage } from './schema.ts';
 import { MessageSearchIndex, type ScanLocalMessagesOptions, type SearchMessagesOptions } from './search.ts';
 
@@ -154,6 +155,7 @@ function shouldPreserveOutgoingOverLongMsgPlaceholder(existingJson: string, inco
 export class ChatStore {
   static readonly token = serviceToken<ChatStore>('cecilia/ChatStore');
   readonly images: ImageTransfer;
+  readonly records: RecordTransfer;
   readonly files: FileUploadTransfer;
   private readonly ctx: ChatContext;
   private readonly kysely: KyselyService;
@@ -174,6 +176,7 @@ export class ChatStore {
     faces: FaceService,
     mediaDir: string,
     uploadsDir: string,
+    recordsDir = '',
     searchDbPath?: string,
   ) {
     this.ctx = ctx;
@@ -182,6 +185,7 @@ export class ChatStore {
     this.contacts = contacts;
     this.faces = faces;
     this.images = new ImageTransfer(ctx, kysely, client, mediaDir);
+    this.records = new RecordTransfer(ctx, kysely, client, recordsDir);
     this.files = new FileUploadTransfer(ctx, client, contacts, uploadsDir, async (peer, result) => {
       if (result.datalineMessage) {
         await this.receiveDataline(result.datalineMessage, true);
@@ -195,14 +199,24 @@ export class ChatStore {
     this.quotes = new QuoteResolver(ctx, kysely, client);
     this.reactions = new ReactionCoordinator(ctx, kysely, client, contacts);
     this.searchIndex = new MessageSearchIndex(ctx, kysely, client, contacts, searchDbPath);
-    this.outgoing = new OutgoingCoordinator(ctx, kysely, client, contacts, faces, this.images, this.reactions, {
-      senderName: (peer, uin) => this.senderName(peer, uin),
-      withSenderNames: (peer, messages, options) => this.withSenderNames(peer, messages, options),
-      latestSeq: (peer) => this.latestSeq(peer),
-      latestMessage: (peer) => this.latestMessage(peer),
-      syncSearchRow: (row) => this.searchIndex.syncRow(row),
-      finalizeSentDataline: (id, peer, time, dedupKey) => this.finalizeSentDataline(id, peer, time, dedupKey),
-    });
+    this.outgoing = new OutgoingCoordinator(
+      ctx,
+      kysely,
+      client,
+      contacts,
+      faces,
+      this.images,
+      this.records,
+      this.reactions,
+      {
+        senderName: (peer, uin) => this.senderName(peer, uin),
+        withSenderNames: (peer, messages, options) => this.withSenderNames(peer, messages, options),
+        latestSeq: (peer) => this.latestSeq(peer),
+        latestMessage: (peer) => this.latestMessage(peer),
+        syncSearchRow: (row) => this.searchIndex.syncRow(row),
+        finalizeSentDataline: (id, peer, time, dedupKey) => this.finalizeSentDataline(id, peer, time, dedupKey),
+      },
+    );
   }
 
   private get db() {
@@ -230,9 +244,11 @@ export class ChatStore {
       // `deliver` may have filled `seq` before the server's copy arrived, leaving local image or cross-session
       // forwarded fileIds/empty forward resIds behind; rows stored before market-face metadata or LongMsg
       // auto-expansion are also backfilled.
+      const hadLocalRecord = hasLocalRecord(existing.segments);
       const shouldRefreshSegments =
         !preserveLocal &&
         (hasLocalImage(existing.segments) ||
+          hadLocalRecord ||
           needsMarketFaceBackfill(existing.segments, segments) ||
           needsForwardResIdBackfill(existing.segments, segments) ||
           needsLongMsgPlaceholderBackfill(existing.segments, segments) ||
@@ -245,6 +261,11 @@ export class ChatStore {
           .returningAll()
           .executeTakeFirst();
         if (updated) await this.searchIndex.syncRow(updated);
+        if (updated && hadLocalRecord) {
+          this.records
+            .prune()
+            .catch((error: unknown) => this.ctx.logger.warn('Cannot prune records after server echo refresh', error));
+        }
         if (updated && live) {
           const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(updated)]);
           const saved = hydrated ?? toChatMessage(updated);
@@ -267,6 +288,7 @@ export class ChatStore {
       const match = await pending.executeTakeFirst();
       if (match) {
         const keepLocalSegments = shouldPreserveOutgoingOverLongMsgPlaceholder(match.segments, segments);
+        const hadLocalRecord = !keepLocalSegments && hasLocalRecord(match.segments);
         row = await this.db
           .updateTable('cecilia_messages')
           .set({
@@ -281,6 +303,11 @@ export class ChatStore {
           .where((eb) => eb.or([eb('seq', 'is', null), eb('seq', '=', message.seq)]))
           .returningAll()
           .executeTakeFirst();
+        if (row && hadLocalRecord) {
+          this.records
+            .prune()
+            .catch((error: unknown) => this.ctx.logger.warn('Cannot prune records after server echo', error));
+        }
       }
     }
     row ??= await this.db
@@ -1278,7 +1305,7 @@ export class ChatStore {
         }
         if (backfilled && message.seq !== null && message.status !== 'recalled') {
           const json = JSON.stringify(persisted);
-          if (!hasLocalImage(json)) {
+          if (!hasLocalImage(json) && !hasLocalRecord(json)) {
             await this.db
               .updateTable('cecilia_messages')
               .set({ segments: json })

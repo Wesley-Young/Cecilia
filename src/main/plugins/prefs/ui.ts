@@ -59,7 +59,7 @@ const legacyPinnedNavModuleMap: Readonly<Record<string, string>> = {
 };
 
 export const defaultComposerToolbarLayout: ComposerToolbarLayout = {
-  left: ['file'],
+  left: ['file', 'voice'],
   right: ['face', 'superFace', 'customFace'],
   hidden: [],
   showSend: true,

@@ -1,6 +1,6 @@
 import { type NotificationScene, type Peer, samePeer } from '@acidify/cecilia-core/model/peer';
 import { serviceToken } from '@fraqjs/kernel';
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, session, shell } from 'electron';
 
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { AppearanceService } from '#main/plugins/appearance/service.ts';
@@ -81,6 +81,7 @@ export class WindowService {
 
   /** Applies the saved color scheme, tracks future changes, and opens the main window. */
   start() {
+    this.installPermissionHandlers();
     this.lastActiveProfileId = this.accounts.getAccountsState().activeId;
     this.offAccounts = this.accounts.onAccountsChange((state) => {
       if (!state || state.activeId === this.lastActiveProfileId) return;
@@ -568,8 +569,48 @@ export class WindowService {
     return window;
   }
 
+  private isOwnOriginUrl(url: string | undefined): boolean {
+    if (!url) return false;
+    return url === this.origin || url.startsWith(`${this.origin}/`);
+  }
+
+  /** Restricts web permissions on the default session to Cecilia's own origin and audio-only media capture. */
+  private installPermissionHandlers() {
+    const defaultSession = session.defaultSession;
+    defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+      const originAllowed = requestingOrigin
+        ? this.isOwnOriginUrl(requestingOrigin)
+        : this.isOwnOriginUrl(webContents?.getURL());
+      if (!originAllowed) return false;
+      if (permission === 'clipboard-sanitized-write' || permission === 'fullscreen') return true;
+      if (permission === 'media') {
+        return !details.mediaType || details.mediaType === 'audio';
+      }
+      return false;
+    });
+    defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+      const originAllowed = this.isOwnOriginUrl(details.requestingUrl || webContents.getURL());
+      if (!originAllowed) {
+        callback(false);
+        return;
+      }
+      if (permission === 'clipboard-sanitized-write' || permission === 'fullscreen') {
+        callback(true);
+        return;
+      }
+      if (permission === 'media') {
+        const mediaTypes = 'mediaTypes' in details && Array.isArray(details.mediaTypes) ? details.mediaTypes : [];
+        callback(mediaTypes.length > 0 && mediaTypes.every((type) => type === 'audio'));
+        return;
+      }
+      callback(false);
+    });
+  }
+
   dispose() {
     this.quitting = true;
+    session.defaultSession.setPermissionCheckHandler(null);
+    session.defaultSession.setPermissionRequestHandler(null);
     this.offPrefs?.();
     this.offPrefs = undefined;
     this.offAccounts?.();

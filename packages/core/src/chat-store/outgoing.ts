@@ -34,6 +34,7 @@ import {
 } from './forward.ts';
 import { hasLocalImage, type ImageTransfer } from './images.ts';
 import type { ReactionCoordinator } from './reactions.ts';
+import { hasLocalRecord, type RecordTransfer } from './records.ts';
 import { type MessageRow, type MessageTable, toChatMessage } from './schema.ts';
 
 import { randomInt } from 'node:crypto';
@@ -94,6 +95,7 @@ function canRetrySegments(peer: Peer, segments: readonly Segment[]): boolean {
       case 'mention':
       case 'face':
       case 'image':
+      case 'record':
         hasContent = true;
         break;
       case 'market-face':
@@ -139,6 +141,7 @@ export class OutgoingCoordinator {
   private readonly contacts: ContactService;
   private readonly faces: FaceService;
   private readonly images: ImageTransfer;
+  private readonly records: RecordTransfer;
   private readonly reactions: ReactionCoordinator;
   private readonly messages: MessageStoreAccess;
   private readonly pendingForwards = new Map<number, PendingForwardJob>();
@@ -150,6 +153,7 @@ export class OutgoingCoordinator {
     contacts: ContactService,
     faces: FaceService,
     images: ImageTransfer,
+    records: RecordTransfer,
     reactions: ReactionCoordinator,
     messages: MessageStoreAccess,
   ) {
@@ -159,6 +163,7 @@ export class OutgoingCoordinator {
     this.contacts = contacts;
     this.faces = faces;
     this.images = images;
+    this.records = records;
     this.reactions = reactions;
     this.messages = messages;
   }
@@ -184,11 +189,13 @@ export class OutgoingCoordinator {
     const reply = segments.find((segment) => segment.type === 'reply');
     const quote = reply && (await this.localQuote(peer, reply.seq));
     const pinnedImages: string[] = [];
+    const pinnedRecords: string[] = [];
     let row: MessageRow;
     try {
       const local: Segment[] = [];
       for (const segment of segments) {
         if (segment.type === 'image') local.push(await this.images.save(segment, pinnedImages));
+        else if (segment.type === 'record') local.push(await this.records.save(segment, pinnedRecords));
         else if (segment.type === 'face') {
           local.push({
             type: 'face',
@@ -222,6 +229,7 @@ export class OutgoingCoordinator {
         .executeTakeFirstOrThrow();
     } finally {
       for (const fileName of pinnedImages) this.images.release(fileName);
+      for (const fileName of pinnedRecords) this.records.release(fileName);
     }
     const message = toChatMessage(row);
     this.ctx.emit('store/message', message);
@@ -615,6 +623,11 @@ export class OutgoingCoordinator {
         .prune()
         .catch((error: unknown) => this.ctx.logger.warn('Cannot prune images after deleting a failed message', error));
     }
+    if (hasLocalRecord(deleted.segments)) {
+      this.records
+        .prune()
+        .catch((error: unknown) => this.ctx.logger.warn('Cannot prune records after deleting a failed message', error));
+    }
   }
 
   /** Marks any messages left in `sending` from a previous run as `failed`, since their network requests are gone. */
@@ -655,6 +668,9 @@ export class OutgoingCoordinator {
           break;
         case 'image':
           body.push(await this.images.readForOutgoing(segment));
+          break;
+        case 'record':
+          body.push(await this.records.readForOutgoing(segment));
           break;
         case 'market-face':
           if (!hasMarketFaceMetadata(segment)) throw new AppError('bad_request', unsupportedMessage);

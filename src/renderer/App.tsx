@@ -31,6 +31,7 @@ import { reloadAppearanceStylesheet } from '@/lib/theme';
 import { clearActiveUploads } from '@/lib/upload';
 import { clearVideoCache } from '@/lib/video-cache';
 import { clearVoiceCache } from '@/lib/voice-player';
+import { cancelVoiceRecording } from '@/lib/voice-recorder';
 import LoginView from '@/views/LoginView';
 import MainView from '@/views/MainView';
 
@@ -248,6 +249,7 @@ export default function App() {
     clearActiveUploads();
     clearImageCacheProgress();
     clearVoiceCache();
+    cancelVoiceRecording();
     clearVideoCache();
     if (isMac) queryClient.setQueryData(shell.window.restoredChat.queryKey(), null);
     syncActiveChat({ peer: null, viewing: false });

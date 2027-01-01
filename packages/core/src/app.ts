@@ -57,6 +57,7 @@ export function createAccount(
   ctx.install(ContactsPlugin, { profileDir: config.profileDir });
   ctx.install(ChatStorePlugin, {
     mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
+    recordsDir: config.profileDir ? join(config.profileDir, 'outgoing-records') : '',
     uploadsDir: config.profileDir ? join(config.profileDir, 'outgoing-files') : '',
     searchDbPath: config.profileDir ? sqliteUrl : undefined,
   });

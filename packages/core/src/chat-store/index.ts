@@ -11,7 +11,15 @@ export const ChatStorePlugin = definePlugin({
   name: 'chat-store',
   inject: { kysely: KyselyService, client: ChatClient, contacts: ContactService, faces: FaceService },
   provides: [ChatStore],
-  apply(ctx, options: { mediaDir: string; uploadsDir: string; searchDbPath?: string | undefined }) {
+  apply(
+    ctx,
+    options: {
+      mediaDir: string;
+      uploadsDir: string;
+      recordsDir?: string | undefined;
+      searchDbPath?: string | undefined;
+    },
+  ) {
     ctx.kysely.schemas.register(messageSchema);
     const store = new ChatStore(
       ctx,
@@ -21,6 +29,7 @@ export const ChatStorePlugin = definePlugin({
       ctx.faces,
       options.mediaDir,
       options.uploadsDir,
+      options.recordsDir ?? '',
       options.searchDbPath,
     );
     ctx.provide(ChatStore, store);
@@ -44,6 +53,9 @@ export const ChatStorePlugin = definePlugin({
     await store.failInterrupted();
     store.startSearchBackfill();
     store.images.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete the images of sent messages', error));
+    store.records
+      .prune()
+      .catch((error: unknown) => ctx.logger.warn('Cannot delete the voice records of sent messages', error));
     store.files.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete leftover staged file uploads', error));
   },
 });

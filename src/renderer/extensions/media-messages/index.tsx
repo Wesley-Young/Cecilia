@@ -110,6 +110,8 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
             onForward={actions.onForward}
             onSelect={actions.onSelect}
             onRecall={actions.onRecall}
+            onRetry={actions.onRetry}
+            onDelete={actions.onDelete}
             className={`${cardClassName} ${surface}`}
           />
         );
