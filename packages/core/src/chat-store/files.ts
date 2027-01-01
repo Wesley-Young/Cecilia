@@ -218,7 +218,7 @@ export class FileUploadTransfer {
     await Promise.all(ids.map((id) => this.abort(id)));
   }
 
-  private armIdleTimer(uploadId: string): ReturnType<typeof setTimeout> {
+  private armIdleTimer(uploadId: string) {
     return setTimeout(() => {
       this.ctx.logger.warn(`Aborting idle staged file upload ${uploadId}`);
       void this.abort(uploadId);

@@ -178,27 +178,27 @@ export function tryDecodeUtf8(bytes: Uint8Array): string | null {
   }
 }
 
-function firstVarint(fields: readonly ProtoField[], fieldNumber: number): bigint | undefined {
+function firstVarint(fields: readonly ProtoField[], fieldNumber: number) {
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 0) return field.value;
   }
   return undefined;
 }
 
-function firstBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array | undefined {
+function firstBytes(fields: readonly ProtoField[], fieldNumber: number) {
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 2) return field.bytes;
   }
   return undefined;
 }
 
-function firstString(fields: readonly ProtoField[], fieldNumber: number): string | undefined {
+function firstString(fields: readonly ProtoField[], fieldNumber: number) {
   const bytes = firstBytes(fields, fieldNumber);
   if (!bytes) return undefined;
   return tryDecodeUtf8(bytes) ?? undefined;
 }
 
-function allBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array[] {
+function allBytes(fields: readonly ProtoField[], fieldNumber: number) {
   const out: Uint8Array[] = [];
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 2) {
@@ -208,7 +208,7 @@ function allBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Arra
   return out;
 }
 
-function toSignedInt32(value: bigint): number {
+function toSignedInt32(value: bigint) {
   return Number(BigInt.asIntN(32, value));
 }
 

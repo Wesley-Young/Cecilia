@@ -30,11 +30,11 @@ interface PcAppInfoPayload {
 }
 
 /** The AppInfo presented when none is chosen: acidify's default bundled Linux PC profile. */
-export const defaultAppInfo: string = BundledAppInfos.defaultPcId();
+export const defaultAppInfo = BundledAppInfos.defaultPcId();
 
 let cachedTemplates: Map<AppInfoPlatform, PcAppInfoPayload> | undefined;
 
-function buildNumberOf(id: string): number {
+function buildNumberOf(id: string) {
   const match = /_(\d+)$/.exec(id);
   return match ? Number(match[1]) : 0;
 }
@@ -124,7 +124,7 @@ export interface PcAppInfoProtocolFields {
   ssoVersion: number;
 }
 
-function buildQua(os: string, currentVersion: string): string {
+function buildQua(os: string, currentVersion: string) {
   let osTag: string;
   switch (os.toLowerCase()) {
     case 'windows':

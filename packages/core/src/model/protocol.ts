@@ -1,4 +1,8 @@
-import { maxProtocolCommandsPerPlugin, protocolCommandPattern } from '@acidify/cecilia-plugin-sdk/protocol';
+import {
+  maxProtocolCommandsPerPlugin,
+  type ProtocolServiceContext,
+  protocolCommandPattern,
+} from '@acidify/cecilia-plugin-sdk/protocol';
 
 export { maxProtocolCommandsPerPlugin, protocolCommandPattern };
 
@@ -15,27 +19,7 @@ export const maxProtocolTimeoutMs = 30_000;
 export const defaultProtocolTimeoutMs = 10_000;
 
 /** Non-sensitive static protocol/client metadata provided to plugin `build`/`parse` hooks. */
-export interface ProtocolContextSnapshot {
-  readonly self: {
-    readonly uin: number;
-    readonly uid: string;
-  };
-  readonly protocol: {
-    readonly kind: 'pc' | 'android';
-    readonly ssoVersion: number;
-  };
-  readonly app: {
-    readonly os: string;
-    readonly vendorOs: string;
-    readonly kernel: string;
-    readonly currentVersion: string;
-    readonly buildVersion: number;
-    readonly appId: number;
-    readonly subAppId: number;
-    readonly packageName: string;
-    readonly qua: string;
-  };
-}
+export type ProtocolContextSnapshot = Omit<ProtocolServiceContext, 'identity'>;
 
 /** Plain-JS representation of an SSO response returned from `ChatClient.sendRawPacket`. */
 export interface RawSsoResponse {

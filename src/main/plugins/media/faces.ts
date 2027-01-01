@@ -33,16 +33,16 @@ interface AdvManifest {
 
 type AssetTier = 'base' | 'adv';
 
-function safeDirSegment(qSid: string): string {
+function safeDirSegment(qSid: string) {
   if (/^[a-zA-Z0-9_-]{1,64}$/.test(qSid)) return qSid;
   return `u_${Buffer.from(qSid, 'utf8').toString('hex')}`;
 }
 
-function urlHash(url: string): string {
+function urlHash(url: string) {
   return createHash('sha256').update(url).digest('hex').slice(0, 12);
 }
 
-function validateRemoteUrl(raw: string): string {
+function validateRemoteUrl(raw: string) {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -55,12 +55,12 @@ function validateRemoteUrl(raw: string): string {
   return parsed.href;
 }
 
-function toPublicUrl(safeId: string, dirName: string, relPath: string): string {
+function toPublicUrl(safeId: string, dirName: string, relPath: string) {
   const encoded = relPath.split('/').map(encodeURIComponent).join('/');
   return `${facesUrlPrefix}/${encodeURIComponent(safeId)}/${encodeURIComponent(dirName)}/${encoded}`;
 }
 
-function stripLeadingFaceDir(entryPath: string, qSid: string): string {
+function stripLeadingFaceDir(entryPath: string, qSid: string) {
   const prefix = `${qSid}/`;
   return entryPath.startsWith(prefix) ? entryPath.slice(prefix.length) : entryPath;
 }
@@ -133,7 +133,7 @@ function indexAdvManifest(entries: readonly ZipEntry[], qSid: string): AdvManife
   return { apng, lottie, lottieVariants };
 }
 
-async function fileExists(path: string): Promise<boolean> {
+async function fileExists(path: string) {
   try {
     await access(path);
     return true;
@@ -353,7 +353,7 @@ export class FaceAssetCache {
     return parsed;
   }
 
-  private async withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+  private async withDownloadSlot<T>(task: () => Promise<T>) {
     if (this.controller.signal.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '表情资源下载失败' });
     if (this.activeDownloads >= maxConcurrentDownloads) {
       await new Promise<void>((resolve, reject) => {

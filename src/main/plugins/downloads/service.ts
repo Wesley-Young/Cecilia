@@ -14,7 +14,7 @@ const storeFileName = 'downloads.json';
 const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
 const reservedDeviceName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
-function assertProfileId(accountId: string): string {
+function assertProfileId(accountId: string) {
   if (!safeProfile.test(accountId)) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
@@ -22,7 +22,7 @@ function assertProfileId(accountId: string): string {
 }
 
 /** Strips directory separators and unsafe characters so a remote file name stays a single file in Downloads. */
-function sanitizeFileName(raw: string): string {
+function sanitizeFileName(raw: string) {
   const cleaned = raw
     .replace(/[/\\]+/g, ' ')
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ASCII control characters from remote file names
@@ -64,7 +64,7 @@ async function writeAll(handle: FileHandle, chunk: Uint8Array) {
   }
 }
 
-async function fileExists(path: string): Promise<boolean> {
+async function fileExists(path: string) {
   try {
     await access(path);
     return true;
@@ -219,19 +219,19 @@ export class DownloadService {
     for (const listener of this.listeners) listener(update);
   }
 
-  private activeKey(profileId: string, key: string): string {
+  private activeKey(profileId: string, key: string) {
     return `${profileId}\0${key}`;
   }
 
-  private profileDirOf(profileId: string): string {
+  private profileDirOf(profileId: string) {
     return join(this.profilesDir, profileId);
   }
 
-  private storeFileOf(profileId: string): string {
+  private storeFileOf(profileId: string) {
     return join(this.profileDirOf(profileId), storeFileName);
   }
 
-  private async readProfileFromDisk(profileId: string): Promise<ProfileDownloads> {
+  private async readProfileFromDisk(profileId: string) {
     await (this.writeChains.get(profileId) ?? Promise.resolve()).catch(() => undefined);
     try {
       const raw = await readFile(this.storeFileOf(profileId), 'utf8');
@@ -248,13 +248,13 @@ export class DownloadService {
     }
   }
 
-  private async ensureProfileLoaded(profileId: string): Promise<ProfileDownloads> {
+  private async ensureProfileLoaded(profileId: string) {
     const cached = this.recordsByProfile.get(profileId);
     if (cached) return cached;
     return this.readProfileFromDisk(profileId);
   }
 
-  private persistProfile(profileId: string, records: ProfileDownloads): Promise<void> {
+  private persistProfile(profileId: string, records: ProfileDownloads) {
     const snapshot = JSON.stringify(records, null, 2);
     const previous = this.writeChains.get(profileId) ?? Promise.resolve();
     const next = previous

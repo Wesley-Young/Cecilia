@@ -49,7 +49,7 @@ import type {
 function comparePriority(
   a: { priority: number; extensionId: string; id: string },
   b: { priority: number; extensionId: string; id: string },
-): number {
+) {
   return b.priority - a.priority || a.extensionId.localeCompare(b.extensionId) || a.id.localeCompare(b.id);
 }
 
@@ -133,7 +133,7 @@ const commandStacks = new Map<string, RegisteredCommand[]>();
 const commandListeners = new Set<() => void>();
 let commandSnapshot: readonly RegisteredCommand[] = [];
 
-function activeCommand(id: string): RegisteredCommand | undefined {
+function activeCommand(id: string) {
   return commandStacks.get(id)?.at(-1);
 }
 
@@ -690,8 +690,8 @@ export function runAfterSend(event: AfterSendEvent) {
   for (const entry of [...afterSendHooks]) {
     try {
       const result = entry.hook(event);
-      if (result && typeof (result as Promise<void>).catch === 'function') {
-        void (result as Promise<void>).catch((error: unknown) => {
+      if (result && typeof result.catch === 'function') {
+        void result.catch((error: unknown) => {
           console.error(`[extension:${entry.extensionId}] afterSend hook failed`, error);
         });
       }
@@ -713,7 +713,7 @@ export interface RegisteredInlineRule {
 const identityTextTransform: TextTransform = (text) => text;
 const inlineRules: RegisteredInlineRule[] = [];
 const inlineRuleListeners = new Set<() => void>();
-let combinedTextTransform: TextTransform = identityTextTransform;
+let combinedTextTransform = identityTextTransform;
 let inlineRuleSnapshot: readonly RegisteredInlineRule[] = [];
 
 function rebuildInlineRules() {
@@ -730,7 +730,7 @@ function rebuildInlineRules() {
   if (transforms.length === 0) {
     combinedTextTransform = identityTextTransform;
   } else {
-    combinedTextTransform = (text: string) => {
+    combinedTextTransform = (text) => {
       let current = text;
       for (const item of transforms) {
         try {

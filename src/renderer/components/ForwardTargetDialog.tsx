@@ -52,9 +52,7 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   // Snapshot recent conversations on open so incoming messages cannot reorder rows under the pointer, while keeping
   // the last snapshot intact during the modal's exit transition.
-  const [recentConversations, setRecentConversations] = useState<readonly Conversation[] | undefined>(() =>
-    isOpen ? snapshotConversations() : undefined,
-  );
+  const [recentConversations, setRecentConversations] = useState(() => (isOpen ? snapshotConversations() : undefined));
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<readonly ForwardTargetPeer[]>([]);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
@@ -77,7 +75,7 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
   const groupsQuery = useQuery({ ...core.contacts.groups.queryOptions(), enabled: isOpen && online });
   const friendsReady = isFriendListReady(online, friendsQuery.data, friendsQuery.isFetching);
 
-  const candidates = useMemo<Candidate[]>(() => {
+  const candidates = useMemo(() => {
     if (recentConversations === undefined) return [];
     const friendByUin = new Map((friendsQuery.data ?? []).map((friend) => [friend.uin, friend] as const));
     const groupByUin = new Map((groupsQuery.data ?? []).map((group) => [group.uin, group] as const));
@@ -160,7 +158,7 @@ export default function ForwardTargetDialog({ isOpen, online, heading, isSubmitt
     return visible.find((item) => !isSubmitting && (selectedKeys.has(item.key) || !limitReached))?.key ?? null;
   }, [focusedKey, visible, selectedKeys, isSubmitting, limitReached]);
 
-  const findEnabledIndex = (start: number, step: 1 | -1): number => {
+  const findEnabledIndex = (start: number, step: 1 | -1) => {
     for (let index = start; index >= 0 && index < visible.length; index += step) {
       const candidate = visible[index];
       if (candidate && !isCandidateDisabled(candidate.key)) return index;

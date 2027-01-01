@@ -8,7 +8,7 @@ export type MarkdownLinkTarget =
 const positiveIntegerPattern = /^\d+$/;
 const leadingLinkEmojiPattern = /^🔗\s*/u;
 
-function parseHttpUrl(raw: string): string | undefined {
+function parseHttpUrl(raw: string) {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   try {
@@ -22,7 +22,7 @@ function parseHttpUrl(raw: string): string | undefined {
   return undefined;
 }
 
-function parseBoolParam(raw: string | null): boolean {
+function parseBoolParam(raw: string | null) {
   if (!raw) return false;
   const normalized = raw.trim().toLowerCase();
   return normalized === 'true' || normalized === '1';
@@ -119,7 +119,7 @@ const fenceLinePattern = /^[ \t]{0,3}(`{3,}|~{3,})/;
 /** Matches a line that renders no visible content (whitespace, zero-width chars, `&nbsp;`, or empty-label links). */
 const invisibleLinePattern = /^(?:[\s\u200b-\u200f\u2060\ufeff]|&nbsp;|&#160;|\[\s*\]\([^)\n]*\))*$/i;
 
-function clampPx(raw: string | undefined, max: number): number | undefined {
+function clampPx(raw: string | undefined, max: number) {
   if (!raw) return undefined;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed < 0) return undefined;
@@ -181,7 +181,7 @@ export function normalizeMarkdownImageUrl(raw: string): string | undefined {
 }
 
 /** Fixes accidental whitespace in `[text] (scheme://...)` while leaving inline code spans untouched. */
-function fixSpacedLinksOutsideInlineCode(line: string): string {
+function fixSpacedLinksOutsideInlineCode(line: string) {
   const parts = line.split(/(`+[^`]*`+)/g);
   return parts.map((part, index) => (index % 2 === 1 ? part : part.replace(spacedLinkPattern, '$1($2)'))).join('');
 }

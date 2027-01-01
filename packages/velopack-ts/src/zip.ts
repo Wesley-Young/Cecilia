@@ -35,11 +35,11 @@ export interface ZipEntry {
   readonly localHeaderOffset: number;
 }
 
-function normalizeZipPath(name: string): string {
+function normalizeZipPath(name: string) {
   return name.replace(/\\/g, '/');
 }
 
-async function readExact(handle: FileHandle, buffer: Buffer, length: number, position: number): Promise<void> {
+async function readExact(handle: FileHandle, buffer: Buffer, length: number, position: number) {
   let offset = 0;
   while (offset < length) {
     const { bytesRead } = await handle.read(buffer, offset, length - offset, position + offset);
@@ -48,7 +48,7 @@ async function readExact(handle: FileHandle, buffer: Buffer, length: number, pos
   }
 }
 
-async function writeAll(handle: FileHandle, buffer: Buffer, length: number, position: number): Promise<void> {
+async function writeAll(handle: FileHandle, buffer: Buffer, length: number, position: number) {
   let offset = 0;
   while (offset < length) {
     const { bytesWritten } = await handle.write(buffer, offset, length - offset, position + offset);
@@ -75,12 +75,7 @@ function deflateRawAsync(data: Buffer): Promise<Buffer> {
   });
 }
 
-function parseZip64Extra(
-  extra: Buffer,
-  uncompressedSize: number,
-  compressedSize: number,
-  localHeaderOffset: number,
-): { uncompressedSize: number; compressedSize: number; localHeaderOffset: number } {
+function parseZip64Extra(extra: Buffer, uncompressedSize: number, compressedSize: number, localHeaderOffset: number) {
   let pos = 0;
   while (pos + 4 <= extra.byteLength) {
     const headerId = extra.readUInt16LE(pos);
@@ -496,7 +491,7 @@ export class ZipWriter {
     entryCrc: number,
     compressedSize: number,
     uncompressedSize: number,
-  ): Promise<number> {
+  ) {
     const headerOffset = this.offset;
     const needsZip64 = compressedSize >= MAX_UINT32 || uncompressedSize >= MAX_UINT32;
     const extraLen = needsZip64 ? 20 : 0;

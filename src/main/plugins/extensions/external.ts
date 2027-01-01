@@ -9,7 +9,6 @@ import {
   maxPluginIconBytes,
   maxPluginZipFileBytes,
   type PluginConfigField,
-  type PluginConfigSchema,
   pluginApiVersion,
   pluginIconFilename,
 } from '@acidify/cecilia-core/model/extension';
@@ -38,7 +37,7 @@ const maxPluginZipEntries = 512;
 const maxPluginZipTotalBytes = 48 * 1024 * 1024;
 const maxUpdateUrlLength = 2048;
 
-function isPrivateOrLoopbackIPv4(ip: string): boolean {
+function isPrivateOrLoopbackIPv4(ip: string) {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
   const [a = 0, b = 0] = parts;
@@ -54,7 +53,7 @@ function isPrivateOrLoopbackIPv4(ip: string): boolean {
   );
 }
 
-function isUnsafeUpdateHost(hostname: string): boolean {
+function isUnsafeUpdateHost(hostname: string) {
   const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!lower) return true;
   if (lower === 'localhost' || lower.endsWith('.localhost') || lower.endsWith('.local')) return true;
@@ -230,9 +229,7 @@ export interface LoadExternalManifestOptions {
   logger?: Logger;
 }
 
-export type LoadedMainModule = MainExtensionModule;
-
-function normalizeEntryRelPath(raw: string, allowedExts: ReadonlySet<string>, field: string): string {
+function normalizeEntryRelPath(raw: string, allowedExts: ReadonlySet<string>, field: string) {
   const normalized = raw.replace(/^\.\//, '');
   if (!normalized || normalized.startsWith('/') || normalized.includes('\\') || normalized.includes('\0')) {
     throw new AppError('bad_request', `manifest.json 中的 ${field} 路径无效`);
@@ -250,7 +247,7 @@ function normalizeEntryRelPath(raw: string, allowedExts: ReadonlySet<string>, fi
   return parts.join('/');
 }
 
-async function resolveVerifiedFile(rootDir: string, relPath: string, field: string): Promise<string> {
+async function resolveVerifiedFile(rootDir: string, relPath: string, field: string) {
   const realRoot = await realpath(rootDir);
   const candidate = resolve(realRoot, relPath);
   if (!candidate.startsWith(realRoot + sep)) {
@@ -276,7 +273,7 @@ const svgUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
 const disallowedSvgPattern =
   /<!(?:doctype|entity)\b|<(?:script|foreignobject|iframe|object|embed)\b|\bon[a-z]+\s*=|\bjavascript\s*:/i;
 
-function validatePluginIconSvg(bytes: Uint8Array): void {
+function validatePluginIconSvg(bytes: Uint8Array) {
   if (bytes.byteLength === 0) {
     throw new AppError('bad_request', `${pluginIconFilename} 不能为空`);
   }
@@ -414,7 +411,7 @@ export async function loadExternalExtensionManifest(
     stylesEntry = rel;
   }
 
-  const configSchema: PluginConfigSchema | undefined = data.configSchema;
+  const configSchema = data.configSchema;
   const schemaDefaults: Record<string, unknown> = {};
   if (configSchema) {
     for (const [key, field] of Object.entries(configSchema)) {
@@ -564,14 +561,14 @@ export async function discoverExternalExtensions(
 }
 
 /** Dynamically imports an external plugin's main-process ESM/CJS entry with cache-busting revision query. */
-export async function loadExternalMainModule(mainPath: string, revision: number): Promise<LoadedMainModule> {
+export async function loadExternalMainModule(mainPath: string, revision: number): Promise<MainExtensionModule> {
   const url = `${pathToFileURL(mainPath).href}?v=${revision}`;
   const mod = (await import(url)) as Record<string, unknown>;
   const target = mod.default && typeof mod.default === 'object' ? (mod.default as Record<string, unknown>) : mod;
   const activate =
-    typeof target.activate === 'function' ? (target.activate as LoadedMainModule['activate']) : undefined;
+    typeof target.activate === 'function' ? (target.activate as MainExtensionModule['activate']) : undefined;
   const deactivate =
-    typeof target.deactivate === 'function' ? (target.deactivate as LoadedMainModule['deactivate']) : undefined;
+    typeof target.deactivate === 'function' ? (target.deactivate as MainExtensionModule['deactivate']) : undefined;
   return {
     ...(activate ? { activate } : {}),
     ...(deactivate ? { deactivate } : {}),

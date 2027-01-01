@@ -3,14 +3,12 @@ import { useMutation } from '@tanstack/react-query';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import {
-  type MarkdownImageMeta,
   normalizeMarkdownImageUrl,
   parseMarkdownImageAlt,
   parseMarkdownLinkTarget,
   stripLeadingLinkEmoji,
 } from '@acidify/cecilia-core/model/markdown';
-import type { ChatMessage } from '@acidify/cecilia-core/model/message';
-import type { Peer } from '@acidify/cecilia-core/model/peer';
+import type { ContentMarkdownSource } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Check, CheckSquare, Copy, Expand, ImageOff, Link2, Square } from 'lucide-react';
 import type { Token, Tokens } from 'marked';
 import {
@@ -38,14 +36,6 @@ import type { TextTransform } from '@/lib/extensions/types';
 import { type MathBlockToken, type MathInlineToken, markdownImageItemId, parseMarkdownTokens } from '@/lib/markdown';
 import { errorMessage } from '@/lib/rpc';
 
-/** Context of the message holding a Markdown segment, used by `inlinecmd` and `show_pslcard` links. */
-export interface MarkdownSource {
-  chat: Peer;
-  message?: ChatMessage;
-  /** Bot that sent the message; auto-mentioned in group chats when invoking `mqqapi://aio/inlinecmd`. */
-  bot?: { uin: number; name: string };
-}
-
 /** Maximum display width for Markdown images inside a chat bubble. */
 const maxImageDisplayWidth = 480;
 /** Maximum display height before a tall image is cropped inline (still full-height in the viewer). */
@@ -61,7 +51,7 @@ const isCopyShortcut = (event: KeyboardEvent) =>
 const htmlCommentPattern = /^<!--[\s\S]*?-->$/;
 const invisibleTextPattern = /^[\s\u200b-\u200f\u2060\ufeff]*$/;
 
-function decodeBasicEntities(text: string): string {
+function decodeBasicEntities(text: string) {
   if (!text.includes('&')) return text;
   return text
     .replaceAll('&amp;', '&')
@@ -92,7 +82,7 @@ function isInvisibleInlineToken(token: Token): boolean {
 }
 
 /** Strips leading and trailing `<br>` and invisible tokens (such as empty `[ ](...)` links or `&nbsp;` lines). */
-function trimInlineTokens(tokens: readonly Token[] | undefined): Token[] {
+function trimInlineTokens(tokens: readonly Token[] | undefined) {
   if (!tokens || tokens.length === 0) return [];
   let start = 0;
   while (start < tokens.length) {
@@ -153,7 +143,7 @@ function computeSizedBox(width: number, height: number): { style: CSSProperties;
 }
 
 /** Assigns render-order gallery indices to every valid image token so React StrictMode stays pure. */
-function indexImageTokens(tokens: readonly Token[]): Map<Tokens.Image, number> {
+function indexImageTokens(tokens: readonly Token[]) {
   const map = new Map<Tokens.Image, number>();
   let nextIndex = 0;
 
@@ -190,7 +180,7 @@ function indexImageTokens(tokens: readonly Token[]): Map<Tokens.Image, number> {
 }
 
 /** Strips a decorative leading `🔗` from the first text token of a link label without discarding formatting. */
-function stripLinkEmojiFromTokens(tokens: readonly Token[]): Token[] {
+function stripLinkEmojiFromTokens(tokens: readonly Token[]) {
   const first = tokens[0];
   if (first?.type !== 'text') return [...tokens];
   const textToken = first as Tokens.Text;
@@ -199,13 +189,13 @@ function stripLinkEmojiFromTokens(tokens: readonly Token[]): Token[] {
   if (stripped === textToken.text) return [...tokens];
   // Keep the emoji if it was the link's entire visible label (e.g. `[🔗](url)`).
   if (!stripped && tokens.length === 1) return [...tokens];
-  const updated: Tokens.Text = { ...textToken, text: stripped };
+  const updated = { ...textToken, text: stripped };
   return [updated, ...tokens.slice(1)];
 }
 
 function dispatchMarkdownScheme(
   rawScheme: string,
-  ctx: { openLink?: (url: string) => void; actions?: ChatActions; source?: MarkdownSource },
+  ctx: { openLink?: (url: string) => void; actions?: ChatActions; source?: ContentMarkdownSource },
 ) {
   const target = parseMarkdownLinkTarget(rawScheme);
   switch (target.kind) {
@@ -244,7 +234,7 @@ function MarkdownImage({
   galleryId?: string;
   /** True when the image stands alone on its own paragraph, false when inline next to text. */
   block: boolean;
-  source?: MarkdownSource;
+  source?: ContentMarkdownSource;
 }) {
   const openViewer = useImageViewer();
   const openLink = useExternalLink();
@@ -255,7 +245,7 @@ function MarkdownImage({
   const [menuAt, setMenuAt] = useState<MenuPosition>();
 
   const url = normalizeMarkdownImageUrl(href);
-  const meta: MarkdownImageMeta = useMemo(() => parseMarkdownImageAlt(rawAlt), [rawAlt]);
+  const meta = useMemo(() => parseMarkdownImageAlt(rawAlt), [rawAlt]);
   const failed = !url || brokenSrc === url;
   const ready = url !== undefined && loadedSrc === url && !failed;
   const menuMode = useMessageMenuMode();
@@ -513,7 +503,7 @@ interface RenderContext {
   imageIndexMap: Map<Tokens.Image, number>;
   openLink?: (url: string) => void;
   actions?: ChatActions;
-  source?: MarkdownSource;
+  source?: ContentMarkdownSource;
 }
 
 const headingClass: Record<number, string> = {
@@ -1005,7 +995,7 @@ export function MarkdownView({
   /** Stable segment prefix (`${messageKey}:${segmentIndex}`) used to link inline images into the chat gallery. */
   imageIdPrefix?: string;
   /** Source chat and message context for `mqqapi://aio/inlinecmd` and `mqqapi://card/show_pslcard`. */
-  source?: MarkdownSource;
+  source?: ContentMarkdownSource;
 }) {
   const openLink = useExternalLink();
   const actions = useChatActions();

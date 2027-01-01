@@ -6,7 +6,7 @@ import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
-import type { AlertMentionKind, MessageAlert } from '#core/model/alert.ts';
+import type { MessageAlert } from '#core/model/alert.ts';
 import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
 import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
 import { datalineNameOf, type Peer, peerKey, type Scene } from '#core/model/peer.ts';
@@ -45,14 +45,14 @@ function isCoveredByRead(
   readSeq: number,
   readTime: number,
   previousLastSeqTime = 0,
-): boolean {
+) {
   if (readSeq > 0 && seq <= readSeq) return true;
   if (scene !== 'friend' || readTime <= 0 || time <= 0) return false;
   if (readSeq === 0 || readTime > previousLastSeqTime) return time <= readTime;
   return false;
 }
 
-function preview(message: ChatMessage): string {
+function preview(message: ChatMessage) {
   const notice = recallNotice(message);
   if (notice !== undefined) return notice;
   const noticeSeg = noticeSegment(message);
@@ -81,7 +81,7 @@ function detectMentions(
   return { atMe, replyMe, atAll };
 }
 
-function maxSeq(messages: readonly ChatMessage[]): number {
+function maxSeq(messages: readonly ChatMessage[]) {
   let max = 0;
   for (const message of messages) {
     if (message.seq !== null && message.seq > max) max = message.seq;
@@ -113,7 +113,7 @@ export class ConversationService {
   }
 
   /** Serializes row updates per peer so concurrent events do not overwrite each other. */
-  private enqueue<T>(peer: Peer, task: () => Promise<T>): Promise<T> {
+  private enqueue<T>(peer: Peer, task: () => Promise<T>) {
     const key = peerKey(peer);
     const previous = this.queues.get(key) ?? Promise.resolve();
     const next = previous.then(task);
@@ -148,17 +148,17 @@ export class ConversationService {
       .executeTakeFirst();
   }
 
-  private mutedFlag(peer: Peer, fallback = 0): number {
+  private mutedFlag(peer: Peer, fallback = 0) {
     const muted = this.contacts.isMuted(peer);
     return muted === undefined ? fallback : muted ? 1 : 0;
   }
 
-  private assistantFlag(peer: Peer, fallback = 0): number {
+  private assistantFlag(peer: Peer, fallback = 0) {
     const assistant = this.contacts.isAssistant(peer);
     return assistant === undefined ? fallback : assistant ? 1 : 0;
   }
 
-  private shieldedFlag(peer: Peer, fallback = 0): number {
+  private shieldedFlag(peer: Peer, fallback = 0) {
     const shielded = this.contacts.isShielded(peer);
     return shielded === undefined ? fallback : shielded ? 1 : 0;
   }
@@ -178,14 +178,14 @@ export class ConversationService {
     }
   }
 
-  private takePendingRemoteRead(peer: Peer): PendingRemoteRead | undefined {
+  private takePendingRemoteRead(peer: Peer) {
     const key = peerKey(peer);
     const pending = this.pendingRemoteReads.get(key);
     if (pending) this.pendingRemoteReads.delete(key);
     return pending;
   }
 
-  private async latestSeqAtOrBeforeTime(peer: Peer, time: number): Promise<number> {
+  private async latestSeqAtOrBeforeTime(peer: Peer, time: number) {
     const row = await this.db
       .selectFrom('cecilia_messages')
       .select('seq')
@@ -200,7 +200,7 @@ export class ConversationService {
     return row?.seq ?? 0;
   }
 
-  private async countUnreadAfter(peer: Peer, readSeq: number, lastSeq: number, currentUnread: number): Promise<number> {
+  private async countUnreadAfter(peer: Peer, readSeq: number, lastSeq: number, currentUnread: number) {
     const rawGap = Math.max(0, lastSeq - readSeq);
     if (rawGap === 0) return 0;
     const stats = await this.db
@@ -227,7 +227,7 @@ export class ConversationService {
    * Prefers the earliest local incoming message when there is no unfetched gap right after `readSeq`;
    * otherwise returns `readSeq + 1` so jumping fetches from the start of the gap.
    */
-  private async firstUnreadAfter(peer: Peer, readSeq: number, lastSeq: number): Promise<number> {
+  private async firstUnreadAfter(peer: Peer, readSeq: number, lastSeq: number) {
     if (lastSeq <= readSeq) return 0;
     const stats = await this.db
       .selectFrom('cecilia_messages')
@@ -346,13 +346,7 @@ export class ConversationService {
         return;
       }
       if (counts && message.seq !== null) {
-        const mention: AlertMentionKind | undefined = atMe
-          ? 'at-me'
-          : replyMe
-            ? 'reply-me'
-            : atAll
-              ? 'at-all'
-              : undefined;
+        const mention = atMe ? 'at-me' : replyMe ? 'reply-me' : atAll ? 'at-all' : undefined;
         if (row.muted === 0 || (peer.scene === 'group' && mention !== undefined)) {
           const fallbackUin = String(message.sender.uin);
           const rawSenderName = message.sender.name;
@@ -621,7 +615,7 @@ export class ConversationService {
     }
   }
 
-  private getReadReportState(key: string): ReadReportState {
+  private getReadReportState(key: string) {
     let state = this.readReports.get(key);
     if (!state) {
       state = { inFlight: false, dirty: false, lastSentAt: 0, timer: undefined };

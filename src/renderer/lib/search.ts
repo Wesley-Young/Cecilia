@@ -40,7 +40,7 @@ const readingCache = new Map<string, readonly string[]>();
  * A Chinese character can be typed as itself or as any of its readings, in pinyin without tones. ü is written as v,
  * as input methods do, and as u, as people often do. Any other character is typed as itself.
  */
-function readingsOf(char: string): readonly string[] {
+function readingsOf(char: string) {
   const cached = readingCache.get(char);
   if (cached) return cached;
   let readings: readonly string[] = [char.toLowerCase()];
@@ -61,7 +61,7 @@ function prepare(name: string): PreparedName {
  * Whether `query` spells the characters from `start` on, each by a prefix of one of its readings: so 星野 is found
  * by its initials (xy), its full pinyin (xingye), and anything between (xingy, xye).
  */
-function spells(units: PreparedName['units'], query: string, start: number): boolean {
+function spells(units: PreparedName['units'], query: string, start: number) {
   const from = (unit: number, at: number): boolean => {
     if (at === query.length) return true;
     const readings = units[unit];
@@ -77,7 +77,7 @@ function spells(units: PreparedName['units'], query: string, start: number): boo
   return from(start, 0);
 }
 
-function rankName(name: PreparedName, query: string, spelled: string): MatchRank | undefined {
+function rankName(name: PreparedName, query: string, spelled: string) {
   if (name.text === query) return MatchRank.Exact;
   if (name.text.startsWith(query)) return MatchRank.Start;
   if (spelled && spells(name.units, spelled, 0)) return MatchRank.Start;
@@ -88,7 +88,7 @@ function rankName(name: PreparedName, query: string, spelled: string): MatchRank
   return undefined;
 }
 
-function rankNumber(number: string, query: string): MatchRank | undefined {
+function rankNumber(number: string, query: string) {
   if (number === query) return MatchRank.Exact;
   if (number.startsWith(query)) return MatchRank.Start;
   if (number.includes(query)) return MatchRank.Inside;
@@ -123,7 +123,7 @@ export class SearchIndex<T> {
   }
 
   /** How well `item`'s entry matches; undefined when it does not. */
-  private rank(entry: Entry<T>, query: string, spelled: string): MatchRank | undefined {
+  private rank(entry: Entry<T>, query: string, spelled: string) {
     let best: MatchRank | undefined;
     for (const name of entry.names) {
       const rank = rankName(name, query, spelled);

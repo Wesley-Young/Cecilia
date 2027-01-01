@@ -187,7 +187,7 @@ const tileSizes = {
 
 type TileSize = keyof typeof tileSizes;
 
-function extensionOf(name: string): string {
+function extensionOf(name: string) {
   const dot = name.lastIndexOf('.');
   if (dot <= 0 || dot === name.length - 1) return '';
   return name.slice(dot + 1).toLowerCase();
@@ -195,7 +195,7 @@ function extensionOf(name: string): string {
 
 /** Category-colored icon tile for a file name, shared between chat file cards and the group files browser. */
 export function FileIcon({ name, size = 'lg' }: { name: string; size?: TileSize }) {
-  const category: FileCategory = extensionCategory[extensionOf(name)] ?? 'other';
+  const category = extensionCategory[extensionOf(name)] ?? 'other';
   const Icon = categoryIcons[category];
   const dims = tileSizes[size];
   return (

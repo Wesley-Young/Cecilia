@@ -20,7 +20,7 @@ import { useLinkResolution } from '@/lib/extensions/registry';
 import { messageTime } from '@/lib/format';
 import { core } from '@/lib/rpc';
 
-function selectedTextIn(container: HTMLElement): string {
+function selectedTextIn(container: HTMLElement) {
   const selection = window.getSelection();
   if (
     !selection ||

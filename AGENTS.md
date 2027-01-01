@@ -51,6 +51,14 @@
 - 除数据库迁移外，任何新增的数据或配置迁移逻辑都须在注释中注明引入原因、版本和日期，便于后续评估清理。
 - 用到某个模块的表时，`import type {} from` 声明这些表的文件（`declare module '@fraqjs/plugin-kysely'`），否则界面推导出的类型会丢失。
 
+## TypeScript 与类型
+
+- 避免冗余类型标注，依赖 TypeScript 推导：局部变量与类字段的初始值已能精确推导时（基础字面量、已定型调用、`Promise.resolve()`、展开已有同类型变量如 `{ ...current, field }`）不重复标注；但**新构造对象字面量**保留显式标注以触发多余属性检查，无初始值、需要扩宽（`null`/`undefined`/`[]`/`{}`/联合字面量）或需提供向下上下文推导时保留标注。
+- 回调直接传给已有上下文类型的高阶函数、事件监听或 JSX 属性时不重复标注参数类型；但 `.catch((error: unknown) => ...)`、`JSON.parse` 结果及 `any` 边界（如 `String.replace` 回调、无类型事件）须保留向 `unknown` 或具体类型的收窄。
+- **保留**导出函数、跨模块与 Service 公共方法、抽象/接口实现、递归函数、重载以及对外包（`@acidify/cecilia-plugin-sdk` 等）导出入口的显式返回类型，稳住 RPC 边界与 `.d.ts` 输出；**省略**文件私有辅助函数、`private` 方法与组件内部非递归 helper 上可精确推导的返回类型（返回裸 `new Promise((resolve) => ...)`、需触发新对象字面量多余属性检查或刻意以 `readonly T[]` 防止内部误改的除外）。
+- 泛型实参可由入参或上下文推导时不重复写（如 `useState`、`useMemo`、`new Set`、`queryClient.getQueryData`）；React 19 下 `useRef<T>(null)` 与 `useRef<T>(undefined)` 本身即返回可变 `RefObject<T | null>` / `RefObject<T | undefined>`，统一不再手写多余的 `| null` / `| undefined`。不写恒等 `as T` 断言，仅在 TS 无法自动收窄时（如 `Number.isInteger` 非 type predicate）保留。
+- 类型声明保持单源与克制导出：不跨层手工镜像已有权威类型，优先复用 `@acidify/cecilia-model`、`@acidify/cecilia-plugin-sdk`、`@acidify/cecilia-core/model/*`、`CoreOutputs`/`CoreInputs`、`ShellOutputs`/`ShellInputs` 或 `z.infer`，消除无架构边界作用的纯透传别名；仅当类型被外部导入或出现在本文件**导出符号**（函数、组件、类、常量、导出类型）的参数、返回值、Props 或字段签名中时才 `export`，纯内部类型不导出，不留死导出与死复导出。
+
 ## RPC
 
 - 账号与协议功能走 core router（`packages/rpc/src/`，经主进程转交给窗口的 MessagePort），涉及外部资源时只提供元数据与临时 URL；桌面外壳、扩展宿主、本机媒体缓存/解码与文件下载走 shell router（`src/main/shell-rpc.ts`，走 `app://`）。

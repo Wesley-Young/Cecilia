@@ -4,7 +4,7 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import { lightAppSummary } from '#core/model/light-app.ts';
 import { markdownSummary } from '#core/model/markdown.ts';
-import type { ChatMessage, ForwardedMessage } from '#core/model/message.ts';
+import type { ChatMessage } from '#core/model/message.ts';
 import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import {
   defaultImageSummary,
@@ -59,7 +59,7 @@ export interface PreparedForwardSource {
 function createLimiter(limit: number) {
   let active = 0;
   const queue: Array<() => void> = [];
-  return async <T>(task: () => Promise<T>): Promise<T> => {
+  return async <T>(task: () => Promise<T>) => {
     if (active >= limit) {
       await new Promise<void>((resolve) => queue.push(resolve));
     }
@@ -74,13 +74,13 @@ function createLimiter(limit: number) {
   };
 }
 
-function truncateLine(text: string, maxLength: number): string {
+function truncateLine(text: string, maxLength: number) {
   const chars = Array.from(text);
   if (chars.length <= maxLength) return text;
   return `${chars.slice(0, maxLength - 1).join('')}…`;
 }
 
-function mergeOutgoingText(segments: readonly OutgoingSegment[]): OutgoingSegment[] {
+function mergeOutgoingText(segments: readonly OutgoingSegment[]) {
   const merged: OutgoingSegment[] = [];
   for (const segment of segments) {
     if (segment.type === 'text') {
@@ -95,7 +95,7 @@ function mergeOutgoingText(segments: readonly OutgoingSegment[]): OutgoingSegmen
   return merged;
 }
 
-function buildPreviewLines(entries: readonly { senderName: string; segments: readonly Segment[] }[]): string[] {
+function buildPreviewLines(entries: readonly { senderName: string; segments: readonly Segment[] }[]) {
   return entries.slice(0, maxPreviewLines).map(({ senderName, segments }) => {
     const body = summarize(segments) || '[消息]';
     return truncateLine(`${senderName}: ${body}`, maxPreviewLineLength);
@@ -281,10 +281,7 @@ function createForwardSegmentResolver(deps: ForwardResolveDeps, quoteContext?: Q
   const limit = createLimiter(downloadConcurrency);
   const fallbackNow = Math.floor(Date.now() / 1000);
 
-  const resolveQuoteSenderName = async (
-    segment: Extract<Segment, { type: 'reply' }>,
-    allowSourceLookup: boolean,
-  ): Promise<string | undefined> => {
+  const resolveQuoteSenderName = async (segment: Extract<Segment, { type: 'reply' }>, allowSourceLookup: boolean) => {
     const senderUin = Math.max(0, Math.trunc(segment.senderUin));
     if (allowSourceLookup && quoteContext?.sourcePeer?.scene === 'friend') {
       if (senderUin > 0 && senderUin === quoteContext.selfUin) {
@@ -491,7 +488,7 @@ function createForwardSegmentResolver(deps: ForwardResolveDeps, quoteContext?: Q
             nextSeen.add(segment.resId);
             const nestedNodes = await Promise.all(
               nested.map(
-                async (item: ForwardedMessage): Promise<OutgoingForwardNode> => ({
+                async (item): Promise<OutgoingForwardNode> => ({
                   senderUin: 0,
                   senderName: item.senderName || '用户',
                   timestamp: item.time > 0 ? item.time : fallbackNow,

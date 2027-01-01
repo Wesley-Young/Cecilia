@@ -52,13 +52,13 @@ interface PendingQuery {
   timer?: ReturnType<typeof setTimeout> | undefined;
 }
 
-function createAbortError(): Error {
+function createAbortError() {
   const error = new Error('搜索已取消');
   error.name = 'AbortError';
   return error;
 }
 
-function createWorkerError(response: WorkerResponse): Error {
+function createWorkerError(response: WorkerResponse) {
   const error = new Error(response.message || '搜索查询失败') as Error & { code?: unknown; errcode?: unknown };
   if (response.code !== undefined) error.code = response.code;
   if (response.errcode !== undefined) error.errcode = response.errcode;
@@ -130,7 +130,7 @@ export class SearchQueryWorker {
     });
   }
 
-  private ensureWorker(): Worker {
+  private ensureWorker() {
     if (this.worker) return this.worker;
     const worker = new Worker(searchWorkerScript, {
       eval: true,
@@ -152,7 +152,7 @@ export class SearchQueryWorker {
       this.drain();
     });
 
-    worker.on('error', (error: Error) => {
+    worker.on('error', (error) => {
       if (this.worker !== worker) return;
       this.logger.warn('Read-only search worker failed; respawning on next query', error);
       const current = this.active;
@@ -179,7 +179,7 @@ export class SearchQueryWorker {
     return worker;
   }
 
-  private drain(): void {
+  private drain() {
     if (this.disposed || this.active) return;
 
     while (this.queue.length > 0) {
@@ -212,7 +212,7 @@ export class SearchQueryWorker {
     }
   }
 
-  private finishActive(entry: PendingQuery): void {
+  private finishActive(entry: PendingQuery) {
     if (this.active === entry) this.active = undefined;
     if (entry.timer !== undefined) {
       clearTimeout(entry.timer);
@@ -221,7 +221,7 @@ export class SearchQueryWorker {
     entry.cleanupAbort();
   }
 
-  private cancelEntry(entry: PendingQuery, reason: Error): void {
+  private cancelEntry(entry: PendingQuery, reason: Error) {
     if (this.active === entry) {
       const stuck = this.worker;
       this.finishActive(entry);
@@ -239,7 +239,7 @@ export class SearchQueryWorker {
     }
   }
 
-  private killWorker(worker: Worker): void {
+  private killWorker(worker: Worker) {
     if (this.worker === worker) this.worker = undefined;
     worker.removeAllListeners();
     const pending = worker

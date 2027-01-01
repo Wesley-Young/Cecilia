@@ -1,5 +1,6 @@
 import { chordOf } from '@acidify/cecilia-core/model/keybinding';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
+import type { MediaViewerImage } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, FoldVertical, Heart, ImageOff, LocateFixed, UnfoldVertical, X } from 'lucide-react';
@@ -35,16 +36,13 @@ import { core, errorMessage } from '@/lib/rpc';
 
 export type PictureSegment = Extract<Segment, { type: 'image' | 'market-face' }>;
 
-/** Any picture the viewer can display: a message segment or a direct image URL (e.g. an announcement attachment). */
-export type ViewerImage = PictureSegment | { type: 'url'; url: string; summary: string };
-
 export const isPicture = (segment: Segment): segment is PictureSegment =>
   segment.type === 'image' || segment.type === 'market-face';
 
 export interface GalleryItem {
   /** Stable identifier within the current chat or forwarded-message context. */
   id: string;
-  segment: ViewerImage;
+  segment: MediaViewerImage;
   /** Enclosing message identifier (e.g. local message id or server seq) for jumping back to the source message. */
   messageKey?: string | number | undefined;
 }
@@ -163,7 +161,7 @@ export function ImageViewerProvider({
   const pendingStepRef = useRef<StepDirection>(undefined);
   const jumpingRef = useRef(false);
   const jumpSessionRef = useRef(0);
-  const cooldownUntilRef = useRef<{ prev: number; next: number }>({ prev: 0, next: 0 });
+  const cooldownUntilRef = useRef({ prev: 0, next: 0 });
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -701,7 +699,7 @@ function Stage({
   };
   const onPointerUp = () => setDragState(undefined);
 
-  const lastNoticeRef = useRef<string | undefined>(undefined);
+  const lastNoticeRef = useRef<string>(undefined);
   if (notice) lastNoticeRef.current = notice;
   const showStatusPill = loadingMore || notice !== undefined;
   const stepMotion =

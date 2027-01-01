@@ -12,10 +12,8 @@ export const noticeChannels = ['stable', 'prerelease', 'dev'] as const;
 export type NoticeChannel = (typeof noticeChannels)[number];
 
 export const noticeBackendModes = ['local', 'remote'] as const;
-export type NoticeBackendMode = (typeof noticeBackendModes)[number];
 
 export const noticeSettingsSections = ['general', 'account', 'plugins', 'about'] as const;
-export type NoticeSettingsSection = (typeof noticeSettingsSections)[number];
 
 const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 const noticeIdPattern = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
@@ -51,8 +49,6 @@ export const noticeActionSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export type NoticeAction = z.infer<typeof noticeActionSchema>;
-
 export const noticeTargetSchema = z.object({
   minVersion: z.string().trim().regex(semverPattern).optional(),
   beforeVersion: z.string().trim().regex(semverPattern).optional(),
@@ -60,8 +56,6 @@ export const noticeTargetSchema = z.object({
   channels: z.array(z.enum(noticeChannels)).max(3).optional(),
   backendModes: z.array(z.enum(noticeBackendModes)).max(2).optional(),
 });
-
-export type NoticeTarget = z.infer<typeof noticeTargetSchema>;
 
 export const noticeItemSchema = z.object({
   id: z.string().trim().regex(noticeIdPattern),

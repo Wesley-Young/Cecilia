@@ -34,13 +34,13 @@ const mentionLabels = {
 const supportedPlatform = process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux';
 
 /** Short, Windows-WinRT-safe (< 64 char) group identifier shared across notifications for the same conversation. */
-function groupIdOf(peer: Peer): string {
+function groupIdOf(peer: Peer) {
   const prefix = peer.scene === 'group' ? 'g' : peer.scene === 'dataline' ? 'd' : 'f';
   return `${prefix}-${peer.uin}`;
 }
 
 /** Short, Windows-WinRT-safe (< 64 char) notification identifier for one message seq. */
-function notificationIdOf(peer: Peer, seq: number): string {
+function notificationIdOf(peer: Peer, seq: number) {
   return `${groupIdOf(peer)}-${seq}`;
 }
 
@@ -50,11 +50,11 @@ function requestGroupIdOf(scene: NotificationScene): string {
 }
 
 /** Burst coalescing key for request notifications (per scene for friends, per group for group requests). */
-function requestBurstKeyOf(alert: RequestAlert): string {
+function requestBurstKeyOf(alert: RequestAlert) {
   return alert.scene === 'friend' ? 'req-f' : `req-g-${alert.avatarPeer.uin}`;
 }
 
-function sanitizeOptionalComment(raw: string | undefined): string {
+function sanitizeOptionalComment(raw: string | undefined) {
   if (!raw) return '';
   const collapsed = raw.replace(/\s+/g, ' ').trim();
   if (!collapsed) return '';
@@ -67,11 +67,11 @@ function sanitizeOptionalComment(raw: string | undefined): string {
  * and servers advertising `body-markup` (GNOME, KDE, dunst, mako, …) parse it, so a bare `&` or `<` would otherwise
  * garble or drop the notification. The summary (title) is plain text per the spec and is left untouched.
  */
-function escapeBodyMarkup(text: string): string {
+function escapeBodyMarkup(text: string) {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function sanitizeBody(raw: string): string {
+function sanitizeBody(raw: string) {
   const collapsed = raw.replace(/\s+/g, ' ').trim();
   if (!collapsed) return '[新消息]';
   const chars = Array.from(collapsed);
@@ -546,7 +546,7 @@ export class NotificationService {
     };
   }
 
-  private ensureRequestMap(scene: NotificationScene): Map<string, Notification> {
+  private ensureRequestMap(scene: NotificationScene) {
     let map = this.activeRequests.get(scene);
     if (!map) {
       map = new Map();
@@ -574,7 +574,7 @@ export class NotificationService {
     }
   }
 
-  private ensurePeerMap(key: string): Map<number, Notification> {
+  private ensurePeerMap(key: string) {
     let map = this.active.get(key);
     if (!map) {
       map = new Map();

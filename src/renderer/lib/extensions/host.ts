@@ -46,8 +46,8 @@ function activateExtension(definition: RendererExtensionDefinition) {
   const ctx = createRendererContext(definition.id, bag, syncExtensionsState);
   try {
     const result = definition.activate(ctx);
-    if (result && typeof (result as Promise<void>).catch === 'function') {
-      void (result as Promise<void>).catch((error: unknown) => {
+    if (result && typeof result.catch === 'function') {
+      void result.catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`[extension:${definition.id}] async activate failed`, error);
         setRendererError(definition.id, message);
@@ -68,8 +68,8 @@ function deactivateExtension(id: string) {
   activeExtensions.delete(id);
   try {
     const result = active.definition.deactivate?.();
-    if (result && typeof (result as Promise<void>).catch === 'function') {
-      void (result as Promise<void>).catch((error: unknown) => {
+    if (result && typeof result.catch === 'function') {
+      void result.catch((error: unknown) => {
         console.error(`[extension:${id}] async deactivate failed`, error);
       });
     }
@@ -152,7 +152,7 @@ function cancelExternalLoad(id: string) {
   loadingExternalRevisions.delete(id);
 }
 
-function buildExternalPluginUrl(id: string, entryPath: string, revision: number): string {
+function buildExternalPluginUrl(id: string, entryPath: string, revision: number) {
   const normalizedEntry = entryPath.split('/').map(encodeURIComponent).join('/');
   return new URL(`/ext-plugins/${encodeURIComponent(id)}/${normalizedEntry}?v=${revision}`, window.location.origin)
     .href;
@@ -226,7 +226,7 @@ async function loadAndActivateExternalRenderer(id: string, entryPath: string, re
 /** Reconciles renderer extension activation and cached configs with the authoritative main-process state. */
 export function syncExtensionsState(state: ExtensionsState) {
   lastSyncedState = state;
-  const desiredActive = new Set<string>(getEssentialExtensionIds());
+  const desiredActive = new Set(getEssentialExtensionIds());
   const externalItems = new Map<string, { entry: string; revision: number }>();
   const desiredExternalStyles = new Map<string, string>();
 

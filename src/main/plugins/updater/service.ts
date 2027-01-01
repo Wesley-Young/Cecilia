@@ -116,7 +116,7 @@ function updateSizeOf(info: UpdateInfo): { size: number; isDelta: boolean } {
   return { size: Math.max(0, info.TargetFullRelease.Size), isDelta: false };
 }
 
-function nextMockVersion(current: string, prerelease: boolean): string {
+function nextMockVersion(current: string, prerelease: boolean) {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(current);
   const major = match ? Number(match[1]) : 0;
   const minor = match ? Number(match[2]) : 5;

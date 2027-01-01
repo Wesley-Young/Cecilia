@@ -204,7 +204,7 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
   };
 }
 
-function sameAppearance(a: AppearancePrefs, b: AppearancePrefs): boolean {
+function sameAppearance(a: AppearancePrefs, b: AppearancePrefs) {
   return (Object.keys(a) as (keyof AppearancePrefs)[]).every((key) => a[key] === b[key]);
 }
 
@@ -218,7 +218,7 @@ function mergeNotifications(base: NotificationPrefs, raw: unknown): Notification
   };
 }
 
-function sameNotifications(a: NotificationPrefs, b: NotificationPrefs): boolean {
+function sameNotifications(a: NotificationPrefs, b: NotificationPrefs) {
   return a.enabled === b.enabled && a.showPreview === b.showPreview && a.sound === b.sound;
 }
 
@@ -239,7 +239,7 @@ function mergeCacheLimits(base: CacheLimitPrefs, raw: unknown): CacheLimitPrefs 
   };
 }
 
-function sameCacheLimits(a: CacheLimitPrefs, b: CacheLimitPrefs): boolean {
+function sameCacheLimits(a: CacheLimitPrefs, b: CacheLimitPrefs) {
   return (
     a.imageMaxMb === b.imageMaxMb &&
     a.videoMaxMb === b.videoMaxMb &&
@@ -443,7 +443,7 @@ export class ShellPrefsStore {
   private legacyWindowTitle: string | undefined;
   private legacySlashFaceMenu: boolean | undefined;
   private legacyCustomFaceSuggest: boolean | undefined;
-  private pendingWrite: Promise<void> = Promise.resolve();
+  private pendingWrite = Promise.resolve();
 
   constructor(file: string, initial: ShellPrefs, legacy: LegacyExtensionPrefs, logger: Logger) {
     this.file = file;
@@ -455,7 +455,7 @@ export class ShellPrefsStore {
   }
 
   static async create(options: ShellPrefsOptions, logger: Logger): Promise<ShellPrefsStore> {
-    const defaults: ShellPrefs = {
+    const defaults = {
       ...defaultPrefs,
       allowPrerelease: options.defaultAllowPrerelease ?? defaultPrefs.allowPrerelease,
     };
@@ -578,7 +578,7 @@ export class ShellPrefsStore {
     return this.get();
   }
 
-  private persist(): Promise<void> {
+  private persist() {
     this.pendingWrite = this.pendingWrite.then(async () => {
       const dir = dirname(this.file);
       const tmpPath = join(dir, `.${basename(this.file)}.${randomBytes(6).toString('hex')}.tmp`);

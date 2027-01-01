@@ -17,7 +17,7 @@ const directRemarkPattern = /我是(?!来自)\s*([^，,。！？!?；;]+)/;
  * Extracts a default remark from a single-line friend verification comment, preferring `我是来自...的xxx` over
  * `我是xxx`.
  */
-function extractRemarkFromComment(comment: string): string {
+function extractRemarkFromComment(comment: string) {
   const line = comment.trim();
   if (!line || /[\r\n]/.test(line)) return '';
   const fromRemark = line.match(fromRemarkPattern)?.[2]?.trim();

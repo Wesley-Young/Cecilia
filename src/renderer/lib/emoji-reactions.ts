@@ -203,9 +203,9 @@ function readRecent(): readonly RecentReaction[] {
   }
 }
 
-let currentRecent: readonly RecentReaction[] = readRecent();
+let currentRecent = readRecent();
 
-function subscribeRecent(listener: () => void): () => void {
+function subscribeRecent(listener: () => void) {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

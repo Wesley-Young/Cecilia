@@ -168,7 +168,7 @@ export class ImageTransfer {
   }
 
   /** Downloads remote image bytes for server-side `+1` repeat without routing through the client. */
-  private async fetchBytes(src: string): Promise<Uint8Array> {
+  private async fetchBytes(src: string) {
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -238,7 +238,7 @@ export class ImageTransfer {
       return;
     }
     if (names.length === 0) return;
-    const kept = new Set<string>(this.pendingLocalImages.keys());
+    const kept = new Set(this.pendingLocalImages.keys());
     // Include sent rows too: `deliver()` can fill `seq` before the server echo replaces `local:` fileIds.
     // Literal predicate matches the `cecilia_messages_local_media` partial index.
     const rows = await this.db

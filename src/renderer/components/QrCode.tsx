@@ -27,11 +27,11 @@ const moduleRadius = 0.44;
 const dotRadius = 0.42;
 const seamOverlap = 0.02;
 
-function fmt(n: number): string {
+function fmt(n: number) {
   return Number.isInteger(n) ? String(n) : Number(n.toFixed(3)).toString();
 }
 
-function isInFinder(x: number, y: number, size: number): boolean {
+function isInFinder(x: number, y: number, size: number) {
   return (x < 7 && y < 7) || (x >= size - 7 && y < 7) || (x < 7 && y >= size - 7);
 }
 
@@ -51,13 +51,8 @@ function computeCutout(size: number, hasCenter: boolean): CutoutBounds | null {
   return { start, end: start + span, span };
 }
 
-function buildModulePath(
-  data: boolean[][],
-  size: number,
-  style: QrCodeModuleStyle,
-  cutout: CutoutBounds | null,
-): string {
-  const isDark = (x: number, y: number): boolean => {
+function buildModulePath(data: boolean[][], size: number, style: QrCodeModuleStyle, cutout: CutoutBounds | null) {
+  const isDark = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= size || y >= size) return false;
     if (isInFinder(x, y, size)) return false;
     if (cutout && x >= cutout.start && x < cutout.end && y >= cutout.start && y < cutout.end) return false;

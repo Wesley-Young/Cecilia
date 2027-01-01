@@ -23,7 +23,7 @@ function toEssenceSegment(segment: AcidifyEssenceSegment): EssenceSegment | unde
   return undefined;
 }
 
-function toEssenceSegments(segments: readonly AcidifyEssenceSegment[]): EssenceSegment[] {
+function toEssenceSegments(segments: readonly AcidifyEssenceSegment[]) {
   const result: EssenceSegment[] = [];
   for (const segment of segments) {
     const mapped = toEssenceSegment(segment);

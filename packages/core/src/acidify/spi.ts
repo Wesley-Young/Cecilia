@@ -58,7 +58,7 @@ export function createStreamMediaSource(
       let leftoverOffset = 0;
       let closed = false;
 
-      const closeReader = async (): Promise<void> => {
+      const closeReader = async () => {
         if (closed) return;
         closed = true;
         leftover = null;

@@ -100,7 +100,7 @@ export const $createFaceNode = (faceId: number, summary: string) => new FaceNode
 export const $isFaceNode = (node: LexicalNode | null | undefined): node is FaceNode => node instanceof FaceNode;
 
 /** Whether a click at `x` lands past the horizontal midpoint of the face box. */
-function isAfterMidpoint(dom: HTMLElement, x: number): boolean {
+function isAfterMidpoint(dom: HTMLElement, x: number) {
   const rect = dom.getBoundingClientRect();
   return x * 2 > rect.left + rect.right;
 }

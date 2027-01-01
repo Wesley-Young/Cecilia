@@ -13,7 +13,7 @@ export function parseAvatarPath(pathname: string): { peer: Peer; size: AvatarSiz
   const scene = match[1] as Peer['scene'];
   const uin = Number(match[2]);
   if (!Number.isSafeInteger(uin) || uin <= 0) return undefined;
-  const size: AvatarSize = match[3] === '640' ? 640 : 100;
+  const size = match[3] === '640' ? 640 : 100;
   return { peer: { scene, uin }, size };
 }
 

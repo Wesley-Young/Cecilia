@@ -39,12 +39,12 @@ const fallbackPlatformExamples = {
   Windows: { version: '9.9.33-52230', subAppId: '537379411' },
 } satisfies Record<AppInfoPlatform, { version: string; subAppId: string }>;
 
-function inferPlatformFromAppInfo(appInfo: string): AppInfoPlatform {
+function inferPlatformFromAppInfo(appInfo: string) {
   const prefix = appInfo.split('_', 1)[0];
   return isAppInfoPlatform(prefix) ? prefix : 'Linux';
 }
 
-function exampleVersionFor(platform: AppInfoPlatform, options: readonly AppInfoOption[]): string {
+function exampleVersionFor(platform: AppInfoPlatform, options: readonly AppInfoOption[]) {
   const matched = options.find((option) => option.id.startsWith(`${platform}_`));
   if (matched) {
     const parts = matched.label.split(' ');

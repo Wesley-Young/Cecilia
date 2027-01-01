@@ -35,11 +35,11 @@ const pinnedPaletteIndex: ReadonlyMap<string, number> = new Map([
 
 const cache = new Map<string, string>();
 
-function escapeXml(value: string): string {
+function escapeXml(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
-function paletteFor(peer: Peer): readonly [string, string] {
+function paletteFor(peer: Peer) {
   const key = `${peer.scene}:${peer.uin}`;
   const pinned = pinnedPaletteIndex.get(key);
   if (pinned !== undefined) {

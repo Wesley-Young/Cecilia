@@ -57,11 +57,11 @@ interface FetchResult {
   resetAt?: number;
 }
 
-function latestReleaseCacheKey(owner: string, repo: string): string {
+function latestReleaseCacheKey(owner: string, repo: string) {
   return `release:${owner.toLowerCase()}/${repo.toLowerCase()}:@latest`;
 }
 
-function targetCacheKey(target: GitHubTarget): string {
+function targetCacheKey(target: GitHubTarget) {
   switch (target.kind) {
     case 'repo':
       return `repo:${target.owner.toLowerCase()}/${target.repo.toLowerCase()}`;
@@ -80,37 +80,37 @@ function targetCacheKey(target: GitHubTarget): string {
   }
 }
 
-function reconcileReleaseStatus(data: GitHubReleasePreview, latestTag: string | null): GitHubReleasePreview {
+function reconcileReleaseStatus(data: GitHubReleasePreview, latestTag: string | null) {
   if (data.status === 'prerelease') return data;
   const status: GitHubReleasePreview['status'] = data.tag && latestTag === data.tag ? 'latest' : 'normal';
   return data.status === status ? data : { ...data, status };
 }
 
-function ttlFor(target: GitHubTarget): number {
+function ttlFor(target: GitHubTarget) {
   return target.kind === 'commit' ? ttlImmutableMs : ttlDefaultMs;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+function asRecord(value: unknown) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function asString(value: unknown): string {
+function asString(value: unknown) {
   return typeof value === 'string' ? value : '';
 }
 
-function asNumber(value: unknown): number {
+function asNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
-function asUnixSeconds(value: unknown): number {
+function asUnixSeconds(value: unknown) {
   if (typeof value !== 'string' || !value) return 0;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
 }
 
-function safeHttpsUrl(value: unknown, fallback: string): string {
+function safeHttpsUrl(value: unknown, fallback: string) {
   if (typeof value !== 'string' || !value) return fallback;
   try {
     const parsed = new URL(value);
@@ -121,7 +121,7 @@ function safeHttpsUrl(value: unknown, fallback: string): string {
   return fallback;
 }
 
-function safeAvatarUrl(value: unknown): string | null {
+function safeAvatarUrl(value: unknown) {
   if (typeof value !== 'string' || !value) return null;
   try {
     const parsed = new URL(value);
@@ -139,7 +139,7 @@ function safeAvatarUrl(value: unknown): string | null {
   return null;
 }
 
-function stripMarkdown(raw: string): string {
+function stripMarkdown(raw: string) {
   if (!raw) return '';
   const cleaned = raw
     .replace(/<!--[\s\S]*?-->/g, ' ')
@@ -178,8 +178,7 @@ function mapIssue(raw: Record<string, unknown>, owner: string, repo: string, num
   const user = asRecord(raw.user);
   const rawState = asString(raw.state);
   const stateReason = asString(raw.state_reason);
-  const state: GitHubIssuePreview['state'] =
-    rawState === 'open' ? 'open' : stateReason === 'not_planned' ? 'not-planned' : 'completed';
+  const state = rawState === 'open' ? 'open' : stateReason === 'not_planned' ? 'not-planned' : 'completed';
   const labels: string[] = [];
   if (Array.isArray(raw.labels)) {
     for (const item of raw.labels) {
@@ -209,13 +208,7 @@ function mapPull(raw: Record<string, unknown>, owner: string, repo: string, numb
   const merged = raw.merged === true || typeof raw.merged_at === 'string';
   const draft = raw.draft === true;
   const rawState = asString(raw.state);
-  const state: GitHubPullPreview['state'] = merged
-    ? 'merged'
-    : rawState === 'closed'
-      ? 'closed'
-      : draft
-        ? 'draft'
-        : 'open';
+  const state = merged ? 'merged' : rawState === 'closed' ? 'closed' : draft ? 'draft' : 'open';
   return {
     kind: 'pull',
     owner,
@@ -244,7 +237,7 @@ function mapRelease(
   const tag = asString(raw.tag_name).trim();
   const name = asString(raw.name).trim() || tag;
   const prerelease = raw.prerelease === true;
-  const status: GitHubReleasePreview['status'] = prerelease ? 'prerelease' : isLatest ? 'latest' : 'normal';
+  const status = prerelease ? 'prerelease' : isLatest ? 'latest' : 'normal';
   return {
     kind: 'release',
     owner,
@@ -320,7 +313,7 @@ class GitHubPreviewRuntime {
   private rateLimitRemaining: number | null = null;
   private rateLimitResetAt: number | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
-  private pendingSave: Promise<void> = Promise.resolve();
+  private pendingSave = Promise.resolve();
 
   constructor(
     ctx: MainExtensionContext,
@@ -611,7 +604,7 @@ class GitHubPreviewRuntime {
     }
   }
 
-  private isNotFoundActive(key: string, now: number, speculative: boolean): boolean {
+  private isNotFoundActive(key: string, now: number, speculative: boolean) {
     const negative = this.notFoundCache.get(key);
     if (negative === undefined) return false;
     if (negative.expiresAt <= now) {
@@ -623,11 +616,7 @@ class GitHubPreviewRuntime {
     return explicitExpiry > now;
   }
 
-  private async resolveLatestTag(
-    owner: string,
-    repo: string,
-    speculative: boolean,
-  ): Promise<string | null | undefined> {
+  private async resolveLatestTag(owner: string, repo: string, speculative: boolean) {
     const result = await this.preview({
       kind: 'release',
       owner,
@@ -713,7 +702,7 @@ class GitHubPreviewRuntime {
     });
   }
 
-  private async acquireSlot(): Promise<void> {
+  private async acquireSlot() {
     if (this.activeRequests < maxConcurrency) {
       this.activeRequests += 1;
       return;

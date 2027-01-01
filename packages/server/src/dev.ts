@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 
 const env = process.env;
 
-function parsePort(raw: string | undefined): number {
+function parsePort(raw: string | undefined) {
   if (!raw) return 4422;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {

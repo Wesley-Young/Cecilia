@@ -106,7 +106,7 @@ const bundledPluginCategoryMap = {
   [bundledExtensionIds.messagePb]: 'utilities',
 } satisfies Record<BundledExtensionId, BundledPluginCategoryId>;
 
-function categoryOfBundledPlugin(id: string): BundledPluginCategoryId {
+function categoryOfBundledPlugin(id: string) {
   return bundledPluginCategoryMap[id as BundledExtensionId] ?? 'utilities';
 }
 
@@ -226,11 +226,7 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-function updateSourceSummary(update: ExternalPluginUpdateConfig): {
-  label: string;
-  target: string;
-  href: string;
-} {
+function updateSourceSummary(update: ExternalPluginUpdateConfig) {
   if (update.provider === 'github-release') {
     return {
       label: 'GitHub Releases',
@@ -1057,7 +1053,7 @@ function InstallPluginDialog({
   );
 }
 
-function formatPublishDate(iso: string | undefined): string | undefined {
+function formatPublishDate(iso: string | undefined) {
   if (!iso) return undefined;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return undefined;

@@ -16,7 +16,7 @@ export function ntqqLockBytePage(pageSize: number, extHeaderSize: number): numbe
   return Math.floor((pendingByte - extHeaderSize) / pageSize) + 1;
 }
 
-async function readPage(handle: FileHandle, pageSize: number, pgno: number, buf: Buffer): Promise<boolean> {
+async function readPage(handle: FileHandle, pageSize: number, pgno: number, buf: Buffer) {
   const pos = (pgno - 1) * pageSize;
   let offset = 0;
   while (offset < pageSize) {
@@ -27,7 +27,7 @@ async function readPage(handle: FileHandle, pageSize: number, pgno: number, buf:
   return true;
 }
 
-async function writePage(handle: FileHandle, pageSize: number, pgno: number, buf: Buffer): Promise<void> {
+async function writePage(handle: FileHandle, pageSize: number, pgno: number, buf: Buffer) {
   const pos = (pgno - 1) * pageSize;
   let offset = 0;
   while (offset < pageSize) {
@@ -48,7 +48,7 @@ function readVarint(buf: Buffer, start: number): { value: number; next: number }
   return { value: value * 256 + last, next: start + 9 };
 }
 
-function serialTypeByteLength(serialType: number): number {
+function serialTypeByteLength(serialType: number) {
   switch (serialType) {
     case 0:
     case 8:
@@ -73,7 +73,7 @@ function serialTypeByteLength(serialType: number): number {
   }
 }
 
-function readBigEndianInt(buf: Buffer, offset: number, length: number): number {
+function readBigEndianInt(buf: Buffer, offset: number, length: number) {
   if (length <= 0 || offset + length > buf.byteLength) return 0;
   let value = 0;
   for (let i = 0; i < length; i += 1) {
@@ -82,7 +82,7 @@ function readBigEndianInt(buf: Buffer, offset: number, length: number): number {
   return value;
 }
 
-function writeBigEndianInt(buf: Buffer, offset: number, length: number, value: number): void {
+function writeBigEndianInt(buf: Buffer, offset: number, length: number, value: number) {
   let remaining = value;
   for (let i = length - 1; i >= 0; i -= 1) {
     buf[offset + i] = remaining & 0xff;
@@ -150,13 +150,7 @@ function inspectMasterLeafCell(
  * Patches B-tree cell overflow pointers (`0x02`, `0x0a`, `0x0d`) equal to `fromPgno` on a single page.
  * Returns true if the page was modified.
  */
-function patchCellOverflowPointers(
-  page: Buffer,
-  pgno: number,
-  usableSize: number,
-  fromPgno: number,
-  toPgno: number,
-): boolean {
+function patchCellOverflowPointers(page: Buffer, pgno: number, usableSize: number, fromPgno: number, toPgno: number) {
   const hdrOff = pgno === 1 ? 100 : 0;
   const pageType = page[hdrOff] ?? 0;
   if (pageType !== 0x02 && pageType !== 0x0a && pageType !== 0x0d) return false;
@@ -319,8 +313,8 @@ export async function relocateLockBytePage(
   // Step 4: Walk interior B-tree pages from every root in `sqlite_master` (all leaves sit at uniform depth, so we
   // inspect only interior pages plus leaf pages present in `candidatePages`).
   const visitedBtree = new Set<number>();
-  const walkBtree = async (rootPgno: number): Promise<void> => {
-    const queue: number[] = [rootPgno];
+  const walkBtree = async (rootPgno: number) => {
+    const queue = [rootPgno];
     while (queue.length > 0) {
       const pgno = queue.shift() ?? 0;
       if (pgno <= 0 || pgno > totalPages || visitedBtree.has(pgno)) continue;

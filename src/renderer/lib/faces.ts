@@ -49,9 +49,9 @@ function readRecentNormalFaces(): readonly number[] {
   }
 }
 
-let recentNormalFaces: readonly number[] = readRecentNormalFaces();
+let recentNormalFaces = readRecentNormalFaces();
 
-function subscribeRecentNormalFaces(listener: () => void): () => void {
+function subscribeRecentNormalFaces(listener: () => void) {
   recentNormalFaceListeners.add(listener);
   return () => {
     recentNormalFaceListeners.delete(listener);
@@ -96,7 +96,7 @@ export interface FaceSection {
   items: FaceItem[];
 }
 
-function isNotStartedAt(bounds: { startTime: number }, nowSec: number): boolean {
+function isNotStartedAt(bounds: { startTime: number }, nowSec: number) {
   const start = normalizeFaceTimestamp(bounds.startTime);
   return start > 0 && nowSec < start;
 }
@@ -112,7 +112,7 @@ function buildFaceItem(faceId: number, detail: FaceDetail): FaceItem {
   };
 }
 
-function parseSelectableFaceId(qSid: string, maxFaceId: number | undefined): number | null {
+function parseSelectableFaceId(qSid: string, maxFaceId: number | undefined) {
   if (!numericFaceId.test(qSid)) return null;
   const faceId = Number(qSid);
   if (!Number.isSafeInteger(faceId) || (maxFaceId !== undefined && faceId > maxFaceId)) return null;
@@ -130,7 +130,7 @@ function collectPanelSectionsWithFallback(
     nowSec: number;
     maxFaceId?: number;
   },
-): FaceSection[] {
+) {
   if (!catalog) return [];
   const { primaryPanel, secondaryPanels, acceptSamePanel, acceptCrossPanel, fallbackName, nowSec, maxFaceId } = config;
   const primary = primaryPanel(catalog);
@@ -164,7 +164,7 @@ function collectPanelSectionsWithFallback(
   //    primary panel first, then compatible entries from secondary panels and cached on-demand extras (skipping
   //    not-yet-started entries).
   const fallbackItems: FaceItem[] = [];
-  const seenFallback = new Set<number>(activeIds);
+  const seenFallback = new Set(activeIds);
 
   for (const group of primary.groups) {
     if (isNotStartedAt(group, nowSec)) continue;
@@ -351,11 +351,11 @@ export function useCustomFaceAsset(url: string, enabled = true) {
 const catalogIndex = new WeakMap<SystemFaceCatalog, Map<string, FaceDetail>>();
 const catalogEmCodeIndex = new WeakMap<SystemFaceCatalog, Map<string, FaceDetail>>();
 
-function normalizeEmCode(code: string): string {
+function normalizeEmCode(code: string) {
   return code.trim().replace(/^e/i, '');
 }
 
-function getCatalogIndex(catalog: SystemFaceCatalog): Map<string, FaceDetail> {
+function getCatalogIndex(catalog: SystemFaceCatalog) {
   let byId = catalogIndex.get(catalog);
   if (!byId) {
     byId = indexSystemFaceCatalog(catalog);
@@ -487,9 +487,9 @@ function readRecentCustomFaces(): readonly string[] {
   }
 }
 
-let recentCustomFaces: readonly string[] = readRecentCustomFaces();
+let recentCustomFaces = readRecentCustomFaces();
 
-function subscribeRecentCustomFaces(listener: () => void): () => void {
+function subscribeRecentCustomFaces(listener: () => void) {
   recentCustomFaceListeners.add(listener);
   return () => {
     recentCustomFaceListeners.delete(listener);
@@ -506,7 +506,7 @@ export function marketFaceRecentKey(face: Pick<MarketFace, 'emojiPackageId' | 'e
   return `market:${marketFaceIdentityKey(face.emojiPackageId, face.emojiId)}`;
 }
 
-function recordRecentStickerKey(key: string): void {
+function recordRecentStickerKey(key: string) {
   const normalized = key.trim();
   if (!normalized) return;
   const next = [normalized, ...recentCustomFaces.filter((id) => id !== normalized)].slice(0, maxRecentCustomFaces);

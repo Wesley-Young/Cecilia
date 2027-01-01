@@ -21,7 +21,7 @@ const memberRow = (member: GroupMember): Row => ({ kind: 'member', key: `member:
  * Every member under a heading per role, from members already in listing order; while searching, the members found,
  * best match first.
  */
-function toRows(members: GroupMember[], index: SearchIndex<GroupMember> | undefined, query: string): Row[] {
+function toRows(members: GroupMember[], index: SearchIndex<GroupMember> | undefined, query: string) {
   if (index) return index.search(query).map(memberRow);
   const rows: Row[] = [];
   for (const role of memberRoles) {

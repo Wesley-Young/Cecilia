@@ -1,5 +1,3 @@
-export type ProtoWireType = 0 | 1 | 2 | 5;
-
 export type ProtoField =
   | {
       readonly fieldNumber: number;
@@ -74,7 +72,7 @@ export type ProtoBytesDisplayMode = 'message' | 'utf8' | 'hex';
 const maxFieldNumber = 0x1fff_ffff;
 const strictUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
 
-function readVarint(data: Uint8Array, start: number): { value: bigint; nextOffset: number } | null {
+function readVarint(data: Uint8Array, start: number) {
   let result = 0n;
   let shift = 0n;
   let offset = start;
@@ -165,7 +163,7 @@ export function tryDecodePrintableUtf8(bytes: Uint8Array): string | null {
   return decoded;
 }
 
-function tryDecodeUtf8(bytes: Uint8Array): string | null {
+function tryDecodeUtf8(bytes: Uint8Array) {
   try {
     return strictUtf8Decoder.decode(bytes);
   } catch {
@@ -210,27 +208,27 @@ export function detectBytesDisplayMode(bytes: Uint8Array): {
   return { defaultMode: 'hex', nestedFields: null, utf8Text };
 }
 
-function firstVarint(fields: readonly ProtoField[], fieldNumber: number): bigint | undefined {
+function firstVarint(fields: readonly ProtoField[], fieldNumber: number) {
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 0) return field.value;
   }
   return undefined;
 }
 
-function firstBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array | undefined {
+function firstBytes(fields: readonly ProtoField[], fieldNumber: number) {
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 2) return field.bytes;
   }
   return undefined;
 }
 
-function firstString(fields: readonly ProtoField[], fieldNumber: number): string | undefined {
+function firstString(fields: readonly ProtoField[], fieldNumber: number) {
   const bytes = firstBytes(fields, fieldNumber);
   if (!bytes) return undefined;
   return tryDecodeUtf8(bytes) ?? undefined;
 }
 
-function allBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Array[] {
+function allBytes(fields: readonly ProtoField[], fieldNumber: number) {
   const out: Uint8Array[] = [];
   for (const field of fields) {
     if (field.fieldNumber === fieldNumber && field.wireType === 2) {
@@ -240,11 +238,11 @@ function allBytes(fields: readonly ProtoField[], fieldNumber: number): Uint8Arra
   return out;
 }
 
-function toSignedInt32(value: bigint): number {
+function toSignedInt32(value: bigint) {
   return Number(BigInt.asIntN(32, value));
 }
 
-function toNumberIfSafe(value: bigint | undefined): number | undefined {
+function toNumberIfSafe(value: bigint | undefined) {
   if (value === undefined) return undefined;
   const signed = BigInt.asIntN(64, value);
   if (signed < BigInt(Number.MIN_SAFE_INTEGER) || signed > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
@@ -293,7 +291,7 @@ export function inspectMessageProtobuf(rawBytes: Uint8Array): InspectedMessagePb
 
   const msgType = toNumberIfSafe(firstVarint(contentFields, 1));
   const groupCode = firstVarint(groupFields, 1);
-  const scene: MessagePbMeta['scene'] =
+  const scene =
     groupCode !== undefined && groupCode > 0n
       ? 'group'
       : msgType === 82
@@ -392,7 +390,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function readFixed32(bytes: Uint8Array): { uint32: number; int32: number; float32: number } {
+function readFixed32(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return {
     uint32: view.getUint32(0, true),
@@ -401,7 +399,7 @@ function readFixed32(bytes: Uint8Array): { uint32: number; int32: number; float3
   };
 }
 
-function readFixed64(bytes: Uint8Array): { uint64: bigint; int64: bigint; float64: number } {
+function readFixed64(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return {
     uint64: view.getBigUint64(0, true),

@@ -86,7 +86,7 @@ export function getMockGroupFiles(
         fileCount: uploadedIn('/temp-empty').length,
       },
     ];
-    const featured: GroupFile[] = [
+    const featured = [
       makeFile('/gf-arch-pdf', 'Cecilia 架构设计与协议说明_v2.4.pdf', 4_620_288, 10001, 1800, 0, 18),
       makeFile(
         '/gf-roadmap-docx',
@@ -107,7 +107,7 @@ export function getMockGroupFiles(
     const extensions = ['pdf', 'md', 'xlsx', 'zip', 'png', 'json', 'txt', 'mp4'] as const;
     const topics = ['需求评审记录', '协议抓包样本', '界面切图合集', '构建产物归档', '周会纪要', '故障复盘报告'];
     const uploaders = [10001, 10002, 10003, 10004, self.uin];
-    const generated: GroupFile[] = Array.from({ length: 64 }, (_, index) => {
+    const generated = Array.from({ length: 64 }, (_, index) => {
       const number = String(index + 1).padStart(2, '0');
       const ext = extensions[index % extensions.length] ?? 'txt';
       const topic = topics[index % topics.length] ?? '资料归档';
@@ -126,7 +126,7 @@ export function getMockGroupFiles(
   }
 
   if (folderId === '/design-specs') {
-    const files: GroupFile[] = [
+    const files = [
       makeFile('/gf-review-pptx', '桌面端设计评审汇报.pptx', 9_845_120, 10001, 2 * day, 0, 14),
       makeFile('/gf-splash-psd', '启动页设计稿.psd', 19_482_100, 10004, 5 * day, 0, 7),
       makeFile('/gf-tokens-json', 'theme-tokens.json', 8_640, 10001, 8 * day, 0, 12),
@@ -136,7 +136,7 @@ export function getMockGroupFiles(
   }
 
   if (folderId === '/releases') {
-    const files: GroupFile[] = [
+    const files = [
       makeFile('/gf-dmg-040', 'Cecilia-0.4.0-arm64.dmg', 162_529_280, 10001, 5 * day, 0, 31),
       makeFile('/gf-dmg-030', 'Cecilia-0.3.0-arm64.dmg', 158_120_960, 10001, 35 * day, 0, 48),
       makeFile('/gf-checksum-txt', 'SHA256SUMS.txt', 1_240, 10004, 5 * day, 0, 10),

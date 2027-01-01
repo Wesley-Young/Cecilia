@@ -241,7 +241,7 @@ export class UploadService {
     this.picked.clear();
   }
 
-  private register(path: string, name: string, size: number): string {
+  private register(path: string, name: string, size: number) {
     while (this.picked.size >= maxPickedEntries) {
       const oldest = this.picked.keys().next().value;
       if (!oldest) break;
@@ -255,7 +255,7 @@ export class UploadService {
     return token;
   }
 
-  private take(token: string): PickedEntry | undefined {
+  private take(token: string) {
     const entry = this.picked.get(token);
     if (!entry) return undefined;
     clearTimeout(entry.timer);

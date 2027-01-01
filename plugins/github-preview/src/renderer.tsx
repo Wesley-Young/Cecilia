@@ -7,7 +7,7 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { GitHubPreviewCard } from './GitHubPreviewCard';
 import { extractGitHubLinks, type GitHubStatus } from './links';
 
-function formatResetTime(timestampMs: number): string {
+function formatResetTime(timestampMs: number) {
   const date = new Date(timestampMs);
   const hh = String(date.getHours()).padStart(2, '0');
   const mm = String(date.getMinutes()).padStart(2, '0');

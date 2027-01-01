@@ -24,7 +24,7 @@ export function useExtensionAccountSnapshot(): ExtensionAccountSnapshot {
   );
 }
 
-function sameAccountSnapshot(a: ExtensionAccountSnapshot, b: ExtensionAccountSnapshot): boolean {
+function sameAccountSnapshot(a: ExtensionAccountSnapshot, b: ExtensionAccountSnapshot) {
   return (
     a.online === b.online &&
     a.self?.uin === b.self?.uin &&

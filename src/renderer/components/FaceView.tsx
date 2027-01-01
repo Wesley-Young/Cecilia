@@ -78,7 +78,7 @@ export function LottieAnimation({
   onError: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const animRef = useRef<AnimationItem | null>(null);
+  const animRef = useRef<AnimationItem>(null);
   const playingRef = useRef(playing);
   playingRef.current = playing;
   const reportError = useEffectEvent(onError);

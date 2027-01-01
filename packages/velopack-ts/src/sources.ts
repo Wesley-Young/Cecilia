@@ -11,13 +11,13 @@ import {
 import { copyFile, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+function asRecord(value: unknown) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function ciGet(record: Record<string, unknown>, key: string): unknown {
+function ciGet(record: Record<string, unknown>, key: string) {
   if (key in record) return record[key];
   const lower = key.toLowerCase();
   for (const [k, v] of Object.entries(record)) {
@@ -26,11 +26,11 @@ function ciGet(record: Record<string, unknown>, key: string): unknown {
   return undefined;
 }
 
-function asString(value: unknown): string {
+function asString(value: unknown) {
   return typeof value === 'string' ? value : '';
 }
 
-function asNumber(value: unknown): number {
+function asNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
@@ -59,10 +59,7 @@ export function parseAssetFeed(raw: unknown): VelopackAssetFeed {
   return { Assets: assets };
 }
 
-function combineSignalWithTimeout(
-  signal: AbortSignal | undefined,
-  timeoutMs: number | undefined,
-): AbortSignal | undefined {
+function combineSignalWithTimeout(signal: AbortSignal | undefined, timeoutMs: number | undefined) {
   const signals: AbortSignal[] = [];
   if (signal) signals.push(signal);
   if (timeoutMs !== undefined && timeoutMs > 0) signals.push(AbortSignal.timeout(timeoutMs));
@@ -80,7 +77,7 @@ async function streamUrlToFile(
   expectedSize: number,
   onProgress: ((percent: number) => void) | undefined,
   signal: AbortSignal | undefined,
-): Promise<void> {
+) {
   throwIfAborted(signal);
   const response = await fetchImpl(url, { headers, signal });
   if (!response.ok || !response.body) {
@@ -200,7 +197,7 @@ interface GitHubReleaseRecord {
   assets: GitHubReleaseAsset[];
 }
 
-function parseGitHubRepo(repoUrl: string): { owner: string; repo: string } {
+function parseGitHubRepo(repoUrl: string) {
   const parsed = new URL(repoUrl);
   const segments = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/');
   const owner = segments[0];
@@ -209,7 +206,7 @@ function parseGitHubRepo(repoUrl: string): { owner: string; repo: string } {
   return { owner, repo };
 }
 
-function parseGitHubReleases(raw: unknown): GitHubReleaseRecord[] {
+function parseGitHubReleases(raw: unknown) {
   if (!Array.isArray(raw)) return [];
   const releases: GitHubReleaseRecord[] = [];
   for (const item of raw) {
@@ -278,7 +275,7 @@ export class GitHubReleasesSource implements UpdateSource {
     this.allowPrerelease = allow;
   }
 
-  private apiHeaders(): Record<string, string> {
+  private apiHeaders() {
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
@@ -288,7 +285,7 @@ export class GitHubReleasesSource implements UpdateSource {
     return headers;
   }
 
-  private assetHeaders(): Record<string, string> {
+  private assetHeaders() {
     const headers: Record<string, string> = { 'User-Agent': this.userAgent };
     if (this.accessToken) headers.Authorization = `Bearer ${this.accessToken}`;
     return headers;

@@ -22,7 +22,7 @@ const warningRemainingSeconds = 10;
 
 const meterBarKeys = Array.from({ length: voiceMeterBarCount }, (_, index) => `voice-meter-${index}`);
 
-function formatBarHeight(level: number, reducedMotion: boolean): string {
+function formatBarHeight(level: number, reducedMotion: boolean) {
   if (reducedMotion) return '40%';
   const percent = Math.round(18 + Math.min(1, Math.max(0, level)) * 82);
   return `${percent}%`;
@@ -35,7 +35,7 @@ function formatBarHeight(level: number, reducedMotion: boolean): string {
 export function VoiceRecorderBar({ peer, online }: { peer: Peer; online: boolean }) {
   const recorder = useVoiceRecorder();
   const reducedMotion = useReducedMotion();
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewTime, setPreviewTime] = useState(0);
   const [previewDuration, setPreviewDuration] = useState(0);

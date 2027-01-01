@@ -57,7 +57,7 @@ const controlTrpcCode = {
   INTERNAL_SERVER_ERROR: 'INTERNAL_SERVER_ERROR',
 } satisfies Record<ControlErrorCode, TRPCError['code']>;
 
-function toControlError(error: unknown): TRPCError {
+function toControlError(error: unknown) {
   if (error instanceof TRPCError) return error;
   if (error instanceof Http2TransportError) {
     const code = error.code === 'INCOMPATIBLE_PROTOCOL' ? 'PRECONDITION_FAILED' : error.code;
@@ -66,7 +66,7 @@ function toControlError(error: unknown): TRPCError {
   return new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '无法连接远端服务' });
 }
 
-function unwrapControlResponse<T>(response: ControlResponse<T>): T {
+function unwrapControlResponse<T>(response: ControlResponse<T>) {
   if (response.ok) return response.data;
   throw new TRPCError({ code: controlTrpcCode[response.code], message: response.message });
 }
@@ -412,7 +412,7 @@ export class RemoteAccountBackend implements AccountRunner {
     path: string;
     input: unknown;
     handlers: CoreRpcSubscribeHandlers<unknown>;
-  }): () => void {
+  }) {
     return this.client.subscribe(entry.path, entry.input, {
       onData: (data) => entry.handlers.onData(data),
       onError: (error) => entry.handlers.onError?.(mapCoreRpcError(error, '远端连接异常')),

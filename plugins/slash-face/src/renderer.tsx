@@ -32,10 +32,7 @@ interface CachedIndex {
 
 let cachedIndex: CachedIndex | undefined;
 
-function getFaceSearchIndex(
-  items: readonly SystemFaceItem[],
-  recentIds: readonly number[],
-): SearchMatcher<SystemFaceItem> {
+function getFaceSearchIndex(items: readonly SystemFaceItem[], recentIds: readonly number[]) {
   if (cachedIndex && cachedIndex.items === items && cachedIndex.recentIds === recentIds) {
     return cachedIndex.index;
   }

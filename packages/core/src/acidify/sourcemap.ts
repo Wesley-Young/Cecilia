@@ -18,7 +18,7 @@ const parenthesizedFramePattern = /^(\s*at\s+.+?\s+\()(.+):(\d+):(\d+)(\))$/;
 const bareFramePattern = /^(\s*at\s+(?:async\s+)?)(.+):(\d+):(\d+)$/;
 
 /** Normalizes a file path or `file://` URL for matching against resolved `@acidify/core` entry paths. */
-function normalizeTarget(location: string): string {
+function normalizeTarget(location: string) {
   let path = location;
   if (location.startsWith('file://')) {
     try {
@@ -32,7 +32,7 @@ function normalizeTarget(location: string): string {
 }
 
 /** Strips Kotlin/JS build-directory and CI agent prefixes so mapped `.kt` paths stay concise in logs. */
-function formatSourcePath(raw: string): string {
+function formatSourcePath(raw: string) {
   return raw
     .replaceAll('\\', '/')
     .replace(/^(?:\.\.\/)+/, '')
@@ -56,7 +56,7 @@ function loadAcidifySourceMap(): LoadedSourceMap | null {
     const entryPath = fileURLToPath(resolvedUrl);
     const payload = JSON.parse(readFileSync(`${entryPath}.map`, 'utf8')) as SourceMapPayload;
     const sourceMap = new SourceMap(payload);
-    const targetLocations = new Set<string>([normalizeTarget(entryPath)]);
+    const targetLocations = new Set([normalizeTarget(entryPath)]);
     try {
       targetLocations.add(normalizeTarget(realpathSync(entryPath)));
     } catch {
@@ -73,19 +73,14 @@ function loadAcidifySourceMap(): LoadedSourceMap | null {
   return cached;
 }
 
-function formatMappedLocation(
-  location: string,
-  lineText: string,
-  columnText: string,
-  loaded: LoadedSourceMap,
-): string | undefined {
+function formatMappedLocation(location: string, lineText: string, columnText: string, loaded: LoadedSourceMap) {
   if (!loaded.targetLocations.has(normalizeTarget(location))) return undefined;
   const origin = loaded.sourceMap.findOrigin(Number(lineText), Number(columnText));
   if (!('fileName' in origin) || !origin.fileName) return undefined;
   return `${formatSourcePath(origin.fileName)}:${origin.lineNumber}:${origin.columnNumber}`;
 }
 
-function remapFrameLine(line: string, loaded: LoadedSourceMap): string {
+function remapFrameLine(line: string, loaded: LoadedSourceMap) {
   const parenthesized = parenthesizedFramePattern.exec(line);
   if (parenthesized) {
     const [, prefix, location, lineText, columnText, suffix] = parenthesized;
@@ -157,5 +152,5 @@ function formatErrorValue(value: unknown, seen: Set<unknown>, depth: number): st
  * through its Kotlin source map and preserving `Error.cause` chains.
  */
 export function formatAccountError(value: unknown): string {
-  return formatErrorValue(value, new Set<unknown>(), 0);
+  return formatErrorValue(value, new Set(), 0);
 }

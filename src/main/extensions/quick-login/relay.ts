@@ -139,7 +139,7 @@ export class PtloginRelayServer {
     });
   }
 
-  private async handleClient(client: Socket): Promise<void> {
+  private async handleClient(client: Socket) {
     if (this.closed) {
       client.destroy();
       return;
@@ -198,7 +198,7 @@ export class PtloginRelayServer {
       // Forward the preamble immediately followed by the browser's raw TLS ClientHello.
       upstream.write(Buffer.concat([preamble, firstPacket]));
 
-      client.on('data', (chunk: Buffer) => {
+      client.on('data', (chunk) => {
         if (!upstream || upstream.destroyed) return;
         if (!upstream.write(chunk)) client.pause();
       });
@@ -209,7 +209,7 @@ export class PtloginRelayServer {
         if (upstream && !upstream.destroyed) upstream.end();
       });
 
-      upstream.on('data', (chunk: Buffer) => {
+      upstream.on('data', (chunk) => {
         if (client.destroyed) return;
         const plain = decipher.update(chunk);
         if (plain.byteLength > 0 && !client.write(plain)) {
@@ -264,7 +264,7 @@ export class PtloginRelayServer {
     });
   }
 
-  private connectUpstream(): Promise<Socket> {
+  private connectUpstream() {
     return new Promise<Socket>((resolve, reject) => {
       const socket = createConnection({ host: this.upstreamHost, port: this.upstreamPort });
       let settled = false;

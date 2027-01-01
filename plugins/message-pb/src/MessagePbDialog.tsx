@@ -68,23 +68,23 @@ function copyText(text: string, label = '已复制') {
     .catch(() => toast.danger('复制失败'));
 }
 
-function formatError(error: unknown): string {
+function formatError(error: unknown) {
   return error instanceof Error && error.message ? error.message : '操作失败，请稍后重试';
 }
 
-function formatByteSize(bytes: number): string {
+function formatByteSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-function formatUnixTime(seconds: number): string {
+function formatUnixTime(seconds: number) {
   const date = new Date(seconds * 1000);
   if (Number.isNaN(date.getTime())) return String(seconds);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-function buildHexDumpLines(bytes: Uint8Array): HexDumpLine[] {
+function buildHexDumpLines(bytes: Uint8Array) {
   const lines: HexDumpLine[] = [];
   for (let offset = 0; offset < bytes.byteLength; offset += 16) {
     const slice = bytes.subarray(offset, Math.min(offset + 16, bytes.byteLength));
@@ -111,7 +111,7 @@ function buildHexDumpLines(bytes: Uint8Array): HexDumpLine[] {
 }
 
 /** Extracts a short inline text preview for `Text` (field 1 -> field 1) elems when available. */
-function previewElemText(item: MessagePbElemItem): string | undefined {
+function previewElemText(item: MessagePbElemItem) {
   const textField = item.fields.find((field) => field.fieldNumber === 1 && field.wireType === 2);
   if (textField?.wireType !== 2) return undefined;
   const detected = detectBytesDisplayMode(textField.bytes);
@@ -252,7 +252,7 @@ function MessagePbContent({
     [inspected, tab, rawFormat],
   );
 
-  const metaEntries = useMemo((): MetaEntry[] => {
+  const metaEntries = useMemo(() => {
     if (!inspected) return [];
     const { meta } = inspected;
     const rows: MetaEntry[] = [{ label: '场景', value: sceneLabels[meta.scene] }];

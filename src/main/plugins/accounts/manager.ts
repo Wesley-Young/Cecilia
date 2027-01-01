@@ -129,7 +129,7 @@ export class AccountManager extends AccountBackend {
     return this.active?.mode ?? 'local';
   }
 
-  private get overriddenByEnv(): boolean {
+  private get overriddenByEnv() {
     return this.options.remoteOverride.kind !== 'local';
   }
 
@@ -519,7 +519,7 @@ export class AccountManager extends AccountBackend {
     if (runner) await runner.dispose();
   }
 
-  private async createLocalRunner(): Promise<LocalAccountBackend> {
+  private async createLocalRunner() {
     const profiles = await ProfileStore.load(this.options.profilesDir, this.options.mock, this.logger);
     return new LocalAccountBackend(
       {

@@ -12,7 +12,7 @@ const ignoredWindowErrors = new Set([
   'ResizeObserver loop limit exceeded',
 ]);
 
-function shouldSendError(key: string): boolean {
+function shouldSendError(key: string) {
   const now = Date.now();
   const prev = recentErrors.get(key);
   if (prev !== undefined && now - prev < duplicateSuppressMs) return false;

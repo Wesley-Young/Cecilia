@@ -1,4 +1,4 @@
-import { type GroupMember, type GroupMemberLevelInfo, memberName } from '@acidify/cecilia-core/model/contact';
+import { memberName } from '@acidify/cecilia-core/model/contact';
 import { type ChatMessage, noticeSegment, recallNoticeParts } from '@acidify/cecilia-core/model/message';
 import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import type {
@@ -37,12 +37,12 @@ const highlightDuration = 1500;
 const volatileAvatarParams = ['t', '_t', 'ts', 'timestamp'];
 const fallbackPeer: Peer = { scene: 'friend', uin: 0 };
 
-function joinClass(...parts: (string | undefined | false)[]): string | undefined {
+function joinClass(...parts: (string | undefined | false)[]) {
   const joined = parts.filter(Boolean).join(' ');
   return joined || undefined;
 }
 
-function normalizeAvatarKey(avatarUrl: string | null | undefined): string {
+function normalizeAvatarKey(avatarUrl: string | null | undefined) {
   const trimmed = avatarUrl?.trim() ?? '';
   if (!trimmed) return '';
   try {
@@ -55,7 +55,7 @@ function normalizeAvatarKey(avatarUrl: string | null | undefined): string {
   }
 }
 
-function isElementVisibleInContainer(container: HTMLElement | null, element: HTMLElement): boolean {
+function isElementVisibleInContainer(container: HTMLElement | null, element: HTMLElement) {
   const elementRect = element.getBoundingClientRect();
   if (container) {
     const containerRect = container.getBoundingClientRect();
@@ -64,10 +64,7 @@ function isElementVisibleInContainer(container: HTMLElement | null, element: HTM
   return elementRect.top >= 0 && elementRect.bottom <= window.innerHeight;
 }
 
-function normalizePluginMessage(
-  input: PluginMessageBubbleMessage,
-  fallbackId: number,
-): { message: ChatMessage; hasFilePeer: boolean } {
+function normalizePluginMessage(input: PluginMessageBubbleMessage, fallbackId: number) {
   const hasFilePeer = Boolean(input.peer && input.peer.uin > 0);
   const message: ChatMessage = {
     id: typeof input.id === 'number' ? input.id : fallbackId,
@@ -88,7 +85,7 @@ function normalizePluginMessage(
   return { message, hasFilePeer };
 }
 
-function isGreyTipRow(message: ChatMessage, forceBubble: boolean): boolean {
+function isGreyTipRow(message: ChatMessage, forceBubble: boolean) {
   if (forceBubble) return false;
   return recallNoticeParts(message) !== undefined || noticeSegment(message) !== undefined;
 }
@@ -118,11 +115,11 @@ function sameMessageSender(
   return !prevAvatar && !currAvatar;
 }
 
-function replyPeerScope(peer: Peer | undefined): string {
+function replyPeerScope(peer: Peer | undefined) {
   return peer && peer.uin > 0 ? peerKey(peer) : '';
 }
 
-function replySeqKey(scope: string, seq: number): string {
+function replySeqKey(scope: string, seq: number) {
   return `${scope}:${seq}`;
 }
 
@@ -203,7 +200,7 @@ export function StaticMessageBubble({
   const effectiveMessageKey = messageKey ?? input.id ?? reactId;
   const effectiveAvatarUrl = avatarUrl !== undefined ? avatarUrl : input.sender?.avatarUrl;
   const effectiveAvatarFallback = avatarFallback !== undefined ? avatarFallback : input.sender?.avatarFallback;
-  const topSpacing: 'none' | 'continued' | 'group' =
+  const topSpacing =
     separated === true
       ? 'none'
       : continued === true
@@ -469,24 +466,22 @@ export function StaticMessageList({
   }, [members, singleGroupUin, cachedSingleGroupMembers.data]);
 
   const resolveMemberForRow = useCallback(
-    (peer: Peer, uin: number): GroupMember | undefined => {
+    (peer: Peer, uin: number) => {
       if (uin <= 0) return undefined;
       if (explicitMemberMap) return explicitMemberMap.get(uin);
       if (peer.scene !== 'group' || peer.uin <= 0) return undefined;
       if (peer.uin === singleGroupUin && singleGroupMemberMap) return singleGroupMemberMap.get(uin);
-      const cached = queryClient.getQueryData<GroupMember[]>(core.contacts.members.queryKey({ group: peer.uin }));
+      const cached = queryClient.getQueryData(core.contacts.members.queryKey({ group: peer.uin }));
       return cached?.find((member) => member.uin === uin);
     },
     [explicitMemberMap, singleGroupMemberMap, singleGroupUin],
   );
 
   const resolveLevelInfoForRow = useCallback(
-    (peer: Peer): GroupMemberLevelInfo | undefined => {
+    (peer: Peer) => {
       if (peer.scene !== 'group' || peer.uin <= 0) return undefined;
       if (peer.uin === singleGroupUin && cachedSingleGroupLevelInfo.data) return cachedSingleGroupLevelInfo.data;
-      return queryClient.getQueryData<GroupMemberLevelInfo>(
-        core.contacts.memberLevelInfo.queryKey({ group: peer.uin }),
-      );
+      return queryClient.getQueryData(core.contacts.memberLevelInfo.queryKey({ group: peer.uin }));
     },
     [singleGroupUin, cachedSingleGroupLevelInfo.data],
   );
@@ -537,7 +532,7 @@ export function StaticMessageList({
   }, []);
 
   const scrollToRow = useCallback(
-    (targetKey: string, options?: { flash?: boolean; behavior?: 'auto' | 'smooth' }): boolean => {
+    (targetKey: string, options?: { flash?: boolean; behavior?: 'auto' | 'smooth' }) => {
       const element = rowElementsRef.current.get(targetKey);
       if (!element) return false;
       const behavior = options?.behavior ?? (getReducedMotion() ? 'auto' : 'smooth');
@@ -611,7 +606,7 @@ export function StaticMessageList({
       return <MessageTimeSeparator key={row.key} time={row.time} />;
     }
     const senderMember = resolveMemberForRow(row.message.peer, row.message.sender.uin);
-    const rowResolveSenderName = (uin: number): string | undefined => {
+    const rowResolveSenderName = (uin: number) => {
       const direct = resolveSenderName?.(uin);
       if (direct !== undefined) return direct;
       const member = resolveMemberForRow(row.message.peer, uin);

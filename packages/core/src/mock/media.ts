@@ -28,7 +28,7 @@ export interface Picture {
   scene?: 'terminal' | 'sunset';
 }
 
-function terminalIllustration(width: number, height: number): string {
+function terminalIllustration(width: number, height: number) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="${width}" height="${height}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -73,7 +73,7 @@ function terminalIllustration(width: number, height: number): string {
   return svgUrl(svg);
 }
 
-function sunsetIllustration(width: number, height: number): string {
+function sunsetIllustration(width: number, height: number) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="${width}" height="${height}">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
@@ -156,13 +156,13 @@ const crcTable = (() => {
   return table;
 })();
 
-function crc32(bytes: Uint8Array): number {
+function crc32(bytes: Uint8Array) {
   let crc = 0xffffffff;
   for (const byte of bytes) crc = (crcTable[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function pngChunk(type: string, data: Uint8Array): Uint8Array {
+function pngChunk(type: string, data: Uint8Array) {
   const chunk = new Uint8Array(12 + data.byteLength);
   const view = new DataView(chunk.buffer);
   view.setUint32(0, data.byteLength, false);
@@ -324,14 +324,14 @@ const mockVp8Frames = {
   ],
 } as const;
 
-function ebmlVint(value: number): Uint8Array {
+function ebmlVint(value: number) {
   if (value < 0x7f) return Uint8Array.from([0x80 | value]);
   if (value < 0x3fff) return Uint8Array.from([0x40 | (value >> 8), value & 0xff]);
   if (value < 0x1fffff) return Uint8Array.from([0x20 | (value >> 16), (value >> 8) & 0xff, value & 0xff]);
   return Uint8Array.from([0x10 | (value >> 24), (value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff]);
 }
 
-function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+function concatBytes(parts: readonly Uint8Array[]) {
   let total = 0;
   for (const part of parts) total += part.byteLength;
   const out = new Uint8Array(total);
@@ -343,11 +343,11 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-function ebmlEl(id: readonly number[], data: Uint8Array): Uint8Array {
+function ebmlEl(id: readonly number[], data: Uint8Array) {
   return concatBytes([Uint8Array.from(id), ebmlVint(data.byteLength), data]);
 }
 
-function ebmlUint(id: readonly number[], value: number): Uint8Array {
+function ebmlUint(id: readonly number[], value: number) {
   const bytes: number[] = [];
   let remaining = value;
   do {
@@ -357,13 +357,13 @@ function ebmlUint(id: readonly number[], value: number): Uint8Array {
   return ebmlEl(id, Uint8Array.from(bytes));
 }
 
-function ebmlFloat64(id: readonly number[], value: number): Uint8Array {
+function ebmlFloat64(id: readonly number[], value: number) {
   const buf = new Uint8Array(8);
   new DataView(buf.buffer).setFloat64(0, value, false);
   return ebmlEl(id, buf);
 }
 
-function ebmlAscii(id: readonly number[], text: string): Uint8Array {
+function ebmlAscii(id: readonly number[], text: string) {
   return ebmlEl(id, Uint8Array.from(Buffer.from(text, 'ascii')));
 }
 

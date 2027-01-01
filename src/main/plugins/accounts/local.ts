@@ -60,7 +60,7 @@ const trpcCodeByKind = {
   internal: 'INTERNAL_SERVER_ERROR',
 } satisfies Record<AppErrorKind | 'internal', TRPCError['code']>;
 
-function toUploadTrpcError(error: LocalFileUploadError): TRPCError {
+function toUploadTrpcError(error: LocalFileUploadError) {
   return new TRPCError({ code: trpcCodeByKind[error.kind], message: error.message });
 }
 
@@ -263,7 +263,7 @@ export class LocalAccountBackend implements AccountRunner {
     });
   }
 
-  private async runTransition<T>(task: () => Promise<T>): Promise<T> {
+  private async runTransition<T>(task: () => Promise<T>) {
     if (this.stopping) {
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '应用正在退出' });
     }
@@ -278,7 +278,7 @@ export class LocalAccountBackend implements AccountRunner {
     }
   }
 
-  private startCurrentChild(initialSettings?: AccountSettings): Promise<void> {
+  private startCurrentChild(initialSettings?: AccountSettings) {
     clearTimeout(this.restartTimer);
     const { profileId, profileDir } = this.profiles.resolveActiveTarget();
     const child = utilityProcess.fork(this.options.entry, [], { serviceName: 'Cecilia Account', stdio: 'inherit' });
@@ -541,7 +541,7 @@ export class LocalAccountBackend implements AccountRunner {
     };
   }
 
-  private ensureCoreSession(): PortCoreRpcSession | undefined {
+  private ensureCoreSession() {
     if (this.stopping || !this.child) return undefined;
     if (this.coreSession && !this.coreSession.isClosed) return this.coreSession;
     const { port1, port2 } = new MessageChannelMain();

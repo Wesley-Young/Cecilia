@@ -16,7 +16,7 @@ import { parseInlineNodes } from './inline.ts';
 
 let cachedMockVideoDataUrl: string | undefined;
 
-function getMockVideoDataUrl(): string {
+function getMockVideoDataUrl() {
   if (!cachedMockVideoDataUrl) {
     const webm = synthesizeMockWebm(false, 13);
     cachedMockVideoDataUrl = `data:video/webm;base64,${Buffer.from(webm.buffer, webm.byteOffset, webm.byteLength).toString('base64')}`;
@@ -24,7 +24,7 @@ function getMockVideoDataUrl(): string {
   return cachedMockVideoDataUrl;
 }
 
-function svgCardDataUrl(title: string, subtitle: string, from: string, to: string, width = 960, height = 640): string {
+function svgCardDataUrl(title: string, subtitle: string, from: string, to: string, width = 960, height = 640) {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
@@ -457,7 +457,7 @@ const feedPageSize = 4;
 const commentPageSize = 4;
 const replyPageSize = 3;
 
-function findMockFeed(dataset: readonly MockFeedDataset[], ref: QzoneFeedRef): MockFeedDataset | undefined {
+function findMockFeed(dataset: readonly MockFeedDataset[], ref: QzoneFeedRef) {
   const keys = [ref.feedId, ref.ugcId, ref.ufKey].filter(Boolean);
   return dataset.find((entry) => {
     const targetRef = entry.detail.ref;
@@ -466,7 +466,7 @@ function findMockFeed(dataset: readonly MockFeedDataset[], ref: QzoneFeedRef): M
   });
 }
 
-function parseOffset(attachInfo?: string): number {
+function parseOffset(attachInfo?: string) {
   const offset = Number(attachInfo ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) throw new AppError('bad_request', '分页参数无效');
   return offset;

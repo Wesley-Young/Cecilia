@@ -84,7 +84,7 @@ export interface HistoryWindowPage {
 }
 
 /** Whether an existing stored row holds a legacy market face without protocol metadata that the incoming copy supplies. */
-function needsMarketFaceBackfill(existingJson: string, incoming: readonly Segment[]): boolean {
+function needsMarketFaceBackfill(existingJson: string, incoming: readonly Segment[]) {
   if (!existingJson.includes('"market-face"')) return false;
   if (!incoming.some((segment) => segment.type === 'market-face' && hasMarketFaceMetadata(segment))) return false;
   const existing = JSON.parse(existingJson) as Segment[];
@@ -92,7 +92,7 @@ function needsMarketFaceBackfill(existingJson: string, incoming: readonly Segmen
 }
 
 /** Whether an existing stored row holds an outgoing merged-forward card missing its server `resId`. */
-function needsForwardResIdBackfill(existingJson: string, incoming: readonly Segment[]): boolean {
+function needsForwardResIdBackfill(existingJson: string, incoming: readonly Segment[]) {
   if (!existingJson.includes('"resId":""')) return false;
   return incoming.some((segment) => segment.type === 'forward' && segment.resId.length > 0);
 }
@@ -101,7 +101,7 @@ const longMsgPlaceholderTitle = '标题';
 const longMsgPlaceholderSummary = '点击查看完整消息';
 
 /** Whether `segments` is a single QQ LongMsg degradation wrapper (`标题` / `点击查看完整消息`, empty preview). */
-function isLongMsgPlaceholder(segments: readonly Segment[]): boolean {
+function isLongMsgPlaceholder(segments: readonly Segment[]) {
   if (segments.length !== 1) return false;
   const [only] = segments;
   return (
@@ -112,7 +112,7 @@ function isLongMsgPlaceholder(segments: readonly Segment[]): boolean {
   );
 }
 
-function parseStoredSegments(json: string): Segment[] | undefined {
+function parseStoredSegments(json: string) {
   try {
     return JSON.parse(json) as Segment[];
   } catch {
@@ -127,7 +127,7 @@ function parseStoredSegments(json: string): Segment[] | undefined {
  *
  * Introduced in v0.26.2 (2026-12-28) to self-heal historical LongMsg placeholder rows when history refreshes.
  */
-function needsLongMsgPlaceholderBackfill(existingJson: string, incoming: readonly Segment[]): boolean {
+function needsLongMsgPlaceholderBackfill(existingJson: string, incoming: readonly Segment[]) {
   if (!existingJson.includes('"forward"')) return false;
   const existing = parseStoredSegments(existingJson);
   if (!existing || !isLongMsgPlaceholder(existing)) return false;
@@ -146,7 +146,7 @@ function needsLongMsgPlaceholderBackfill(existingJson: string, incoming: readonl
  * Whether a degraded LongMsg placeholder echo should not overwrite a locally authored non-forward outgoing message
  * (for example, when `SsoRecvLongMsg` transiently fails or races right after sending an image).
  */
-function shouldPreserveOutgoingOverLongMsgPlaceholder(existingJson: string, incoming: readonly Segment[]): boolean {
+function shouldPreserveOutgoingOverLongMsgPlaceholder(existingJson: string, incoming: readonly Segment[]) {
   if (!isLongMsgPlaceholder(incoming)) return false;
   const existing = parseStoredSegments(existingJson);
   if (!existing || existing.length === 0) return false;
@@ -356,7 +356,7 @@ export class ChatStore {
     return saved;
   }
 
-  private enqueueDataline<T>(deviceUin: number, task: () => Promise<T>): Promise<T> {
+  private enqueueDataline<T>(deviceUin: number, task: () => Promise<T>) {
     const previous = this.datalineQueues.get(deviceUin) ?? Promise.resolve();
     const next = previous.then(task);
     const tail = next.then(
@@ -461,7 +461,7 @@ export class ChatStore {
    * Assigns a locally synthesized monotonic `seq` to a pending outgoing Dataline message once `DatalineApi` confirms
    * delivery, and registers its session dedup key so any live echo or subsequent InfoSync replay is skipped.
    */
-  private finalizeSentDataline(id: number, peer: Peer, time: number, dedupKey?: string): Promise<void> {
+  private finalizeSentDataline(id: number, peer: Peer, time: number, dedupKey?: string) {
     return this.enqueueDataline(peer.uin, async () => {
       const outcome = await this.db.transaction().execute(async (trx) => {
         if (dedupKey) {
@@ -785,7 +785,7 @@ export class ChatStore {
   }
 
   /** Resolves a participant's display name for a grey-tip notice, falling back to friend/self names and UIN. */
-  private async noticeName(peer: Peer, uin: number, isSelf: boolean): Promise<string> {
+  private async noticeName(peer: Peer, uin: number, isSelf: boolean) {
     if (uin <= 0) return '';
     return (
       (await this.senderName(peer, uin)) ||
@@ -802,7 +802,7 @@ export class ChatStore {
     senderName: string,
     outgoing: boolean,
     segment: NoticeSegment,
-  ): Promise<ChatMessage> {
+  ) {
     const anchorSeq = await this.latestSeq(peer);
     const row = await this.db
       .insertInto('cecilia_messages')
@@ -1165,7 +1165,7 @@ export class ChatStore {
    * The sender's current name in this conversation. In groups it comes from the member list (when the group's has
    * been loaded) rather than the message, which acidify leaves without a name when it has a reply.
    */
-  private async senderName(peer: Peer, uin: number): Promise<string | undefined> {
+  private async senderName(peer: Peer, uin: number) {
     // Recalled messages fetched from the server come from uin 0; looking it up would refetch the member list.
     if (uin === 0) return undefined;
     if (peer.scene === 'dataline') return datalineNameOf(peer.uin);
@@ -1335,7 +1335,7 @@ export class ChatStore {
     return named;
   }
 
-  private incomplete(peer: Peer, sent: ChatMessage[], before: number): boolean {
+  private incomplete(peer: Peer, sent: ChatMessage[], before: number) {
     if (sent.length < historyPageSize) return true;
     if (peer.scene !== 'group') return false;
     // Group seqs have no gaps, so a full page must cover a contiguous range ending right before `before`.
@@ -1350,7 +1350,7 @@ export class ChatStore {
     wantOlder: number,
     half: number,
     latest: number,
-  ): boolean {
+  ) {
     if (!sent.some((message) => message.seq === targetSeq)) return true;
     const oldest = sent[0]?.seq ?? targetSeq;
     const newest = sent.at(-1)?.seq ?? targetSeq;
@@ -1359,7 +1359,7 @@ export class ChatStore {
     return (wantOlder < half && oldest > 1) || newest - oldest >= historyPageSize * 2;
   }
 
-  private incompleteAfter(peer: Peer, sent: ChatMessage[], after: number, upper: number, latest: number): boolean {
+  private incompleteAfter(peer: Peer, sent: ChatMessage[], after: number, upper: number, latest: number) {
     if (peer.scene === 'group') {
       const expected = upper - after;
       const first = sent[0]?.seq;
@@ -1383,7 +1383,7 @@ export class ChatStore {
     return row?.seq ?? 0;
   }
 
-  private async latestSentMessage(peer: Peer): Promise<ChatMessage | undefined> {
+  private async latestSentMessage(peer: Peer) {
     const row = await this.db
       .selectFrom('cecilia_messages')
       .selectAll()
@@ -1398,7 +1398,7 @@ export class ChatStore {
     return named ?? toChatMessage(row);
   }
 
-  private async latestMessage(peer: Peer): Promise<ChatMessage | undefined> {
+  private async latestMessage(peer: Peer) {
     const row = await this.db
       .selectFrom('cecilia_messages')
       .selectAll()
@@ -1414,7 +1414,7 @@ export class ChatStore {
     return named ?? toChatMessage(row);
   }
 
-  private async localSentPage(peer: Peer, before?: number): Promise<ChatMessage[]> {
+  private async localSentPage(peer: Peer, before?: number) {
     let query = this.db
       .selectFrom('cecilia_messages')
       .selectAll()
@@ -1426,7 +1426,7 @@ export class ChatStore {
     return rows.reverse().map(toChatMessage);
   }
 
-  private async localSentUpTo(peer: Peer, upTo: number, limit: number): Promise<ChatMessage[]> {
+  private async localSentUpTo(peer: Peer, upTo: number, limit: number) {
     const rows = await this.db
       .selectFrom('cecilia_messages')
       .selectAll()
@@ -1440,7 +1440,7 @@ export class ChatStore {
     return rows.reverse().map(toChatMessage);
   }
 
-  private async localSentAfter(peer: Peer, after: number, limit: number, maxSeq?: number): Promise<ChatMessage[]> {
+  private async localSentAfter(peer: Peer, after: number, limit: number, maxSeq?: number) {
     let query = this.db
       .selectFrom('cecilia_messages')
       .selectAll()
@@ -1453,7 +1453,7 @@ export class ChatStore {
     return rows.map(toChatMessage);
   }
 
-  private async localUnsentRange(peer: Peer, lower?: number, upper?: number): Promise<ChatMessage[]> {
+  private async localUnsentRange(peer: Peer, lower?: number, upper?: number) {
     let query = this.db
       .selectFrom('cecilia_messages')
       .selectAll()
@@ -1482,7 +1482,7 @@ export class ChatStore {
     return this.searchIndex.getIndexState();
   }
 
-  private async hasLocalOlderSent(peer: Peer, oldestSeq: number): Promise<boolean> {
+  private async hasLocalOlderSent(peer: Peer, oldestSeq: number) {
     const row = await this.db
       .selectFrom('cecilia_messages')
       .select('id')

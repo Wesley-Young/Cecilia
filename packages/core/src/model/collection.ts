@@ -423,7 +423,7 @@ export type CollectImageInput =
       customGroupId?: number | undefined;
     };
 
-function escapeCollectionHtmlText(text: string): string {
+function escapeCollectionHtmlText(text: string) {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -434,7 +434,7 @@ function escapeCollectionHtmlText(text: string): string {
     .replace(/\n/g, '<br/>');
 }
 
-function escapeCollectionHtmlAttr(value: string): string {
+function escapeCollectionHtmlAttr(value: string) {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -443,14 +443,14 @@ function escapeCollectionHtmlAttr(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function formatCollectionPicUriForHtml(uri: string): string {
+function formatCollectionPicUriForHtml(uri: string) {
   if (!uri) return '';
   if (uri.startsWith('data:')) return uri;
   if (uri.endsWith('/0')) return uri;
   return uri.endsWith('/') ? `${uri}0` : `${uri}/0`;
 }
 
-function wrapCollectionSections(fragments: readonly string[]): string {
+function wrapCollectionSections(fragments: readonly string[]) {
   if (fragments.length === 0) return '';
   return fragments
     .map((fragment, index) =>

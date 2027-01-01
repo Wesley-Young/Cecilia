@@ -1,5 +1,5 @@
 import { pluginApiVersion } from '@acidify/cecilia-plugin-sdk';
-import type { CeciliaRendererSdk, HostPlatform, HostTheme, SearchFields } from '@acidify/cecilia-plugin-sdk/renderer';
+import type { CeciliaRendererSdk, HostTheme, SearchFields } from '@acidify/cecilia-plugin-sdk/renderer';
 import type { CeciliaUiBridge } from '@acidify/cecilia-plugin-sdk/ui';
 import { toast } from '@heroui/react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,9 +12,7 @@ import { hasCustomWindowControls } from '@/lib/preferences';
 import { SearchIndex } from '@/lib/search';
 import { openExternalLink } from './registry';
 
-export type { CeciliaRendererSdk };
-
-function detectPlatform(): HostPlatform {
+function detectPlatform() {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   if (/Mac/i.test(ua)) return 'darwin';
   if (/Win/i.test(ua)) return 'win32';
@@ -22,7 +20,7 @@ function detectPlatform(): HostPlatform {
   return 'unknown';
 }
 
-function currentTheme(): HostTheme {
+function currentTheme() {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 

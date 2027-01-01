@@ -26,7 +26,7 @@ const touchIntervalMs = 60 * 60 * 1000;
 /** How many files are stat-ed or removed at a time when the whole directory is gone through. */
 const sweepBatchSize = 64;
 
-function assertProfileId(accountId: string): string {
+function assertProfileId(accountId: string) {
   if (!safeProfile.test(accountId)) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
@@ -91,7 +91,7 @@ interface DownloadWaiter {
   cancel: () => void;
 }
 
-function abortedError(): TRPCError {
+function abortedError() {
   return new TRPCError({ code: 'CLIENT_CLOSED_REQUEST', message: '图片加载已取消' });
 }
 
@@ -445,15 +445,15 @@ export class ImageCache {
     }
   }
 
-  private cacheDirOf(profileId: string): string {
+  private cacheDirOf(profileId: string) {
     return join(this.profilesDir, profileId, 'image-cache');
   }
 
-  private importedDirOf(profileId: string): string {
+  private importedDirOf(profileId: string) {
     return join(this.profilesDir, profileId, 'imported-media', 'images');
   }
 
-  private importedIndexOf(profileId: string): Promise<ProfileIndex> {
+  private importedIndexOf(profileId: string) {
     let pending = this.importedIndexes.get(profileId);
     if (!pending) {
       pending = this.scanDir(this.importedDirOf(profileId));
@@ -483,11 +483,11 @@ export class ImageCache {
     return { names, bytes };
   }
 
-  private publicUrlOf(profileId: string, name: string): string {
+  private publicUrlOf(profileId: string, name: string) {
     return `${imagesUrlPrefix}/${encodeURIComponent(profileId)}/${name}`;
   }
 
-  private indexOf(profileId: string): Promise<ProfileIndex> {
+  private indexOf(profileId: string) {
     let index = this.indexes.get(profileId);
     if (!index) {
       index = this.loadIndex(profileId);
@@ -496,7 +496,7 @@ export class ImageCache {
     return index;
   }
 
-  private async loadIndex(profileId: string): Promise<ProfileIndex> {
+  private async loadIndex(profileId: string) {
     const index: ProfileIndex = { names: new Map(), bytes: 0 };
     const cacheDir = this.cacheDirOf(profileId);
     let listed: string[];
@@ -695,7 +695,7 @@ export class ImageCache {
    * through a chat asks for every picture passed, and the ones wanted now are those of the place scrolled to.
    * Aborting `signal` while queued removes the waiter immediately without ever claiming a download slot.
    */
-  private async withDownloadSlot<T>(signal: AbortSignal, onQueued: () => void, task: () => Promise<T>): Promise<T> {
+  private async withDownloadSlot<T>(signal: AbortSignal, onQueued: () => void, task: () => Promise<T>) {
     if (this.controller.signal.aborted || signal.aborted) throw abortedError();
     if (this.activeDownloads >= maxConcurrentDownloads) {
       onQueued();

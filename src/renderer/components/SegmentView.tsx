@@ -7,6 +7,7 @@ import {
   summarize,
   type VideoSegment,
 } from '@acidify/cecilia-core/model/segment';
+import type { ContentFileContext, ContentMarkdownSource } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -31,11 +32,9 @@ import CoverImage from '@/components/CoverImage';
 import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { FaceView, type InlineFaceSize, InlineSummary } from '@/components/FaceView';
-import type { FileContext } from '@/components/FileCard';
 import { ImageProgressRing, imageProgressLabel, useDelayedVisible } from '@/components/ImageProgressRing';
 import { isPicture, type PictureSegment, pictureItemId, useImageViewer } from '@/components/ImageViewer';
 import { LinkedText } from '@/components/LinkedText';
-import type { MarkdownSource } from '@/components/MarkdownView';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { useVideoViewer } from '@/components/VideoViewer';
 import {
@@ -83,7 +82,7 @@ import { startPictureDrag } from '@/lib/image-drop';
 import { core, coreClient, errorMessage, queryClient } from '@/lib/rpc';
 import { isAbortError, openVideoExternal, saveVideoFile } from '@/lib/video-cache';
 
-export { isPicture, type PictureSegment };
+export { isPicture };
 
 /** Images are scaled down to fit this box, keeping their shape. */
 const imageBox = 240;
@@ -110,7 +109,7 @@ function copySelection(parts: readonly ClipboardPart[]) {
   copyParts(parts).catch(() => toast.danger('复制失败'));
 }
 
-const isBlockMedia = (segment: Segment): boolean => isPicture(segment) || segment.type === 'video';
+const isBlockMedia = (segment: Segment) => isPicture(segment) || segment.type === 'video';
 
 /** Pictures and videos take lines of their own, so the line breaks next to them would only leave blank lines. */
 export function trimAroundPictures(segments: readonly Segment[]): Segment[] {
@@ -598,7 +597,7 @@ export function VideoView({
   };
   const url = useQuery(core.media.videoThumbnailUrl.queryOptions(videoThumbInput, { staleTime: imageUrlLifetime }));
   const imageRef = useRef<HTMLImageElement>(null);
-  const refreshedUrlRef = useRef<string | undefined>(undefined);
+  const refreshedUrlRef = useRef<string>(undefined);
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
@@ -860,8 +859,8 @@ export function SegmentView({
   outgoing?: boolean;
   transformText?: TextTransform;
   faceSize?: InlineFaceSize;
-  fileContext?: FileContext;
-  markdownSource?: MarkdownSource;
+  fileContext?: ContentFileContext;
+  markdownSource?: ContentMarkdownSource;
   /** Spacing and corners of an inline image, so the bubble around it can inset it evenly. */
   pictureClassName?: string;
   resolveSenderName?: (uin: number) => string | undefined;
@@ -1083,7 +1082,7 @@ export function ReplyQuote({
 }
 
 /** Whether the message body (ignoring any reply quote and blank text) consists solely of normal faces. */
-function isFacesOnly(segments: readonly Segment[]): boolean {
+function isFacesOnly(segments: readonly Segment[]) {
   let hasFace = false;
   for (const segment of segments) {
     if (segment.type === 'reply') continue;
@@ -1101,7 +1100,7 @@ function isFacesOnly(segments: readonly Segment[]): boolean {
  * An image among text sits `--bubble-inset` inside the bubble's edge, with corners concentric to the bubble's, instead
  * of floating in the text padding. The negative margins cancel the bubble's padding down to that inset.
  */
-function insetPictureClass(first: boolean, last: boolean): string {
+function insetPictureClass(first: boolean, last: boolean) {
   // Full class names, so Tailwind finds them in the source.
   const top = first ? 'mt-[calc(var(--bubble-inset)-var(--bubble-pad-y))]' : 'mt-(--bubble-gap)';
   const bottom = last ? 'mb-[calc(var(--bubble-inset)-var(--bubble-pad-y))]' : 'mb-(--bubble-gap)';
@@ -1136,9 +1135,9 @@ export function ContentBubble({
   /** Stable key of the enclosing message, used to identify pictures and voice segments. */
   messageKey?: string | number;
   outgoing?: boolean;
-  fileContext?: FileContext;
+  fileContext?: ContentFileContext;
   /** Chat and sender context passed down to Markdown interactive links (`inlinecmd` / `show_pslcard`). */
-  markdownSource?: MarkdownSource;
+  markdownSource?: ContentMarkdownSource;
   /** Resolves a quoted sender's current display name in group chats. */
   resolveSenderName?: (uin: number) => string | undefined;
   /** Whether the current user may mention everyone (`@全体成员`). */

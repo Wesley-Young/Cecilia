@@ -32,7 +32,7 @@ interface PersistedGroupCategoriesFile {
   assignments: Record<string, string>;
 }
 
-function isPositiveSafeUin(uin: number): boolean {
+function isPositiveSafeUin(uin: number) {
   return Number.isSafeInteger(uin) && uin > 0;
 }
 
@@ -116,7 +116,7 @@ function parsePersistedFile(raw: unknown, logger: Logger): PersistedGroupCategor
   };
 }
 
-function validateName(raw: string): string {
+function validateName(raw: string) {
   const trimmed = raw.trim();
   if (!trimmed) throw new AppError('bad_request', '分组名称不能为空');
   if (trimmed.length > maxGroupCategoryNameLength) {
@@ -125,7 +125,7 @@ function validateName(raw: string): string {
   return trimmed;
 }
 
-function sameAssignments(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+function sameAssignments(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>) {
   const aKeys = Object.keys(a);
   const bKeys = Object.keys(b);
   if (aKeys.length !== bKeys.length) return false;
@@ -142,8 +142,8 @@ function sameAssignments(a: Readonly<Record<string, string>>, b: Readonly<Record
 export class GroupCategoryStore {
   private readonly profileDir: string | null;
   private readonly logger: Logger;
-  private data: PersistedGroupCategoriesFile = emptyFile();
-  private queue: Promise<void> = Promise.resolve();
+  private data = emptyFile();
+  private queue = Promise.resolve();
 
   constructor(profileDir: string | null, logger: Logger) {
     this.profileDir = profileDir;
@@ -326,7 +326,7 @@ export class GroupCategoryStore {
 
   private mutate(
     transform: (current: PersistedGroupCategoriesFile, now: number) => PersistedGroupCategoriesFile | null,
-  ): Promise<GroupCategoriesState> {
+  ) {
     const run = this.queue.then(async () => {
       const next = transform(this.data, Date.now());
       if (!next) return this.snapshot();
@@ -341,7 +341,7 @@ export class GroupCategoryStore {
     return run;
   }
 
-  private async writeToDisk(payload: PersistedGroupCategoriesFile): Promise<void> {
+  private async writeToDisk(payload: PersistedGroupCategoriesFile) {
     if (!this.profileDir) return;
     const finalPath = join(this.profileDir, storeFileName);
     const tmpPath = join(this.profileDir, `.${storeFileName}.${randomBytes(6).toString('hex')}.tmp`);

@@ -44,7 +44,7 @@ const videoMimeTypes: Record<string, string> = {
  * Streams a closed byte range `[start, end]` from an already-open `FileHandle`, closing the handle as soon as the
  * range finishes or Chromium cancels the request (e.g. on seek).
  */
-function streamFileRange(handle: FileHandle, start: number, end: number): ReadableStream<Uint8Array> {
+function streamFileRange(handle: FileHandle, start: number, end: number) {
   let active: FileHandle | undefined = handle;
   let position = start;
   const close = () => {

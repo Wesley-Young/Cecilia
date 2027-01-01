@@ -103,13 +103,13 @@ const SCROLL_KEYS = new Set([
   ' ',
 ]);
 
-function targetElement(target: EventTarget | null): Element | null {
+function targetElement(target: EventTarget | null) {
   if (target instanceof Element) return target;
   if (target instanceof Node) return target.parentElement;
   return null;
 }
 
-function isEditableTarget(el: Element | null): boolean {
+function isEditableTarget(el: Element | null) {
   if (!el) return false;
   return (
     el.closest(
@@ -118,11 +118,11 @@ function isEditableTarget(el: Element | null): boolean {
   );
 }
 
-function clamp(value: number, min: number, max: number): number {
+function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-function parseRadius(value: string): number {
+function parseRadius(value: string) {
   const n = Number.parseFloat(value);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -131,14 +131,14 @@ function parseRadius(value: string): number {
  * Computes how far along an edge a scrollbar must stay inset so its pill clears a rounded corner of radius `r`.
  * Uses circle chord geometry at distance `EDGE_INSET` from the edge.
  */
-function cornerInset(radius: number): number {
+function cornerInset(radius: number) {
   if (radius <= EDGE_INSET) return MIN_END_INSET;
   const dx = radius - EDGE_INSET;
   const inset = Math.ceil(radius - Math.sqrt(Math.max(0, radius * radius - dx * dx))) + 1;
   return Math.max(MIN_END_INSET, inset);
 }
 
-function isIgnoredElement(el: HTMLElement, overlayRoot: HTMLElement): boolean {
+function isIgnoredElement(el: HTMLElement, overlayRoot: HTMLElement) {
   if (
     el === document.documentElement ||
     el === document.body ||
@@ -154,11 +154,11 @@ function isIgnoredElement(el: HTMLElement, overlayRoot: HTMLElement): boolean {
   return false;
 }
 
-function isOccludedByModal(el: HTMLElement): boolean {
+function isOccludedByModal(el: HTMLElement) {
   return el.closest('[aria-hidden="true"], [inert]') !== null;
 }
 
-function isOverflowScrollable(value: string): boolean {
+function isOverflowScrollable(value: string) {
   return value === 'auto' || value === 'scroll';
 }
 
@@ -167,17 +167,17 @@ function isOverflowScrollable(value: string): boolean {
  * dimensions synchronously via `flushSync` inside a deeper item `ResizeObserver`. Watching them with a
  * `ResizeObserver` triggers Chromium's undelivered-notifications loop error, so we observe `style` mutations instead.
  */
-function isVirtualSizingContainer(el: Element): boolean {
+function isVirtualSizingContainer(el: Element) {
   return el instanceof HTMLElement && el.style.contain.includes('size') && el.style.overflowAnchor === 'none';
 }
 
-function hasAxisOverflow(el: HTMLElement, axis: Axis): boolean {
+function hasAxisOverflow(el: HTMLElement, axis: Axis) {
   return axis === 'y'
     ? el.clientHeight > 0 && el.scrollHeight > el.clientHeight + OVERFLOW_EPSILON
     : el.clientWidth > 0 && el.scrollWidth > el.clientWidth + OVERFLOW_EPSILON;
 }
 
-function isAxisScrollable(el: HTMLElement, axis: Axis, style?: CSSStyleDeclaration): boolean {
+function isAxisScrollable(el: HTMLElement, axis: Axis, style?: CSSStyleDeclaration) {
   if (!hasAxisOverflow(el, axis)) return false;
   const resolved = style ?? getComputedStyle(el);
   return isOverflowScrollable(axis === 'y' ? resolved.overflowY : resolved.overflowX);
@@ -263,13 +263,13 @@ function computeCornerInsets(el: HTMLElement, inner: Rect, style: CSSStyleDeclar
   };
 }
 
-function wheelDeltaPx(delta: number, mode: number, pageSize: number): number {
+function wheelDeltaPx(delta: number, mode: number, pageSize: number) {
   if (mode === WheelEvent.DOM_DELTA_LINE) return delta * WHEEL_LINE_PX;
   if (mode === WheelEvent.DOM_DELTA_PAGE) return delta * pageSize;
   return delta;
 }
 
-function applyWheelAxis(start: HTMLElement, axis: Axis, delta: number, overlayRoot: HTMLElement): boolean {
+function applyWheelAxis(start: HTMLElement, axis: Axis, delta: number, overlayRoot: HTMLElement) {
   if (delta === 0) return false;
   let el: HTMLElement | null = start;
   while (el && el !== document.documentElement) {
@@ -332,7 +332,7 @@ export default function OverlayScrollbars() {
     let lastKeyScrollTarget: Element | null = null;
     let activePointerTarget: Element | null = null;
 
-    const hasUserScrollIntent = (container: HTMLElement): boolean => {
+    const hasUserScrollIntent = (container: HTMLElement) => {
       const now = performance.now();
       const gestureUntil = userScrollGestureUntil.get(container) ?? 0;
       const matched =
@@ -353,7 +353,7 @@ export default function OverlayScrollbars() {
       return matched;
     };
 
-    const getKey = (el: HTMLElement, axis: Axis): string => {
+    const getKey = (el: HTMLElement, axis: Axis) => {
       let id = elementIds.get(el);
       if (id === undefined) {
         id = nextElementId++;
@@ -619,7 +619,7 @@ export default function OverlayScrollbars() {
           entry.insets = computeCornerInsets(el, inner, elStyle);
         }
 
-        const otherAxis: Axis = axis === 'y' ? 'x' : 'y';
+        const otherAxis = axis === 'y' ? 'x' : 'y';
         const hasBothAxes = isAxisScrollable(el, otherAxis, elStyle);
 
         if (axis === 'y') {
@@ -693,7 +693,7 @@ export default function OverlayScrollbars() {
       }
     };
 
-    const syncEntryImmediate = (entry: BarEntry, forceLayout: boolean, knownStyle?: CSSStyleDeclaration): boolean => {
+    const syncEntryImmediate = (entry: BarEntry, forceLayout: boolean, knownStyle?: CSSStyleDeclaration) => {
       const metrics = measureEntry(entry, forceLayout, knownStyle);
       if (!metrics) {
         destroyEntry(entry);
@@ -851,7 +851,7 @@ export default function OverlayScrollbars() {
       }
     };
 
-    const isPointOnThumb = (entry: BarEntry, x: number, y: number): boolean => {
+    const isPointOnThumb = (entry: BarEntry, x: number, y: number) => {
       if (entry.axis === 'y') {
         const thumbTop = entry.trackTop + entry.thumbOffset;
         return (

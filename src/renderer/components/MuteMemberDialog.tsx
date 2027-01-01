@@ -28,7 +28,7 @@ const quickPresets: readonly { minutes: number; label: string }[] = [
   { minutes: 30 * minutesPerDay, label: '30 天' },
 ];
 
-function clampMinutes(value: number): number {
+function clampMinutes(value: number) {
   if (!Number.isFinite(value)) return minMuteMinutes;
   return Math.min(maxMuteMinutes, Math.max(minMuteMinutes, Math.round(value)));
 }

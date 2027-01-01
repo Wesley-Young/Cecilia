@@ -284,7 +284,7 @@ export function getMockForwardedMessages(resId: string, now: number): ForwardedM
   ];
 }
 
-function mockLightAppIcon(hue: number, label: string): string {
+function mockLightAppIcon(hue: number, label: string) {
   return svgUrl(
     `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" rx="7" fill="hsl(${hue} 70% 52%)"/><text x="16" y="21" text-anchor="middle" fill="#fff" font-size="16" font-family="sans-serif" font-weight="600">${label}</text></svg>`,
   );

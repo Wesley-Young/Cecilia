@@ -41,7 +41,6 @@ import { clearVoiceCache } from '@/lib/voice-player';
 type StorageStats = ShellOutputs['storage']['stats'];
 type CategoryStats = StorageStats['categories'][number];
 type CategoryId = CategoryStats['id'];
-type ClearableCategoryId = ClearableCacheCategoryId;
 
 const categoryLabels = {
   images: '图片缓存',
@@ -141,14 +140,14 @@ const folderRows = [
   { target: 'downloads', label: '下载目录', icon: FolderDown },
 ] as const satisfies readonly { target: StorageFolderTarget; label: string; icon: typeof FolderOpen }[];
 
-function categoryDetail(item: CategoryStats): string | undefined {
+function categoryDetail(item: CategoryStats) {
   if (item.count === null || item.count <= 0) return undefined;
   return `${item.count} ${categoryUnitLabels[item.id]}`;
 }
 
-function invalidateRendererCaches(cleared: readonly ClearableCategoryId[] | undefined) {
+function invalidateRendererCaches(cleared: readonly ClearableCacheCategoryId[] | undefined) {
   const all = !cleared || cleared.length === 0;
-  const set = new Set<ClearableCategoryId>(cleared);
+  const set = new Set(cleared);
   if (all || set.has('images') || set.has('imported-media')) {
     void queryClient.invalidateQueries({ queryKey: chatImageKey });
   }
@@ -419,7 +418,7 @@ function NtqqImportCard({ dialogOpen, onOpen }: NtqqImportCardProps) {
 
 /** Settings section showing local desktop cache breakdown, cleanup, limits, downloaded files, and folder shortcuts. */
 export default function StorageSection() {
-  const [clearingTarget, setClearingTarget] = useState<'all' | ClearableCategoryId | null>(null);
+  const [clearingTarget, setClearingTarget] = useState<'all' | ClearableCacheCategoryId | null>(null);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const systemInfo = useQuery(shell.system.info.queryOptions());
@@ -492,11 +491,11 @@ export default function StorageSection() {
   const isClearing = clearMutation.isPending;
   const isRefreshing = stats.isFetching && !isClearing;
   const accountCategories = data.categories.filter(
-    (item): item is CategoryStats & { id: ClearableCategoryId } => item.scope === 'account',
+    (item): item is CategoryStats & { id: ClearableCacheCategoryId } => item.scope === 'account',
   );
   const otherAccounts = data.categories.find((item) => item.id === 'other-accounts');
   const globalCategories = data.categories.filter(
-    (item): item is CategoryStats & { id: ClearableCategoryId } => item.scope === 'global',
+    (item): item is CategoryStats & { id: ClearableCacheCategoryId } => item.scope === 'global',
   );
   const barSegments = data.categories
     .filter((item) => item.bytes > 0 && data.totalBytes > 0 && item.bytes / data.totalBytes >= 0.005)
@@ -505,7 +504,7 @@ export default function StorageSection() {
     (item) => item.bytes > 0 || (item.count !== null && item.count > 0),
   );
 
-  const clearOne = (id: ClearableCategoryId) => clearMutation.mutate({ categories: [id] });
+  const clearOne = (id: ClearableCacheCategoryId) => clearMutation.mutate({ categories: [id] });
   const clearAll = () => clearMutation.mutate({});
 
   return (

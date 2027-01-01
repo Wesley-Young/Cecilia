@@ -279,8 +279,6 @@ export const essentialExtensionIds = {
   collections: 'cecilia.collections',
 } as const;
 
-export type EssentialExtensionId = (typeof essentialExtensionIds)[keyof typeof essentialExtensionIds];
-
 export const bundledExtensionIds = {
   plusOne: 'cecilia.plus-one',
   slashFace: 'cecilia.slash-face',

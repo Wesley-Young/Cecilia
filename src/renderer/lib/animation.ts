@@ -64,7 +64,7 @@ export function useWindowActive(enabled = true): boolean {
 const viewportCallbacks = new WeakMap<Element, (visible: boolean) => void>();
 let viewportObserver: IntersectionObserver | undefined;
 
-function getViewportObserver(): IntersectionObserver | undefined {
+function getViewportObserver() {
   if (typeof IntersectionObserver === 'undefined') return undefined;
   viewportObserver ??= new IntersectionObserver((entries) => {
     for (const entry of entries) {
@@ -81,7 +81,7 @@ function getViewportObserver(): IntersectionObserver | undefined {
  */
 export function useInViewport(enabled = true): [boolean, (node: Element | null) => void] {
   const [inViewport, setInViewport] = useState(() => !enabled || typeof IntersectionObserver === 'undefined');
-  const observed = useRef<Element | null>(null);
+  const observed = useRef<Element>(null);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
 

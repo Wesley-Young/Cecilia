@@ -135,7 +135,7 @@ export function isFixedChatHeaderAction(
   return entry.extensionId === essentialExtensionIds.groupMembers && entry.id === 'member-toggle';
 }
 
-function sameKeySet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+function sameKeySet(a: ReadonlySet<string>, b: ReadonlySet<string>) {
   if (a.size !== b.size) return false;
   for (const key of a) {
     if (!b.has(key)) return false;
@@ -144,7 +144,7 @@ function sameKeySet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 }
 
 /** Measures the title heading's natural (untruncated) footprint inside the header flex row. */
-function measureNaturalTitleFootprint(titleEl: HTMLElement | null): number {
+function measureNaturalTitleFootprint(titleEl: HTMLElement | null) {
   if (!titleEl) return 0;
   const marginLeft = Number.parseFloat(getComputedStyle(titleEl).marginLeft) || 0;
   const truncated = titleEl.querySelector<HTMLElement>('.truncate');
@@ -152,7 +152,7 @@ function measureNaturalTitleFootprint(titleEl: HTMLElement | null): number {
   return Math.max(0, titleEl.offsetWidth + clipped + marginLeft);
 }
 
-function defaultOverflowTriggerWidth(): number {
+function defaultOverflowTriggerWidth() {
   if (typeof window === 'undefined') return 32;
   return window.matchMedia(mdMediaQuery).matches ? 32 : 36;
 }
@@ -237,10 +237,10 @@ export default function ChatHeaderActions({
 
   const actionsRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
-  const observerRef = useRef<ResizeObserver | null>(null);
+  const observerRef = useRef<ResizeObserver>(null);
   const measuredWidthsRef = useRef(new Map<string, number>());
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
-  const overflowTriggerWidthRef = useRef<number | null>(null);
+  const overflowTriggerWidthRef = useRef<number>(null);
 
   const [overflowKeys, setOverflowKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [overflowOpen, setOverflowOpen] = useState(false);

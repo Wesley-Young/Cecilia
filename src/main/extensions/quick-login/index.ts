@@ -20,12 +20,12 @@ interface CachedCredentials {
   expiresAt: number;
 }
 
-function refreshIntervalMs(expireSeconds: number): number {
+function refreshIntervalMs(expireSeconds: number) {
   const halfMs = Math.floor(expireSeconds / 2) * 1_000;
   return Math.max(minRefreshMs, Math.min(halfMs, maxRefreshMs));
 }
 
-function formatError(error: unknown): string {
+function formatError(error: unknown) {
   return error instanceof Error && error.message ? error.message : '快捷登录服务启动失败';
 }
 
@@ -89,7 +89,7 @@ class QuickLoginRuntime {
     void this.activateForAccount(account.uin, account.nickname, false);
   }
 
-  private async activateForAccount(uin: number, nickname: string | undefined, forceRefresh: boolean): Promise<void> {
+  private async activateForAccount(uin: number, nickname: string | undefined, forceRefresh: boolean) {
     const gen = ++this.generation;
     this.clearRefreshTimer();
 
@@ -148,7 +148,7 @@ class QuickLoginRuntime {
     }
   }
 
-  private async getCredentials(forceRefresh: boolean, signal?: AbortSignal): Promise<QuickLoginCredentials> {
+  private async getCredentials(forceRefresh: boolean, signal?: AbortSignal) {
     const now = Date.now();
     if (!forceRefresh && this.cached && now < this.cached.expiresAt) {
       return this.cached.credentials;
@@ -194,13 +194,13 @@ class QuickLoginRuntime {
     }
   }
 
-  private async closeRelay(): Promise<void> {
+  private async closeRelay() {
     const relay = this.relay;
     this.relay = undefined;
     if (relay) await relay.close();
   }
 
-  private async stopRelay(nextState: 'waiting-login' | 'mock-unsupported'): Promise<void> {
+  private async stopRelay(nextState: 'waiting-login' | 'mock-unsupported') {
     this.generation += 1;
     this.activeUin = null;
     this.cached = undefined;

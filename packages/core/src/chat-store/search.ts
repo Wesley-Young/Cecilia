@@ -19,12 +19,13 @@ import {
   type LocalMessagePeerCount,
   type LocalMessagePeerCountOptions,
   type LocalMessageScanCursor,
-  type LocalMessageScanOrder,
+  type LocalMessageScanOptions,
   type LocalMessageScanPage,
   type LocalMessageSummary,
   type MessageSearchCursor,
   type MessageSearchHit,
   type MessageSearchIndexState,
+  type MessageSearchOptions,
   type MessageSearchPage,
   type MessageSearchSender,
   maxLocalMessageScanLimit,
@@ -84,7 +85,7 @@ const validHostnamePattern = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9
 
 type IndexedMessageType = Exclude<SearchMessageType, 'all'>;
 
-function textHasHttpUrl(text: string): boolean {
+function textHasHttpUrl(text: string) {
   if (!text) return false;
   for (const match of text.matchAll(urlScanPattern)) {
     const candidate = match[0].replace(trailingUrlPunctuation, '');
@@ -163,13 +164,13 @@ export function searchPeerToken(peer: Peer): string {
   return `${prefix}${peer.uin}`;
 }
 
-function extractLightAppText(appName: string, payload: string): string {
+function extractLightAppText(appName: string, payload: string) {
   const parsed = parseLightApp(appName, payload);
   if (parsed?.kind === 'group-announcement') {
     return [parsed.title, parsed.content].filter(Boolean).join(' ');
   }
   if (parsed) {
-    const parts: string[] = [parsed.title];
+    const parts = [parsed.title];
     if (parsed.description && parsed.description !== parsed.title) parts.push(parsed.description);
     if (parsed.sourceName && parsed.sourceName !== parsed.title) parts.push(parsed.sourceName);
     return parts.join(' ');
@@ -178,7 +179,7 @@ function extractLightAppText(appName: string, payload: string): string {
   return genericBracketOnlyPattern.test(fallback) ? '' : fallback;
 }
 
-function extractSegmentText(segment: Segment): string {
+function extractSegmentText(segment: Segment) {
   switch (segment.type) {
     case 'text':
       return segment.text;
@@ -241,7 +242,7 @@ export function extractSearchableText(senderUin: number, segments: readonly Segm
  * - Digit suffixes (`13800138888` -> `3800138888`, ..., `8888`, `888`) for 4..20 digit runs so tail/middle digit
  *   substrings of length >= 3 match via standard `unicode61` prefix queries.
  */
-function collectNonCjkExtras(nonCjkRun: string, extras: Set<string>): void {
+function collectNonCjkExtras(nonCjkRun: string, extras: Set<string>) {
   if (extras.size >= maxExtraTokensPerMessage) return;
   const addExtra = (value: string) => {
     if (!value || extras.size >= maxExtraTokensPerMessage) return;
@@ -328,7 +329,7 @@ export function tokenizeForFts(text: string): string {
   return out.join(' ');
 }
 
-function quoteFtsToken(token: string): string {
+function quoteFtsToken(token: string) {
   return `"${token.replaceAll('"', '""')}"`;
 }
 
@@ -425,29 +426,11 @@ interface SearchHitRow {
   outgoing: number;
 }
 
-export interface SearchMessagesOptions {
-  peer?: Peer;
-  query: string;
-  type?: SearchMessageType;
-  startTime?: number;
-  endTime?: number;
-  senderUins?: readonly number[];
-  cursor?: MessageSearchCursor;
-  limit?: number;
+export interface SearchMessagesOptions extends MessageSearchOptions {
   signal?: AbortSignal | undefined;
 }
 
-export interface ScanLocalMessagesOptions {
-  peer?: Peer;
-  startTime?: number;
-  endTime?: number;
-  senderUins?: readonly number[];
-  includeRecalled?: boolean;
-  includeNotices?: boolean;
-  includeReactions?: boolean;
-  order?: LocalMessageScanOrder;
-  cursor?: LocalMessageScanCursor;
-  limit?: number;
+export interface ScanLocalMessagesOptions extends LocalMessageScanOptions {
   signal?: AbortSignal | undefined;
 }
 
@@ -473,7 +456,7 @@ interface LocalScanRow {
   recall_operator_uin: number | null;
 }
 
-function parseReactionSampleUins(raw: string, maxCount: number): number[] {
+function parseReactionSampleUins(raw: string, maxCount: number) {
   const cap = Math.min(Math.max(0, maxCount), 3);
   if (cap === 0) return [];
   try {
@@ -593,7 +576,7 @@ function summarizeLocalScanRow(row: LocalScanRow): LocalMessageSummary | null {
 
 const maxListedSearchSenders = 2000;
 
-function normalizeSenderUins(raw: readonly number[] | undefined): number[] {
+function normalizeSenderUins(raw: readonly number[] | undefined) {
   if (!raw || raw.length === 0) return [];
   const unique: number[] = [];
   const seen = new Set<number>();
@@ -606,7 +589,7 @@ function normalizeSenderUins(raw: readonly number[] | undefined): number[] {
   return unique;
 }
 
-function isFtsCorruptionError(error: unknown): boolean {
+function isFtsCorruptionError(error: unknown) {
   if (!(error instanceof Error)) return false;
   const code = 'errcode' in error ? (error as { errcode?: unknown }).errcode : undefined;
   if (typeof code === 'number' && (code === 11 || (code & 0xff) === 11)) return true;
@@ -645,7 +628,7 @@ export class MessageSearchIndex {
     return this.kysely.db;
   }
 
-  private async executeReadQuery<TRow>(compiled: CompiledQuery<TRow>, signal?: AbortSignal): Promise<TRow[]> {
+  private async executeReadQuery<TRow>(compiled: CompiledQuery<TRow>, signal?: AbortSignal) {
     if (this.queryWorker) {
       return this.queryWorker.query<TRow>(compiled.sql, compiled.parameters, { signal });
     }
@@ -661,7 +644,7 @@ export class MessageSearchIndex {
     return { indexing: this.indexing, remaining: this.indexing ? this.remaining : 0 };
   }
 
-  private emitIndexState(force = false): void {
+  private emitIndexState(force = false) {
     if (this.disposed) return;
     const now = Date.now();
     if (!force && now - this.lastEmitAt < indexStateEmitIntervalMs) return;
@@ -741,7 +724,7 @@ export class MessageSearchIndex {
     this.backfillPromise = promise;
   }
 
-  private async resetState(executor: SqlExecutor): Promise<void> {
+  private async resetState(executor: SqlExecutor) {
     await sql`insert into cecilia_messages_fts(cecilia_messages_fts) values('delete-all')`.execute(executor);
     await executor.deleteFrom('cecilia_message_types').execute();
     await executor
@@ -768,7 +751,7 @@ export class MessageSearchIndex {
     return ok;
   }
 
-  private async resetForRebuild(): Promise<boolean> {
+  private async resetForRebuild() {
     if (this.disposed) return false;
     try {
       await this.db.transaction().execute((trx) => this.resetState(trx));
@@ -779,7 +762,7 @@ export class MessageSearchIndex {
     }
   }
 
-  private async runBackfill(): Promise<void> {
+  private async runBackfill() {
     if (this.disposed) return;
     let state = await this.db
       .selectFrom('cecilia_message_search_state')
@@ -857,7 +840,7 @@ export class MessageSearchIndex {
     }
   }
 
-  private async mergeIndex(): Promise<void> {
+  private async mergeIndex() {
     if (this.disposed) return;
     try {
       await sql`insert into cecilia_messages_fts(cecilia_messages_fts, rank) values('merge', -16)`.execute(this.db);
@@ -1187,7 +1170,7 @@ export class MessageSearchIndex {
   ): Promise<SearchActiveDatesResult> {
     const senderUins = normalizeSenderUins(rawSenderUins);
     const senderList = senderUins.length > 0 ? sql.join(senderUins) : undefined;
-    const firstTimeOf = async (query: { compile(): CompiledQuery<{ time: number }> }): Promise<number | null> => {
+    const firstTimeOf = async (query: { compile(): CompiledQuery<{ time: number }> }) => {
       const rows = await this.executeReadQuery(query.compile(), signal);
       return rows[0]?.time ?? null;
     };
@@ -1633,11 +1616,11 @@ export class MessageSearchIndex {
     }));
   }
 
-  private async hydrateHits(rows: readonly SearchHitRow[], allowEmptyText: boolean): Promise<MessageSearchHit[]> {
+  private async hydrateHits(rows: readonly SearchHitRow[], allowEmptyText: boolean) {
     if (rows.length === 0) return [];
     const self = this.client.self;
     const groupMemberNames = new Map<string, string | undefined>();
-    const resolveName = async (peer: Peer, senderUin: number, outgoing: boolean): Promise<string | undefined> => {
+    const resolveName = async (peer: Peer, senderUin: number, outgoing: boolean) => {
       if (senderUin <= 0) return undefined;
       if (peer.scene === 'group') {
         const cacheKey = `${peer.uin}:${senderUin}`;

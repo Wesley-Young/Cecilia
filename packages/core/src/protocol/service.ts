@@ -45,7 +45,7 @@ export interface SubscribePluginPushesInput {
   commands: readonly string[];
 }
 
-function pruneWindow(timestamps: number[], cutoff: number): void {
+function pruneWindow(timestamps: number[], cutoff: number) {
   let drop = 0;
   while (drop < timestamps.length) {
     const value = timestamps[drop];
@@ -264,7 +264,7 @@ export class ProtocolService {
     return promise;
   }
 
-  private acquireSendSlot(pluginId: string, cmd: string): void {
+  private acquireSendSlot(pluginId: string, cmd: string) {
     const now = Date.now();
     pruneWindow(this.globalTimestamps, now - globalBurstWindowMs);
     if (this.globalInflight >= globalMaxConcurrent || this.globalTimestamps.length >= globalMaxPerSecond) {
@@ -292,14 +292,14 @@ export class ProtocolService {
     this.globalInflight += 1;
   }
 
-  private releaseSendSlot(pluginId: string): void {
+  private releaseSendSlot(pluginId: string) {
     this.globalInflight = Math.max(0, this.globalInflight - 1);
     const current = this.pluginInflight.get(pluginId) ?? 0;
     if (current <= 1) this.pluginInflight.delete(pluginId);
     else this.pluginInflight.set(pluginId, current - 1);
   }
 
-  private consumeIdentityFallbackQuota(pluginId: string): void {
+  private consumeIdentityFallbackQuota(pluginId: string) {
     const now = Date.now();
     let history = this.identityFallbackTimestamps.get(pluginId);
     if (!history) {

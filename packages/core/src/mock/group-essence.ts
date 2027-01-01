@@ -35,7 +35,7 @@ export function getMockGroupEssenceMessages(
   });
 
   if (group === 20003) {
-    const singlePage: GroupEssenceMessage[] = [
+    const singlePage = [
       makeItem(0, 10001, '劳伦斯', 10004, '拉兹', 6 * hour, 4 * hour, [
         {
           type: 'text',
@@ -58,7 +58,7 @@ export function getMockGroupEssenceMessages(
 
   if (group !== 20001) return { messages: [], isEnd: true };
 
-  const featured: GroupEssenceMessage[] = [
+  const featured = [
     makeItem(0, 10001, '劳伦斯', 10004, '拉兹', 2 * hour, hour, [
       {
         type: 'text',
@@ -93,7 +93,7 @@ export function getMockGroupEssenceMessages(
   ];
 
   const mockFaceIds = [0, 1, 5, 14, 21, 66, 178, 277];
-  const generated: GroupEssenceMessage[] = Array.from({ length: 39 }, (_, index) => {
+  const generated = Array.from({ length: 39 }, (_, index) => {
     const seqIndex = featured.length + index;
     const speaker = members[index % speakers] ?? members[0];
     const operator = index % 3 === 0 ? members[0] : index % 3 === 1 ? members[3] : members[5];

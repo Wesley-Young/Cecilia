@@ -32,7 +32,7 @@ export default function WindowTitleSettings({
   const [draft, setDraft] = useState(savedTemplate);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pendingRef = useRef<string | undefined>(undefined);
+  const pendingRef = useRef<string>(undefined);
   const lastSubmittedRef = useRef(savedTemplate);
   const updateConfigRef = useRef(updateConfig);
   updateConfigRef.current = updateConfig;

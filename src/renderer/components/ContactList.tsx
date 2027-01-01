@@ -16,7 +16,7 @@ import { type NotificationScene, type Peer, samePeer } from '@acidify/cecilia-co
 import { Button, Dropdown, SearchField, Separator, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Bell, Check, ChevronRight, Ellipsis, FolderCog, FolderInput, Heart, RefreshCw, UserPlus } from 'lucide-react';
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { VList } from 'virtua';
 
 import CategoriesDialog from '@/components/CategoriesDialog';
@@ -102,7 +102,7 @@ function buildFriendRows(
   friends: readonly Friend[],
   categories: readonly FriendCategory[] | undefined,
   expanded: ReadonlySet<string>,
-): Row[] {
+) {
   const rows: Row[] = [];
   const specialCareFriends = friends.filter((friend) => friend.specialCare);
   if (specialCareFriends.length > 0) {
@@ -191,7 +191,7 @@ function buildGroupRows(
   groups: readonly Group[],
   state: GroupCategoriesState | undefined,
   expanded: ReadonlySet<string>,
-): Row[] {
+) {
   const categories = sortGroupCategories(state?.categories ?? []);
   if (categories.length === 0) {
     return groups.toSorted((a, b) => compareNames(groupName(a), groupName(b))).map(groupRow);
@@ -454,7 +454,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                   onClick={() => toggleCategory(row.key)}
                   onContextMenu={
                     row.manageable
-                      ? (event: MouseEvent) => {
+                      ? (event) => {
                           event.preventDefault();
                           event.stopPropagation();
                           setCategoryMenu({ scene: row.scene, at: { x: event.clientX, y: event.clientY } });
@@ -495,7 +495,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                 onBlur={cancelProfilePrefetch}
                 onContextMenu={
                   row.peer.scene === 'group'
-                    ? (event: MouseEvent) => {
+                    ? (event) => {
                         event.preventDefault();
                         event.stopPropagation();
                         setGroupMenu({ uin: row.peer.uin, at: { x: event.clientX, y: event.clientY } });

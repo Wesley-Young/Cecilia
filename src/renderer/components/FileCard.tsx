@@ -1,5 +1,5 @@
-import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { fileDownloadKey, type Segment } from '@acidify/cecilia-core/model/segment';
+import type { ContentFileContext } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Dropdown, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
@@ -21,12 +21,6 @@ import { errorMessage, shell } from '@/lib/rpc';
 
 export type FileSegment = Extract<Segment, { type: 'file' }>;
 
-/** Message ownership context needed to resolve a private or group file download URL. */
-export interface FileContext {
-  peer: Peer;
-  outgoing: boolean;
-}
-
 /**
  * File attachment card. Always renders on the neutral card surface, matching `ForwardCard`; clicking downloads the
  * file to the OS Downloads directory with live progress, or reveals it in the file manager once saved.
@@ -40,7 +34,7 @@ export function FileCard({
 }: {
   segment: FileSegment;
   /** Absent when no conversation context is available, where the file still displays as read-only. */
-  context?: FileContext;
+  context?: ContentFileContext;
   onReply?: () => void;
   onRecall?: () => void;
   className?: string;

@@ -1,5 +1,5 @@
 import type { ImportService } from '@acidify/cecilia-core/import/service';
-import type { ImportedConversationMeta, ImportedMessage, ImportedReaction } from '@acidify/cecilia-core/model/import';
+import type { ImportedMessage } from '@acidify/cecilia-core/model/import';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
 import { z } from 'zod';
 
@@ -59,11 +59,8 @@ export function importRoutes(imports: ImportService) {
       .mutation(({ input }) =>
         imports.ingestBatch({
           identities: input.identities,
-          conversations: input.conversations as ImportedConversationMeta[] | undefined,
-          messages: input.messages.map((message) => ({
-            ...message,
-            reactions: message.reactions as ImportedReaction[] | undefined,
-          })),
+          conversations: input.conversations,
+          messages: input.messages,
         }),
       ),
     finalize: publicProcedure
@@ -74,6 +71,6 @@ export function importRoutes(imports: ImportService) {
           })
           .optional(),
       )
-      .mutation(({ input }) => imports.finalize(input?.conversations as ImportedConversationMeta[] | undefined)),
+      .mutation(({ input }) => imports.finalize(input?.conversations)),
   });
 }

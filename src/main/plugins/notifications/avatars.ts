@@ -19,7 +19,7 @@ const maxCachedFiles = 300;
 const pruneIntervalMs = 10 * 60 * 1_000;
 const cachedAvatarFile = /^[fg]-[1-9]\d*\.png$/;
 
-function peerFileKey(peer: Peer): string {
+function peerFileKey(peer: Peer) {
   return `${peer.scene === 'group' ? 'g' : 'f'}-${peer.uin}`;
 }
 
@@ -130,7 +130,7 @@ export class NotificationAvatarCache {
     this.failedAt.clear();
   }
 
-  private kickDownload(key: string, peer: Peer, finalPath: string): Promise<string | undefined> {
+  private kickDownload(key: string, peer: Peer, finalPath: string) {
     const existing = this.inFlight.get(key);
     if (existing) return existing;
     const task = this.download(key, peer, finalPath).finally(() => {
@@ -140,7 +140,7 @@ export class NotificationAvatarCache {
     return task;
   }
 
-  private async download(key: string, peer: Peer, finalPath: string): Promise<string | undefined> {
+  private async download(key: string, peer: Peer, finalPath: string) {
     if (this.controller.signal.aborted) return undefined;
     const gen = this.clearGeneration;
     const avatar = await this.media.getAvatar(peer, 100);

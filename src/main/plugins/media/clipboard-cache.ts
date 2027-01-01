@@ -21,11 +21,11 @@ function extensionOf(format: ImageFormat): string {
   return format === 'jpeg' ? 'jpg' : format;
 }
 
-function hashKey(input: string | Uint8Array): string {
+function hashKey(input: string | Uint8Array) {
   return createHash('sha256').update(input).digest('hex').slice(0, 32);
 }
 
-function normalizeLookupKey(filePath: string): string {
+function normalizeLookupKey(filePath: string) {
   const normalized = normalize(filePath);
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
@@ -135,7 +135,7 @@ export class ClipboardImageCache {
     return this.copiedMeta.get(normalizeLookupKey(filePath));
   }
 
-  private async touchIfExists(targetPath: string): Promise<boolean> {
+  private async touchIfExists(targetPath: string) {
     try {
       await stat(targetPath);
       const now = new Date();
@@ -158,7 +158,7 @@ export class ClipboardImageCache {
     this.pruning = task;
   }
 
-  private async prune(): Promise<void> {
+  private async prune() {
     let names: string[];
     try {
       names = await readdir(this.dir);

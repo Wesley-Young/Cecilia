@@ -24,6 +24,7 @@ import {
 } from 'react';
 import { Pressable } from 'react-aria-components';
 
+import type { MenuPosition } from '@/components/ContextMenu';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import {
@@ -66,16 +67,11 @@ function reactionUsersQueryOptions(peer: Peer, seq: number, reaction: Pick<Messa
   );
 }
 
-export interface ReactionMenuPosition {
-  x: number;
-  y: number;
-}
-
 /** Quick-reaction actions passed to `QuickReactionStrip`. */
 export interface MessageReactionMenu {
   addedKeys: ReadonlySet<string>;
   onReact: (code: string, type: number) => void;
-  onOpenMore: (at: ReactionMenuPosition) => void;
+  onOpenMore: (at: MenuPosition) => void;
 }
 
 function FaceReactionIcon({
@@ -186,7 +182,7 @@ export function QuickReactionStrip({
   onClose,
 }: {
   menu: MessageReactionMenu;
-  at: ReactionMenuPosition;
+  at: MenuPosition;
   onClose: () => void;
 }) {
   const recent = useRecentReactions();
@@ -217,7 +213,7 @@ export function QuickReactionStrip({
     return result;
   }, [recent]);
 
-  const labelOf = (item: RecentReaction): string => {
+  const labelOf = (item: RecentReaction) => {
     if (item.type === reactionTypeFace) {
       const id = Number(item.code);
       return faceById.get(id)?.label ?? `表情 ${item.code}`;
@@ -382,7 +378,7 @@ function ReactionPill({
   const prefetchTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const openTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pendingOpenRef = useRef<{ mode: 'hover' | 'pinned'; cancel: () => void } | undefined>(undefined);
+  const pendingOpenRef = useRef<{ mode: 'hover' | 'pinned'; cancel: () => void }>(undefined);
 
   const exactKnown = reaction.count <= maxPillAvatarsExact && reaction.sampleUins.length === reaction.count;
   const previewUins = exactKnown ? reaction.sampleUins : reaction.sampleUins.slice(0, maxPillAvatarsWithCount);
@@ -413,7 +409,7 @@ function ReactionPill({
     return Date.now() - state.dataUpdatedAt < reactionUsersStaleMs;
   }, [usersQueryOptions]);
 
-  const prefetchUsers = useCallback((): Promise<void> => {
+  const prefetchUsers = useCallback(() => {
     if (!usersQueryOptions) return Promise.resolve();
     return queryClient.prefetchQuery(usersQueryOptions).catch(() => undefined);
   }, [usersQueryOptions]);
@@ -715,7 +711,7 @@ export default function ReactionBar({
   animateInitial = false,
   className = '',
 }: Props) {
-  const labelOf = (reaction: MessageReaction): string => {
+  const labelOf = (reaction: MessageReaction) => {
     if (reaction.type === reactionTypeFace) return `表情 ${reaction.code}`;
     if (reaction.type === reactionTypeEmoji) {
       return emojiReactionLabel(reaction.code) ?? emojiFromReactionCode(reaction.code) ?? reaction.code;

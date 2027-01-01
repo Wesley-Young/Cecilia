@@ -1,6 +1,6 @@
 import type { Logger } from '@fraqjs/kernel';
 
-import { type ChildProcess, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
@@ -34,7 +34,7 @@ export async function spawnDevRemoteServer(
   logger: Logger,
 ): Promise<ManagedDevRemoteServer> {
   const token = randomBytes(24).toString('hex');
-  const child: ChildProcess = spawn(process.execPath, [options.serverEntry], {
+  const child = spawn(process.execPath, [options.serverEntry], {
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,

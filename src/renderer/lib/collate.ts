@@ -153,13 +153,13 @@ const isKana = (code: number) =>
   (code >= 0x3041 && code <= 0x3096) || (code >= 0x30a1 && code <= 0x30f6) || code === 0x30fc;
 
 /** Folds katakana (`ァ`–`ヶ`) into hiragana (`ぁ`–`ゖ`) while leaving `ヴ` and `ー` intact. */
-function toHiragana(char: string): string {
+function toHiragana(char: string) {
   const code = char.charCodeAt(0);
   if (code >= 0x30a1 && code <= 0x30f3) return String.fromCharCode(code - 0x60);
   return char;
 }
 
-function kanaRunToRomaji(run: string): string {
+function kanaRunToRomaji(run: string) {
   const folded = Array.from(run, toHiragana);
   let out = '';
   let geminate = false;
@@ -197,7 +197,7 @@ const maxCacheSize = 4096;
  * Builds a unified Latin sort key across Han (toneless pinyin), Japanese kana (Hepburn romaji), and Latin scripts so
  * mixed-script contact and member lists interleave naturally from A to Z.
  */
-function sortKey(name: string): string {
+function sortKey(name: string) {
   const cached = sortKeyCache.get(name);
   if (cached !== undefined) return cached;
 

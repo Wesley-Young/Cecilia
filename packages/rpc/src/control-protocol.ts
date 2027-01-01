@@ -89,7 +89,7 @@ export class ControlFrameDecoder {
     return frames;
   }
 
-  private peekUint32(): number {
+  private peekUint32() {
     const header = new Uint8Array(4);
     let copied = 0;
     for (const chunk of this.chunks) {
@@ -101,7 +101,7 @@ export class ControlFrameDecoder {
     return new DataView(header.buffer).getUint32(0, false);
   }
 
-  private consume(skip: number, length: number): Uint8Array {
+  private consume(skip: number, length: number) {
     let left = skip;
     while (left > 0) {
       const first = this.chunks[0];

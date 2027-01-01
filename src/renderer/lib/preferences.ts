@@ -1,3 +1,4 @@
+import type { ComposerToolbarSide } from '@acidify/cecilia-plugin-sdk/renderer';
 import { useQuery } from '@tanstack/react-query';
 
 import { queryClient, type ShellInputs, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
@@ -46,7 +47,7 @@ export type ComposerToolButton = string;
 /** Individual action button ID in the composer bottom toolbar (any tool button ID or `'send'`). */
 export type ComposerButton = ComposerToolButton | 'send';
 
-export type ComposerToolbarSide = 'left' | 'right';
+export type { ComposerToolbarSide };
 
 export interface ComposerToolbarButtonDescriptor {
   readonly id: string;
@@ -114,7 +115,7 @@ const defaultUiPrefs: UiPrefs = {
 
 const prefsKey = shell.prefs.get.queryKey();
 
-function getUiPrefs(): UiPrefs {
+function getUiPrefs() {
   return queryClient.getQueryData(prefsKey)?.ui ?? defaultUiPrefs;
 }
 
@@ -131,7 +132,7 @@ let saving = false;
  * Optimistically applies a UI preference patch and persists it to `shell-prefs.json` via the main process. Rapid
  * updates while a save is in flight are coalesced so only the latest state is written.
  */
-function updateUiPrefs(patch: UiPrefsPatch): Promise<void> {
+function updateUiPrefs(patch: UiPrefsPatch) {
   queryClient.setQueryData(prefsKey, (prev) => (prev ? { ...prev, ui: { ...prev.ui, ...patch } } : prev));
   pendingPatch = { ...pendingPatch, ...patch };
   const done = new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
@@ -139,13 +140,13 @@ function updateUiPrefs(patch: UiPrefsPatch): Promise<void> {
   return done;
 }
 
-function saveUiPrefsFireAndForget(patch: UiPrefsPatch): void {
+function saveUiPrefsFireAndForget(patch: UiPrefsPatch) {
   updateUiPrefs(patch).catch(() => {
     // Reverted by query invalidation inside `saveUiPrefs`.
   });
 }
 
-async function saveUiPrefs(): Promise<void> {
+async function saveUiPrefs() {
   saving = true;
   while (pendingPatch) {
     const patch = pendingPatch;
@@ -352,11 +353,11 @@ function normalizeComposerToolbarLayout(raw: {
   return { left, right, hidden, showSend };
 }
 
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+function sameStringArray(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
-function sameComposerToolbarLayout(a: ComposerToolbarLayout, b: ComposerToolbarLayout): boolean {
+function sameComposerToolbarLayout(a: ComposerToolbarLayout, b: ComposerToolbarLayout) {
   return (
     a.showSend === b.showSend &&
     sameStringArray(a.left, b.left) &&
@@ -478,7 +479,7 @@ function normalizeChatHeaderButtonsLayout(raw: {
   return { visible, hidden };
 }
 
-function sameChatHeaderButtonsLayout(a: ChatHeaderButtonsLayout, b: ChatHeaderButtonsLayout): boolean {
+function sameChatHeaderButtonsLayout(a: ChatHeaderButtonsLayout, b: ChatHeaderButtonsLayout) {
   return sameStringArray(a.visible, b.visible) && sameStringArray(a.hidden, b.hidden);
 }
 
@@ -551,7 +552,7 @@ export function useChatHeaderButtonsLayout(): ChatHeaderButtonsLayout {
   );
 }
 
-function normalizePinnedNavModules(raw: readonly string[]): string[] {
+function normalizePinnedNavModules(raw: readonly string[]) {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const id of raw) {

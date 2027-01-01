@@ -79,7 +79,7 @@ export default function QzonePane() {
   const { target, recentSpaces, navigationSeq, restoreScrollTop, transition, canGoBack } = useQzoneState();
   const targetKey = qzoneTargetKey(target);
   const initialSeqRef = useRef(navigationSeq);
-  const activeTransition: QzoneTransition = navigationSeq === initialSeqRef.current ? 'none' : transition;
+  const activeTransition = navigationSeq === initialSeqRef.current ? 'none' : transition;
   const openLink = useExternalLink();
   const queryClient = useQueryClient();
   const loginQuery = useQuery(core.login.state.queryOptions());
@@ -145,7 +145,7 @@ export default function QzonePane() {
     return merged;
   }, [activeQuery.data]);
 
-  const restoredSeqRef = useRef<number | null>(null);
+  const restoredSeqRef = useRef<number>(null);
   const initialMountRef = useRef(true);
   const waitingForInitialContent = !isDetail && activeQuery.isPending;
 
@@ -214,7 +214,7 @@ export default function QzonePane() {
       : qzoneSectionNames[target.kind];
 
   // Record a user's space into "最近访问" only after it loads successfully so restricted or failed spaces don't pollute it.
-  const recordedVisitRef = useRef<{ seq: number; uin: number; name: string } | null>(null);
+  const recordedVisitRef = useRef<{ seq: number; uin: number; name: string }>(null);
   useEffect(() => {
     if (target.kind !== 'user' || !activeQuery.isSuccess) return;
     const prev = recordedVisitRef.current;

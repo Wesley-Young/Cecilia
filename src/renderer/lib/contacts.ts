@@ -64,7 +64,7 @@ export function friendCategories(
     return options;
   }
 
-  const byId = new Map<number, string>(knownCategories);
+  const byId = new Map(knownCategories);
   if (!byId.has(0)) byId.set(0, '');
   return [...byId.entries()]
     .sort(([a], [b]) => a - b)

@@ -32,15 +32,15 @@ interface StoredReaction extends MessageReaction {
   position: number;
 }
 
-function messageKey(group: number, seq: number): string {
+function messageKey(group: number, seq: number) {
   return `${group}:${seq}`;
 }
 
-function itemKey(group: number, seq: number, code: string, type: number): string {
+function itemKey(group: number, seq: number, code: string, type: number) {
   return `${group}:${seq}:${reactionKey(code, type)}`;
 }
 
-function normalizeSampleUins(uins: readonly number[], maxCount: number): number[] {
+function normalizeSampleUins(uins: readonly number[], maxCount: number) {
   const limit = Math.min(Math.max(0, maxCount), maxSampleUins);
   if (limit === 0) return [];
   const result: number[] = [];
@@ -52,7 +52,7 @@ function normalizeSampleUins(uins: readonly number[], maxCount: number): number[
   return result;
 }
 
-function parseSampleUins(raw: string, maxCount: number): number[] {
+function parseSampleUins(raw: string, maxCount: number) {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -63,7 +63,7 @@ function parseSampleUins(raw: string, maxCount: number): number[] {
   }
 }
 
-function addSampleUin(current: readonly number[], uin: number, maxCount: number): number[] {
+function addSampleUin(current: readonly number[], uin: number, maxCount: number) {
   return normalizeSampleUins([uin, ...current], maxCount);
 }
 
@@ -72,7 +72,7 @@ function removeSampleUin(
   uin: number,
   maxCount: number,
   fallbackKnown?: ReadonlySet<number>,
-): number[] {
+) {
   const remaining = current.filter((candidate) => candidate !== uin);
   if (fallbackKnown) {
     for (const candidate of fallbackKnown) {
@@ -86,7 +86,7 @@ function snapshotSampleUins(
   incoming: MessageReaction,
   existing: StoredReaction | undefined,
   selfUin: number | undefined,
-): number[] {
+) {
   if (existing && existing.count === incoming.count && existing.isAdded === incoming.isAdded) {
     const base =
       incoming.isAdded && selfUin !== undefined && existing.sampleUins.length < incoming.count
@@ -546,14 +546,14 @@ export class ReactionCoordinator {
       });
   }
 
-  private touch(group: number, seq: number, code: string, type: number): number {
+  private touch(group: number, seq: number, code: string, type: number) {
     this.rev += 1;
     this.messageTouchRev.set(messageKey(group, seq), this.rev);
     this.reactionTouchRev.set(itemKey(group, seq, code, type), this.rev);
     return this.rev;
   }
 
-  private isDuplicatePush(event: GroupReactionEvent): boolean {
+  private isDuplicatePush(event: GroupReactionEvent) {
     const now = Date.now();
     if (this.recentPushes.size > 256) {
       for (const [key, at] of this.recentPushes) {
@@ -597,7 +597,7 @@ export class ReactionCoordinator {
     isAdd: boolean,
     selfUin: number,
     fallbackKnown?: ReadonlySet<number>,
-  ): StoredReaction[] {
+  ) {
     const existing = index >= 0 ? current[index] : undefined;
     const nextCount = isAdd ? (existing?.count ?? 0) + 1 : Math.max(0, (existing?.count ?? 0) - 1);
     const nextSample = isAdd
@@ -628,7 +628,7 @@ export class ReactionCoordinator {
     return [...current, { code, type, count, isAdded, sampleUins: normalized, position: maxPos + 1 }];
   }
 
-  private async hasActiveGroupMessage(group: number, seq: number): Promise<boolean> {
+  private async hasActiveGroupMessage(group: number, seq: number) {
     const row = await this.db
       .selectFrom('cecilia_messages')
       .select('status')
@@ -639,7 +639,7 @@ export class ReactionCoordinator {
     return row !== undefined && row.status !== 'recalled';
   }
 
-  private async readMessage(group: number, seq: number): Promise<StoredReaction[]> {
+  private async readMessage(group: number, seq: number) {
     const rows = await this.db
       .selectFrom('cecilia_message_reactions')
       .selectAll()
@@ -650,7 +650,7 @@ export class ReactionCoordinator {
     return rows.map(toReaction);
   }
 
-  private async replaceMessage(group: number, seq: number, next: readonly StoredReaction[]): Promise<void> {
+  private async replaceMessage(group: number, seq: number, next: readonly StoredReaction[]) {
     await this.db
       .deleteFrom('cecilia_message_reactions')
       .where('group_uin', '=', group)
@@ -674,13 +674,7 @@ export class ReactionCoordinator {
       .execute();
   }
 
-  private async persistSingle(
-    group: number,
-    seq: number,
-    code: string,
-    type: number,
-    next: readonly StoredReaction[],
-  ): Promise<void> {
+  private async persistSingle(group: number, seq: number, code: string, type: number, next: readonly StoredReaction[]) {
     const item = next.find((candidate) => candidate.code === code && candidate.type === type);
     if (!item || item.count <= 0) {
       await this.db
@@ -728,15 +722,15 @@ export class ReactionCoordinator {
     });
   }
 
-  private enqueueMessage<T>(group: number, seq: number, task: () => Promise<T>): Promise<T> {
+  private enqueueMessage<T>(group: number, seq: number, task: () => Promise<T>) {
     return this.enqueueIn(this.messageQueues, messageKey(group, seq), task);
   }
 
-  private enqueueSelfOp<T>(rKey: string, task: () => Promise<T>): Promise<T> {
+  private enqueueSelfOp<T>(rKey: string, task: () => Promise<T>) {
     return this.enqueueIn(this.selfOpQueues, rKey, task);
   }
 
-  private enqueueIn<T>(queues: Map<string, Promise<void>>, key: string, task: () => Promise<T>): Promise<T> {
+  private enqueueIn<T>(queues: Map<string, Promise<void>>, key: string, task: () => Promise<T>) {
     const previous = queues.get(key) ?? Promise.resolve();
     const next = previous.then(task);
     const tail = next.then(

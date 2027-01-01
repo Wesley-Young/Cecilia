@@ -101,7 +101,7 @@ function decryptSqlcipherPage(
   zeroPage: Buffer,
   outBuffer: Buffer,
   pgnoScratch: Buffer,
-): void {
+) {
   // NTQQ's lock-byte page (page 262144 for 4096 B pages) and preallocated/uninitialized tail pages are all zeros.
   if (pageNumber > 1 && encryptedPage.equals(zeroPage)) {
     outBuffer.fill(0);
@@ -141,7 +141,7 @@ function decryptSqlcipherPage(
   }
 }
 
-async function readExact(handle: FileHandle, buffer: Buffer, length: number, position: number): Promise<boolean> {
+async function readExact(handle: FileHandle, buffer: Buffer, length: number, position: number) {
   let offset = 0;
   while (offset < length) {
     const { bytesRead } = await handle.read(buffer, offset, length - offset, position + offset);
@@ -151,7 +151,7 @@ async function readExact(handle: FileHandle, buffer: Buffer, length: number, pos
   return true;
 }
 
-async function writeExact(handle: FileHandle, buffer: Buffer, length: number, position: number): Promise<void> {
+async function writeExact(handle: FileHandle, buffer: Buffer, length: number, position: number) {
   let offset = 0;
   while (offset < length) {
     const { bytesWritten } = await handle.write(buffer, offset, length - offset, position + offset);
@@ -167,7 +167,7 @@ function recordRelocationCandidate(
   targetPgno: number,
   btreeCandidates: Set<number>,
   overflowCandidates: Set<number>,
-): void {
+) {
   if (pgno > 1 && plainPage.readUInt32BE(0) === targetPgno) {
     overflowCandidates.add(pgno);
     return;

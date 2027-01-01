@@ -82,7 +82,7 @@ function videoSourceOf(video: ViewerVideo): VideoSource {
   };
 }
 
-function videoStageKey(video: ViewerVideo): string {
+function videoStageKey(video: ViewerVideo) {
   return videoSourceKey(videoSourceOf(video));
 }
 
@@ -96,17 +96,17 @@ let rememberedVolume = 1;
 let rememberedMuted = false;
 let rememberedLoop = false;
 
-function clamp(value: number, min: number, max: number): number {
+function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-function formatClock(seconds: number): string {
+function formatClock(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const formatted = videoDuration(seconds);
   return formatted || '0:00';
 }
 
-function formatRate(rate: number): string {
+function formatRate(rate: number) {
   return `${rate}×`;
 }
 
@@ -180,12 +180,12 @@ function VideoStage({
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
-  const loadAbortRef = useRef<AbortController | undefined>(undefined);
-  const actionAbortRef = useRef<AbortController | undefined>(undefined);
-  const streamTokenRef = useRef<string | undefined>(undefined);
+  const loadAbortRef = useRef<AbortController>(undefined);
+  const actionAbortRef = useRef<AbortController>(undefined);
+  const streamTokenRef = useRef<string>(undefined);
   const exitingRef = useRef(exiting);
   exitingRef.current = exiting;
   const [decodeError, setDecodeError] = useState<DecodeErrorKind>();
@@ -198,7 +198,7 @@ function VideoStage({
   const [volume, setVolume] = useState(rememberedVolume);
   const [muted, setMuted] = useState(rememberedMuted);
   const [loop, setLoop] = useState(rememberedLoop);
-  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [playbackRate, setPlaybackRate] = useState(1);
   const playbackRateRef = useRef(playbackRate);
   playbackRateRef.current = playbackRate;
   const durationRef = useRef(duration);
@@ -640,7 +640,7 @@ function VideoStage({
     toggleFullscreen,
   ]);
 
-  const ratioFromPointer = (clientX: number): number => {
+  const ratioFromPointer = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return 0;
     return clamp((clientX - rect.left) / rect.width, 0, 1);

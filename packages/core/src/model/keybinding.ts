@@ -90,7 +90,7 @@ interface Chord {
   code: string;
 }
 
-function formatChord(held: ReadonlySet<Modifier>, code: string): string {
+function formatChord(held: ReadonlySet<Modifier>, code: string) {
   return [...modifiers.filter((modifier) => held.has(modifier)), code].join('+');
 }
 
@@ -106,7 +106,7 @@ function parseChord(chord: string): Chord | undefined {
 }
 
 /** The saved form of a chord, or `undefined` when `chord` is not one. */
-function canonicalChord(chord: string): string | undefined {
+function canonicalChord(chord: string) {
   const parsed = parseChord(chord);
   return parsed && formatChord(parsed.modifiers, parsed.code);
 }
@@ -253,7 +253,7 @@ export function chordProblem(chord: string, context: KeybindingContext, mac: boo
 const isViewer = (context: KeybindingContext) => context === 'image-viewer' || context === 'video-viewer';
 
 /** Whether actions in the two contexts can hear the same key press, so that they cannot both be bound to it. */
-function contextsOverlap(a: KeybindingContext, b: KeybindingContext): boolean {
+function contextsOverlap(a: KeybindingContext, b: KeybindingContext) {
   if (a === b) return true;
   return [
     [a, b],
@@ -274,7 +274,7 @@ export function bindChord(
   action: KeybindingAction,
   chord: string,
 ): { bindings: Keybindings; taken: KeybindingAction[] } {
-  const next: Record<KeybindingAction, readonly string[]> = { ...bindings };
+  const next = { ...bindings };
   const taken: KeybindingAction[] = [];
   const context = keybindingContexts[action];
   for (const other of keybindingActions) {

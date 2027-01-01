@@ -50,7 +50,7 @@ const groupAlbumPhotoSpecs: Record<AcidifyGroupAlbumPhotoSpec['name'], GroupAlbu
   UNKNOWN: 'unknown',
 };
 
-function parsePositiveUin(raw: string): number {
+function parsePositiveUin(raw: string) {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) return 0;
   const parsed = Number(trimmed);

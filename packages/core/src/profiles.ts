@@ -52,7 +52,7 @@ export function profileIdOf(uin: number): string {
   return `uin-${uin}`;
 }
 
-function sortProfiles(profiles: readonly AccountProfile[]): AccountProfile[] {
+function sortProfiles(profiles: readonly AccountProfile[]) {
   return [...profiles].sort((a, b) => b.lastUsedAt - a.lastUsedAt || a.uin - b.uin);
 }
 
@@ -165,7 +165,7 @@ export class ProfileStore {
   private readonly mock: boolean;
   private readonly logger: Logger;
   private registry: ProfileRegistry;
-  private writeQueue: Promise<void> = Promise.resolve();
+  private writeQueue = Promise.resolve();
 
   private constructor(profilesDir: string, mock: boolean, registry: ProfileRegistry, logger: Logger) {
     this.profilesDir = profilesDir;
@@ -287,7 +287,7 @@ export class ProfileStore {
     return this.writeQueue.catch(() => undefined);
   }
 
-  private persist(): Promise<void> {
+  private persist() {
     if (this.mock) return Promise.resolve();
     const snapshot: ProfileRegistry = {
       activeId: this.registry.activeId,

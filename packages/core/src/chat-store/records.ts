@@ -121,7 +121,7 @@ export class RecordTransfer {
       if (names.length === 0) return;
     }
 
-    const kept = new Set<string>(this.pendingLocalRecords.keys());
+    const kept = new Set(this.pendingLocalRecords.keys());
     // Literal predicate matches the `cecilia_messages_local_media` partial index.
     const rows = await this.db
       .selectFrom('cecilia_messages')
@@ -145,7 +145,7 @@ export class RecordTransfer {
     );
   }
 
-  private async readLocalBytes(fileId: string): Promise<Uint8Array> {
+  private async readLocalBytes(fileId: string) {
     const name = fileId.slice(localRecord.length);
     if (basename(name) !== name || !safeLocalRecordName.test(name)) {
       throw new AppError('bad_request', '无效的语音');
@@ -166,7 +166,7 @@ export class RecordTransfer {
     return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   }
 
-  private async readBytes(fileId: string): Promise<Uint8Array> {
+  private async readBytes(fileId: string) {
     if (fileId.startsWith(localRecord)) return this.readLocalBytes(fileId);
     const src = await this.client.getRecordUrl(fileId);
     if (src.startsWith('data:')) {
@@ -188,7 +188,7 @@ export class RecordTransfer {
     }
   }
 
-  private async fetchBytes(src: string): Promise<Uint8Array> {
+  private async fetchBytes(src: string) {
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;

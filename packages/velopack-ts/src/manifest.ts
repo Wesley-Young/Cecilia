@@ -1,7 +1,7 @@
 import { parseSemVer } from './semver.ts';
 import type { PackageManifest } from './types.ts';
 
-function decodeXmlEntities(text: string): string {
+function decodeXmlEntities(text: string) {
   return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (full, entity: string) => {
     switch (entity) {
       case 'amp':
@@ -28,7 +28,7 @@ function decodeXmlEntities(text: string): string {
   });
 }
 
-function readTagText(xml: string, tagName: string): string {
+function readTagText(xml: string, tagName: string) {
   const pattern = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)</${tagName}>`);
   const match = pattern.exec(xml);
   if (!match) return '';

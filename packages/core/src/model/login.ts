@@ -39,8 +39,6 @@ export type LoginState =
   /** `withSession` is whether the attempt used a saved session, which the user can drop to scan a QR code instead. */
   | { kind: 'failed'; message: string; withSession: boolean; mismatch?: UinMismatch };
 
-export type LoginStateKind = LoginState['kind'];
-
 /** Server-issued credentials required to serve desktop web quick-login (`localhost.ptlogin2.qq.com`). */
 export interface QuickLoginCredentials {
   uin: number;

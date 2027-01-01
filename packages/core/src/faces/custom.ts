@@ -14,7 +14,7 @@ const imageDownloadTimeoutMs = 20_000;
 /** Maximum concurrent public package metadata requests when enriching favorited market face names. */
 const maxMarketNameFetchConcurrency = 4;
 
-function isSupportedUrl(raw: string): boolean {
+function isSupportedUrl(raw: string) {
   if (raw.startsWith('data:image/')) return true;
   try {
     const parsed = new URL(raw);
@@ -59,7 +59,7 @@ export class CustomFaceIndex {
 
   private items: CustomFace[] = [];
   private refreshing: Promise<CustomFace[]> | undefined;
-  private persistChain: Promise<void> = Promise.resolve();
+  private persistChain = Promise.resolve();
   private syncedThisSession = false;
 
   constructor(
@@ -219,7 +219,7 @@ export class CustomFaceIndex {
     return this.snapshot();
   }
 
-  private snapshot(): CustomFace[] {
+  private snapshot() {
     return this.items.map((face) => ({ ...face }));
   }
 
@@ -241,7 +241,7 @@ export class CustomFaceIndex {
     this.items = unique;
   }
 
-  private persist(): Promise<void> {
+  private persist() {
     if (!this.cacheDir) return Promise.resolve();
     const cacheDir = this.cacheDir;
     const payload = JSON.stringify(this.items);
@@ -259,7 +259,7 @@ export class CustomFaceIndex {
     return task;
   }
 
-  private async refreshAfterAdd(): Promise<CustomFace[] | undefined> {
+  private async refreshAfterAdd() {
     if (this.refreshing) {
       await this.refreshing.catch(() => undefined);
     }
@@ -270,7 +270,7 @@ export class CustomFaceIndex {
     }
   }
 
-  private async fetchImageBytes(src: string): Promise<Uint8Array> {
+  private async fetchImageBytes(src: string) {
     const controller = new AbortController();
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -330,7 +330,7 @@ export class CustomFaceIndex {
     }
   }
 
-  private async doRefresh(throwOnError: boolean): Promise<CustomFace[]> {
+  private async doRefresh(throwOnError: boolean) {
     if (this.client.loginState.kind !== 'online') {
       if (throwOnError) throw new AppError('precondition_failed', '尚未登录');
       return this.snapshot();
@@ -357,7 +357,7 @@ export class CustomFaceIndex {
     return this.snapshot();
   }
 
-  private async enrichMarketNames(faces: CustomFace[]): Promise<void> {
+  private async enrichMarketNames(faces: CustomFace[]) {
     const cachedByResId = new Map<string, string>();
     for (const item of this.items) {
       if (item.resId && item.marketName) cachedByResId.set(item.resId, item.marketName);

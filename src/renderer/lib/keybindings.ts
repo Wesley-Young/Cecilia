@@ -129,7 +129,7 @@ export function useKeybindingAction(action: KeybindingAction, handler: ActionHan
   const offered = handler !== undefined;
   useEffect(() => {
     if (!offered) return;
-    const run: ActionHandler = () => latest.current?.();
+    const run = () => latest.current?.();
     const stack = handlers.get(action) ?? [];
     handlers.set(action, stack);
     stack.push(run);

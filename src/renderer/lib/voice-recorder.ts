@@ -54,7 +54,7 @@ const idleSnapshot: VoiceRecorderSnapshot = {
 const listeners = new Set<() => void>();
 const sendHandlers = new Map<string, VoiceSendHandler>();
 
-let snapshot: VoiceRecorderSnapshot = idleSnapshot;
+let snapshot = idleSnapshot;
 let generation = 0;
 let activeStream: MediaStream | null = null;
 let activeRecorder: MediaRecorder | null = null;
@@ -135,7 +135,7 @@ function resetRecorderInternals(dropBlob: boolean) {
   }
 }
 
-function pickRecorderMimeType(): string | undefined {
+function pickRecorderMimeType() {
   if (typeof MediaRecorder === 'undefined') return undefined;
   for (const candidate of preferredMimeTypes) {
     if (MediaRecorder.isTypeSupported(candidate)) return candidate;
@@ -143,7 +143,7 @@ function pickRecorderMimeType(): string | undefined {
   return undefined;
 }
 
-function describeCaptureError(error: unknown, canOpenSettings: boolean): { message: string; canOpenSettings: boolean } {
+function describeCaptureError(error: unknown, canOpenSettings: boolean) {
   if (error instanceof DOMException) {
     switch (error.name) {
       case 'NotAllowedError':
@@ -167,7 +167,7 @@ function describeCaptureError(error: unknown, canOpenSettings: boolean): { messa
   return { message: errorMessage(error), canOpenSettings: false };
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+function bytesToBase64(bytes: Uint8Array) {
   const chunkSize = 0x8000;
   const parts: string[] = [];
   for (let offset = 0; offset < bytes.byteLength; offset += chunkSize) {
@@ -177,7 +177,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
-function base64ToBytes(base64: string): Uint8Array {
+function base64ToBytes(base64: string) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) {
@@ -186,7 +186,7 @@ function base64ToBytes(base64: string): Uint8Array {
   return bytes;
 }
 
-function float32ToPcmS16Le(samples: Float32Array): Uint8Array {
+function float32ToPcmS16Le(samples: Float32Array) {
   const pcm = new Uint8Array(samples.length * 2);
   const view = new DataView(pcm.buffer);
   for (let index = 0; index < samples.length; index += 1) {
@@ -197,7 +197,7 @@ function float32ToPcmS16Le(samples: Float32Array): Uint8Array {
   return pcm;
 }
 
-function encodeWav(pcmS16Le: Uint8Array, sampleRate: number): Uint8Array<ArrayBuffer> {
+function encodeWav(pcmS16Le: Uint8Array, sampleRate: number) {
   const dataSize = pcmS16Le.byteLength;
   const wav = new Uint8Array(new ArrayBuffer(44 + dataSize));
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
@@ -218,7 +218,7 @@ function encodeWav(pcmS16Le: Uint8Array, sampleRate: number): Uint8Array<ArrayBu
   return wav;
 }
 
-async function decodeToMono24kPcm(blob: Blob): Promise<{ pcm: Uint8Array; duration: number }> {
+async function decodeToMono24kPcm(blob: Blob) {
   const arrayBuffer = await blob.arrayBuffer();
   const decodeContext = new AudioContext();
   let decoded: AudioBuffer;
@@ -243,7 +243,7 @@ async function decodeToMono24kPcm(blob: Blob): Promise<{ pcm: Uint8Array; durati
   return { pcm: float32ToPcmS16Le(rendered.getChannelData(0)), duration: rendered.duration };
 }
 
-function sampleLevel(): number {
+function sampleLevel() {
   if (!activeAnalyser || !activeAnalyserData) return 0;
   activeAnalyser.getByteTimeDomainData(activeAnalyserData);
   let sum = 0;
@@ -277,12 +277,12 @@ function startMeterLoop(token: number) {
   meterRafId = requestAnimationFrame(tick);
 }
 
-function waitForRecorderStop(): Promise<Blob | null> {
+function waitForRecorderStop() {
   if (!activeRecorder) return Promise.resolve(recordedBlob);
   if (stopPromise) return stopPromise;
   const recorder = activeRecorder;
   const mimeType = recorder.mimeType || 'audio/webm';
-  stopPromise = new Promise<Blob | null>((resolve) => {
+  stopPromise = new Promise((resolve) => {
     resolveStop = resolve;
     recorder.onstop = () => {
       activeRecorder = null;
@@ -577,7 +577,7 @@ export async function sendVoiceRecording(): Promise<void> {
     return;
   }
 
-  let blob: Blob | null = recordedBlob;
+  let blob = recordedBlob;
   let durationSec = recordedDurationSec;
 
   if (snapshot.phase === 'recording') {
@@ -665,7 +665,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-function getSnapshot(): VoiceRecorderSnapshot {
+function getSnapshot() {
   return snapshot;
 }
 

@@ -42,7 +42,7 @@ export class FileSecrets extends Secrets {
     this.key = key;
   }
 
-  private path(name: string): string {
+  private path(name: string) {
     if (!this.dir) throw new Error('No active account profile');
     if (!/^[\w-]+$/.test(name)) throw new Error(`Invalid secret key: ${name}`);
     return join(this.dir, `${name}.enc`);

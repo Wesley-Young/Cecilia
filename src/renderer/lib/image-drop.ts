@@ -62,7 +62,7 @@ function armActiveDragCleanup(token: number) {
   };
 }
 
-function renderDragThumbnail(image: HTMLImageElement): string | undefined {
+function renderDragThumbnail(image: HTMLImageElement) {
   const { naturalWidth, naturalHeight } = image;
   if (naturalWidth <= 0 || naturalHeight <= 0) return undefined;
   const scale = Math.min(1, maxDragThumbnailSide / Math.max(naturalWidth, naturalHeight));
@@ -158,7 +158,7 @@ export function carriesDroppableFiles(dataTransfer: DataTransfer): boolean {
 }
 
 /** The regular files a paste or drop carries; folders are counted, not read. */
-function carriedFiles(dataTransfer: DataTransfer): { files: File[]; skippedDirectories: number } {
+function carriedFiles(dataTransfer: DataTransfer) {
   const items = [...dataTransfer.items];
   if (items.length > 0) {
     const files: File[] = [];
@@ -195,8 +195,7 @@ export function readDraggedImage(
   if (src) {
     const fileId = dataTransfer.getData(imageFileIdDragType) || undefined;
     const rawSubType = dataTransfer.getData(imageSubTypeDragType);
-    const subType: ImageSubType | undefined =
-      rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
+    const subType = rawSubType === 'normal' || rawSubType === 'sticker' ? rawSubType : undefined;
     return {
       kind: 'shown-image',
       src,

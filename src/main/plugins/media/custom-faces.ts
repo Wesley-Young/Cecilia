@@ -22,18 +22,18 @@ export function isCachedCustomFaceFile(name: string): boolean {
   return cachedImageFile.test(name);
 }
 
-function urlKey(url: string): string {
+function urlKey(url: string) {
   return createHash('sha256').update(url).digest('hex').slice(0, 24);
 }
 
-function assertProfileId(accountId: string): string {
+function assertProfileId(accountId: string) {
   if (!safeProfile.test(accountId)) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
   return accountId;
 }
 
-function validateUrl(raw: string): string {
+function validateUrl(raw: string) {
   if (raw.startsWith('data:image/')) return raw;
   let parsed: URL;
   try {
@@ -53,7 +53,7 @@ function decodeDataUrl(url: string): Uint8Array {
   return new Uint8Array(Buffer.from(match[1] ?? '', 'base64'));
 }
 
-async function fileExists(path: string): Promise<boolean> {
+async function fileExists(path: string) {
   try {
     await access(path);
     return true;
@@ -166,15 +166,15 @@ export class CustomFaceAssetCache {
     this.inFlight.clear();
   }
 
-  private cacheDirOf(profileId: string): string {
+  private cacheDirOf(profileId: string) {
     return join(this.profilesDir, profileId, 'custom-faces');
   }
 
-  private urlPrefixOf(profileId: string): string {
+  private urlPrefixOf(profileId: string) {
     return `${customFacesUrlPrefix}/${encodeURIComponent(profileId)}`;
   }
 
-  private filePathOf(profileId: string, asset: CustomFaceAsset): string {
+  private filePathOf(profileId: string, asset: CustomFaceAsset) {
     return join(this.cacheDirOf(profileId), asset.src.slice(this.urlPrefixOf(profileId).length + 1));
   }
 
@@ -289,7 +289,7 @@ export class CustomFaceAssetCache {
     });
   }
 
-  private async withDownloadSlot<T>(task: () => Promise<T>): Promise<T> {
+  private async withDownloadSlot<T>(task: () => Promise<T>) {
     if (this.controller.signal.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '表情包下载已取消' });
     if (this.activeDownloads >= maxConcurrentDownloads) {
       await new Promise<void>((resolve, reject) => {

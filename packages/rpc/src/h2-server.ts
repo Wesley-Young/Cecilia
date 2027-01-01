@@ -56,11 +56,11 @@ export interface H2CoreHandler {
   closeSubscriptions(): void;
 }
 
-function sha256(value: string): Buffer {
+function sha256(value: string) {
   return createHash('sha256').update(value, 'utf8').digest();
 }
 
-function isAuthorized(headers: IncomingHttpHeaders, expectedDigest: Buffer | undefined): boolean {
+function isAuthorized(headers: IncomingHttpHeaders, expectedDigest: Buffer | undefined) {
   if (!expectedDigest) return true;
   const raw = headers.authorization;
   if (typeof raw !== 'string' || !raw.startsWith('Bearer ')) return false;
@@ -109,7 +109,7 @@ function sendCbor(stream: ServerHttp2Stream, status: number, value: unknown, ext
 
 class BodyTooLargeError extends Error {}
 
-function readStreamBody(stream: ServerHttp2Stream, maxBytes: number): Promise<Uint8Array> {
+function readStreamBody(stream: ServerHttp2Stream, maxBytes: number) {
   return new Promise<Uint8Array>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
@@ -144,7 +144,7 @@ function readStreamBody(stream: ServerHttp2Stream, maxBytes: number): Promise<Ui
   });
 }
 
-async function writeFrame(stream: ServerHttp2Stream, frame: H2StreamFrame, signal: AbortSignal): Promise<boolean> {
+async function writeFrame(stream: ServerHttp2Stream, frame: H2StreamFrame, signal: AbortSignal) {
   if (stream.closed || stream.destroyed || signal.aborted) return false;
   const encoded = encodeStreamFrame(frame);
   if (stream.write(encoded)) return true;
@@ -280,7 +280,7 @@ export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TCont
     stream.once('close', onClose);
 
     let lastActivity = Date.now();
-    const send = async (frame: H2StreamFrame): Promise<boolean> => {
+    const send = async (frame: H2StreamFrame) => {
       lastActivity = Date.now();
       return writeFrame(stream, frame, abort.signal);
     };

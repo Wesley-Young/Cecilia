@@ -42,7 +42,7 @@ function transportErrorShape(error: unknown): { message: string; data: { code: T
   return { message: '远端连接异常', data: { code: 'SERVICE_UNAVAILABLE' } };
 }
 
-function toTrpcError(raw: unknown): TRPCError {
+function toTrpcError(raw: unknown) {
   if (raw instanceof Http2TransportError) {
     return new TRPCError({ code: mapTransportCode(raw.code), message: raw.message });
   }
@@ -205,7 +205,7 @@ export class Http2FileUploadTransport implements FileUploadTransport {
     this.abortController.abort();
   }
 
-  private async mutate<T>(path: string, input: unknown): Promise<T> {
+  private async mutate<T>(path: string, input: unknown) {
     try {
       const response = await this.client.call('mutation', path, input, this.abortController.signal);
       if (response.ok) return response.data as T;
@@ -248,7 +248,7 @@ export class Http2HistoryImportTransport implements HistoryImportTransport {
     this.abortController.abort();
   }
 
-  private async mutate<T>(path: string, input: unknown): Promise<T> {
+  private async mutate<T>(path: string, input: unknown) {
     try {
       const response = await this.client.call('mutation', path, input, this.abortController.signal);
       if (response.ok) return response.data as T;

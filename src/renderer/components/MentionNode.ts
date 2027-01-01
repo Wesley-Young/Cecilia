@@ -107,7 +107,7 @@ export const $isMentionNode = (node: LexicalNode | null | undefined): node is Me
   node instanceof MentionNode;
 
 /** Whether a click at `(x, y)` lands past the horizontal midpoint of the line box it hit. */
-function isAfterMidpoint(dom: HTMLElement, x: number, y: number): boolean {
+function isAfterMidpoint(dom: HTMLElement, x: number, y: number) {
   const rects = [...dom.getClientRects()];
   const rect = rects.find((box) => y >= box.top && y <= box.bottom) ?? dom.getBoundingClientRect();
   return x * 2 > rect.left + rect.right;

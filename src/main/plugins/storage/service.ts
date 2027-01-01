@@ -297,7 +297,7 @@ export class StorageService {
   }
 
   private async runClear(categories?: readonly ClearableCacheCategoryId[]): Promise<ClearCacheResult> {
-    const targets = new Set<ClearableCacheCategoryId>(
+    const targets = new Set(
       categories && categories.length > 0
         ? categories
         : clearableCacheCategoryIds.filter((id) => id !== 'imported-media'),
@@ -404,7 +404,7 @@ export class StorageService {
     };
   }
 
-  private async getWebCacheBytes(): Promise<number> {
+  private async getWebCacheBytes() {
     try {
       const size = await session.defaultSession.getCacheSize();
       return Number.isFinite(size) && size > 0 ? size : 0;

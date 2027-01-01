@@ -108,7 +108,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
 }
 
 /** Buffers context events into an async iterable until `signal` aborts. */
-async function* listen(ctx: ChatContext, signal: AbortSignal | undefined): AsyncGenerator<ChatUpdate> {
+async function* listen(ctx: ChatContext, signal: AbortSignal | undefined) {
   const queue: ChatUpdate[] = [];
   let wake: (() => void) | undefined;
   const off = subscribeChatUpdates(ctx, (update) => {

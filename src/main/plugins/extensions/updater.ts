@@ -133,21 +133,21 @@ class UpdateCheckError extends Error {
   }
 }
 
-function sourceKeyOf(update: ExternalPluginUpdateConfig): string {
+function sourceKeyOf(update: ExternalPluginUpdateConfig) {
   if (update.provider === 'github-release') {
     return `github:${update.repo}|${update.assetPattern ?? ''}|${Boolean(update.includePrerelease)}`;
   }
   return `json:${update.url}`;
 }
 
-function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+function isAbortError(error: unknown, signal?: AbortSignal) {
   if (signal?.aborted) return true;
   if (error instanceof DOMException && error.name === 'AbortError') return true;
   if (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')) return true;
   return false;
 }
 
-function formatNetworkError(error: unknown, stage: 'check' | 'download'): string {
+function formatNetworkError(error: unknown, stage: 'check' | 'download') {
   if (error instanceof UpdateCheckError || error instanceof AppError) return error.message;
   const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
@@ -182,7 +182,7 @@ function formatNetworkError(error: unknown, stage: 'check' | 'download'): string
   return stage === 'check' ? '检查更新失败，请稍后重试' : '下载更新包失败，请稍后重试';
 }
 
-function matchFilenameGlob(filename: string, pattern: string): boolean {
+function matchFilenameGlob(filename: string, pattern: string) {
   const escaped = pattern
     .replace(/[.+^${}()|[\]\\]/g, '\\$&')
     .replace(/\*/g, '.*')
@@ -239,7 +239,7 @@ function selectGitHubReleaseAsset(
   };
 }
 
-function parseRateLimitCooldown(headers: Headers): number {
+function parseRateLimitCooldown(headers: Headers) {
   const retryAfter = headers.get('retry-after');
   if (retryAfter) {
     const seconds = Number(retryAfter);
@@ -257,7 +257,7 @@ function parseRateLimitCooldown(headers: Headers): number {
   return Date.now() + defaultRateLimitCooldownMs;
 }
 
-function normalizeChangelog(raw: string | null | undefined): string | undefined {
+function normalizeChangelog(raw: string | null | undefined) {
   if (!raw) return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
@@ -287,7 +287,7 @@ export class PluginUpdater {
   private initialTimer: ReturnType<typeof setTimeout> | undefined;
   private periodicTimer: ReturnType<typeof setInterval> | undefined;
   private offPrefs: (() => void) | undefined;
-  private writeQueue: Promise<void> = Promise.resolve();
+  private writeQueue = Promise.resolve();
   private disposed = false;
 
   constructor(
@@ -1237,7 +1237,7 @@ export class PluginUpdater {
     };
   }
 
-  private async fetchSha256Sidecar(url: string, signal: AbortSignal): Promise<string | undefined> {
+  private async fetchSha256Sidecar(url: string, signal: AbortSignal) {
     try {
       const { response } = await this.fetchWithSafeRedirects(
         url,
@@ -1414,7 +1414,7 @@ export class PluginUpdater {
     return { kind: 'up-to-date', lastCheckedAt: cached.lastCheckedAt };
   }
 
-  private sameItemState(a: PluginUpdateItemState, b: PluginUpdateItemState): boolean {
+  private sameItemState(a: PluginUpdateItemState, b: PluginUpdateItemState) {
     if (a.kind !== b.kind) return false;
     switch (a.kind) {
       case 'idle':
@@ -1478,7 +1478,7 @@ export class PluginUpdater {
     for (const listener of this.listeners) listener(snapshot);
   }
 
-  private persistCache(): Promise<void> {
+  private persistCache() {
     const payload = `${JSON.stringify(this.cache, null, 2)}\n`;
     this.writeQueue = this.writeQueue.then(async () => {
       const dir = dirname(this.options.cacheFile);

@@ -9,7 +9,7 @@ import { synthesizeMockWebm } from './media.ts';
 
 const mockVideoDataUrls = new Map<number, string>();
 
-function getMockAlbumVideoDataUrl(durationSec: number): string {
+function getMockAlbumVideoDataUrl(durationSec: number) {
   const clamped = Math.max(2, Math.min(30, Math.round(durationSec)));
   let cached = mockVideoDataUrls.get(clamped);
   if (!cached) {
@@ -20,7 +20,7 @@ function getMockAlbumVideoDataUrl(durationSec: number): string {
   return cached;
 }
 
-function svgAlbumPhoto(title: string, subtitle: string, from: string, to: string, width = 1200, height = 900): string {
+function svgAlbumPhoto(title: string, subtitle: string, from: string, to: string, width = 1200, height = 900) {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,

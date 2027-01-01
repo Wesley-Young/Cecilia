@@ -47,7 +47,7 @@ export const defaultTheme = 'default';
 export const tintedTheme = 'tinted';
 export const customTheme = 'custom';
 
-function subscribeDarkMode(onChange: () => void): () => void {
+function subscribeDarkMode(onChange: () => void) {
   const query = window.matchMedia('(prefers-color-scheme: dark)');
   query.addEventListener('change', onChange);
   return () => query.removeEventListener('change', onChange);
@@ -140,7 +140,7 @@ export function updateAppearance(patch: AppearancePatch): Promise<void> {
   return done;
 }
 
-async function saveAppearance(): Promise<void> {
+async function saveAppearance() {
   saving = true;
   while (pendingPatch) {
     const patch = pendingPatch;

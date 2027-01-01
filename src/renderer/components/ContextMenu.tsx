@@ -51,7 +51,7 @@ function OpenContextMenu({
   const popoverRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const pendingRef = useRef<PendingContextMenu | null>(null);
+  const pendingRef = useRef<PendingContextMenu>(null);
 
   useEffect(() => {
     const onContextMenu = (event: MouseEvent) => {

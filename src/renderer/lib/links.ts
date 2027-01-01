@@ -1,1 +1,1 @@
-export { splitTextLinks, type TextPart } from '@acidify/cecilia-model';
+export { splitTextLinks } from '@acidify/cecilia-model';

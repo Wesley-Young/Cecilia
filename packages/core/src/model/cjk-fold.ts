@@ -11,11 +11,11 @@ const simplifiedChars =
 
 let foldMap: ReadonlyMap<string, string> | undefined;
 
-function getFoldMap(): ReadonlyMap<string, string> {
+function getFoldMap() {
   if (!foldMap) {
     const map = new Map<string, string>();
     for (let i = 0; i < traditionalChars.length; i++) {
-      map.set(traditionalChars[i] as string, simplifiedChars[i] as string);
+      map.set(traditionalChars[i], simplifiedChars[i]);
     }
     foldMap = map;
   }
@@ -28,7 +28,7 @@ export function foldTraditionalChinese(text: string): string {
   let changed = false;
   let out = '';
   for (let i = 0; i < text.length; i++) {
-    const char = text[i] as string;
+    const char = text[i];
     const mapped = map.get(char);
     if (mapped !== undefined) {
       if (!changed) {

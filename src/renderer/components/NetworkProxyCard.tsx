@@ -51,19 +51,19 @@ export default function NetworkProxyCard() {
   const [editingCustom, setEditingCustom] = useState(false);
   const [proxyDraft, setProxyDraft] = useState<string>();
   const [proxyError, setProxyError] = useState<string>();
-  const proxyInputRef = useRef<HTMLInputElement | null>(null);
+  const proxyInputRef = useRef<HTMLInputElement>(null);
   const updatePrefs = useMutation({
     ...shell.prefs.update.mutationOptions(),
     onSuccess: (next) => queryClient.setQueryData(shell.prefs.get.queryKey(), next),
     onError: (error) => toast.danger(errorMessage(error)),
   });
 
-  const savedMode: ProxyMode =
+  const savedMode =
     updatePrefs.isPending && updatePrefs.variables?.proxyMode
       ? updatePrefs.variables.proxyMode
       : (prefs.data?.proxyMode ?? 'system');
   const savedUrl = prefs.data?.proxyUrl ?? '';
-  const selectedMode: ProxyMode = editingCustom ? 'custom' : savedMode;
+  const selectedMode = editingCustom ? 'custom' : savedMode;
   const currentDraft = proxyDraft ?? savedUrl;
   const trimmedDraft = currentDraft.trim();
   const dirty = savedMode !== 'custom' || trimmedDraft !== savedUrl;

@@ -49,7 +49,7 @@ function isBackendMode(value: string): value is BackendMode {
   return value === 'local' || value === 'remote';
 }
 
-function isValidRemoteUrl(raw: string): boolean {
+function isValidRemoteUrl(raw: string) {
   const trimmed = raw.trim();
   if (!trimmed) return false;
   let parsed: URL;
@@ -90,7 +90,7 @@ export default function BackendCard({
   const [clearToken, setClearToken] = useState(false);
   const [insecureDraft, setInsecureDraft] = useState<boolean>();
   const [urlError, setUrlError] = useState<string>();
-  const urlInputRef = useRef<HTMLInputElement | null>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!defaultSelectRemote) return;
@@ -124,9 +124,9 @@ export default function BackendCard({
   });
 
   const state = backend.data;
-  const savedMode: BackendMode = state?.mode ?? 'local';
+  const savedMode = state?.mode ?? 'local';
   const locked = Boolean(state?.overriddenByEnv || state?.mock);
-  const selectedMode: BackendMode = editingRemote ? 'remote' : savedMode;
+  const selectedMode = editingRemote ? 'remote' : savedMode;
 
   const currentUrl = urlDraft ?? state?.url ?? '';
   const trimmedUrl = currentUrl.trim();
@@ -158,7 +158,7 @@ export default function BackendCard({
     }
   };
 
-  const validateUrl = (): boolean => {
+  const validateUrl = () => {
     if (!isValidRemoteUrl(trimmedUrl)) {
       setUrlError('地址须以 http:// 或 https:// 开头');
       return false;

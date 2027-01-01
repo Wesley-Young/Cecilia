@@ -63,7 +63,7 @@ const largeMediaTimeoutMs = 60_000;
 function createLimiter(limit: number) {
   let active = 0;
   const queue: Array<() => void> = [];
-  return async <T>(task: () => Promise<T>): Promise<T> => {
+  return async <T>(task: () => Promise<T>) => {
     if (active >= limit) {
       await new Promise<void>((resolve) => queue.push(resolve));
     }
@@ -78,7 +78,7 @@ function createLimiter(limit: number) {
   };
 }
 
-function formatMessageStamp(seconds: number): string {
+function formatMessageStamp(seconds: number) {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const date = new Date(seconds * 1000);
   const now = new Date();
@@ -91,7 +91,7 @@ function formatMessageStamp(seconds: number): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${clock}`;
 }
 
-function defaultImageFileName(data: Uint8Array, format: ImageFormat): string {
+function defaultImageFileName(data: Uint8Array, format: ImageFormat) {
   const hash = createHash('sha256').update(data).digest('hex').slice(0, 16);
   return `${hash}.${format}`;
 }
@@ -196,11 +196,11 @@ function normalizeStandaloneMedia(media: CollectionMediaUpload): CollectionMedia
   }
 }
 
-function picIdentity(pic: CollectionPicInfo): string {
+function picIdentity(pic: CollectionPicInfo) {
   return pic.picId || pic.uri;
 }
 
-function textFromNonMediaSegment(segment: Segment): string {
+function textFromNonMediaSegment(segment: Segment) {
   switch (segment.type) {
     case 'text':
       return segment.text;
@@ -534,11 +534,7 @@ export class CollectionService {
     return this.collectMultipleMessages(input.peer, messages, input.conversationName, input.customGroupId);
   }
 
-  private async collectSingleMessage(
-    peer: Peer,
-    message: ChatMessage,
-    customGroupId?: number,
-  ): Promise<CollectionCreateResult> {
+  private async collectSingleMessage(peer: Peer, message: ChatMessage, customGroupId?: number) {
     const shown = visibleSegments(message.segments).filter((segment) => segment.type !== 'reply');
     const meaningful = shown.filter((segment) => !(segment.type === 'text' && !segment.text.trim()));
     const senderName = message.sender.name?.trim() || '';
@@ -643,7 +639,7 @@ export class CollectionService {
     messages: readonly ChatMessage[],
     conversationName: string | undefined,
     customGroupId?: number,
-  ): Promise<CollectionCreateResult> {
+  ) {
     const limit = createLimiter(downloadConcurrency);
 
     const onlyPictures = messages.every((message) => {
@@ -866,7 +862,7 @@ export class CollectionService {
     });
   }
 
-  private async downloadChatVideoBytes(segment: Extract<Segment, { type: 'video' }>): Promise<Uint8Array> {
+  private async downloadChatVideoBytes(segment: Extract<Segment, { type: 'video' }>) {
     const url = await this.client.getVideoUrl(segment.fileId);
     return this.fetchMediaBytes(url, {
       maxBytes: maxVideoSize,

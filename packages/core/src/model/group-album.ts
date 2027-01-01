@@ -141,10 +141,7 @@ const fullSpecOrder: readonly GroupAlbumPhotoSpec[] = [
   'unknown',
 ];
 
-function pickImageVariant(
-  image: GroupAlbumImage | null | undefined,
-  order: readonly GroupAlbumPhotoSpec[],
-): GroupAlbumPicUrl | null {
+function pickImageVariant(image: GroupAlbumImage | null | undefined, order: readonly GroupAlbumPhotoSpec[]) {
   if (!image) return null;
   const candidates = image.urls.filter((entry) => entry.url.length > 0);
   for (const spec of order) {

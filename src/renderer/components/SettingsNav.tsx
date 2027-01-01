@@ -110,7 +110,7 @@ export default function SettingsNav({
     configurablePlugins.some((item) => item.manifest.id === activePluginId);
 
   // When a child plugin is active while the submenu is collapsed, keep the indicator anchored on the "插件" parent row.
-  const activeKey: NavKey = activePluginExists && showSubmenu && activePluginId ? pluginNavKey(activePluginId) : active;
+  const activeKey = activePluginExists && showSubmenu && activePluginId ? pluginNavKey(activePluginId) : active;
 
   const visibleTargets = useMemo<readonly NavTarget[]>(() => {
     const result: NavTarget[] = [];
@@ -125,7 +125,7 @@ export default function SettingsNav({
     return result;
   }, [configurablePlugins, showSubmenu]);
 
-  const listRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [submenuEl, setSubmenuEl] = useState<HTMLDivElement | null>(null);
   const itemRefs = useRef<Partial<Record<NavKey, HTMLElement | null>>>({});
   const focusRefs = useRef<Partial<Record<NavKey, HTMLButtonElement | null>>>({});
@@ -158,7 +158,7 @@ export default function SettingsNav({
     });
   }, []);
 
-  const prevActiveKeyRef = useRef<NavKey>(activeKey);
+  const prevActiveKeyRef = useRef(activeKey);
   useLayoutEffect(() => {
     if (visibleTargets.length === 0) return;
     const keyChanged = prevActiveKeyRef.current !== activeKey;

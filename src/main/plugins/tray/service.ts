@@ -40,12 +40,12 @@ function iconStateOf(status: AccountStatus): TrayIconState {
   return 'offline';
 }
 
-function macTitleOf(status: AccountStatus): string {
+function macTitleOf(status: AccountStatus) {
   if (status.login !== 'online' || status.unread <= 0) return '';
   return status.unread > 99 ? '99+' : String(status.unread);
 }
 
-function tooltipOf(status: AccountStatus): string {
+function tooltipOf(status: AccountStatus) {
   switch (status.login) {
     case 'online':
       if (status.unread > 0) return `Cecilia · ${status.unread} 条未读消息`;
@@ -59,7 +59,7 @@ function tooltipOf(status: AccountStatus): string {
   }
 }
 
-function statusHeaderOf(status: AccountStatus): string {
+function statusHeaderOf(status: AccountStatus) {
   switch (status.login) {
     case 'online': {
       const identity = status.nickname
@@ -124,7 +124,7 @@ export class TrayService {
     this.sync();
   }
 
-  private shouldShowTray(): boolean {
+  private shouldShowTray() {
     return process.platform === 'darwin' ? this.prefs.get().showTrayIcon : true;
   }
 

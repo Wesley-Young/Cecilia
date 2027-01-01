@@ -19,7 +19,7 @@ import {
 
 const sectionIcons = { friends: Compass, recommended: Sparkles, self: User };
 
-function matchesFriend(friend: Friend, query: string): boolean {
+function matchesFriend(friend: Friend, query: string) {
   const lower = query.toLowerCase();
   return (
     friend.nickname.toLowerCase().includes(lower) ||
@@ -44,7 +44,7 @@ export default function QzoneSidebar() {
   const friendsQuery = useQuery(core.contacts.friends.queryOptions());
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [indicator, setIndicator] = useState<IndicatorState>();
-  const [menuState, setMenuState] = useState<{ at: MenuPosition; uin: number } | undefined>();
+  const [menuState, setMenuState] = useState<{ at: MenuPosition; uin: number }>();
   const activeKey = qzoneTargetKey(target);
 
   const humanFriends = useMemo(

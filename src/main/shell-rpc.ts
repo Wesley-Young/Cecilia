@@ -245,9 +245,9 @@ const mimeToImageFormat: Record<string, ImageFormat> = {
 /** Max remote non-PNG/JPEG byte size sent back to renderer for first-frame PNG bitmap fallback rasterization. */
 const maxRendererRasterizeBytes = 16 * 1024 * 1024;
 
-export type CopyImageResult = { status: 'copied' } | { status: 'decode'; dataUrl?: string };
+type CopyImageResult = { status: 'copied' } | { status: 'decode'; dataUrl?: string };
 
-export interface ReadCopiedImageResult extends CopiedImageMeta {
+interface ReadCopiedImageResult extends CopiedImageMeta {
   fileName: string;
 }
 
@@ -288,7 +288,7 @@ const clipboardPartInputSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
-function escapeClipboardHtml(text: string): string {
+function escapeClipboardHtml(text: string) {
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -297,7 +297,7 @@ function escapeClipboardHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function clipboardPartsPlainText(parts: readonly ClipboardPartInput[]): string {
+function clipboardPartsPlainText(parts: readonly ClipboardPartInput[]) {
   return parts
     .map((part) => {
       if (part.type === 'text') return part.text;
@@ -307,10 +307,7 @@ function clipboardPartsPlainText(parts: readonly ClipboardPartInput[]): string {
     .join('');
 }
 
-function buildClipboardHtml(
-  parts: readonly ClipboardPartInput[],
-  resolvedImageUris: ReadonlyMap<number, string>,
-): string {
+function buildClipboardHtml(parts: readonly ClipboardPartInput[], resolvedImageUris: ReadonlyMap<number, string>) {
   const body = parts
     .map((part, index) => {
       if (part.type === 'face') {
@@ -558,7 +555,7 @@ async function copyParts(
   media: MediaCacheSession,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
   readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
-): Promise<void> {
+) {
   const plain = clipboardPartsPlainText(parts);
   if (!plain) return;
   const activeAccountId = accounts.getAccountsState().activeId;
@@ -632,7 +629,7 @@ async function copyParts(
 /** Max width/height (px) for the native OS drag preview icon. */
 const maxDragIconSide = 96;
 
-function buildDragIcon(staged: StagedClipboardImage, iconDataUrl?: string): Electron.NativeImage | undefined {
+function buildDragIcon(staged: StagedClipboardImage, iconDataUrl?: string) {
   if (iconDataUrl) {
     const decoded = nativeImage.createFromDataURL(iconDataUrl);
     if (!decoded.isEmpty()) return decoded;
@@ -660,7 +657,7 @@ async function startImageDrag(
   media: MediaCacheSession,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
   readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
-): Promise<void> {
+) {
   const staged = await stageImageSource(input.src, media, readQzoneMedia, readCollectionMedia);
   const icon = buildDragIcon(staged, input.iconDataUrl);
   window.startDrag(staged.stagedPath, icon);
@@ -848,9 +845,9 @@ export interface CustomCssSession {
 
 export type { ImageCacheProgressUpdate };
 
-export type MicrophoneAccessStatus = 'granted' | 'denied' | 'restricted' | 'unknown';
+type MicrophoneAccessStatus = 'granted' | 'denied' | 'restricted' | 'unknown';
 
-export interface MicrophoneAccessResult {
+interface MicrophoneAccessResult {
   status: MicrophoneAccessStatus;
   /** True when the OS provides a direct privacy settings screen Cecilia can open. */
   canOpenSettings: boolean;
@@ -880,7 +877,7 @@ async function requestMicrophoneAccess(): Promise<MicrophoneAccessResult> {
   return { status: 'granted', canOpenSettings: process.platform === 'win32' };
 }
 
-async function openMicrophoneSettings(): Promise<void> {
+async function openMicrophoneSettings() {
   if (process.platform === 'darwin') {
     await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
   } else if (process.platform === 'win32') {

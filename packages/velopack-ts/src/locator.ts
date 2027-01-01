@@ -40,7 +40,7 @@ export function localPackageToAsset(pkg: LocalPackage): VelopackAsset {
   };
 }
 
-function readManifestSync(manifestPath: string): PackageManifest {
+function readManifestSync(manifestPath: string) {
   if (!existsSync(manifestPath)) {
     throw new Error(`Manifest file does not exist: ${manifestPath}`);
   }

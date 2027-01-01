@@ -116,7 +116,7 @@ function languageDotClass(language: string): string {
 }
 
 /** Compact count formatter (e.g. `1240` → `1.2k`, `1200000` → `1.2m`). */
-function compactCount(value: number): string {
+function compactCount(value: number) {
   if (!Number.isFinite(value) || value < 0) return '0';
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}m`;
   if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
@@ -124,7 +124,7 @@ function compactCount(value: number): string {
 }
 
 /** Concise relative Chinese timestamp for GitHub items. */
-function relativeTime(seconds: number): string {
+function relativeTime(seconds: number) {
   if (!seconds) return '';
   const diffSec = Math.floor(Date.now() / 1000) - seconds;
   if (diffSec < 60) return '刚刚';
@@ -139,7 +139,7 @@ function relativeTime(seconds: number): string {
   return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
 }
 
-function avatarInitial(name: string): string {
+function avatarInitial(name: string) {
   return Array.from(name.trim())[0] ?? '?';
 }
 
@@ -180,7 +180,7 @@ function GitHubAvatar({
   );
 }
 
-function copyTextForData(data: GitHubPreviewData): string {
+function copyTextForData(data: GitHubPreviewData) {
   switch (data.kind) {
     case 'repo':
       return `${data.owner}/${data.repo}`;

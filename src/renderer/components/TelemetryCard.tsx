@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { errorMessage, queryClient, shell } from '@/lib/rpc';
 
-function formatSentTime(epochMs: number): string {
+function formatSentTime(epochMs: number) {
   return new Date(epochMs).toLocaleString('zh-CN', {
     month: '2-digit',
     day: '2-digit',

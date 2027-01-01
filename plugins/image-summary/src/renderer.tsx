@@ -3,7 +3,7 @@ import { defineRendererPlugin } from '@acidify/cecilia-plugin-sdk/renderer';
 
 const defaultSummary = '[发自我的 Cecilia]';
 
-function readSummary(raw: Record<string, unknown>): string {
+function readSummary(raw: Record<string, unknown>) {
   const value = typeof raw.summary === 'string' ? raw.summary.trim() : '';
   if (!value || value.length > maxImageSummaryLength) return defaultSummary;
   return value;

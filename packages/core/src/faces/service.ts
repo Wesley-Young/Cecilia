@@ -142,12 +142,12 @@ export class FaceService {
   private readonly custom: CustomFaceIndex;
   private readonly market: MarketFaceCache;
 
-  private catalogData: SystemFaceCatalog = emptySystemFaceCatalog();
+  private catalogData = emptySystemFaceCatalog();
   private details = new Map<string, FaceDetail>();
   private readonly extras = new Map<string, FaceDetail>();
   private readonly missing = new Set<string>();
   private readonly pendingDetails = new Map<string, Promise<FaceDetail | null>>();
-  private extraPersistChain: Promise<void> = Promise.resolve();
+  private extraPersistChain = Promise.resolve();
   private refreshing: Promise<void> | undefined;
   private lastPanelRefreshAt = 0;
   private extraUpdateTimer: ReturnType<typeof setTimeout> | undefined;
@@ -227,7 +227,7 @@ export class FaceService {
     }
   }
 
-  private persistExtras(): Promise<void> {
+  private persistExtras() {
     if (!this.catalogDir) return Promise.resolve();
     const task = this.extraPersistChain.then(() =>
       this.writeJsonFile(extraFile, [...this.extras.values()], 'extra face details'),

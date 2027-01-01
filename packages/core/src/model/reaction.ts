@@ -35,7 +35,7 @@ const emojiChar = /^\p{Emoji}$/u;
 const extendedPictographic = /^\p{Extended_Pictographic}$/u;
 const emojiPresentation = /^\p{Emoji_Presentation}$/u;
 
-function parseCodePoint(code: string): number | null {
+function parseCodePoint(code: string) {
   if (!decimalCodePoint.test(code)) return null;
   const point = Number(code);
   if (!Number.isInteger(point) || point < 0 || point > 0x10ffff) return null;

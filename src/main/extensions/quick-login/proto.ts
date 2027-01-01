@@ -111,7 +111,7 @@ export interface StreamDecryptor {
 
 const chachaConstants = new Uint32Array([0x61707865, 0x3320646e, 0x79622d32, 0x6b206574]);
 
-function rotl32(v: number, n: number): number {
+function rotl32(v: number, n: number) {
   return (v << n) | (v >>> (32 - n));
 }
 

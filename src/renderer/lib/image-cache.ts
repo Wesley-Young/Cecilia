@@ -28,11 +28,11 @@ const listenersByFileId = new Map<string, Set<() => void>>();
 const pendingRefreshFileIds = new Set<string>();
 const rkeyParamPattern = /[?&]rkey=[^&#]+/;
 
-function abortError(): DOMException {
+function abortError() {
   return new DOMException('Aborted', 'AbortError');
 }
 
-function hasRKeyParam(url: string): boolean {
+function hasRKeyParam(url: string) {
   return /^https?:\/\//.test(url) && rkeyParamPattern.test(url);
 }
 
@@ -42,7 +42,7 @@ function notifyFileId(fileId: string) {
   for (const listener of listeners) listener();
 }
 
-function subscribeFileId(fileId: string, listener: () => void): () => void {
+function subscribeFileId(fileId: string, listener: () => void) {
   let set = listenersByFileId.get(fileId);
   if (!set) {
     set = new Set();
@@ -107,7 +107,7 @@ export function retryChatImage(fileId: string): Promise<void> {
   return queryClient.resetQueries({ queryKey: [...chatImageKey, fileId], exact: true });
 }
 
-async function activeAccountId(): Promise<string> {
+async function activeAccountId() {
   const cached = queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId;
   if (cached) return cached;
   const fresh = (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
@@ -121,7 +121,7 @@ async function activeAccountId(): Promise<string> {
  * Passes `signal` through so images scrolled out of view cancel queued/in-flight downloads, and refreshes a stale
  * cached `rkey` once if the CDN rejects the synthesized URL.
  */
-async function resolveChatImage(fileId: string, signal?: AbortSignal): Promise<string> {
+async function resolveChatImage(fileId: string, signal?: AbortSignal) {
   if (signal?.aborted) throw abortError();
   const accountId = await activeAccountId();
   if (signal?.aborted) throw abortError();

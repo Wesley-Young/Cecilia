@@ -49,7 +49,7 @@ function qzoneUser(user: QzoneUser, identities?: QzoneIdentityHooks) {
 }
 
 function qzoneContent(parts: QzoneContentPart[]): QzoneInlineNode[] {
-  return parts.flatMap<QzoneInlineNode>((part) => {
+  return parts.flatMap((part) => {
     const name = part.name || part.content;
     if (part.uin > 0n && name) {
       return [{ type: 'mention', uin: Number(part.uin), name: name.replace(/^@/, '') }];
@@ -61,7 +61,7 @@ function qzoneContent(parts: QzoneContentPart[]): QzoneInlineNode[] {
 }
 
 /** Converts Qzone `StVideo.duration` (milliseconds) to whole seconds for display and player metadata. */
-function qzoneVideoDurationSeconds(raw: bigint): number | undefined {
+function qzoneVideoDurationSeconds(raw: bigint) {
   const ms = Number(raw);
   if (!Number.isFinite(ms) || ms <= 0) return undefined;
   return Math.max(1, Math.round(ms / 1000));

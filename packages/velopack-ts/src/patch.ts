@@ -22,7 +22,7 @@ type EntrySource =
   | { kind: 'temp'; path: string; size: number; externalAttributes: number }
   | { kind: 'patched'; base: EntrySource; patchReader: ZipReader; patchEntry: ZipEntry };
 
-function highbit64(value: number): number {
+function highbit64(value: number) {
   let count = 0;
   let v = BigInt(Math.max(0, value)) >> 1n;
   while (v > 0n) {
@@ -125,7 +125,7 @@ export async function applyDeltaPackages(
   let tempDir: string | undefined;
   let writer: ZipWriter | undefined;
 
-  const ensureTempDir = async (): Promise<string> => {
+  const ensureTempDir = async () => {
     if (!tempDir) {
       tempDir = await mkdtemp(join(tmpdir(), 'velopack-ts-patch-'));
     }

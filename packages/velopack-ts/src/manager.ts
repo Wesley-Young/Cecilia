@@ -32,7 +32,7 @@ import { dirname, join } from 'node:path';
 
 const defaultChannel = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : 'linux';
 
-async function verifyPackageChecksum(filePath: string, asset: VelopackAsset, signal?: AbortSignal): Promise<void> {
+async function verifyPackageChecksum(filePath: string, asset: VelopackAsset, signal?: AbortSignal) {
   throwIfAborted(signal);
   const info = await stat(filePath);
   if (asset.Size > 0 && info.size !== asset.Size) {
@@ -75,7 +75,7 @@ export function spawnApplyUpdate(locator: VelopackLocator, packagePath: string, 
   const restartArgs = options?.restartArgs ?? [];
   const waitPid = options?.waitPid === undefined ? process.pid : options.waitPid;
 
-  const args: string[] = ['apply', '--package', packagePath];
+  const args = ['apply', '--package', packagePath];
   if (waitPid !== null) {
     args.push('--waitPid', String(waitPid));
   }
@@ -141,7 +141,7 @@ export class UpdateManager {
     return this.locator;
   }
 
-  private getPracticalChannel(): string {
+  private getPracticalChannel() {
     return this.explicitChannel || this.locator.manifest.channel || defaultChannel;
   }
 
@@ -271,7 +271,7 @@ export class UpdateManager {
     const packagesDir = this.locator.paths.PackagesDir;
     const finalTargetFile = localPackagePath(packagesDir, update.TargetFullRelease);
     const partialFile = `${finalTargetFile.replace(/\.[^.]+$/, '')}.partial`;
-    const createdTempFiles: string[] = [partialFile];
+    const createdTempFiles = [partialFile];
 
     try {
       await mkdir(packagesDir, { recursive: true });
@@ -370,7 +370,7 @@ export class UpdateManager {
     }
   }
 
-  private async extractWindowsUpdater(packagePath: string, signal?: AbortSignal): Promise<void> {
+  private async extractWindowsUpdater(packagePath: string, signal?: AbortSignal) {
     try {
       const reader = await ZipReader.open(packagePath);
       try {

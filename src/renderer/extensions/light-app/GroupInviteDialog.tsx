@@ -20,7 +20,7 @@ function copyText(value: string, successMessage: string) {
     .catch(() => toast.danger('复制失败'));
 }
 
-function defaultGroupAvatar(groupCode: number): string {
+function defaultGroupAvatar(groupCode: number) {
   return `https://p.qlogo.cn/gh/${groupCode}/${groupCode}/100`;
 }
 

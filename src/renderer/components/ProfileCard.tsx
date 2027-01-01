@@ -72,18 +72,18 @@ export function useFriend(uin: number) {
   });
 }
 
-function hasFriendCache(uin: number): boolean {
+function hasFriendCache(uin: number) {
   if (queryClient.getQueryData(core.contacts.friend.queryKey({ uin })) !== undefined) return true;
   const friends = queryClient.getQueryState(core.contacts.friends.queryKey());
   return friends !== undefined && friends.data !== undefined && !friends.isInvalidated;
 }
 
-function isProfileReady(uin: number): boolean {
+function isProfileReady(uin: number) {
   const state = queryClient.getQueryState(core.contacts.profile.queryKey({ uin }));
   return state?.data !== undefined && hasFriendCache(uin);
 }
 
-function isProfileFresh(uin: number): boolean {
+function isProfileFresh(uin: number) {
   const state = queryClient.getQueryState(core.contacts.profile.queryKey({ uin }));
   if (!state || state.data === undefined || state.isInvalidated) return false;
   return Date.now() - state.dataUpdatedAt < profileLifetime && hasFriendCache(uin);
@@ -104,7 +104,7 @@ function prefetchProfile(uin: number): Promise<void> {
 export function useProfilePopover(uin: number, triggerRef: RefObject<HTMLElement | null>, enabled = true) {
   const [isOpen, setIsOpen] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const cancelPendingOpen = useRef<(() => void) | undefined>(undefined);
+  const cancelPendingOpen = useRef<() => void>(undefined);
 
   const cancelPrefetch = useCallback(() => {
     clearTimeout(hoverTimer.current);
@@ -351,7 +351,7 @@ const accountLevelUnits: readonly { tier: AccountLevelTier; value: number }[] = 
 ];
 
 /** Breaks a QQ account level into base-4 icons: crown (64), sun (16), moon (4), star (1). */
-function accountLevelSymbols(level: number): { tier: AccountLevelTier; key: string }[] {
+function accountLevelSymbols(level: number) {
   let remaining = level;
   const symbols: { tier: AccountLevelTier; key: string }[] = [];
   for (const { tier, value } of accountLevelUnits) {

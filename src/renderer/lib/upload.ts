@@ -97,7 +97,7 @@ class TransferSpeedEstimator {
   }
 }
 
-function abortError(): DOMException {
+function abortError() {
   return new DOMException('Aborted', 'AbortError');
 }
 
@@ -111,7 +111,7 @@ export function uploadPickedFile(
   signal?: AbortSignal,
 ): Promise<{ fileId: string }> {
   const estimator = new TransferSpeedEstimator();
-  return new Promise<{ fileId: string }>((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(abortError());
       return;

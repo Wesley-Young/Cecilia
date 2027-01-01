@@ -125,12 +125,12 @@ interface ActiveSubscription {
   stopped: boolean;
 }
 
-function jitteredDelay(baseMs: number): number {
+function jitteredDelay(baseMs: number) {
   const factor = 0.8 + Math.random() * 0.4;
   return Math.round(baseMs * factor);
 }
 
-function isFatalSessionError(error: unknown): boolean {
+function isFatalSessionError(error: unknown) {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   return typeof code === 'string' && tlsCertificateErrorCodes.has(code);
 }
@@ -162,13 +162,13 @@ function describeSessionError(error: unknown): string {
   }
 }
 
-function hasStreamContentType(headers: http2.IncomingHttpHeaders): boolean {
+function hasStreamContentType(headers: http2.IncomingHttpHeaders) {
   const raw = headers['content-type'];
   const value = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw[0] : undefined;
   return typeof value === 'string' && value.toLowerCase().startsWith(h2StreamContentType);
 }
 
-function isFatalHttpStatus(status: number, error: Http2TransportError): boolean {
+function isFatalHttpStatus(status: number, error: Http2TransportError) {
   return error.code === 'INCOMPATIBLE_PROTOCOL' || error.code === 'UNAUTHORIZED' || status === 404 || status === 405;
 }
 
@@ -187,7 +187,7 @@ function statusToTransportError(
   status: number,
   responseHeaders?: http2.IncomingHttpHeaders,
   errorBody?: ParsedErrorBody,
-): Http2TransportError {
+) {
   if (status === 401 || status === 403) {
     return new Http2TransportError('UNAUTHORIZED', '远端服务认证失败，请检查访问令牌');
   }
@@ -351,7 +351,7 @@ export class Http2CoreClient {
   async health(signal?: AbortSignal): Promise<H2HealthResponse> {
     const session = await this.acquireSession(signal);
     return new Promise<H2HealthResponse>((resolve, reject) => {
-      const headers: http2.OutgoingHttpHeaders = this.buildHeaders('GET', h2CoreHealthPath);
+      const headers = this.buildHeaders('GET', h2CoreHealthPath);
       let req: http2.ClientHttp2Stream;
       try {
         req = session.request(headers);
@@ -436,7 +436,7 @@ export class Http2CoreClient {
     const body = encodeCbor({ type, path, input } satisfies H2CallRequest);
 
     return new Promise<H2CallResponse>((resolve, reject) => {
-      const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreCallPath, {
+      const headers = this.buildHeaders('POST', h2CoreCallPath, {
         'content-type': h2CborContentType,
         'content-length': body.byteLength,
       });
@@ -532,7 +532,7 @@ export class Http2CoreClient {
     const body = encodeCbor({ path, input } satisfies H2SubscribeRequest);
 
     return new Promise<void>((resolve, reject) => {
-      const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreSubscribePath, {
+      const headers = this.buildHeaders('POST', h2CoreSubscribePath, {
         'content-type': h2CborContentType,
         'content-length': body.byteLength,
       });
@@ -625,7 +625,7 @@ export class Http2CoreClient {
     const encoded = method === 'POST' ? encodeCbor(body) : undefined;
 
     return new Promise<T>((resolve, reject) => {
-      const headers: http2.OutgoingHttpHeaders = this.buildHeaders(
+      const headers = this.buildHeaders(
         method,
         subPath,
         encoded ? { 'content-type': h2CborContentType, 'content-length': encoded.byteLength } : undefined,
@@ -855,7 +855,7 @@ export class Http2CoreClient {
     this.reconnectAttempt = 0;
   }
 
-  private resolvePath(subPath: string): string {
+  private resolvePath(subPath: string) {
     return `${this.basePath}${subPath}`;
   }
 
@@ -1027,7 +1027,7 @@ export class Http2CoreClient {
     this.pingWatchdog = undefined;
   }
 
-  private acquireSession(signal?: AbortSignal): Promise<http2.ClientHttp2Session> {
+  private acquireSession(signal?: AbortSignal) {
     if (this.disposed) {
       return Promise.reject(new Http2TransportError('SERVICE_UNAVAILABLE', '远端连接已关闭'));
     }
@@ -1087,7 +1087,7 @@ export class Http2CoreClient {
       ...(sub.resume ? { resume: sub.resume } : {}),
     } satisfies H2SubscribeRequest);
 
-    const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreSubscribePath, {
+    const headers = this.buildHeaders('POST', h2CoreSubscribePath, {
       'content-type': h2CborContentType,
       'content-length': body.byteLength,
     });
@@ -1223,7 +1223,7 @@ export class Http2CoreClient {
     if (entry.stopped || this.haltedError || this.session !== session || session.closed || session.destroyed) return;
     clearTimeout(entry.retryTimer);
     entry.retryTimer = undefined;
-    const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', entry.subPath);
+    const headers = this.buildHeaders('POST', entry.subPath);
     let req: http2.ClientHttp2Stream;
     try {
       req = session.request(headers);

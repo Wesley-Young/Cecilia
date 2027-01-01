@@ -144,7 +144,7 @@ class CborEncoder {
         const keys = Object.keys(record);
         this.writeTypeAndLength(5, keys.length);
         for (let i = 0; i < keys.length; i++) {
-          const key = keys[i] as string;
+          const key = keys[i];
           const keyBytes = textEncoder.encode(key);
           this.writeTypeAndLength(3, keyBytes.byteLength);
           this.pushBytes(keyBytes);
@@ -158,7 +158,7 @@ class CborEncoder {
   }
 }
 
-function decodeFloat16(bits: number): number {
+function decodeFloat16(bits: number) {
   const sign = (bits & 0x8000) !== 0 ? -1 : 1;
   const exp = (bits >>> 10) & 0x1f;
   const mant = bits & 0x03ff;
@@ -185,12 +185,12 @@ class CborDecoder {
     return value;
   }
 
-  private readByte(): number {
+  private readByte() {
     if (this.offset >= this.bytes.byteLength) throw new RangeError('Unexpected end of CBOR payload');
-    return this.bytes[this.offset++] as number;
+    return this.bytes[this.offset++];
   }
 
-  private readLength(ai: number): number {
+  private readLength(ai: number) {
     if (ai < 24) return ai;
     if (ai === 24) return this.readByte();
     if (ai === 25) {
@@ -215,7 +215,7 @@ class CborDecoder {
     throw new RangeError(`Unsupported CBOR additional info: ${ai}`);
   }
 
-  private readSlice(length: number): Uint8Array {
+  private readSlice(length: number) {
     if (length < 0 || this.offset + length > this.bytes.byteLength) {
       throw new RangeError('Unexpected end of CBOR payload');
     }

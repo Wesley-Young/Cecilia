@@ -78,7 +78,7 @@ export class SyncService {
     void this.syncOnOnline(this.generation);
   }
 
-  private isStale(generation: number): boolean {
+  private isStale(generation: number) {
     return this.disposed || this.generation !== generation || this.client.loginState.kind !== 'online';
   }
 

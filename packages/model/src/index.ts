@@ -674,7 +674,7 @@ export const maxMessageTextLength = 5000;
 
 const deletedPlaceholderText = '[已删除]';
 
-function isNoticeSegment(segment: Segment): boolean {
+function isNoticeSegment(segment: Segment) {
   switch (segment.type) {
     case 'nudge':
     case 'group-member-increase':
@@ -687,7 +687,7 @@ function isNoticeSegment(segment: Segment): boolean {
   }
 }
 
-function hasMarketFaceSendMetadata(segment: MarketFaceSegment): boolean {
+function hasMarketFaceSendMetadata(segment: MarketFaceSegment) {
   return (
     typeof segment.emojiId === 'string' &&
     segment.emojiId.length > 0 &&
@@ -822,7 +822,7 @@ const textLinkPattern = /(?<![A-Za-z])https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+
 const textLinkTrailingPunctuation = /[.,;:!?]$/;
 const textLinkValidHostname = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/i;
 
-function countChar(text: string, target: string): number {
+function countChar(text: string, target: string) {
   let count = 0;
   for (let index = 0; index < text.length; index++) {
     if (text[index] === target) count++;
@@ -830,7 +830,7 @@ function countChar(text: string, target: string): number {
   return count;
 }
 
-function trimTrailingLinkDelimiters(raw: string): string {
+function trimTrailingLinkDelimiters(raw: string) {
   let value = raw;
   while (value.length > 0) {
     if (textLinkTrailingPunctuation.test(value)) {
@@ -854,7 +854,7 @@ function trimTrailingLinkDelimiters(raw: string): string {
   return value;
 }
 
-function parseHttpUrl(candidate: string): string | undefined {
+function parseHttpUrl(candidate: string) {
   let parsed: URL;
   try {
     parsed = new URL(candidate);

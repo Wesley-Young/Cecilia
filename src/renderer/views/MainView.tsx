@@ -121,7 +121,7 @@ const recentSentLimit = 10;
 const composerClipOverlap = 12;
 
 /** Remaining mute seconds for a Unix expiration timestamp (`mutedUntil`), ticking on minute boundaries and right at expiry. */
-function useMuteRemainingSeconds(mutedUntil: number): number {
+function useMuteRemainingSeconds(mutedUntil: number) {
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -205,13 +205,13 @@ const ChatPane = memo(function ChatPane({
   const sidePanels = useChatSidePanels();
   const membersOpen = useMemberPanelOpen();
   const [customSidePanel, setCustomSidePanel] = useState<string | null>(null);
-  const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(() => initialDraft?.replyTo);
+  const [replyTo, setReplyTo] = useState(() => initialDraft?.replyTo);
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
   const [droppingFiles, setDroppingFiles] = useState(false);
   const [composerHeight, setComposerHeight] = useState(estimateComposerHeight);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
-  const lastSelectedIdRef = useRef<number | undefined>(undefined);
+  const lastSelectedIdRef = useRef<number>(undefined);
   const [forwardModal, setForwardModal] = useState<{ kind: 'merged' } | { kind: 'single'; messageId: number }>();
   const lastForwardHeadingRef = useRef('转发消息');
   const [selectionBarHeight, setSelectionBarHeight] = useState(idleSelectionBarHeight);
@@ -424,9 +424,7 @@ const ChatPane = memo(function ChatPane({
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
   useKeybindingAction('chat.search', () => void executeCommand('chat.search.toggle'));
   useKeybindingAction('chat.members', group ? () => void executeCommand('group.members.toggle') : undefined);
-  const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
-    pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }),
-  );
+  const [mentionTarget, setMentionTarget] = useState(() => pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }));
   useEffect(() => {
     const incoming = pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq });
     if (!incoming) return;
@@ -958,7 +956,7 @@ const ChatPane = memo(function ChatPane({
   );
 });
 
-function isWindowFocused(): boolean {
+function isWindowFocused() {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
@@ -1108,7 +1106,7 @@ export default function MainView({
   // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
   const activeSelection = useDeferredValue(chatSelection);
   const activeChat = activeSelection.peer;
-  const pendingDropRef = useRef<{ peerKey: string; payload: DroppedPayload } | undefined>(undefined);
+  const pendingDropRef = useRef<{ peerKey: string; payload: DroppedPayload }>(undefined);
   const [pendingDropSeq, setPendingDropSeq] = useState(0);
   const switchChat = useCallback((peer: Peer) => {
     setChatSelection((prev) => {
@@ -1144,7 +1142,7 @@ export default function MainView({
     },
     [setTab, switchChat],
   );
-  const takePendingDrop = useCallback((key: string): DroppedPayload | undefined => {
+  const takePendingDrop = useCallback((key: string) => {
     const pending = pendingDropRef.current;
     if (!pending || pending.peerKey !== key) return undefined;
     pendingDropRef.current = undefined;

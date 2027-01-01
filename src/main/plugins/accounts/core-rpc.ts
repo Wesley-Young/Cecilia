@@ -158,7 +158,7 @@ export class PortCoreRpcSession implements CoreRpcClient {
     path: string,
     input: unknown,
     signal?: AbortSignal,
-  ): Promise<TOutput> {
+  ) {
     if (this.closed) {
       return Promise.reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' }));
     }

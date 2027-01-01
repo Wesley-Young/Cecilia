@@ -23,6 +23,7 @@ import {
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import CustomFaceManageDialog, { CustomFacePreview, DeleteCustomFaceDialog } from '@/components/CustomFaceManageDialog';
+import type { ObserveVisibility } from '@/components/FacePicker';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { marketFacePreviewUrl } from '@/lib/faces';
 import { useReducedMotion } from '@/lib/media';
@@ -32,15 +33,14 @@ const customColumns = 5;
 const marketColumns = 4;
 
 type CategoryKey = 'custom' | 'magic' | number;
-type ObserveVisibility = (element: Element, onVisible: () => void) => () => void;
 
-function packageTitle(pkg: Pick<MarketFacePackage, 'emojiPackageId' | 'name'>): string {
+function packageTitle(pkg: Pick<MarketFacePackage, 'emojiPackageId' | 'name'>) {
   return pkg.name.trim() || `表情包 ${pkg.emojiPackageId}`;
 }
 
-function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null): ObserveVisibility {
+function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null) {
   const callbacksRef = useRef(new Map<Element, () => void>());
-  const observerRef = useRef<IntersectionObserver | null>(null);
+  const observerRef = useRef<IntersectionObserver>(null);
 
   useEffect(() => {
     if (!open || !scrollRoot) return;
@@ -570,7 +570,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
     return { packages: packages.reverse(), magic };
   }, [marketPackagesQuery.data]);
   const activePackage = packages.find((pkg) => pkg.emojiPackageId === selectedCategory);
-  const activeCategory: CategoryKey =
+  const activeCategory =
     selectedCategory === 'magic' && magic.length ? 'magic' : (activePackage?.emojiPackageId ?? 'custom');
 
   useEffect(() => {

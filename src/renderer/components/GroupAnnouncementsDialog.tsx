@@ -66,7 +66,7 @@ export function AnnouncementImage({ id, url }: { id: string; url: string }) {
   );
 }
 
-function selectedTextIn(container: HTMLElement): string {
+function selectedTextIn(container: HTMLElement) {
   const selection = window.getSelection();
   if (
     !selection ||

@@ -307,8 +307,8 @@ function CollapsibleContent({
 }) {
   const clipRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const lastWidthRef = useRef<number>(-1);
-  const animationTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lastWidthRef = useRef(-1);
+  const animationTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [collapsible, setCollapsible] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [animating, setAnimating] = useState(false);
@@ -903,8 +903,8 @@ function LikeSummary({
 }) {
   const [mode, setMode] = useState<'hover' | 'pinned' | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const openTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const openTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const cancelTimers = useCallback(() => {
     clearTimeout(openTimerRef.current);

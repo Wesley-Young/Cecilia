@@ -35,12 +35,12 @@ export interface CachedCollectionMedia {
   mimeType: string;
 }
 
-function isAllowedCollectionMediaHost(hostname: string): boolean {
+function isAllowedCollectionMediaHost(hostname: string) {
   const lower = hostname.toLowerCase();
   return allowedHostSuffixes.some((suffix) => lower === suffix || lower.endsWith(`.${suffix}`));
 }
 
-function parseTargetUrl(raw: string | null): URL | null {
+function parseTargetUrl(raw: string | null) {
   if (!raw) return null;
   let parsed: URL;
   try {

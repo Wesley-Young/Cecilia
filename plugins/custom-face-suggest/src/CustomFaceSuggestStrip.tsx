@@ -33,19 +33,19 @@ function customFaceSearchNames(desc: string): readonly string[] {
   return [...new Set([trimmed, ...tokens])];
 }
 
-function marketFaceIdentityKey(emojiPackageId: number, emojiId: string): string {
+function marketFaceIdentityKey(emojiPackageId: number, emojiId: string) {
   return `${emojiPackageId}:${emojiId.trim().toLowerCase()}`;
 }
 
-function marketFaceRecentKey(face: Pick<MarketFace, 'emojiPackageId' | 'emojiId'>): string {
+function marketFaceRecentKey(face: Pick<MarketFace, 'emojiPackageId' | 'emojiId'>) {
   return `market:${marketFaceIdentityKey(face.emojiPackageId, face.emojiId)}`;
 }
 
-function formatError(error: unknown): string {
+function formatError(error: unknown) {
   return error instanceof Error && error.message ? error.message : '操作失败，请稍后重试';
 }
 
-function candidateKey(candidate: SuggestCandidate): string {
+function candidateKey(candidate: SuggestCandidate) {
   if (candidate.kind === 'custom') {
     const { face } = candidate;
     if (face.isMarketFace && face.emojiPackageId && face.emojiId) {
@@ -56,11 +56,7 @@ function candidateKey(candidate: SuggestCandidate): string {
   return `market:${marketFaceIdentityKey(candidate.face.emojiPackageId, candidate.face.emojiId)}`;
 }
 
-function orderByRecent<T>(
-  items: readonly T[],
-  recentRank: ReadonlyMap<string, number>,
-  rankOf: (item: T) => number,
-): T[] {
+function orderByRecent<T>(items: readonly T[], recentRank: ReadonlyMap<string, number>, rankOf: (item: T) => number) {
   if (recentRank.size === 0 || items.length <= 1) return [...items];
   const recents: Array<{ item: T; rank: number }> = [];
   const rest: T[] = [];
@@ -81,7 +77,7 @@ const maxSuggestions = 8;
 /** Brief debounce while typing so suggestions settle smoothly without flashing on every keystroke. */
 const suggestDebounceMs = 120;
 
-function extractShortPlainQuery(draft: ComposerDraftSnapshot, triggerPrefixes: readonly string[]): string | null {
+function extractShortPlainQuery(draft: ComposerDraftSnapshot, triggerPrefixes: readonly string[]) {
   if (!draft.plainTextOnly) return null;
   if (draft.text.includes('\n')) return null;
   const trimmed = draft.text.trim();
@@ -257,7 +253,7 @@ export default function CustomFaceSuggestStrip({
   const reducedMotion = getCeciliaSdk().env.useReducedMotion();
   const triggerPrefixes = ctx.composer.useTriggerPrefixes();
 
-  const [rawQuery, setRawQuery] = useState<string | null>(() =>
+  const [rawQuery, setRawQuery] = useState(() =>
     draft.composing ? null : extractShortPlainQuery(draft, triggerPrefixes),
   );
   const [query, setQuery] = useState<string | null>(null);
@@ -265,7 +261,7 @@ export default function CustomFaceSuggestStrip({
   const [busy, setBusy] = useState(false);
   const [stripEl, setStripEl] = useState<HTMLDivElement | null>(null);
   const [rowEl, setRowEl] = useState<HTMLDivElement | null>(null);
-  const stripElRef = useRef<HTMLDivElement | null>(null);
+  const stripElRef = useRef<HTMLDivElement>(null);
   stripElRef.current = stripEl;
   const busyRef = useRef(false);
   const unmountedRef = useRef(false);

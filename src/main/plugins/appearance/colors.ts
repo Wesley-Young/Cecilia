@@ -27,11 +27,11 @@ const presetAccents = {
   green: { light: [0.63, 0.17, 140], dark: [0.66, 0.16, 140] },
 } satisfies Record<AccentPreset, { light: Oklch; dark: Oklch }>;
 
-function css([l, c, h]: Oklch): string {
+function css([l, c, h]: Oklch) {
   return `oklch(${round(l, 4)} ${round(c, 4)} ${round(h, 1)})`;
 }
 
-function round(value: number, digits: number): number {
+function round(value: number, digits: number) {
   return Number(value.toFixed(digits));
 }
 
@@ -39,11 +39,11 @@ function foregroundFor(lightness: number): string {
   return lightness >= 0.72 ? darkForeground : lightForeground;
 }
 
-function srgbToLinear(channel: number): number {
+function srgbToLinear(channel: number) {
   return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
-function linearToSrgb(channel: number): number {
+function linearToSrgb(channel: number) {
   const value = channel <= 0.0031308 ? channel * 12.92 : 1.055 * channel ** (1 / 2.4) - 0.055;
   return Math.min(Math.max(value, 0), 1);
 }
@@ -103,7 +103,7 @@ function accentTokens(value: Oklch): AccentTokens {
 }
 
 /** Mixes two `#rrggbb` colors in OKLab, as CSS `color-mix(in oklab, …)` does; `share` is how much of `b`. */
-function mix(a: string, b: string, share: number): string {
+function mix(a: string, b: string, share: number) {
   const [l1, c1, h1] = hexToOklch(a);
   const [l2, c2, h2] = hexToOklch(b);
   const rad = Math.PI / 180;
@@ -115,13 +115,13 @@ function mix(a: string, b: string, share: number): string {
 }
 
 /** WCAG relative luminance of `#rrggbb`. */
-function luminance(hex: string): number {
+function luminance(hex: string) {
   const channel = (start: number) => srgbToLinear(Number.parseInt(hex.slice(start, start + 2), 16) / 255);
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
 }
 
 /** WCAG contrast ratio of two `#rrggbb` colors, from 1 to 21. */
-function contrast(a: string, b: string): number {
+function contrast(a: string, b: string) {
   const first = luminance(a);
   const second = luminance(b);
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
@@ -233,7 +233,7 @@ const themeSteps = {
 } satisfies Record<Mode, Record<Exclude<SurfaceToken, 'background' | 'muted'>, number>>;
 
 /** Secondary text has to read on the page (4.5:1) without matching the text color, which caps how strong it gets. */
-function mutedText(background: string, foreground: string): string {
+function mutedText(background: string, foreground: string) {
   for (let share = 0.55; share < 0.85; share += 0.05) {
     const color = mix(background, foreground, share);
     if (contrast(color, background) >= 4.5) return color;
@@ -299,7 +299,7 @@ export interface AppearanceInput {
 }
 
 /** The saved theme choice for a mode (`default`, `tinted`, `custom`, or a built-in id). */
-function themeChoiceOf(prefs: AppearancePrefs, mode: Mode): string {
+function themeChoiceOf(prefs: AppearancePrefs, mode: Mode) {
   return mode === 'dark' ? prefs.darkTheme : prefs.lightTheme;
 }
 
@@ -337,7 +337,7 @@ const neutralBackground = {
 } satisfies Record<Mode, string>;
 
 /** The page background of one mode when tinted with the current accent hue. */
-function accentTintedBackground(input: AppearanceInput, mode: Mode): string {
+function accentTintedBackground(input: AppearanceInput, mode: Mode) {
   return css([surfaceLadder[mode].background, tintChroma[mode].background, ownAccent(input).light[2]]);
 }
 
@@ -355,7 +355,7 @@ function modeSurfaces(input: AppearanceInput, mode: Mode): Partial<Record<Surfac
   );
 }
 
-function rule(selector: string, entries: Record<string, string>): string {
+function rule(selector: string, entries: Record<string, string>) {
   const body = Object.entries(entries)
     .map(([key, value]) => `  ${key}: ${value};`)
     .join('\n');

@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 
 import AppInfoField, {
-  type CustomAppInfoDraft,
   type CustomAppInfoFieldErrors,
   createCustomAppInfoDraft,
   validateCustomAppInfoDraft,
@@ -41,10 +40,10 @@ export default function AddAccountForm({
   const [signUrl, setSignUrl] = useState(settings.signUrl);
   const [signToken, setSignToken] = useState('');
   const [appInfo, setAppInfo] = useState(settings.appInfo);
-  const [customAppInfo, setCustomAppInfo] = useState<CustomAppInfoDraft>(() => createCustomAppInfoDraft(settings));
+  const [customAppInfo, setCustomAppInfo] = useState(() => createCustomAppInfoDraft(settings));
   const [customAppInfoErrors, setCustomAppInfoErrors] = useState<CustomAppInfoFieldErrors>();
-  const versionInputRef = useRef<HTMLInputElement | null>(null);
-  const subAppIdInputRef = useRef<HTMLInputElement | null>(null);
+  const versionInputRef = useRef<HTMLInputElement>(null);
+  const subAppIdInputRef = useRef<HTMLInputElement>(null);
   const add = useMutation({
     ...shell.accounts.add.mutationOptions(),
     onSuccess: (next) => {

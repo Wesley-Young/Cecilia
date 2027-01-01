@@ -6,7 +6,7 @@ import type { SystemAccentState } from '#main/shell-rpc.ts';
 import { appearanceCss, windowBackground } from './colors.ts';
 
 /** Reads the OS accent color as `#rrggbb`; `null` where the platform has none or reports something unusable. */
-function readSystemAccent(): string | null {
+function readSystemAccent() {
   try {
     const raw = systemPreferences.getAccentColor();
     if (typeof raw !== 'string') return null;

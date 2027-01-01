@@ -22,7 +22,7 @@ import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/messa
 import { datalineNameOf, type Peer, peerKey } from '#core/model/peer.ts';
 import { formatNoticeText, mergeAdjacentTextSegments, summarize } from '#core/model/segment.ts';
 
-function previewText(message: ChatMessage): string {
+function previewText(message: ChatMessage) {
   const recall = recallNotice(message);
   if (recall !== undefined) return recall;
   const notice = noticeSegment(message);

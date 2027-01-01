@@ -44,13 +44,13 @@ const invitationWaitStates = {
   AUTO_JOINED: 'auto-joined',
 } satisfies Record<AcidifyGroupInvitationWaitStatus['name'], GroupInvitationWaitStatus>;
 
-function toOptionalUin(uin: bigint | null | undefined): number | null {
+function toOptionalUin(uin: bigint | null | undefined) {
   if (uin == null) return null;
   const value = Number(uin);
   return value > 0 ? value : null;
 }
 
-function toGroupNotificationTime(time: bigint, seq: string): number {
+function toGroupNotificationTime(time: bigint, seq: string) {
   const seconds = Number(time);
   if (seconds >= 946_684_800 && seconds <= 4_102_444_800) return seconds;
   return groupNotificationTime(seq);

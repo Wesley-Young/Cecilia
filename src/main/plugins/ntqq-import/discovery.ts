@@ -16,7 +16,7 @@ export function computeNtQqDirName(uid: string): string {
   return `nt_qq_${second}`;
 }
 
-async function existsFile(filePath: string): Promise<boolean> {
+async function existsFile(filePath: string) {
   try {
     const info = await stat(filePath);
     return info.isFile() && info.size > 0;
@@ -25,7 +25,7 @@ async function existsFile(filePath: string): Promise<boolean> {
   }
 }
 
-async function existsDir(dirPath: string): Promise<boolean> {
+async function existsDir(dirPath: string) {
   try {
     const info = await stat(dirPath);
     return info.isDirectory();
@@ -34,7 +34,7 @@ async function existsDir(dirPath: string): Promise<boolean> {
   }
 }
 
-function matchesAccountDir(rootDir: string, expectedDirName: string | null, expectedUin: number | null): boolean {
+function matchesAccountDir(rootDir: string, expectedDirName: string | null, expectedUin: number | null) {
   const dirName = basename(rootDir).toLowerCase();
   if (expectedDirName !== null && dirName === expectedDirName.toLowerCase()) {
     return true;

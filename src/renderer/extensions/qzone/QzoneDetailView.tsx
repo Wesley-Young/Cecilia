@@ -425,7 +425,7 @@ export default function QzoneDetailView({
   }, [focusComments, shouldRestoreScroll]);
 
   const detailFeed = detail?.feed ?? null;
-  const feed: QzoneFeed = detailFeed
+  const feed = detailFeed
     ? {
         ...detailFeed,
         device: detailFeed.device ?? initialFeed.device,
@@ -459,7 +459,7 @@ export default function QzoneDetailView({
     retry: false,
   });
 
-  const mergedComments = useMemo<CommentWithCursor[]>(() => {
+  const mergedComments = useMemo(() => {
     const seen = new Set<string>();
     const list: CommentWithCursor[] = [];
     for (const comment of baseComments) {

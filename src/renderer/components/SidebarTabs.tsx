@@ -91,7 +91,7 @@ export default function SidebarTabs({
   const showMore = showMoreButton && unpinnedModules.length > 0;
   const activeUnpinned = showMore ? unpinnedModules.find((entry) => entry.id === active) : undefined;
 
-  const slots: string[] = [
+  const slots = [
     'chats',
     'contacts',
     ...pinnedModules.map((entry) => entry.id),

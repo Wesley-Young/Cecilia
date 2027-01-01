@@ -26,7 +26,7 @@ export function getActiveComposerController(): ActiveComposerController | null {
   return activeController;
 }
 
-function sameDraftSnapshot(a: ComposerDraftSnapshot | null, b: ComposerDraftSnapshot | null): boolean {
+function sameDraftSnapshot(a: ComposerDraftSnapshot | null, b: ComposerDraftSnapshot | null) {
   if (a === b) return true;
   if (!a || !b) return false;
   return (

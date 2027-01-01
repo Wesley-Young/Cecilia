@@ -99,7 +99,7 @@ interface MarqueeDrag {
   cleanup: () => void;
 }
 
-function sameNumberSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+function sameNumberSet(a: ReadonlySet<number>, b: ReadonlySet<number>) {
   if (a.size !== b.size) return false;
   for (const item of a) {
     if (!b.has(item)) return false;
@@ -107,7 +107,7 @@ function sameNumberSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean 
   return true;
 }
 
-function clamp(value: number, min: number, max: number): number {
+function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
@@ -124,7 +124,7 @@ const isSelfRecall = (message: ChatMessage) =>
   (!message.recalledBy || message.recalledBy.self || message.recalledBy.uin === message.sender.uin);
 
 /** Earliest time a currently recallable outgoing message leaves the recall window, in ms. */
-function earliestRecallExpiry(messages: ChatMessage[], now: number): number | undefined {
+function earliestRecallExpiry(messages: ChatMessage[], now: number) {
   let earliest: number | undefined;
   for (const message of messages) {
     if (!message.outgoing || !canReply(message)) continue;
@@ -217,14 +217,14 @@ interface JumpOptions {
 
 type JumpOutcome = 'jumped' | 'not_found' | 'aborted';
 
-function findRowIndexAtOrAfter(rows: readonly Row[], targetSeq: number): number | undefined {
+function findRowIndexAtOrAfter(rows: readonly Row[], targetSeq: number) {
   for (const [index, row] of rows.entries()) {
     if (row.kind === 'message' && row.message.seq !== null && row.message.seq >= targetSeq) return index;
   }
   return undefined;
 }
 
-function toRows(messages: ChatMessage[]): Row[] {
+function toRows(messages: ChatMessage[]) {
   const rows: Row[] = [];
   let previous: MessageRow | undefined;
   let previousTime: number | undefined;
@@ -436,7 +436,7 @@ export default function MessageList({
     });
   }, []);
   const startRecall = useCallback(
-    (id: number, targetPeer: Peer, seq: number): boolean => {
+    (id: number, targetPeer: Peer, seq: number) => {
       if (!markRecalling(id)) return false;
       recallMutate(
         { peer: targetPeer, seq },
@@ -654,7 +654,7 @@ export default function MessageList({
   const list = useRef<VListHandle>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const marqueeBoxRef = useRef<HTMLDivElement>(null);
-  const marqueeDragRef = useRef<MarqueeDrag | null>(null);
+  const marqueeDragRef = useRef<MarqueeDrag>(null);
   const marqueeHitIdsRef = useRef<ReadonlySet<number>>(new Set());
   const suppressNextClickRef = useRef(false);
   const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -681,7 +681,7 @@ export default function MessageList({
   const [highlighted, setHighlighted] = useState<number>();
   const highlightTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [revealedMention, setRevealedMention] = useState<{ seq: number; direction: MentionDirection }>();
-  const checkedMentionSeq = useRef<number | undefined>(undefined);
+  const checkedMentionSeq = useRef<number>(undefined);
   const [revealedUnreadSeq, setRevealedUnreadSeq] = useState<number>();
   const [jumpingUnread, setJumpingUnread] = useState(false);
   const [jumpingMention, setJumpingMention] = useState(false);
@@ -689,7 +689,7 @@ export default function MessageList({
   const [jumpStack, setJumpStack] = useState<JumpOrigin[]>([]);
   const [scrolledUp, setScrolledUp] = useState(false);
   const jumpToken = useRef(0);
-  const pendingJump = useRef<PendingJump | undefined>(undefined);
+  const pendingJump = useRef<PendingJump>(undefined);
   const ignoreBottomClearUntil = useRef(0);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -734,7 +734,7 @@ export default function MessageList({
     first !== previous.current.first;
 
   const revealContentRaf = useRef<number>(undefined);
-  const revealContentTarget = useRef<HTMLElement | null>(null);
+  const revealContentTarget = useRef<HTMLElement>(null);
 
   // Pins the tail again on the next rendered frame, once rows that changed height have been laid out.
   const pinBottomNextFrame = useCallback(() => {
@@ -1146,7 +1146,7 @@ export default function MessageList({
     [messages],
   );
 
-  const recallLatestForReedit = useCallback((): boolean => {
+  const recallLatestForReedit = useCallback(() => {
     if (!online || cannotSend || peer.scene === 'dataline' || inContextMode || !recentSent || !onReedit) return false;
     let trailingOthers = 0;
     let candidate: ChatMessage | undefined;

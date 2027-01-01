@@ -32,27 +32,27 @@ interface UrlHints {
   uin?: number;
 }
 
-function targetCacheKey(target: QmTarget): string {
+function targetCacheKey(target: QmTarget) {
   return target.kind === 'short' ? `short:${target.code}` : `qr:${target.query}`;
 }
 
-function targetInitialUrl(target: QmTarget): string {
+function targetInitialUrl(target: QmTarget) {
   return target.kind === 'short'
     ? `${qmOrigin}/q/${encodeURIComponent(target.code)}`
     : `${qmOrigin}/cgi-bin/qm/qr?${target.query}`;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+function asRecord(value: unknown) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-function asString(value: unknown): string {
+function asString(value: unknown) {
   return typeof value === 'string' ? value : '';
 }
 
-function parsePositiveInt(value: unknown): number | undefined {
+function parsePositiveInt(value: unknown) {
   if (typeof value === 'number') {
     return Number.isSafeInteger(value) && value > 0 ? value : undefined;
   }
@@ -63,7 +63,7 @@ function parsePositiveInt(value: unknown): number | undefined {
   return undefined;
 }
 
-function parseNonNegativeInt(value: unknown): number | null {
+function parseNonNegativeInt(value: unknown) {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
     return Math.floor(value);
   }
@@ -74,15 +74,15 @@ function parseNonNegativeInt(value: unknown): number | null {
   return null;
 }
 
-function defaultGroupAvatar(groupCode: number): string {
+function defaultGroupAvatar(groupCode: number) {
   return `https://p.qlogo.cn/gh/${groupCode}/${groupCode}/100`;
 }
 
-function defaultUserAvatar(uin: number): string {
+function defaultUserAvatar(uin: number) {
   return `https://q1.qlogo.cn/g?b=qq&nk=${uin}&s=100`;
 }
 
-function safeQqAvatarUrl(value: unknown): string | null {
+function safeQqAvatarUrl(value: unknown) {
   if (typeof value !== 'string' || !value.trim()) return null;
   try {
     const parsed = new URL(value.trim());
@@ -110,7 +110,7 @@ function safeQqAvatarUrl(value: unknown): string | null {
   }
 }
 
-function decodeBase64Json(raw: string): Record<string, unknown> | null {
+function decodeBase64Json(raw: string) {
   try {
     const normalized = raw.replace(/-/g, '+').replace(/_/g, '/');
     const decoded = Buffer.from(normalized, 'base64').toString('utf8');
@@ -120,7 +120,7 @@ function decodeBase64Json(raw: string): Record<string, unknown> | null {
   }
 }
 
-function isAllowedQqHost(hostname: string): boolean {
+function isAllowedQqHost(hostname: string) {
   const host = hostname.toLowerCase();
   return host === 'qq.com' || host.endsWith('.qq.com');
 }
@@ -148,13 +148,13 @@ function collectUrlHints(url: URL, hints: UrlHints) {
   }
 }
 
-function truncateText(text: string, maxLength: number): string {
+function truncateText(text: string, maxLength: number) {
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (normalized.length <= maxLength) return normalized;
   return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
 }
 
-function extractGroupNameFromSubtitle(cardInfo: Record<string, unknown> | null): string {
+function extractGroupNameFromSubtitle(cardInfo: Record<string, unknown> | null) {
   const subtitle = cardInfo?.subtitle;
   if (!Array.isArray(subtitle)) return '';
   for (const entry of subtitle) {
@@ -165,7 +165,7 @@ function extractGroupNameFromSubtitle(cardInfo: Record<string, unknown> | null):
   return '';
 }
 
-function parseNuxtPayload(html: string, hints: UrlHints): QmPreviewData | null {
+function parseNuxtPayload(html: string, hints: UrlHints) {
   const match = html.match(/<script[^>]*id=["']__NUXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
   if (!match?.[1]) return null;
 
@@ -244,7 +244,7 @@ function parseNuxtPayload(html: string, hints: UrlHints): QmPreviewData | null {
   return null;
 }
 
-async function readTextLimited(response: Response, limit: number): Promise<string> {
+async function readTextLimited(response: Response, limit: number) {
   const reader = response.body?.getReader();
   if (!reader) {
     const text = await response.text();
@@ -306,7 +306,7 @@ class QmPreviewRuntime {
   private activeRequests = 0;
   private readonly waitQueue: (() => void)[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
-  private pendingSave: Promise<void> = Promise.resolve();
+  private pendingSave = Promise.resolve();
 
   constructor(ctx: MainExtensionContext, cacheFile: string, cache: Map<string, CachedEntry>) {
     this.ctx = ctx;
@@ -455,7 +455,7 @@ class QmPreviewRuntime {
     });
   }
 
-  private async acquireSlot(): Promise<void> {
+  private async acquireSlot() {
     if (this.activeRequests < maxConcurrency) {
       this.activeRequests += 1;
       return;
@@ -494,7 +494,7 @@ class QmPreviewRuntime {
   }
 }
 
-async function loadCache(file: string, logger: ExtensionLogger): Promise<Map<string, CachedEntry>> {
+async function loadCache(file: string, logger: ExtensionLogger) {
   const result = new Map<string, CachedEntry>();
   try {
     const text = await readFile(file, 'utf8');

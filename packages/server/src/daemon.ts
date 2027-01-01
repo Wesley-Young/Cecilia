@@ -86,11 +86,11 @@ class ControlError extends Error {
   }
 }
 
-function sha256(value: string): Buffer {
+function sha256(value: string) {
   return createHash('sha256').update(value, 'utf8').digest();
 }
 
-function isAuthorized(headers: http2.IncomingHttpHeaders, expectedDigest: Buffer | undefined): boolean {
+function isAuthorized(headers: http2.IncomingHttpHeaders, expectedDigest: Buffer | undefined) {
   if (!expectedDigest) return true;
   const raw = headers.authorization;
   if (typeof raw !== 'string' || !raw.startsWith('Bearer ')) return false;
@@ -103,7 +103,7 @@ const formatError = formatAccountError;
 
 function createServerLogger(logsDir: string): { logger: Logger; writeKernelLog: (msg: LogMessage) => void } {
   const logFile = join(logsDir, 'server.log');
-  let queue: Promise<void> = Promise.resolve();
+  let queue = Promise.resolve();
   let dirReady = false;
 
   const append = (level: string, moduleName: string, message: string, error?: unknown) => {
@@ -168,7 +168,7 @@ function sendJson(
   stream.end(payload);
 }
 
-function readStreamBody(stream: http2.ServerHttp2Stream, maxBytes: number): Promise<Uint8Array> {
+function readStreamBody(stream: http2.ServerHttp2Stream, maxBytes: number) {
   return new Promise<Uint8Array>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
@@ -351,7 +351,7 @@ export class CeciliaDaemon {
     for (const entry of this.controlStreams) entry.write(frame);
   }
 
-  private async runTransition<T>(task: () => Promise<T>): Promise<T> {
+  private async runTransition<T>(task: () => Promise<T>) {
     if (this.stopping) throw new ControlError('PRECONDITION_FAILED', '服务正在关闭');
     if (this.transitioning) throw new ControlError('CONFLICT', '正在切换账号，请稍候');
     this.transitioning = true;
@@ -447,7 +447,7 @@ export class CeciliaDaemon {
     }
   }
 
-  private async addAccount(input: AddAccountInput): Promise<AccountsState> {
+  private async addAccount(input: AddAccountInput) {
     if (this.options.mock) throw new ControlError('BAD_REQUEST', '模拟模式不支持添加账号');
     if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
     const signUrl = input.signUrl.trim();
@@ -478,7 +478,7 @@ export class CeciliaDaemon {
     });
   }
 
-  private async switchAccount(id: string): Promise<AccountsState> {
+  private async switchAccount(id: string) {
     if (this.options.mock) throw new ControlError('BAD_REQUEST', '模拟模式不支持切换账号');
     if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
     if (!this.profiles.has(id)) throw new ControlError('NOT_FOUND', '账号不存在');
@@ -496,7 +496,7 @@ export class CeciliaDaemon {
     });
   }
 
-  private async removeAccount(id: string): Promise<AccountsState> {
+  private async removeAccount(id: string) {
     if (this.options.mock) throw new ControlError('BAD_REQUEST', '模拟模式不支持删除账号');
     if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
     if (!this.profiles.has(id)) throw new ControlError('NOT_FOUND', '账号不存在');

@@ -108,7 +108,7 @@ export function toUserProfile(info: UserInfo): UserProfile {
   };
 }
 
-const htmlEntities = new Map<string, string>([
+const htmlEntities = new Map([
   ['nbsp', ' '],
   ['lt', '<'],
   ['gt', '>'],
@@ -120,7 +120,7 @@ const htmlEntities = new Map<string, string>([
 const htmlEntityPattern = /&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi;
 
 /** Decodes HTML entities returned in QQ group descriptions without double-unescaping. */
-function unescapeHtmlEntities(text: string): string {
+function unescapeHtmlEntities(text: string) {
   if (!text.includes('&')) return text;
   return text.replace(
     htmlEntityPattern,

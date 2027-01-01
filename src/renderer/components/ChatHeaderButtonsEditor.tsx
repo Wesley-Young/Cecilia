@@ -66,7 +66,7 @@ interface ActionDisplayInfo {
   readonly manifest?: ExtensionManifest;
 }
 
-function renderActionIcon(info: ActionDisplayInfo | undefined, sizeClass: string): ReactNode {
+function renderActionIcon(info: ActionDisplayInfo | undefined, sizeClass: string) {
   const fallback = info?.manifest ? (
     <PluginIcon manifest={info.manifest} className={sizeClass} />
   ) : (
@@ -136,7 +136,7 @@ function currentDropTarget(layout: ChatHeaderButtonsLayout, key: ChatHeaderActio
   return index !== -1 ? { zone: 'visible', index } : { zone: 'hidden' };
 }
 
-function sameDropTarget(a: DropTarget, b: DropTarget): boolean {
+function sameDropTarget(a: DropTarget, b: DropTarget) {
   if (a.zone !== b.zone) return false;
   if (a.zone === 'visible' && b.zone === 'visible') return a.index === b.index;
   return true;
@@ -253,7 +253,7 @@ export default function ChatHeaderButtonsEditor() {
   const headerRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const trayRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<DragSession | null>(null);
+  const dragRef = useRef<DragSession>(null);
   dragRef.current = drag;
   const savedLayoutRef = useRef(savedLayout);
   savedLayoutRef.current = savedLayout;

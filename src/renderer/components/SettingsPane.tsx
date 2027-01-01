@@ -84,7 +84,7 @@ import TelemetryCard from '@/components/TelemetryCard';
 import UpdateCard from '@/components/UpdateCard';
 import { useNavViews, useSettingsPanels } from '@/lib/extensions/registry';
 import { useKeybindings } from '@/lib/keybindings';
-import { isMotionMode, type MotionMode, motionModeLabels, motionModes } from '@/lib/media';
+import { isMotionMode, motionModeLabels, motionModes } from '@/lib/media';
 import {
   composerMessageFlowLabels,
   composerMessageFlows,
@@ -172,7 +172,7 @@ const projectLinks = [
   },
 ] as const;
 
-function platformLabel(platform: string): string {
+function platformLabel(platform: string) {
   switch (platform) {
     case 'darwin':
       return 'macOS';
@@ -493,11 +493,11 @@ function AppearanceSection() {
     onSuccess: (next) => queryClient.setQueryData(shell.prefs.get.queryKey(), next),
     onError: (error) => toast.danger(errorMessage(error)),
   });
-  const colorMode: ColorMode =
+  const colorMode =
     updatePrefs.isPending && updatePrefs.variables?.colorMode
       ? updatePrefs.variables.colorMode
       : (prefs.data?.colorMode ?? 'system');
-  const motionMode: MotionMode =
+  const motionMode =
     updatePrefs.isPending && updatePrefs.variables?.motionMode
       ? updatePrefs.variables.motionMode
       : (prefs.data?.motionMode ?? 'system');

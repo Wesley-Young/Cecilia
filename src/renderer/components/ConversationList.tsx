@@ -77,7 +77,7 @@ function sameOrder(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((key, index) => key === b[index]);
 }
 
-function mentionPrefix(conversation: Pick<Conversation, 'atMeSeq' | 'replyMeSeq' | 'atAllSeq'>): string | undefined {
+function mentionPrefix(conversation: Pick<Conversation, 'atMeSeq' | 'replyMeSeq' | 'atAllSeq'>) {
   if (conversation.atMeSeq > 0 || conversation.replyMeSeq > 0) {
     return conversation.atMeSeq >= conversation.replyMeSeq ? '[有人@我]' : '[有人回复我]';
   }
@@ -526,8 +526,8 @@ export default function ConversationList({
 }: Props) {
   const selectedKey = selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
-  const prevViewingFolderRef = useRef<FolderKind | undefined>(undefined);
-  const folderMotionRef = useRef<'enter' | 'back' | undefined>(undefined);
+  const prevViewingFolderRef = useRef<FolderKind>(undefined);
+  const folderMotionRef = useRef<'enter' | 'back'>(undefined);
   const [query, setQuery] = useState('');
   const assistantPinned = useAssistantPinned();
 
@@ -650,7 +650,7 @@ export default function ConversationList({
     return { count: shieldedConversations.length, draft };
   }, [shieldedConversations, draftPreviews, selectedShieldedDraftKey]);
 
-  const mainEntries = useMemo<ListEntry[]>(() => {
+  const mainEntries = useMemo(() => {
     const entries: ListEntry[] = [];
     let insertedAssistant = !assistantSummary;
     for (const conversation of mainConversations) {
@@ -744,7 +744,7 @@ export default function ConversationList({
   );
 
   const listRef = useRef<VListHandle>(null);
-  const pendingScroll = useRef<string | undefined>(selectedKey);
+  const pendingScroll = useRef(selectedKey);
   const pendingLocate = useRef<string>(undefined);
   const lastLocated = useRef<string>(undefined);
   const [highlight, setHighlight] = useState<{ key: string; seq: number }>();
@@ -1011,7 +1011,7 @@ export default function ConversationList({
 
   const searching = query.trim() !== '';
   // Friends and groups without a conversation yet, so that searching the main list can start one.
-  const contactEntries = useMemo<ListEntry[]>(() => {
+  const contactEntries = useMemo(() => {
     if (!searching || viewingFolder !== undefined) return [];
     const entries: ListEntry[] = [];
     const add = (peer: Peer, name: string, names: readonly string[]) => {
@@ -1026,7 +1026,7 @@ export default function ConversationList({
     }
     return entries;
   }, [searching, viewingFolder, friends.data, groups.data, conversationByKey]);
-  const searchPool = useMemo<ListEntry[]>(() => {
+  const searchPool = useMemo(() => {
     if (viewingFolder === 'assistant') return assistantEntries;
     if (viewingFolder === 'shielded') return shieldedEntries;
     return [...mainEntries, ...assistantEntries, ...shieldedEntries, ...contactEntries];
@@ -1068,7 +1068,7 @@ export default function ConversationList({
     });
   }, [searching, searchPool, friendsByUin, groupsByUin]);
 
-  const visible = useMemo<ListEntry[]>(() => (index ? index.search(query) : items), [index, query, items]);
+  const visible = useMemo(() => (index ? index.search(query) : items), [index, query, items]);
   const visibleIndexByKey = useMemo(() => new Map(visible.map((entry, idx) => [entry.key, idx] as const)), [visible]);
   const visibleIndexRef = useRef(visibleIndexByKey);
   visibleIndexRef.current = visibleIndexByKey;

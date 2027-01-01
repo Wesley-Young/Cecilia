@@ -11,7 +11,7 @@ import type { RendererExtensionContext, RendererExtensionDefinition } from '@/li
 import { getReducedMotion } from '@/lib/media';
 import { errorMessage } from '@/lib/rpc';
 
-function canReactTo(message: ChatMessage, online: boolean): boolean {
+function canReactTo(message: ChatMessage, online: boolean) {
   return online && message.peer.scene === 'group' && message.seq !== null && message.status === 'sent';
 }
 

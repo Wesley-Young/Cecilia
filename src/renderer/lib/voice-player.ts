@@ -25,7 +25,7 @@ const maxCachedUrls = 64;
 
 const listeners = new Set<() => void>();
 const urlCache = new Map<string, string>();
-let state: VoicePlaybackState = idleState;
+let state = idleState;
 let audio: HTMLAudioElement | undefined;
 let rafId: number | undefined;
 /** Incremented on every track switch or stop so stale async loads bail out cleanly. */
@@ -69,7 +69,7 @@ function startTicker() {
   rafId = requestAnimationFrame(tick);
 }
 
-function getAudio(): HTMLAudioElement {
+function getAudio() {
   if (audio) return audio;
   const element = new Audio();
   element.preload = 'auto';
@@ -105,7 +105,7 @@ function getAudio(): HTMLAudioElement {
   return element;
 }
 
-function getCachedUrl(fileId: string): string | undefined {
+function getCachedUrl(fileId: string) {
   const url = urlCache.get(fileId);
   if (!url) return undefined;
   // Refresh LRU order.
@@ -124,7 +124,7 @@ function rememberUrl(fileId: string, url: string) {
   }
 }
 
-async function activeAccountId(): Promise<string> {
+async function activeAccountId() {
   const cached = queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId;
   if (cached) return cached;
   const fresh = (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
@@ -132,7 +132,7 @@ async function activeAccountId(): Promise<string> {
   return fresh;
 }
 
-async function resolveAudioUrl(fileId: string): Promise<string> {
+async function resolveAudioUrl(fileId: string) {
   const inMemory = getCachedUrl(fileId);
   if (inMemory) return inMemory;
   const accountId = await activeAccountId();
@@ -155,7 +155,7 @@ async function resolveAudioUrl(fileId: string): Promise<string> {
   return stored.src;
 }
 
-function sniffNativeAudioMime(base64: string): string | undefined {
+function sniffNativeAudioMime(base64: string) {
   let bytes: Uint8Array;
   try {
     const sample = atob(base64.slice(0, 64));
@@ -183,7 +183,7 @@ function sniffNativeAudioMime(base64: string): string | undefined {
   return undefined;
 }
 
-async function resolveCollectionAudioUrl(cid: string, knownDataBase64?: string): Promise<string> {
+async function resolveCollectionAudioUrl(cid: string, knownDataBase64?: string) {
   const cacheKey = `collection-audio:${cid}`;
   const inMemory = getCachedUrl(cacheKey);
   if (inMemory) return inMemory;
@@ -238,11 +238,7 @@ function waitForMetadata(element: HTMLAudioElement): Promise<void> {
   });
 }
 
-async function startTrackWithResolver(
-  id: string,
-  hintDuration: number,
-  resolveUrl: () => Promise<string>,
-): Promise<void> {
+async function startTrackWithResolver(id: string, hintDuration: number, resolveUrl: () => Promise<string>) {
   const token = ++generation;
   stopTicker();
   if (audio) {
@@ -303,7 +299,7 @@ export function clearVoiceCache() {
   urlCache.clear();
 }
 
-async function toggleTrack(id: string, hintDuration: number, resolveUrl: () => Promise<string>): Promise<void> {
+async function toggleTrack(id: string, hintDuration: number, resolveUrl: () => Promise<string>) {
   if (state.activeId === id) {
     if (state.status === 'loading') {
       stopVoicePlayback();
@@ -355,7 +351,7 @@ function subscribe(listener: () => void) {
   };
 }
 
-function getSnapshot(): VoicePlaybackState {
+function getSnapshot() {
   return state;
 }
 

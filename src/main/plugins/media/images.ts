@@ -203,7 +203,7 @@ export class ImageDownloader {
     this.staged.clear();
   }
 
-  private stage(data: Uint8Array, mimeType: string): string {
+  private stage(data: Uint8Array, mimeType: string) {
     while (this.staged.size >= maxStagedEntries) {
       const oldestKey = this.staged.keys().next().value;
       if (oldestKey === undefined) break;

@@ -84,7 +84,7 @@ export class NoticesService {
 
   private persisted: PersistedNoticesData;
   private readonly listeners = new Set<(state: NoticesState | null) => void>();
-  private pendingWrite: Promise<void> = Promise.resolve();
+  private pendingWrite = Promise.resolve();
   private initialTimer: NodeJS.Timeout | undefined;
   private periodicTimer: NodeJS.Timeout | undefined;
   private offBackend: (() => void) | undefined;
@@ -168,7 +168,7 @@ export class NoticesService {
     return this.getState();
   }
 
-  private canFetch(): boolean {
+  private canFetch() {
     if (this.options.endpointOverridden) return true;
     return !this.options.mock;
   }
@@ -178,7 +178,7 @@ export class NoticesService {
     return isPrereleaseVersion(this.options.appVersion) ? 'prerelease' : 'stable';
   }
 
-  private matchesClient(item: NoticeItem, nowMs: number, dismissedSet: ReadonlySet<string>): boolean {
+  private matchesClient(item: NoticeItem, nowMs: number, dismissedSet: ReadonlySet<string>) {
     if (item.startsAt > nowMs) return false;
     if (item.expiresAt !== null && item.expiresAt <= nowMs) return false;
     if (item.dismissible && dismissedSet.has(noticeDismissKey(item.id, item.revision))) return false;
@@ -215,7 +215,7 @@ export class NoticesService {
     return true;
   }
 
-  private async fetchFeed(): Promise<void> {
+  private async fetchFeed() {
     if (this.fetching || this.disposed || !this.canFetch()) return;
     this.fetching = true;
 
@@ -281,7 +281,7 @@ export class NoticesService {
     }
   }
 
-  private persist(): Promise<void> {
+  private persist() {
     const snapshot = { ...this.persisted };
     this.pendingWrite = this.pendingWrite.then(async () => {
       const dir = dirname(this.options.stateFile);

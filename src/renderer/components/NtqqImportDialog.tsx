@@ -105,7 +105,7 @@ function NtqqImportContent({ onClose }: ContentProps) {
   const [importMedia, setImportMedia] = useState(true);
   const [progress, setProgress] = useState<NtqqImportProgress | null>(null);
   const [viewMode, setViewMode] = useState<'setup' | 'progress'>('setup');
-  const lastTerminalInvalidated = useRef<NtqqImportPhase | null>(null);
+  const lastTerminalInvalidated = useRef<NtqqImportPhase>(null);
 
   const detectQuery = useQuery(
     shell.ntqqImport.detect.queryOptions(undefined, {
@@ -138,7 +138,7 @@ function NtqqImportContent({ onClose }: ContentProps) {
     return () => sub.unsubscribe();
   }, []);
 
-  const activePhase: NtqqImportPhase = progress?.phase ?? 'idle';
+  const activePhase = progress?.phase ?? 'idle';
   const isBusy = isNtqqImportBusy(activePhase);
 
   const source = manualSource ?? detectQuery.data?.detected ?? null;

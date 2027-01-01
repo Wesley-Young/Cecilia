@@ -63,7 +63,7 @@ interface Props {
   onGalleryChange: (items: readonly GalleryItem[]) => void;
 }
 
-function collectItemPics(item: CollectionItem, content: CollectionContent | null): CollectionPicInfo[] {
+function collectItemPics(item: CollectionItem, content: CollectionContent | null) {
   const pics: CollectionPicInfo[] = [];
   const seen = new Set<string>();
   const add = (pic: CollectionPicInfo | null | undefined) => {

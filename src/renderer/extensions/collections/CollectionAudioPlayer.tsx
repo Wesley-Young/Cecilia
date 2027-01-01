@@ -8,7 +8,7 @@ import { seekVoicePlayback, toggleCollectionVoicePlayback, useVoicePlayback } fr
 
 const keyboardSeekStepSeconds = 2;
 
-function clampRatio(value: number): number {
+function clampRatio(value: number) {
   return Math.min(1, Math.max(0, value));
 }
 
@@ -64,7 +64,7 @@ export default function CollectionAudioPlayer({
     });
   };
 
-  const ratioFromPointer = (clientX: number): number => {
+  const ratioFromPointer = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return 0;
     return clampRatio((clientX - rect.left) / rect.width);

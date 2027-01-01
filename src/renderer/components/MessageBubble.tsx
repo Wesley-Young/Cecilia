@@ -91,14 +91,14 @@ interface Props {
 
 const interactiveTargetSelector = 'button, a, [role="button"], [role="slider"]';
 
-function targetElement(target: EventTarget | null): Element | null {
+function targetElement(target: EventTarget | null) {
   if (target instanceof Element) return target;
   if (target instanceof Node) return target.parentElement;
   return null;
 }
 
 /** Whether the element sits inside selectable message text (and not a non-selectable island nested in it). */
-function isSelectableElement(element: Element | null): boolean {
+function isSelectableElement(element: Element | null) {
   if (!element) return false;
   const selectable = element.closest('.selectable');
   if (!selectable) return false;
@@ -107,7 +107,7 @@ function isSelectableElement(element: Element | null): boolean {
 }
 
 /** Whether a double click on this target belongs to text selection or a control rather than replying to the row. */
-function ignoresRowReply(target: EventTarget | null): boolean {
+function ignoresRowReply(target: EventTarget | null) {
   const element = targetElement(target);
   return element !== null && (Boolean(element.closest(interactiveTargetSelector)) || isSelectableElement(element));
 }
@@ -257,7 +257,7 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
   const recall = forceBubble ? undefined : recallNoticeParts(message, resolveSenderName);
   const notice = forceBubble || recall !== undefined ? undefined : noticeSegment(message);
   const resolvedActions = resolveActions(message, { forceBubble });
-  const resolveAction = (key: keyof MessageActionHandlers): (() => void) | undefined => {
+  const resolveAction = (key: keyof MessageActionHandlers) => {
     const override = actionOverrides?.[key];
     if (override === false) return undefined;
     return override ?? resolvedActions[key];

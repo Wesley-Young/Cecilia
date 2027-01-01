@@ -28,7 +28,7 @@ const severityStyles = {
   },
 } satisfies Record<NoticeSeverity, { container: string; icon: typeof Info }>;
 
-function prefersReducedMotion(): boolean {
+function prefersReducedMotion() {
   return document.documentElement.dataset.motion === 'reduce';
 }
 
@@ -52,7 +52,7 @@ export default function NoticeBanner({ className = '', onOpenUpdater, onOpenSett
   });
 
   const activeNotice = state.data?.active ?? null;
-  const [rendered, setRendered] = useState<NoticeItem | null>(activeNotice);
+  const [rendered, setRendered] = useState(activeNotice);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {

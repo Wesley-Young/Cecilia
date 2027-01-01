@@ -57,7 +57,7 @@ interface PersistedTelemetryData {
   lastPayload: TelemetryHeartbeatPayload | null;
 }
 
-function utcDayString(epochMs = Date.now()): string {
+function utcDayString(epochMs = Date.now()) {
   return new Date(epochMs).toISOString().slice(0, 10);
 }
 
@@ -111,7 +111,7 @@ export class TelemetryService {
   private readonly errorBuckets = new Map<string, number>();
   private readonly errorWindowTimestamps: number[] = [];
 
-  private pendingWrite: Promise<void> = Promise.resolve();
+  private pendingWrite = Promise.resolve();
   private heartbeatInitialTimer: NodeJS.Timeout | undefined;
   private heartbeatPeriodicTimer: NodeJS.Timeout | undefined;
   private eventFlushTimer: NodeJS.Timeout | undefined;
@@ -311,7 +311,7 @@ export class TelemetryService {
     }
   }
 
-  private async applyIdRotation(): Promise<void> {
+  private async applyIdRotation() {
     this.pendingIdRotation = false;
     // Rotate away the previous anonymous ID while keeping `lastHeartbeatDay` so re-enabling later on the same day
     // never emits a duplicate heartbeat.
@@ -384,11 +384,11 @@ export class TelemetryService {
     });
   }
 
-  private isEnabled(): boolean {
+  private isEnabled() {
     return !this.options.disabledByEnv && this.prefs.get().telemetryConsent === 'granted';
   }
 
-  private canTransmitNow(consent = this.prefs.get().telemetryConsent): boolean {
+  private canTransmitNow(consent = this.prefs.get().telemetryConsent) {
     if (consent !== 'granted' || this.options.disabledByEnv) return false;
     if (this.options.endpointOverridden) return true;
     return this.options.packaged && !this.options.mock;
@@ -469,7 +469,7 @@ export class TelemetryService {
     return 'other';
   }
 
-  private readScaleFactor(): number {
+  private readScaleFactor() {
     try {
       const factor = screen.getPrimaryDisplay().scaleFactor;
       if (Number.isFinite(factor) && factor >= 0.5 && factor <= 8) return factor;
@@ -521,7 +521,7 @@ export class TelemetryService {
     };
   }
 
-  private async sendHeartbeatIfDue(force: boolean): Promise<void> {
+  private async sendHeartbeatIfDue(force: boolean) {
     if (!this.isEnabled() || this.disposed) return;
     const today = utcDayString();
     if (!force && this.persisted.lastHeartbeatDay === today) return;
@@ -551,7 +551,7 @@ export class TelemetryService {
     this.emitState();
   }
 
-  private async flushEvents(timeoutMs: number): Promise<void> {
+  private async flushEvents(timeoutMs: number) {
     if (this.flushing || this.eventQueue.length === 0 || !this.canTransmitNow()) {
       if (!this.canTransmitNow()) this.eventQueue.length = 0;
       return;
@@ -572,7 +572,7 @@ export class TelemetryService {
     }
   }
 
-  private async postJson(path: string, body: unknown, timeoutMs: number): Promise<boolean> {
+  private async postJson(path: string, body: unknown, timeoutMs: number) {
     const url = `${this.options.endpoint.replace(/\/+$/, '')}${path}`;
     try {
       const response = await this.network.fetch(url, {
@@ -596,7 +596,7 @@ export class TelemetryService {
     }
   }
 
-  private persist(): Promise<void> {
+  private persist() {
     const snapshot = { ...this.persisted };
     this.pendingWrite = this.pendingWrite.then(async () => {
       const dir = dirname(this.options.stateFile);

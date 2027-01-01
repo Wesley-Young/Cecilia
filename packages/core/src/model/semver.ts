@@ -25,7 +25,7 @@ export function parseSemVer(input: string): SemVer | null {
     return null;
   }
   const prereleaseRaw = match[4];
-  const prerelease: (number | string)[] = prereleaseRaw
+  const prerelease = prereleaseRaw
     ? prereleaseRaw.split('.').map((part) => (numericIdPattern.test(part) ? Number(part) : part))
     : [];
   const build = match[5] ?? '';

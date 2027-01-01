@@ -69,7 +69,7 @@ import {
 import { useDisplayTextTransform } from '@/lib/extensions/registry';
 import { initial } from '@/lib/format';
 
-function joinClass(...parts: (string | undefined | false)[]): string | undefined {
+function joinClass(...parts: (string | undefined | false)[]) {
   const joined = parts.filter(Boolean).join(' ');
   return joined || undefined;
 }

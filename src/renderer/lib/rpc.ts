@@ -14,7 +14,6 @@ export type {
   ShellInputs,
   ShellOutputs,
   StartUploadRequest,
-  UploadEvent,
   UploadPhase,
 } from '#main/shell-rpc.ts';
 

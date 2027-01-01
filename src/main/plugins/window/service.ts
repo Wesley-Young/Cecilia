@@ -57,7 +57,7 @@ export class WindowService {
   private insertedExtCssKey: string | undefined;
   private insertedExtCssText = '';
   private cssGeneration = 0;
-  private cssSync: Promise<void> = Promise.resolve();
+  private cssSync = Promise.resolve();
   private readonly onNativeThemeUpdated = () => {
     this.syncBackgroundColor();
     this.appearance.syncSystemAccent();
@@ -122,7 +122,7 @@ export class WindowService {
     this.window?.setBackgroundColor(this.windowBackgroundColor());
   }
 
-  private windowBackgroundColor(): string {
+  private windowBackgroundColor() {
     return this.appearance.windowBackground(nativeTheme.shouldUseDarkColors);
   }
 
@@ -430,7 +430,7 @@ export class WindowService {
     win.webContents.startDrag({ file: filePath, icon: resolvedIcon });
   }
 
-  private computeMaximized(): boolean {
+  private computeMaximized() {
     return Boolean(this.window && (this.window.isMaximized() || this.window.isFullScreen()));
   }
 
@@ -569,7 +569,7 @@ export class WindowService {
     return window;
   }
 
-  private isOwnOriginUrl(url: string | undefined): boolean {
+  private isOwnOriginUrl(url: string | undefined) {
     if (!url) return false;
     return url === this.origin || url.startsWith(`${this.origin}/`);
   }

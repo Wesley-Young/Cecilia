@@ -44,7 +44,7 @@ const customCssNoticeLabels = {
 } satisfies Record<CustomCssNoticeKind, string>;
 
 export default function App() {
-  const seenCustomCssNotice = useRef<number | null>(null);
+  const seenCustomCssNotice = useRef<number>(null);
   const [editingRemoteRecovery, setEditingRemoteRecovery] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   useEffect(() => onCorePortReconnect(resetAccountCache), []);

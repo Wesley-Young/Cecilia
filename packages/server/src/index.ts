@@ -25,7 +25,7 @@ interface CliOptions {
   printReady?: boolean | undefined;
 }
 
-function defaultDataDir(env: NodeJS.ProcessEnv): string {
+function defaultDataDir(env: NodeJS.ProcessEnv) {
   if (process.platform === 'darwin') {
     return join(homedir(), 'Library', 'Application Support', 'Cecilia Server');
   }
@@ -36,7 +36,7 @@ function defaultDataDir(env: NodeJS.ProcessEnv): string {
   return join(xdg || join(homedir(), '.local', 'share'), 'cecilia-server');
 }
 
-function parsePort(raw: string): number {
+function parsePort(raw: string) {
   if (!/^\d+$/.test(raw.trim())) {
     throw new InvalidArgumentError(`Invalid port: ${raw}`);
   }
@@ -47,7 +47,7 @@ function parsePort(raw: string): number {
   return parsed;
 }
 
-function isLoopbackHost(host: string): boolean {
+function isLoopbackHost(host: string) {
   const normalized = host.trim().toLowerCase();
   return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
 }

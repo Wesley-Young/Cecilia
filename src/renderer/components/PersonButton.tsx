@@ -3,7 +3,7 @@ import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Dropdown, Popover, Separator, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Award, BellRing, MessageCircle, Mic, MicOff, PenLine, Pointer } from 'lucide-react';
-import { type Key, type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useChatActions } from '@/components/ChatActions';
 import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
@@ -14,13 +14,13 @@ import { FriendCard, MemberCard, UserCard, useFriend, useProfilePopover } from '
 import { core, errorMessage } from '@/lib/rpc';
 
 /** The owner can change anyone's group card, an admin those of ordinary members, and everyone their own. */
-function canEditCard(me: GroupMember | undefined, target: GroupMember | undefined): boolean {
+function canEditCard(me: GroupMember | undefined, target: GroupMember | undefined) {
   if (!me || !target) return false;
   return me.uin === target.uin || me.role === 'owner' || (me.role === 'admin' && target.role === 'member');
 }
 
 /** Only the group owner can grant or clear a member's special title. */
-function canEditTitle(me: GroupMember | undefined, target: GroupMember | undefined): boolean {
+function canEditTitle(me: GroupMember | undefined, target: GroupMember | undefined) {
   return Boolean(me && target && me.role === 'owner');
 }
 
@@ -131,7 +131,7 @@ function PersonMenu({
       aria-label={`${name} 的操作`}
       autoFocus="first"
       className="gap-0.5"
-      onAction={(key: Key) => {
+      onAction={(key) => {
         if (key === 'mute') return;
         onAction(key as Action, member);
       }}
@@ -160,7 +160,7 @@ function PersonMenu({
             <Dropdown.Menu
               aria-label="选择禁言时长"
               className="gap-0.5"
-              onAction={(key: Key) => onAction(key as Action, member)}
+              onAction={(key) => onAction(key as Action, member)}
             >
               {mutePresets.map((preset) => (
                 <ContextMenuItem key={preset.id} id={preset.id} label={preset.label} />

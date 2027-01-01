@@ -1,12 +1,13 @@
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { type ImageFormat, sniffImageFormat } from '@acidify/cecilia-core/model/segment';
+import type { AvatarSize } from '@acidify/cecilia-model';
 import type { Logger } from '@fraqjs/kernel';
 
 import { createHash, randomBytes } from 'node:crypto';
 import { access, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export type AvatarSize = 100 | 640;
+export type { AvatarSize };
 
 export interface CachedAvatar {
   data: Uint8Array;
@@ -55,21 +56,21 @@ export function isCachedAvatarFile(name: string): boolean {
   return cachedAvatarFile.test(name);
 }
 
-function avatarKey(peer: Peer, size: AvatarSize): string {
+function avatarKey(peer: Peer, size: AvatarSize) {
   return `${peer.scene === 'group' ? 'g' : 'f'}-${peer.uin}-${size}`;
 }
 
-function avatarCdnUrl(peer: Peer, size: AvatarSize): string {
+function avatarCdnUrl(peer: Peer, size: AvatarSize) {
   return peer.scene === 'group'
     ? `https://p.qlogo.cn/gh/${peer.uin}/${peer.uin}/${size}`
     : `https://q1.qlogo.cn/g?b=qq&nk=${peer.uin}&s=${size}`;
 }
 
-function computeEtag(data: Uint8Array): string {
+function computeEtag(data: Uint8Array) {
   return `"${createHash('sha256').update(data).digest('hex').slice(0, 16)}"`;
 }
 
-function matchesEtag(ifNoneMatch: string | undefined, etag: string): boolean {
+function matchesEtag(ifNoneMatch: string | undefined, etag: string) {
   if (!ifNoneMatch) return false;
   return ifNoneMatch.split(',').some((raw) => {
     const candidate = raw.trim();
@@ -77,7 +78,7 @@ function matchesEtag(ifNoneMatch: string | undefined, etag: string): boolean {
   });
 }
 
-async function fileExists(path: string): Promise<boolean> {
+async function fileExists(path: string) {
   try {
     await access(path);
     return true;
@@ -273,7 +274,7 @@ export class AvatarCache {
     return task;
   }
 
-  private async acquireSlot(): Promise<boolean> {
+  private async acquireSlot() {
     if (this.controller.signal.aborted) return false;
     if (this.activeDownloads < maxConcurrentDownloads) {
       this.activeDownloads += 1;
@@ -389,7 +390,7 @@ export class AvatarCache {
    */
   private syncSiblingSize(peer: Peer, downloadedSize: AvatarSize, updated: boolean, now: number) {
     if (!updated) return;
-    const siblingSize: AvatarSize = downloadedSize === 640 ? 100 : 640;
+    const siblingSize = downloadedSize === 640 ? 100 : 640;
     const siblingKey = avatarKey(peer, siblingSize);
     const siblingPath = join(this.cacheDir, siblingKey);
     const sibling = this.memory.get(siblingKey);

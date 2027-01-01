@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useRef, useState } from 'react';
 
 import AppInfoField, {
-  type CustomAppInfoDraft,
   type CustomAppInfoFieldErrors,
   createCustomAppInfoDraft,
   validateCustomAppInfoDraft,
@@ -54,14 +53,14 @@ export default function SettingsForm({
   const [signUrl, setSignUrl] = useState(settings.signUrl);
   const [signToken, setSignToken] = useState('');
   const [appInfo, setAppInfo] = useState(settings.appInfo);
-  const [customAppInfo, setCustomAppInfo] = useState<CustomAppInfoDraft>(() => createCustomAppInfoDraft(settings));
+  const [customAppInfo, setCustomAppInfo] = useState(() => createCustomAppInfoDraft(settings));
   const [customAppInfoErrors, setCustomAppInfoErrors] = useState<CustomAppInfoFieldErrors>();
-  const [proxyMode, setProxyMode] = useState<ProxyMode>(proxy?.mode ?? 'system');
+  const [proxyMode, setProxyMode] = useState(proxy?.mode ?? 'system');
   const [proxyUrl, setProxyUrl] = useState(proxy?.url ?? '');
   const [proxyError, setProxyError] = useState<string>();
-  const versionInputRef = useRef<HTMLInputElement | null>(null);
-  const subAppIdInputRef = useRef<HTMLInputElement | null>(null);
-  const proxyInputRef = useRef<HTMLInputElement | null>(null);
+  const versionInputRef = useRef<HTMLInputElement>(null);
+  const subAppIdInputRef = useRef<HTMLInputElement>(null);
+  const proxyInputRef = useRef<HTMLInputElement>(null);
   const update = useMutation(core.settings.update.mutationOptions());
   const updatePrefs = useMutation(shell.prefs.update.mutationOptions());
   const errors = fieldErrors(update.error);

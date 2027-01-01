@@ -21,7 +21,7 @@ import { openMediaImage, openMediaVideo, runAfterSend, runBeforeSend } from './r
 import { assertExtensionPermission } from './state';
 import type { DisposableBag, RendererExtensionContext } from './types';
 
-function encodeBase64Bytes(bytes: Uint8Array): string {
+function encodeBase64Bytes(bytes: Uint8Array) {
   const chunkSize = 0x8000;
   const parts: string[] = [];
   for (let offset = 0; offset < bytes.byteLength; offset += chunkSize) {
@@ -31,7 +31,7 @@ function encodeBase64Bytes(bytes: Uint8Array): string {
   return btoa(parts.join(''));
 }
 
-function decodeBase64Bytes(base64: string): Uint8Array {
+function decodeBase64Bytes(base64: string) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) {

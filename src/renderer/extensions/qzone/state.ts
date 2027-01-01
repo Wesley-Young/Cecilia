@@ -71,25 +71,21 @@ export function qzoneTargetKey(target: QzoneTarget): string {
   return target.kind;
 }
 
-function sameTarget(a: QzoneTarget, b: QzoneTarget): boolean {
+function sameTarget(a: QzoneTarget, b: QzoneTarget) {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'user' && b.kind === 'user') return a.uin === b.uin;
   if (a.kind === 'detail' && b.kind === 'detail') return a.feed.id === b.feed.id;
   return true;
 }
 
-function sidebarOrderIndex(target: QzoneTarget, entries: readonly StoredRecentSpace[]): number {
+function sidebarOrderIndex(target: QzoneTarget, entries: readonly StoredRecentSpace[]) {
   if (target.kind === 'detail') return -1;
   if (target.kind !== 'user') return qzoneSections.indexOf(target.kind);
   const index = entries.findIndex((item) => item.uin === target.uin);
   return index >= 0 ? qzoneSections.length + index : -1;
 }
 
-function verticalTransition(
-  from: QzoneTarget,
-  to: QzoneTarget,
-  entries: readonly StoredRecentSpace[],
-): QzoneTransition {
+function verticalTransition(from: QzoneTarget, to: QzoneTarget, entries: readonly StoredRecentSpace[]) {
   if (sameTarget(from, to)) return 'none';
   const prevIndex = sidebarOrderIndex(from, entries);
   const nextIndex = sidebarOrderIndex(to, entries);
@@ -100,11 +96,11 @@ function verticalTransition(
   return 'view';
 }
 
-function recentStorageKey(accountUin: number): string {
+function recentStorageKey(accountUin: number) {
   return `${recentStoragePrefix}${accountUin}`;
 }
 
-function readRecentEntries(accountUin: number | null): StoredRecentSpace[] {
+function readRecentEntries(accountUin: number | null) {
   if (accountUin === null) return [];
   try {
     const raw = localStorage.getItem(recentStorageKey(accountUin));
@@ -134,11 +130,11 @@ function readRecentEntries(accountUin: number | null): StoredRecentSpace[] {
   }
 }
 
-function toPublicRecentSpaces(entries: readonly StoredRecentSpace[]): RecentQzoneSpace[] {
+function toPublicRecentSpaces(entries: readonly StoredRecentSpace[]) {
   return entries.map(({ uin, name }) => ({ uin, name }));
 }
 
-function writeRecentEntries(accountUin: number | null, entries: readonly StoredRecentSpace[]): void {
+function writeRecentEntries(accountUin: number | null, entries: readonly StoredRecentSpace[]) {
   if (accountUin === null) return;
   try {
     // Persist sorted by true recency so the next session reflects the latest visits without jumping mid-browse.
@@ -285,7 +281,7 @@ export function selectQzoneUser(uin: number, name?: string, options?: { promote?
   const displayName = name?.trim() || String(uin);
   const promote = options?.promote ?? true;
   const nextTarget: QzoneTarget = { kind: 'user', uin, name: displayName, promote };
-  const transition: QzoneTransition = sameTarget(state.target, nextTarget)
+  const transition = sameTarget(state.target, nextTarget)
     ? 'none'
     : !promote
       ? verticalTransition(state.target, nextTarget, recentEntries)

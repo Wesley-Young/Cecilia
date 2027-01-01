@@ -21,7 +21,7 @@ function proxyConfigFor(mode: ProxyMode, url: string): ProxyConfig {
   return { mode: 'system' };
 }
 
-function buildSignTargetUrl(encodedBaseUrl: string): string | null {
+function buildSignTargetUrl(encodedBaseUrl: string) {
   let raw: string;
   try {
     raw = Buffer.from(encodedBaseUrl, 'base64url').toString('utf8');
@@ -52,14 +52,14 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
   return Buffer.concat(chunks, total);
 }
 
-function toAbortError(signal?: AbortSignal | null): Error {
+function toAbortError(signal?: AbortSignal | null) {
   if (signal?.reason instanceof Error) return signal.reason;
   const error = new Error(typeof signal?.reason === 'string' ? signal.reason : 'The operation was aborted.');
   error.name = 'AbortError';
   return error;
 }
 
-function toWebHeaders(raw: Record<string, string | string[]>): Headers {
+function toWebHeaders(raw: Record<string, string | string[]>) {
   const headers = new Headers();
   for (const [name, value] of Object.entries(raw)) {
     if (!name || name.startsWith(':')) continue;
@@ -241,7 +241,7 @@ export class NetworkService {
   private readonly server: Server;
   private readonly signTokenBytes: Buffer;
   private readonly abortController = new AbortController();
-  private proxyChain: Promise<void> = Promise.resolve();
+  private proxyChain = Promise.resolve();
   private lastMode: ProxyMode;
   private lastUrl: string;
   private offPrefs: (() => void) | undefined;
@@ -295,7 +295,7 @@ export class NetworkService {
       });
   }
 
-  private isSignTokenValid(candidate: string): boolean {
+  private isSignTokenValid(candidate: string) {
     const actual = Buffer.from(candidate, 'utf8');
     return actual.length === this.signTokenBytes.length && timingSafeEqual(actual, this.signTokenBytes);
   }

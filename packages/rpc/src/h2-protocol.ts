@@ -140,7 +140,7 @@ export class StreamFrameDecoder {
     return this.buffered > 0;
   }
 
-  private peekUint32(): number {
+  private peekUint32() {
     const header = new Uint8Array(4);
     let copied = 0;
     for (const chunk of this.chunks) {
@@ -152,7 +152,7 @@ export class StreamFrameDecoder {
     return new DataView(header.buffer).getUint32(0, false);
   }
 
-  private consume(skip: number, length: number): Uint8Array {
+  private consume(skip: number, length: number) {
     this.discard(skip);
     const out = new Uint8Array(length);
     let offset = 0;

@@ -69,15 +69,15 @@ const friendNotificationUnreadScanLimit = 80;
 
 type NotificationReconcileMode = 'count-only' | 'seed-alerted' | 'emit-alerts';
 
-function friendAlertId(item: FriendNotification): string {
+function friendAlertId(item: FriendNotification) {
   return `${item.initiatorUid}:${item.time}`;
 }
 
-function groupAlertId(item: GroupNotification): string {
+function groupAlertId(item: GroupNotification) {
   return `${item.groupUin}:${item.seq}`;
 }
 
-function isFriendNotificationUnseen(item: FriendNotification, cursor: NotificationReadCursor): boolean {
+function isFriendNotificationUnseen(item: FriendNotification, cursor: NotificationReadCursor) {
   if (cursor.friendSeenTime === null) return false;
   if (item.time > cursor.friendSeenTime) return true;
   if (item.time === cursor.friendSeenTime) {
@@ -86,7 +86,7 @@ function isFriendNotificationUnseen(item: FriendNotification, cursor: Notificati
   return false;
 }
 
-function isGroupNotificationUnseen(item: GroupNotification, cursor: NotificationReadCursor): boolean {
+function isGroupNotificationUnseen(item: GroupNotification, cursor: NotificationReadCursor) {
   if (cursor.groupSeenSeq === null) return false;
   return compareDecimalSeq(item.seq, cursor.groupSeenSeq) > 0;
 }
@@ -133,7 +133,7 @@ function advanceGroupWatermark(
   return prev;
 }
 
-function sameReadCursor(a: NotificationReadCursor, b: NotificationReadCursor): boolean {
+function sameReadCursor(a: NotificationReadCursor, b: NotificationReadCursor) {
   return (
     a.friendSeenTime === b.friendSeenTime &&
     a.groupSeenSeq === b.groupSeenSeq &&
@@ -231,7 +231,7 @@ export class ContactService {
     await this.groupCategories.load();
   }
 
-  private normalizeCategories(rawCategories: readonly FriendCategory[]): FriendCategory[] {
+  private normalizeCategories(rawCategories: readonly FriendCategory[]) {
     const byId = new Map<number, FriendCategory>();
     for (const category of rawCategories) {
       if (!isServerCategoryId(category.id)) continue;
@@ -252,7 +252,7 @@ export class ContactService {
     return [...byId.entries()].sort(([a], [b]) => a - b).map(([id, name], index) => ({ id, name, sortId: index }));
   }
 
-  private normalizeFriends(rawFriends: readonly Friend[], categories: readonly FriendCategory[]): Friend[] {
+  private normalizeFriends(rawFriends: readonly Friend[], categories: readonly FriendCategory[]) {
     const names = new Map(categories.filter((c) => c.name).map((c) => [c.id, c.name]));
     return rawFriends.map((friend) => {
       if (isRobotUin(friend.uin)) {
@@ -266,7 +266,7 @@ export class ContactService {
     });
   }
 
-  private async fetchCategoriesQuiet(): Promise<FriendCategory[] | null> {
+  private async fetchCategoriesQuiet() {
     try {
       return await this.client.getFriendCategories();
     } catch (error) {
@@ -275,7 +275,7 @@ export class ContactService {
     }
   }
 
-  private resolveCategoryName(categoryId: number): string {
+  private resolveCategoryName(categoryId: number) {
     const known = this.friendCategories.find((category) => category.id === categoryId);
     if (known?.name) return known.name;
     for (const friend of this.friends.values()) {
@@ -284,7 +284,7 @@ export class ContactService {
     return '';
   }
 
-  private syncFriendNamesFromCategories(categories: readonly FriendCategory[]): boolean {
+  private syncFriendNamesFromCategories(categories: readonly FriendCategory[]) {
     const names = new Map(categories.filter((c) => c.name).map((c) => [c.id, c.name]));
     let changed = false;
     for (const [uin, friend] of this.friends) {
@@ -517,7 +517,7 @@ export class ContactService {
     await this.fetchMembers(group);
   }
 
-  private fetchMembers(group: number): Promise<void> {
+  private fetchMembers(group: number) {
     const entry: MemberFetch = { at: Date.now(), done: Promise.resolve() };
     const done = this.client.getGroupMembers(group).then(
       (members) => {
@@ -526,7 +526,7 @@ export class ContactService {
         this.members.set(group, new Map(members.map((member) => [member.uin, member])));
         const currentGroup = this.groups.get(group);
         if (currentGroup && currentGroup.memberCount !== members.length) {
-          const nextGroup: Group = { ...currentGroup, memberCount: members.length };
+          const nextGroup = { ...currentGroup, memberCount: members.length };
           this.groups.set(group, nextGroup);
           this.ctx.emit('contacts/group', nextGroup);
         }
@@ -578,7 +578,7 @@ export class ContactService {
         (currentGroup.memberCount !== members.length ||
           (nextWholeMuted !== undefined && currentGroup.wholeMuted !== nextWholeMuted))
       ) {
-        const nextGroup: Group = {
+        const nextGroup = {
           ...currentGroup,
           memberCount: members.length,
           wholeMuted: nextWholeMuted ?? currentGroup.wholeMuted,
@@ -662,7 +662,7 @@ export class ContactService {
     return peer.scene === 'friend' ? this.ensureFriend(peer.uin, options?.force === true) : this.ensureGroup(peer.uin);
   }
 
-  private ensureFriend(uin: number, force = false): Promise<void> {
+  private ensureFriend(uin: number, force = false) {
     if (this.friends.has(uin)) return Promise.resolve();
     if (this.client.loginState.kind !== 'online') return Promise.resolve();
     const existing = this.ensuringFriends.get(uin);
@@ -703,7 +703,7 @@ export class ContactService {
     return tracked;
   }
 
-  private ensureGroup(uin: number): Promise<void> {
+  private ensureGroup(uin: number) {
     if (this.groups.has(uin)) return Promise.resolve();
     if (this.client.loginState.kind !== 'online') return Promise.resolve();
     const existing = this.ensuringGroups.get(uin);
@@ -734,7 +734,7 @@ export class ContactService {
     return tracked;
   }
 
-  private ensureFallbackFriendName(uin: number): Promise<void> {
+  private ensureFallbackFriendName(uin: number) {
     if (this.friends.has(uin) || this.fallbackFriendNames.has(uin)) return Promise.resolve();
     if (this.client.loginState.kind !== 'online') return Promise.resolve();
     const existing = this.fallbackNameFetches.get(uin);
@@ -767,7 +767,7 @@ export class ContactService {
     return tracked;
   }
 
-  private scheduleFriendsRefresh(): Promise<boolean> {
+  private scheduleFriendsRefresh() {
     if (this.friendsRefresh) return this.friendsRefresh;
     if (this.friendsScheduled) return this.friendsScheduled.done;
     const wait = contactRefreshMinGap - (Date.now() - this.friendsLastAttemptAt);
@@ -796,7 +796,7 @@ export class ContactService {
     return done;
   }
 
-  private scheduleGroupsRefresh(): Promise<boolean> {
+  private scheduleGroupsRefresh() {
     if (this.groupsRefresh) return this.groupsRefresh;
     if (this.groupsScheduled) return this.groupsScheduled.done;
     const wait = contactRefreshMinGap - (Date.now() - this.groupsLastAttemptAt);
@@ -825,7 +825,7 @@ export class ContactService {
     return done;
   }
 
-  private async refreshFriends(force = false): Promise<boolean> {
+  private async refreshFriends(force = false) {
     const generation = this.sessionGeneration;
     if (this.friendsRefresh) {
       if (!force) return this.friendsRefresh;
@@ -874,7 +874,7 @@ export class ContactService {
     }
   }
 
-  private async refreshGroups(force = false): Promise<boolean> {
+  private async refreshGroups(force = false) {
     const generation = this.sessionGeneration;
     if (this.groupsRefresh) {
       if (!force) return this.groupsRefresh;
@@ -924,7 +924,7 @@ export class ContactService {
     if (!members || !current) return;
     const info = message.senderMember;
     const lastSpokeAt = Math.max(current.lastSpokeAt, message.time);
-    const next: GroupMember = info
+    const next = info
       ? {
           ...current,
           nickname: info.nickname || current.nickname,
@@ -954,7 +954,7 @@ export class ContactService {
     const members = this.members.get(group);
     const current = members?.get(uin);
     if (!members || !current || current.role === role) return;
-    const next: GroupMember = { ...current, role };
+    const next = { ...current, role };
     members.set(uin, next);
     this.ctx.emit('contacts/member', { group, member: next });
   }
@@ -964,7 +964,7 @@ export class ContactService {
     const members = this.members.get(group);
     const current = members?.get(uin);
     if (!members || !current || current.title === title) return;
-    const next: GroupMember = { ...current, title };
+    const next = { ...current, title };
     members.set(uin, next);
     this.ctx.emit('contacts/member', { group, member: next });
   }
@@ -976,7 +976,7 @@ export class ContactService {
     if (!members || !current) return;
     const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
     if (current.mutedUntil === mutedUntil) return;
-    const next: GroupMember = { ...current, mutedUntil };
+    const next = { ...current, mutedUntil };
     members.set(uin, next);
     this.ctx.emit('contacts/member', { group, member: next });
   }
@@ -989,7 +989,7 @@ export class ContactService {
       return;
     }
     if (current.doNotDisturb === doNotDisturb) return;
-    const next: Friend = { ...current, doNotDisturb };
+    const next = { ...current, doNotDisturb };
     this.friends.set(uin, next);
     this.ctx.emit('contacts/friend', next);
   }
@@ -1002,7 +1002,7 @@ export class ContactService {
       return;
     }
     if (current.specialCare === specialCare) return;
-    const next: Friend = { ...current, specialCare };
+    const next = { ...current, specialCare };
     this.friends.set(uin, next);
     this.ctx.emit('contacts/friend', next);
   }
@@ -1041,7 +1041,7 @@ export class ContactService {
       return;
     }
     if (current.name === name) return;
-    const next: Group = { ...current, name };
+    const next = { ...current, name };
     this.groups.set(group, next);
     this.ctx.emit('contacts/group', next);
   }
@@ -1054,7 +1054,7 @@ export class ContactService {
       return;
     }
     if (current.wholeMuted === wholeMuted) return;
-    const next: Group = { ...current, wholeMuted };
+    const next = { ...current, wholeMuted };
     this.groups.set(group, next);
     this.ctx.emit('contacts/group', next);
   }
@@ -1067,7 +1067,7 @@ export class ContactService {
       return;
     }
     if (current.msgMask === msgMask) return;
-    const next: Group = { ...current, msgMask };
+    const next = { ...current, msgMask };
     this.groups.set(group, next);
     this.ctx.emit('contacts/group', next);
   }
@@ -1085,7 +1085,7 @@ export class ContactService {
       if (this.loaded) await this.refreshGroups(true);
       return;
     }
-    const nextGroup: Group = { ...current, memberCount: current.memberCount + 1 };
+    const nextGroup = { ...current, memberCount: current.memberCount + 1 };
     this.groups.set(group, nextGroup);
     this.ctx.emit('contacts/group', nextGroup);
     // acidify has already updated its internal memberCache before emitting GroupMemberIncreaseEvent.
@@ -1116,7 +1116,7 @@ export class ContactService {
     if (!current) return;
     const memberCount = members ? members.size : Math.max(0, current.memberCount - 1);
     if (memberCount !== current.memberCount) {
-      const nextGroup: Group = { ...current, memberCount };
+      const nextGroup = { ...current, memberCount };
       this.groups.set(group, nextGroup);
       this.ctx.emit('contacts/group', nextGroup);
     }
@@ -1189,7 +1189,7 @@ export class ContactService {
     return [...byId.values(), ...unnamed].sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || b.time - a.time);
   }
 
-  private async runThrottledProfile<T>(task: () => Promise<T>): Promise<T> {
+  private async runThrottledProfile<T>(task: () => Promise<T>) {
     if (this.activeProfileRequests >= 4) {
       await new Promise<void>((resolve) => {
         this.profileWaitQueue.push(resolve);
@@ -1205,7 +1205,7 @@ export class ContactService {
     }
   }
 
-  private deduplicatedProfile(key: string, fetcher: () => Promise<UserProfile>): Promise<UserProfile> {
+  private deduplicatedProfile(key: string, fetcher: () => Promise<UserProfile>) {
     const existing = this.pendingProfiles.get(key);
     if (existing) return existing;
     const promise = this.runThrottledProfile(fetcher).finally(() => {
@@ -1230,7 +1230,7 @@ export class ContactService {
     return { ...this.notificationUnread };
   }
 
-  private async ensureNotificationCursor(): Promise<NotificationReadCursor> {
+  private async ensureNotificationCursor() {
     if (this.notificationCursor) return this.notificationCursor;
     if (this.notificationCursorLoading) return this.notificationCursorLoading;
     const generation = this.sessionGeneration;
@@ -1266,7 +1266,7 @@ export class ContactService {
     }
   }
 
-  private async resolveNotificationUserName(uin: number): Promise<string> {
+  private async resolveNotificationUserName(uin: number) {
     if (uin <= 0) return '未知用户';
     if (this.client.self?.uin === uin) return this.client.self.nickname || String(uin);
     const friend = this.friends.get(uin);
@@ -1294,7 +1294,7 @@ export class ContactService {
     items: readonly FriendNotification[],
     mode: NotificationReconcileMode,
     generation: number,
-  ): Promise<void> {
+  ) {
     const previous = this.latestRegularFriends;
     const cursor = await this.ensureNotificationCursor();
     if (this.sessionGeneration !== generation) return;
@@ -1365,7 +1365,7 @@ export class ContactService {
     items: readonly GroupNotification[],
     mode: NotificationReconcileMode,
     generation: number,
-  ): Promise<void> {
+  ) {
     const cursor = await this.ensureNotificationCursor();
     if (this.sessionGeneration !== generation) return;
     this.latestRegularGroups = [...items];
@@ -1490,7 +1490,7 @@ export class ContactService {
     }, notificationPushDebounceMs);
   }
 
-  private runFriendNotificationSync(mode: NotificationReconcileMode): Promise<void> {
+  private runFriendNotificationSync(mode: NotificationReconcileMode) {
     const generation = this.sessionGeneration;
     const run = async () => {
       if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') return;
@@ -1511,7 +1511,7 @@ export class ContactService {
     });
   }
 
-  private runGroupNotificationSync(mode: NotificationReconcileMode): Promise<void> {
+  private runGroupNotificationSync(mode: NotificationReconcileMode) {
     const generation = this.sessionGeneration;
     const run = async () => {
       if (this.sessionGeneration !== generation || this.client.loginState.kind !== 'online') return;
@@ -1622,7 +1622,7 @@ export class ContactService {
     const current = this.friends.get(uin);
     if (current) {
       if (current.remark === nextRemark) return;
-      const next: Friend = { ...current, remark: nextRemark };
+      const next = { ...current, remark: nextRemark };
       this.friends.set(uin, next);
       this.ctx.emit('contacts/friend', next);
       return;
@@ -1643,7 +1643,7 @@ export class ContactService {
     if (current) {
       const category = this.resolveCategoryName(categoryId);
       if (current.categoryId === categoryId && current.category === category) return;
-      const next: Friend = { ...current, categoryId, category };
+      const next = { ...current, categoryId, category };
       this.friends.set(uin, next);
       this.ctx.emit('contacts/friend', next);
       return;
@@ -1944,7 +1944,7 @@ export class ContactService {
     const members = this.members.get(group);
     const member = members?.get(uin);
     if (members && member) {
-      const next: GroupMember = { ...member, card };
+      const next = { ...member, card };
       members.set(uin, next);
       this.ctx.emit('contacts/member', { group, member: next });
       return;
@@ -1966,7 +1966,7 @@ export class ContactService {
     const members = this.members.get(group);
     const member = members?.get(uin);
     if (members && member) {
-      const next: GroupMember = { ...member, title };
+      const next = { ...member, title };
       members.set(uin, next);
       this.ctx.emit('contacts/member', { group, member: next });
       return;
@@ -1995,7 +1995,7 @@ export class ContactService {
     if (latestMembers && latestTarget) {
       const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
       if (latestTarget.mutedUntil !== mutedUntil) {
-        const next: GroupMember = { ...latestTarget, mutedUntil };
+        const next = { ...latestTarget, mutedUntil };
         latestMembers.set(uin, next);
         this.ctx.emit('contacts/member', { group, member: next });
       }

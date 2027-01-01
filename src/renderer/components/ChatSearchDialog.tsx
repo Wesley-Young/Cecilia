@@ -4,7 +4,6 @@ import type { Peer } from '@acidify/cecilia-core/model/peer';
 import {
   buildSearchSnippet,
   type MessageSearchHit,
-  type MessageSearchSender,
   maxSearchQueryLength,
   maxSearchSenderFilters,
   type SearchDateWindow,
@@ -65,19 +64,19 @@ const searchTypeLabels = {
   link: '链接',
 } satisfies Record<SearchMessageType, string>;
 
-function toUnixSeconds(date: CalendarDate, timeZone: string): number {
+function toUnixSeconds(date: CalendarDate, timeZone: string) {
   return Math.floor(date.toDate(timeZone).getTime() / 1000);
 }
 
-function unixSecondsToCalendarDate(seconds: number, timeZone: string): CalendarDate {
+function unixSecondsToCalendarDate(seconds: number, timeZone: string) {
   return toCalendarDate(fromDate(new Date(seconds * 1000), timeZone));
 }
 
-function formatSelectedDate(date: CalendarDate, currentYear: number): string {
+function formatSelectedDate(date: CalendarDate, currentYear: number) {
   return date.year === currentYear ? `${date.month}月${date.day}日` : `${date.year}年${date.month}月${date.day}日`;
 }
 
-function buildCalendarGridWindows(year: number, month: number, timeZone: string): SearchDateWindow[] {
+function buildCalendarGridWindows(year: number, month: number, timeZone: string) {
   const monthStart = new CalendarDate(year, month, 1);
   // Cover the 6-week month grid including adjacent-month leading/trailing cells (49 days <= 62 RPC cap).
   const gridStart = monthStart.subtract({ days: 7 });
@@ -486,7 +485,7 @@ function ChatSearchContent({
 
   const timeZone = useMemo(() => getLocalTimeZone(), []);
   const initialDate = useMemo(() => today(timeZone), [timeZone]);
-  const [focusedDate, setFocusedDate] = useState<CalendarDate>(initialDate);
+  const [focusedDate, setFocusedDate] = useState(initialDate);
   const userNavigatedCalendarRef = useRef(false);
 
   useEffect(() => {
@@ -908,7 +907,7 @@ function ChatSearchContent({
                       className="w-full shrink-0"
                     >
                       <VList data={filteredSenders} role="listbox" aria-multiselectable="true" className="py-1.5">
-                        {(sender: MessageSearchSender) => {
+                        {(sender) => {
                           const checked = selectedSenderSet.has(sender.uin);
                           const avatarPeer: Peer =
                             peer.scene === 'dataline' && !sender.isSelf ? peer : { scene: 'friend', uin: sender.uin };
@@ -1141,7 +1140,7 @@ export default function ChatSearchDialog({ peer, isOpen, onClose, onJumpToMessag
   }, [isOpen]);
 
   const handleJump = useCallback(
-    async (seq: number): Promise<boolean> => {
+    async (seq: number) => {
       if (jumpingRef.current) return false;
       const session = jumpSessionRef.current;
       jumpingRef.current = true;

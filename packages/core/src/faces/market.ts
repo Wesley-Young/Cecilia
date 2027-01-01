@@ -18,11 +18,11 @@ const catalogFile = 'catalog.json';
 const maxCatalogFetchConcurrency = 4;
 const validTabTypes = new Set<MarketFaceTabType>(['normal', 'magic', 'small', 'h5-magic', 'official', 'unknown']);
 
-function isVisiblePackage(pkg: MarketFacePackage): boolean {
+function isVisiblePackage(pkg: MarketFacePackage) {
   return !pkg.isHide && pkg.tabType !== 'small';
 }
 
-function isSupportedUrl(raw: string): boolean {
+function isSupportedUrl(raw: string) {
   if (raw.startsWith('data:image/')) return true;
   try {
     const parsed = new URL(raw);
@@ -65,7 +65,7 @@ function parseCachedPackage(raw: unknown): MarketFacePackage | undefined {
   const candidate = raw as Partial<MarketFacePackage>;
   if (typeof candidate.emojiPackageId !== 'number' || !Number.isInteger(candidate.emojiPackageId)) return undefined;
   if (candidate.emojiPackageId <= 0) return undefined;
-  const tabType: MarketFaceTabType =
+  const tabType =
     typeof candidate.tabType === 'string' && validTabTypes.has(candidate.tabType as MarketFaceTabType)
       ? (candidate.tabType as MarketFaceTabType)
       : 'unknown';
@@ -110,7 +110,7 @@ export class MarketFaceCache {
   private refreshingPackages: Promise<MarketFacePackage[]> | undefined;
   private syncingCatalog: Promise<void> | undefined;
   private pendingForceCatalogSync = false;
-  private catalogPersistChain: Promise<void> = Promise.resolve();
+  private catalogPersistChain = Promise.resolve();
   private syncedPackagesThisSession = false;
   private disposed = false;
 
@@ -298,7 +298,7 @@ export class MarketFaceCache {
     }
   }
 
-  private setPackages(raw: readonly MarketFacePackage[]): boolean {
+  private setPackages(raw: readonly MarketFacePackage[]) {
     const unique: MarketFacePackage[] = [];
     const seen = new Set<number>();
     for (const pkg of raw) {
@@ -414,7 +414,7 @@ export class MarketFaceCache {
     }
   }
 
-  private persistCatalog(): Promise<void> {
+  private persistCatalog() {
     if (!this.cacheDir) return Promise.resolve();
     const cacheDir = this.cacheDir;
     const packages: Record<string, MarketFace[]> = {};
@@ -438,7 +438,7 @@ export class MarketFaceCache {
     return task;
   }
 
-  private async fetchPackageFaces(emojiPackageId: number): Promise<MarketFace[]> {
+  private async fetchPackageFaces(emojiPackageId: number) {
     if (this.client.loginState.kind !== 'online') {
       throw new AppError('precondition_failed', '尚未登录');
     }
@@ -465,7 +465,7 @@ export class MarketFaceCache {
     return list;
   }
 
-  private indexFaceNames(emojiPackageId: number, list: readonly MarketFace[]): Map<string, string> {
+  private indexFaceNames(emojiPackageId: number, list: readonly MarketFace[]) {
     const names = new Map<string, string>();
     for (const face of list) {
       const id = face.emojiId.trim().toLowerCase();
@@ -476,7 +476,7 @@ export class MarketFaceCache {
     return names;
   }
 
-  private async fetchPackageCatalog(emojiPackageId: number, forceRefresh = false): Promise<MarketFace[] | null> {
+  private async fetchPackageCatalog(emojiPackageId: number, forceRefresh = false) {
     if (!forceRefresh) {
       const existing = this.facesByPackage.get(emojiPackageId) ?? this.catalogByPackage.get(emojiPackageId);
       if (existing) return existing.map(stripKey);
@@ -502,7 +502,7 @@ export class MarketFaceCache {
     return pending;
   }
 
-  private async fetchSingleKey(emojiPackageId: number, emojiId: string, cacheKey: string): Promise<string | null> {
+  private async fetchSingleKey(emojiPackageId: number, emojiId: string, cacheKey: string) {
     if (this.client.loginState.kind !== 'online') return null;
     try {
       const keys = await this.client.getMarketFaceKeys(emojiPackageId, [emojiId]);

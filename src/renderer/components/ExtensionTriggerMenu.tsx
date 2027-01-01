@@ -23,15 +23,11 @@ class TriggerOption extends MenuOption {
   }
 }
 
-function escapeRegExp(raw: string): string {
+function escapeRegExp(raw: string) {
   return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function toLexicalNodes(
-  insert: string | readonly ComposerInlineItem[],
-  isDataline: boolean,
-  store: ComposerImages,
-): LexicalNode[] {
+function toLexicalNodes(insert: string | readonly ComposerInlineItem[], isDataline: boolean, store: ComposerImages) {
   const items: readonly ComposerInlineItem[] = typeof insert === 'string' ? [{ type: 'text', text: insert }] : insert;
   const nodes: LexicalNode[] = [];
   for (const item of items) {

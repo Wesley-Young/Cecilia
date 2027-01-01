@@ -33,7 +33,7 @@ export function fromRecallReceipt(receipt: RecallReceipt): MessageRecallReceiptI
   };
 }
 
-function toMessageReactions(reactions: readonly IncomingMessageReaction[]): MessageReaction[] {
+function toMessageReactions(reactions: readonly IncomingMessageReaction[]) {
   const result: MessageReaction[] = [];
   const seen = new Set<string>();
   for (const item of reactions) {
@@ -87,7 +87,7 @@ function toDatalineDevice(device: DatalineDeviceType): DatalineDevice {
  * `virtualUid` across `PC` (1) -> `PHONE`, `PHONE` (2) -> `PAD`, and `PAD` (3) -> `PC`.
  * Detects the mismatch via `peerUid` so this automatically becomes a no-op once upstream fixes the enum.
  */
-function hasRotatedDatalineDeviceEnum(message: DatalineMessage): boolean {
+function hasRotatedDatalineDeviceEnum(message: DatalineMessage) {
   const name = message.peerDevice.name;
   return (
     (name === 'PHONE' && message.peerUid === datalinePcUid) ||

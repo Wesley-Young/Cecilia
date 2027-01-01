@@ -171,7 +171,7 @@ function LoginBody({
   const activeId = accounts.data?.activeId ?? null;
   const activeProfile = profiles.find((profile) => profile.id === activeId);
 
-  const effectiveMode: BodyMode = !configurable
+  const effectiveMode = !configurable
     ? 'login'
     : profiles.length === 0
       ? 'add'
@@ -524,7 +524,7 @@ function LoginBody({
   );
 }
 
-function formatRemoteHost(rawUrl: string): string {
+function formatRemoteHost(rawUrl: string) {
   try {
     const parsed = new URL(rawUrl);
     return parsed.pathname && parsed.pathname !== '/' ? `${parsed.host}${parsed.pathname}` : parsed.host;
@@ -560,7 +560,7 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
   const remoteDisconnected =
     backendState?.mode === 'remote' && (backendState.connection !== 'connected' || Boolean(backendState.error));
   const optimisticMode = applyBackend.isPending ? applyBackend.variables?.mode : undefined;
-  const backendTab: 'local' | 'remote' = optimisticMode ?? backendState?.mode ?? 'local';
+  const backendTab = optimisticMode ?? backendState?.mode ?? 'local';
   const backendSwitchLocked = Boolean(!backendState || backendState.overriddenByEnv || backendState.mock);
 
   const handleBackendTabChange = (next: 'local' | 'remote') => {

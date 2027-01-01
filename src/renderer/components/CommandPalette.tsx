@@ -42,9 +42,9 @@ function readRecentCommandIds(): readonly string[] {
   }
 }
 
-let recentCommandIds: readonly string[] = readRecentCommandIds();
+let recentCommandIds = readRecentCommandIds();
 
-function recordRecentCommand(commandId: string): void {
+function recordRecentCommand(commandId: string) {
   if (!commandId.trim()) return;
   const next = [commandId, ...recentCommandIds.filter((id) => id !== commandId)].slice(0, maxStoredRecentCommands);
   recentCommandIds = next;
@@ -55,11 +55,11 @@ function recordRecentCommand(commandId: string): void {
   }
 }
 
-function categoryOf(entry: RegisteredCommand): string {
+function categoryOf(entry: RegisteredCommand) {
   return entry.command.category?.trim() ?? '';
 }
 
-function compareCategories(a: string, b: string): number {
+function compareCategories(a: string, b: string) {
   if (a === b) return 0;
   if (!a) return 1;
   if (!b) return -1;
@@ -71,7 +71,7 @@ function compareCategories(a: string, b: string): number {
   return compareNames(a, b);
 }
 
-function evaluateVisibleCommands(allCommands: readonly RegisteredCommand[]): RegisteredCommand[] {
+function evaluateVisibleCommands(allCommands: readonly RegisteredCommand[]) {
   const visible = allCommands.filter((entry) => {
     if (!entry.command.when) return true;
     try {
@@ -102,7 +102,7 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
   const [visibleCommands, setVisibleCommands] = useState<readonly RegisteredCommand[]>(() =>
     isOpen ? evaluateVisibleCommands(allCommands) : [],
   );
-  const [recentIds, setRecentIds] = useState<readonly string[]>(() => (isOpen ? recentCommandIds : []));
+  const [recentIds, setRecentIds] = useState(() => (isOpen ? recentCommandIds : []));
 
   if (isOpen !== prevIsOpen || (isOpen && allCommands !== prevAllCommands)) {
     setPrevIsOpen(isOpen);
@@ -203,7 +203,7 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
   }, [activeEntry, activeIndex]);
 
   const resolveShortcutLabel = useCallback(
-    (entry: RegisteredCommand): string | undefined => {
+    (entry: RegisteredCommand) => {
       const action = commandKeybindingActions[entry.command.id];
       const configuredChord = action ? bindings[action][0] : undefined;
       if (configuredChord) return chordLabel(configuredChord, isMac);

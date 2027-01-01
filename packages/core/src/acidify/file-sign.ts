@@ -5,7 +5,6 @@ import {
   isSignRequired,
   type SendPacketOptions,
   SignProvider,
-  type SignRequest,
   SignResult,
   SsoEncryptType,
   SsoRequestType,
@@ -21,7 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
 
 /** Payload passed to a local `.mjs` or `.node` sign module's `sign` function. */
-export interface FileSignPayload {
+interface FileSignPayload {
   command: string;
   body: Uint8Array;
   seq: number;
@@ -35,24 +34,24 @@ export interface FileSignPayload {
  * All three byte fields (`sign`, optional `token`, optional `extra`) are forwarded verbatim to `@acidify/core`'s
  * `SignResult` (e.g. `extra` carries the channel session id for `EcdhAccess` commands).
  */
-export interface FileSignOutput {
+interface FileSignOutput {
   sign: Uint8Array;
   token?: Uint8Array | null | undefined;
   extra?: Uint8Array | null | undefined;
 }
 
-export type FileSignFn = (
+type FileSignFn = (
   payload: FileSignPayload,
 ) => FileSignOutput | null | undefined | Promise<FileSignOutput | null | undefined>;
 
 /** Plain-JS representation of `@acidify/core`'s `SsoRequestType`. */
-export type FileSignSsoRequestType = 'D2Auth' | 'Simple';
+type FileSignSsoRequestType = 'D2Auth' | 'Simple';
 
 /** Plain-JS representation of `@acidify/core`'s `SsoEncryptType`. */
-export type FileSignSsoEncryptType = 'None' | 'WithD2Key' | 'WithEmptyKey';
+type FileSignSsoEncryptType = 'None' | 'WithD2Key' | 'WithEmptyKey';
 
 /** Options mirrored from `@acidify/core`'s `SendPacketOptions`, accepting plain string enum names or enum instances. */
-export interface FileSignSendPacketOptions {
+interface FileSignSendPacketOptions {
   timeoutMillis?: number | null | undefined;
   requestType?: FileSignSsoRequestType | SsoRequestType | null | undefined;
   encryptType?: FileSignSsoEncryptType | SsoEncryptType | null | undefined;
@@ -61,7 +60,7 @@ export interface FileSignSendPacketOptions {
 }
 
 /** Response shape mirrored from `@acidify/core`'s `SsoResponse` with a `Uint8Array` body. */
-export interface FileSignSsoResponse {
+interface FileSignSsoResponse {
   retCode: number;
   command: string;
   response: Uint8Array;
@@ -81,7 +80,7 @@ export interface FileSignSsoResponse {
  * - Defaults: omitted `options` fields pass straight through to `@acidify/core`'s defaults (`D2Auth`, `WithD2Key`,
  *   `authenticating: false`, 10s timeout).
  */
-export type FileSignSendPacketFn = (
+type FileSignSendPacketFn = (
   cmd: string,
   payload: Uint8Array | Int8Array,
   options?: FileSignSendPacketOptions | null,
@@ -104,7 +103,7 @@ export interface FileSignerIdentity {
 }
 
 /** Context passed to a local sign module's optional `createSigner` factory (one instance per account profile). */
-export interface FileSignerHostContext {
+interface FileSignerHostContext {
   sendPacket: FileSignSendPacketFn;
   identity: FileSignerIdentity;
   /** Per-account isolated persistent directory (`<profileDir>/signer`), or `null` when running in-memory. */
@@ -117,7 +116,7 @@ export interface FileSignerHostContext {
  * Stateful signer instance returned by a local sign module's optional `createSigner` factory.
  * Scoped strictly to one account (`AcidifyClient` instance) so channel sessions and tokens are isolated per account.
  */
-export interface FileSigner {
+interface FileSigner {
   sign: FileSignFn;
   /** Optional hook invoked when this account finishes login and comes online. */
   onOnline?: (() => void | Promise<void>) | undefined;
@@ -127,7 +126,7 @@ export interface FileSigner {
   dispose?: (() => void | Promise<void>) | undefined;
 }
 
-export type CreateFileSignerFn = (context: FileSignerHostContext) => FileSigner | Promise<FileSigner>;
+type CreateFileSignerFn = (context: FileSignerHostContext) => FileSigner | Promise<FileSigner>;
 
 /**
  * A deferred `SignProvider` shell passed into `AcidifyClient.createPc`, finalized by calling `ready(...)` once the
@@ -169,15 +168,15 @@ const emptyBytes = new Int8Array(0);
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function toUint8Copy(data: Int8Array): Uint8Array {
+function toUint8Copy(data: Int8Array) {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
 }
 
-function toInt8Copy(data: Uint8Array): Int8Array {
+function toInt8Copy(data: Uint8Array) {
   return new Int8Array(data.buffer, data.byteOffset, data.byteLength).slice();
 }
 
-function toInt8Payload(data: unknown): Int8Array {
+function toInt8Payload(data: unknown) {
   if (types.isInt8Array(data)) {
     return data.slice();
   }
@@ -187,19 +186,19 @@ function toInt8Payload(data: unknown): Int8Array {
   throw new TypeError('sendPacket 的 payload 必须是 Uint8Array 或 Int8Array');
 }
 
-function toHex(data: Int8Array): string {
+function toHex(data: Int8Array) {
   return Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('hex');
 }
 
-function identityCacheKey(identity: FileSignerIdentity): string {
+function identityCacheKey(identity: FileSignerIdentity) {
   return `${identity.uin}|${identity.guid}|${identity.qua}|${identity.version}|${identity.subAppId}|${identity.qimei36 ?? ''}`;
 }
 
-function appInfoCacheKey(info: { qua: string; version: string; subAppId: number }): string {
+function appInfoCacheKey(info: { qua: string; version: string; subAppId: number }) {
   return `${info.qua}|${info.version}|${info.subAppId}`;
 }
 
-function tryResolveFilePath(rawUrl: string): string | undefined {
+function tryResolveFilePath(rawUrl: string) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'file:') return undefined;
@@ -388,7 +387,7 @@ function toSendPacketOptions(options: FileSignSendPacketOptions | null | undefin
   };
 }
 
-function expectOptionalBytes(value: unknown, field: 'token' | 'extra', cmd: string): Int8Array {
+function expectOptionalBytes(value: unknown, field: 'token' | 'extra', cmd: string) {
   if (value === undefined || value === null) return emptyBytes;
   if (!types.isUint8Array(value)) {
     throw new TypeError(`本地签名模块返回的 ${field} 必须是 Uint8Array（cmd=${cmd}）`);
@@ -446,7 +445,7 @@ export class FileSignHost {
     );
   }
 
-  private resolveActiveClient(): AcidifyProtocolClient {
+  private resolveActiveClient() {
     const primary = this.getClient();
     if (this.isReadyClient(primary)) return primary;
     for (let i = this.signFallbackClients.length - 1; i >= 0; i -= 1) {
@@ -477,7 +476,7 @@ export class FileSignHost {
     };
   }
 
-  private invokeLifecycleHook(entry: CachedFileSigner | undefined, hook: 'onOnline' | 'onOffline'): void {
+  private invokeLifecycleHook(entry: CachedFileSigner | undefined, hook: 'onOnline' | 'onOffline') {
     const fn = entry?.[hook];
     if (!fn) return;
     try {
@@ -502,7 +501,7 @@ export class FileSignHost {
     this.invokeLifecycleHook(this.cached, next ? 'onOnline' : 'onOffline');
   }
 
-  private async disposeSigner(entry: CachedFileSigner | undefined): Promise<void> {
+  private async disposeSigner(entry: CachedFileSigner | undefined) {
     if (!entry?.dispose) return;
     try {
       await entry.dispose();
@@ -552,7 +551,7 @@ export class FileSignHost {
     await this.clear();
   }
 
-  private async getOrLoad(rawUrl: string, identity: FileSignerIdentity): Promise<CachedFileSigner> {
+  private async getOrLoad(rawUrl: string, identity: FileSignerIdentity) {
     const resolved = await resolveFileModule(rawUrl);
     const idKey = identityCacheKey(identity);
     const appKey = appInfoCacheKey(identity);
@@ -565,7 +564,7 @@ export class FileSignHost {
     const previous = this.cached;
     this.cached = undefined;
 
-    const promise = (async (): Promise<CachedFileSigner> => {
+    const promise = (async () => {
       await this.disposeSigner(previous);
       const loaded = await loadRawModule(resolved);
       const exported = extractModuleExport(loaded, resolved.filePath);
@@ -627,7 +626,7 @@ export class FileSignHost {
     let boundClient: AcidifyProtocolClient | undefined;
 
     const provider: SignProvider = {
-      sign: async (request: SignRequest): Promise<SignResult | null> => {
+      sign: async (request) => {
         if (!isSignRequired(request.qua, request.cmd)) return null;
         if (!entry) {
           throw new Error('本地签名模块尚未完成初始化');
@@ -664,7 +663,7 @@ export class FileSignHost {
 
     return {
       provider,
-      ready: async (rawUrl: string, identity: FileSignerIdentity, client: AcidifyProtocolClient): Promise<void> => {
+      ready: async (rawUrl, identity, client) => {
         boundClient = client;
         entry = await this.getOrLoad(rawUrl, identity);
       },

@@ -291,29 +291,29 @@ function parseSessionJson(raw: string): StoredPcSession | undefined {
   }
 }
 
-function extractSessionGuidHex(raw: string): string {
+function extractSessionGuidHex(raw: string) {
   const parsed = parseSessionJson(raw);
   if (!Array.isArray(parsed?.guid) || parsed.guid.length === 0) return '';
   return Buffer.from(parsed.guid.map((byte) => byte & 0xff)).toString('hex');
 }
 
-function hasA2(session: StoredPcSession | undefined): boolean {
+function hasA2(session: StoredPcSession | undefined) {
   return Array.isArray(session?.a2) && session.a2.length > 0;
 }
 
-function hasA1(session: StoredPcSession | undefined): boolean {
+function hasA1(session: StoredPcSession | undefined) {
   return Array.isArray(session?.encryptedA1) && session.encryptedA1.length > 0;
 }
 
-function hasCredentials(session: StoredPcSession | undefined): boolean {
+function hasCredentials(session: StoredPcSession | undefined) {
   return hasA2(session) || hasA1(session);
 }
 
-function hasUsableSession(session: StoredPcSession | undefined, uin: number): boolean {
+function hasUsableSession(session: StoredPcSession | undefined, uin: number) {
   return session !== undefined && session.uin === uin && hasCredentials(session);
 }
 
-function clearSessionCredentialsJson(session: StoredPcSession): string {
+function clearSessionCredentialsJson(session: StoredPcSession) {
   const cleared: StoredPcSession = {
     ...session,
     uin: 0,
@@ -518,7 +518,7 @@ export class AcidifyClient extends ChatClient {
   }
 
   /** Clears login tickets from the stored session while keeping the profile's device `guid` and `deviceName`. */
-  private async clearSavedCredentials(existingJson?: string): Promise<void> {
+  private async clearSavedCredentials(existingJson?: string) {
     const existing = existingJson ? parseSessionJson(existingJson) : (await this.readRawSession())?.data;
     if (!existing) return;
     await this.secrets.set(sessionKey, clearSessionCredentialsJson(existing));
@@ -597,7 +597,7 @@ export class AcidifyClient extends ChatClient {
     connection: Connection,
     uin: bigint | null | undefined,
     uid: string | null | undefined,
-  ): Promise<number | undefined> {
+  ) {
     if (uin != null && uin > 0n) {
       const value = Number(uin);
       if (uid) this.identities.record(value, uid);
@@ -634,7 +634,7 @@ export class AcidifyClient extends ChatClient {
     return undefined;
   }
 
-  private async handleProtocolEvent(connection: Connection, event: ProtocolEvent): Promise<void> {
+  private async handleProtocolEvent(connection: Connection, event: ProtocolEvent) {
     const current = () => this.connection === connection && !this.disposed;
 
     if (event instanceof ProtocolEventSessionUpdated) {
@@ -911,18 +911,18 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  private nextTranscriptionRequestId(): bigint {
+  private nextTranscriptionRequestId() {
     this.transcriptionRequestSeq = (this.transcriptionRequestSeq % 0x7fff_fffe) + 1;
     return BigInt(this.transcriptionRequestSeq);
   }
 
-  private pruneRecentTranscriptions(connection: Connection, now: number): void {
+  private pruneRecentTranscriptions(connection: Connection, now: number) {
     for (const [fileId, entry] of connection.recentTranscriptions) {
       if (now - entry.at > voiceTranscriptionTimeoutMs) connection.recentTranscriptions.delete(fileId);
     }
   }
 
-  private takeRecentTranscription(connection: Connection, fileId: string): string | undefined {
+  private takeRecentTranscription(connection: Connection, fileId: string) {
     const now = Date.now();
     this.pruneRecentTranscriptions(connection, now);
     const entry = connection.recentTranscriptions.get(fileId);
@@ -931,7 +931,7 @@ export class AcidifyClient extends ChatClient {
     return entry.text;
   }
 
-  private handleVoiceTranscribed(connection: Connection, event: ProtocolEventVoiceTranscribed): void {
+  private handleVoiceTranscribed(connection: Connection, event: ProtocolEventVoiceTranscribed) {
     const text = event.text.trim();
     let matched = false;
     for (const pending of [...connection.pendingTranscriptions]) {
@@ -1039,7 +1039,7 @@ export class AcidifyClient extends ChatClient {
     return this.loggingIn;
   }
 
-  private retryLogin(sendOfflineOnDisconnect = false): Promise<void> {
+  private retryLogin(sendOfflineOnDisconnect = false) {
     if (this.disposed || !this.config || this.state.kind === 'online') return Promise.resolve();
     if (!this.loggingIn) {
       const attempt = this.doLogin(true, sendOfflineOnDisconnect).finally(() => {
@@ -1093,13 +1093,13 @@ export class AcidifyClient extends ChatClient {
     });
   }
 
-  private async ensureConnected(client: AcidifyProtocolClient): Promise<void> {
+  private async ensureConnected(client: AcidifyProtocolClient) {
     if (client.connectionState instanceof ConnectionStateDisconnected) {
       await client.connect();
     }
   }
 
-  private async qrCodeLogin(connection: Connection, unusualSig?: Int8Array): Promise<void> {
+  private async qrCodeLogin(connection: Connection, unusualSig?: Int8Array) {
     const pcAuth = connection.client.pcAuth;
     if (!pcAuth) throw new Error('PC authentication is unavailable');
     const current = () => this.connection === connection && !this.disposed;
@@ -1162,7 +1162,7 @@ export class AcidifyClient extends ChatClient {
     connection: Connection,
     saved: StoredPcSession | undefined,
     autoReconnect: boolean,
-  ): Promise<void> {
+  ) {
     const pcAuth = connection.client.pcAuth;
     if (!pcAuth) throw new Error('PC authentication is unavailable');
 
@@ -1343,7 +1343,7 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  private safeSessionJson(client: AcidifyProtocolClient): string | undefined {
+  private safeSessionJson(client: AcidifyProtocolClient) {
     try {
       return client.sessionJson();
     } catch {
@@ -1351,7 +1351,7 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  private nextDisconnectNoticeAt(): number {
+  private nextDisconnectNoticeAt() {
     const next = Math.max(Date.now(), this.lastDisconnectNoticeAt + 1);
     this.lastDisconnectNoticeAt = next;
     return next;
@@ -1401,13 +1401,13 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  private onlineConnection(): Connection {
+  private onlineConnection() {
     const connection = this.connection;
     if (!connection || this.state.kind !== 'online') throw new AppError('precondition_failed', '尚未登录');
     return connection;
   }
 
-  private online(): AcidifyProtocolClient {
+  private online() {
     return this.onlineConnection().client;
   }
 
@@ -1910,7 +1910,7 @@ export class AcidifyClient extends ChatClient {
 
   override async getFileDownload(target: FileDownloadTarget): Promise<FileDownloadLink> {
     const client = this.online();
-    const validUrl = (raw: string): string | null => {
+    const validUrl = (raw: string) => {
       try {
         const parsed = new URL(raw);
         if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) return parsed.href;
@@ -2206,7 +2206,7 @@ export class AcidifyClient extends ChatClient {
     return this.online().faces.fetchMarketFaceKeys(emojiPackageId, emojiIds);
   }
 
-  private qzoneError(error: unknown, fallback: string): AppError {
+  private qzoneError(error: unknown, fallback: string) {
     if (error instanceof AppError) return error;
     const info = classifyError(error);
     const reason = info.serviceMessage || fallback;
@@ -2280,7 +2280,7 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  private collectionError(error: unknown, fallback: string): AppError {
+  private collectionError(error: unknown, fallback: string) {
     if (error instanceof AppError) return error;
     const info = classifyError(error);
     const reason = info.serviceMessage || fallback;
@@ -2471,7 +2471,7 @@ export class AcidifyClient extends ChatClient {
     }
   }
 
-  private async resolveFriendUid(client: AcidifyProtocolClient, uin: number): Promise<string> {
+  private async resolveFriendUid(client: AcidifyProtocolClient, uin: number) {
     const cached = this.identities.getUid(uin);
     if (cached) return cached;
     if (this.self?.uin === uin && this.selfUid) return this.selfUid;

@@ -17,7 +17,7 @@ export class IdentityCache {
   private readonly uidToUin = new Map<string, number>();
   private readonly dirty = new Map<number, string>();
   private flushTimer: NodeJS.Timeout | undefined;
-  private writeChain: Promise<void> = Promise.resolve();
+  private writeChain = Promise.resolve();
   private loaded = false;
   private disposed = false;
 
@@ -61,7 +61,7 @@ export class IdentityCache {
     this.scheduleFlush();
   }
 
-  private setInMemory(uin: number, uid: string): void {
+  private setInMemory(uin: number, uid: string) {
     const prevUid = this.uinToUid.get(uin);
     if (prevUid && prevUid !== uid) {
       this.uidToUin.delete(prevUid);
@@ -74,7 +74,7 @@ export class IdentityCache {
     this.uidToUin.set(uid, uin);
   }
 
-  private scheduleFlush(): void {
+  private scheduleFlush() {
     if (this.flushTimer !== undefined || this.disposed) return;
     this.flushTimer = setTimeout(() => {
       this.flushTimer = undefined;

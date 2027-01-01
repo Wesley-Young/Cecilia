@@ -86,11 +86,11 @@ interface PickerCandidate {
   locked?: boolean;
 }
 
-function clamp(value: number, min: number, max: number): number {
+function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
+function moveItem<T>(items: readonly T[], from: number, to: number) {
   if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return [...items];
   const next = [...items];
   const [moved] = next.splice(from, 1);
@@ -99,7 +99,7 @@ function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
-function sameOrder<T>(a: readonly T[], b: readonly T[]): boolean {
+function sameOrder<T>(a: readonly T[], b: readonly T[]) {
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
     if (a[index] !== b[index]) return false;
@@ -107,7 +107,7 @@ function sameOrder<T>(a: readonly T[], b: readonly T[]): boolean {
   return true;
 }
 
-function sameUinSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+function sameUinSet(a: ReadonlySet<number>, b: ReadonlySet<number>) {
   if (a.size !== b.size) return false;
   for (const uin of a) {
     if (!b.has(uin)) return false;
@@ -136,8 +136,8 @@ function useAnimatedReorder<T extends string | number>({
   const listRef = useRef<HTMLUListElement>(null);
   const rowRefs = useRef(new Map<T, HTMLLIElement>());
   const animationsRef = useRef(new Map<T, Animation>());
-  const flipSnapshotRef = useRef<Map<T, number> | null>(null);
-  const dragRef = useRef<DragSession<T> | null>(null);
+  const flipSnapshotRef = useRef<Map<T, number>>(null);
+  const dragRef = useRef<DragSession<T>>(null);
   const displayedIdsRef = useRef(displayedIds);
   displayedIdsRef.current = displayedIds;
   const reducedMotionRef = useRef(reducedMotion);
@@ -681,7 +681,7 @@ function FriendCategoriesPane({
     return map;
   }, [serverCategories]);
 
-  const displayedCategories = useMemo<FriendCategory[]>(() => {
+  const displayedCategories = useMemo(() => {
     if (!draftIds) return serverCategories;
     const byId = new Map(serverCategories.map((category) => [category.id, category]));
     const ordered: FriendCategory[] = [];
@@ -1166,7 +1166,7 @@ function GroupCategoriesPane({ autoFocusInput, onClose, onMutatingChange, onPick
   );
   const assignments = categoriesQuery.data?.assignments ?? {};
 
-  const displayedCategories = useMemo<GroupCategory[]>(() => {
+  const displayedCategories = useMemo(() => {
     if (!draftIds) return savedCategories;
     const byId = new Map(savedCategories.map((category) => [category.id, category]));
     const ordered: GroupCategory[] = [];
@@ -1611,7 +1611,7 @@ interface ContentProps {
 }
 
 function CategoriesDialogContent({ initialTab, online, onClose, onMutatingChange }: ContentProps) {
-  const [activeTab, setActiveTab] = useState<NotificationScene>(initialTab);
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [hasSwitchedTab, setHasSwitchedTab] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
   const [isPicking, setIsPicking] = useState(false);

@@ -65,7 +65,7 @@ function runTrackedDownload(
   key: string,
   resolveLink: () => Promise<{ url: string; cookie?: string | undefined }>,
   startMain: (link: { url: string; cookie?: string | undefined }) => Promise<DownloadResult>,
-): Promise<DownloadResult> {
+) {
   const compoundKey = downloadCompoundKey(accountId, key);
   const existing = pendingDownloads.get(compoundKey);
   if (existing) return existing.promise;

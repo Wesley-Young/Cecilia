@@ -6,7 +6,7 @@ import { core, errorMessage } from '@/lib/rpc';
 
 const settledToastTimeoutMs = 4_000;
 
-function isSameSource(candidate: unknown, target: CustomFaceSource): boolean {
+function isSameSource(candidate: unknown, target: CustomFaceSource) {
   if (!candidate || typeof candidate !== 'object') return false;
   const source = candidate as Partial<CustomFaceSource>;
   if (source.type !== target.type) return false;

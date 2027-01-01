@@ -53,7 +53,7 @@ export interface MessageStoreAccess {
   finalizeSentDataline(id: number, peer: Peer, time: number, dedupKey?: string): Promise<void>;
 }
 
-function assertDatalineSegments(segments: readonly OutgoingSegment[]): void {
+function assertDatalineSegments(segments: readonly OutgoingSegment[]) {
   for (const segment of segments) {
     if (segment.type === 'text') continue;
     if (segment.type === 'face') {
@@ -72,7 +72,7 @@ function assertDatalineSegments(segments: readonly OutgoingSegment[]): void {
   }
 }
 
-function canRetrySegments(peer: Peer, segments: readonly Segment[]): boolean {
+function canRetrySegments(peer: Peer, segments: readonly Segment[]) {
   let hasContent = false;
   for (const segment of segments) {
     if (peer.scene === 'dataline') {
@@ -116,7 +116,7 @@ type PendingForwardJob =
   | { kind: 'merged'; prepared: PreparedForwardSource }
   | { kind: 'single'; sourcePeer: Peer; sourceMessage: ChatMessage; localSegments: Segment[] };
 
-function patchForwardResId(segments: readonly Segment[], forwardResId?: string): Segment[] | undefined {
+function patchForwardResId(segments: readonly Segment[], forwardResId?: string) {
   if (!forwardResId) return undefined;
   let changed = false;
   const next = segments.map((segment) => {
@@ -640,10 +640,7 @@ export class OutgoingCoordinator {
       .execute();
   }
 
-  private async resolveOutgoingSegments(
-    segments: readonly Segment[],
-    unsupportedMessage: string,
-  ): Promise<OutgoingSegment[]> {
+  private async resolveOutgoingSegments(segments: readonly Segment[], unsupportedMessage: string) {
     const reply: OutgoingSegment[] = [];
     const body: OutgoingSegment[] = [];
     for (const segment of segments) {
@@ -721,7 +718,7 @@ export class OutgoingCoordinator {
     }
   }
 
-  private buildForwardSegment(prepared: PreparedForwardSource): Promise<OutgoingForwardSegment> {
+  private buildForwardSegment(prepared: PreparedForwardSource) {
     return buildOutgoingForwardSegment(prepared, {
       ctx: this.ctx,
       client: this.client,
@@ -731,7 +728,7 @@ export class OutgoingCoordinator {
     });
   }
 
-  private buildSingleForwardPayload(sourcePeer: Peer, message: ChatMessage): Promise<OutgoingSegment[]> {
+  private buildSingleForwardPayload(sourcePeer: Peer, message: ChatMessage) {
     return buildSingleForwardSegments(sourcePeer, message, {
       ctx: this.ctx,
       client: this.client,

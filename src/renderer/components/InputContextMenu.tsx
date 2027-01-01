@@ -37,7 +37,7 @@ function isEditableField(node: EventTarget | null): node is HTMLInputElement | H
   return false;
 }
 
-function findEditableRoot(node: EventTarget | null): HTMLElement | null {
+function findEditableRoot(node: EventTarget | null) {
   if (!(node instanceof Node)) return null;
   const element = node instanceof HTMLElement ? node : node.parentElement;
   const editable = element?.closest<HTMLElement>('[contenteditable]');
@@ -45,7 +45,7 @@ function findEditableRoot(node: EventTarget | null): HTMLElement | null {
   return editable;
 }
 
-function cloneSelectionRangeWithin(root: HTMLElement): Range | null {
+function cloneSelectionRangeWithin(root: HTMLElement) {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return null;
   const range = selection.getRangeAt(0);
@@ -53,7 +53,7 @@ function cloneSelectionRangeWithin(root: HTMLElement): Range | null {
   return range.cloneRange();
 }
 
-function restoreEditableTarget(target: EditableTarget): boolean {
+function restoreEditableTarget(target: EditableTarget) {
   if (!target.element.isConnected) return false;
   target.element.focus({ preventScroll: true });
   if (target.kind === 'field') {

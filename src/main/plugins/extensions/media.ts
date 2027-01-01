@@ -92,7 +92,7 @@ export interface ExtensionMediaReadDeps extends ProtocolMediaReaders {
   accounts: AccountBackend;
 }
 
-function resolveByteLimit(requested?: number): number {
+function resolveByteLimit(requested?: number) {
   if (requested === undefined) return maxImageSize;
   if (!Number.isFinite(requested) || requested <= 0) {
     throw new AppError('bad_request', 'maxBytes 必须为正整数');
@@ -106,11 +106,11 @@ function assertWithinLimit(byteLength: number, limit: number) {
   }
 }
 
-function isAbortError(error: unknown): boolean {
+function isAbortError(error: unknown) {
   return error instanceof Error && error.name === 'AbortError';
 }
 
-function sniffExtendedImageMime(data: Uint8Array): string | undefined {
+function sniffExtendedImageMime(data: Uint8Array) {
   const format = sniffImageFormat(data);
   if (format) return imageMimeTypes[format];
   // ISO-BMFF AVIF / HEIF: bytes 4..7 are "ftyp", followed by major/compatible brand.
@@ -124,7 +124,7 @@ function sniffExtendedImageMime(data: Uint8Array): string | undefined {
   return undefined;
 }
 
-function isPrivateIpv4(ip: string): boolean {
+function isPrivateIpv4(ip: string) {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
   const [a = 0, b = 0] = parts;
@@ -137,7 +137,7 @@ function isPrivateIpv4(ip: string): boolean {
   return false;
 }
 
-function isPrivateIpv6(ip: string): boolean {
+function isPrivateIpv6(ip: string) {
   const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '');
   const withoutZone = normalized.split('%')[0] ?? normalized;
   if (withoutZone === '::' || withoutZone === '::1') return true;
@@ -162,7 +162,7 @@ function isPrivateIpv6(ip: string): boolean {
   return false;
 }
 
-function assertSafeRemoteMediaUrl(rawUrl: string): URL {
+function assertSafeRemoteMediaUrl(rawUrl: string) {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -293,7 +293,7 @@ async function fetchSafeRemoteImage(rawUrl: string, limit: number, signal?: Abor
   return { data, mimeType };
 }
 
-function hasRKeyParam(url: string): boolean {
+function hasRKeyParam(url: string) {
   return /^https?:\/\//.test(url) && rkeyParamPattern.test(url);
 }
 

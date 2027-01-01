@@ -580,7 +580,7 @@ const unreachable = (value: never): never => {
   throw new Error(`Unhandled segment ${JSON.stringify(value)}`);
 };
 
-function segmentText(segment: Segment): string {
+function segmentText(segment: Segment) {
   switch (segment.type) {
     case 'text':
       return segment.text;

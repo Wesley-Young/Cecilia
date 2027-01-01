@@ -104,7 +104,7 @@ export class UpdatesBuffer {
     this.listeners.clear();
   }
 
-  private canResumeFrom(lastSeq: number): boolean {
+  private canResumeFrom(lastSeq: number) {
     if (!Number.isSafeInteger(lastSeq) || lastSeq < 0 || lastSeq > this.latestSeq) return false;
     if (lastSeq === this.latestSeq) return true;
     const oldest = this.ring[0];

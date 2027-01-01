@@ -268,7 +268,7 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
 }
 
 /** Ensures a pasted/dropped file sent as an attachment has a non-empty display name (e.g. unnamed clipboard images). */
-function ensureNamedFile(file: File): File {
+function ensureNamedFile(file: File) {
   if (file.name.trim()) return file;
   const format = imageFormatOf(file.type);
   const ext = format === 'jpeg' ? 'jpg' : (format ?? 'bin');
@@ -309,7 +309,7 @@ export interface ComposerDraft {
   replyTo?: ChatMessage;
 }
 
-function draftPartText(part: ComposerDraftPart): string {
+function draftPartText(part: ComposerDraftPart) {
   switch (part.type) {
     case 'text':
       return part.text;
@@ -380,7 +380,7 @@ export function draftFromSegments(segments: readonly Segment[], replyTo?: ChatMe
 }
 
 /** Applies text changes from the `beforeSend` pipeline back onto local draft parts for accurate recall re-editing. */
-function syncDraftTextParts(parts: LocalPart[], content: Content): LocalPart[] {
+function syncDraftTextParts(parts: LocalPart[], content: Content) {
   if (parts.length !== content.length) return parts;
   return parts.map((part, index) => {
     const outgoing = content[index];
@@ -583,7 +583,7 @@ interface Props {
 }
 
 /** A keystroke that types text: a printable character or the start of an IME composition, without shortcuts. */
-function isTypingKey(event: globalThis.KeyboardEvent): boolean {
+function isTypingKey(event: globalThis.KeyboardEvent) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return false;
   return event.key.length === 1 || event.key === 'Process' || event.isComposing;
 }
@@ -592,7 +592,7 @@ function isTypingKey(event: globalThis.KeyboardEvent): boolean {
  * Whether a keystroke may be taken from what has focus: not while a dialog, menu or popover is open, not from anything
  * editable, and not a Space that would press a focused control.
  */
-function canTakeKeystrokeFrom(active: Element | null, key: string): boolean {
+function canTakeKeystrokeFrom(active: Element | null, key: string) {
   // An open dialog or popover owns the keyboard even when focus has fallen back to the page.
   if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="alertdialog"], [role="menu"]')) return false;
   if (!(active instanceof HTMLElement) || active === document.body) return true;
@@ -688,7 +688,7 @@ function downloadImageFile(
 }
 
 /** Fetches a remote image URL with abort and timeout bounds so pending placeholders never hang on `imageUrl`. */
-function fetchImageUrl(fileId: string, options: { signal: AbortSignal; staleTime: number }): Promise<string> {
+function fetchImageUrl(fileId: string, options: { signal: AbortSignal; staleTime: number }) {
   const { signal, staleTime } = options;
   if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   return new Promise<string>((resolve, reject) => {
@@ -828,8 +828,8 @@ function Editor({
   if (composerMenu && !composerMenu.canCut) composerMenuDisabledKeys.push('cut');
   if (composerMenu && !composerMenu.canCopy) composerMenuDisabledKeys.push('copy');
   if (composerMenu && !composerMenu.canPaste) composerMenuDisabledKeys.push('paste');
-  const draftRef = useRef<ComposerDraft | undefined>(initialDraft);
-  const replyToRef = useRef<ChatMessage | undefined>(replyTo);
+  const draftRef = useRef(initialDraft);
+  const replyToRef = useRef(replyTo);
   replyToRef.current = replyTo;
   const onDraftChangeRef = useRef(onDraftChange);
   onDraftChangeRef.current = onDraftChange;
@@ -1009,7 +1009,7 @@ function Editor({
 
   /** Converts typed inline items (text, faces, mentions, images) into Lexical nodes. */
   const buildInlineNodes = useCallback(
-    (items: readonly ComposerInlineItem[]): LexicalNode[] => {
+    (items: readonly ComposerInlineItem[]) => {
       const nodes: LexicalNode[] = [];
       for (const item of items) {
         if (item.type === 'text') {
@@ -1925,7 +1925,7 @@ function Editor({
       editor.focus();
     }
   };
-  const lastReplyRef = useRef<ChatMessage | undefined>(undefined);
+  const lastReplyRef = useRef<ChatMessage>(undefined);
   if (replyTo) lastReplyRef.current = replyTo;
   const shownReply = replyTo ?? lastReplyRef.current;
 
@@ -2251,7 +2251,7 @@ const composerExtension = defineExtension({
   },
 });
 
-function sameViewerImage(a: GalleryItem['segment'], b: GalleryItem['segment']): boolean {
+function sameViewerImage(a: GalleryItem['segment'], b: GalleryItem['segment']) {
   if (a.type !== b.type || a.summary !== b.summary) return false;
   if (a.type === 'url' && b.type === 'url') return a.url === b.url;
   if (a.type === 'image' && b.type === 'image') return a.fileId === b.fileId && a.subType === b.subType;
@@ -2259,7 +2259,7 @@ function sameViewerImage(a: GalleryItem['segment'], b: GalleryItem['segment']): 
   return false;
 }
 
-function sameGalleryItems(a: readonly GalleryItem[], b: readonly GalleryItem[]): boolean {
+function sameGalleryItems(a: readonly GalleryItem[], b: readonly GalleryItem[]) {
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
     const left = a[index];

@@ -18,7 +18,7 @@ const maxCodesPerPass = 6;
 
 let cachedDetectorPromise: Promise<BarcodeDetectorLike | null> | undefined;
 
-function getNativeQrDetector(): Promise<BarcodeDetectorLike | null> {
+function getNativeQrDetector() {
   if (cachedDetectorPromise) return cachedDetectorPromise;
   cachedDetectorPromise = (async () => {
     const ctor = (globalThis as { BarcodeDetector?: BarcodeDetectorConstructorLike }).BarcodeDetector;
@@ -41,7 +41,7 @@ function addUnique(target: string[], value: string | undefined) {
   if (!target.includes(value)) target.push(value);
 }
 
-function computeScanDimensions(width: number, height: number): Array<{ width: number; height: number }> {
+function computeScanDimensions(width: number, height: number) {
   const maxSide = Math.max(width, height);
   if (maxSide <= 0) return [];
   const candidates: number[] = [];
@@ -88,7 +88,7 @@ function scanCanvasWithJsQr(canvas: HTMLCanvasElement, ctx: CanvasRenderingConte
   }
 }
 
-function decodeBitmapWithJsQr(bitmap: ImageBitmap): string[] {
+function decodeBitmapWithJsQr(bitmap: ImageBitmap) {
   const dims = computeScanDimensions(bitmap.width, bitmap.height);
   if (dims.length === 0) return [];
 

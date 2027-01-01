@@ -305,7 +305,7 @@ function FileRow({
 
 function GroupFilesContent({ group, onClose }: { group: number; onClose: () => void }) {
   const peer = useMemo<Peer>(() => ({ scene: 'group', uin: group }), [group]);
-  const [path, setPath] = useState<Crumb[]>([rootCrumb]);
+  const [path, setPath] = useState([rootCrumb]);
   const [query, setQuery] = useState('');
   const uploading = usePeerUpload(peer, 'group-files');
   const listRef = useRef<VListHandle>(null);
@@ -362,7 +362,7 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
   );
   const nameOf = (uin: number) => (uin > 0 ? (memberNames.get(uin) ?? String(uin)) : '');
 
-  const rows = useMemo<EntryRow[]>(() => {
+  const rows = useMemo(() => {
     const pages = listing.data?.pages ?? [];
     const seenFolders = new Set<string>();
     const seenFiles = new Set<string>();

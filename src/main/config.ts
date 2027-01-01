@@ -56,7 +56,7 @@ export interface AppConfig {
 
 const env = process.env;
 
-function portableDataDir(): string | undefined {
+function portableDataDir() {
   const dir = join(dirname(process.execPath), 'data');
   try {
     return statSync(dir).isDirectory() ? dir : undefined;
@@ -104,7 +104,7 @@ function detectDisplayServer(): DisplayServerKind {
   return 'unknown';
 }
 
-function normalizeTelemetryUrl(raw: string | undefined): string | undefined {
+function normalizeTelemetryUrl(raw: string | undefined) {
   const trimmed = raw?.trim();
   if (!trimmed) return undefined;
   try {

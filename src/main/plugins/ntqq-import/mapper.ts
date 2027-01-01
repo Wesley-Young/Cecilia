@@ -80,12 +80,12 @@ const md5InFilenamePattern = /([0-9a-f]{32})/i;
 const thumbFilenamePattern = /(?:_thumb|[0-9a-f]{32}_\d+)(?:\.[a-z0-9]+)?$/i;
 const thumbDirSegmentPattern = /(?:^|[/\\])thumb(?:temp)?(?:[/\\]|$)/i;
 
-function isThumbImagePath(filePath: string): boolean {
+function isThumbImagePath(filePath: string) {
   return thumbDirSegmentPattern.test(filePath) || thumbFilenamePattern.test(basename(filePath));
 }
 const xmlTagPattern = (tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'gi');
 
-function unescapeXml(raw: string): string {
+function unescapeXml(raw: string) {
   return raw
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
@@ -98,14 +98,14 @@ function unescapeXml(raw: string): string {
     });
 }
 
-function toSafeInt(value: bigint | number | null | undefined): number {
+function toSafeInt(value: bigint | number | null | undefined) {
   if (value === null || value === undefined) return 0;
   if (typeof value === 'number') return Number.isFinite(value) ? Math.trunc(value) : 0;
   if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) return 0;
   return Number(value);
 }
 
-function parsePositiveUin(raw: string | bigint | number | null | undefined): number {
+function parsePositiveUin(raw: string | bigint | number | null | undefined) {
   if (raw === null || raw === undefined) return 0;
   if (typeof raw === 'bigint') {
     return raw > 0n && raw <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(raw) : 0;
@@ -119,12 +119,12 @@ function parsePositiveUin(raw: string | bigint | number | null | undefined): num
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
 }
 
-function bytesToHexLower(bytes: Uint8Array | undefined): string {
+function bytesToHexLower(bytes: Uint8Array | undefined) {
   if (!bytes || bytes.byteLength === 0) return '';
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('hex');
 }
 
-function toSyntheticNegativeSeq(timeSec: number, msgId: bigint): number {
+function toSyntheticNegativeSeq(timeSec: number, msgId: bigint) {
   const clampedTime = Math.min(2_999_999_999, Math.max(0, Math.trunc(timeSec)));
   const tieBreaker = 9_999 - Number(BigInt.asUintN(32, msgId) % 10_000n);
   return -((3_000_000_000 - clampedTime) * 10_000 + tieBreaker);
@@ -144,7 +144,7 @@ function resolveDatalinePeer(peerUid: string, peerUin: number): Peer {
   return datalinePeer('unknown');
 }
 
-function hasTable(db: DatabaseSync, tableName: string): boolean {
+function hasTable(db: DatabaseSync, tableName: string) {
   const row = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(tableName);
   return row !== undefined;
 }
@@ -513,7 +513,7 @@ function parseForwardXml(xml: string): { title: string; preview: string[]; summa
   return { title, preview, summary };
 }
 
-function parseArkAppName(payload: string): string {
+function parseArkAppName(payload: string) {
   try {
     const parsed = JSON.parse(payload) as { app?: unknown };
     return typeof parsed.app === 'string' ? parsed.app : '';
@@ -522,7 +522,7 @@ function parseArkAppName(payload: string): string {
   }
 }
 
-function parseJsonGrayTipText(rawJson: string | undefined): string {
+function parseJsonGrayTipText(rawJson: string | undefined) {
   if (!rawJson) return '';
   try {
     const parsed = JSON.parse(rawJson) as { items?: Array<{ txt?: unknown; type?: unknown }> };

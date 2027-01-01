@@ -64,7 +64,7 @@ function createRecentStore(storageKey: string, limit: number): RecentStore {
     }
   };
 
-  let current: readonly number[] = read();
+  let current = read();
 
   const subscribe = (listener: () => void): (() => void) => {
     listeners.add(listener);
@@ -100,7 +100,7 @@ const recentNormalFaces: RecentStore = {
 };
 const recentSuperFaces = createRecentStore('cecilia:recent-super-faces', 5);
 
-function formatShortExpiry(endTime: number, nowSec: number): string {
+function formatShortExpiry(endTime: number, nowSec: number) {
   const remaining = endTime - nowSec;
   if (remaining < 3600) return '即将截止';
   if (remaining < 24 * 3600) return `剩 ${Math.max(1, Math.floor(remaining / 3600))} 小时`;
@@ -114,7 +114,7 @@ function formatShortExpiry(endTime: number, nowSec: number): string {
   return `至 ${month}月${day}日`;
 }
 
-function formatExactExpiry(endTime: number): string {
+function formatExactExpiry(endTime: number) {
   const date = new Date(endTime * 1000);
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, '0');
@@ -166,7 +166,7 @@ export type ObserveVisibility = (element: Element, onVisible: () => void) => () 
 
 export function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement | null): ObserveVisibility {
   const callbacksRef = useRef(new Map<Element, () => void>());
-  const observerRef = useRef<IntersectionObserver | null>(null);
+  const observerRef = useRef<IntersectionObserver>(null);
 
   useEffect(() => {
     if (!open || !scrollRoot) return;

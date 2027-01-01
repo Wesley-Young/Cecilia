@@ -27,10 +27,10 @@ const maxQuoteTimestampSkewSeconds = 60;
 
 const quoteCacheKey = (peer: Peer, seq: number) => `${peerKey(peer)}:${seq}`;
 
-const isQuoteMediaSegment = (segment: Segment): boolean =>
+const isQuoteMediaSegment = (segment: Segment) =>
   segment.type === 'image' || segment.type === 'market-face' || segment.type === 'video';
 
-const isRichQuoteSegment = (segment: Segment): boolean =>
+const isRichQuoteSegment = (segment: Segment) =>
   segment.type !== 'text' && segment.type !== 'reply' && segment.type !== 'unknown';
 
 /**
@@ -65,7 +65,7 @@ export function shouldReplaceReplySegments(current: readonly Segment[], resolved
   return false;
 }
 
-function extractQuoteBody(segments: readonly Segment[]): Segment[] | null {
+function extractQuoteBody(segments: readonly Segment[]) {
   // A quote shows what the message says, not what it quoted in turn.
   const body = mergeAdjacentTextSegments(segments).filter((segment) => segment.type !== 'reply');
   return summarize(body) === '' ? null : body;
@@ -149,7 +149,7 @@ export class QuoteResolver {
     return resolved;
   }
 
-  private async loadLocal(peer: Peer, seqs: number[]): Promise<Map<number, ResolvedQuote>> {
+  private async loadLocal(peer: Peer, seqs: number[]) {
     const rows = await this.db
       .selectFrom('cecilia_messages')
       .select(['seq', 'sender_uin', 'sender_name', 'time', 'segments', 'status'])
@@ -178,7 +178,7 @@ export class QuoteResolver {
     return result;
   }
 
-  private fetchRemote(peer: Peer, seq: number): Promise<ResolvedQuote | null> {
+  private fetchRemote(peer: Peer, seq: number) {
     const key = quoteCacheKey(peer, seq);
     const pending = this.inFlight.get(key);
     if (pending) return pending;

@@ -59,7 +59,7 @@ function isMedia(segment: EssenceSegment): segment is MediaSegment {
  * Groups contiguous text/face runs into paragraphs and consecutive images/videos into media strips, trimming single
  * line breaks that only separated text from a block media item.
  */
-function toContentBlocks(segments: readonly EssenceSegment[]): ContentBlock[] {
+function toContentBlocks(segments: readonly EssenceSegment[]) {
   const blocks: ContentBlock[] = [];
   let inlineRun: InlineSegment[] = [];
   let inlineStart = 0;
@@ -110,7 +110,7 @@ function toContentBlocks(segments: readonly EssenceSegment[]): ContentBlock[] {
   return blocks;
 }
 
-function essenceClipboardParts(segments: readonly EssenceSegment[]): ClipboardPart[] {
+function essenceClipboardParts(segments: readonly EssenceSegment[]) {
   const parts: ClipboardPart[] = [];
   const pushText = (text: string) => {
     if (!text) return;
@@ -713,7 +713,7 @@ export default function GroupEssenceDialog({ group, isOpen, onClose, onJumpToMes
   }, [isOpen]);
 
   const handleJump = useCallback(
-    async (seq: number): Promise<boolean> => {
+    async (seq: number) => {
       if (!onJumpToMessage || jumpingRef.current) return false;
       const session = jumpSessionRef.current;
       jumpingRef.current = true;

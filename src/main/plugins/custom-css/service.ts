@@ -43,11 +43,11 @@ interface PendingPreview {
   revertAt: number;
 }
 
-function normalizeCss(raw: string): string {
+function normalizeCss(raw: string) {
   return raw.replace(/\r\n?/g, '\n');
 }
 
-async function readCssFile(file: string, logger: Logger): Promise<string> {
+async function readCssFile(file: string, logger: Logger) {
   try {
     const content = await readFile(file, 'utf8');
     if (content.length > maxCustomCssLength) {
@@ -81,7 +81,7 @@ export class CustomCssService {
   private notice: CustomCssNotice | null = null;
   private nextNoticeId = 1;
   private readonly listeners = new Set<(state: CustomCssState | null) => void>();
-  private pendingWrite: Promise<void> = Promise.resolve();
+  private pendingWrite = Promise.resolve();
 
   constructor(file: string, initialCss: string, noCustomCss: boolean, prefs: ShellPrefsStore, logger: Logger) {
     this.file = file;
@@ -258,7 +258,7 @@ export class CustomCssService {
     for (const listener of this.listeners) listener(state);
   }
 
-  private async persistCss(css: string): Promise<void> {
+  private async persistCss(css: string) {
     this.pendingWrite = this.pendingWrite.then(async () => {
       try {
         await mkdir(dirname(this.file), { recursive: true });

@@ -90,7 +90,7 @@ function CardSkeleton() {
   );
 }
 
-function matchesSearch(item: CollectionItem, query: string): boolean {
+function matchesSearch(item: CollectionItem, query: string) {
   const needle = query.toLowerCase();
   const hay = [
     collectionItemTitle(item),
@@ -361,7 +361,7 @@ export default function CollectionsPane() {
   const { filter, searchQuery, selectedItem, editor, navigationSeq, restoreScrollTop, transition } =
     useCollectionsState();
   const initialSeqRef = useRef(navigationSeq);
-  const activeTransition: CollectionTransition = navigationSeq === initialSeqRef.current ? 'none' : transition;
+  const activeTransition = navigationSeq === initialSeqRef.current ? 'none' : transition;
   const deferredSearch = useDeferredValue(searchQuery.trim());
   const openLink = useExternalLink();
   const loginQuery = useQuery(core.login.state.queryOptions());
@@ -435,7 +435,7 @@ export default function CollectionsPane() {
     return result;
   }, [allItems, deferredSearch, filter, mappedGroupByCid]);
 
-  const listGalleryItems = useMemo<GalleryItem[]>(() => {
+  const listGalleryItems = useMemo(() => {
     const result: GalleryItem[] = [];
     for (const item of visibleItems) {
       const pics = item.summary?.gallery?.picList ?? item.summary?.richMedia?.picList ?? [];
@@ -456,7 +456,7 @@ export default function CollectionsPane() {
   }, [visibleItems]);
 
   const [detailGalleryItems, setDetailGalleryItems] = useState<readonly GalleryItem[]>([]);
-  const [menuState, setMenuState] = useState<{ at: MenuPosition; item: CollectionItem } | undefined>();
+  const [menuState, setMenuState] = useState<{ at: MenuPosition; item: CollectionItem }>();
   const [deleteTarget, setDeleteTarget] = useState<CollectionItem | null>(null);
   const [forwardText, setForwardText] = useState<string | null>(null);
   const [forwarding, setForwarding] = useState(false);
@@ -544,7 +544,7 @@ export default function CollectionsPane() {
   );
 
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const restoredSeqRef = useRef<number | null>(null);
+  const restoredSeqRef = useRef<number>(null);
   const initialMountRef = useRef(true);
   const waitingForInitialContent = !selectedItem && listQuery.isPending;
 

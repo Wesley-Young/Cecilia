@@ -53,7 +53,7 @@ function buildFetchHeaders(referer?: VideoRefererKind, range?: string): Record<s
   return Object.keys(headers).length > 0 ? headers : undefined;
 }
 
-function assertPlayableResponseType(contentType: string | null): void {
+function assertPlayableResponseType(contentType: string | null) {
   const mime = contentType?.split(';')[0]?.trim().toLowerCase();
   if (!mime) return;
   if (nonPlayableContentTypes.has(mime)) {
@@ -104,7 +104,7 @@ const extByMime: Record<string, VideoExt> = {
   'video/x-matroska': 'mkv',
 };
 
-function assertProfileId(accountId: string): string {
+function assertProfileId(accountId: string) {
   if (!safeProfile.test(accountId)) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
@@ -158,7 +158,7 @@ async function writeAll(handle: FileHandle, chunk: Uint8Array) {
   }
 }
 
-function sanitizeFileName(raw: string, fallbackExt: VideoExt): string {
+function sanitizeFileName(raw: string, fallbackExt: VideoExt) {
   const cleaned = raw
     .replace(/[/\\]+/g, ' ')
     // biome-ignore lint/suspicious/noControlCharactersInRegex: strip ASCII control characters from suggested file names
@@ -371,19 +371,19 @@ export class VideoCache {
     return { bytes: index.bytes, count: index.names.size };
   }
 
-  private cacheDirOf(profileId: string): string {
+  private cacheDirOf(profileId: string) {
     return join(this.profilesDir, profileId, 'video-cache');
   }
 
-  private importedDirOf(profileId: string): string {
+  private importedDirOf(profileId: string) {
     return join(this.profilesDir, profileId, 'imported-media', 'video');
   }
 
-  private publicUrlOf(profileId: string, name: string): string {
+  private publicUrlOf(profileId: string, name: string) {
     return `${videoUrlPrefix}/${encodeURIComponent(profileId)}/${name}`;
   }
 
-  private indexOf(profileId: string): Promise<ProfileIndex> {
+  private indexOf(profileId: string) {
     let pending = this.indexes.get(profileId);
     if (!pending) {
       pending = this.loadCacheIndex(profileId);
@@ -392,7 +392,7 @@ export class VideoCache {
     return pending;
   }
 
-  private importedIndexOf(profileId: string): Promise<ProfileIndex> {
+  private importedIndexOf(profileId: string) {
     let pending = this.importedIndexes.get(profileId);
     if (!pending) {
       pending = this.loadImportedIndex(profileId);
@@ -401,7 +401,7 @@ export class VideoCache {
     return pending;
   }
 
-  private async loadCacheIndex(profileId: string): Promise<ProfileIndex> {
+  private async loadCacheIndex(profileId: string) {
     const index: ProfileIndex = { names: new Map(), bytes: 0 };
     const cacheDir = this.cacheDirOf(profileId);
     let listed: string[];
@@ -433,7 +433,7 @@ export class VideoCache {
     return index;
   }
 
-  private async loadImportedIndex(profileId: string): Promise<ProfileIndex> {
+  private async loadImportedIndex(profileId: string) {
     const index: ProfileIndex = { names: new Map(), bytes: 0 };
     const dir = this.importedDirOf(profileId);
     let listed: string[];
@@ -492,7 +492,7 @@ export class VideoCache {
   }
 
   /** Drops the entry of `key` from `index`; removing the underlying file is the caller's responsibility. */
-  private forget(index: ProfileIndex, key: string): string | undefined {
+  private forget(index: ProfileIndex, key: string) {
     const name = index.names.get(key);
     if (!name) return undefined;
     index.names.delete(key);
@@ -672,7 +672,7 @@ export class VideoCache {
     };
   }
 
-  private maxCacheableBytes(): number {
+  private maxCacheableBytes() {
     return Math.min(maxVideoBytes, this.maxCacheBytes);
   }
 
@@ -718,7 +718,7 @@ export class VideoCache {
     }
   }
 
-  private countBackgroundFinishers(): number {
+  private countBackgroundFinishers() {
     let count = 0;
     for (const active of this.inFlight.values()) {
       if (active.backgroundFinishing && !active.settled) count += 1;
@@ -1673,7 +1673,7 @@ export class VideoCache {
     }
   }
 
-  private resolveStorageKey(fileId: string, actualSha1: string): string {
+  private resolveStorageKey(fileId: string, actualSha1: string) {
     const key = ntFileCacheKey(fileId);
     if (key.length === 40 && actualSha1 !== key) {
       this.logger.warn('Fetched video SHA-1 does not match its NTv2 fileId; scoping cache entry to fileId');

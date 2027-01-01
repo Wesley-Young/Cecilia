@@ -88,14 +88,14 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readString(record: JsonRecord, key: string): string | undefined {
+function readString(record: JsonRecord, key: string) {
   const value = record[key];
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function parsePositiveInt(value: unknown): number | undefined {
+function parsePositiveInt(value: unknown) {
   if (typeof value === 'number') {
     return Number.isSafeInteger(value) && value > 0 ? value : undefined;
   }
@@ -108,7 +108,7 @@ function parsePositiveInt(value: unknown): number | undefined {
   return undefined;
 }
 
-function parsePositiveNumber(value: unknown): number | undefined {
+function parsePositiveNumber(value: unknown) {
   if (typeof value === 'number') {
     return Number.isSafeInteger(value) && value > 0 ? value : undefined;
   }
@@ -121,11 +121,11 @@ function parsePositiveNumber(value: unknown): number | undefined {
   return undefined;
 }
 
-function parseFlag(value: unknown): boolean {
+function parseFlag(value: unknown) {
   return value === 1 || value === '1' || value === true;
 }
 
-function decodeBase64Utf8(raw: string): string | null {
+function decodeBase64Utf8(raw: string) {
   const normalized = raw.replace(/\s+/g, '');
   if (normalized.length === 0) return '';
   try {
@@ -140,7 +140,7 @@ function decodeBase64Utf8(raw: string): string | null {
   }
 }
 
-function normalizeAnnouncementImageUrl(raw: string | undefined): string | undefined {
+function normalizeAnnouncementImageUrl(raw: string | undefined) {
   if (!raw) return undefined;
   const direct = normalizeImageUrl(raw);
   if (direct) return direct;
@@ -176,7 +176,7 @@ function parseGroupAnnouncement(
   if (!isRecord(mannounce)) return null;
 
   const encoded = parseFlag(mannounce.encode);
-  const decodeField = (raw: string | undefined): string | undefined => {
+  const decodeField = (raw: string | undefined) => {
     if (raw === undefined) return undefined;
     const decoded = encoded ? (decodeBase64Utf8(raw) ?? raw) : raw;
     const trimmed = decoded.trim();
@@ -233,7 +233,7 @@ function decodeHexJson(hex: string): JsonRecord | null {
   }
 }
 
-function parsePositiveSeq(value: string | null): string | undefined {
+function parsePositiveSeq(value: string | null) {
   if (!value) return undefined;
   const trimmed = value.trim();
   if (!positiveDecimalSeqPattern.test(trimmed)) return undefined;
@@ -347,7 +347,7 @@ function parseGroupCard(contact: JsonRecord, rawContact: string | undefined): Li
   };
 }
 
-function parseUrl(candidate: string): string | undefined {
+function parseUrl(candidate: string) {
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
@@ -361,7 +361,7 @@ function parseUrl(candidate: string): string | undefined {
  * Normalizes a jump URL to `http:` or `https:`. Non-web schemes such as `mqqapi:` are dropped so cards only appear
  * clickable when Electron's external-link handler can open them.
  */
-function normalizeJumpUrl(raw: string | undefined, allowBareHost = false): string | undefined {
+function normalizeJumpUrl(raw: string | undefined, allowBareHost = false) {
   if (!raw) return undefined;
   if (raw.startsWith('https://') || raw.startsWith('http://')) return parseUrl(raw);
   if (raw.startsWith('//')) return parseUrl(`https:${raw}`);
@@ -373,7 +373,7 @@ function normalizeJumpUrl(raw: string | undefined, allowBareHost = false): strin
  * Normalizes a card image URL for Cecilia's CSP (`img-src 'self' data: blob: https:`): `http:` and scheme-less URLs
  * are upgraded to `https:`, and `data:image/` URLs are kept as-is.
  */
-function normalizeImageUrl(raw: string | undefined): string | undefined {
+function normalizeImageUrl(raw: string | undefined) {
   if (!raw) return undefined;
   if (raw.startsWith('data:image/')) return raw;
   if (raw.startsWith('https://')) return parseUrl(raw);
@@ -384,7 +384,7 @@ function normalizeImageUrl(raw: string | undefined): string | undefined {
 }
 
 /** Unwraps Qzone feed redirect URLs whose pathname embeds an encoded target after `detail/`. */
-function unwrapNestedUrl(raw: string | undefined): string | undefined {
+function unwrapNestedUrl(raw: string | undefined) {
   const normalized = normalizeJumpUrl(raw);
   if (!normalized) return undefined;
   try {

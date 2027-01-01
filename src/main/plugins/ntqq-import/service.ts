@@ -66,7 +66,7 @@ export class NtqqImportService {
   private readonly logger: Logger;
   private readonly mock: boolean;
   private readonly listeners = new Set<(progress: NtqqImportProgress | null) => void>();
-  private state: NtqqImportProgress = idleProgress();
+  private state = idleProgress();
   private running: AbortController | null = null;
 
   constructor(
@@ -241,7 +241,7 @@ export class NtqqImportService {
     options: NtqqImportOptions,
     summary: NtqqImportSummary,
     signal: AbortSignal,
-  ): Promise<void> {
+  ) {
     const tempDir = await mkdtemp(join(tmpdir(), 'cecilia-ntqq-import-'));
     const transport = this.accounts.openHistoryImportTransport();
     if (!transport) {

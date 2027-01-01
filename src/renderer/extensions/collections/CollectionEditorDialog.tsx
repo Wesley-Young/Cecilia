@@ -42,11 +42,11 @@ interface PendingAttachment {
   previewUrl?: string;
 }
 
-function picIdentity(pic: CollectionPicInfo): string {
+function picIdentity(pic: CollectionPicInfo) {
   return pic.picId || pic.uri;
 }
 
-async function readImageDimensions(file: Blob): Promise<{ width: number; height: number }> {
+async function readImageDimensions(file: Blob) {
   const url = URL.createObjectURL(file);
   try {
     return await new Promise<{ width: number; height: number }>((resolve) => {
@@ -144,7 +144,7 @@ export default function CollectionEditorDialog({ editor, groups, online, onClose
   const imageInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nextAttachmentId = useRef(0);
-  const pendingRef = useRef<PendingAttachment[]>(pending);
+  const pendingRef = useRef(pending);
   pendingRef.current = pending;
 
   const revokeAttachments = useCallback((items: readonly PendingAttachment[]) => {
@@ -232,7 +232,7 @@ export default function CollectionEditorDialog({ editor, groups, online, onClose
           skippedLimit += 1;
           continue;
         }
-        const kind: 'image' | 'file' = forceKind ?? (isInlineImage(file) ? 'image' : 'file');
+        const kind = forceKind ?? (isInlineImage(file) ? 'image' : 'file');
         if (kind === 'image') {
           if (!isInlineImage(file)) {
             if (file.size > maxImageSize) skippedTooLarge += 1;
@@ -312,9 +312,7 @@ export default function CollectionEditorDialog({ editor, groups, online, onClose
     addFiles(files);
   };
 
-  const buildEmbeddedUploads = async (
-    items: readonly PendingAttachment[],
-  ): Promise<CollectionEmbeddedMediaUpload[]> => {
+  const buildEmbeddedUploads = async (items: readonly PendingAttachment[]) => {
     return Promise.all(
       items.map(async (item): Promise<CollectionEmbeddedMediaUpload> => {
         const buffer = await item.file.arrayBuffer();

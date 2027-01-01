@@ -37,6 +37,6 @@ export function resolvePeerAvatarUrl(peer: Peer, options?: { size?: AvatarSize; 
   if (info.mock) {
     return mockAvatarUrl(peer, options?.name || String(peer.uin));
   }
-  const size: AvatarSize = options?.size === 640 ? 640 : 100;
+  const size = options?.size === 640 ? 640 : 100;
   return avatarUrl(peer, size, avatarCacheVersion);
 }

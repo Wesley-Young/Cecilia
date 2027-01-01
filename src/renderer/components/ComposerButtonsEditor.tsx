@@ -64,7 +64,7 @@ function buttonIcon(
   button: ComposerButton,
   sizeClass: string,
   buttonMap: ReadonlyMap<string, ComposerToolbarButtonContribution>,
-): ReactNode {
+) {
   if (button === 'send') {
     return <ArrowUp className={sizeClass} strokeWidth={2.25} aria-hidden="true" />;
   }
@@ -72,10 +72,7 @@ function buttonIcon(
   return contribution ? contribution.renderIcon(sizeClass) : <Puzzle className={sizeClass} aria-hidden="true" />;
 }
 
-function buttonLabel(
-  button: ComposerButton,
-  buttonMap: ReadonlyMap<string, ComposerToolbarButtonContribution>,
-): string {
+function buttonLabel(button: ComposerButton, buttonMap: ReadonlyMap<string, ComposerToolbarButtonContribution>) {
   if (button === 'send') return '发送按钮';
   return buttonMap.get(button)?.label ?? button;
 }
@@ -175,7 +172,7 @@ function currentDropTarget(layout: ComposerToolbarLayout, button: ComposerButton
   return { zone: 'hidden' };
 }
 
-function sameDropTarget(a: DropTarget, b: DropTarget): boolean {
+function sameDropTarget(a: DropTarget, b: DropTarget) {
   if (a.zone !== b.zone) return false;
   if ((a.zone === 'left' && b.zone === 'left') || (a.zone === 'right' && b.zone === 'right')) {
     return a.index === b.index;
@@ -236,7 +233,7 @@ function buildMenuItems(layout: ComposerToolbarLayout, button: ComposerButton): 
       { id: 'add-right', label: '添加到右侧', icon: <ArrowRightToLine className="size-3.5" /> },
     ];
   }
-  const side: ComposerToolbarSide = leftIndex !== -1 ? 'left' : 'right';
+  const side = leftIndex !== -1 ? 'left' : 'right';
   const index = side === 'left' ? leftIndex : rightIndex;
   const count = side === 'left' ? layout.left.length : layout.right.length;
   const items: MenuItemSpec[] = [];
@@ -276,7 +273,7 @@ export default function ComposerButtonsEditor() {
   const composerRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const trayRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<DragSession | null>(null);
+  const dragRef = useRef<DragSession>(null);
   dragRef.current = drag;
   const suppressClickRef = useRef(false);
 

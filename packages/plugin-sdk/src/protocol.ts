@@ -223,7 +223,7 @@ export interface ProtocolPushService<TPayload = Uint8Array> {
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
 
-function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+function concatBytes(parts: readonly Uint8Array[]) {
   let total = 0;
   for (const part of parts) total += part.byteLength;
   const out = new Uint8Array(total);
@@ -235,7 +235,7 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-function encodeVarint(value: bigint | number): Uint8Array {
+function encodeVarint(value: bigint | number) {
   let remaining = BigInt.asUintN(64, typeof value === 'bigint' ? value : BigInt(Math.trunc(value)));
   const bytes: number[] = [];
   while (remaining >= 0x80n) {
@@ -246,23 +246,23 @@ function encodeVarint(value: bigint | number): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
-function encodeTag(fieldNumber: number, wireType: 0 | 2): Uint8Array {
+function encodeTag(fieldNumber: number, wireType: 0 | 2) {
   return encodeVarint((BigInt(fieldNumber) << 3n) | BigInt(wireType));
 }
 
-function encodeVarintField(fieldNumber: number, value: bigint | number): Uint8Array {
+function encodeVarintField(fieldNumber: number, value: bigint | number) {
   return concatBytes([encodeTag(fieldNumber, 0), encodeVarint(value)]);
 }
 
-function encodeBytesField(fieldNumber: number, bytes: Uint8Array): Uint8Array {
+function encodeBytesField(fieldNumber: number, bytes: Uint8Array) {
   return concatBytes([encodeTag(fieldNumber, 2), encodeVarint(bytes.byteLength), bytes]);
 }
 
-function encodeStringField(fieldNumber: number, value: string): Uint8Array {
+function encodeStringField(fieldNumber: number, value: string) {
   return encodeBytesField(fieldNumber, utf8Encoder.encode(value));
 }
 
-function readVarint(data: Uint8Array, start: number): { value: bigint; nextOffset: number } | null {
+function readVarint(data: Uint8Array, start: number) {
   let result = 0n;
   let shift = 0n;
   let offset = start;
@@ -292,12 +292,8 @@ function encodeOidbPkg(
   serviceType: number,
   bodyBuffer: Uint8Array,
   options?: { clientVersion?: string; isLafter?: boolean },
-): Uint8Array {
-  const parts: Uint8Array[] = [
-    encodeVarintField(1, command),
-    encodeVarintField(2, serviceType),
-    encodeBytesField(4, bodyBuffer),
-  ];
+) {
+  const parts = [encodeVarintField(1, command), encodeVarintField(2, serviceType), encodeBytesField(4, bodyBuffer)];
   if (options?.clientVersion) {
     parts.push(encodeStringField(6, options.clientVersion));
   }
@@ -353,7 +349,7 @@ function decodeOidbPkg(data: Uint8Array): DecodedOidbPkg {
   return { command, serviceType, result, bodyBuffer, errorMsg };
 }
 
-function assertValidCommand(cmd: string, label: string): string {
+function assertValidCommand(cmd: string, label: string) {
   const trimmed = cmd.trim();
   if (!protocolCommandPattern.test(trimmed)) {
     throw new TypeError(`${label} "${cmd}" must match ${String(protocolCommandPattern)}`);

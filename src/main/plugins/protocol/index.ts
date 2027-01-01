@@ -57,7 +57,7 @@ import { createVoiceHandler } from './voice.ts';
  * and throws `SyntaxError: Unexpected end of JSON input`. Treat an empty JSON POST body as
  * `undefined` so `resolveResponse` sees no input instead of a malformed payload.
  */
-function withEmptyJsonBodySupport(request: Request): Request {
+function withEmptyJsonBodySupport(request: Request) {
   if (request.method === 'GET' || request.method === 'HEAD') return request;
   const contentType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
   if (contentType !== 'application/json') return request;

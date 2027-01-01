@@ -239,11 +239,11 @@ export function mergeUiPrefs(base: UiPrefs, raw: unknown): UiPrefs {
   };
 }
 
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+function sameStringArray(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((item, index) => item === b[index]);
 }
 
-function sameComposerToolbarLayout(a: ComposerToolbarLayout, b: ComposerToolbarLayout): boolean {
+function sameComposerToolbarLayout(a: ComposerToolbarLayout, b: ComposerToolbarLayout) {
   return (
     a.showSend === b.showSend &&
     sameStringArray(a.left, b.left) &&
@@ -252,7 +252,7 @@ function sameComposerToolbarLayout(a: ComposerToolbarLayout, b: ComposerToolbarL
   );
 }
 
-function sameChatHeaderButtonsLayout(a: ChatHeaderButtonsLayout, b: ChatHeaderButtonsLayout): boolean {
+function sameChatHeaderButtonsLayout(a: ChatHeaderButtonsLayout, b: ChatHeaderButtonsLayout) {
   return sameStringArray(a.visible, b.visible) && sameStringArray(a.hidden, b.hidden);
 }
 

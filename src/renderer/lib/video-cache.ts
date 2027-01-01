@@ -1,10 +1,10 @@
 import { TRPCClientError } from '@trpc/client';
 
-import { coreClient, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
+import { coreClient, queryClient, type ShellInputs, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
 
 export type CachedVideo = NonNullable<ShellOutputs['media']['videoCached']>;
 export type SaveVideoResult = ShellOutputs['media']['saveVideo'];
-export type VideoRefererKind = 'qzone';
+export type VideoRefererKind = NonNullable<ShellInputs['media']['cacheVideo']['referer']>;
 
 /** Identifies a video to stream/cache: either a chat `fileId` or a direct remote/`data:` URL descriptor. */
 export type VideoSource =
@@ -39,7 +39,7 @@ interface VideoLoadOptions {
 const maxCachedVideos = 64;
 const cachedVideos = new Map<string, CachedVideo>();
 
-function getRemembered(fileId: string): CachedVideo | undefined {
+function getRemembered(fileId: string) {
   const entry = cachedVideos.get(fileId);
   if (!entry) return undefined;
   cachedVideos.delete(fileId);
@@ -57,7 +57,7 @@ function remember(fileId: string, entry: CachedVideo) {
   }
 }
 
-async function activeAccountId(): Promise<string> {
+async function activeAccountId() {
   const cached = queryClient.getQueryData(shell.accounts.state.queryKey())?.activeId;
   if (cached) return cached;
   const fresh = (await queryClient.fetchQuery(shell.accounts.state.queryOptions())).activeId;
@@ -293,7 +293,7 @@ export async function openVideoExternal(source: VideoSource, options: VideoLoadO
   await shellClient.media.openVideoExternal.mutate({ accountId, fileId: videoSourceKey(source) });
 }
 
-function isPayloadTooLarge(error: unknown): boolean {
+function isPayloadTooLarge(error: unknown) {
   if (!(error instanceof TRPCClientError)) return false;
   const data = error.data as { code?: string } | undefined;
   return data?.code === 'PAYLOAD_TOO_LARGE';

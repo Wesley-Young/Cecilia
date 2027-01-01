@@ -653,7 +653,7 @@ const reservedTopPaths = new Set([
   'wiki',
 ]);
 
-function decodeSegment(raw: string): string | null {
+function decodeSegment(raw: string) {
   try {
     return decodeURIComponent(raw);
   } catch {
@@ -661,11 +661,11 @@ function decodeSegment(raw: string): string | null {
   }
 }
 
-function isSafeRepo(name: string): boolean {
+function isSafeRepo(name: string) {
   return repoPattern.test(name) && name !== '.' && name !== '..';
 }
 
-function isSafeSegment(value: string): boolean {
+function isSafeSegment(value: string) {
   return (
     value.length > 0 && value.length <= 200 && !value.includes('..') && !value.includes('\\') && !/[\r\n\0]/.test(value)
   );
@@ -790,7 +790,7 @@ export function parseGitHubUrl(rawUrl: string): ParsedGitHubLink | null {
   return null;
 }
 
-function countChar(text: string, target: string): number {
+function countChar(text: string, target: string) {
   let count = 0;
   for (let index = 0; index < text.length; index++) {
     if (text[index] === target) count++;
@@ -798,7 +798,7 @@ function countChar(text: string, target: string): number {
   return count;
 }
 
-function trimTrailingUrlDelimiters(raw: string): string {
+function trimTrailingUrlDelimiters(raw: string) {
   let value = raw;
   while (value.length > 0) {
     if (trailingUrlPunctuation.test(value)) {
@@ -822,7 +822,7 @@ function trimTrailingUrlDelimiters(raw: string): string {
   return value;
 }
 
-function isLikelyBareRepo(owner: string, repo: string): boolean {
+function isLikelyBareRepo(owner: string, repo: string) {
   if (owner.length < 2 || repo.length < 2 || (owner.length < 3 && repo.length < 3)) return false;
   if (numericSegmentPattern.test(owner) || numericSegmentPattern.test(repo)) return false;
   if (versionSegmentPattern.test(owner) && versionSegmentPattern.test(repo)) return false;
@@ -846,7 +846,7 @@ interface EnhancedCandidate {
   link: ParsedGitHubLink;
 }
 
-function scanEnhancedText(text: string, out: EnhancedCandidate[]): void {
+function scanEnhancedText(text: string, out: EnhancedCandidate[]) {
   const consumedRanges: Array<[number, number]> = [];
 
   for (const match of text.matchAll(bareDomainPattern)) {

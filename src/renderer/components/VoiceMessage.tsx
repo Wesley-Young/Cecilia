@@ -44,13 +44,13 @@ const minBubbleWidth = maxBubbleWidth / 2;
 const maxDurationScale = 10;
 const keyboardSeekStepSeconds = 2;
 
-function bubbleWidth(duration: number): number {
+function bubbleWidth(duration: number) {
   const clamped = Math.min(maxDurationScale, Math.max(1, duration || 1));
   const ratio = (clamped - 1) / (maxDurationScale - 1);
   return Math.round(minBubbleWidth + (maxBubbleWidth - minBubbleWidth) * ratio);
 }
 
-function clampRatio(value: number): number {
+function clampRatio(value: number) {
   return Math.min(1, Math.max(0, value));
 }
 
@@ -158,7 +158,7 @@ export function VoiceMessage({
     });
   };
 
-  const ratioFromPointer = (clientX: number): number => {
+  const ratioFromPointer = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return 0;
     return clampRatio((clientX - rect.left) / rect.width);

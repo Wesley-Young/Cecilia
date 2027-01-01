@@ -30,7 +30,7 @@ const validErrorCodes = new Set<TRPCErrorCode>([
   'SERVICE_UNAVAILABLE',
 ]);
 
-function toTrpcError(raw: unknown, fallbackMessage = '文件上传失败'): TRPCError {
+function toTrpcError(raw: unknown, fallbackMessage = '文件上传失败') {
   if (raw && typeof raw === 'object') {
     const shape = raw as { message?: unknown; data?: { code?: unknown } };
     const code =
@@ -173,7 +173,7 @@ export class PortFileUploadTransport implements FileUploadTransport {
     this.port.close();
   }
 
-  private subscribeOnce(path: string, input: unknown, onData: (data: unknown) => void): Promise<void> {
+  private subscribeOnce(path: string, input: unknown, onData: (data: unknown) => void) {
     if (this.closed) {
       return Promise.reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' }));
     }
@@ -184,7 +184,7 @@ export class PortFileUploadTransport implements FileUploadTransport {
     });
   }
 
-  private mutate<T>(path: string, input: unknown): Promise<T> {
+  private mutate<T>(path: string, input: unknown) {
     if (this.closed) {
       return Promise.reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' }));
     }
@@ -254,7 +254,7 @@ export class PortHistoryImportTransport implements HistoryImportTransport {
     this.port.close();
   }
 
-  private mutate<T>(path: string, input: unknown): Promise<T> {
+  private mutate<T>(path: string, input: unknown) {
     if (this.closed) {
       return Promise.reject(new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: '账号连接已断开' }));
     }

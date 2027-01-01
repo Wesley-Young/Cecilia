@@ -11,7 +11,7 @@ export type CollectImageTarget = Extract<CollectImageInput, { type: 'image' | 'm
 
 const pendingImageTargets = new Set<string>();
 
-function collectImageTargetKey(target: CollectImageTarget): string {
+function collectImageTargetKey(target: CollectImageTarget) {
   return target.type === 'image' ? `image:${target.fileId}` : `market-face:${target.emojiId}`;
 }
 

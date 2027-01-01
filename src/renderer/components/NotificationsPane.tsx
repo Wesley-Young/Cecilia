@@ -138,7 +138,7 @@ interface ResolveContext {
 }
 
 /** Resolves a user's display name from self/friends first, falling back to a lazy cached profile lookup. */
-function useResolvedUserName(uin: number, resolve: ResolveContext): { name: string; friend: Friend | undefined } {
+function useResolvedUserName(uin: number, resolve: ResolveContext) {
   const friend = resolve.friends.get(uin);
   const isSelf = resolve.selfUin !== undefined && uin === resolve.selfUin;
   const profile = useQuery({
@@ -257,7 +257,7 @@ interface QaEntry {
 const qaEntryPattern =
   /(?:^|(?:\r?\n)+)问题\d*[：:][ \t]*([^\r\n]*)(?:\r?\n)+(?:答案|回答)\d*[：:][ \t]*([\s\S]*?)(?=(?:\r?\n)+问题\d*[：:]|$)/g;
 
-function parseVerificationQa(comment: string): QaEntry[] | null {
+function parseVerificationQa(comment: string) {
   const trimmed = comment.trim();
   if (!trimmed) return null;
   const entries: QaEntry[] = [];
@@ -443,7 +443,7 @@ function ActorMeta({
   );
 }
 
-function friendNotificationKey(item: FriendNotification, index: number): string {
+function friendNotificationKey(item: FriendNotification, index: number) {
   return `${item.isFiltered ? 'f' : 'n'}:${item.initiatorUid}:${item.targetUid}:${item.time}:${index}`;
 }
 
@@ -698,11 +698,11 @@ function GroupLabel({
   );
 }
 
-function groupNotificationKey(item: GroupNotification): string {
+function groupNotificationKey(item: GroupNotification) {
   return `${item.groupUin}:${item.seq}:${item.type}`;
 }
 
-function groupNotificationAvatarUin(item: GroupNotification): number {
+function groupNotificationAvatarUin(item: GroupNotification) {
   switch (item.type) {
     case 'join-request':
     case 'invitation':
@@ -1192,7 +1192,7 @@ function GroupNotificationsBody({
   }, [loadedPages, maybeLoadMore]);
 
   const showFooter = isFetchingNextPage || isFetchNextPageError || (!hasNextPage && loadedPages > 1);
-  const rows = useMemo<GroupRow[]>(() => {
+  const rows = useMemo(() => {
     const mapped: GroupRow[] = items.map((item) => ({ kind: 'item', key: groupNotificationKey(item), item }));
     if (showFooter) mapped.push({ kind: 'footer', key: 'footer' });
     return mapped;

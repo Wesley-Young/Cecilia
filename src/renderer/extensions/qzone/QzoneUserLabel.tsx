@@ -33,7 +33,7 @@ export function QzoneDirectoryProvider({
 const visibilityCallbacks = new WeakMap<Element, () => void>();
 let sharedObserver: IntersectionObserver | undefined;
 
-function getVisibilityObserver(): IntersectionObserver | undefined {
+function getVisibilityObserver() {
   if (typeof IntersectionObserver === 'undefined') return undefined;
   if (!sharedObserver) {
     sharedObserver = new IntersectionObserver(
@@ -52,7 +52,7 @@ function getVisibilityObserver(): IntersectionObserver | undefined {
   return sharedObserver;
 }
 
-function useVisibleOnce(ref: RefObject<Element | null>, enabled: boolean): boolean {
+function useVisibleOnce(ref: RefObject<Element | null>, enabled: boolean) {
   const [seen, setSeen] = useState(false);
 
   useEffect(() => {

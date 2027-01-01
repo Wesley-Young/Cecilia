@@ -115,7 +115,7 @@ export function mediaRoutes(store: ChatStore, client: ChatClient) {
       .mutation(({ input }) => store.files.append(input.uploadId, input.chunk)),
     finishFileUpload: publicProcedure
       .input(z.object({ uploadId: z.string().regex(/^[0-9a-f]{32}$/, '无效的上传任务') }))
-      .subscription(async function* ({ input, signal }): AsyncGenerator<FileUploadFinishEvent> {
+      .subscription(async function* ({ input, signal }) {
         const queue: FileUploadFinishEvent[] = [];
         let wake: (() => void) | undefined;
         let done = false;

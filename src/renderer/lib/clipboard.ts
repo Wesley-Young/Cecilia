@@ -77,7 +77,7 @@ export function partsPlainText(parts: readonly ClipboardPart[]): string {
     .join('');
 }
 
-function escapeHtml(text: string): string {
+function escapeHtml(text: string) {
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -86,7 +86,7 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function isExternalImageSrc(src: string): boolean {
+function isExternalImageSrc(src: string) {
   return src.startsWith('https:') || src.startsWith('data:image/');
 }
 
@@ -150,11 +150,11 @@ function parseMentionAttr(element: Element): Extract<ClipboardPart, { type: 'men
   return { type: 'mention', uin, name, ...(peer ? { peer } : {}) };
 }
 
-function isAllowedImageSrc(src: string): boolean {
+function isAllowedImageSrc(src: string) {
   return src.startsWith('https:') || src.startsWith('data:image/') || src.startsWith('blob:');
 }
 
-function parseImageSubType(raw: string | null): ImageSubType | undefined {
+function parseImageSubType(raw: string | null) {
   return raw === 'normal' || raw === 'sticker' ? raw : undefined;
 }
 
@@ -182,7 +182,7 @@ function parseImageAttr(element: Element): Extract<ClipboardPart, { type: 'image
   };
 }
 
-function collectDomParts(root: ParentNode, skipBodyWhitespace: boolean): ClipboardPart[] {
+function collectDomParts(root: ParentNode, skipBodyWhitespace: boolean) {
   const parts: ClipboardPart[] = [];
   const hasBlockChild =
     skipBodyWhitespace && [...root.childNodes].some((node) => node instanceof Element && blockTags.has(node.tagName));
@@ -235,7 +235,7 @@ function collectDomParts(root: ParentNode, skipBodyWhitespace: boolean): Clipboa
  * Strips Windows/Chromium CF_HTML (`<!--StartFragment-->...<!--EndFragment-->`) and unwraps a sole Cecilia clipboard
  * container so outer document formatting newlines never leak into pasted text.
  */
-function extractClipboardRoot(doc: Document): ParentNode {
+function extractClipboardRoot(doc: Document) {
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_COMMENT);
   let start: Comment | null = null;
   let end: Comment | null = null;
@@ -316,7 +316,7 @@ export function writePartsToDataTransfer(dataTransfer: DataTransfer, parts: read
   return true;
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
+function blobToDataUrl(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -331,7 +331,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-function cachedChatImageSrc(fileId: string): string | undefined {
+function cachedChatImageSrc(fileId: string) {
   const cached = queryClient.getQueryData<string>([...chatImageKey, fileId]);
   return typeof cached === 'string' && cached ? cached : undefined;
 }
@@ -406,7 +406,7 @@ export interface CopyImageInput {
 }
 
 /** Decodes an image URL via Chromium and exports its first frame as a PNG data URL. */
-async function rasterizeToPngDataUrl(src: string): Promise<string> {
+async function rasterizeToPngDataUrl(src: string) {
   const image = new Image();
   image.src = src;
   try {

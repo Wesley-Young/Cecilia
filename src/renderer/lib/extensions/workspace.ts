@@ -11,8 +11,6 @@ import type {
   WorkspaceWindowContext,
 } from './types';
 
-export type { HostAppInfo, MessagePreviewOptions, WindowTitleProvider, WorkspaceWindowContext };
-
 export interface MessagePreviewRequest {
   peer: Peer;
   seq: number;
@@ -70,7 +68,7 @@ subscribeActiveChatSession((session) => {
   );
 });
 
-function sameActiveView(a: ActiveWorkspaceView, b: ActiveWorkspaceView): boolean {
+function sameActiveView(a: ActiveWorkspaceView, b: ActiveWorkspaceView) {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'builtin' && b.kind === 'builtin') return a.tab === b.tab;
   if (a.kind === 'nav-view' && b.kind === 'nav-view') {
@@ -127,7 +125,7 @@ export function subscribeActiveWorkspaceView(listener: (view: ActiveWorkspaceVie
   };
 }
 
-function sameWindowContext(a: WorkspaceWindowContext, b: WorkspaceWindowContext): boolean {
+function sameWindowContext(a: WorkspaceWindowContext, b: WorkspaceWindowContext) {
   return a.inMainView === b.inMainView && a.tabLabel === b.tabLabel && a.selectedChat === b.selectedChat;
 }
 
@@ -322,7 +320,7 @@ export function jumpToWorkspaceMessage(peer: Peer, seq: number): Promise<boolean
     return Promise.resolve(false);
   }
   clearPendingJump(false);
-  return new Promise<boolean>((resolve) => {
+  return new Promise((resolve) => {
     const timer = setTimeout(() => {
       clearPendingJump(false);
     }, pendingJumpTimeoutMs);

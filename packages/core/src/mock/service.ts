@@ -201,7 +201,7 @@ export class MockClient extends ChatClient {
   /** Tracks `"失败一次"` messages that already failed once, so retrying them succeeds. */
   private readonly failedOnce = new Set<string>();
   private readonly pinnedFriends = new Set<number>();
-  private readonly pinnedGroups = new Set<number>([20001]);
+  private readonly pinnedGroups = new Set([20001]);
   /** Authoritative mock reaction user lists, keyed by `group:seq` -> `type:code` -> ordered UIN list. */
   private readonly reactionUsers = new Map<string, Map<string, { code: string; type: number; uins: number[] }>>();
   private loggedInBefore = true;
@@ -213,10 +213,10 @@ export class MockClient extends ChatClient {
   private readonly sentForwards = new Map<string, ForwardedMessage[]>();
   /** Group files uploaded during this mock session, keyed by `${group}:${folderId}`, newest first. */
   private readonly uploadedGroupFiles = new Map<string, GroupFile[]>();
-  private readonly friendList: Friend[] = friends.map((friend) => ({ ...friend }));
-  private readonly groupList: Group[] = groups.map((group) => ({ ...group }));
+  private readonly friendList = friends.map((friend) => ({ ...friend }));
+  private readonly groupList = groups.map((group) => ({ ...group }));
   private readonly handledGroupInvitations = new Set<string>();
-  private friendCategories: FriendCategory[] = initialFriendCategories.map((category) => ({ ...category }));
+  private friendCategories = initialFriendCategories.map((category) => ({ ...category }));
   private nextCategoryId = 4;
   /** Per-group member lists; this account owns group 20002 so owner-only features can be exercised in mock mode. */
   private readonly membersByGroup = new Map<number, GroupMember[]>();
@@ -224,7 +224,7 @@ export class MockClient extends ChatClient {
   private readonly friendNotificationsFiltered: FriendNotification[];
   private readonly groupNotificationsNormal: GroupNotification[];
   private readonly groupNotificationsFiltered: GroupNotification[];
-  private readonly customFaces: CustomFace[] = getMockCustomFaces();
+  private readonly customFaces = getMockCustomFaces();
   private readonly collectionStore = new MockCollectionStore(self.uin);
   private readonly ctx: ChatContext;
 
@@ -887,7 +887,7 @@ export class MockClient extends ChatClient {
    * Simulates a burst of unread messages in another group when a developer sends `/unread [count] [@me|@all|reply]`
    * in mock mode so the top-right unread jump button and mention priority can be exercised easily.
    */
-  private triggerMockUnreadBurst(exclude: Peer, command: string): boolean {
+  private triggerMockUnreadBurst(exclude: Peer, command: string) {
     const match = /^\/unread(?:\s+(\d+))?(?:\s+(@me|@all|reply))?$/i.exec(command);
     if (!match) return false;
     const count = Math.min(250, Math.max(1, Number(match[1] ?? 45)));
@@ -932,7 +932,7 @@ export class MockClient extends ChatClient {
   }
 
   /** Emits mock group grey-tip events when a developer sends a `/…` trigger phrase in a group chat. */
-  private triggerMockGroupNotice(group: number, seq: number, command: string): boolean {
+  private triggerMockGroupNotice(group: number, seq: number, command: string) {
     const groupMembers = this.groupMembersOf(group);
     const admin = groupMembers.find((candidate) => candidate.role === 'owner' || candidate.role === 'admin');
     const other = groupMembers.find((candidate) => candidate.uin !== self.uin && candidate.uin !== admin?.uin);
@@ -1050,7 +1050,7 @@ export class MockClient extends ChatClient {
     const entries = scriptedTails.get(peerKey(peer));
     const entry = entries?.find((candidate) => candidate.offset === offset);
     if (!entry) return undefined;
-    const segments: Segment[] = entry.segments.map((segment) => ({ ...segment }));
+    const segments = entry.segments.map((segment) => ({ ...segment }));
     if (entry.replyOffset !== undefined) {
       const quoted = entries?.find((candidate) => candidate.offset === entry.replyOffset);
       if (quoted) {
@@ -1082,7 +1082,7 @@ export class MockClient extends ChatClient {
     };
   }
 
-  private displayNameFor(peer: Peer, uin: number): string {
+  private displayNameFor(peer: Peer, uin: number) {
     if (peer.scene === 'group') {
       const found = this.groupMembersOf(peer.uin).find((candidate) => candidate.uin === uin);
       if (found) return memberName(found);
@@ -1385,7 +1385,7 @@ export class MockClient extends ChatClient {
     return map;
   }
 
-  private snapshotReactions(group: number, seq: number): MessageReaction[] {
+  private snapshotReactions(group: number, seq: number) {
     const bucket = this.ensureMockReactions(group, seq);
     const result: MessageReaction[] = [];
     for (const entry of bucket.values()) {
@@ -1797,17 +1797,17 @@ export class MockClient extends ChatClient {
     return { uin: foundMember?.uin ?? 0, name: foundMember && seq % 3 !== 0 ? memberName(foundMember) : '' };
   }
 
-  private latestSeq(peer: Peer): number {
+  private latestSeq(peer: Peer) {
     return this.latest.get(peerKey(peer)) ?? this.base;
   }
 
-  private nextSeq(peer: Peer): number {
+  private nextSeq(peer: Peer) {
     const seq = this.latestSeq(peer) + 1;
     this.latest.set(peerKey(peer), seq);
     return seq;
   }
 
-  private mockNow(): number {
+  private mockNow() {
     return Math.max(Math.floor(Date.now() / 1000), this.baseTime + 60);
   }
 
@@ -2004,7 +2004,7 @@ export class MockClient extends ChatClient {
   }
 }
 
-function encodeMockElem(segment: Segment): Uint8Array {
+function encodeMockElem(segment: Segment) {
   switch (segment.type) {
     case 'text':
       return encodeBytesField(1, encodeStringField(1, segment.text));
@@ -2125,10 +2125,10 @@ function encodeMockElem(segment: Segment): Uint8Array {
   }
 }
 
-function encodeMockCommonMessage(peer: Peer, message: RemoteMessage, selfUin: number, groupName?: string): Uint8Array {
+function encodeMockCommonMessage(peer: Peer, message: RemoteMessage, selfUin: number, groupName?: string) {
   const isGroup = peer.scene === 'group';
   const toUin = isGroup ? selfUin : message.sender.uin === selfUin ? peer.uin : selfUin;
-  const routingParts: Uint8Array[] = [
+  const routingParts = [
     encodeVarintField(1, message.sender.uin),
     encodeStringField(2, `u_mock_${message.sender.uin}`),
     encodeVarintField(3, 10001),
@@ -2137,7 +2137,7 @@ function encodeMockCommonMessage(peer: Peer, message: RemoteMessage, selfUin: nu
     encodeStringField(6, `u_mock_${toUin}`),
   ];
   if (isGroup) {
-    const groupParts: Uint8Array[] = [
+    const groupParts = [
       encodeVarintField(1, peer.uin),
       encodeVarintField(2, 1),
       ...(message.senderMember?.card || message.sender.name
@@ -2151,7 +2151,7 @@ function encodeMockCommonMessage(peer: Peer, message: RemoteMessage, selfUin: nu
     routingParts.push(encodeBytesField(7, concatBytes([encodeVarintField(1, 1), encodeVarintField(2, 0)])));
   }
 
-  const contentParts: Uint8Array[] = [
+  const contentParts = [
     encodeVarintField(1, isGroup ? 82 : 166),
     encodeVarintField(2, 0),
     encodeVarintField(4, message.random),
@@ -2163,7 +2163,7 @@ function encodeMockCommonMessage(peer: Peer, message: RemoteMessage, selfUin: nu
     encodeVarintField(12, BigInt(`${message.time}${String(message.seq).padStart(6, '0')}`)),
   ];
 
-  const elemBytes: Uint8Array[] = message.segments.map((segment) => encodeBytesField(2, encodeMockElem(segment)));
+  const elemBytes = message.segments.map((segment) => encodeBytesField(2, encodeMockElem(segment)));
   // Include a trailing GeneralFlags elem (field 37) to mirror real NTQQ messages.
   elemBytes.push(
     encodeBytesField(

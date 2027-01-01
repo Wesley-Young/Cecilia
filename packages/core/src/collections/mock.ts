@@ -36,12 +36,12 @@ const imageMimeTypes = {
   tiff: 'image/tiff',
 } satisfies Record<ImageFormat, string>;
 
-function bytesToImageDataUri(data: Uint8Array): string {
+function bytesToImageDataUri(data: Uint8Array) {
   const format = sniffImageFormat(data) ?? 'png';
   return `data:${imageMimeTypes[format]};base64,${Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64')}`;
 }
 
-function svgDataUri(bgStart: string, bgEnd: string, title: string, subtitle: string): string {
+function svgDataUri(bgStart: string, bgEnd: string, title: string, subtitle: string) {
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">',
     '<defs>',
@@ -780,8 +780,8 @@ export class MockCollectionStore {
     const index = this.entries.findIndex((entry) => entry.item.cid === item.cid);
     if (index !== -1) {
       const { pics, files } = this.buildUploadedEmbedded(mediaUploads);
-      let nextItem: CollectionItem = { ...item, modifyTime: now };
-      let nextContent: CollectionContent = content;
+      let nextItem = { ...item, modifyTime: now };
+      let nextContent = content;
       if (pics.length > 0 || files.length > 0) {
         const rmSummary = nextItem.summary?.richMedia;
         if (rmSummary && nextItem.summary) {

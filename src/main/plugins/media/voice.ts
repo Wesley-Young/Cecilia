@@ -57,7 +57,7 @@ function isSupportedSampleRate(value: number): value is VoiceCodecSampleRate {
   return (voiceCodecSampleRates as readonly number[]).includes(value);
 }
 
-function assertProfileId(accountId: string): string {
+function assertProfileId(accountId: string) {
   if (!safeProfile.test(accountId)) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
@@ -86,7 +86,7 @@ function encodeWav(pcmS16Le: Uint8Array, sampleRate: number): Uint8Array {
   return wav;
 }
 
-function hashFileId(fileId: string): string {
+function hashFileId(fileId: string) {
   return createHash('sha256').update(fileId).digest('hex');
 }
 
@@ -136,15 +136,15 @@ export class VoiceCache {
     await Promise.all([...this.pruning.values()].map((task) => task.catch(() => undefined)));
   }
 
-  private cacheDirOf(profileId: string): string {
+  private cacheDirOf(profileId: string) {
     return join(this.profilesDir, profileId, 'voice-cache');
   }
 
-  private importedDirOf(profileId: string): string {
+  private importedDirOf(profileId: string) {
     return join(this.profilesDir, profileId, 'imported-media', 'voice');
   }
 
-  private publicUrlOf(profileId: string, hash: string): string {
+  private publicUrlOf(profileId: string, hash: string) {
     return `${voiceUrlPrefix}/${encodeURIComponent(profileId)}/${hash}.wav`;
   }
 
@@ -340,7 +340,7 @@ export class VoiceCache {
     if (!isSupportedSampleRate(sampleRate)) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的采样率' });
     }
-    const format: VoiceDecodeFormat = options?.format ?? 'wav';
+    const format = options?.format ?? 'wav';
     if (format !== 'wav' && format !== 'pcm') {
       throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的输出格式' });
     }

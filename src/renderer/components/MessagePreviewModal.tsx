@@ -31,7 +31,7 @@ const isNoticeMessage = (message: ChatMessage) =>
 const canReplyMessage = (message: ChatMessage) =>
   message.seq !== null && message.status === 'sent' && !isNoticeMessage(message);
 
-function useMuteRemainingSeconds(mutedUntil: number): number {
+function useMuteRemainingSeconds(mutedUntil: number) {
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -85,8 +85,8 @@ function MessagePreviewBody({ request, onClose }: { request: ActivePreviewReques
   const listRef = useRef<PluginMessageListHandle>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
-  const scrolledSeqRef = useRef<number | undefined>(undefined);
-  const prependAnchorRef = useRef<{ scrollHeight: number; scrollTop: number; count: number } | null>(null);
+  const scrolledSeqRef = useRef<number>(undefined);
+  const prependAnchorRef = useRef<{ scrollHeight: number; scrollTop: number; count: number }>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(undefined);
 
   const group = peer.scene === 'group';

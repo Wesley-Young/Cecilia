@@ -27,7 +27,7 @@ export interface ZipEntry {
 }
 
 /** Normalizes and validates an archive path; returns undefined for directories, metadata junk, or unsafe paths. */
-function normalizeEntryPath(raw: string): string | undefined {
+function normalizeEntryPath(raw: string) {
   if (!raw || raw.endsWith('/')) return undefined;
   const normalized = raw.replace(/\\/g, '/');
   if (normalized.startsWith('/')) return undefined;
@@ -39,7 +39,7 @@ function normalizeEntryPath(raw: string): string | undefined {
   return segments.join('/');
 }
 
-function findEocd(buffer: Buffer): number {
+function findEocd(buffer: Buffer) {
   const minOffset = Math.max(0, buffer.byteLength - 65_557);
   for (let offset = buffer.byteLength - 22; offset >= minOffset; offset--) {
     if (buffer.readUInt32LE(offset) === eocdSignature) {

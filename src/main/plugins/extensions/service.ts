@@ -237,7 +237,7 @@ function toUint8Array(value: unknown, label: string): Uint8Array {
   throw new AppError('bad_gateway', `${label}返回了无效的二进制数据`);
 }
 
-function mapProtocolRpcError(error: unknown, fallbackMessage: string): AppError {
+function mapProtocolRpcError(error: unknown, fallbackMessage: string) {
   if (error instanceof AppError) return error;
   if (error instanceof TRPCError) {
     if (error.code === 'NOT_FOUND') {
@@ -333,7 +333,7 @@ async function discoverDevLinkedExtensions(
 
 const devWatchDebounceMs = 250;
 
-function shouldIgnoreDevWatchPath(filename: string | null | undefined): boolean {
+function shouldIgnoreDevWatchPath(filename: string | null | undefined) {
   if (!filename) return false;
   const normalized = filename.replace(/\\/g, '/');
   const parts = normalized.split('/');
@@ -346,7 +346,7 @@ function shouldIgnoreDevWatchPath(filename: string | null | undefined): boolean 
   return false;
 }
 
-function toTRPCError(error: unknown): TRPCError {
+function toTRPCError(error: unknown) {
   if (error instanceof TRPCError) return error;
   if (error instanceof AppError) {
     return new TRPCError({ code: errorCodeMap[error.kind], message: error.message, cause: error });
@@ -365,7 +365,7 @@ function toTRPCError(error: unknown): TRPCError {
   });
 }
 
-function hasPermission(manifest: ExtensionManifest, permission: ExtensionPermission): boolean {
+function hasPermission(manifest: ExtensionManifest, permission: ExtensionPermission) {
   return manifest.permissions.includes(permission);
 }
 
@@ -424,7 +424,7 @@ export class ExtensionHostService {
   private externalRevision = 1;
   private offPrefs: (() => void) | undefined;
   private offBackendState: (() => void) | undefined;
-  private writeQueue: Promise<void> = Promise.resolve();
+  private writeQueue = Promise.resolve();
   private transitionQueue: Promise<unknown> = Promise.resolve();
   private disposed = false;
 
@@ -514,7 +514,7 @@ export class ExtensionHostService {
       discoverDevLinkedExtensions(persistedState.devLinks, reservedBundledIds, 1, logger, options.appVersion),
     ]);
 
-    const allIds = new Set<string>([
+    const allIds = new Set([
       ...options.bundled.map((def) => def.manifest.id),
       ...discoveredExternal.map((ext) => ext.manifest.id),
       ...discoveredDevLinks.map((entry) => entry.id),
@@ -824,7 +824,7 @@ export class ExtensionHostService {
     return this.enqueueTransition(async () => this.reloadOneInner(id));
   }
 
-  private async reloadOneInner(id: string): Promise<ExtensionsState> {
+  private async reloadOneInner(id: string) {
     const record = this.records.get(id);
     if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
     if (record.definition.manifest.source !== 'external' || !record.externalDir) {
@@ -877,7 +877,7 @@ export class ExtensionHostService {
     return this.getState();
   }
 
-  private async reloadExternalInner(): Promise<ExtensionsState> {
+  private async reloadExternalInner() {
     this.externalRevision += 1;
     const revision = this.externalRevision;
 
@@ -907,7 +907,7 @@ export class ExtensionHostService {
       ),
     ]);
 
-    const allIds = new Set<string>([
+    const allIds = new Set([
       ...discovered.map((ext) => ext.manifest.id),
       ...discoveredDevLinks.map((entry) => entry.id),
     ]);
@@ -997,12 +997,7 @@ export class ExtensionHostService {
   }
 
   /** Atomically swaps a staged directory into `targetDir`, backing up any existing folder and rolling back on error. */
-  private async swapPluginDirectory(
-    stagingDir: string,
-    targetDir: string,
-    pluginsRoot: string,
-    id: string,
-  ): Promise<void> {
+  private async swapPluginDirectory(stagingDir: string, targetDir: string, pluginsRoot: string, id: string) {
     let hasExisting = false;
     try {
       await stat(targetDir);
@@ -1583,7 +1578,7 @@ export class ExtensionHostService {
     });
   }
 
-  private requireActiveRecord(id: string): ExtensionRecord {
+  private requireActiveRecord(id: string) {
     const record = this.records.get(id);
     if (!record) throw new TRPCError({ code: 'NOT_FOUND', message: '未找到指定插件' });
     if (!record.enabled || record.status !== 'active') {
@@ -1592,7 +1587,7 @@ export class ExtensionHostService {
     return record;
   }
 
-  private enqueueKv<T>(bucketKey: string, task: () => Promise<T>): Promise<T> {
+  private enqueueKv<T>(bucketKey: string, task: () => Promise<T>) {
     const prev = this.kvQueues.get(bucketKey) ?? Promise.resolve();
     const next = prev.catch(() => undefined).then(task);
     this.kvQueues.set(bucketKey, next);
@@ -1604,7 +1599,7 @@ export class ExtensionHostService {
     return next;
   }
 
-  private resolveStorageFile(id: string, scope: ExtensionStorageScope): string {
+  private resolveStorageFile(id: string, scope: ExtensionStorageScope) {
     if (scope === 'global') {
       return join(this.options.dataDir, id, 'storage.json');
     }
@@ -1615,7 +1610,7 @@ export class ExtensionHostService {
     return join(this.options.profilesDir, activeProfileId, 'extensions', id, 'storage.json');
   }
 
-  private resolveManagedCacheFile(id: string, category: ExtensionCacheCategory): string {
+  private resolveManagedCacheFile(id: string, category: ExtensionCacheCategory) {
     return join(this.options.cacheDir, id, `kv-${category}.json`);
   }
 
@@ -1916,7 +1911,7 @@ export class ExtensionHostService {
     }
   }
 
-  private async activateRecord(record: ExtensionRecord): Promise<void> {
+  private async activateRecord(record: ExtensionRecord) {
     if (this.disposed) return;
     if (record.status === 'active') return;
     const { definition } = record;
@@ -1969,7 +1964,7 @@ export class ExtensionHostService {
     }
   }
 
-  private async deactivateRecord(record: ExtensionRecord): Promise<void> {
+  private async deactivateRecord(record: ExtensionRecord) {
     const { definition } = record;
     const deactivateFn = record.loadedDeactivate ?? definition.deactivate;
     record.loadedDeactivate = undefined;
@@ -2111,7 +2106,7 @@ export class ExtensionHostService {
         },
       },
       menu: {
-        addItem: (item: ExtensionMenuItemInput) => {
+        addItem: (item) => {
           assertPermission(manifest, 'shell:ui');
           const entry = this.toRegisteredMenuItem(id, item, 'app');
           this.appMenuItems.push(entry);
@@ -2126,7 +2121,7 @@ export class ExtensionHostService {
         },
       },
       tray: {
-        addMenuItem: (item: ExtensionMenuItemInput) => {
+        addMenuItem: (item) => {
           assertPermission(manifest, 'shell:ui');
           const entry = this.toRegisteredMenuItem(id, item, 'tray');
           this.trayMenuItems.push(entry);
@@ -2141,7 +2136,7 @@ export class ExtensionHostService {
         },
       },
       window: {
-        insertCSS: (css: string) => {
+        insertCSS: (css) => {
           assertPermission(manifest, 'shell:ui');
           const entry: RegisteredCssEntry = { extensionId: id, css };
           this.cssEntries.push(entry);
@@ -2603,7 +2598,7 @@ export class ExtensionHostService {
     };
   }
 
-  private isProtocolPacketsEnabled(): boolean {
+  private isProtocolPacketsEnabled() {
     if (!this.prefs.get().allowPluginProtocolPackets) return false;
     const backend = this.accounts.getBackendState();
     if (backend.mode === 'remote' && backend.allowPluginProtocolPackets === false) return false;
@@ -2929,7 +2924,7 @@ export class ExtensionHostService {
     }
   }
 
-  private hasChatDomainEventListeners(): boolean {
+  private hasChatDomainEventListeners() {
     for (const [event, set] of this.domainEventListeners) {
       if (event !== 'account:changed' && set.size > 0) return true;
     }
@@ -3027,13 +3022,13 @@ export class ExtensionHostService {
     for (const listener of this.stateListeners) listener(snapshot);
   }
 
-  private enqueueTransition<T>(task: () => Promise<T>): Promise<T> {
+  private enqueueTransition<T>(task: () => Promise<T>) {
     const next = this.transitionQueue.catch(() => undefined).then(task);
     this.transitionQueue = next;
     return next;
   }
 
-  private persistHostState(): Promise<void> {
+  private persistHostState() {
     const payload = `${JSON.stringify(this.persistedState, null, 2)}\n`;
     this.writeQueue = this.writeQueue.then(async () => {
       try {
@@ -3046,7 +3041,7 @@ export class ExtensionHostService {
     return this.writeQueue;
   }
 
-  private persistExtensionConfig(id: string, config: Record<string, unknown>): Promise<void> {
+  private persistExtensionConfig(id: string, config: Record<string, unknown>) {
     const file = join(this.options.dataDir, id, 'config.json');
     const payload = `${JSON.stringify(config, null, 2)}\n`;
     this.writeQueue = this.writeQueue.then(async () => {
@@ -3060,7 +3055,7 @@ export class ExtensionHostService {
     return this.writeQueue;
   }
 
-  private closeDevWatcher(id: string): boolean {
+  private closeDevWatcher(id: string) {
     const entry = this.devWatchers.get(id);
     if (!entry) return false;
     this.devWatchers.delete(id);
@@ -3075,7 +3070,7 @@ export class ExtensionHostService {
     return true;
   }
 
-  private openDevWatcher(id: string, record: ExtensionRecord): boolean {
+  private openDevWatcher(id: string, record: ExtensionRecord) {
     const dir = record.externalDir;
     if (!dir) return false;
     const onChange = (_eventType: string, filename: string | Buffer | null) => {
@@ -3104,7 +3099,7 @@ export class ExtensionHostService {
         });
         watchers.push(watcher);
       } else {
-        const watchDirs = new Set<string>([dir]);
+        const watchDirs = new Set([dir]);
         const { manifest } = record.definition;
         for (const rel of [manifest.rendererEntry, manifest.stylesEntry]) {
           if (rel) watchDirs.add(dirname(resolve(dir, rel)));

@@ -134,7 +134,7 @@ function validateUpdateConfig(raw: unknown): ExternalPluginUpdateConfig {
   throw new Error(`manifest.json: unsupported update.provider "${String(rec.provider)}"`);
 }
 
-function assertRelativeEntry(value: unknown, allowedExts: ReadonlySet<string>, field: string): string {
+function assertRelativeEntry(value: unknown, allowedExts: ReadonlySet<string>, field: string) {
   if (typeof value !== 'string') {
     throw new Error(`manifest.json: "${field}" must be a non-empty string`);
   }
@@ -316,7 +316,7 @@ export function validatePluginManifest(raw: unknown): ExternalPluginManifest {
     record.renderer !== undefined ? assertRelativeEntry(record.renderer, rendererEntryExts, 'renderer') : undefined;
   const styles = record.styles !== undefined ? assertRelativeEntry(record.styles, styleEntryExts, 'styles') : undefined;
 
-  const parseCommandList = (rawList: unknown, field: string): string[] | undefined => {
+  const parseCommandList = (rawList: unknown, field: string) => {
     if (rawList === undefined) return undefined;
     if (!Array.isArray(rawList)) {
       throw new Error(`manifest.json: "${field}" must be an array of exact SSO command strings`);
@@ -389,7 +389,7 @@ const svgUtf8Decoder = new TextDecoder('utf-8', { fatal: true });
 const disallowedSvgPattern =
   /<!(?:doctype|entity)\b|<(?:script|foreignobject|iframe|object|embed)\b|\bon[a-z]+\s*=|\bjavascript\s*:/i;
 
-function validatePluginIconSvg(bytes: Uint8Array): void {
+function validatePluginIconSvg(bytes: Uint8Array) {
   if (bytes.byteLength === 0) {
     throw new Error(`${pluginIconFilename}: icon file cannot be empty`);
   }
@@ -419,7 +419,7 @@ function validatePluginIconSvg(bytes: Uint8Array): void {
   }
 }
 
-async function verifyDeclaredEntries(dir: string, manifest: ExternalPluginManifest): Promise<void> {
+async function verifyDeclaredEntries(dir: string, manifest: ExternalPluginManifest) {
   const realRoot = await realpath(dir);
   const entries: readonly (readonly [string, string | undefined])[] = [
     ['main', manifest.main],
@@ -480,7 +480,7 @@ const crcTable = (() => {
   return table;
 })();
 
-function crc32(data: Uint8Array): number {
+function crc32(data: Uint8Array) {
   let crc = 0xffffffff;
   for (let i = 0; i < data.length; i++) {
     const byte = data[i] ?? 0;
@@ -676,8 +676,8 @@ function resolveZipTarget(
   root: string,
   manifest: ExternalPluginManifest,
   option: Exclude<NonNullable<CeciliaPluginViteOptions['zip']>, false>,
-): string {
-  const resolveCustom = (target: CeciliaPluginZipPath): string => {
+) {
+  const resolveCustom = (target: CeciliaPluginZipPath) => {
     const raw = (typeof target === 'function' ? target(manifest) : target).trim();
     if (!raw) {
       throw new Error('ceciliaPlugin: zip output path must be a non-empty string');

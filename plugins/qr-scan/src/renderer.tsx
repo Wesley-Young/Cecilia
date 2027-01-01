@@ -1,24 +1,20 @@
-import {
-  defineRendererPlugin,
-  type MediaViewerImage,
-  type RendererExtensionContext,
-} from '@acidify/cecilia-plugin-sdk/renderer';
+import { defineRendererPlugin, type MediaViewerImage } from '@acidify/cecilia-plugin-sdk/renderer';
 import { toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { ScanQrCode } from 'lucide-react';
 
 import { decodeQrCodesFromImage } from './decode';
 import { QrScanDialog } from './QrScanDialog';
 
-function isAbortError(error: unknown): boolean {
+function isAbortError(error: unknown) {
   return error instanceof Error && error.name === 'AbortError';
 }
 
-function formatError(error: unknown): string {
+function formatError(error: unknown) {
   return error instanceof Error && error.message ? error.message : '二维码识别失败';
 }
 
 export const qrScanRendererPlugin = defineRendererPlugin({
-  activate(ctx: RendererExtensionContext) {
+  activate(ctx) {
     let activeScan: AbortController | undefined;
 
     const scanImage = async (image: MediaViewerImage) => {

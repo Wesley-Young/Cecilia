@@ -20,7 +20,7 @@ import { SyncPlugin } from '#core/sync/index.ts';
 
 import { join } from 'node:path';
 
-function parseProfileUin(profileId: string | null): number | null {
+function parseProfileUin(profileId: string | null) {
   if (!profileId) return null;
   const match = /^uin-([1-9]\d{4,10})$/.exec(profileId);
   return match ? Number(match[1]) : null;

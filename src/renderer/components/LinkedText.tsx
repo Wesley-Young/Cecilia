@@ -41,7 +41,7 @@ function applyContextualTransforms(
   rules: readonly RegisteredInlineRule[],
   ctx: InlineTextContext,
   fallbackTransform?: TextTransform,
-): string {
+) {
   const hasContextual =
     (ctx.message !== undefined || ctx.peer !== undefined || ctx.outgoing !== undefined) &&
     rules.some((entry) => entry.rule.transformText !== undefined);
