@@ -287,7 +287,7 @@ export interface PluginMessageBubbleMessage {
   outgoing?: boolean;
   /** Recall operator metadata used when rendering recall grey-tip notices. */
   recalledBy?: RecallOperator | null;
-  /** Optional reactions carried on `ChatMessage` (accepted for assignability; not rendered in non-chat previews). */
+  /** Optional reactions carried on `ChatMessage` (rendered read-only when `showReactions` is enabled). */
   reactions?: readonly MessageReaction[];
 }
 
@@ -333,8 +333,10 @@ export interface PluginMessageBubbleProps {
   forceBubble?: boolean;
   /** `'chat'` (default) aligns outgoing messages right with outgoing bubble colors; `'left'` aligns all messages left. */
   align?: PluginMessageBubbleAlign;
-  /** Renders below-bubble preview slots such as link previews (defaults to `true`). Reactions are never shown. */
+  /** Renders below-bubble preview slots such as link previews (defaults to `true`). */
   showLinkPreviews?: boolean;
+  /** Renders read-only reaction pills below the bubble when the message carries reactions (defaults to `false`). */
+  showReactions?: boolean;
   /** Invoked when the user clicks a reply quote block inside the bubble. */
   onJumpToReply?: (replySeq: number) => void;
   /** Optional custom badges rendered inline after the sender name (only visible when the sender header is shown). */
@@ -385,8 +387,10 @@ export interface PluginMessageListProps {
   showAvatar?: boolean;
   /** Show or hide sender headers on all bubbles (defaults to group-only in `'chat'` align, or whenever a name exists in `'left'` align). */
   showSenderName?: boolean;
-  /** Renders below-bubble preview slots such as link previews (defaults to `true`). Reactions are never shown. */
+  /** Renders below-bubble preview slots such as link previews (defaults to `true`). */
   showLinkPreviews?: boolean;
+  /** Renders read-only reaction pills below bubbles that carry reactions (defaults to `false`). */
+  showReactions?: boolean;
   /** Renders recalled/notice rows as bubbles directly when `true` (defaults to `false`). */
   forceBubble?: boolean;
   /** Highlights the message whose `id` matches this value. */

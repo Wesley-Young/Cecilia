@@ -108,6 +108,15 @@ export function messageRoutes(store: ChatStore) {
         }
         return store.historyAround(input.peer, input.seq);
       }),
+    /** Loads locally persisted messages by local row ID within one conversation, ordered chronologically. */
+    byIds: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          ids: z.array(z.number().int().positive()).max(maxForwardMessages),
+        }),
+      )
+      .query(({ input }) => store.getMessagesByIds(input.peer, input.ids)),
     search: publicProcedure
       .input(
         z

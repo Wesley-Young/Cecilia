@@ -1,14 +1,14 @@
 import { essentialExtensionIds } from '@acidify/cecilia-core/model/extension';
 import { extractMarketFaceEmojiId } from '@acidify/cecilia-core/model/segment';
-import { Button, toast } from '@heroui/react';
+import { toast } from '@heroui/react';
 import { Bookmark, Plus } from 'lucide-react';
 
-import type { MediaViewerImage, RendererExtensionDefinition, SlotPropsMap } from '@/lib/extensions/types';
+import type { MediaViewerImage, RendererExtensionDefinition } from '@/lib/extensions/types';
 import { coreClient } from '@/lib/rpc';
 import CollectionsPane from './CollectionsPane';
 import CollectionsSidebar from './CollectionsSidebar';
 import { canCollectMessage, openCollectionsView, registerCollectionsOpener, setCollectionsAccount } from './state';
-import { type CollectImageTarget, collectImageWithToast, runWithCollectToast, useCollectMessages } from './useCollect';
+import { type CollectImageTarget, collectImageWithToast, runWithCollectToast } from './useCollect';
 
 export const collectionsNavViewId = 'collections';
 
@@ -26,34 +26,6 @@ function resolveCollectImageTarget(image: MediaViewerImage): CollectImageTarget 
     if (emojiId) return { type: 'market-face', emojiId };
   }
   return undefined;
-}
-
-function SelectionCollectButton({
-  conversation,
-  selectedIds,
-  online,
-  exitSelection,
-}: SlotPropsMap['chat.selection.actions']) {
-  const collectSelected = useCollectMessages({ onSuccess: exitSelection });
-  return (
-    <Button
-      variant="secondary"
-      size="sm"
-      isDisabled={!online || selectedIds.length === 0 || collectSelected.isPending}
-      isPending={collectSelected.isPending}
-      onPress={() => {
-        if (!online || selectedIds.length === 0 || collectSelected.isPending) return;
-        collectSelected.mutate({
-          peer: { scene: conversation.peer.scene, uin: conversation.peer.uin },
-          messageIds: [...selectedIds],
-          conversationName: conversation.name,
-        });
-      }}
-    >
-      <Bookmark className="size-4" aria-hidden="true" />
-      收藏
-    </Button>
-  );
 }
 
 export const collectionsEssentialExtension: RendererExtensionDefinition = {
@@ -140,10 +112,23 @@ export const collectionsEssentialExtension: RendererExtensionDefinition = {
       },
     });
 
-    ctx.slots.register('chat.selection.actions', {
+    ctx.menus.register('menu.selection', {
       id: 'collect-messages',
+      label: '收藏',
+      icon: <Bookmark className="size-4" aria-hidden="true" />,
       priority: 100,
-      render: (props) => <SelectionCollectButton {...props} />,
+      disabled: ({ online, selectedIds }) => !online || selectedIds.length === 0,
+      onAction: async ({ conversation, selectedIds, exitSelection }) => {
+        if (selectedIds.length === 0) return;
+        const ok = await runWithCollectToast(() =>
+          coreClient.collections.collectMessages.mutate({
+            peer: { scene: conversation.peer.scene, uin: conversation.peer.uin },
+            messageIds: [...selectedIds],
+            conversationName: conversation.name,
+          }),
+        );
+        if (ok) exitSelection();
+      },
     });
   },
 };

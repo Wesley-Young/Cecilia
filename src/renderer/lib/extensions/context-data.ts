@@ -91,6 +91,15 @@ export function createChatContext(id: string, bag: DisposableBag): RendererExten
         ...(options?.direction !== undefined ? { direction: options.direction } : {}),
       });
     },
+    getMessagesByIds: async (peer, ids, options) => {
+      assertExtensionPermission(id, 'chat:read');
+      const uniqueIds = [...new Set(ids.filter((value) => Number.isInteger(value) && value > 0))];
+      if (uniqueIds.length === 0) return [];
+      return await coreClient.messages.byIds.query(
+        { peer: { scene: peer.scene, uin: peer.uin }, ids: uniqueIds },
+        options?.signal ? { signal: options.signal } : undefined,
+      );
+    },
     searchMessages: async (options) => {
       assertExtensionPermission(id, 'chat:read');
       return await coreClient.messages.search.query({
@@ -491,6 +500,46 @@ export function createMediaContext(id: string): RendererExtensionContext['media'
         }
       }
       return { data, mimeType, ...(fileName ? { fileName } : {}) };
+    },
+    saveImage: async (data, options) => {
+      let body: Blob;
+      if (data instanceof Blob) {
+        if (data.size === 0) throw new Error('图片内容为空');
+        body = data;
+      } else {
+        if (!(data instanceof Uint8Array) || data.byteLength === 0) {
+          throw new Error('无效的图片数据');
+        }
+        const copy = new Uint8Array(data.byteLength);
+        copy.set(data);
+        body = new Blob([copy]);
+      }
+      const headers: Record<string, string> = {};
+      if (options?.suggestedName?.trim()) {
+        headers['x-cecilia-suggested-name'] = encodeURIComponent(options.suggestedName.trim());
+      }
+      const response = await fetch('/api/ext-save-image', {
+        method: 'POST',
+        headers,
+        body,
+      });
+      if (!response.ok) {
+        let message = '保存图片失败';
+        try {
+          const payload = (await response.json()) as { message?: unknown };
+          if (typeof payload.message === 'string' && payload.message.trim()) {
+            message = payload.message;
+          }
+        } catch {
+          // Fall back to default message when response body is not JSON.
+        }
+        throw new Error(message);
+      }
+      const result = (await response.json()) as { saved?: unknown; fileName?: unknown };
+      return {
+        saved: result.saved === true,
+        ...(typeof result.fileName === 'string' && result.fileName ? { fileName: result.fileName } : {}),
+      };
     },
     encodeVoice: async (input, options) => {
       if (!(input instanceof Uint8Array) || input.byteLength === 0) {

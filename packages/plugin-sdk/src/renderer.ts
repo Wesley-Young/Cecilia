@@ -145,6 +145,10 @@ export interface SlotPropsMap {
     closePopover: () => void;
     openSidePanel: (id: string) => void;
   };
+  /**
+   * @deprecated Use `ctx.menus.register('menu.selection', ...)` instead so the multi-select dock bar renders compact
+   * icon buttons with tooltips and automatic overflow folding.
+   */
   'chat.selection.actions': {
     conversation: Conversation;
     selectedIds: readonly number[];
@@ -470,6 +474,31 @@ export interface ChatSendOptions {
   source?: OutgoingMessageSource;
 }
 
+/** Optional metadata attached when writing an image to the system clipboard via `getCeciliaSdk().clipboard.writeImage`. */
+export interface ClipboardWriteImageOptions {
+  /** Optional format hint; the host always sniffs image headers to verify the actual format. */
+  readonly format?: ImageFormat;
+  /** Optional summary preserved when pasting back into Cecilia's composer (defaults to `'[图片]'`). */
+  readonly summary?: string;
+  /** Optional image subtype preserved when pasting back into Cecilia's composer. */
+  readonly subType?: ImageSubType;
+}
+
+/** Options for prompting the user to save an image to disk via `ctx.media.saveImage`. */
+export interface SaveImageOptions {
+  /** Suggested filename (directory segments are stripped; extension is normalized to match the sniffed format). */
+  readonly suggestedName?: string;
+  /** Optional format hint; the host always sniffs image headers to verify the actual format. */
+  readonly format?: ImageFormat;
+}
+
+/** Outcome returned by `ctx.media.saveImage` without exposing local filesystem paths to the renderer. */
+export interface SaveImageResult {
+  readonly saved: boolean;
+  /** Chosen basename when `saved` is `true`. */
+  readonly fileName?: string;
+}
+
 /** Optional call controls passed to renderer-to-main plugin RPC calls. */
 export interface RendererRpcCallOptions {
   signal?: AbortSignal;
@@ -571,6 +600,12 @@ export interface MenuContextMap {
     ready: boolean;
     online: boolean;
   };
+  'menu.selection': {
+    conversation: Conversation;
+    selectedIds: readonly number[];
+    online: boolean;
+    exitSelection: () => void;
+  };
 }
 
 export type MenuLocation = keyof MenuContextMap;
@@ -584,6 +619,7 @@ export interface MenuItemContribution<K extends MenuLocation = MenuLocation> {
   group?: string;
   priority?: number;
   when?: (ctx: MenuContextMap[K]) => boolean;
+  disabled?: boolean | ((ctx: MenuContextMap[K]) => boolean);
   onAction?: (ctx: MenuContextMap[K]) => void | Promise<void>;
 }
 
@@ -593,8 +629,9 @@ export interface ResolvedMenuItem {
   label: string;
   icon?: ReactNode;
   variant?: 'default' | 'danger';
+  disabled?: boolean;
   group: string;
-  run: () => void;
+  run: () => void | Promise<void>;
 }
 
 export interface ChatSidePanelContribution {
@@ -861,6 +898,11 @@ export interface RendererExtensionContext {
     getMessages(peer: Peer, options?: { cursor?: number | null }): Promise<MessagePage>;
     /** Requires `chat:read`. */
     getMessagesAround(peer: Peer, seq: number, options?: MessageAroundOptions): Promise<MessageAroundPage>;
+    /**
+     * Requires `chat:read`. Loads locally persisted messages by their local row IDs within `peer`, ordered
+     * chronologically (at most 100 unique IDs per call).
+     */
+    getMessagesByIds(peer: Peer, ids: readonly number[], options?: RendererRpcCallOptions): Promise<ChatMessage[]>;
     /** Requires `chat:read`. */
     searchMessages(options: MessageSearchOptions): Promise<MessageSearchPage>;
     /**
@@ -1079,6 +1121,8 @@ export interface RendererExtensionContext {
     resolveUrl(segment: ResolvableMediaSegment, context?: { peer: Peer; outgoing?: boolean }): Promise<string | null>;
     /** Requires `media:read`. Reads bounded binary content for a media target, reusing host caches when available. */
     read(target: ReadableMediaTarget, options?: MediaReadOptions): Promise<MediaReadResult>;
+    /** Opens a native save-file dialog and writes bounded image bytes to the chosen location. */
+    saveImage(data: Uint8Array | Blob, options?: SaveImageOptions): Promise<SaveImageResult>;
     /** Encodes mono `pcm_s16le` or RIFF/WAVE audio into a Tencent SILK V3 voice payload ready for `record` messages. */
     encodeVoice(input: Uint8Array, options: VoiceEncodeOptions): Promise<VoiceEncodeResult>;
     /** Decodes a Tencent SILK V3 voice payload into mono RIFF/WAVE (default) or raw `pcm_s16le` bytes. */
@@ -1145,6 +1189,11 @@ export interface CeciliaRendererSdk {
   createSearchIndex<T>(items: readonly T[], fields: (item: T) => SearchFields): SearchMatcher<T>;
   readonly clipboard: {
     writeText(text: string): Promise<void>;
+    /**
+     * Stages an image in Cecilia's neutral clipboard cache and writes both an OS file reference (`text/uri-list`)
+     * and a PNG bitmap fallback to the system clipboard.
+     */
+    writeImage(data: Uint8Array | Blob, options?: ClipboardWriteImageOptions): Promise<void>;
   };
   openExternalLink(url: string): void;
 }

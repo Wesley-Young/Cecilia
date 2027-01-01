@@ -24,6 +24,7 @@ import { createAssetHandler } from './assets.ts';
 import { createAvatarHandler } from './avatars.ts';
 import { createCollectionMediaHandler } from './collection-media.ts';
 import { createCustomFaceHandler } from './custom-faces.ts';
+import { handleExtensionClipboardImage, handleExtensionSaveImage } from './ext-image.ts';
 import { createExtensionHandler } from './extensions.ts';
 import { createFaceHandler } from './faces.ts';
 import { createImageHandler } from './images.ts';
@@ -35,7 +36,9 @@ import {
   avatarsPrefix,
   collectionMediaPath,
   customFacesPrefix,
+  extensionClipboardImagePath,
   extensionMediaPath,
+  extensionSaveImagePath,
   extensionsPrefix,
   facesPrefix,
   imagesPrefix,
@@ -212,6 +215,12 @@ export const ProtocolPlugin = definePlugin({
             headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
           });
         }
+      }
+      if (url.pathname === extensionClipboardImagePath) {
+        return handleExtensionClipboardImage(request, ctx.media, ctx.logger);
+      }
+      if (url.pathname === extensionSaveImagePath) {
+        return handleExtensionSaveImage(request, ctx.window, ctx.logger);
       }
       if (url.pathname === appearancePath) {
         return new Response(ctx.appearance.css(), {

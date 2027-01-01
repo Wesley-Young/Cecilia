@@ -1,8 +1,7 @@
 import type { CollectImageInput } from '@acidify/cecilia-core/model/collection';
 import { toast } from '@heroui/react';
-import { useMutation } from '@tanstack/react-query';
 
-import { core, coreClient, errorMessage } from '@/lib/rpc';
+import { coreClient, errorMessage } from '@/lib/rpc';
 import { invalidateCollectionsQueries } from './state';
 
 const settledToastTimeoutMs = 4_000;
@@ -31,16 +30,18 @@ function settleCollectToast(toastId: string | undefined, message: string, varian
 
 /**
  * Runs an imperative collection request while showing a loading toast in the top-right corner that updates in place
- * once the request settles.
+ * once the request settles. Returns `true` when the request succeeded.
  */
-export async function runWithCollectToast(task: () => Promise<{ cid: string }>): Promise<void> {
+export async function runWithCollectToast(task: () => Promise<{ cid: string }>): Promise<boolean> {
   const toastId = toast('正在收藏…', { isLoading: true, timeout: 0 });
   try {
     const result = await task();
     invalidateCollectionsQueries(result.cid);
     settleCollectToast(toastId, '已添加到收藏', 'default');
+    return true;
   } catch (error) {
     settleCollectToast(toastId, errorMessage(error), 'danger');
+    return false;
   }
 }
 
@@ -57,26 +58,4 @@ export async function collectImageWithToast(target: CollectImageTarget): Promise
   } finally {
     pendingImageTargets.delete(key);
   }
-}
-
-/**
- * Collects selected chat messages into QQ Collections with an immediate loading toast that updates in place on
- * completion or failure.
- */
-export function useCollectMessages(options?: { onSuccess?: () => void }) {
-  return useMutation(
-    core.collections.collectMessages.mutationOptions({
-      onMutate: () => ({
-        toastId: toast('正在收藏…', { isLoading: true, timeout: 0 }),
-      }),
-      onSuccess: (result, _variables, context) => {
-        invalidateCollectionsQueries(result.cid);
-        options?.onSuccess?.();
-        settleCollectToast(context?.toastId, '已添加到收藏', 'default');
-      },
-      onError: (error, _variables, context) => {
-        settleCollectToast(context?.toastId, errorMessage(error), 'danger');
-      },
-    }),
-  );
 }

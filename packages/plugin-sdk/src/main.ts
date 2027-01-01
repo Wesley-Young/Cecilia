@@ -270,6 +270,11 @@ export interface MainExtensionContext {
       seq: number,
       options?: MessageAroundOptions & { signal?: AbortSignal },
     ): Promise<MessageAroundPage>;
+    /**
+     * Requires `chat:read`. Loads locally persisted messages by their local row IDs within `peer`, ordered
+     * chronologically (at most 100 unique IDs per call).
+     */
+    getMessagesByIds(peer: Peer, ids: readonly number[], signal?: AbortSignal): Promise<ChatMessage[]>;
     /** Requires `chat:read`. */
     searchMessages(options: MessageSearchOptions & { signal?: AbortSignal }): Promise<MessageSearchPage>;
     /**

@@ -18,10 +18,10 @@ import {
   samePeer,
 } from '@acidify/cecilia-core/model/peer';
 import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
-import { Button, Chip, toast } from '@heroui/react';
+import { toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { Forward, MessageSquareDot, MessagesSquare, Settings, Upload, Users, X } from 'lucide-react';
+import { MessageSquareDot, MessagesSquare, Settings, Upload, Users, X } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import AppLogo from '@/components/AppLogo';
@@ -40,7 +40,6 @@ import ContactDetail from '@/components/ContactDetail';
 import ContactList, { type ContactSelection } from '@/components/ContactList';
 import ConversationList, { type ConversationListHandle, type PromotedPeer } from '@/components/ConversationList';
 import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
-import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { useRegisterPeerOpener } from '@/components/ExternalLinkDialog';
 import ForwardTargetDialog, { type ForwardTargetPeer } from '@/components/ForwardTargetDialog';
 import LogoutDialog from '@/components/LogoutDialog';
@@ -52,6 +51,7 @@ import MessageList, {
 } from '@/components/MessageList';
 import NoticeBanner from '@/components/NoticeBanner';
 import NotificationsPane from '@/components/NotificationsPane';
+import SelectionActionBar from '@/components/SelectionActionBar';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
 import SettingsPane from '@/components/SettingsPane';
 import SidebarHeader from '@/components/SidebarHeader';
@@ -891,44 +891,14 @@ const ChatPane = memo(function ChatPane({
               data-hidden={!selecting}
               className="dock-bar pointer-events-none absolute inset-x-0 bottom-0 z-10 px-4 pb-3.5"
             >
-              <div className="pointer-events-auto flex min-h-13.5 items-center justify-between gap-3 rounded-2xl border border-separator bg-surface px-4 py-2 text-surface-foreground shadow-overlay">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate font-medium text-sm tabular-nums">已选 {selectedIds.size} 条</span>
-                  {selectedIds.size >= maxForwardMessages && (
-                    <Chip variant="soft" color="accent" size="sm" className="shrink-0">
-                      已达上限
-                    </Chip>
-                  )}
-                  {selectedIds.size > 0 && (
-                    <Button variant="ghost" size="sm" onPress={clearSelection} className="shrink-0">
-                      清空
-                    </Button>
-                  )}
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button variant="secondary" size="sm" onPress={exitSelect}>
-                    取消
-                  </Button>
-                  <ExtensionSlot
-                    name="chat.selection.actions"
-                    props={{
-                      conversation,
-                      selectedIds: selectedIdList,
-                      online,
-                      exitSelection: exitSelect,
-                    }}
-                  />
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    isDisabled={!online || selectedIds.size === 0}
-                    onPress={() => setForwardModal({ kind: 'merged' })}
-                  >
-                    <Forward className="size-4" aria-hidden="true" />
-                    合并转发
-                  </Button>
-                </div>
-              </div>
+              <SelectionActionBar
+                conversation={conversation}
+                selectedIds={selectedIdList}
+                online={online}
+                onClear={clearSelection}
+                onCancel={exitSelect}
+                onForward={() => setForwardModal({ kind: 'merged' })}
+              />
             </div>
             <div
               aria-hidden="true"

@@ -7,8 +7,10 @@ import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { useSlotEntries } from '@/lib/extensions/registry';
 import type { SlotContribution } from '@/lib/extensions/types';
 
-const isNotReactionSlot = (entry: SlotContribution<'message.below'>) =>
-  entry.extensionId !== essentialExtensionIds.reactions;
+const isReactionSlot = (entry: SlotContribution<'message.below'>) =>
+  entry.extensionId === essentialExtensionIds.reactions;
+
+const isNotReactionSlot = (entry: SlotContribution<'message.below'>) => !isReactionSlot(entry);
 
 /**
  * Renders extension contributions attached below a message bubble (such as inline link preview cards and reaction
@@ -22,6 +24,7 @@ export function LinkPreviewList({
   selecting,
   recalling,
   resolveSenderName,
+  includeLinkPreviews = true,
   includeReactions = true,
   onResize,
   className = '',
@@ -33,6 +36,8 @@ export function LinkPreviewList({
   selecting?: boolean;
   recalling?: boolean;
   resolveSenderName?: (uin: number) => string | undefined;
+  /** Whether to include non-reaction below-bubble slots such as link previews. */
+  includeLinkPreviews?: boolean;
   /** Whether to include the built-in reactions bar slot (disable for read-only non-chat previews). */
   includeReactions?: boolean;
   /** Called when a preview card or reaction bar grows so the message list can keep it scrolled into view. */
@@ -40,7 +45,15 @@ export function LinkPreviewList({
   className?: string;
 }) {
   const allEntries = useSlotEntries('message.below');
-  const entries = includeReactions ? allEntries : allEntries.filter(isNotReactionSlot);
+  const slotFilter =
+    includeLinkPreviews && includeReactions
+      ? undefined
+      : includeLinkPreviews
+        ? isNotReactionSlot
+        : includeReactions
+          ? isReactionSlot
+          : () => false;
+  const entries = slotFilter ? allEntries.filter(slotFilter) : allEntries;
   const hasEntries = entries.length > 0;
   const containerRef = useRef<HTMLDivElement>(null);
   const onResizeRef = useRef(onResize);
@@ -71,7 +84,7 @@ export function LinkPreviewList({
     >
       <ExtensionSlot
         name="message.below"
-        filter={includeReactions ? undefined : isNotReactionSlot}
+        filter={slotFilter}
         props={{
           message,
           segments,

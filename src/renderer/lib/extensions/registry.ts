@@ -290,21 +290,26 @@ export function useMenuItems<K extends MenuLocation>(
       if (item.when && !item.when(ctx)) continue;
       const label = typeof item.label === 'function' ? item.label(ctx) : item.label;
       const icon = typeof item.icon === 'function' ? item.icon(ctx) : item.icon;
+      const disabled = typeof item.disabled === 'function' ? item.disabled(ctx) : item.disabled;
       resolved.push({
         key: `ext:${extensionId}:${item.id}`,
         extensionId,
         label,
         ...(icon !== undefined ? { icon } : {}),
         ...(item.variant !== undefined ? { variant: item.variant } : {}),
+        ...(disabled ? { disabled: true } : {}),
         group: item.group ?? 'extension',
         run: () => {
+          if (disabled) return;
           if (item.onAction) {
-            void Promise.resolve(item.onAction(ctx)).catch((error: unknown) => {
+            return Promise.resolve(item.onAction(ctx)).catch((error: unknown) => {
               console.error(`[extension:${extensionId}] menu "${item.id}" action failed`, error);
             });
-          } else if (item.command) {
-            void executeCommand(item.command, ctx);
           }
+          if (item.command) {
+            return executeCommand(item.command, ctx).then(() => undefined);
+          }
+          return undefined;
         },
       });
     } catch (error) {

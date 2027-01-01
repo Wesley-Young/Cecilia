@@ -2203,6 +2203,16 @@ export class ExtensionHostService {
             options?.signal,
           );
         },
+        getMessagesByIds: async (peer, ids, signal) => {
+          assertPermission(manifest, 'chat:read');
+          const uniqueIds = [...new Set(ids.filter((value) => Number.isInteger(value) && value > 0))];
+          if (uniqueIds.length === 0) return [];
+          return await this.accounts.queryCore<ChatMessage[]>(
+            'messages.byIds',
+            { peer: { scene: peer.scene, uin: peer.uin }, ids: uniqueIds },
+            signal,
+          );
+        },
         searchMessages: async (options) => {
           assertPermission(manifest, 'chat:read');
           return await this.accounts.queryCore<MessageSearchPage>(

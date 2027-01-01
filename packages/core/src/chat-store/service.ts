@@ -586,7 +586,7 @@ export class ChatStore {
     return { messages: named, latest, inserted };
   }
 
-  /** Loads locally stored messages by row ID within one conversation, ordered chronologically with sender names resolved. */
+  /** Loads locally stored messages by row ID within one conversation, ordered chronologically with reactions and sender names resolved. */
   async getMessagesByIds(peer: Peer, messageIds: readonly number[]): Promise<ChatMessage[]> {
     const unique = [...new Set(messageIds.filter((id) => Number.isInteger(id) && id > 0))];
     if (unique.length === 0) return [];
@@ -599,7 +599,8 @@ export class ChatStore {
       .execute();
     if (rows.length === 0) return [];
     const messages = rows.map(toChatMessage).sort(compareMessages);
-    return this.withSenderNames(peer, messages);
+    const hydrated = await this.reactions.hydrate(peer, messages);
+    return this.withSenderNames(peer, hydrated);
   }
 
   /** Saves the message as sending and returns it right away; the outcome follows as a `store/message` event. */

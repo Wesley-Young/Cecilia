@@ -80,7 +80,7 @@ function normalizePluginMessage(input: PluginMessageBubbleMessage, fallbackId: n
     status: input.status ?? 'sent',
     outgoing: input.outgoing ?? false,
     recalledBy: input.recalledBy ?? null,
-    reactions: [],
+    reactions: input.reactions ? [...input.reactions] : [],
   };
   return { message, hasFilePeer };
 }
@@ -154,6 +154,7 @@ export function StaticMessageBubble({
   forceBubble = false,
   align = 'chat',
   showLinkPreviews = true,
+  showReactions = false,
   onJumpToReply,
   headerBadges,
   beside,
@@ -237,6 +238,7 @@ export function StaticMessageBubble({
       headerBadges={headerBadges}
       beside={beside}
       showLinkPreviews={showLinkPreviews}
+      showReactions={showReactions}
       menuItems={menuItems}
       topSpacing={topSpacing}
       rowPaddingClassName=""
@@ -402,6 +404,7 @@ export function StaticMessageList({
   showAvatar = true,
   showSenderName,
   showLinkPreviews = true,
+  showReactions = false,
   forceBubble = false,
   highlightedId,
   showReturnToOrigin = false,
@@ -660,6 +663,7 @@ export function StaticMessageList({
           headerBadges={renderHeaderBadges?.(row.raw, row.index)}
           beside={renderBeside?.(row.raw, row.index)}
           showLinkPreviews={showLinkPreviews}
+          showReactions={showReactions}
           menuItems={getMenuItems?.(row.raw, row.index)}
           rowPaddingClassName="px-5"
           senderMember={senderMember}

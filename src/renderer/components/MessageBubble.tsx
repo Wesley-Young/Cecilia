@@ -190,8 +190,10 @@ export interface MessageBubbleRowProps extends Props {
   headerBadges?: ReactNode;
   /** Optional custom content anchored beside the bubble in static mode. */
   beside?: ReactNode;
-  /** Whether to render below-bubble preview slots (defaults to `true`). */
+  /** Whether to render below-bubble preview slots in static mode (defaults to `true`). */
   showLinkPreviews?: boolean;
+  /** Whether to render read-only reaction pills below the bubble in static mode (defaults to `false`). */
+  showReactions?: boolean;
   /** Optional custom context menu items appended in static mode. */
   menuItems?: readonly PluginContextMenuItem[];
   /** Optional top spacing override; when omitted, derives from `separated` and `continued`. */
@@ -223,6 +225,7 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
     headerBadges,
     beside,
     showLinkPreviews = true,
+    showReactions = false,
     menuItems,
     topSpacing,
     rowPaddingClassName = 'px-5',
@@ -658,16 +661,17 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
               bubbleBody
             )}
           </MessageRowContext.Provider>
-          {showLinkPreviews && (
+          {(staticMode ? showLinkPreviews || showReactions : showLinkPreviews) && (
             <LinkPreviewList
               message={message}
               segments={message.segments}
               outgoing={visualOutgoing}
               standalone={standalone}
-              selecting={selecting}
+              selecting={selecting || staticMode}
               recalling={recalling}
               resolveSenderName={resolveSenderName}
-              includeReactions={!staticMode}
+              includeLinkPreviews={staticMode ? showLinkPreviews : true}
+              includeReactions={staticMode ? showReactions : true}
               onResize={onPreviewResize}
               className={recalling || dimmed ? 'opacity-50 transition-opacity' : 'transition-opacity'}
             />
