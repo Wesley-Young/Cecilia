@@ -17,6 +17,9 @@
   },
   "type": "module",
   "sideEffects": false,
+  "bin": {
+    "cecilia-plugin": "./dist/cli.js"
+  },
   "files": [
     "dist",
     "manifest.schema.json"

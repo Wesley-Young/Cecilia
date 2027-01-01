@@ -9,6 +9,7 @@ export default defineConfig({
     renderer: 'src/renderer.ts',
     ui: 'src/ui.ts',
     vite: 'src/vite.ts',
+    cli: 'src/cli.ts',
   },
   outDir: 'dist',
   format: 'esm',

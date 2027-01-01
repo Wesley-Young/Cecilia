@@ -4,7 +4,36 @@ Only covers scaffolding and host tokens that cannot be read directly from `@acid
 
 ## Minimal Build Setups
 
-### Renderer-Only (`vite.config.ts`)
+### Unified Build (`cecilia.config.ts` + `cecilia-plugin` CLI, Recommended)
+
+Works for dual-process (`main` + `renderer`), `renderer`-only, `main`-only, and static JS/CSS plugins with zero extra build tools (`vite` only—no `tsdown` or `concurrently` needed):
+
+```ts
+// cecilia.config.ts
+import { defineCeciliaPluginBuild } from '@acidify/cecilia-plugin-sdk/vite';
+
+export default defineCeciliaPluginBuild({
+  // String shorthand, or `{ entry, external, ...viteUserConfig }` (isolated per target)
+  main: 'src/main.ts',
+  // String shorthand, or `{ entry, plugins, resolve, ...viteUserConfig }` (auto-applies ceciliaRendererBridge)
+  renderer: 'src/renderer.tsx',
+});
+```
+
+```json
+{
+  "scripts": {
+    "dev": "cecilia-plugin dev",
+    "build": "cecilia-plugin build"
+  }
+}
+```
+
+- `cecilia-plugin build` cleans `dist/` once, builds `main` (Node target, all non-builtin deps inlined, single-file per entry) and `renderer` (with `ceciliaRendererBridge()`), copies `manifest.json`, `icon.svg`, `copy` entries, and any prebuilt static entry files declared in `manifest.json`, validates all entries, and emits `<id>-<version>.zip` (pass `--no-zip` or `zip: false` to skip; `zip: { includeVersion: false }` emits `<id>.zip`).
+- `cecilia-plugin dev` starts coordinated watch builds for `main` and `renderer` and waits until all initial bundles finish before syncing `manifest.json` into `dist/`, preventing partial-build reload errors.
+- Static/prebuilt JS `main` or CSS-only plugins with no build step can run `cecilia-plugin build` with no `cecilia.config.ts` at all.
+
+### Standalone Renderer-Only (`vite.config.ts`, Alternative)
 
 ```ts
 import { ceciliaPlugin } from '@acidify/cecilia-plugin-sdk/vite';
@@ -20,37 +49,9 @@ export default defineConfig(({ mode }) => ({
 }));
 ```
 
-`ceciliaPlugin()` bridges `react`, `react-dom`, `react/jsx-runtime`, and `@tanstack/react-query` to `globalThis.__CECILIA_SDK__`, matches JS/CSS filenames to `manifest.json`, validates/copies `manifest.json` into `dist/`, and packages `<id>-<version>.zip` in production builds. Pass `zip: { includeVersion: false }` for an unversioned `<id>.zip` (or a custom path / `(manifest) => string` callback), and keep CI workflow artifact filenames aligned if customized.
+`ceciliaPlugin()` bridges `react`, `react-dom`, `react/jsx-runtime`, and `@tanstack/react-query` to `globalThis.__CECILIA_SDK__`, matches JS/CSS filenames to `manifest.json`, validates/copies `manifest.json` (plus any prebuilt static entries present at root) into `dist/`, and packages `<id>-<version>.zip` in production builds. Pass `zip: { includeVersion: false }` for an unversioned `<id>.zip` (or a custom path / `(manifest) => string` callback), and keep CI workflow artifact filenames aligned if customized.
 
-### Dual-Process (`main` + `renderer`)
-
-Build `main.mjs` with `tsdown` first, then run `vite build` with `build.emptyOutDir: false` so `ceciliaPlugin()` validates and packs both entrypoints into one ZIP:
-
-```ts
-// tsdown.config.ts
-import { defineConfig } from 'tsdown';
-
-export default defineConfig({
-  entry: { main: 'src/main.ts' },
-  outDir: 'dist',
-  format: 'esm',
-  platform: 'node',
-  target: 'node24',
-  clean: false,
-  dts: false,
-  minify: true,
-  outExtensions: () => ({ js: '.mjs' }),
-  deps: {
-    // External plugins ship without node_modules; inline runtime deps used by main.mjs.
-    alwaysBundle: ['@acidify/cecilia-plugin-sdk', '@saltify/typeproto'],
-    neverBundle: [/^node:/],
-  },
-});
-```
-
-Keep `clean: false` during watch mode (`tsdown --watch` + `vite build --watch`) so the two watchers do not wipe each other's output in `dist/`.
-
-### Main-Only or Pure-CSS Packaging
+### Programmatic ZIP Only
 
 Use `packagePluginZip(sourceDir, outZipPath)` from `@acidify/cecilia-plugin-sdk/vite` (zero external zip dependencies).
 
@@ -62,7 +63,7 @@ Include `"types": ["vite/client", "node"]` when importing `./styles.css` in `src
 
 1. Enable **设置 → 通用 → 开发者模式** in Cecilia.
 2. Run an initial build so `dist/` contains `manifest.json` and all declared entrypoints.
-3. Link `dist/` via **设置 → 插件 → 安装插件 → 链接开发目录** and run watch builds (`vite build --mode development --watch`, plus `tsdown --watch` if dual-process).
+3. Link `dist/` via **设置 → 插件 → 安装插件 → 链接开发目录** and run `pnpm dev` (`cecilia-plugin dev`, or `vite build --mode development --watch` if using a standalone `vite.config.ts`).
 4. Cecilia watches the linked directory (~250ms debounce) and hot-reloads `main`, `renderer`, and `styles` in place. Removing a dev link never deletes local files.
 
 ## Standalone Repository Layout & GitHub Actions CI
@@ -83,8 +84,7 @@ cecilia-<id>/
 ├── package.json          # packageManager, engines, dev/build/typecheck (+ optional lint)
 ├── pnpm-lock.yaml
 ├── tsconfig.json
-├── vite.config.ts
-├── tsdown.config.ts      # optional (dual-process only)
+├── cecilia.config.ts     # unified main + renderer build config (or vite.config.ts for renderer-only)
 ├── biome.json            # optional (when enabling Biome lint/format)
 ├── .gitignore            # node_modules, dist, *.zip
 ├── LICENSE
