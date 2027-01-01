@@ -2,6 +2,25 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.30.2] - 2027-01-01
+
+### Features
+
+- Implement inline keyboard parsing ([2c1f196](https://github.com/Wesley-Young/Cecilia/commit/2c1f19699853645caec1b82a70ac3dbe3ec0b63d))
+- Add unified dual-process plugin build orchestrator and CLI ([b92651a](https://github.com/Wesley-Young/Cecilia/commit/b92651a91dd3260eb5268122ede810651341f56a))
+- Implement type-safe RPC contract for plugins ([e655269](https://github.com/Wesley-Young/Cecilia/commit/e655269781fec4100ad14c5ae2db13605b78cbec))
+- Add snapshot plugin APIs and compact selection action bar ([1bda924](https://github.com/Wesley-Young/Cecilia/commit/1bda9248204206b5ef05708cc2ba05200b22306e))
+
+### Improvements & Refactors
+
+- Make unread badge foreground color always white ([ecf9238](https://github.com/Wesley-Young/Cecilia/commit/ecf9238ba3d297cd315ae9e0b2be18c3e5a9a1e3))
+
+### Other Changes
+
+- Change avatar cache policy to Stale-While-Revalidate ([a3e8841](https://github.com/Wesley-Young/Cecilia/commit/a3e884163ce8182ad1f7421788cdd465664f0a59))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.30.1...v0.30.2
+
 ## [v0.30.1] - 2027-01-01
 
 ### Features
