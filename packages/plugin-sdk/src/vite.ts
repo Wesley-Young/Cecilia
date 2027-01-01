@@ -645,6 +645,15 @@ export function ceciliaRendererBridge(): Plugin {
   };
 }
 
+export type CeciliaPluginZipPath = string | ((manifest: ExternalPluginManifest) => string);
+
+export interface CeciliaPluginZipOptions {
+  /** Include `-<version>` in the default filename (`<id>-<version>.zip` vs `<id>.zip`, default: `true`). */
+  includeVersion?: boolean;
+  /** Custom output path relative to Vite `root` (overrides `includeVersion`). */
+  fileName?: CeciliaPluginZipPath;
+}
+
 export interface CeciliaPluginViteOptions {
   /** Renderer source entrypoint (e.g. `'src/renderer.tsx'`). When set, auto-configures `build.lib` from `manifest.json`. */
   entry?: string;
@@ -654,8 +663,39 @@ export interface CeciliaPluginViteOptions {
   copyManifest?: boolean;
   /** Validate declared entry files (`main`, `renderer`, `styles`) exist inside `build.outDir` (default: `true`). */
   verifyEntries?: boolean;
-  /** Package `build.outDir` into a `.zip` archive after build (`true` writes `<id>-<version>.zip` in Vite `root`, or pass a custom path). */
-  zip?: boolean | string;
+  /**
+   * Package `build.outDir` into a `.zip` archive after build.
+   * - `true`: writes `<id>-<version>.zip` in Vite `root`
+   * - `string` / `(manifest) => string`: writes to a custom path relative to Vite `root`
+   * - `{ includeVersion?: boolean; fileName?: string | ((manifest) => string) }`: configures filename behavior
+   */
+  zip?: boolean | CeciliaPluginZipPath | CeciliaPluginZipOptions;
+}
+
+function resolveZipTarget(
+  root: string,
+  manifest: ExternalPluginManifest,
+  option: Exclude<NonNullable<CeciliaPluginViteOptions['zip']>, false>,
+): string {
+  const resolveCustom = (target: CeciliaPluginZipPath): string => {
+    const raw = (typeof target === 'function' ? target(manifest) : target).trim();
+    if (!raw) {
+      throw new Error('ceciliaPlugin: zip output path must be a non-empty string');
+    }
+    return resolve(root, raw);
+  };
+
+  if (option === true) {
+    return resolve(root, `${manifest.id}-${manifest.version}.zip`);
+  }
+  if (typeof option === 'string' || typeof option === 'function') {
+    return resolveCustom(option);
+  }
+  if (option.fileName !== undefined) {
+    return resolveCustom(option.fileName);
+  }
+  const filename = option.includeVersion === false ? `${manifest.id}.zip` : `${manifest.id}-${manifest.version}.zip`;
+  return resolve(root, filename);
 }
 
 /**
@@ -746,10 +786,7 @@ export function ceciliaPlugin(options: CeciliaPluginViteOptions = {}): Plugin[] 
       }
 
       if (options.zip) {
-        const zipTarget =
-          typeof options.zip === 'string'
-            ? resolve(root, options.zip)
-            : resolve(root, `${manifest.id}-${manifest.version}.zip`);
+        const zipTarget = resolveZipTarget(root, manifest, options.zip);
         await packagePluginZip(outDir, zipTarget);
       }
     },

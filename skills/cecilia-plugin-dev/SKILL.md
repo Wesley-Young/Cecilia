@@ -81,7 +81,7 @@ See [Build & Tokens Reference](./references/build-and-tokens.md) for the standal
 - **One repository per plugin (`cecilia-<id>`)**: `manifest.json`'s `provider: "github-release"` updater probes `/releases/latest` and requires strict SemVer tags with an optional single `v` prefix (e.g. `v1.0.0`, no `<plugin-id>-` prefix). Multi-plugin monorepos cannot release plugins independently under `github-release` and must use `provider: "json"` static feeds instead.
 - **Manifest & update metadata**:
   - Point `$schema` to `./node_modules/@acidify/cecilia-plugin-sdk/manifest.schema.json`.
-  - Declare `update: { "provider": "github-release", "repo": "<owner>/<repo>" }`. Because `ceciliaPlugin({ zip: true })` emits `<id>-<version>.zip`, Cecilia's updater matches the asset automatically without needing `assetPattern` (unless extra `.zip` assets are attached).
+  - Declare `update: { "provider": "github-release", "repo": "<owner>/<repo>" }`. Cecilia's updater automatically matches both `<id>-<version>.zip` (`zip: true`) and `<id>.zip` (`zip: { includeVersion: false }`) without needing `assetPattern` (unless extra `.zip` assets are attached).
   - Keep `manifest.json` and `package.json` `version` identical; declare `packageManager` and `engines` in `package.json` and commit `pnpm-lock.yaml` so CI installs reproducibly with `--frozen-lockfile`.
 - **Linting (optional)**: Biome (`biome.json` + `pnpm lint`) is optional—enable it if you want unified formatting/lint checks in CI, or keep minimal repos to `typecheck` + `build`.
 - **CI workflows (`check.yml` + `release.yml`)**:

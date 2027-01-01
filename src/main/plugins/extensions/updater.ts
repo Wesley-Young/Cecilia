@@ -205,7 +205,9 @@ function selectGitHubReleaseAsset(
       throw new UpdateCheckError(`最新发布中有多个附件匹配「${assetPattern}」`);
     }
   } else {
-    const idMatches = assets.filter((asset) => matchFilenameGlob(asset.name, `${pluginId}-*.zip`));
+    const idMatches = assets.filter(
+      (asset) => asset.name === `${pluginId}.zip` || matchFilenameGlob(asset.name, `${pluginId}-*.zip`),
+    );
     if (idMatches.length === 1) {
       matched = idMatches;
     } else if (idMatches.length > 1) {
@@ -830,8 +832,12 @@ export class PluginUpdater {
       const strippedRepoName = repoName.replace(/^cecilia-(?:plugin-)?/, '');
       const assetScore = (name: string): number => {
         const lower = name.toLowerCase();
-        if (strippedRepoName && lower.startsWith(`${strippedRepoName}-`)) return 0;
-        if (repoName && lower.startsWith(`${repoName}-`)) return 1;
+        if (strippedRepoName && (lower === `${strippedRepoName}.zip` || lower.startsWith(`${strippedRepoName}-`))) {
+          return 0;
+        }
+        if (repoName && (lower === `${repoName}.zip` || lower.startsWith(`${repoName}-`))) {
+          return 1;
+        }
         return 2;
       };
       zipAssets.sort((a, b) => assetScore(a.name) - assetScore(b.name) || a.name.localeCompare(b.name));
