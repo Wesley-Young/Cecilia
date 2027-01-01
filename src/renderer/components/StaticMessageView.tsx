@@ -81,6 +81,7 @@ function normalizePluginMessage(input: PluginMessageBubbleMessage, fallbackId: n
     outgoing: input.outgoing ?? false,
     recalledBy: input.recalledBy ?? null,
     reactions: input.reactions ? [...input.reactions] : [],
+    ...(input.inlineKeyboard ? { inlineKeyboard: input.inlineKeyboard } : {}),
   };
   return { message, hasFilePeer };
 }

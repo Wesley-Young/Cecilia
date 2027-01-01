@@ -1,10 +1,18 @@
 import {
   type ChatMessage,
   type ForwardedMessage,
+  type InlineKeyboard,
+  type InlineKeyboardAction,
+  type InlineKeyboardButton,
+  type InlineKeyboardClickResult,
+  type InlineKeyboardModal,
+  type InlineKeyboardPermission,
+  type InlineKeyboardRow,
   isRepeatableMessage,
   type MessageStatus,
   type RecallOperator,
   type Sender,
+  summarizeInlineKeyboard,
 } from '@acidify/cecilia-model';
 
 import type { MemberRole } from './contact.ts';
@@ -21,10 +29,18 @@ import {
 export {
   type ChatMessage,
   type ForwardedMessage,
+  type InlineKeyboard,
+  type InlineKeyboardAction,
+  type InlineKeyboardButton,
+  type InlineKeyboardClickResult,
+  type InlineKeyboardModal,
+  type InlineKeyboardPermission,
+  type InlineKeyboardRow,
   isRepeatableMessage,
   type MessageStatus,
   type RecallOperator,
   type Sender,
+  summarizeInlineKeyboard,
 };
 
 /** Group member metadata carried on a live group message, mirroring acidify's ExtraInfo. */
@@ -52,6 +68,8 @@ export interface RemoteMessage {
   segments: Segment[];
   /** Reactions carried by the server snapshot; empty on friend messages and newly pushed messages. */
   reactions: MessageReaction[];
+  /** Optional QQ bot inline keyboard attached below the message bubble. */
+  inlineKeyboard?: InlineKeyboard | undefined;
   /** Echoed back for messages this account sent, so a pending local copy can be matched. */
   clientSeq: number;
   random: number;

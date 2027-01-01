@@ -1,4 +1,4 @@
-import type { ForwardedMessage, RemoteDatalineMessage } from '#core/model/message.ts';
+import type { ForwardedMessage, InlineKeyboard, RemoteDatalineMessage } from '#core/model/message.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { Segment } from '#core/model/segment.ts';
 import { self } from './contacts.ts';
@@ -464,15 +464,151 @@ export interface ScriptedTailEntry {
   /** Day offset relative to today (`-1` for yesterday). */
   dayOffset?: number;
   segments: Segment[];
+  /** Optional QQ bot inline keyboard attached below the message. */
+  inlineKeyboard?: InlineKeyboard;
   /** Optional `offset` of an earlier scripted entry in the same peer to quote. */
   replyOffset?: number;
 }
+
+const showcaseInlineKeyboard: InlineKeyboard = {
+  botAppId: '102000001',
+  rows: [
+    {
+      buttons: [
+        {
+          id: 'ci-approve',
+          label: '确认发布',
+          visitedLabel: '已触发发布',
+          style: 4,
+          action: {
+            type: 1,
+            data: 'release:confirm',
+            unsupportTips: '',
+            permission: { type: 2, specifyRoleIds: [], specifyUserIds: [] },
+            isReply: false,
+            enter: false,
+            anchor: 0,
+            clickLimit: 1,
+            modal: {
+              content: '确定要触发 Cecilia 正式版构建并发布到 Releases 吗？',
+              confirmText: '开始发布',
+              cancelText: '再等等',
+            },
+          },
+        },
+        {
+          id: 'ci-rerun',
+          label: '重新检查',
+          visitedLabel: '已重新检查',
+          style: 1,
+          action: {
+            type: 1,
+            data: 'release:recheck',
+            unsupportTips: '',
+            permission: { type: 2, specifyRoleIds: [], specifyUserIds: [] },
+            isReply: false,
+            enter: false,
+            anchor: 0,
+            clickLimit: 0,
+            modal: null,
+          },
+        },
+        {
+          id: 'ci-abort',
+          label: '中止流水线',
+          visitedLabel: '已中止',
+          style: 3,
+          action: {
+            type: 1,
+            data: 'release:abort',
+            unsupportTips: '',
+            permission: { type: 1, specifyRoleIds: [], specifyUserIds: [] },
+            isReply: false,
+            enter: false,
+            anchor: 0,
+            clickLimit: 0,
+            modal: null,
+          },
+        },
+      ],
+    },
+    {
+      buttons: [
+        {
+          id: 'ci-cmd-status',
+          label: '查询构建状态',
+          visitedLabel: '查询构建状态',
+          style: 0,
+          action: {
+            type: 2,
+            data: '/status',
+            unsupportTips: '',
+            permission: { type: 2, specifyRoleIds: [], specifyUserIds: [] },
+            isReply: true,
+            enter: true,
+            anchor: 0,
+            clickLimit: 0,
+            modal: null,
+          },
+        },
+        {
+          id: 'ci-cmd-draft',
+          label: '填写发布备注',
+          visitedLabel: '填写发布备注',
+          style: 0,
+          action: {
+            type: 2,
+            data: '/note ',
+            unsupportTips: '',
+            permission: { type: 2, specifyRoleIds: [], specifyUserIds: [] },
+            isReply: true,
+            enter: false,
+            anchor: 0,
+            clickLimit: 0,
+            modal: null,
+          },
+        },
+        {
+          id: 'ci-link',
+          label: '查看构建日志',
+          visitedLabel: '查看构建日志',
+          style: 0,
+          action: {
+            type: 0,
+            data: 'https://github.com/Wesley-Young/Cecilia/actions',
+            unsupportTips: '',
+            permission: { type: 2, specifyRoleIds: [], specifyUserIds: [] },
+            isReply: false,
+            enter: false,
+            anchor: 0,
+            clickLimit: 0,
+            modal: null,
+          },
+        },
+      ],
+    },
+  ],
+};
 
 /** Hand-crafted recent tails so the showcase group and conversation list read like real, natural chats. */
 export const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map([
   [
     'group:20001',
     [
+      {
+        offset: 9,
+        senderUin: 2_854_196_306,
+        hour: 19,
+        minute: 50,
+        segments: [
+          {
+            type: 'markdown',
+            content:
+              '### 构建预检已通过\n- **分支**：`main`\n- **检查项**：`typecheck`、`lint`、`build` 全部通过\n\n可直接点击下方按钮触发操作。',
+          },
+        ],
+        inlineKeyboard: showcaseInlineKeyboard,
+      },
       {
         offset: 8,
         senderUin: 10001,

@@ -1,13 +1,15 @@
 import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { createContext, useContext } from 'react';
 
-/** Payload for a QQ bot inline command link (`mqqapi://aio/inlinecmd`). */
+/** Payload for a QQ bot inline command link (`mqqapi://aio/inlinecmd`) or inline keyboard command button. */
 export interface BotCommandInvocation {
   command: string;
   /** True to send immediately; false to prefill the composer so the user can edit before sending. */
   enter: boolean;
   /** True to quote the source bot message. */
   reply: boolean;
+  /** Optional inline keyboard anchor (`1` opens the composer image picker instead of sending). */
+  anchor?: number;
   /** Sender of the bot message; mentioned automatically in group chats. */
   bot?: { uin: number; name: string };
   /** Source message to quote when `reply` is true. */
@@ -22,8 +24,8 @@ export interface ChatActions {
   openChat: (uin: number) => void;
   /** Sends a poke / nudge to a user in the current conversation; absent when offline. */
   nudge: ((uin: number) => void) | undefined;
-  /** Invokes a QQ bot inline command (`mqqapi://aio/inlinecmd`) from a Markdown message; absent in modal views. */
-  invokeBotCommand?: (invocation: BotCommandInvocation) => void;
+  /** Invokes a QQ bot inline command from a Markdown link or inline keyboard button; returns true when accepted. */
+  invokeBotCommand?: (invocation: BotCommandInvocation) => boolean;
 }
 
 export const ChatActionsContext = createContext<ChatActions | undefined>(undefined);

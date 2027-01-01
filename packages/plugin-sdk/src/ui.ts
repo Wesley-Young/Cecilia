@@ -1,6 +1,14 @@
 import type { ComponentType, ReactNode, Ref } from 'react';
 
-import type { GroupMember, MessageReaction, MessageStatus, Peer, RecallOperator, Segment } from './model.ts';
+import type {
+  GroupMember,
+  InlineKeyboard,
+  MessageReaction,
+  MessageStatus,
+  Peer,
+  RecallOperator,
+  Segment,
+} from './model.ts';
 import { type ContentInlineFaceSize, getCeciliaSdk } from './renderer.ts';
 
 export type PluginButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'ghost' | 'danger' | 'danger-soft';
@@ -289,6 +297,8 @@ export interface PluginMessageBubbleMessage {
   recalledBy?: RecallOperator | null;
   /** Optional reactions carried on `ChatMessage` (rendered read-only when `showReactions` is enabled). */
   reactions?: readonly MessageReaction[];
+  /** Optional QQ bot inline keyboard attached below the message bubble (rendered read-only in static views). */
+  inlineKeyboard?: InlineKeyboard | null;
 }
 
 export interface PluginMessageTimeSeparatorProps {

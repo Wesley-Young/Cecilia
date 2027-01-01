@@ -15,7 +15,7 @@ import {
   isGroupShielded,
   memberName,
 } from '#core/model/contact.ts';
-import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, noticeSegment, recallNotice, summarizeInlineKeyboard } from '#core/model/message.ts';
 import { datalineNameOf, type Peer, peerKey, type Scene } from '#core/model/peer.ts';
 import { formatNoticeText, summarize } from '#core/model/segment.ts';
 import type { SyncFriendSession, SyncGroupNode } from '#core/model/sync.ts';
@@ -74,7 +74,8 @@ function preview(message: ChatMessage, knownHasCard?: boolean): PreviewInfo {
   if (noticeSeg !== undefined) {
     return { summary: formatNoticeText(noticeSeg), senderUin: 0, senderName: '', senderHasCard: -1 };
   }
-  const text = summarize(message.segments);
+  const text =
+    summarize(message.segments) || (message.inlineKeyboard ? summarizeInlineKeyboard(message.inlineKeyboard) : '');
   if (message.peer.scene === 'group' && !message.outgoing) {
     return {
       summary: `${message.sender.name}: ${text}`,

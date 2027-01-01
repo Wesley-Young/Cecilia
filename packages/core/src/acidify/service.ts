@@ -109,7 +109,12 @@ import type {
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import { datalineSessionDedupKey, type ForwardedMessage, type RemoteMessage } from '#core/model/message.ts';
+import {
+  datalineSessionDedupKey,
+  type ForwardedMessage,
+  type InlineKeyboardClickResult,
+  type RemoteMessage,
+} from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import {
@@ -193,6 +198,7 @@ import {
   toForwardedMessage,
   toFriendNudgeEvent,
   toGroupNudgeEvent,
+  toInlineKeyboardClickResult,
   toReactionUser,
   toRemoteMessage,
 } from './mapper/message.ts';
@@ -1787,6 +1793,34 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch reaction users for ${type}:${code} on ${group}#${seq}`, error);
       throw new AppError('bad_gateway', '无法获取回应成员列表');
+    }
+  }
+
+  async clickInlineKeyboardButton(
+    peer: Peer,
+    botAppId: string,
+    seq: number,
+    buttonId: string,
+    callbackData?: string,
+  ): Promise<InlineKeyboardClickResult> {
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持按钮回调');
+    const client = this.online();
+    try {
+      const result = await client.messages.clickInlineKeyboardButtonByPeer(
+        toPeerInput(peer),
+        BigInt(botAppId),
+        BigInt(seq),
+        buttonId,
+        callbackData ?? null,
+      );
+      return toInlineKeyboardClickResult(result);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(
+        `Cannot click inline keyboard button ${buttonId} (botAppId=${botAppId}) on ${peer.scene} ${peer.uin}#${seq}`,
+        error,
+      );
+      throw new AppError('bad_gateway', '按钮回调失败');
     }
   }
 

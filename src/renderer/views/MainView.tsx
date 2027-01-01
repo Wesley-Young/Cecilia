@@ -631,35 +631,44 @@ const ChatPane = memo(function ChatPane({
                 { onError: (error) => toast.danger(errorMessage(error)) },
               )
           : undefined,
-      invokeBotCommand: ({ command, enter, reply, bot, message }) => {
+      invokeBotCommand: ({ command, enter, reply, anchor, bot, message }) => {
         const mentionBot = scene === 'group' ? bot : undefined;
-        if (enter) {
+        if (enter && anchor !== 1) {
           if (!online) {
             toast.danger('离线中');
-            return;
+            return false;
           }
           if (selfMuted) {
             toast.danger(selfMuteNotice ?? '禁言中');
-            return;
+            return false;
           }
           if (isDeletedFriend) {
             toast.danger('已不是好友');
-            return;
+            return false;
           }
           if (unsupportedDataline) {
             toast.danger('暂不支持向此设备发送消息');
-            return;
+            return false;
           }
+          if (!mentionBot && !command.trim()) return false;
           const targetPeer: Peer = { scene, uin };
           const content = mentionBot
-            ? [
-                {
-                  type: 'mention' as const,
-                  uin: mentionBot.uin,
-                  name: mentionBot.name.replace(/^@/, '') || String(mentionBot.uin),
-                },
-                { type: 'text' as const, text: /^\s/.test(command) ? command : ` ${command}` },
-              ]
+            ? command
+              ? [
+                  {
+                    type: 'mention' as const,
+                    uin: mentionBot.uin,
+                    name: mentionBot.name.replace(/^@/, '') || String(mentionBot.uin),
+                  },
+                  { type: 'text' as const, text: /^\s/.test(command) ? command : ` ${command}` },
+                ]
+              : [
+                  {
+                    type: 'mention' as const,
+                    uin: mentionBot.uin,
+                    name: mentionBot.name.replace(/^@/, '') || String(mentionBot.uin),
+                  },
+                ]
             : [{ type: 'text' as const, text: command }];
           sendBotCommandMutate(
             { peer: targetPeer, content, reply: !dataline && reply && message ? message.seq : undefined },
@@ -672,11 +681,13 @@ const ChatPane = memo(function ChatPane({
               onError: (error) => toast.danger(errorMessage(error)),
             },
           );
-          return;
+          return true;
         }
-        if (!canCompose) return;
+        if (!canCompose) return false;
         if (!dataline && reply && message) setReplyTo(message);
-        composer.current?.insertCommand(command, mentionBot);
+        if (command || mentionBot) composer.current?.insertCommand(command, mentionBot);
+        if (anchor === 1) composer.current?.pickImages();
+        return true;
       },
     }),
     [

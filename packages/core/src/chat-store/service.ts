@@ -17,6 +17,7 @@ import {
   type GroupMemberIncreaseEvent,
   type GroupMuteEvent,
   type GroupWholeMuteEvent,
+  type InlineKeyboardClickResult,
   type NudgeEvent,
   type RemoteDatalineMessage,
   type RemoteMessage,
@@ -243,13 +244,14 @@ export class ChatStore {
       .where('scene', '=', peer.scene)
       .where('peer_uin', '=', peer.uin);
     const existing = await where.where('seq', '=', message.seq).executeTakeFirst();
+    const serializedKeyboard = message.inlineKeyboard ? JSON.stringify(message.inlineKeyboard) : null;
     if (existing) {
       const serialized = JSON.stringify(segments);
       const preserveLocal =
         existing.outgoing === 1 && shouldPreserveOutgoingOverLongMsgPlaceholder(existing.segments, segments);
       // `deliver` may have filled `seq` before the server's copy arrived, leaving local image or cross-session
-      // forwarded fileIds/empty forward resIds behind; rows stored before market-face metadata or LongMsg
-      // auto-expansion are also backfilled.
+      // forwarded fileIds/empty forward resIds behind; rows stored before market-face metadata, inline keyboards, or
+      // LongMsg auto-expansion are also backfilled.
       const hadLocalRecord = hasLocalRecord(existing.segments);
       const shouldRefreshSegments =
         !preserveLocal &&
@@ -259,14 +261,18 @@ export class ChatStore {
           needsForwardResIdBackfill(existing.segments, segments) ||
           needsLongMsgPlaceholderBackfill(existing.segments, segments) ||
           (live && existing.outgoing === 1 && existing.status === 'sent' && serialized !== existing.segments));
-      if (shouldRefreshSegments) {
+      const shouldRefreshKeyboard = serializedKeyboard !== null && existing.inline_keyboard !== serializedKeyboard;
+      if (shouldRefreshSegments || shouldRefreshKeyboard) {
         const updated = await this.db
           .updateTable('cecilia_messages')
-          .set({ segments: serialized })
+          .set({
+            ...(shouldRefreshSegments ? { segments: serialized } : {}),
+            ...(shouldRefreshKeyboard ? { inline_keyboard: serializedKeyboard } : {}),
+          })
           .where('id', '=', existing.id)
           .returningAll()
           .executeTakeFirst();
-        if (updated) await this.searchIndex.syncRow(updated);
+        if (updated && shouldRefreshSegments) await this.searchIndex.syncRow(updated);
         if (updated && hadLocalRecord) {
           this.records
             .prune()
@@ -302,6 +308,7 @@ export class ChatStore {
             anchor_seq: null,
             time: message.time,
             ...(keepLocalSegments ? {} : { segments: JSON.stringify(segments) }),
+            ...(serializedKeyboard !== null ? { inline_keyboard: serializedKeyboard } : {}),
             status: 'sent',
             client_seq: message.clientSeq,
           })
@@ -338,6 +345,7 @@ export class ChatStore {
         recall_operator_uin: null,
         recall_operator_name: null,
         recall_by_self: null,
+        inline_keyboard: serializedKeyboard,
       })
       .onConflict((conflict) => conflict.columns(['scene', 'peer_uin', 'seq']).doNothing())
       .returningAll()
@@ -433,6 +441,7 @@ export class ChatStore {
             recall_operator_uin: null,
             recall_operator_name: null,
             recall_by_self: null,
+            inline_keyboard: null,
           })
           .returningAll()
           .executeTakeFirst();
@@ -823,6 +832,7 @@ export class ChatStore {
         recall_operator_uin: null,
         recall_operator_name: null,
         recall_by_self: null,
+        inline_keyboard: null,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -986,6 +996,20 @@ export class ChatStore {
   reactionUsers(peer: Peer, seq: number, code: string, type: number): Promise<ReactionUser[]> {
     if (peer.scene !== 'group') throw new AppError('bad_request', '仅支持群聊消息表情回应');
     return this.reactions.getReactionUsers(peer.uin, seq, code, type);
+  }
+
+  /** Invokes a callback-type inline keyboard button (`0x112e_1`) attached to a friend or group message. */
+  async clickInlineKeyboardButton(
+    peer: Peer,
+    seq: number,
+    botAppId: string,
+    buttonId: string,
+    callbackData?: string,
+  ): Promise<InlineKeyboardClickResult> {
+    if (!this.client.self) throw new AppError('precondition_failed', '尚未登录');
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持按钮回调');
+    if (this.contacts.isDeletedFriend(peer)) throw new AppError('precondition_failed', '已不是好友，无法执行按钮操作');
+    return this.client.clickInlineKeyboardButton(peer, botAppId, seq, buttonId, callbackData);
   }
 
   /**

@@ -381,5 +381,18 @@ export function messageRoutes(store: ChatStore) {
         }),
       )
       .query(({ input }) => store.reactionUsers(input.peer, input.seq, input.code, input.type)),
+    clickInlineKeyboardButton: publicProcedure
+      .input(
+        z.object({
+          peer: peerInput,
+          seq: z.number().int().positive(),
+          botAppId: z.string().regex(/^\d+$/, '无效的机器人应用 ID'),
+          buttonId: z.string().min(1),
+          callbackData: z.string().optional(),
+        }),
+      )
+      .mutation(({ input }) =>
+        store.clickInlineKeyboardButton(input.peer, input.seq, input.botAppId, input.buttonId, input.callbackData),
+      ),
   };
 }

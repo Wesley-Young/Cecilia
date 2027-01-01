@@ -2031,6 +2031,9 @@ export default function MessageList({
                       memberLevelInfo={peer.scene === 'group' ? memberLevelInfo.data : undefined}
                       resolveSenderName={resolveSenderName}
                       canMentionAll={canMentionAll}
+                      online={online}
+                      selfUin={selfUin}
+                      selfRole={selfRole}
                       onMention={selecting ? undefined : onMention}
                       continued={row.continued}
                       followed={row.followed}

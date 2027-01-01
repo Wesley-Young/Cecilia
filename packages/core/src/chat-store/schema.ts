@@ -1,7 +1,7 @@
 import type { SchemaDefinition } from '@fraqjs/plugin-kysely';
 import { type Generated, type Selectable, sql } from 'kysely';
 
-import type { ChatMessage, MessageStatus } from '#core/model/message.ts';
+import type { ChatMessage, InlineKeyboard, MessageStatus } from '#core/model/message.ts';
 import type { Scene } from '#core/model/peer.ts';
 import type { SearchMessageType } from '#core/model/search.ts';
 import { mergeAdjacentTextSegments, type Segment } from '#core/model/segment.ts';
@@ -28,6 +28,8 @@ export interface MessageTable {
   recall_operator_uin: number | null;
   recall_operator_name: string | null;
   recall_by_self: number | null;
+  /** JSON of `InlineKeyboard`, or null when the message carries none. */
+  inline_keyboard: string | null;
 }
 
 export interface MessageReactionTable {
@@ -76,7 +78,21 @@ declare module '@fraqjs/plugin-kysely' {
 export type MessageRow = Selectable<MessageTable>;
 export type MessageReactionRow = Selectable<MessageReactionTable>;
 
+function parseInlineKeyboard(raw: string | null): InlineKeyboard | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as InlineKeyboard | null;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.rows) || parsed.rows.length === 0) {
+      return undefined;
+    }
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
 export function toChatMessage(row: MessageRow): ChatMessage {
+  const inlineKeyboard = parseInlineKeyboard(row.inline_keyboard);
   return {
     id: row.id,
     peer: { scene: row.scene, uin: row.peer_uin },
@@ -96,6 +112,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
             self: row.recall_by_self === 1,
           },
     reactions: [],
+    ...(inlineKeyboard ? { inlineKeyboard } : {}),
   };
 }
 
@@ -331,6 +348,11 @@ export const messageSchema: SchemaDefinition = {
           on cecilia_messages (id)
           where instr(segments, '"local:') > 0 or instr(segments, '"local-record:') > 0
         `.execute(db);
+      },
+    },
+    '014_message_inline_keyboard': {
+      async up(db) {
+        await db.schema.alterTable('cecilia_messages').addColumn('inline_keyboard', 'text').execute();
       },
     },
   },

@@ -2,6 +2,7 @@ import {
   type GroupMember,
   type GroupMemberLevelInfo,
   isRobotUin,
+  type MemberRole,
   memberName,
 } from '@acidify/cecilia-core/model/contact';
 import { type ChatMessage, noticeSegment, recallNoticeParts } from '@acidify/cecilia-core/model/message';
@@ -17,6 +18,7 @@ import { composeRendererChain } from '@/components/ExtensionRendererChain';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import Flash from '@/components/Flash';
 import GreyTip, { GreyTipPerson, GreyTipStaticContext } from '@/components/GreyTip';
+import { InlineKeyboardView } from '@/components/InlineKeyboardView';
 import { LinkPreviewList } from '@/components/LinkPreviewList';
 import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
@@ -57,6 +59,12 @@ interface Props {
   resolveSenderName: ((uin: number) => string | undefined) | undefined;
   /** Whether the current user may mention everyone (`@全体成员`) in this group. */
   canMentionAll: boolean;
+  /** Whether the account is currently online (used for interactive controls such as inline keyboard callbacks). */
+  online?: boolean;
+  /** Signed-in account UIN (used to evaluate inline keyboard user-permission restrictions). */
+  selfUin?: number;
+  /** Signed-in account role in the current group (used to evaluate manager-only inline keyboard buttons). */
+  selfRole?: MemberRole;
   /** Inserts a mention into the composer when an `@` segment is clicked; absent when offline or outside group chats. */
   onMention: ((uin: number | null, name: string) => void) | undefined;
   /** The previous message is from the same sender, so the name and avatar are not repeated. */
@@ -234,6 +242,9 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
     memberLevelInfo,
     resolveSenderName,
     canMentionAll,
+    online = true,
+    selfUin,
+    selfRole,
     onMention,
     continued,
     followed,
@@ -421,6 +432,16 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
     : undefined;
   const bubbleMaxWidthClass =
     align === 'left' ? 'max-w-[min(80%,calc(var(--message-font-size)*41))]' : 'max-w-(--bubble-max-w)';
+  const inlineKeyboard =
+    message.inlineKeyboard && message.inlineKeyboard.rows.length > 0 ? message.inlineKeyboard : undefined;
+  const hasVisibleBubble =
+    standalone ||
+    !inlineKeyboard ||
+    message.segments.some((segment) => segment.type !== 'text' || segment.text.length > 0);
+  const inlineKeyboardBot =
+    !outgoing && message.sender.uin > 0
+      ? { uin: message.sender.uin, name: senderName || String(message.sender.uin) }
+      : undefined;
 
   const bubbleBody = (
     <div className="relative flex max-w-full">
@@ -655,11 +676,28 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
             </div>
           )}
           <MessageRowContext.Provider value={rowContext}>
-            {menuMode ? (
-              <MessageMenuModeContext.Provider value={menuMode}>{bubbleBody}</MessageMenuModeContext.Provider>
-            ) : (
-              bubbleBody
-            )}
+            <div className={`flex max-w-full flex-col ${visualOutgoing ? 'items-end' : 'items-start'}`}>
+              {hasVisibleBubble &&
+                (menuMode ? (
+                  <MessageMenuModeContext.Provider value={menuMode}>{bubbleBody}</MessageMenuModeContext.Provider>
+                ) : (
+                  bubbleBody
+                ))}
+              {inlineKeyboard && (
+                <InlineKeyboardView
+                  keyboard={inlineKeyboard}
+                  message={message}
+                  bot={inlineKeyboardBot}
+                  interactive={!staticMode && !selecting && !recalling && hasFilePeer}
+                  online={online}
+                  selfUin={selfUin}
+                  selfRole={selfRole}
+                  className={`${hasVisibleBubble ? 'mt-1.5' : ''} w-full ${
+                    recalling || dimmed ? 'opacity-50 transition-opacity' : 'transition-opacity'
+                  }`}
+                />
+              )}
+            </div>
           </MessageRowContext.Provider>
           {(staticMode ? showLinkPreviews || showReactions : showLinkPreviews) && (
             <LinkPreviewList

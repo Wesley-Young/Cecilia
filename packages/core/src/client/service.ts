@@ -42,7 +42,12 @@ import type {
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
-import type { ForwardedMessage, RemoteDatalineMessage, RemoteMessage } from '#core/model/message.ts';
+import type {
+  ForwardedMessage,
+  InlineKeyboardClickResult,
+  RemoteDatalineMessage,
+  RemoteMessage,
+} from '#core/model/message.ts';
 import type { FriendNotification, GroupNotificationPage, GroupRequestType } from '#core/model/notification.ts';
 import type { Peer } from '#core/model/peer.ts';
 import type { ProtocolContextSnapshot, RawSsoPushPacket, RawSsoResponse } from '#core/model/protocol.ts';
@@ -270,6 +275,15 @@ export abstract class ChatClient {
     code: string,
     type: number,
   ): Promise<ReactionUser[]>;
+
+  /** Triggers a server callback (`0x112e_1`) for a callback-type inline keyboard button on a message. */
+  abstract clickInlineKeyboardButton(
+    peer: Peer,
+    botAppId: string,
+    seq: number,
+    buttonId: string,
+    callbackData?: string,
+  ): Promise<InlineKeyboardClickResult>;
 
   /** Messages up to and including `startSeq` (the latest when omitted), oldest first. At most 30. */
   abstract getHistory(peer: Peer, limit: number, startSeq?: number): Promise<RemoteMessage[]>;

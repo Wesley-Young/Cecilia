@@ -60,6 +60,7 @@ import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
 import {
   datalineSessionDedupKey,
   type ForwardedMessage,
+  type InlineKeyboardClickResult,
   type RemoteMessage,
   type Sender,
   type SenderMemberInfo,
@@ -1077,6 +1078,7 @@ export class MockClient extends ChatClient {
       ...(senderMember ? { senderMember: this.toSenderMember(senderMember) } : {}),
       segments,
       reactions: peer.scene === 'group' ? this.snapshotReactions(peer.uin, seq) : [],
+      ...(entry.inlineKeyboard ? { inlineKeyboard: structuredClone(entry.inlineKeyboard) } : {}),
       clientSeq: 0,
       random: 0,
     };
@@ -1265,6 +1267,29 @@ export class MockClient extends ChatClient {
       const found = members.find((candidate) => candidate.uin === uin);
       return { uin, nickname: found?.nickname ?? (uin === 99999 ? '已退群的老群友' : `用户 ${uin}`) };
     });
+  }
+
+  async clickInlineKeyboardButton(
+    peer: Peer,
+    _botAppId: string,
+    _seq: number,
+    buttonId: string,
+    callbackData?: string,
+  ): Promise<InlineKeyboardClickResult> {
+    if (peer.scene === 'dataline') throw new AppError('bad_request', '此设备会话暂不支持按钮回调');
+    this.ensureOnline();
+    await delay(280);
+    const key = callbackData || buttonId;
+    if (key === 'release:confirm') {
+      return { status: 0, promptText: '已提交发布流水线', promptType: 0, promptIcon: 2 };
+    }
+    if (key === 'release:recheck') {
+      return { status: 0, promptText: '所有构建项检查正常', promptType: 0, promptIcon: 2 };
+    }
+    if (key === 'release:abort') {
+      return { status: 1, promptText: '仅群主或管理员可中止流水线', promptType: 0, promptIcon: 1 };
+    }
+    return { status: 0, promptText: '操作已提交', promptType: 0, promptIcon: 0 };
   }
 
   private ensureMockReactions(group: number, seq: number) {

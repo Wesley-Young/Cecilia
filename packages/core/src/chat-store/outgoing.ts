@@ -224,6 +224,7 @@ export class OutgoingCoordinator {
           recall_operator_uin: null,
           recall_operator_name: null,
           recall_by_self: null,
+          inline_keyboard: null,
         })
         .returningAll()
         .executeTakeFirstOrThrow();
@@ -279,6 +280,7 @@ export class OutgoingCoordinator {
         recall_operator_uin: null,
         recall_operator_name: null,
         recall_by_self: null,
+        inline_keyboard: null,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -392,6 +394,7 @@ export class OutgoingCoordinator {
           recall_operator_uin: null,
           recall_operator_name: null,
           recall_by_self: null,
+          inline_keyboard: null,
         })
         .returningAll()
         .executeTakeFirstOrThrow();
@@ -489,6 +492,7 @@ export class OutgoingCoordinator {
           recall_operator_uin: null,
           recall_operator_name: null,
           recall_by_self: null,
+          inline_keyboard: null,
         })
         .returningAll()
         .executeTakeFirstOrThrow();

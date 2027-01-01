@@ -220,6 +220,7 @@ export const members: GroupMember[] = [
   member(10006, 'しゃま'),
   member(10007, '乙姬', { title: '音游' }),
   member(10008, 'シフォン', { card: '戚风' }),
+  member(2_854_196_306, '构建助手', { title: '机器人' }),
   member(10005, '一个名字特别特别特别长的群成员，长到要截断'),
   ...communityHandles.map((entry, index) =>
     member(10100 + index, entry.nickname, {

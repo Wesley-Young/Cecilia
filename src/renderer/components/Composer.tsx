@@ -541,6 +541,8 @@ export interface ComposerHandle {
   insertText: (text: string) => void;
   /** Inserts a QQ bot inline command (optionally prefixed with a bot mention in group chats) and focuses the composer. */
   insertCommand: (command: string, bot?: { uin: number; name: string }) => void;
+  /** Opens the native image picker and inserts selected images into the composer. */
+  pickImages: () => void;
   /** Replaces the composer content with a cached sent draft and focuses it for editing. */
   restore: (draft: ComposerDraft) => void;
   /** Handles OS files dropped anywhere in the chat area: inline images insert at `at` (or end), other files prompt. */
@@ -809,6 +811,7 @@ function Editor({
   const uploadingFile = usePeerUpload(peer, 'chat');
   const containerRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const imagePickerRef = useRef<HTMLInputElement>(null);
   const onHeightChangeRef = useRef(onHeightChange);
   onHeightChangeRef.current = onHeightChange;
   const uploadingFileRef = useRef(uploadingFile);
@@ -1185,6 +1188,10 @@ function Editor({
           if (nodes.length > 0) selection.insertNodes(nodes);
         });
         editor.focus();
+      },
+      pickImages() {
+        if (disabled) return;
+        imagePickerRef.current?.click();
       },
       restore(draft) {
         if (disabled) return;
@@ -2009,6 +2016,21 @@ function Editor({
             dropping && !disabled ? 'border-accent ring-2 ring-accent' : 'border-separator focus-within:border-border'
           }`}
         >
+          <input
+            ref={imagePickerRef}
+            type="file"
+            accept="image/*"
+            multiple
+            tabIndex={-1}
+            aria-hidden="true"
+            className="hidden"
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              if (files.length === 0 || disabled) return;
+              takeFiles({ images: files, files: [], skippedDirectories: 0 });
+            }}
+          />
           <div inert={!replyTo} data-open={Boolean(replyTo)} className="collapsible-row">
             <div className="collapsible-row__inner">
               {shownReply && <ReplyBar key={shownReply.id} message={shownReply} onCancel={onCancelReply} />}

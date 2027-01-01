@@ -1,5 +1,7 @@
 import {
   type ForwardedMessage as AcidifyForwardedMessage,
+  type InlineKeyboard as AcidifyInlineKeyboard,
+  type InlineKeyboardClickResult as AcidifyInlineKeyboardClickResult,
   DatalineDeviceType,
   type DatalineMessage,
   type GroupMessageReactionUser,
@@ -15,6 +17,8 @@ import { AppError } from '#core/errors.ts';
 import {
   datalineSessionDedupKey,
   type ForwardedMessage,
+  type InlineKeyboard,
+  type InlineKeyboardClickResult,
   type NudgeEvent,
   type RemoteDatalineMessage,
   type RemoteMessage,
@@ -45,6 +49,59 @@ function toMessageReactions(reactions: readonly IncomingMessageReaction[]) {
     result.push({ code, type: item.type, count: item.count, isAdded: item.isAdded, sampleUins: [] });
   }
   return result;
+}
+
+function toInlineKeyboard(keyboard: AcidifyInlineKeyboard | null | undefined): InlineKeyboard | undefined {
+  if (!keyboard) return undefined;
+  const rows = keyboard.rows
+    .map((row) => ({
+      buttons: row.buttons.map((button) => {
+        const modal = button.action.modal;
+        return {
+          id: button.id,
+          label: button.label,
+          visitedLabel: button.visitedLabel,
+          style: button.style,
+          action: {
+            type: button.action.type,
+            data: button.action.data,
+            unsupportTips: button.action.unsupportTips,
+            permission: {
+              type: button.action.permission.type,
+              specifyRoleIds: [...button.action.permission.specifyRoleIds],
+              specifyUserIds: [...button.action.permission.specifyUserIds],
+            },
+            isReply: button.action.isReply,
+            enter: button.action.enter,
+            anchor: button.action.anchor,
+            clickLimit: button.action.clickLimit,
+            modal:
+              modal && (modal.content || modal.confirmText || modal.cancelText)
+                ? {
+                    content: modal.content,
+                    confirmText: modal.confirmText,
+                    cancelText: modal.cancelText,
+                  }
+                : null,
+          },
+        };
+      }),
+    }))
+    .filter((row) => row.buttons.length > 0);
+  if (rows.length === 0) return undefined;
+  return {
+    botAppId: keyboard.botAppId.toString(),
+    rows,
+  };
+}
+
+export function toInlineKeyboardClickResult(result: AcidifyInlineKeyboardClickResult): InlineKeyboardClickResult {
+  return {
+    status: result.status,
+    promptText: result.promptText,
+    promptType: result.promptType,
+    promptIcon: result.promptIcon,
+  };
 }
 
 export function toReactionUser(user: GroupMessageReactionUser): ReactionUser {
@@ -156,6 +213,7 @@ export function toRemoteMessage(message: IncomingMessage): RemoteMessage | undef
           role: toMemberRole(extra.role),
         }
       : undefined;
+  const inlineKeyboard = toInlineKeyboard(message.inlineKeyboard);
   return {
     peer,
     seq: Number(message.sequence),
@@ -165,6 +223,7 @@ export function toRemoteMessage(message: IncomingMessage): RemoteMessage | undef
     ...(senderMember ? { senderMember } : {}),
     segments: toSegments(message.segments),
     reactions: peer.scene === 'group' ? toMessageReactions(message.reactions) : [],
+    ...(inlineKeyboard ? { inlineKeyboard } : {}),
     clientSeq: Number(message.clientSequence),
     random: message.random,
   };

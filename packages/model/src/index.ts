@@ -382,6 +382,81 @@ export type NoticeSegment =
   | GroupWholeMuteSegment
   | GroupEssenceSegment;
 
+/** Confirmation dialog shown before executing a QQ bot inline keyboard button action. */
+export interface InlineKeyboardModal {
+  content: string;
+  confirmText: string;
+  cancelText: string;
+}
+
+/** Permission scope controlling which users may click a QQ bot inline keyboard button. */
+export interface InlineKeyboardPermission {
+  /** `0` = specified users, `1` = group/channel managers, `2` = everyone, `3` = specified guild roles. */
+  type: number;
+  specifyRoleIds: string[];
+  specifyUserIds: string[];
+}
+
+/** Action payload triggered when a QQ bot inline keyboard button is clicked. */
+export interface InlineKeyboardAction {
+  /** `0` = jump link, `1` = server callback, `2` = bot command / input. */
+  type: number;
+  data: string;
+  unsupportTips: string;
+  permission: InlineKeyboardPermission;
+  isReply: boolean;
+  enter: boolean;
+  /** `1` = invoke media/image picker on command buttons. */
+  anchor: number;
+  clickLimit: number;
+  modal: InlineKeyboardModal | null;
+}
+
+/** One interactive button inside a QQ bot inline keyboard row. */
+export interface InlineKeyboardButton {
+  id: string;
+  label: string;
+  visitedLabel: string;
+  /** `0` = grey outline, `1` = blue outline, `3` = red outline/text, `4` = blue filled. */
+  style: number;
+  action: InlineKeyboardAction;
+}
+
+/** One horizontal row of inline keyboard buttons. */
+export interface InlineKeyboardRow {
+  buttons: InlineKeyboardButton[];
+}
+
+/** Interactive button grid attached below a QQ bot message. */
+export interface InlineKeyboard {
+  /** Bot application ID encoded as a decimal string (uint64 in the protocol). */
+  botAppId: string;
+  rows: InlineKeyboardRow[];
+}
+
+/** Server response returned after invoking a callback-type inline keyboard button (`0x112e_1`). */
+export interface InlineKeyboardClickResult {
+  /** `0` indicates success; non-zero indicates an error or rejection from the bot/server. */
+  status: number;
+  promptText: string;
+  promptType: number;
+  promptIcon: number;
+}
+
+/** One-line summary of an inline keyboard when a message carries no visible body segments. */
+export function summarizeInlineKeyboard(keyboard: InlineKeyboard): string {
+  const labels: string[] = [];
+  for (const row of keyboard.rows) {
+    for (const button of row.buttons) {
+      const text = button.label.trim();
+      if (text) labels.push(text);
+      if (labels.length >= 3) break;
+    }
+    if (labels.length >= 3) break;
+  }
+  return labels.length > 0 ? `[按钮] ${labels.join(' / ')}` : '[交互按钮]';
+}
+
 /** A message as the local store keeps it. */
 export interface ChatMessage {
   /** Local row id; stable from the moment a message is sent, before the server assigns `seq`. */
@@ -401,6 +476,8 @@ export interface ChatMessage {
   recalledBy: RecallOperator | null;
   /** Group message emoji reactions in display order; always empty for friend messages. */
   reactions: MessageReaction[];
+  /** Optional QQ bot inline keyboard attached below the message bubble. */
+  inlineKeyboard?: InlineKeyboard | undefined;
 }
 
 /** One message inside a forwarded bundle, as returned by the server. */

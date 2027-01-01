@@ -18,7 +18,7 @@ import type {
   ImportedConversationMeta,
   ImportFinalizeResult,
 } from '#core/model/import.ts';
-import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
+import { type ChatMessage, noticeSegment, recallNotice, summarizeInlineKeyboard } from '#core/model/message.ts';
 import { datalineNameOf, type Peer, peerKey } from '#core/model/peer.ts';
 import { formatNoticeText, mergeAdjacentTextSegments, summarize } from '#core/model/segment.ts';
 
@@ -27,7 +27,8 @@ function previewInfo(message: ChatMessage) {
   if (recall !== undefined) return { summary: recall, senderUin: 0, senderName: '' };
   const notice = noticeSegment(message);
   if (notice !== undefined) return { summary: formatNoticeText(notice), senderUin: 0, senderName: '' };
-  const text = summarize(message.segments);
+  const text =
+    summarize(message.segments) || (message.inlineKeyboard ? summarizeInlineKeyboard(message.inlineKeyboard) : '');
   if (message.peer.scene === 'group' && !message.outgoing) {
     return {
       summary: `${message.sender.name}: ${text}`,
@@ -144,6 +145,7 @@ export class ImportService {
             recall_operator_uin: message.recallOperatorUin,
             recall_operator_name: message.recallOperatorName,
             recall_by_self: message.recallBySelf === null ? null : message.recallBySelf ? 1 : 0,
+            inline_keyboard: null,
           })
           .onConflict((oc) => oc.columns(['scene', 'peer_uin', 'seq']).doNothing())
           .returning('id')
