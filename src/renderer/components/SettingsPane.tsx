@@ -130,7 +130,10 @@ import {
   defaultMessageFontSize,
   defaultTheme,
   defaultZoom,
+  fontStyleLabels,
+  fontStyles,
   isColorMode,
+  isFontStyle,
   isValidCssFontFamily,
   maxMessageFontSize,
   maxZoom,
@@ -534,6 +537,7 @@ function AppearanceSection() {
   const darkTheme = appearance?.darkTheme ?? defaultTheme;
   const dark = useDarkMode();
   const uiFont = appearance?.uiFont ?? '';
+  const fontStyle = appearance?.fontStyle ?? 'antialiased';
   // Zooming rescales the page under the pointer, so a drag only previews the value and releasing applies it.
   const [zoomDraft, setZoomDraft] = useState<number>();
   const savedZoom =
@@ -933,6 +937,40 @@ function AppearanceSection() {
           </Button>
         </div>
       </form>
+
+      {isMac && (
+        <div className="rounded-2xl border border-separator bg-surface p-5">
+          <span id="font-style-label" className="font-semibold text-sm">
+            字体风格
+          </span>
+          <ToggleButtonGroup
+            aria-labelledby="font-style-label"
+            selectionMode="single"
+            disallowEmptySelection
+            fullWidth
+            isDisabled={appearance === undefined}
+            selectedKeys={[fontStyle]}
+            onSelectionChange={(keys) => {
+              const [next] = keys;
+              if (typeof next === 'string' && isFontStyle(next) && next !== fontStyle) {
+                save({ fontStyle: next }).catch(() => {});
+              }
+            }}
+            className="mt-4"
+          >
+            {fontStyles.map((id, index) => (
+              <ToggleButton key={id} id={id}>
+                {index > 0 && (
+                  <ToggleButtonGroup.Separator
+                    className={id === fontStyle || fontStyles[index - 1] === fontStyle ? 'opacity-0' : undefined}
+                  />
+                )}
+                {fontStyleLabels[id]}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        </div>
+      )}
 
       <div className="rounded-2xl border border-separator bg-surface p-5">
         <Switch

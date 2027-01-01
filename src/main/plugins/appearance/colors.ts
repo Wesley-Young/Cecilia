@@ -368,8 +368,12 @@ function rule(selector: string, entries: Record<string, string>) {
  */
 export function appearanceCss(input: AppearanceInput): string {
   const { prefs, systemAccent } = input;
+  const nativeFont = prefs.fontStyle === 'native';
   const root: Record<string, string> = {
     '--font-ui': prefs.uiFont || systemFontVar,
+    '--font-smoothing': nativeFont ? 'auto' : 'antialiased',
+    '--cecilia-weight-item': nativeFont ? '400' : '500',
+    ...(nativeFont ? { '--font-weight-semibold': '500', '--font-weight-bold': '600' } : {}),
     '--message-font-size': `${prefs.messageFontSize / 16}rem`,
     'dynamic-range-limit': prefs.hdr ? 'no-limit' : 'standard',
   };

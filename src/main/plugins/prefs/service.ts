@@ -55,6 +55,10 @@ export type TelemetryConsent = 'unset' | 'granted' | 'denied';
 export const accentPresets = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'] as const;
 export type AccentPreset = (typeof accentPresets)[number];
 
+/** macOS font rendering style: antialiased (Cecilia default) or native (CoreText smoothing with QQ-like weight ladder). */
+export const fontStyles = ['antialiased', 'native'] as const;
+export type FontStyle = (typeof fontStyles)[number];
+
 /** A preset, the OS accent color, or a color the user picked. */
 export type AccentColor = AccentPreset | 'system' | 'custom';
 
@@ -87,6 +91,8 @@ export interface AppearancePrefs {
   darkTheme: string;
   /** CSS `font-family` for the interface; empty means the system default. */
   uiFont: string;
+  /** macOS font rendering and weight style (`antialiased` or `native`). */
+  fontStyle: FontStyle;
   /** Message text size in px. */
   messageFontSize: number;
   /** Whether HDR media may exceed SDR brightness. */
@@ -101,6 +107,7 @@ const defaultAppearance: AppearancePrefs = {
   lightTheme: defaultTheme,
   darkTheme: defaultTheme,
   uiFont: '',
+  fontStyle: 'antialiased',
   messageFontSize: defaultMessageFontSize,
   hdr: false,
 };
@@ -157,6 +164,10 @@ export function isAccentColor(value: unknown): value is AccentColor {
   return value === 'system' || value === 'custom' || (accentPresets as readonly unknown[]).includes(value);
 }
 
+function isFontStyle(value: unknown): value is FontStyle {
+  return (fontStyles as readonly unknown[]).includes(value);
+}
+
 export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 }
@@ -199,6 +210,7 @@ function mergeAppearance(base: AppearancePrefs, raw: unknown): AppearancePrefs {
     lightTheme: isThemeChoice(record.lightTheme, false) ? record.lightTheme : base.lightTheme,
     darkTheme: isThemeChoice(record.darkTheme, true) ? record.darkTheme : base.darkTheme,
     uiFont: uiFont ?? base.uiFont,
+    fontStyle: isFontStyle(record.fontStyle) ? record.fontStyle : base.fontStyle,
     messageFontSize: isMessageFontSize(record.messageFontSize) ? record.messageFontSize : base.messageFontSize,
     hdr: typeof record.hdr === 'boolean' ? record.hdr : base.hdr,
   };

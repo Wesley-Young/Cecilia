@@ -310,7 +310,7 @@ function EssenceCard({
                   name={sender}
                   title={sender}
                   placement="bottom"
-                  className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm font-medium text-foreground text-sm leading-5 transition-colors hover:text-accent"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm font-item text-foreground text-sm leading-5 transition-colors hover:text-accent"
                 >
                   {isRobotUin(message.senderUin) && <RobotIcon />}
                   <span className="truncate">{sender}</span>
@@ -318,7 +318,7 @@ function EssenceCard({
               </div>
             ) : (
               <span className="flex min-w-0 items-center gap-1">
-                <span className="truncate font-medium text-sm leading-5" title={sender}>
+                <span className="truncate font-item text-sm leading-5" title={sender}>
                   {sender}
                 </span>
               </span>

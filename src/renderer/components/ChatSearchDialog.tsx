@@ -188,7 +188,7 @@ function SearchHitPreview({
       <div className="flex items-center gap-2.5">
         <FileIcon name={fileSegment.name} size="md" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="truncate font-medium text-foreground text-xs">
+          <p className="truncate font-item text-foreground text-xs">
             <HighlightedText text={fileSegment.name} query={query} />
           </p>
           {sizeText && <span className="text-[11px] text-muted tabular-nums">{sizeText}</span>}
@@ -254,7 +254,7 @@ function SearchHitPreview({
       <div className="flex items-start gap-2">
         <MessagesSquare className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="truncate font-medium text-foreground text-xs">
+          <p className="truncate font-item text-foreground text-xs">
             <HighlightedText text={title} query={query} />
           </p>
           <p className="line-clamp-1 break-words text-muted text-xs">
@@ -273,7 +273,7 @@ function SearchHitPreview({
         <div className="flex items-start gap-2">
           <Link2 className="mt-0.5 size-3.5 shrink-0 text-muted" aria-hidden="true" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <p className="line-clamp-1 break-words font-medium text-foreground text-xs">
+            <p className="line-clamp-1 break-words font-item text-foreground text-xs">
               <HighlightedText text={parsed.title} query={query} />
             </p>
             {subtitle && (
@@ -447,7 +447,7 @@ const SearchHitRow = memo(function SearchHitRow({ hit, query, filterType, jumpin
       >
         <div className="flex items-center gap-2">
           <PeerAvatar peer={senderAvatarPeer(hit)} name={hit.sender.name} size="xs" />
-          <span className="min-w-0 flex-1 truncate font-medium text-foreground text-xs">{hit.sender.name}</span>
+          <span className="min-w-0 flex-1 truncate font-item text-foreground text-xs">{hit.sender.name}</span>
           <span className="shrink-0 text-[11px] text-muted tabular-nums">{listTime(hit.time)}</span>
         </div>
         <SearchHitPreview hit={hit} query={query} filterType={filterType} />
@@ -950,7 +950,7 @@ function ChatSearchContent({
                                 <PeerAvatar peer={avatarPeer} name={sender.name} size="xs" />
                                 <span className="flex min-w-0 flex-1 items-center gap-1">
                                   {isRobotUin(sender.uin) && <RobotIcon />}
-                                  <span className="min-w-0 truncate font-medium text-foreground text-xs">
+                                  <span className="min-w-0 truncate font-item text-foreground text-xs">
                                     {sender.name}
                                   </span>
                                   {sender.isSelf && <span className="shrink-0 text-[11px] text-muted">我</span>}

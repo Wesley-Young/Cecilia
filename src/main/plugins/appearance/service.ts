@@ -84,7 +84,11 @@ export class AppearanceService {
   }
 
   css(): string {
-    return appearanceCss({ prefs: this.prefs.get().appearance, systemAccent: this.systemAccent });
+    const prefs = this.prefs.get().appearance;
+    return appearanceCss({
+      prefs: process.platform === 'darwin' ? prefs : { ...prefs, fontStyle: 'antialiased' },
+      systemAccent: this.systemAccent,
+    });
   }
 
   windowBackground(dark: boolean): string {

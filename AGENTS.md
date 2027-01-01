@@ -81,6 +81,7 @@
 
 - 颜色只用 HeroUI 和 `styles.css` 中的语义变量，不写死色值（二维码需要的白底除外）；配色须兼顾深浅色与全部主题色（浅底高亮用 `bg-accent-soft` / `text-accent-soft-foreground`，避免直接用 `text-accent` 导致黄色等主题对比度不足）。
 - 默认使用系统字体（由 `styles.css` 的 `--font-ui` 控制），组件不另设字体。QQ 号、群号、QID、URL、版本号等机器可读的值用 `font-mono`，动态数字与时间用 `tabular-nums`。
+- 字体渲染与字重阶梯由 `/appearance.css` 的 `fontStyle`（macOS 下提供 `Cecilia` / `原生` 双风格）统一驱动，组件不直接写 `antialiased` 或写死 `-webkit-font-smoothing`，也不混用局部平滑模式（深色模式下会导致字重层级倒挂）；`styles.css` 的 `body` 基础规则留在 `@layer base`，避免压过 `custom.css` 的 `insertCSS` author 注入。字重按语义分层：高密度列表主名称（会话/联系人/账号/搜索/群文件/群精华条目）、侧栏顶栏昵称与引用/回复作者用 `font-item`（`Cecilia` 为 `500`，`原生` 回落为 `400`）；卡片主标题、按钮、未读角标等结构强调保留 `font-medium`（`500`）；页面/面板/聊天顶栏/设置卡片标题、Markdown 标题与加粗以及消息内 `@提及` 用 `font-semibold`（`Cecilia` 为 `600`，`原生` 映射为 `500`）；不直接使用 `font-bold`，避免 `PingFang SC` 触发伪粗体。
 - 通用图标用 lucide。
 - 优先使用 HeroUI 组件与项目公共封装：分段切换用 `Tabs`，状态和属性标签用 `Chip`，右键菜单用 `ContextMenu` / `ContextMenuItem`，不手写同类基础控件。
 - 信息呈现不准用 `·` 等分隔符简单罗列多个字段，应结合层级与语义，灵活运用间距、换行、图标、`Chip`、键值行等视觉元素组织内容。

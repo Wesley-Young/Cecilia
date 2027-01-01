@@ -242,7 +242,7 @@ const ConversationRow = memo(function ConversationRow({
           <PeerAvatar peer={conversation.peer} name={conversation.name} onAccent={active} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-2">
-              <span className="truncate font-medium text-sm">{conversation.name}</span>
+              <span className="truncate font-item text-sm">{conversation.name}</span>
               <ExtensionSlot name="conversation.item.badges" props={{ conversation, active }} />
               {readOnly && (
                 <UserX className={`size-3 shrink-0 ${active ? 'opacity-80' : 'text-muted'}`} aria-label="已不是好友" />
@@ -383,7 +383,7 @@ const AssistantRow = memo(function AssistantRow({
           </Avatar>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="truncate font-medium text-sm">群助手</span>
+              <span className="truncate font-item text-sm">群助手</span>
               {summary.unreadGroups > 0 && (
                 <Chip size="sm" variant="soft" color="accent" className="h-5 shrink-0 px-1.5 text-[11px] tabular-nums">
                   {summary.unreadGroups} 个未读
@@ -453,7 +453,7 @@ const ShieldedRow = memo(function ShieldedRow({ summary, onOpen }: { summary: Sh
           </Avatar>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
-              <span className="truncate font-medium text-sm">已屏蔽的群</span>
+              <span className="truncate font-item text-sm">已屏蔽的群</span>
             </div>
             <div className="flex h-5 items-center gap-2">
               <span className="truncate text-muted text-xs">
@@ -516,7 +516,7 @@ const ContactRow = memo(function ContactRow({
       >
         <PeerAvatar peer={peer} name={name} onAccent={active} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate font-medium text-sm">{name}</span>
+          <span className="truncate font-item text-sm">{name}</span>
           <span className={`h-5 truncate font-mono text-xs leading-5 ${active ? 'opacity-80' : 'text-muted'}`}>
             {peer.uin}
           </span>

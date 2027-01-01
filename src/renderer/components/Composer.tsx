@@ -260,7 +260,7 @@ function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () =>
     <div className="mx-2 mt-2 flex shrink-0 items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs motion-safe:animate-bar-enter">
       <Quote className="size-3.5 shrink-0 text-muted" aria-label="引用" />
       <p className="min-w-0 flex-1 truncate">
-        <span className="font-medium">{senderName}</span>
+        <span className="font-item">{senderName}</span>
         <span className="text-muted">
           ：<InlineSummary segments={message.segments} transformText={transformText} />
         </span>

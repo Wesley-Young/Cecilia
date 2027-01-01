@@ -815,8 +815,8 @@ function MentionView({
       }
       className={
         clickable
-          ? 'cursor-pointer rounded-xs font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus'
-          : 'font-medium'
+          ? 'cursor-pointer rounded-xs font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus'
+          : 'font-semibold'
       }
       {...{
         [mentionUinAttr]: isAll ? 'all' : String(segment.uin),
@@ -1061,7 +1061,7 @@ export function ReplyQuote({
     <>
       <span className={`absolute inset-y-0 left-0 w-[3px] bg-accent ${missing ? 'opacity-40' : ''}`} />
       <span className="block min-w-0 flex-1 py-px text-[0.857em] leading-[1.45]">
-        {displayName && <span className="block truncate font-medium text-accent-soft-foreground">{displayName}</span>}
+        {displayName && <span className="block truncate font-item text-accent-soft-foreground">{displayName}</span>}
         <span className={`block truncate ${missing ? 'italic opacity-70' : ''}`}>
           {missing ? '原消息不可用' : <InlineSummary segments={segment.segments} transformText={transformText} />}
         </span>

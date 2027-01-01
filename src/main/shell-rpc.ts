@@ -87,6 +87,7 @@ import type {
 } from '#main/plugins/ntqq-import/schema.ts';
 import {
   accentPresets,
+  fontStyles,
   maxFaceCachePackages,
   maxImageCacheMb,
   maxMessageFontSize,
@@ -1185,6 +1186,7 @@ export function createShellRouter(
                 lightTheme: z.string().refine((value) => isThemeChoice(value, false)),
                 darkTheme: z.string().refine((value) => isThemeChoice(value, true)),
                 uiFont: z.string().max(300),
+                fontStyle: z.enum(fontStyles),
                 messageFontSize: z.number().int().min(minMessageFontSize).max(maxMessageFontSize),
                 hdr: z.boolean(),
               })

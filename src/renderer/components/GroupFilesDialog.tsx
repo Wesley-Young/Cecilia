@@ -86,7 +86,7 @@ function FolderRow({
       >
         <FolderIcon size="md" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate font-medium text-sm leading-snug" title={folder.name}>
+          <span className="truncate font-item text-sm leading-snug" title={folder.name}>
             {folder.name}
           </span>
           {creator && <span className="truncate text-muted text-xs leading-4">{creator}</span>}
@@ -190,7 +190,7 @@ function FileRow({
     <>
       <FileIcon name={file.name} size="md" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate font-medium text-sm leading-snug" title={file.name}>
+        <span className="truncate font-item text-sm leading-snug" title={file.name}>
           {file.name}
         </span>
         {downloading ? (

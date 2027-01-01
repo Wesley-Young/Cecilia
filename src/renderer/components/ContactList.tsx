@@ -279,7 +279,7 @@ function NotificationEntryButton({
       aria-label={unread > 0 ? `${label}，${unread} 条未读` : label}
       onClick={onClick}
       className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-        active ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-default-hover'
+        active ? 'bg-accent font-item text-accent-foreground' : 'hover:bg-default-hover'
       }`}
     >
       <Icon className={`size-4 shrink-0 ${active ? '' : 'text-muted'}`} aria-hidden="true" />
@@ -467,7 +467,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                     className={`size-3.5 shrink-0 transition-transform duration-200 ease-spring-gentle ${row.open ? 'rotate-90' : ''}`}
                   />
                   {row.special && <Heart className="size-3 shrink-0" aria-hidden="true" />}
-                  <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
+                  <span className="min-w-0 flex-1 truncate font-item">{row.name}</span>
                   <span className="shrink-0 tabular-nums opacity-70">{row.count}</span>
                 </button>
               </div>
@@ -509,7 +509,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                 <PeerAvatar peer={row.peer} name={row.name} size="sm" onAccent={active} />
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="flex min-w-0 items-center gap-1">
-                    <span className="min-w-0 truncate font-medium text-sm">{row.name}</span>
+                    <span className="min-w-0 truncate font-item text-sm">{row.name}</span>
                     {row.specialCare && (
                       <Heart
                         aria-label="特别关心"

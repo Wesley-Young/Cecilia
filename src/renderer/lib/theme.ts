@@ -40,6 +40,20 @@ export const accentColorLabels = {
   custom: '自定义',
 } satisfies Record<AccentColor, string>;
 
+/** macOS font rendering and weight style. */
+export type FontStyle = Appearance['fontStyle'];
+
+export const fontStyles: readonly FontStyle[] = ['antialiased', 'native'];
+
+export const fontStyleLabels = {
+  antialiased: 'Cecilia',
+  native: '原生',
+} satisfies Record<FontStyle, string>;
+
+export function isFontStyle(value: string): value is FontStyle {
+  return (fontStyles as readonly string[]).includes(value);
+}
+
 /** A built-in color theme as the settings list it; `default`, `tinted`, and `custom` stand for Cecilia's own surface modes. */
 export type ThemeSummary = ShellOutputs['system']['themes'][number];
 

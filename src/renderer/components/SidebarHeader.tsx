@@ -49,7 +49,7 @@ export default function SidebarHeader({ state, onOpenUpdater }: { state: LoginSt
       <div className={sidebarHeaderClass}>
         <AppLogo size="sm" />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-sm leading-5">Cecilia</span>
+          <span className="truncate font-item text-sm leading-5">Cecilia</span>
           <span className="flex items-center gap-1.5 text-[11px] text-warning-soft-foreground leading-4">
             {busy ? <Spinner size="sm" color="current" className="size-3" /> : <WifiOff className="size-3 shrink-0" />}
             <span className="truncate">{backend.data.error ?? backendConnectionLabels[backend.data.connection]}</span>
@@ -99,7 +99,7 @@ export default function SidebarHeader({ state, onOpenUpdater }: { state: LoginSt
         <>
           <AppLogo size="sm" />
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate font-medium text-sm leading-5">Cecilia</span>
+            <span className="truncate font-item text-sm leading-5">Cecilia</span>
             <span className="flex items-center gap-1.5 text-[11px] text-muted leading-4">
               <Spinner size="sm" color="current" className="size-3" />
               <span className="truncate">正在同步…</span>
@@ -124,7 +124,7 @@ export default function SidebarHeader({ state, onOpenUpdater }: { state: LoginSt
             previewable={!canOpenMenu}
           />
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate font-medium text-sm leading-5">{self.nickname}</span>
+            <span className="truncate font-item text-sm leading-5">{self.nickname}</span>
             {syncing ? (
               <span className="flex items-center gap-1.5 text-[11px] text-muted leading-4">
                 <Spinner size="sm" color="current" className="size-3" />
@@ -146,7 +146,7 @@ export default function SidebarHeader({ state, onOpenUpdater }: { state: LoginSt
       <>
         <AppLogo size="sm" />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium text-sm leading-5">Cecilia</span>
+          <span className="truncate font-item text-sm leading-5">Cecilia</span>
           <span
             className={`flex items-center gap-1.5 text-[11px] leading-4 ${offline ? 'text-warning-soft-foreground' : 'text-muted'}`}
           >
@@ -230,9 +230,7 @@ export default function SidebarHeader({ state, onOpenUpdater }: { state: LoginSt
                 >
                   <PeerAvatar peer={{ scene: 'friend', uin: profile.uin }} name={displayName} size="sm" />
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span
-                      className={`truncate text-sm leading-5 ${nickname ? 'font-medium' : 'font-mono font-medium'}`}
-                    >
+                    <span className={`truncate text-sm leading-5 ${nickname ? 'font-item' : 'font-mono font-item'}`}>
                       {displayName}
                     </span>
                     {nickname && (

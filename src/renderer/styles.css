@@ -8,6 +8,7 @@
 
 @theme inline {
   --font-sans: var(--font-ui);
+  --font-weight-item: var(--cecilia-weight-item, 500);
   --text-message: var(--message-font-size);
   --color-bubble-out: var(--bubble-out);
   --color-bubble-out-foreground: var(--bubble-out-foreground);
@@ -483,16 +484,20 @@
   --accent-foreground: var(--accent-system-dark-foreground);
 }
 
-html,
-body,
-#root {
-  height: 100%;
-}
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
 
-body {
-  @apply bg-background text-foreground font-sans antialiased;
-  overflow: hidden;
-  user-select: none;
+  body {
+    @apply bg-background text-foreground font-sans;
+    -webkit-font-smoothing: var(--font-smoothing, antialiased);
+    -moz-osx-font-smoothing: grayscale;
+    overflow: hidden;
+    user-select: none;
+  }
 }
 
 /* Message text is the one thing people copy. */
