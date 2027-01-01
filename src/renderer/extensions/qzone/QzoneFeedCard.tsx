@@ -9,15 +9,38 @@ import {
   qzoneAppLabel,
   qzoneSpaceUrl,
 } from '@acidify/cecilia-core/model/qzone';
-import { Button, Popover } from '@heroui/react';
-import { ChevronDown, ChevronRight, ExternalLink, Heart, MessageSquare, Play, Repeat2, Smartphone } from 'lucide-react';
-import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, Dropdown, Popover, toast } from '@heroui/react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Heart,
+  Link2,
+  MessageSquare,
+  Play,
+  Repeat2,
+  Smartphone,
+  ZoomIn,
+} from 'lucide-react';
+import {
+  type MouseEvent,
+  memo,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Pressable } from 'react-aria-components';
 
+import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { type InlineFaceSize, inlineFaceSizeClass } from '@/components/FaceView';
 import { type GalleryItem, useImageViewer } from '@/components/ImageViewer';
 import PeerAvatar from '@/components/PeerAvatar';
+import { useVideoViewer } from '@/components/VideoViewer';
 import { useAnimatedFace, useFaceDetailByEmCode } from '@/lib/faces';
 import { messageTime, videoDuration } from '@/lib/format';
 import { qzoneMediaUrl } from '@/lib/image-cache';
@@ -473,6 +496,141 @@ function FeedImageTile({
   );
 }
 
+function FeedVideoTile({
+  video,
+  galleryId,
+  index,
+  authorName,
+  webUrl,
+  onSelectGallery,
+}: {
+  video: Extract<QzoneMediaItem, { type: 'video' }>;
+  galleryId: string;
+  index: number;
+  authorName: string;
+  webUrl: string;
+  onSelectGallery: (items: readonly GalleryItem[]) => void;
+}) {
+  const openLink = useExternalLink();
+  const openImageViewer = useImageViewer();
+  const openVideoViewer = useVideoViewer();
+  const [menuAt, setMenuAt] = useState<MenuPosition>();
+
+  const coverSrc = qzoneMediaUrl(video.coverUrl);
+  const directUrl = video.url ?? '';
+  const hasDirectUrl = directUrl.length > 0;
+  const httpVideoUrl = /^https?:\/\//.test(directUrl) ? directUrl : '';
+  const browserUrl = httpVideoUrl || webUrl;
+  const duration = video.duration ? videoDuration(video.duration) : '';
+
+  const playVideo = () => {
+    if (hasDirectUrl && openVideoViewer) {
+      openVideoViewer({
+        segment: {
+          type: 'url',
+          url: directUrl,
+          width: video.width,
+          height: video.height,
+          duration: video.duration,
+          externalUrl: browserUrl || undefined,
+          referer: 'qzone',
+        },
+        posterSrc: coverSrc || undefined,
+      });
+      return;
+    }
+    if (browserUrl) openLink?.(browserUrl);
+  };
+
+  const openInBrowser = () => {
+    if (browserUrl) openLink?.(browserUrl);
+  };
+
+  const copyVideoLink = () => {
+    if (!httpVideoUrl) return;
+    navigator.clipboard.writeText(httpVideoUrl).then(
+      () => toast('已复制视频链接'),
+      () => toast.danger('复制失败'),
+    );
+  };
+
+  const viewCover = () => {
+    if (!coverSrc) return;
+    const item: GalleryItem = {
+      id: `${galleryId}:video-cover:${index}`,
+      segment: {
+        type: 'url',
+        url: coverSrc,
+        summary: `${authorName} 的空间视频封面`,
+      },
+    };
+    onSelectGallery([item]);
+    openImageViewer?.(item);
+  };
+
+  const onContextMenu = (event: MouseEvent) => {
+    if (!hasDirectUrl && !browserUrl && !coverSrc) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setMenuAt({ x: event.clientX, y: event.clientY });
+  };
+
+  const badgeLabel = duration || (!hasDirectUrl ? '浏览器观看视频' : '');
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={hasDirectUrl ? '播放视频' : '在浏览器观看视频'}
+        onClick={playVideo}
+        onContextMenu={onContextMenu}
+        className="group relative max-w-md cursor-pointer overflow-hidden rounded-xl border border-separator/60 bg-default/50 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
+      >
+        <img
+          src={coverSrc}
+          alt=""
+          loading="lazy"
+          className="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+        />
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
+          <span className="flex size-11 items-center justify-center rounded-full bg-black/60 text-white shadow-sm backdrop-blur-xs">
+            <Play className="ml-0.5 size-5 fill-current" aria-hidden="true" />
+          </span>
+        </span>
+        {badgeLabel && (
+          <span className="pointer-events-none absolute right-2.5 bottom-2.5 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-0.5 font-medium text-[11px] text-white tabular-nums">
+            {badgeLabel}
+          </span>
+        )}
+      </button>
+
+      <ContextMenu at={menuAt} onClose={() => setMenuAt(undefined)}>
+        <Dropdown.Menu
+          aria-label="视频操作"
+          autoFocus="first"
+          className="gap-0.5"
+          onAction={(key) => {
+            setMenuAt(undefined);
+            if (key === 'play-video') playVideo();
+            if (key === 'open-browser') openInBrowser();
+            if (key === 'copy-link') copyVideoLink();
+            if (key === 'view-cover') viewCover();
+          }}
+        >
+          {hasDirectUrl && <ContextMenuItem id="play-video" icon={<Play className="size-3.5" />} label="播放视频" />}
+          {browserUrl && (
+            <ContextMenuItem id="open-browser" icon={<ExternalLink className="size-3.5" />} label="在浏览器打开" />
+          )}
+          {httpVideoUrl && (
+            <ContextMenuItem id="copy-link" icon={<Link2 className="size-3.5" />} label="复制视频链接" />
+          )}
+          {coverSrc && <ContextMenuItem id="view-cover" icon={<ZoomIn className="size-3.5" />} label="查看封面" />}
+        </Dropdown.Menu>
+      </ContextMenu>
+    </>
+  );
+}
+
 export function QzoneMediaGrid({
   galleryId,
   media,
@@ -486,7 +644,6 @@ export function QzoneMediaGrid({
   webUrl: string;
   onSelectGallery: (items: readonly GalleryItem[]) => void;
 }) {
-  const openLink = useExternalLink();
   const openViewer = useImageViewer();
 
   const images = useMemo(
@@ -540,33 +697,17 @@ export function QzoneMediaGrid({
         </div>
       )}
 
-      {videos.map((video) => {
-        const coverSrc = qzoneMediaUrl(video.coverUrl);
-        const duration = video.duration ? videoDuration(video.duration) : '';
-        return (
-          <button
-            key={video.url || video.coverUrl}
-            type="button"
-            onClick={() => openLink?.(video.url || webUrl)}
-            className="group relative max-w-md overflow-hidden rounded-xl border border-separator/60 bg-default/50 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            <img
-              src={coverSrc}
-              alt=""
-              loading="lazy"
-              className="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-            />
-            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25 transition-colors group-hover:bg-black/35">
-              <span className="flex size-11 items-center justify-center rounded-full bg-black/60 text-white shadow-sm backdrop-blur-xs">
-                <Play className="ml-0.5 size-5 fill-current" aria-hidden="true" />
-              </span>
-            </span>
-            <span className="pointer-events-none absolute right-2.5 bottom-2.5 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-0.5 font-medium text-[11px] text-white tabular-nums">
-              {duration || '浏览器观看视频'}
-            </span>
-          </button>
-        );
-      })}
+      {videos.map((video, index) => (
+        <FeedVideoTile
+          key={video.url || video.coverUrl}
+          video={video}
+          galleryId={galleryId}
+          index={index}
+          authorName={authorName}
+          webUrl={webUrl}
+          onSelectGallery={onSelectGallery}
+        />
+      ))}
     </div>
   );
 }

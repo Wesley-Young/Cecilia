@@ -5,6 +5,20 @@ import type {
   GroupAlbumMediaPage,
   GroupAlbumPage,
 } from '#core/model/group-album.ts';
+import { synthesizeMockWebm } from './media.ts';
+
+const mockVideoDataUrls = new Map<number, string>();
+
+function getMockAlbumVideoDataUrl(durationSec: number): string {
+  const clamped = Math.max(2, Math.min(30, Math.round(durationSec)));
+  let cached = mockVideoDataUrls.get(clamped);
+  if (!cached) {
+    const webm = synthesizeMockWebm(false, clamped);
+    cached = `data:video/webm;base64,${Buffer.from(webm.buffer, webm.byteOffset, webm.byteLength).toString('base64')}`;
+    mockVideoDataUrls.set(clamped, cached);
+  }
+  return cached;
+}
 
 function svgAlbumPhoto(title: string, subtitle: string, from: string, to: string, width = 1200, height = 900): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -229,7 +243,7 @@ export function getMockGroupAlbumMedia(
       image: null,
       video: {
         id: opts.id,
-        url: `https://example.com/mock-album-video/${opts.id}.mp4`,
+        url: getMockAlbumVideoDataUrl(opts.duration),
         cover: {
           name: `${opts.id}-cover.jpg`,
           sloc: `${opts.id}-cover`,

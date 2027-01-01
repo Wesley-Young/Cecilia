@@ -60,6 +60,13 @@ function qzoneContent(parts: QzoneContentPart[]): QzoneInlineNode[] {
   });
 }
 
+/** Converts Qzone `StVideo.duration` (milliseconds) to whole seconds for display and player metadata. */
+function qzoneVideoDurationSeconds(raw: bigint): number | undefined {
+  const ms = Number(raw);
+  if (!Number.isFinite(ms) || ms <= 0) return undefined;
+  return Math.max(1, Math.round(ms / 1000));
+}
+
 function qzoneMedia(items: QzoneFeedMedia[]): QzoneMediaItem[] {
   return items.flatMap<QzoneMediaItem>((item) => {
     const images = item.images
@@ -69,12 +76,15 @@ function qzoneMedia(items: QzoneFeedMedia[]): QzoneMediaItem[] {
     const full = images.at(-1);
     if (!full) return [];
     if (item.isVideo) {
+      const duration = qzoneVideoDurationSeconds(item.duration);
       return [
         {
           type: 'video',
           coverUrl: full.url,
           url: normalizeRemoteImageUrl(item.videoUrl),
-          duration: Number(item.duration),
+          ...(duration !== undefined ? { duration } : {}),
+          ...(full.width > 0 ? { width: full.width } : {}),
+          ...(full.height > 0 ? { height: full.height } : {}),
         },
       ];
     }

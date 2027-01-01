@@ -50,6 +50,7 @@ import {
 import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
+import { useVideoViewer } from '@/components/VideoViewer';
 import { copyImage } from '@/lib/clipboard';
 import { fullDate, listTime, messageTime, videoDuration } from '@/lib/format';
 import { qzoneMediaUrl } from '@/lib/image-cache';
@@ -178,25 +179,48 @@ function AlbumCard({ album, onOpen }: { album: GroupAlbum; onOpen: (album: Group
 function MediaTile({ entry }: { entry: MediaEntry }) {
   const { media, galleryItem } = entry;
   const openViewer = useImageViewer();
+  const openVideoViewer = useVideoViewer();
   const openLink = useExternalLink();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
 
   const isVideo = media.type === 'video';
   const thumbUrl = pickGroupAlbumMediaThumb(media)?.url ?? '';
+  const posterSrc = thumbUrl ? qzoneMediaUrl(thumbUrl) : undefined;
   const videoUrl = isVideo ? pickGroupAlbumVideoUrl(media.video) : '';
+  const httpVideoUrl = /^https?:\/\//.test(videoUrl) ? videoUrl : '';
   const durationLabel = isVideo && media.video && media.video.duration > 0 ? videoDuration(media.video.duration) : '';
 
-  const openVideo = () => {
+  const playVideo = () => {
     if (!videoUrl) {
       toast('暂无法获取该视频的播放链接');
       return;
     }
-    openLink?.(videoUrl);
+    if (openVideoViewer) {
+      openVideoViewer({
+        segment: {
+          type: 'url',
+          url: videoUrl,
+          width: media.video?.width,
+          height: media.video?.height,
+          duration: media.video?.duration,
+          externalUrl: httpVideoUrl || undefined,
+          referer: 'qzone',
+        },
+        posterSrc,
+      });
+      return;
+    }
+    if (httpVideoUrl) openLink?.(httpVideoUrl);
+  };
+
+  const openVideoInBrowser = () => {
+    if (!httpVideoUrl) return;
+    openLink?.(httpVideoUrl);
   };
 
   const openPrimary = () => {
     if (isVideo) {
-      openVideo();
+      playVideo();
       return;
     }
     if (galleryItem) openViewer?.(galleryItem);
@@ -211,8 +235,8 @@ function MediaTile({ entry }: { entry: MediaEntry }) {
   };
 
   const copyVideoLink = () => {
-    if (!videoUrl) return;
-    navigator.clipboard.writeText(videoUrl).then(
+    if (!httpVideoUrl) return;
+    navigator.clipboard.writeText(httpVideoUrl).then(
       () => toast('已复制视频链接'),
       () => toast.danger('复制失败'),
     );
@@ -285,16 +309,18 @@ function MediaTile({ entry }: { entry: MediaEntry }) {
             setMenuAt(undefined);
             if (key === 'view-image' && galleryItem) openViewer?.(galleryItem);
             if (key === 'copy-image') copyPhoto();
-            if (key === 'open-video') openVideo();
+            if (key === 'play-video') playVideo();
+            if (key === 'open-video') openVideoInBrowser();
             if (key === 'copy-video-link') copyVideoLink();
           }}
         >
           {isVideo ? (
             <>
-              {videoUrl && (
+              {videoUrl && <ContextMenuItem id="play-video" icon={<Play className="size-3.5" />} label="播放视频" />}
+              {httpVideoUrl && (
                 <ContextMenuItem id="open-video" icon={<ExternalLink className="size-3.5" />} label="在浏览器打开" />
               )}
-              {videoUrl && (
+              {httpVideoUrl && (
                 <ContextMenuItem id="copy-video-link" icon={<Link2 className="size-3.5" />} label="复制视频链接" />
               )}
               {galleryItem && (

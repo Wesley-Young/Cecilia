@@ -19,7 +19,10 @@ export type QzoneMediaItem =
       type: 'video';
       coverUrl: string;
       url?: string | undefined;
+      /** Video duration in seconds. */
       duration?: number | undefined;
+      width?: number | undefined;
+      height?: number | undefined;
     };
 
 /** Opaque protocol reference identifying a Qzone feed for detail, comment, and reply lookups. */

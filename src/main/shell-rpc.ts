@@ -66,6 +66,7 @@ import type {
   PreparedVideoStream,
   SaveVideoResult,
   VideoCacheEvent,
+  VideoRefererKind,
   VideoSaveDirectEvent,
 } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
@@ -859,12 +860,19 @@ export interface MediaCacheSession {
   getVoiceCached(accountId: string, fileId: string): Promise<CachedVoice | null>;
   cacheVoice(accountId: string, fileId: string, url: string): Promise<CachedVoice>;
   getVideoCached(accountId: string, fileId: string): Promise<CachedVideo | null>;
-  cacheVideo(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent>;
+  cacheVideo(
+    accountId: string,
+    fileId: string,
+    url: string,
+    signal?: AbortSignal,
+    referer?: VideoRefererKind,
+  ): AsyncGenerator<VideoCacheEvent>;
   prepareVideoStream(
     accountId: string,
     fileId: string,
     url: string,
     signal?: AbortSignal,
+    referer?: VideoRefererKind,
   ): Promise<PreparedVideoStream>;
   releaseVideoStream(token: string): void;
   openVideoExternal(accountId: string, fileId: string): Promise<void>;
@@ -875,6 +883,7 @@ export interface MediaCacheSession {
     url: string,
     suggestedName?: string,
     signal?: AbortSignal,
+    referer?: VideoRefererKind,
   ): AsyncGenerator<VideoSaveDirectEvent>;
   downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent>;
 }
@@ -1366,11 +1375,29 @@ export function createShellRouter(
         .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1) }))
         .query(({ input }) => media.getVideoCached(input.accountId, input.fileId)),
       cacheVideo: t.procedure
-        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
-        .subscription(({ input, signal }) => media.cacheVideo(input.accountId, input.fileId, input.url, signal)),
+        .input(
+          z.object({
+            accountId: accountIdSchema,
+            fileId: z.string().min(1),
+            url: z.string().min(1),
+            referer: z.enum(['qzone']).optional(),
+          }),
+        )
+        .subscription(({ input, signal }) =>
+          media.cacheVideo(input.accountId, input.fileId, input.url, signal, input.referer),
+        ),
       prepareVideoStream: t.procedure
-        .input(z.object({ accountId: accountIdSchema, fileId: z.string().min(1), url: z.string().min(1) }))
-        .mutation(({ input, signal }) => media.prepareVideoStream(input.accountId, input.fileId, input.url, signal)),
+        .input(
+          z.object({
+            accountId: accountIdSchema,
+            fileId: z.string().min(1),
+            url: z.string().min(1),
+            referer: z.enum(['qzone']).optional(),
+          }),
+        )
+        .mutation(({ input, signal }) =>
+          media.prepareVideoStream(input.accountId, input.fileId, input.url, signal, input.referer),
+        ),
       releaseVideoStream: t.procedure
         .input(z.object({ token: z.string().regex(/^[0-9a-f]{32}$/) }))
         .mutation(({ input }) => {
@@ -1395,10 +1422,11 @@ export function createShellRouter(
             fileId: z.string().min(1),
             url: z.string().min(1),
             suggestedName: z.string().trim().min(1).max(200).optional(),
+            referer: z.enum(['qzone']).optional(),
           }),
         )
         .subscription(({ input, signal }) =>
-          media.saveVideoDirect(input.accountId, input.fileId, input.url, input.suggestedName, signal),
+          media.saveVideoDirect(input.accountId, input.fileId, input.url, input.suggestedName, signal, input.referer),
         ),
       downloadImage: t.procedure
         .input(z.object({ src: z.string().regex(/^https?:\/\//) }))

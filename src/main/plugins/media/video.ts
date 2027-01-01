@@ -31,6 +31,45 @@ const releasedSessionGraceMs = 5_000;
 /** Handoff grace window when `prepareStream` falls back to `cacheVideo` so the same download is reused. */
 const downloadHandoffGraceMs = 5_000;
 
+const qzoneUserAgent =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+export type VideoRefererKind = 'qzone';
+
+const nonPlayableContentTypes = new Set([
+  'application/vnd.apple.mpegurl',
+  'application/x-mpegurl',
+  'audio/mpegurl',
+  'application/dash+xml',
+]);
+
+function buildFetchHeaders(referer?: VideoRefererKind, range?: string): Record<string, string> | undefined {
+  const headers: Record<string, string> = {};
+  if (referer === 'qzone') {
+    headers.referer = 'https://user.qzone.qq.com/';
+    headers['user-agent'] = qzoneUserAgent;
+  }
+  if (range) headers.range = range;
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
+function assertPlayableResponseType(contentType: string | null): void {
+  const mime = contentType?.split(';')[0]?.trim().toLowerCase();
+  if (!mime) return;
+  if (nonPlayableContentTypes.has(mime)) {
+    throw new TRPCError({ code: 'BAD_GATEWAY', message: '暂不支持直接播放该流媒体格式，请在浏览器打开' });
+  }
+  if (
+    mime.startsWith('text/') ||
+    mime.startsWith('image/') ||
+    mime === 'application/json' ||
+    mime === 'application/xhtml+xml' ||
+    mime === 'application/xml'
+  ) {
+    throw new TRPCError({ code: 'BAD_GATEWAY', message: '该链接不是可播放的视频文件，请在浏览器打开' });
+  }
+}
+
 type VideoExt = 'mp4' | 'webm' | 'mov' | 'mkv';
 
 const videoExts: readonly VideoExt[] = ['mp4', 'webm', 'mov', 'mkv'];
@@ -207,6 +246,7 @@ interface TmpReader {
 
 interface ProgressiveDownload {
   remoteUrl: string;
+  referer?: VideoRefererKind | undefined;
   tmpPath: string;
   total: number;
   mimeType: string;
@@ -226,6 +266,7 @@ interface ProgressiveDownload {
 
 interface PassthroughVideoInfo {
   remoteUrl: string;
+  referer?: VideoRefererKind | undefined;
   total: number;
   mimeType: string;
 }
@@ -236,6 +277,7 @@ interface VideoStreamSession {
   active: ActiveVideoDownload | null;
   /** Set for videos exceeding the local cache limit that stream directly via CDN Range passthrough without caching. */
   passthroughUrl: string | null;
+  passthroughReferer?: VideoRefererKind | undefined;
   committedPath: string | null;
   mimeType: string;
   size: number;
@@ -634,7 +676,12 @@ export class VideoCache {
     return Math.min(maxVideoBytes, this.maxCacheBytes);
   }
 
-  private getOrStartDownload(profileId: string, fileId: string, url: string): ActiveVideoDownload {
+  private getOrStartDownload(
+    profileId: string,
+    fileId: string,
+    url: string,
+    referer?: VideoRefererKind,
+  ): ActiveVideoDownload {
     // Coalesce concurrent downloads sharing the same content SHA-1 key across duplicate messages.
     const key = `${profileId}\0${ntFileCacheKey(fileId)}`;
     let active = this.inFlight.get(key);
@@ -659,7 +706,7 @@ export class VideoCache {
         resolveStreamReady,
       };
       this.inFlight.set(key, active);
-      void this.runDownload(key, profileId, fileId, url, active);
+      void this.runDownload(key, profileId, fileId, url, active, referer);
     }
     return active;
   }
@@ -726,6 +773,7 @@ export class VideoCache {
     fileId: string,
     url: string,
     signal?: AbortSignal,
+    referer?: VideoRefererKind,
   ): Promise<PreparedVideoStream> {
     if (signal?.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' });
     const profileId = assertProfileId(accountId);
@@ -733,7 +781,7 @@ export class VideoCache {
     if (cached) return { mode: 'cached', ...cached };
     if (signal?.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' });
 
-    const active = this.getOrStartDownload(profileId, fileId, url);
+    const active = this.getOrStartDownload(profileId, fileId, url, referer);
     this.clearHandoffTimer(active);
     active.preparingCount += 1;
     active.backgroundFinishing = false;
@@ -768,6 +816,7 @@ export class VideoCache {
           profileId,
           active: null,
           passthroughUrl: passthrough.remoteUrl,
+          passthroughReferer: passthrough.referer,
           committedPath: null,
           mimeType: passthrough.mimeType,
           size: passthrough.total,
@@ -884,6 +933,7 @@ export class VideoCache {
         signal,
         onReaderStart,
         onReaderEnd,
+        session.passthroughReferer,
       );
     }
 
@@ -915,6 +965,7 @@ export class VideoCache {
         signal,
         onReaderStart,
         onReaderEnd,
+        progressive.referer,
       );
       if (passthrough) return passthrough;
       if (signal?.aborted) return null;
@@ -1005,6 +1056,7 @@ export class VideoCache {
     signal: AbortSignal | undefined,
     onStart: () => void,
     onEnd: () => void,
+    referer?: VideoRefererKind,
   ): Promise<ReadableStream<Uint8Array> | null> {
     const timeoutController = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1019,8 +1071,9 @@ export class VideoCache {
     let response: Response;
     armTimeout();
     try {
+      const headers = buildFetchHeaders(referer, `bytes=${start}-${end}`);
       response = await fetch(remoteUrl, {
-        headers: { range: `bytes=${start}-${end}` },
+        ...(headers ? { headers } : {}),
         signal: combinedSignal,
       });
     } catch {
@@ -1286,7 +1339,13 @@ export class VideoCache {
   }
 
   /** Streams a video into the per-profile cache, emitting throttled byte progress and finally the `/video/` URL. */
-  async *cache(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent> {
+  async *cache(
+    accountId: string,
+    fileId: string,
+    url: string,
+    signal?: AbortSignal,
+    referer?: VideoRefererKind,
+  ): AsyncGenerator<VideoCacheEvent> {
     if (signal?.aborted) return;
     const profileId = assertProfileId(accountId);
     const cached = await this.getCached(profileId, fileId);
@@ -1295,7 +1354,7 @@ export class VideoCache {
       return;
     }
 
-    const active = this.getOrStartDownload(profileId, fileId, url);
+    const active = this.getOrStartDownload(profileId, fileId, url, referer);
     this.clearHandoffTimer(active);
     active.backgroundFinishing = false;
 
@@ -1430,6 +1489,7 @@ export class VideoCache {
     url: string,
     suggestedName?: string,
     signal?: AbortSignal,
+    referer?: VideoRefererKind,
   ): AsyncGenerator<VideoSaveDirectEvent> {
     assertProfileId(accountId);
     if (signal?.aborted) return;
@@ -1477,7 +1537,8 @@ export class VideoCache {
       let response: Response;
       armTimeout();
       try {
-        response = await fetch(parsed.href, { signal: combinedSignal });
+        const headers = buildFetchHeaders(referer);
+        response = await fetch(parsed.href, { ...(headers ? { headers } : {}), signal: combinedSignal });
       } catch (error) {
         if (signal?.aborted || this.controller.signal.aborted) {
           throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频保存已取消' });
@@ -1492,6 +1553,12 @@ export class VideoCache {
       if (!response.ok || !response.body) {
         await response.body?.cancel().catch(() => undefined);
         throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载失败，视频可能已过期' });
+      }
+      try {
+        assertPlayableResponseType(response.headers.get('content-type'));
+      } catch (error) {
+        await response.body.cancel().catch(() => undefined);
+        throw error;
       }
 
       const compressed = response.headers.has('content-encoding');
@@ -1668,12 +1735,19 @@ export class VideoCache {
     };
   }
 
-  private async runDownload(key: string, profileId: string, fileId: string, url: string, active: ActiveVideoDownload) {
+  private async runDownload(
+    key: string,
+    profileId: string,
+    fileId: string,
+    url: string,
+    active: ActiveVideoDownload,
+    referer?: VideoRefererKind,
+  ) {
     const combinedSignal = AbortSignal.any([this.controller.signal, active.controller.signal]);
     try {
       const result = url.startsWith('data:')
         ? await this.persistDataUrl(profileId, fileId, url, active, combinedSignal)
-        : await this.downloadRemote(profileId, fileId, url, active, combinedSignal);
+        : await this.downloadRemote(profileId, fileId, url, active, combinedSignal, referer);
       if (!result && active.passthroughOnly) {
         const tooLarge = new TRPCError({
           code: 'PAYLOAD_TOO_LARGE',
@@ -1755,6 +1829,7 @@ export class VideoCache {
     url: string,
     active: ActiveVideoDownload,
     signal: AbortSignal,
+    referer?: VideoRefererKind,
   ): Promise<CachedVideo | null> {
     let parsed: URL;
     try {
@@ -1788,7 +1863,8 @@ export class VideoCache {
       let response: Response;
       armTimeout();
       try {
-        response = await fetch(parsed.href, { signal: fetchSignal });
+        const headers = buildFetchHeaders(referer);
+        response = await fetch(parsed.href, { ...(headers ? { headers } : {}), signal: fetchSignal });
       } catch (error) {
         if (signal.aborted) throw new TRPCError({ code: 'BAD_GATEWAY', message: '视频下载已取消' });
         if (timedOut) {
@@ -1811,6 +1887,12 @@ export class VideoCache {
       const total = Number.isFinite(headerLength) && headerLength > 0 ? headerLength : 0;
       const cacheLimit = this.maxCacheableBytes();
       const responseContentType = response.headers.get('content-type');
+      try {
+        assertPlayableResponseType(responseContentType);
+      } catch (error) {
+        await response.body?.cancel().catch(() => undefined);
+        throw error;
+      }
       if (total > cacheLimit) {
         // Oversized videos exceed the local disk cache cap: if a viewer is preparing progressive playback, sniff the
         // container header from the first chunk and switch to pure CDN Range passthrough instead of blocking preview.
@@ -1841,6 +1923,7 @@ export class VideoCache {
           const ext = sniffVideoExt(probe.subarray(0, probeLen), responseContentType);
           active.passthroughOnly = {
             remoteUrl: parsed.href,
+            referer,
             total,
             mimeType: mimeByExt[ext],
           };
@@ -1938,6 +2021,7 @@ export class VideoCache {
               const ext = sniffVideoExt(headerProbe.subarray(0, probeLength), responseContentType);
               active.progressive = {
                 remoteUrl: parsed.href,
+                referer,
                 tmpPath,
                 total,
                 mimeType: mimeByExt[ext],

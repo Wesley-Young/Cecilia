@@ -1,4 +1,5 @@
 import { AppError } from '#core/errors.ts';
+import { synthesizeMockWebm } from '#core/mock/media.ts';
 import {
   type QzoneComment,
   type QzoneCommentPage,
@@ -12,6 +13,16 @@ import {
   qzoneSpaceUrl,
 } from '#core/model/qzone.ts';
 import { parseInlineNodes } from './inline.ts';
+
+let cachedMockVideoDataUrl: string | undefined;
+
+function getMockVideoDataUrl(): string {
+  if (!cachedMockVideoDataUrl) {
+    const webm = synthesizeMockWebm(false, 13);
+    cachedMockVideoDataUrl = `data:video/webm;base64,${Buffer.from(webm.buffer, webm.byteOffset, webm.byteLength).toString('base64')}`;
+  }
+  return cachedMockVideoDataUrl;
+}
 
 function svgCardDataUrl(title: string, subtitle: string, from: string, to: string, width = 960, height = 640): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -117,7 +128,7 @@ function buildMockDataset(): MockFeedDataset[] {
   const photo5 = svgCardDataUrl('站台霓虹', '胶片补录 #05', '#ec4899', '#4f46e5');
   const photo6 = svgCardDataUrl('凌晨便利店', '胶片补录 #06', '#06b6d4', '#1e3a8a');
   const photo7 = svgCardDataUrl('Cecilia Qzone', '原生浏览视图预览', '#6366f1', '#ec4899');
-  const videoCover = svgCardDataUrl('街机厅手元录像', '01:42 · 点击浏览器查看原视频', '#10b981', '#0f766e');
+  const videoCover = svgCardDataUrl('街机厅手元录像', '0:13 · 点击播放视频', '#10b981', '#0f766e');
 
   const feed1Comments: MockCommentSpec[] = [
     {
@@ -306,7 +317,16 @@ function buildMockDataset(): MockFeedDataset[] {
     author: { uin: 10007, name: '乙姬' },
     time: now - 5 * hour,
     content: parseInlineNodes('今天终于收了这首 13+，手抖着录完了最后一段。'),
-    media: [{ type: 'video', coverUrl: videoCover, duration: 102 }],
+    media: [
+      {
+        type: 'video',
+        coverUrl: videoCover,
+        url: getMockVideoDataUrl(),
+        duration: 13,
+        width: 960,
+        height: 640,
+      },
+    ],
     likeCount: 21,
     liked: false,
     likePreview: [

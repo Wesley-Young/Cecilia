@@ -25,6 +25,7 @@ import {
   VideoCache,
   type VideoCacheEvent,
   type VideoCacheUsage,
+  type VideoRefererKind,
   type VideoSaveDirectEvent,
   type VideoStreamHandle,
 } from './video.ts';
@@ -201,8 +202,14 @@ export class MediaCacheService {
     return this.video.importedUsage(profileId);
   }
 
-  cacheVideo(accountId: string, fileId: string, url: string, signal?: AbortSignal): AsyncGenerator<VideoCacheEvent> {
-    return this.video.cache(accountId, fileId, url, signal);
+  cacheVideo(
+    accountId: string,
+    fileId: string,
+    url: string,
+    signal?: AbortSignal,
+    referer?: VideoRefererKind,
+  ): AsyncGenerator<VideoCacheEvent> {
+    return this.video.cache(accountId, fileId, url, signal, referer);
   }
 
   prepareVideoStream(
@@ -210,8 +217,9 @@ export class MediaCacheService {
     fileId: string,
     url: string,
     signal?: AbortSignal,
+    referer?: VideoRefererKind,
   ): Promise<PreparedVideoStream> {
-    return this.video.prepareStream(accountId, fileId, url, signal);
+    return this.video.prepareStream(accountId, fileId, url, signal, referer);
   }
 
   releaseVideoStream(token: string): void {
@@ -236,8 +244,9 @@ export class MediaCacheService {
     url: string,
     suggestedName?: string,
     signal?: AbortSignal,
+    referer?: VideoRefererKind,
   ): AsyncGenerator<VideoSaveDirectEvent> {
-    return this.video.saveDirectAs(accountId, fileId, url, suggestedName, signal);
+    return this.video.saveDirectAs(accountId, fileId, url, suggestedName, signal, referer);
   }
 
   downloadImage(src: string, signal?: AbortSignal): AsyncGenerator<ImageDownloadEvent> {

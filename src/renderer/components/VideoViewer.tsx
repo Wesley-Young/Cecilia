@@ -24,12 +24,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import type { Selection } from 'react-aria-components';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
+import { useExternalLink } from '@/components/ExternalLinkDialog';
 import { registerVideoViewerOpener } from '@/lib/extensions/registry';
 import { fileSize, videoDuration } from '@/lib/format';
 import { useKeybindings, useKeybindingViewer } from '@/lib/keybindings';
@@ -43,13 +45,45 @@ import {
   saveVideoFile,
   type VideoDownloadProgress,
   type VideoPlaybackSource,
+  type VideoRefererKind,
+  type VideoSource,
+  videoSourceKey,
 } from '@/lib/video-cache';
 import { stopVoicePlayback } from '@/lib/voice-player';
 
+/** Any video the viewer can play: a chat message `VideoSegment` or a direct remote/`data:` video URL. */
+export type ViewerVideo =
+  | VideoSegment
+  | {
+      type: 'url';
+      url: string;
+      /** Optional stable cache key; defaults to `url:<url>`. */
+      fileId?: string | undefined;
+      width?: number | undefined;
+      height?: number | undefined;
+      duration?: number | undefined;
+      /** Optional web/source URL to open in the system browser when in-app playback fails. */
+      externalUrl?: string | undefined;
+      referer?: VideoRefererKind | undefined;
+    };
+
 export interface VideoViewerRequest {
-  segment: VideoSegment;
+  segment: ViewerVideo;
   /** Already-loaded cover thumbnail URL to keep visible until the first video frame renders. */
   posterSrc?: string | undefined;
+}
+
+function videoSourceOf(video: ViewerVideo): VideoSource {
+  if (video.type === 'video') return video.fileId;
+  return {
+    url: video.url,
+    ...(video.fileId ? { fileId: video.fileId } : {}),
+    ...(video.referer ? { referer: video.referer } : {}),
+  };
+}
+
+function videoStageKey(video: ViewerVideo): string {
+  return videoSourceKey(videoSourceOf(video));
 }
 
 const playbackRates = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
@@ -113,7 +147,9 @@ export function VideoViewerProvider({ resetKey, children }: { resetKey: string; 
             aria-label="视频播放"
             className="size-full max-w-none rounded-none bg-transparent p-0 shadow-none"
           >
-            {current && <VideoStage key={current.segment.fileId} request={current} exiting={!isOpen} onClose={close} />}
+            {current && (
+              <VideoStage key={videoStageKey(current.segment)} request={current} exiting={!isOpen} onClose={close} />
+            )}
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>
@@ -138,6 +174,9 @@ function VideoStage({
   onClose: () => void;
 }) {
   const { segment, posterSrc } = request;
+  const openLink = useExternalLink();
+  const source = useMemo(() => videoSourceOf(segment), [segment]);
+  const externalUrl = segment.type === 'url' ? segment.externalUrl : undefined;
   const stageRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -153,7 +192,7 @@ function VideoStage({
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(Math.max(segment.duration, 0));
+  const [duration, setDuration] = useState(Math.max(segment.duration ?? 0, 0));
   const [bufferedRatio, setBufferedRatio] = useState(0);
   const [dragRatio, setDragRatio] = useState<number | null>(null);
   const [volume, setVolume] = useState(rememberedVolume);
@@ -213,7 +252,7 @@ function VideoStage({
     setCurrentTime(0);
     setBufferedRatio(0);
 
-    void prepareVideoPlayback(segment.fileId, {
+    void prepareVideoPlayback(source, {
       signal: controller.signal,
       onProgress: (progress) => {
         if (!controller.signal.aborted) {
@@ -233,7 +272,7 @@ function VideoStage({
         if (controller.signal.aborted || isAbortError(error)) return;
         setLoadState({ status: 'error', message: errorMessage(error) });
       });
-  }, [releaseActiveStream, segment.fileId]);
+  }, [releaseActiveStream, source]);
 
   // Open progressive playback (backed by the main-process cache) and clean up immediately on close.
   useEffect(() => {
@@ -483,7 +522,7 @@ function VideoStage({
     setActionProgress(undefined);
     try {
       videoRef.current?.pause();
-      await openVideoExternal(segment.fileId, {
+      await openVideoExternal(source, {
         signal: controller.signal,
         onProgress: (progress) => {
           if (!controller.signal.aborted) setActionProgress(progress);
@@ -496,7 +535,7 @@ function VideoStage({
       setBusyAction(undefined);
       setActionProgress(undefined);
     }
-  }, [busyAction, segment.fileId]);
+  }, [busyAction, source]);
 
   const handleSave = useCallback(async () => {
     if (busyAction) return;
@@ -506,7 +545,7 @@ function VideoStage({
     setBusyAction('save');
     setActionProgress(undefined);
     try {
-      const result = await saveVideoFile(segment.fileId, {
+      const result = await saveVideoFile(source, {
         signal: controller.signal,
         onProgress: (progress) => {
           if (!controller.signal.aborted) setActionProgress(progress);
@@ -522,12 +561,18 @@ function VideoStage({
       setBusyAction(undefined);
       setActionProgress(undefined);
     }
-  }, [busyAction, segment.fileId]);
+  }, [busyAction, source]);
 
   const handleRetry = useCallback(() => {
-    forgetVideoCacheEntry(segment.fileId);
+    forgetVideoCacheEntry(source);
     startLoad();
-  }, [segment.fileId, startLoad]);
+  }, [source, startLoad]);
+
+  const handleOpenInBrowser = useCallback(() => {
+    if (!externalUrl) return;
+    onClose();
+    openLink?.(externalUrl);
+  }, [externalUrl, onClose, openLink]);
 
   useEffect(() => {
     if (!exiting) return;
@@ -650,8 +695,8 @@ function VideoStage({
 
   const playedRatio = dragRatio ?? (duration > 0 ? clamp(currentTime / duration, 0, 1) : 0);
   const displayedTime = dragRatio !== null && duration > 0 ? dragRatio * duration : currentTime;
-  const aspectWidth = segment.width > 0 ? segment.width : 16;
-  const aspectHeight = segment.height > 0 ? segment.height : 9;
+  const aspectWidth = segment.width && segment.width > 0 ? segment.width : 16;
+  const aspectHeight = segment.height && segment.height > 0 ? segment.height : 9;
   const showChrome =
     controlsVisible ||
     rateMenuOpen ||
@@ -796,10 +841,18 @@ function VideoStage({
         >
           <AlertCircle className="size-8 text-danger" aria-hidden="true" />
           <p className="text-danger text-sm">{loadState.message}</p>
-          <Button variant="secondary" size="sm" onPress={handleRetry}>
-            <RotateCw className="size-3.5" aria-hidden="true" />
-            重试
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {externalUrl && (
+              <Button variant="primary" size="sm" onPress={handleOpenInBrowser}>
+                <ExternalLink className="size-3.5" aria-hidden="true" />
+                在浏览器打开
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" onPress={handleRetry}>
+              <RotateCw className="size-3.5" aria-hidden="true" />
+              重试
+            </Button>
+          </div>
         </div>
       )}
 
@@ -1071,6 +1124,7 @@ function VideoStage({
             if (key === 'loop') toggleLoop();
             if (key === 'save') void handleSave();
             if (key === 'open-external') void handleOpenExternal();
+            if (key === 'open-browser') handleOpenInBrowser();
           }}
         >
           <ContextMenuItem
@@ -1080,6 +1134,9 @@ function VideoStage({
           />
           <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
           <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
+          {externalUrl && (
+            <ContextMenuItem id="open-browser" icon={<ExternalLink className="size-3.5" />} label="在浏览器打开" />
+          )}
         </Dropdown.Menu>
       </ContextMenu>
     </div>
